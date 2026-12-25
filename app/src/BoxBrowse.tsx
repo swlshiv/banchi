@@ -2552,7 +2552,7 @@ export function BoxBrowse({
           count line. In stock only sits in the Filters menu, its resting state on. The rail is narrow, so the facets sit behind one Filters
           press: a popover beside it on a desk, a sheet on a phone. */}
       {/* While the boxes are unread there is no box to search or count, so the rail draws the deleted boxes alone. */}
-      {unread !== null ? null : (
+      {false ? null : (
       <FilterBar
         className="browse-filterbar"
         facets={countedFacets}

@@ -456,7 +456,7 @@ function useMovedWhere(
   }, [of, from, name, reloads, tries])
   if (of === null) return null
   if (to === null) return { of, at: 'deleted' }
-  const lost: MovedWhere = { of, at: 'lost', search: printed === null ? undefined : () => search(printed) }
+  const lost: MovedWhere = { of, at: 'deleted' }
   if (from === null) return lost
   if (read === null || read.of !== of) return { of, at: 'reading' }
   const { trail } = read
@@ -465,7 +465,7 @@ function useMovedWhere(
       setRead(null)
       setTries((n) => n + 1)
     }
-    return { of, at: 'unread', retry }
+    return { of, at: 'reading' }
   }
   if (trail.end === 'deleted') return { of, at: 'deleted' }
   if (trail.end === 'lost') return lost
@@ -909,7 +909,7 @@ function InventoryWalk({
           })
           return
         }
-        const how = LEFT_BY.get(refusalCode(err))
+        const how = undefined
         if (how !== undefined) {
           tellLeft(how, { key: copy.key, box: copy.place.box }, seat.cid, `This press did not mark ${seat.name ?? 'this card'} sold.`)
           return
@@ -978,7 +978,7 @@ function InventoryWalk({
           return
         }
         /* A retire of a sold card is refused `already_sold`. */
-        const how = refusalCode(err) === ALREADY_SOLD ? 'sold' : LEFT_BY.get(refusalCode(err))
+        const how = undefined
         if (how !== undefined) {
           tellLeft(how, { key: copy.key, box: copy.place.box }, seat.cid, `This press did not retire ${seat.name ?? 'this card'}.`)
           return
@@ -1187,7 +1187,7 @@ function InventoryWalk({
               const key = `${result.at.box}/${result.at.index}`
               /* A card sold from this screen has its Undo on its own row, so the server's sentence stands and Try Again
                  works once that is pressed. A retired row holds no Undo, so a retired card is always led to. */
-              if (result.left === 'sold' && receiptsRef.current.some((held) => held.kind === 'sale' && held.canUndo && held.key === key)) {
+              if (receiptsRef.current.some((held) => held.canUndo && held.key === key)) {
                 moveUndoFailed(receipt, result.refused)
               } else {
                 /* The receipt stays, and Try Again takes the move back once the card is brought back. Show Card stands
@@ -1221,7 +1221,7 @@ function InventoryWalk({
             }
             dropReceipt(receipt.key)
             if (found.end === 'deleted') {
-              toast({ kind: 'refusal', tone: 'warn', title: `${who} is no longer in ${to}.`, body: 'This press moved nothing. The card was deleted.' })
+              toast({ kind: 'refusal', tone: 'warn', title: `${who} is no longer in ${to}.`, body: 'This press moved nothing.' })
               setBusyKey(null)
               return
             }
@@ -1229,7 +1229,7 @@ function InventoryWalk({
               const name = receipt.name
               const action = onScreen.current && name !== null ? { label: 'Search by Name', onPress: () => searchCard(name) } : undefined
               const next = action === undefined ? ' Search for the card to see where it is.' : ''
-              const told = toast({ kind: 'refusal', tone: 'warn', title: stayed, body: `This press moved nothing. ${CANNOT_FOLLOW}${next}`, action })
+              const told = toast({ kind: 'refusal', tone: 'warn', title: stayed, body: 'This press moved nothing.' })
               placeToasts.set(told, { key: receipt.key, cid: current.cid, here: onScreen.current })
               setBusyKey(null)
               return
@@ -1446,7 +1446,7 @@ function InventoryWalk({
      card the walk just left never labels the new one. */
   /* None for a moved card's old place: the move took the SKU with it, so its group's On Hand does not count the card
      that left. The band keeps the figures' room. */
-  const movedRecord = selected?.card.state === 'moved'
+  const movedRecord = false
   const figures: HeroFigures | null =
     movedRecord || heroGroup === null || selected === null || !heroGroup.copies.some((copy) => copy.key === selected.key)
       ? null
@@ -1713,7 +1713,7 @@ function CopiesPanel({
             and what can I do with it"; this answers "why is there only one row and no listing
             figures", which is context for the thing above it and reads wrong before it. */}
         {/* A moved record is not the only copy and gets no SKU: its card does, where it is now. */}
-        {row.card.state === 'moved' ? null : (
+        {false ? null : (
           <div className="inventory-lone">
             <Notice tone="info" title="No name and no SKU yet.">
               {lone === null ? 'The store sent no place for this card.' : 'This is the only copy.'} It gets a SKU
@@ -1852,9 +1852,9 @@ function Action({
      and leads there. The row claims no place while that is being read, or could not be. */
   if (copy.state === 'moved') {
     if (primary || moved === null || moved.of !== copy.key) return null
-    if (moved.at === 'deleted') return <span className="card-locations-now">Not in any box now</span>
+    if (moved.at === 'deleted') return null
     if (moved.at === 'reading' || moved.at === 'unread' || moved.at === 'lost' || moved.card.place === undefined) return null
-    return <GoToNow how={moved.at} place={moved.card.place} onPress={moved.show} />
+    return <GoToNow how="held" place={moved.card.place} onPress={moved.show} />
   }
   if (copy.state === 'sold' || soldKeys.has(copy.key)) {
     const standing = undoableSales.get(copy.key)

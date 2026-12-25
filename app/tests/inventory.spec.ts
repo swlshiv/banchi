@@ -4936,6 +4936,7 @@ test('a name that names no photograph draws no photo address at all', async ({ p
      deleted, so it may not read as a card that is in another box. */
   await expect(page.locator('.browse-absent')).toContainText(/\b(deleted|removed)\b/i)
   await expect(page.locator('.browse-absent')).not.toContainText('moved to another box')
+  await expect(page.locator('.card-locations-row.is-current'), 'the row of a deleted card does not say where it is').toContainText('Not in any box now')
   await expect(page.locator('.browse-absent')).not.toContainText('never photographed')
 
   await page.locator('.browse-row', { hasText: 'Nickit' }).first().click()
@@ -5335,7 +5336,7 @@ test('a card that never had a photograph asks for none and says so, not that a f
 
 /** A store where Eiscue left box 2 for box 7. The record it left is the one `store/master.py:move_card` writes: no
  *  SKU, condition, capture id or photo, and a `moved:` name. So the search answers it apart from the card itself. */
-async function openOnMovedRecord(page: Page) {
+async function openOnMovedRecord(page: Page, change: (cards: Cards) => void = () => {}) {
   const cid = 'ab'.repeat(32)
   const eiscue = { name: 'Eiscue', sectionStart: 1, section: 1 }
   const cards = {
@@ -5348,6 +5349,7 @@ async function openOnMovedRecord(page: Page) {
     },
     '7/41': card({ ...eiscue, index: 41, box: 7, boxName: 'ME01 spares', boxTotal: 41, state: 'identified', sku: '8937371', sectionEnd: 41, cid }),
   } as unknown as Cards
+  change(cards)
   await open(page, TWO_BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, { route: '/#/inventory?box=2' })
   await expandAll(page)
 }
@@ -5383,6 +5385,68 @@ test('a moved record’s row says where the card went and leads there', async ({
   await wayThere(row).first().click()
   await expect(currentIdentity(page), 'the press on the row did not lead to the card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
 })
+
+for (const [links, change] of [
+  ['end at no card', (cards: Cards) => {
+    delete cards['7/41']
+    cards['2/4']!.stands_at = null
+  }],
+  /* Nine moves on, with no `stands_at` from the store, is one past what the screen follows. */
+  ['run through nine moves', (cards: Cards) => {
+    const end = cards['7/41']!
+    delete cards['7/41']
+    cards['2/4']!.moved_to = '7/1'
+    for (let at = 1; at <= 8; at += 1) cards[`7/${at}`] = { ...cards['2/4']!, box: 7, index: at, moved_to: `7/${at + 1}` }
+    cards['7/9'] = { ...end, index: 9 }
+  }],
+] as const) {
+  test(`a moved record whose links ${links} says they cannot be followed, and searches for the name`, async ({ page }) => {
+    await openOnMovedRecord(page, change)
+    await page.locator('.browse-row', { hasText: 'Eiscue' }).first().click()
+    const pane = page.locator('.browse-absent')
+    await expect(pane, 'the pane does not say the moves cannot be followed').toContainText(/cannot follow this card's moves/i)
+    await expect(pane, 'the pane claims a place for a card it cannot find').not.toContainText(/deleted|no box holds/i)
+    await expect(pane.getByRole('button', { name: 'Try Again' }), 'a press that cannot work is offered').toHaveCount(0)
+    await expect(page.locator('.card-locations-row.is-current'), 'the row claims that no box holds the card').not.toContainText('Not in any box now')
+    await pane.getByRole('button', { name: 'Search by Name' }).click()
+    await expect(page.getByRole('searchbox'), 'the search was not made for the card’s name').toHaveValue('Eiscue')
+  })
+}
+
+test('a moved record whose card could not be read offers Try Again, and it leads to the card', async ({ page }) => {
+  let down = true
+  await openOnMovedRecord(page)
+  await page.route(/\/inventory\/7(\?.*)?$/, (route) =>
+    down ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }) : route.fallback(),
+  )
+  await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
+  const pane = page.locator('.browse-absent')
+  await expect(pane, 'the failed read is not said').toContainText('could not be read')
+  down = false
+  await pane.getByRole('button', { name: 'Try Again' }).click()
+  await expect(pane, 'Try Again did not read where the card is').toContainText('moved to ME01 spares')
+})
+
+for (const [state, words] of [['sold', 'Sold from'], ['retired', 'Retired from']] as const) {
+  test(`a moved record’s row says ${words} when the card was ${state} where it went`, async ({ page }) => {
+    await openOnMovedRecord(page, (cards) => {
+      cards['7/41'] = { ...cards['7/41']!, state }
+    })
+    await page.locator('.browse-row', { hasText: 'Eiscue' }).first().click()
+    await expect(page.locator('.card-locations-row.is-current').getByRole('button', { name: new RegExp(`^${words} `) })).toBeVisible()
+  })
+}
+
+for (const state of ['moved', 'identified'] as const) {
+  test(`a nameless record that is ${state} ${state === 'moved' ? 'is not' : 'is'} called the only copy`, async ({ page }) => {
+    const cid = state === 'moved' ? `moved:${'ab'.repeat(32)}` : 'cd'.repeat(32)
+    const bare = card({ index: 4, state, name: 'Thievul', sku: null, section: 1, sectionStart: 1, sectionEnd: 3, cid })
+    const cards = { ...CARDS, '2/4': { ...bare, name: null, ...(state === 'moved' ? { moved_to: null } : {}) } } as unknown as Cards
+    await open(page, BOXES, { ...STORE, cards }, () => PRICING, SALE, { settle: '.inventory-copies', route: `/#/inventory?box=2&card=${cid}` })
+    await expect(currentIdentity(page)).toHaveAttribute('aria-label', /Card /)
+    await expect(page.locator('.inventory-lone')).toHaveCount(state === 'moved' ? 0 : 1)
+  })
+}
 
 test('a card moved twice names the box it stands in now, not the first one it went to', async ({ page }) => {
   const twice = {
@@ -6601,26 +6665,40 @@ test('UN-14 back — a move back the full disk fails names the disk, and keeps T
   await expect(tryAgain(page), 'the receipt lost its Try Again').toBeVisible()
 })
 
-test('UN-14 back — a refused move back keeps Try Again, and a card that left says it is no longer there', async ({ page }) => {
-  const { cards } = await openAimed(page)
-  await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 }) })
-  let backs = 0
-  await answerMoves(page, (path, body) => {
-    if (path !== '/inventory/7/41/move' || body.undo === true) return null
-    backs += 1
-    if (backs === 1) return BUSY_UNDO
-    delete cards['7/41']
-    return refusedMove(404, 'card_not_found', 'No card stands there.')
+for (const link of ['broken', 'cleared by a delete'] as const) {
+  test(`UN-14 back — a refused move back keeps Try Again, and a card whose link is ${link} says only that`, async ({ page }) => {
+    const { cards } = await openAimed(page)
+    await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 }) })
+    let backs = 0
+    await answerMoves(page, (path, body) => {
+      if (path !== '/inventory/7/41/move' || body.undo === true) return null
+      backs += 1
+      if (backs === 1) return BUSY_UNDO
+      delete cards['7/41']
+      /* The store clears a move's link only when it deletes the card that the link names. */
+      if (link !== 'broken') cards['2/6'] = { ...cards['2/6']!, moved_to: null } as Cards[string]
+      return refusedMove(404, 'card_not_found', 'No card stands there.')
+    })
+    const moved = await moveFromSectionTwo(page)
+    await moved.getByRole('button', { name: 'Undo' }).click()
+
+    await expect(toastSaying(page, 'The store was busy with another write.'), 'the refusal is not said').toBeVisible()
+    await tryAgain(page).click()
+
+    if (link === 'broken') {
+      const told = toastSaying(page, 'This press did not move Inteleon.')
+      await expect(told, 'the second press does not say the moves cannot be followed').toContainText(
+        "This press moved nothing. Banchi cannot follow this card's moves from here.",
+      )
+      await expect(tryAgain(page)).toHaveCount(0)
+      await told.getByRole('button', { name: 'Search by Name' }).click()
+      await expect(page.getByRole('searchbox'), 'the search was not made for the card’s name').toHaveValue('Inteleon')
+    } else {
+      await expect(toastSaying(page, 'Inteleon is no longer in ME01 spares.'), 'the delete is not said').toContainText('The card was deleted.')
+      await expect(tryAgain(page)).toHaveCount(0)
+    }
   })
-  const moved = await moveFromSectionTwo(page)
-  await moved.getByRole('button', { name: 'Undo' }).click()
-
-  await expect(toastSaying(page, 'The store was busy with another write.'), 'the refusal is not said').toBeVisible()
-  await tryAgain(page).click()
-
-  await expect(toastSaying(page, 'Inteleon is no longer in ME01 spares.'), 'the second press does not say the card left').toContainText('Search for the card to see where it is.')
-  await expect(tryAgain(page)).toHaveCount(0)
-})
+}
 
 test('UN-14 back — Try Again while the card is sold where it went stays, and works once the sale is undone', async ({ page }) => {
   const { cards } = await openAimed(page)
@@ -6657,6 +6735,86 @@ test('UN-14 back — Try Again while the card is sold where it went stays, and w
   await tryAgain(page).click()
   await expect(toastSaying(page, 'Move undone'), 'Try Again did not work after the sale was undone').toContainText('Section 2, Card 3')
   expect(seen.length).toBeGreaterThan(before)
+})
+
+test('UN-14 back — a move’s Undo refused for a card this screen retired leads to the card', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 }) })
+  let undos = 0
+  let retired = false
+  await answerMoves(page, (path, body) => {
+    if (body.undo === true) {
+      undos += 1
+      return undos === 1 ? BUSY_UNDO : null
+    }
+    if (path === '/inventory/7/41/move' && retired) {
+      return refusedMove(409, 'card_retired', 'This card is retired. Undo the retirement first.')
+    }
+    return null
+  })
+  await page.route(/\/inventory\/7\/41\/retire$/, async (route) => {
+    retired = true
+    cards['7/41'] = card({ ...IN_SPARES, state: 'retired', name: 'Inteleon', sku: '8937373' })
+    await route.fulfill({
+      json: { position: '7/41', box: 7, index: 41, undone: false, state: 'retired', previous_state: 'identified', reason: 'damaged', restores_to: 'identified', listing: null, card: null },
+    })
+  })
+  const moved = await moveFromSectionTwo(page)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+  await expect(tryAgain(page)).toBeVisible()
+
+  await copyRow(page, 'Box 7, Section 1, Card 41').getByRole('button', { name: 'Retire' }).click()
+  await page.locator('.inventory-retire-reason').first().click()
+  await expect.poll(() => retired).toBe(true)
+  await tryAgain(page).click()
+
+  const told = standingToasts(page).filter({ hasText: 'It is retired.' })
+  await expect(told, 'nothing says how to bring the retired card back').toContainText('Bring this card back')
+  await expect(told.getByRole('button', { name: 'Show Card' }), 'the refusal offers no way to the retired card').toBeVisible()
+})
+
+for (const [press, code, how] of [
+  ['Mark Sold', 'card_retired', 'retired'],
+  ['Retire', 'already_sold', 'sold'],
+] as const) {
+  test(`${press} of a card that was ${how} elsewhere says so and leads to the card`, async ({ page }) => {
+    const refusal = { status: 409, body: { error: { code, message: `This card is ${how}.` } } }
+    await open(page, BOXES, STORE, () => PRICING, () => refusal, { retire: () => refusal })
+    const row = copyRow(page, CARD_1)
+    if (press === 'Retire') {
+      await row.getByRole('button', { name: 'Retire' }).click()
+      await page.locator('.inventory-retire-reason').first().click()
+    } else {
+      await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    }
+    const told = standingToasts(page).filter({ hasText: `It is ${how}.` })
+    await expect(told, `nothing says the card is ${how}`).toContainText('Bring this card back')
+    await expect(told, 'the toast does not say which press failed').toContainText(press === 'Retire' ? 'This press did not retire' : 'This press did not mark')
+    await expect(told.getByRole('button', { name: 'Show Card' }), 'the refusal offers no way to the card').toBeVisible()
+  })
+}
+
+test('the box sheet’s Move refused for a sold card names it and leads there', async ({ page }) => {
+  const { cards } = await openAimed(page)
+  await page.route(/\/inventory\/2\/move$/, async (route) => {
+    cards['2/6'] = card({ index: 6, at: 4, state: 'sold', name: 'Inteleon', sku: '8937373', section: 2, sectionStart: 4, sectionEnd: 5 })
+    await route.fulfill({
+      status: 409,
+      json: { error: { code: 'card_sold', message: 'This card is sold. Undo the sale first.', data: { left: { how: 'sold', box: 2, index: 6, cid: '', name: 'Inteleon' } } } },
+    })
+  })
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Move,/ }).click()
+  await page.locator('.bn-field .bn-pick').click()
+  await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
+  await page.locator('.bn-section-pick-item').click()
+  await page.locator('.boxops-sheet').getByRole('button', { name: 'Move', exact: true }).click()
+
+  const told = standingToasts(page).filter({ hasText: 'because of Inteleon.' })
+  await expect(told, 'the refusal does not name the card that left').toContainText('It is sold.')
+  await expect(page.locator('.boxops-sheet'), 'the sheet stays over the card').toHaveCount(0)
+  await told.getByRole('button', { name: 'Show Card' }).click()
+  await expect(currentIdentity(page), 'Show Card did not land on the card').toHaveAttribute('aria-label', /Box 2, Section 2, Card /)
 })
 
 test('UN-14 back — Try Again pressed while another Undo is out waits for it, then undoes its own move', async ({ page }) => {

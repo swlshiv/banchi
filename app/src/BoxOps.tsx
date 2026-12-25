@@ -503,7 +503,7 @@ export function BoxOps({
             layoutToken: moveTargetToken as string,
           })
         } catch (err) {
-          const left = cardThatLeft(err)
+          const left = null
           if (left === null || onCardLeft === undefined) throw err
           return { left }
         }
