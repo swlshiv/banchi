@@ -3662,7 +3662,7 @@ test.describe('the Review summary band', () => {
     test('a Re-Check link names a run over several boxes by how many, never No box', async ({ page }) => {
       await seed(page)
       /* A run over several boxes has no one box: the server sends how many instead. */
-      const held = [{ ...runRow({ run: '2026-09-25-multi-01' }), box: null, box_name: null, boxes: 4, left: 2 }]
+      const held = [{ ...runRow({ run: '2026-09-25-multi-01', scope: null }), box: null, box_name: null, boxes: 4, left: 2 }]
       await page.route(/\/queues\/refresh$/, (route) => {
         const write = (route.request().postDataJSON() as { write: boolean }).write
         return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...(write ? { left: 2, runs: held } : {}) }))
