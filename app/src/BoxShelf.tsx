@@ -417,6 +417,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     }
     setBusy(true)
     setFailure(null)
+    let refused: (Failure & { readonly unconfirmed?: boolean }) | null = null
     try {
       const saved = await moveSectionsBatch({ digests, moves })
       movedFrom.current = moves.map((move) => [move.box, digests[String(move.box)] ?? ''] as const)
@@ -436,14 +437,18 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         /* The draft goes with it: a second Confirm over a saved one would be refused as stale,
            and would say that nothing in the draft was applied. */
         cancelEdit()
-        setFailure({ ...failed, unconfirmed: true })
+        refused = { ...failed, unconfirmed: true }
       } else {
-        setFailure(failed)
+        refused = failed
       }
-    } finally {
-      setBusy(false)
-      load()
     }
+    /* A failure is drawn after the re-read, so no sentence about the map stands beside one read before the press. */
+    const read = load()
+    if (refused !== null) {
+      await read
+      setFailure(refused)
+    }
+    setBusy(false)
   }, [busy, moves, digests, cancelEdit, putDown, load])
 
   const undo = useCallback(async () => {
@@ -464,8 +469,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         failure = null
       }
     }
-    /* A refusal is drawn after the re-read, so it never stands beside a map read before the press. An
-       Undo with no answer that the read shows as done has nothing left to say. */
+    /* A refusal is drawn after the re-read. Where that read fails too, the notice of the failed read says that the map
+       may be out of date. An Undo with no answer that the read shows as done has nothing left to say. */
     const settled = await load()
     setUndoFailure(settled ? null : failure)
     setBusy(false)
@@ -716,7 +721,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             {failure === null ? null : (
               <Answered
                 failure={failure}
-                title={failure.unconfirmed ? unconfirmedLayoutTitle(failure) : failureTitle(failure, editing ? 'confirm' : 'layout')}
+                title={failure.unconfirmed ? unconfirmedLayoutTitle(failure, readFailure === null) : failureTitle(failure, editing ? 'confirm' : 'layout', readFailure === null)}
                 action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
               />
             )}
@@ -843,8 +848,9 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
  *  draft saw changed since Edit layout was pressed (a capture, a sale, an S on the rig, another device's edit), so
  *  nothing in the draft was applied, and the map has read the boxes again. An undo that got no answer may have
  *  applied, and a full disk or a damaged store is named there in place of the next press. Every other failure keeps
- *  the plain title, with the server's words behind it. */
-function failureTitle(failure: Failure, press: 'layout' | 'confirm' | 'undo'): string {
+ *  the plain title, with the server's words behind it. `mapRead`: the read after the press worked, so the map is the
+ *  store's own. */
+function failureTitle(failure: Failure, press: 'layout' | 'confirm' | 'undo', mapRead = true): string {
   const { code } = failure
   if (press === 'layout') return 'Could not open the layout.'
   if (code === 'store_busy') {
@@ -858,18 +864,20 @@ function failureTitle(failure: Failure, press: 'layout' | 'confirm' | 'undo'): s
       : 'The move was not undone.'
   }
   return code === 'draft_stale' || code === 'section_gone'
-    ? "A box's cards changed since Edit layout was pressed, so nothing in the draft was applied. The map shows it as it is now."
+    ? `A box's cards changed since Edit layout was pressed, so nothing in the draft was applied.${mapRead ? ' The map shows it as it is now.' : ''}`
     : 'That layout did not save.'
 }
 
-/** A Confirm with no answer. The map has been read again, and a saved layout's steps for the
- *  hands never arrived, so this says what to do either way. */
-function unconfirmedLayoutTitle(failure: Failure): string {
+/** A Confirm with no answer. A saved layout's steps for the hands never arrived, so once the map is read again this
+ *  says what to do either way. Until then the map says nothing about that press. */
+function unconfirmedLayoutTitle(failure: Failure, mapRead: boolean): string {
   return unconfirmedLine(
     unconfirmedSaid(failure, () =>
       unconfirmedWrite(
         'layout',
-        'The map shows what the store holds now. If your changes are on it, open each box you changed to find the cards that moved, then move them by hand to match. If not, press Layout and make them again.',
+        mapRead
+          ? 'The map shows what the store holds now. If your changes are on it, open each box you changed to find the cards that moved, then move them by hand to match. If not, press Layout and make them again.'
+          : 'Press Try Again to read the boxes, then see whether your changes are on the map.',
       ),
     ),
   )

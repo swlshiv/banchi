@@ -197,7 +197,7 @@ an ordinary action.
 
 | Action | Built on when | The fix after that |
 |---|---|---|
-| Capture | Its sitting ends, or its SKU has a listing and no copy unsent (D10 ruling 2, D147). A sitting ends at a 30-minute gap (`SITTING_GAP_MINUTES`, D121, D164). "Undo just N" is permanent and asks first (Q2). | Sitting ended: Manage box removes the card (D10 ruling 1). Listing hold: pull the listing on TCGplayer, or mark the copy sold. |
+| Capture | Its sitting ends, or its SKU has a listing and no copy unsent (D10 ruling 2, D147). A sitting ends at a 30-minute gap (`SITTING_GAP_MINUTES`, D121, D164). "Undo just N" is permanent and asks first (Q2). | Sitting ended: Delete this card on Inventory (D10 ruling 1). Listing hold: pull the listing on TCGplayer, or mark the copy sold. |
 | Sale on Inventory | Its photograph is reclaimed (D89), or its box is buried (D134). | "This card is still here" puts the card back. A shipped order re-points (§11.8). |
 | Sale on Orders | Its order ships or closes after the sale (`is_terminal_status` in `store/orders.py`, and the order's `changed_at` not earlier than the sale), or as for Inventory. An order whose shipment Banchi observed before the sale does not build on the sale. A cancel alone does not build on it. A canceled order's sale undoes when the store knows the order never shipped (`Ledger.never_shipped`), and builds on it otherwise. The store knows that when `OrderRecord.seen_shipped` is false (`Ledger.ingest` sets it false only on a known pre-ship status (`PRE_SHIP_STATUSES`, `Ready to Ship`), and true on any other status except a cancel; true is never cleared; an order held before the flag existed, or first seen at a cancel, stays unknown until a pre-ship read, and one held before the flag at a status that reads as shipped is true at the next read), the order's number, in any case, has no label row (a claim with no answer counts), no line is hand-filled, and no line is closed as shipped elsewhere. | The same "still here" press. The order keeps its count, and its line becomes a hand-fill (§11.8). Orders lists the pulled copies of a canceled order, and of a whole order stood down as not shipping (`order_not_shipping`), under "Put Back" (§11.10). A line closed on its own as not shipping (`not_shipping`) lists none: its pulled copies still ship. |
 | Sale on Cards to pull | The same as Orders. The Fulfiller keeps the fast path only (D5, D31). | The owner's press on Inventory. |
@@ -285,7 +285,8 @@ T7's `check_undo_until_built_on` proves each one.
   ruling: the card goes back, and the order re-points. The SKU's `sold_here` falls by one.
 - **UN-2, the server decides when the sitting ended.** `GET /capture/sitting` answers `open: false` and no
   cards once the newest capture is more than 30 minutes old. The capture undo route reads the same rule. It
-  refuses `capture_built_on` for a card outside the open sitting. The fix after that is Manage box.
+  refuses `capture_built_on` for a card outside the open sitting. The fix after that is Delete this card on
+  Inventory.
   `SITTING_GAP_MINUTES` copies `app/src/storeHistory.ts`'s `GAP_MINUTES`. T7 reads the TypeScript constant and
   fails when they differ.
 - **UN-14.** A transplant carries `moved_from`. The sitting read leaves out tombstones and transplants. The

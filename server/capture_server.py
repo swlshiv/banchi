@@ -4852,7 +4852,7 @@ def _above_a_capture(
         f"{who} was moved here after this card, and Undo does not delete a moved card."
         if blocker.moved_from else f"{who} can no longer be undone as a capture."
     )
-    return ("past", fact, "Remove this card from Manage box instead."), moves
+    return ("past", fact, "Delete this card on Inventory instead."), moves
 
 
 def _said_above(inventory: master.Inventory, box: int, card: master.Card, index: int) -> str:
@@ -5055,20 +5055,20 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
 
         # BUILT ON ONCE ITS SITTING ENDS (UN-2, `docs/specs/undo.md` 11.1). The server
         # decides it, with the same rule `GET /capture/sitting` answers by, so the strip and
-        # this refusal cannot disagree. After it, Manage box removes the card (D10 ruling 1).
+        # this refusal cannot disagree. After it, Inventory deletes the card (D10 ruling 1).
         if card.moved_from:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "capture_built_on",
                 f"{join.said_place(inventory, box, index)} was moved here, so it is not a "
-                f"capture to undo. Move it back, or remove it from Manage box.",
+                f"capture to undo. Move it back, or delete it on Inventory.",
             )
         if key not in _open_sitting(inventory):
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "capture_built_on",
                 f"The sitting that took {join.said_place(inventory, box, index)} has ended, so "
-                f"the capture can no longer be undone. Remove it from Manage box instead.",
+                f"the capture can no longer be undone. Delete it on Inventory instead.",
             )
 
         if int(index) != newest:
