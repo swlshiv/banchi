@@ -5240,14 +5240,14 @@ def check_batch_floor_refusal_says_why(checks: Checks) -> None:
               "two batches with their own floors: neither is offered to go on its own", sentence)
     checks.ok(f"$1.00 for {names[3]}" in sentence and f"$3.00 for {names[4]}" in sentence,
               "two batches with their own floors: each floor is named with its batch", sentence)
-    checks.ok("one batch at a time" in sentence,
-              "two batches with their own floors: the next step is one batch at a time", sentence)
+    checks.ok("do one batch at a time" in sentence,
+              "two batches with their own floors: the next step is one batch at a time, and names no send", sentence)
 
     sentence, names = refused({3: "0.49", 4: "3.00", 5: ""})
     checks.ok(names[3] not in sentence,
               "a batch whose own floor is the store's is not named as differing", sentence)
-    checks.ok(f"send {names[4]} on its own" in sentence,
-              "the one batch that differs is offered to go on its own", sentence)
+    checks.ok(f"do {names[4]} on its own" in sentence,
+              "the one batch that differs is offered to go on its own, and names no send", sentence)
 
     # Noon UTC, so each date is the same in every US zone; the clock time is not asserted.
     apart = ("2026-03-10T12:00:00.000+00:00", "2026-03-20T12:00:00.000+00:00")
@@ -5257,8 +5257,8 @@ def check_batch_floor_refusal_says_why(checks: Checks) -> None:
               "two batches in one box: each floor is named with the time its batch was made", sentence)
 
     sentence, names = refused([(3, ""), (3, "3.00")], apart)
-    checks.ok(f"send the {names[3]} batch from Mar 20, 2026 at " in sentence,
-              "one of two batches in a box differs: the sentence says which one to send on its own", sentence)
+    checks.ok(f"do the {names[3]} batch from Mar 20, 2026 at " in sentence,
+              "one of two batches in a box differs: the sentence says which one to do on its own", sentence)
 
     sentence, names = refused([(3, "1.00"), (3, "3.00")], (apart[0], apart[0]))
     checks.ok("(number 1)" in sentence and "(number 2)" in sentence,
@@ -5894,8 +5894,8 @@ def check_hold_take_reads(checks: Checks) -> None:
                 answer = send_routes._empty_send_refusal(said, [], "sent", code)
                 checks.equal(answer.code, "not_sendable", "F: the press answers that nothing can go")
                 checks.ok(
-                    f"Articuno - 161/159 ({ARTICUNO_SKU}) is held" in str(answer),
-                    "F: the press's answer names the held card", str(answer),
+                    f"Articuno - 161/159 ({ARTICUNO_SKU}) is kept off TCGplayer" in str(answer),
+                    "F: the press's answer names the card as kept off TCGplayer", str(answer),
                 )
                 checks.ok(
                     "no fresh read of what is live at TCGplayer" in str(answer),
@@ -5911,8 +5911,8 @@ def check_hold_take_reads(checks: Checks) -> None:
         answer = send_routes._empty_send_refusal(said, [], "sent", code)
         detail = str((answer.data or {}).get("detail"))
         checks.ok(
-            "2 held cards have copies sent" in str(answer) and "no fresh read" in str(answer),
-            "two held cards with no fresh read: the press's answer counts them and names the cause", str(answer),
+            "2 cards you keep off TCGplayer have copies sent" in str(answer) and "no fresh read" in str(answer),
+            "two kept-off cards with no fresh read: the press's answer counts them and names the cause", str(answer),
         )
         checks.ok("Articuno" in detail and "Dunsparce" in detail, "and names both cards behind it", detail)
 
@@ -5928,6 +5928,20 @@ def check_hold_take_reads(checks: Checks) -> None:
         checks.ok(
             f"({ARTICUNO_SKU}) is on TCGplayer with no price" in str(answer),
             "the press's answer names the card and says it has no price, not that it was not read", str(answer),
+        )
+
+    # NEITHER CARD IS IN THE SELECTED RUN, so neither has a join price to write its row with.
+    with isolated_home():
+        other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "reverse_holo")])
+        hold(ARTICUNO_SKU)
+        hold(DUNSPARCE_SKU)
+        guard = other.path("live-read.csv")
+        guard.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 2}, unpriced=(ARTICUNO_SKU, DUNSPARCE_SKU)))
+        code, said, rows = emit(other, guard)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        checks.ok(
+            "2 cards you keep off TCGplayer are still for sale there with no price" in str(answer),
+            "two cards live with no price: the press's answer counts them as kept off TCGplayer", str(answer),
         )
 
     # ------------------------------------- a held SKU in no selected run (the store-wide worklist)
