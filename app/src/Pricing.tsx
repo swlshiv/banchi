@@ -697,11 +697,23 @@ function filedGroup(row: PricingSku, offer: LiveListing | undefined): LiveGroup 
   return own === 'needs_you' || offer.group === 'needs_you' ? 'needs_you' : 'suggested'
 }
 
-/** NEEDS YOU'S ONE SENTENCE. A card filed there for its live listing (`filedGroup`) may hold new copies that no tick
- *  holds. Rows whose copies do wait share the group, so the sentence names each card whose copies go: three at most,
- *  then a count. A name that another row here shares also gives the condition and number. */
-function needsYouLede(needs: readonly MergedSku[], listed: ReadonlyMap<string, unknown>): string {
-  const goes = needs.filter((row) => !listed.has(row.sku) && serverGroup(row) !== 'needs_you' && row.add_to_quantity > 0)
+/** NEEDS YOU'S ONE SENTENCE. New copies here may go with no tick and no price typed by the owner: a card filed for its
+ *  live listing (`filedGroup`), and a card whose price is a sent suggestion. Rows whose copies do wait share the group,
+ *  so the sentence names each card whose copies go: three at most, then a count. A name that another row here shares
+ *  also gives the condition and number. */
+function needsYouLede(
+  needs: readonly MergedSku[],
+  listed: ReadonlyMap<string, unknown>,
+  answerFor: (row: PricingSku) => unknown,
+  sentAtLoad: ReadonlySet<string>,
+): string {
+  const goes = needs.filter((row) => {
+    if (listed.has(row.sku) || row.add_to_quantity <= 0) return false
+    const answer = answerFor(row)
+    if (isWithheld(answer)) return false
+    /* A SENT SUGGESTION HOLDS NO COPY, and no tick is drawn for it. A price typed over it keeps the card named. */
+    return serverGroup(row) !== 'needs_you' || (sentAtLoad.has(row.sku) && typeof answer === 'string')
+  })
   if (goes.length === 0) return 'Nothing here goes until you tick it or type a price.'
   const nameOf = (row: MergedSku) => displayName(row.name, row.row['Number'] ?? '')
   const waits = new Set(needs.filter((row) => !goes.includes(row)).map(nameOf))
@@ -2140,6 +2152,13 @@ export function Pricing() {
     return { words: live ? 'Goes with the next send. Live copies take this price too.' : 'Goes with the next send.', tone: 'quiet', room }
   }
 
+  /* THE SENT SUGGESTIONS AS THE LOAD FOUND THEM, for the Needs You sentence: a price typed over one changes no line. */
+  const sentAtLoad = useMemo(
+    () => new Set(sentSuggestions),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load
+    [landed, book === null],
+  )
+
   /* THE ARRIVAL, TAKEN ONCE PER LOAD (`Arrival`), over every row, so a chip or a release that draws more finds theirs. */
   useEffect(() => {
     if (table === null || book === null) return
@@ -2698,14 +2717,14 @@ export function Pricing() {
     const groups: { head: string; rows: MergedSku[]; lede?: string }[] = filterHeld
       ? [{ head: titleCase('Kept off', true), lede: 'No send lists these. Release one to put it back.', rows: kept }]
       : [
-          { head: titleCase('Needs you', true), lede: needsYouLede(needs, listed), rows: needs },
+          { head: titleCase('Needs you', true), lede: needsYouLede(needs, listed, answerFor, sentAtLoad), rows: needs },
           { head: titleCase('Suggested changes', true), lede: 'Ticked rows and prices typed on this visit go. New copies go, ticked or not.', rows: suggested },
           { head: titleCase('Going at the rule', true), lede: 'New copies go at your rule, the floor or a price you chose.', rows: ready },
         ]
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
     for (const [why, group] of closed) groups.push({ head: why, rows: group })
     return groups
-  }, [arrival, rows, facetShape, facetPicks, facetOf, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad])
+  }, [arrival, rows, facetShape, facetPicks, facetOf, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad, sentAtLoad])
 
   const order = useMemo(() => drawn.flatMap((group) => group.rows.map((row) => row.sku)), [drawn])
 
@@ -4459,6 +4478,7 @@ export function Pricing() {
                     send={sendOn}
                     standing={standing}
                     unsent={savedOn(sku) !== null}
+                    sentSuggestion={readsAsSuggestion(sku.sku)}
                     flag={liveFlag(flagOf(sku, standing, source.locked(sku.sku) !== null, cut, own !== undefined), readView || oneList)}
                     typed={typedHere.has(sku.sku) || listedTyped[sku.sku] !== undefined}
                     suggestion={offered ?? suggestionFor(sku)}
@@ -4878,6 +4898,7 @@ function PricingRow({
   send,
   standing,
   unsent,
+  sentSuggestion,
   flag,
   typed,
   suggestion,
@@ -4923,6 +4944,8 @@ function PricingRow({
   standing: unknown
   /** The field holds a saved price that no press carries (`savedOn`). */
   unsent: boolean
+  /** A price this row holds is a sent suggestion, and not one the owner typed (`readsAsSuggestion`). */
+  sentSuggestion: boolean
   flag: Flag | null
   /** A price was typed on this row this visit. */
   typed: boolean
@@ -4989,6 +5012,8 @@ function PricingRow({
   onEdit: () => void
 }) {
   const withheld = isWithheld(standing)
+  /** How the price is drawn: as the owner's own only where he typed it. */
+  const answered = typeof standing === 'string' && !sentSuggestion ? 'typed' : 'suggested'
   const lockedWhy = source.locked(sku.sku)
   const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
   const first = sku.positions[0] ?? null
@@ -5052,7 +5077,7 @@ function PricingRow({
       style={{ '--i': index } as CSSProperties}
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
-      data-answer={withheld ? 'held' : typeof standing === 'string' ? 'typed' : 'suggested'}
+      data-answer={withheld ? 'held' : answered}
       data-cap={sku.at_cap ? 'full' : 'room'}
       data-listed={listed?.suggested ? 'true' : undefined}
       data-flag={flag?.kind}
@@ -5243,7 +5268,7 @@ function PricingRow({
       <div
         className="pricing-price pricing-col-price"
         data-float-price=""
-        data-answer={lockedWhy !== null ? 'locked' : withheld ? 'held' : typeof standing === 'string' ? 'typed' : 'suggested'}
+        data-answer={lockedWhy !== null ? 'locked' : withheld ? 'held' : answered}
       >
         {lockedWhy !== null ? (
           <span className="pricing-locked" title={lockedWhy}>
