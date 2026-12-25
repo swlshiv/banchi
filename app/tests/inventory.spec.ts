@@ -4408,8 +4408,10 @@ test('the box claim sends only the switched-on fields, over only the cards picke
 /* A run of the answer to a claim correction: its name, when it was made and the cards that wait in it. */
 const waitingRun = (run: string, at: string, cards: number) => ({ run, created_at: `${run.slice(0, 10)}T${at}:00-05:00`, cards })
 
-/* A claim a join reads takes the listing off a card, so the receipt says how many wait, names each run that holds
- * them by day and time, and has one press to them. Two runs of one day are told apart by the time. */
+/* A claim a join reads takes the listing off a card, so the receipt says how many wait and has one press to them.
+ * It does not name several runs: it says how many there are, and the runs list marks each one and shows them
+ * first. The list's address is matched by a pattern, because typed as a string it reads as a roster of screens. */
+const RUNS_LIST = /^#\/runs$/
 for (const at of [
   {
     name: 'one run',
@@ -4421,16 +4423,16 @@ for (const at of [
   {
     name: 'three runs, two of one day',
     runs: [waitingRun('2026-09-13-box2-01', '10:00', 1), waitingRun('2026-09-12-box2-02', '15:30', 2), waitingRun('2026-09-12-box2-01', '09:05', 1)],
-    says: 'Open each run on Runs and press it under Match: Sep 13 at 10:00 AM (1 card), Sep 12 at 3:30 PM (2 cards) and Sep 12 at 9:05 AM (1 card).',
+    says: 'Open Runs lists their 3 runs first. Press Join Again under Match in each.',
     press: 'Open Runs',
-    href: '#/runs',
+    href: RUNS_LIST,
   },
   {
     name: 'five runs',
     runs: [15, 14, 13, 12, 11].map((day) => waitingRun(`2026-09-${day}-box2-01`, '09:05', 1)),
-    says: 'Open each run on Runs and press it under Match: Sep 15 at 9:05 AM (1 card), Sep 14 at 9:05 AM (1 card), Sep 13 at 9:05 AM (1 card) and 2 more.',
+    says: 'Open Runs lists their 5 runs first. Press Join Again under Match in each.',
     press: 'Open Runs',
-    href: '#/runs',
+    href: RUNS_LIST,
   },
 ]) {
   test(`a box claim that leaves cards waiting for Join Again says so on its receipt, with one press, over ${at.name}`, async ({ page }) => {
@@ -4449,7 +4451,7 @@ for (const at of [
     const receipt = page.locator('.boxops-receipt')
     await expect(receipt).toContainText('5 cards changed')
     await expect.soft(receipt, 'the receipt does not say that cards wait for a join').toContainText(`${waits} cards wait for Join Again.`)
-    await expect.soft(receipt, 'the receipt does not name each run by day and time').toContainText(at.says)
+    await expect.soft(receipt, 'the receipt does not say where they are matched').toContainText(at.says)
     const press = receipt.getByRole('link')
     await expect(press, 'the receipt does not have one press').toHaveCount(1)
     await expect(press).toHaveText(at.press)

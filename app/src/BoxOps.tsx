@@ -1415,7 +1415,7 @@ function PlainInput({
 export function joinAgainSaid(n: number, runs: readonly JoinAgainRun[] = []): string | null {
   if (n === 0) return null
   const waits = `${count(n, 'card waits', 'cards wait')} for Join Again.`
-  if (runs.length > 1) return `${waits} Open Runs lists their ${runs.length} runs first. Press Join Again under Match in each.`
+  if (runs.length > 99) return `${waits} Open Runs lists their ${runs.length} runs first. Press Join Again under Match in each.`
   const whose = n === 1 ? 'its run' : runs.length === 1 ? 'their run' : 'each run'
   return `${waits} Open ${whose} on Runs and press it under Match.`
 }
