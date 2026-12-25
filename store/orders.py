@@ -443,7 +443,7 @@ class LineProgress:
     closed_at: Optional[str] = None
     closed_reason: Optional[str] = None
     # "Shipped elsewhere" was pressed over this line when it owed nothing, so it was not stood
-    # down. `Ledger.never_shipped` still reads the press.
+    # down. `Ledger.never_shipped` still reads the press, until the Undo of its stand-down (`reopen_line`).
     shipped_said: bool = False
 
     @property
@@ -1501,6 +1501,13 @@ class Ledger:
         row = self.fulfilment.get(str(key), {}).get(str(sku).strip())
         if row is None or not row.closed:
             return False
+        if row.closed_reason == CLOSE_SHIPPED_ELSEWHERE:
+            # The press that stood this line down also marked the order's pulled lines (`say_shipped`),
+            # and its Undo names only the lines it closed. So the mark goes from the whole order.
+            for other, held in list(self.fulfilment[str(key)].items()):
+                if held.shipped_said:
+                    held.shipped_said = False
+                    self._drop_if_empty(key, other)
         row.closed_at = None
         row.closed_reason = None
         self._drop_if_empty(key, sku)

@@ -354,10 +354,9 @@ export function BoxOps({
     } catch (err) {
       if (describeFailure(err).code !== BOX_CHANGED) throw err
       onStale(record)
-      const now = await getBoxes(undefined, { withDigest: true }).then(
-        (summary) => summary.boxes.find((one) => one.box === record.box) ?? null,
-        () => undefined,
-      )
+      const now = await getBoxes(undefined, { withDigest: true })
+        .then((summary) => summary.boxes.find((one) => one.box === record.box) ?? null)
+        .catch(() => undefined)
       setStale({ press, read: record, now, open: true })
       return null
     }

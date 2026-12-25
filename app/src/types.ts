@@ -4144,8 +4144,10 @@ export type OrderCloseResult = {
   still_open: number
   /** The lines a close moved, which its Undo sends back. Empty on an undo. */
   closed?: ClosedLine[]
-  /** The lines a close left alone because they owe nothing: another screen pulled them. */
+  /** The lines a close left alone because they owe nothing and a copy of each was pulled. */
   pulled?: ClosedLine[]
+  /** The lines a close left alone because they were filled by hand alone: no card of them was pulled. */
+  filled?: ClosedLine[]
   /** The lines a close left alone because they were stood down already, each with the reason it keeps. */
   kept?: (ClosedLine & { reason: OrderCloseReason | null })[]
   /** The lines an undo could not reopen, because they have left their order since. Empty on a close. */

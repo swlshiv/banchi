@@ -16620,8 +16620,9 @@ def do_order_close(payload: dict) -> dict:
     then refused would leave the operator unable to tell which 40.
 
     A CLOSE LEAVES A CLOSED LINE AS IT WAS, and names it under `kept` with the reason it holds. A line
-    that owes nothing (another screen pulled it) is not stood down either, and is named under `pulled`;
-    "Shipped elsewhere" over it is still remembered (`Ledger.say_shipped`). The exception is
+    that owes nothing is not stood down either. It is named under `pulled` where a copy of it was pulled,
+    and under `filled` where it was filled by hand alone. "Shipped elsewhere" over a pulled line is still
+    remembered (`Ledger.say_shipped`). The exception is
     `order_not_shipping`, which names filled lines so their cards are held back (D113). Every close
     answers `closed`, the `{source, number, sku}` it moved: the Undo sends those back as `lines`. An undo has no
     ceiling of its own, because it must take back whatever one press closed. A line that has left
@@ -16769,6 +16770,7 @@ def do_order_close(payload: dict) -> dict:
         lines = 0
         closed: List[dict] = []
         pulled: List[dict] = []
+        filled: List[dict] = []
         kept: List[dict] = []
         for key, sku in aimed:
             record = ledger.orders.get(key)
@@ -16785,6 +16787,10 @@ def do_order_close(payload: dict) -> dict:
                         kept.append(dict(_closed_line(record, line.sku), reason=row.closed_reason))
                         continue
                     if reason != order_store.CLOSE_ORDER_NOT_SHIPPING and not ledger.outstanding(key, line.sku):
+                        # A line with no pulled copy was filled by hand: no card of it was sold here.
+                        if not row.copies:
+                            filled.append(_closed_line(record, line.sku))
+                            continue
                         pulled.append(_closed_line(record, line.sku))
                         if reason == order_store.CLOSE_SHIPPED_ELSEWHERE:
                             ledger.say_shipped(key, line.sku)
@@ -16806,6 +16812,7 @@ def do_order_close(payload: dict) -> dict:
             "lines": int(lines),
             "closed": closed,
             "pulled": pulled,
+            "filled": filled,
             "kept": kept,
             "not_reopened": not_reopened,
             "reason": reason or None,

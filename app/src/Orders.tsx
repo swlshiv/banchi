@@ -1246,27 +1246,32 @@ const SHOW_IT_AGAIN = {
   },
 }
 
-/** What a stand-down left as it was because another screen got there first (`pulled`, `kept`), of the lines this screen
- *  showed as open. `beside` rides the receipt of a press that moved something, `alone` is the refusal of one that did
+/** What a stand-down left as it was because another screen got there first (`pulled`, `filled`, `kept`), of the lines
+ *  this screen showed as open. `beside` rides the receipt of a press that moved something, `alone` is the refusal of one that did
  *  not. Null where the press found the lines as this screen showed them. */
 function skippedSaid(done: OrderCloseResult, shown: ReadonlySet<string>, names: ReadonlyMap<string, string>, what: 'order' | 'line') {
   const at = (line: ClosedLine) => `${line.source}:${line.number}/${line.sku}`
   const pulled = (done.pulled ?? []).filter((line) => shown.has(at(line)))
+  const filled = (done.filled ?? []).filter((line) => shown.has(at(line)))
   const kept = (done.kept ?? []).filter((line) => shown.has(at(line)))
-  if (pulled.length === 0 && kept.length === 0) return null
+  if (pulled.length === 0 && filled.length === 0 && kept.length === 0) return null
   const named = (lines: readonly ClosedLine[]) => lines.map((line) => names.get(at(line)) ?? 'One card')[0]
   const pulledSaid = pulled.length === 0 ? null : pulled.length === 1 ? `${named(pulled)} was already pulled, so it stays sold.` : `${pulled.length} lines were already pulled, so they stay sold.`
+  const filledSaid = filled.length === 0 ? null : filled.length === 1 ? `${named(filled)} was already marked as sent, so it was not stood down.` : `${filled.length} lines were already marked as sent, so they were not stood down.`
   const keptSaid = kept.length === 0 ? null : kept.length === 1 ? `${named(kept)} was already stood down, so it keeps its first reason.` : `${kept.length} lines were already stood down, so they keep their first reason.`
   const reasons = [...new Set(kept.map((line) => line.reason))]
   const [reason] = reasons
   const allPulled = what === 'order' ? 'Every copy of this order was pulled in another window. Those cards stay sold.' : 'This card was pulled in another window, so it stays sold.'
+  const allFilled = what === 'order' ? 'Every copy of this order was marked as sent in another window.' : 'This line was marked as sent in another window, so it was not stood down.'
   const allKept =
     reasons.length === 1 && reason
       ? `This ${what} was already stood down in another window as ${STAND_DOWN_REASON_LABEL[reason]}. That reason stays.`
       : `This ${what} was already stood down in another window. Each line keeps its first reason.`
+  const parts = [pulledSaid, filledSaid, keptSaid].filter((part) => part !== null)
   return {
-    beside: [pulledSaid, keptSaid].filter((part) => part !== null).join(' '),
-    alone: (kept.length === 0 ? [allPulled] : pulled.length === 0 ? [allKept] : [pulledSaid, keptSaid]).join(' '),
+    beside: parts.join(' '),
+    /* One kind of answer speaks for the whole press. Two or more are each said. */
+    alone: parts.length > 1 ? parts.join(' ') : pulled.length > 0 ? allPulled : filled.length > 0 ? allFilled : allKept,
   }
 }
 
@@ -1280,7 +1285,7 @@ function ordersLeft(done: OrderCloseResult, shown: ReadonlySet<string>): number 
   const at = (line: ClosedLine) => `${line.source}:${line.number}/${line.sku}`
   const order = (line: ClosedLine) => `${line.source}:${line.number}`
   const closed = new Set((done.closed ?? []).map(order))
-  const skipped = [...(done.pulled ?? []), ...(done.kept ?? [])].filter((line) => shown.has(at(line)) && !closed.has(order(line)))
+  const skipped = [...(done.pulled ?? []), ...(done.filled ?? []), ...(done.kept ?? [])].filter((line) => shown.has(at(line)) && !closed.has(order(line)))
   return new Set(skipped.map(order)).size
 }
 
@@ -2611,13 +2616,14 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const done = await afterWrite(() => closeOrders(aim, reason))
         if (!live.current) return
         const left = ordersLeft(done, shown)
+        const how = (done.filled ?? []).some((line) => shown.has(`${line.source}:${line.number}/${line.sku}`)) ? 'pulled, sent or closed' : 'pulled or closed'
         if (done.moved === 0) {
           if (left === 0) sayNothingToStandDown('Those orders are already closed.')
-          else refuseStandDown('Those orders are already pulled or closed.')
+          else refuseStandDown(`Those orders are already ${how}.`)
           return
         }
         const receipt = `Stood down ${countOf(done.moved, 'order')}`
-        const leftSaid = left === 0 ? '' : left === 1 ? ' 1 order was already pulled or closed, and was left as it is.' : ` ${left} orders were already pulled or closed, and were left as they are.`
+        const leftSaid = left === 0 ? '' : left === 1 ? ` 1 order was already ${how}, and was left as it is.` : ` ${left} orders were already ${how}, and were left as they are.`
         toast({
           kind: 'receipt',
           icon: 'check',
@@ -2804,6 +2810,12 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const aim = [{ source: order.source, number: order.number, sku: line.sku }]
         const done = await afterWrite(() => closeLines(aim, reason))
         if (!live.current) return
+        /* A line this screen already drew as stood down is no news of another window. Nothing moved, so no Undo. */
+        const first = done.kept?.[0]
+        if (first !== undefined && order.progress.some((row) => row.sku === line.sku && row.closed_at != null)) {
+          sayNothingToStandDown(first.reason === null ? 'This line is already stood down.' : `This line is already stood down as ${STAND_DOWN_REASON_LABEL[first.reason]}. That reason stays.`)
+          return
+        }
         const skipped = skippedSaid(done, new Set([`${order.source}:${order.number}/${line.sku}`]), names, 'line')
         if (skipped !== null) {
           refuseStandDown(skipped.alone)
