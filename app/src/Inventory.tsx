@@ -1852,7 +1852,7 @@ function Action({
      and leads there. The row claims no place while that is being read, or could not be. */
   if (copy.state === 'moved') {
     if (primary || moved === null || moved.of !== copy.key) return null
-    if (moved.at === 'deleted') return <span className="card-locations-now">Not in any box now</span>
+    if (moved.at === 'deleted') return null
     if (moved.at === 'reading' || moved.at === 'unread' || moved.at === 'lost' || moved.card.place === undefined) return null
     return <GoToNow how={moved.at} place={moved.card.place} onPress={moved.show} />
   }
