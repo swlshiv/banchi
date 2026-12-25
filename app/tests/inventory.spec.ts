@@ -4210,7 +4210,9 @@ test('the box panel draws its census as bn-stat figures, not the old dotted line
 })
 
 for (const reading of [
-  { at: '2026-05-28T12:00:00Z', age: 'far past recent', said: /^115 days( ago)?$/ },
+  /* Past the recent bound the line names what is that old: a bare "115 days" under Listing-held says nothing. The
+     age is the oldest reading in the whole store, so it is said as that and never as when this box was read. */
+  { at: '2026-05-28T12:00:00Z', age: 'far past recent', said: /^(?!.*recent)(?=.*\boldest\b).*\b115 days\b/i },
   { at: '2026-09-20T07:00:00Z', age: 'five hours old', said: /^Recent, 5 hours$/ },
 ]) {
   test(`the box sheet says a listing reading that is ${reading.age} by its age`, async ({ page }) => {
@@ -4219,7 +4221,20 @@ for (const reading of [
       listings: { '8937370': { sku: '8937370', condition: 'Near Mint', pushed: 0, staged: 0, live: 3, at: reading.at, staged_at: null, live_as_of: reading.at, sold_here: 0, sold_here_at: null } },
     })
     await openBoxOps(page)
-    await expect(page.locator('.bn-set-census-cell', { hasText: 'Listing-held' }).locator('.bn-set-census-note')).toHaveText(reading.said)
+    const note = page.locator('.bn-set-census-cell', { hasText: 'Listing-held' }).locator('.bn-set-census-note')
+    await expect(note).toHaveText(reading.said)
+    /* The note is one line of its tile, so the tile row keeps its height. */
+    for (const width of [1440, 820]) {
+      await setViewport(page, { width, height: 900 })
+      await settleFonts(page)
+      await expect(note).toBeVisible()
+      const lines = await note.locator('.boxops-readbound').evaluate((said) => {
+        const range = document.createRange()
+        range.selectNodeContents(said)
+        return new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size
+      })
+      expect.soft(lines, `the reading line wraps in its tile at ${width}`).toBe(1)
+    }
   })
 }
 
@@ -5562,7 +5577,7 @@ test('a card that never had a photograph asks for none and says so, not that a f
 
 /** A store where Eiscue left box 2 for box 7. The record it left is the one `store/master.py:move_card` writes: no
  *  SKU, condition, capture id or photo, and a `moved:` name. So the search answers it apart from the card itself. */
-async function openOnMovedRecord(page: Page, change: (cards: Cards) => void = () => {}) {
+async function openOnMovedRecord(page: Page, change: (cards: Cards) => void = () => {}, boxes = TWO_BOXES) {
   const cid = 'ab'.repeat(32)
   const eiscue = { name: 'Eiscue', sectionStart: 1, section: 1 }
   const cards = {
@@ -5576,7 +5591,7 @@ async function openOnMovedRecord(page: Page, change: (cards: Cards) => void = ()
     '7/41': card({ ...eiscue, index: 41, box: 7, boxName: 'ME01 spares', boxTotal: 41, state: 'identified', sku: '8937371', sectionEnd: 41, cid }),
   } as unknown as Cards
   change(cards)
-  await open(page, TWO_BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  await open(page, boxes, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, { route: '/#/inventory?box=2' })
   await expandAll(page)
 }
 
@@ -5636,21 +5651,102 @@ for (const [links, change] of [
     await expect(page.locator('.card-locations-row.is-current'), 'the row claims that no box holds the card').not.toContainText('Not in any box now')
     await pane.getByRole('button', { name: 'Search by Name' }).click()
     await expect(page.getByRole('searchbox'), 'the search was not made for the card’s name').toHaveValue('Eiscue')
+
+    /* PRESSED AGAIN, WITH THE SEARCH ALREADY HOLDING THE NAME, on a record the search still shows: the press must still
+       show something. Accepted: the search field takes the hand, another record or other words in the pane, or a message.
+       Only where the record's box holds no card under the name: elsewhere the first search hands the pane to the matches. */
+    if (links !== 'end at no card') return
+    /* The box rail has its own read of the search, and this is its landing. */
+    await expect(page.locator('.browse-boxcell[aria-label^="ME01 spares"]')).toContainText('No match')
+    await expect(page.locator('.browse-row', { hasText: 'Eiscue' }), 'the search does not show the record').toHaveCount(1)
+    await expect(pane).toContainText(/cannot follow this card's moves/i)
+    await afterPaint(page)
+    const shown = () =>
+      page.evaluate(() =>
+        JSON.stringify([
+          document.querySelector('.card-locations-row.is-current .card-locations-identity')?.getAttribute('aria-label') ?? null,
+          document.querySelector('.browse-absent')?.textContent ?? null,
+          document.querySelectorAll('.bn-toast').length,
+          document.activeElement?.matches('input[type="search"], [role="searchbox"]') === true,
+        ]),
+      )
+    const before = await shown()
+    await pane.getByRole('button', { name: 'Search by Name' }).click()
+    await expect.poll(shown, { message: 'Search by Name changed nothing when the search already held the name' }).not.toBe(before)
   })
 }
 
+/* At 820 the sentence wraps, and a box's number must not stand on a line by itself. Where a line breaks depends on the
+ * fonts of the machine, so the pane's own paragraph is given box names of many lengths. */
+test('the moved sentence never leaves a box’s number alone on a line at 820 wide', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  const named = { boxes: TWO_BOXES.boxes.map((box) => (box.box === 7 ? { ...box, name: 'BOX 2 ROW 3' } : box)) }
+  await openOnMovedRecord(page, () => {}, named)
+  await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
+  const said = page.locator('.browse-absent .absent-photo p')
+  await expect(said).toContainText('BOX 2 ROW 3')
+  await page.evaluate(() => document.fonts.ready)
+  const alone = await said.evaluate((p) => {
+    const written = p.textContent ?? ''
+    const found: string[] = []
+    for (let length = 1; length <= 18; length += 1) {
+      const name = `${'SHELVES AND DRAWERS'.slice(0, length).trim()} ROW 3`
+      p.textContent = written.replace('BOX 2 ROW 3', name)
+      const node = p.firstChild!
+      const tops = [...p.textContent.matchAll(/\S+/g)].map((word) => {
+        const range = document.createRange()
+        range.setStart(node, word.index)
+        range.setEnd(node, word.index + word[0].length)
+        return range.getBoundingClientRect().top
+      })
+      const last = tops[tops.length - 1]!
+      if (tops.filter((top) => Math.abs(top - last) < 4).length === 1) found.push(name)
+    }
+    p.textContent = written
+    return found
+  })
+  expect(alone, 'these box names leave the number alone on the last line').toEqual([])
+})
+
 test('a moved record whose card could not be read offers Try Again, and it leads to the card', async ({ page }) => {
   let down = true
-  await openOnMovedRecord(page)
-  await page.route(/\/inventory\/7(\?.*)?$/, (route) =>
-    down ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }) : route.fallback(),
-  )
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  /* At 820, with this name, the sentence for a failed read is the longest the pane says: the press is measured there. */
+  await setViewport(page, { width: 820, height: 1180 })
+  const named = { boxes: TWO_BOXES.boxes.map((box) => (box.box === 7 ? { ...box, name: 'BOX 2 ROW 3' } : box)) }
+  /* The store names where the links end (`stands_at`). The first hop names another box, which the pane must not say. */
+  await openOnMovedRecord(page, (cards) => {
+    cards['2/4']!.moved_to = '2/99'
+    cards['2/4']!.stands_at = '7/41'
+  }, named)
+  await page.route(/\/inventory\/7(\?.*)?$/, async (route) => {
+    await held
+    return down ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }) : route.fallback()
+  })
   await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
   const pane = page.locator('.browse-absent')
+  await expect(pane.getByRole('button', { name: 'Show Card' }), 'the read is not out').toBeDisabled()
+  /* The press's top inside the pane. */
+  const pressTop = async (name: string) => {
+    await settleFonts(page)
+    const press = await pane.getByRole('button', { name }).boundingBox()
+    return Math.round(press!.y - (await pane.boundingBox())!.y)
+  }
+  const whileReading = await pressTop('Show Card')
+  await expect.soft(pane, 'the box is not named while the card is being read').toContainText('BOX 2 ROW 3')
+  await expect.soft(pane, 'the first hop is named, not the box the card stands in').not.toContainText(/ME01 commons|another box/)
+  answer()
   await expect(pane, 'the failed read is not said').toContainText('could not be read')
+  await expect(pane, 'the box is not named after the read failed').toContainText('BOX 2 ROW 3')
+  expect.soft(await pressTop('Try Again'), 'the press moved when the read failed').toBe(whileReading)
   down = false
   await pane.getByRole('button', { name: 'Try Again' }).click()
-  await expect(pane, 'Try Again did not read where the card is').toContainText('moved to ME01 spares')
+  await expect(pane.getByRole('button', { name: 'Show Card' }), 'Try Again did not read where the card is').toBeEnabled()
+  await expect(pane).toContainText('moved to BOX 2 ROW 3')
+  expect(await pressTop('Show Card'), 'the press moved once the card was found').toBe(whileReading)
 })
 
 for (const [state, words] of [['sold', 'Sold from'], ['retired', 'Retired from']] as const) {
@@ -7019,23 +7115,30 @@ for (const [press, code, how] of [
     await expect(told, `nothing says the card is ${how}`).toContainText('Bring this card back')
     await expect(told, 'the toast does not say which press failed').toContainText(press === 'Retire' ? 'This press did not retire' : 'This press did not mark')
     await expect(told.getByRole('button', { name: 'Show Card' }), 'the refusal offers no way to the card').toBeVisible()
+    /* A sale of a retired card is still owed once the card is back. A retire of a sold card owes no sale. */
+    const sellAfter = /Bring this card back[\s\S]*\bmark\b[^.]*\bsold\b/i
+    if (press === 'Mark Sold') await expect(told, 'the toast does not say to mark it sold once it is back').toContainText(sellAfter)
+    else await expect(told, 'the toast says to mark a sold card sold again').not.toContainText(sellAfter)
   })
 }
 
 for (const gone of [
-  { what: 'a sold card', how: 'sold', name: 'Inteleon', says: 'It is sold.', leads: /Box 2, Section 2, Card / },
-  { what: 'a sold card with no name', how: 'sold', name: null, says: 'It is sold.', leads: /Box 2, Section 2, Card / },
-  { what: 'a card that already moved', how: 'moved', name: 'Inteleon', says: 'It has already moved. Show the card to see where it is.', leads: /^Box 7, Section 1, Card 41$/ },
+  { what: 'a sold card', how: 'sold', name: 'Inteleon', says: 'It is sold.', leads: /Box 2, Section 2, Card /, cid: '', alone: false },
+  { what: 'a sold card with no name', how: 'sold', name: null, says: 'It is sold.', leads: /Box 2, Section 2, Card /, cid: '', alone: false },
+  { what: 'a card that already moved', how: 'moved', name: 'Inteleon', says: 'It has already moved. Show the card to see where it is.', leads: /^Box 7, Section 1, Card 41$/, cid: 'inteleon-cid', alone: false },
+  /* The hand pick is that one card, so nothing is left in it. */
+  { what: 'the only card picked', how: 'sold', name: 'Inteleon', says: 'It is sold.', leads: /Box 2, Section 2, Card /, cid: '', alone: true },
 ] as const) {
   test(`the box sheet’s Move refused for ${gone.what} names it and leads there`, async ({ page }) => {
-    const { cards } = await openAimed(page)
+    /* A moved card is named at its new place, so only its cid finds it in the pick. */
+    const { cards } = await openAimed(page, gone.cid === '' ? {} : { '2/6': inteleon({ index: 6, at: 4, section: 2, sectionStart: 4, sectionEnd: 5, cid: gone.cid }) })
     await page.route(/\/inventory\/2\/move$/, async (route) => {
       const moved = gone.how === 'moved'
       cards['2/6'] = moved
         ? ({ ...inteleon({ index: 6, at: 4, state: 'moved', section: 2, sectionStart: 4, sectionEnd: 5 }), moved_to: '7/41' } as Cards[string])
         : card({ index: 6, at: 4, state: 'sold', name: 'Inteleon', sku: '8937373', section: 2, sectionStart: 4, sectionEnd: 5 })
-      if (moved) cards['7/41'] = inteleon(IN_SPARES)
-      const left = { how: gone.how, box: moved ? 7 : 2, index: moved ? 41 : 6, cid: '', name: gone.name }
+      if (moved) cards['7/41'] = inteleon({ ...IN_SPARES, cid: gone.cid })
+      const left = { how: gone.how, box: moved ? 7 : 2, index: moved ? 41 : 6, cid: gone.cid, name: gone.name }
       await route.fulfill({
         status: 409,
         json: { error: { code: `card_${gone.how}`, message: 'The server’s own words.', data: { left } } },
@@ -7043,16 +7146,42 @@ for (const gone of [
     })
     await openBoxOps(page)
     await page.getByRole('button', { name: /^Move,/ }).click()
+    /* A hand pick of Inteleon, which is the one that has left, and beside it the first card unless it is alone. */
+    await page.locator('.bn-set-picker').getByRole('button', { name: 'Some cards' }).click()
+    await page.locator('.bn-set-picker').getByRole('button', { name: 'None' }).click()
+    const picks = page.locator('.bn-set-picker-card')
+    const kept = (await picks.nth(0).innerText()).trim()
+    if (!gone.alone) await picks.nth(0).locator('input').check()
+    await picks.nth(3).locator('input').check()
     await page.locator('.bn-field .bn-pick').click()
     await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
     await page.locator('.bn-section-pick-item').click()
     await page.locator('.boxops-sheet').getByRole('button', { name: 'Move', exact: true }).click()
 
-    const told = standingToasts(page).filter({ hasText: `because of ${gone.name ?? 'a card with no name'}.` })
+    const title = gone.alone ? `This press did not move ${gone.name}.` : `because of ${gone.name ?? 'a card with no name'}.`
+    const told = standingToasts(page).filter({ hasText: title })
     await expect(told, 'the refusal does not say what happened to the card').toContainText(gone.says)
-    await expect(page.locator('.boxops-sheet'), 'the sheet stays over the card').toHaveCount(0)
     await told.getByRole('button', { name: 'Show Card' }).click()
     await expect(currentIdentity(page), 'Show Card did not land on the card').toHaveAttribute('aria-label', gone.leads)
+    await expect(page.locator('.boxops-sheet'), 'the sheet stays over the card').toHaveCount(0)
+
+    /* THE CHOICES ARE STILL THERE: back on the box, its Move holds the hand pick, the destination and the section. */
+    await page.locator('.browse-boxcell[aria-label^="ME01 commons"]').click()
+    await page.getByRole('button', { name: 'Manage' }).click()
+    const sheet = page.locator('.boxops-sheet')
+    const moveRow = sheet.getByRole('button', { name: /^Move,/ })
+    await expect(moveRow.or(sheet.locator('.bn-set-picker')).first()).toBeVisible()
+    if (await moveRow.isVisible()) await moveRow.click()
+    await expect(sheet.locator('.bn-field .bn-pick-value'), 'the destination box is lost').toHaveText('ME01 spares')
+    await expect(sheet.locator('.bn-section-pick-item input:checked, .bn-section-pick-item[aria-checked="true"], .bn-section-pick-item[aria-pressed="true"]'), 'the section pick is lost').toHaveCount(1)
+    if (gone.alone) {
+      await expect(sheet, 'an empty pick is not said').toContainText('No card is picked.')
+      await expect(sheet, 'an empty pick is said as the whole box').not.toContainText('Moves all')
+      return
+    }
+    await expect(sheet.locator('.bn-set-picker-card').filter({ hasText: kept }).locator('input'), 'the hand pick is lost').toBeChecked()
+    /* The card that left is out of the pick: kept there, unseen, it would refuse every next press. */
+    await expect(sheet, 'the pick is not the one card that stayed').toContainText('Moves the 1 selected card.')
   })
 }
 
@@ -11924,7 +12053,7 @@ test('a listing confirmation the server refuses as already confirmed is followed
  *  inside that shift goes down on one card's Move and comes up on the next card's. The waits run in the order the walk moves:
  *  the rail, the banner, then the walk's own row. The banner has its own wait because the walk's row flips a few frames after
  *  the banner leaves, not in the same frame. */
-async function searchStacked(page: Page): Promise<string[]> {
+async function searchStacked(page: Page, copies = 6): Promise<string[]> {
   await expandAll(page)
   await page.getByRole('searchbox').fill('Thievul')
   await expect(page.locator('.browse-boxcell[aria-current="true"]'), 'the walk is on box 7').toHaveAttribute('aria-label', /^ME01 spares/)
@@ -11934,7 +12063,7 @@ async function searchStacked(page: Page): Promise<string[]> {
     'Box 7, Section 1, Card 38',
   )
   const labels = page.locator('.card-locations-row .card-locations-identity')
-  await expect(labels).toHaveCount(6)
+  await expect(labels).toHaveCount(copies)
   await expect(labels.nth(0)).toHaveAttribute('aria-label', 'Box 7, Section 1, Card 38')
   return copyOrder(page)
 }
@@ -12007,10 +12136,10 @@ test('a retire a damaged store fails names the store, says it may have saved, an
   await expectUnconfirmedToast(page, 'The store did not confirm the retirement', causeNamed('.+, Box 7, Section 1, Card 39', STORE_DAMAGED))
 })
 
-/** THE MOCK'S ANSWER TO A SECOND MOVE OF A COMMITTED COPY, worded as the aim refusal words its `card_changed` answer. The place
- *  is a sample: the real one is `pipeline/join.py`'s `said_place`, and `harness/tests/t7/undo_built_on.py` pins the whole sentence. */
-const MOVED_AIM_REFUSAL =
-  'ME01 spares, Section 1, Card 39 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
+/** THE MOCK'S ANSWER TO A SECOND MOVE OF A COMMITTED COPY, as `do_move_card` words its `card_moved` answer and names the card in
+ *  `data.left`. The places are samples: the real ones are `pipeline/join.py`'s `said_place`. */
+const MOVED_AGAIN_REFUSAL =
+  'ME01 spares, Section 1, Card 39 was moved to ME01 commons, Section 1, Card 41. Use the card at ME01 commons, Section 1, Card 41 instead.'
 /* The copy Box 7 holds at Card 39 names its cid, so the aim of each press has a value to check. */
 const STACKED_39_CID = 'e7'.repeat(32)
 
@@ -12033,20 +12162,23 @@ async function openStackedMove(page: Page, failure = didNotAnswer): Promise<{ wi
     ),
   }
   /* ONLY THE FIRST PRESS COMMITS. The dialog's Move after a 5xx is the second press, aimed at the copy's own capture_id: the committed
-     move cleared that id from the tombstone (`store/master.py`'s `move_card`), and `do_move_card` checks the aim before the state. */
+     move left a tombstone there, which `do_move_card` answers as moved. */
   let presses = 0
   const wire = await open(page, boxes, store, () => PRICING, SALE, {
     route: '/#/inventory?box=2',
     hideSold: true,
     move: (box, index) => {
       presses += 1
-      if (presses > 1) return { status: 409, body: { error: { code: 'card_changed', message: MOVED_AIM_REFUSAL } } }
+      if (presses > 1) {
+        const left = { how: 'moved', box: 2, index: 41, cid: STACKED_39_CID, name: 'Thievul' }
+        return { status: 409, body: { error: { code: 'card_moved', message: MOVED_AGAIN_REFUSAL, data: { left } } } }
+      }
       moveOut(`${box}/${index}`)
       const tombstone = store.cards[`${box}/${index}`]
       if (tombstone !== undefined) tombstone.capture_id = null
       store.cards['2/41'] = card({
         index: 41, at: 41, state: 'identified', name: 'Thievul', sku: '8937370',
-        section: 1, sectionStart: 1, sectionEnd: 60, box: 2, boxName: 'ME01 commons', boxTotal: 60,
+        section: 1, sectionStart: 1, sectionEnd: 60, box: 2, boxName: 'ME01 commons', boxTotal: 60, cid: STACKED_39_CID,
       })
       return failure()
     },
@@ -12122,9 +12254,9 @@ test('a move the full disk fails names the disk, says it may have saved, and off
 })
 
 
-test('a move the server fails with a 5xx, pressed again in the dialog, is refused on its aim and the dialog says why', async ({ page }) => {
-  /* THE DIALOG STAYS OPEN AFTER A 5XX, so its own Move is the second press. That press goes out with the copy's own cid, which the
-     committed move cleared from the tombstone, so the server refuses on the aim. */
+test('a move the server fails with a 5xx, pressed again in the dialog, says the card moved and leads to it', async ({ page }) => {
+  /* THE DIALOG STAYS OPEN AFTER A 5XX, so its own Move is the second press. That press goes out with the copy's own cid, and the
+     server answers that the card moved and where it stands. */
   const { wire } = await openStackedMove(page)
   await pressStackedMove(page)
   const dialog = page.getByRole('dialog', { name: /^Move/ })
@@ -12133,7 +12265,12 @@ test('a move the server fails with a 5xx, pressed again in the dialog, is refuse
   await expect(move, 'Move is still enabled for the second press').toBeEnabled()
   await move.click()
 
-  await expect(dialog.locator('.bn-notice-text').filter({ hasText: /different card/i }), 'the refusal is not said inside the Move dialog').toHaveCount(1)
+  const told = standingToasts(page).filter({ has: page.getByRole('button', { name: 'Show Card' }) })
+  await expect(told, 'nothing says the card moved, with a way to it').toContainText(/\bmoved\b/i)
+  await expect(page.getByText(/different card|find it again/i), 'the screen says another card stands there').toHaveCount(0)
+  await expect(dialog, 'the dialog stays open over a card that has moved').toHaveCount(0)
+  await told.getByRole('button', { name: 'Show Card' }).click()
+  await expect(currentIdentity(page), 'Show Card did not land on the card').toHaveAttribute('aria-label', 'Box 2, Section 1, Card 41')
   const moves = wire.filter((entry) => entry.path.endsWith('/move'))
   expect(moves, 'the first press and the second both reach the move route').toHaveLength(2)
   expect(moves[1], 'the second press is aimed at the copy, with the cid the first one sent').toMatchObject({
@@ -12616,9 +12753,8 @@ test('a box whose last live match departs keeps the walk, rather than handing it
     route: '/#/inventory?box=2',
     hideSold: true,
   })
-  await page.getByRole('searchbox').fill('Thievul')
-  /* The fresh answer lands on box 7, which holds the most. Press box 2 to stand there. */
-  await expect(page.locator('.browse-boxcell[aria-current="true"]')).toHaveAttribute('aria-label', /^ME01 spares/)
+  /* The fresh answer lands on box 7, which holds the most. Wait for the walk to arrive, then press box 2 to stand there. */
+  await searchStacked(page, 4)
   await page.locator('.browse-boxcell[aria-label^="ME01 commons"]').click()
   await expect(page.locator('.browse-boxcell[aria-current="true"]')).toHaveAttribute('aria-label', /^ME01 commons/)
 
@@ -12679,23 +12815,10 @@ test('the control that re-ranks appearing moves no copy row', async ({ page }) =
     route: '/#/inventory?box=2',
     hideSold: true,
   })
-  await expandAll(page)
-  await page.getByRole('searchbox').fill('Thievul')
-  const rows = page.locator('.card-locations-row')
-  await expect(rows).toHaveCount(6)
+  /* BOXBROWSE'S RAIL SEARCH IS A SEPARATE `useSearch()` FROM THE COPIES LIST'S. A press before the rail and the walk have
+     arrived lets the rail's first answer land after the sale, and the walk jumps box. */
+  await searchStacked(page)
   await expect(page.locator('.browse-hero-rerank')).toHaveCount(0)
-  /* BOXBROWSE'S OWN RAIL SEARCH IS A SEPARATE `useSearch()` FROM THE COPIES LIST'S, and the
-     count above proves only the second one has settled. Waiting on it alone races the first:
-     it can still be mid-debounce when the press below fires, and its FIRST real answer — which
-     lands after the press purely by bad luck — is read as a re-rank the freeze failed to hold.
-     It is not: D132's "a fresh answer goes to the fullest box" is correct for a landing that
-     has never happened yet, and the box here is genuinely landing for the first time. Waiting
-     for the rail to name box 7 is what the sibling cases already do, and this one had dropped
-     it. Reproduced without this wait: the press lands before `filtered` ever turns true, the
-     shelf's very first fresh landing coincides with the post-sale re-read, and the walk jumps
-     box 2 -> box 7 — a real DOM remount, not a probe artifact, traced with a MutationObserver
-     and confirmed line-by-line against the shelf effect's own state. */
-  await expect(page.locator('.browse-boxcell').first()).toHaveAttribute('aria-label', /^ME01 spares/)
 
   /* `offsetTop` AND NOT A BOUNDING BOX, which is D313's own recorded trap one register over:
      Playwright scrolls a control into view before it clicks it, and this list is the thing that
