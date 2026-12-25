@@ -5412,7 +5412,7 @@ const closeAnswer = (moved: number, skip: Record<string, unknown>) => ({
   body: JSON.stringify({ undone: false, scope: 'lines', orders: 1, moved, lines: moved, closed: moved === 0 ? [] : [STOOD_BESIDE], not_reopened: [], reason: 'shipped_elsewhere', still_open: 1, ...skip }),
 })
 const SKIPS = [
-  { was: 'a pulled line says it was pulled', skip: { pulled: [SKIPPED_LINE] }, says: /pulled/i, never: /already closed/i },
+  { was: 'a pulled line says it was pulled', skip: { pulled: [{ ...SKIPPED_LINE, copies: 1, by_hand: 0 }] }, says: /pulled/i, never: /already closed|marked as sent/i },
   { was: 'a pulled line it noted as already shipped offers its Undo', skip: { pulled: [SKIPPED_LINE], said: [SKIPPED_LINE] }, says: /pulled/i, never: /already closed/i },
   { was: 'a line marked as sent says so', skip: { filled: [SKIPPED_LINE] }, says: /marked as sent/i, never: /pulled|stays? sold|already closed/i },
   { was: 'a stood-down line says it was stood down', skip: { kept: [{ ...SKIPPED_LINE, reason: 'not_shipping' }] }, says: /already stood down/i, never: /pulled|stays? sold|already closed/i },
@@ -5450,15 +5450,20 @@ for (const moved of [0, 1]) {
   }
 }
 
+/** A line of two copies as this screen read it, one of them pulled already. */
+const PULLED_BEFORE = { ...order().progress[0]!, wanted: 2, recorded: 1, outstanding: 1, copies: ['cap-before'] }
+
 /* `It Isn't Shipping` ON ONE LINE. A line this screen already draws as stood down is no news of another window. */
 const KEPT_LINE = { kept: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU, reason: 'not_shipping' }] }
-for (const { what, closedHere, skip, says, never } of [
+for (const { what, closedHere, pulledBefore, skip, says, never } of [
   { what: 'a line this screen already drew as stood down names no other window', closedHere: true, skip: KEPT_LINE, says: /already stood down as/i, never: /another window/i },
   { what: 'a line this screen showed as open names the other window', closedHere: false, skip: KEPT_LINE, says: /stood down in another window/i, never: /pulled|stays? sold/i },
   { what: 'a line another screen marked as sent never says it was pulled', closedHere: false, skip: { filled: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }] }, says: /marked as sent/i, never: /pulled|stays? sold/i },
+  /* The server lists a line with any pulled copy under `pulled`. The counts say the other screen only sent the rest. */
+  { what: 'a line pulled before this screen read it and then marked as sent never says it was pulled', closedHere: false, pulledBefore: true, skip: { pulled: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU, copies: 1, by_hand: 1 }] }, says: /marked as sent/i, never: /pulled|stays? sold/i },
 ]) {
   test(`It Isn't Shipping on ${what}, with no Undo`, async ({ page }) => {
-    const row = order().progress[0]!
+    const row = pulledBefore ? PULLED_BEFORE : order().progress[0]!
     const progress = [closedHere ? { ...row, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' as const } : row]
     const gone = line({ reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, sold: 3, picks: [] })
     await open(page, { orders: payloadOf([order({ progress })], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [gone] }]) })
@@ -5469,6 +5474,79 @@ for (const { what, closedHere, skip, says, never } of [
     await expect(page.locator('.bn-toast', { hasText: says }), 'the press says why nothing moved').toBeVisible()
     await expect(page.locator('.bn-toast', { hasText: never }), 'it never says what did not happen').toHaveCount(0)
     await expect(page.locator('.bn-toast button.bn-toast-action', { hasText: 'Undo' }), 'no Undo for a press that moved nothing').toHaveCount(0)
+  })
+}
+
+/* THE SAME LINE UNDER A WHOLE-ORDER PRESS AND A BACKLOG PRESS: the card was pulled before the read, so only the rest is news. */
+const SENT_REST = closeAnswer(0, { pulled: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU, copies: 1, by_hand: 1 }] })
+
+test('a whole-order stand-down of a part-pulled line marked as sent elsewhere says the rest was sent', async ({ page }) => {
+  await open(page, { orders: payloadOf([order({ wanted: 2, recorded: 1, progress: [PULLED_BEFORE] })], []) })
+  await page.route(/\/orders\/close$/, (route) => route.fulfill(SENT_REST))
+  await openManage(page)
+  await page.locator('.orders-manage-sheet').getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+
+  await expect(page.locator('.bn-toast', { hasText: 'Nothing to stand down' }), 'only the rest of the order was sent since the read').toContainText(
+    'The rest of this order was marked as sent in another window.',
+  )
+})
+
+test('a backlog stand-down of a part-pulled order marked as sent elsewhere says sent, not only pulled', async ({ page }) => {
+  const shipped = order({ status: 'Shipped - In Transit', wanted: 2, recorded: 1, progress: [PULLED_BEFORE] })
+  await open(page, { orders: payloadOf([shipped], []) })
+  await page.route(/\/orders\/close$/, (route) => route.fulfill(SENT_REST))
+  await openStore(page)
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+
+  await expect(page.locator('.bn-toast', { hasText: 'Those orders are already' }), 'the answer names what the other screen did').toContainText(
+    'Those orders are already pulled, sent or closed.',
+  )
+})
+
+/* A WHOLE ORDER THAT IS NOT SHIPPING HOLDS ITS PULLED CARDS BACK (`to_put_back`). The press names the cards pulled since
+ * this screen read the order, and none that it already showed. */
+const ONE_SINCE = 'Volcanion was already pulled. Put it back: it is listed under Put Back on this order.'
+const TWO_SINCE = '2 cards were already pulled. Put them back: they are listed under Put Back on this order.'
+for (const { what, shownPulled, copies, says } of [
+  { what: 'one card pulled since the screen read it', shownPulled: 0, copies: 1, says: ONE_SINCE },
+  { what: 'two cards pulled since the screen read it', shownPulled: 0, copies: 2, says: TWO_SINCE },
+  { what: 'no card for a pull the screen already showed', shownPulled: 1, copies: 1, says: null },
+]) {
+  test(`Cancelled or Refunded on a whole order says to put back ${what}`, async ({ page }) => {
+    const row = { ...PULLED_BEFORE, recorded: shownPulled, outstanding: 2 - shownPulled, copies: shownPulled === 0 ? [] : ['cap-before'] }
+    const at = { source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }
+    await open(page, { orders: payloadOf([order({ wanted: 2, recorded: shownPulled, progress: [row] })], []) })
+    await page.route(/\/orders\/close$/, (route) =>
+      route.fulfill(closeAnswer(1, { reason: 'order_not_shipping', closed: [at], to_put_back: [{ ...at, copies }] })),
+    )
+    await openManage(page)
+    await page.locator('.orders-manage-sheet').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+
+    const receipt = page.locator('.bn-toast-receipt')
+    await expect(receipt, 'control: the order was stood down').toContainText('Nothing was marked sold.')
+    if (says === null) await expect(receipt, 'a pull the screen showed is no news').not.toContainText('already pulled')
+    else await expect(receipt, 'the receipt names the cards to put back').toContainText(says)
+  })
+}
+
+/* A SALE UNDO REFUSED BECAUSE THE CARD WAS SOLD AGAIN is final, and its toast offers the store as it is now. */
+for (const by of ['its toast', 'the U key']) {
+  test(`a sale Undo by ${by} that is refused as sold again offers Show It Again`, async ({ page }) => {
+    const wire = await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(), pull: SPARE_PULL })
+    await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, { status: 409, code: 'sale_changed', message: 'The card was sold again.' })
+    await walkTakesKeys(page)
+    await page.keyboard.press('1')
+    await expect(page.locator('.bn-toast-receipt')).toBeVisible()
+    if (by === 'the U key') {
+      await page.getByRole('heading', { name: 'Orders' }).click()
+      await page.keyboard.press('u')
+    } else {
+      await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+    }
+
+    const refusal = page.locator('.bn-toast-refusal', { hasText: 'The card was not put back' })
+    await expect(refusal, 'control: the refusal is said').toBeVisible()
+    await expect(refusal.getByRole('button', { name: 'Show It Again' }), 'the refusal offers the store as it is now').toBeVisible()
   })
 }
 
