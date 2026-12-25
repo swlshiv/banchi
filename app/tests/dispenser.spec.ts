@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { sealEveryTest } from './shell'
-import { SAME_PICTURE, SAME_PICTURE_NEVER, SAME_PICTURE_SAID, linesSaying } from './canvasCamera'
+import { NOTHING_HELD_NEVER, SAME_PICTURE, SAME_PICTURE_SAID, linesSaying } from './canvasCamera'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
 import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
@@ -235,7 +235,8 @@ test('a picture the store already holds stops the dispenser, holds nothing, and 
   await expect(control(page, 'Start dispenser')).toBeEnabled({ timeout: 8_000 })
   expect((await writes(page)).at(-1)).toBe('MOTOR:STOP')
   await expect(page.locator('.capture-unsaved')).toHaveCount(0)
-  expect(await linesSaying(page, SAME_PICTURE_NEVER)).toBe(0)
+  // Card 2 saves, so the line may count the refused card as not saved. No photo is held for it.
+  expect(await linesSaying(page, NOTHING_HELD_NEVER), 'a refused picture is held, or said in machine words').toBe(0)
 })
 
 /* A stream that stands still usually repeats the card just saved, and the refusal's `data` is that card. */
@@ -941,14 +942,15 @@ for (const behind of [true, false]) {
     await expect.soft(note, 'under the stop the note leaves the card out').toContainText('The next card was not saved. Capture it after that S.')
     // Under the stop the banner is the one count. The lost card passed in front of the S, so it is not behind it.
     const stop = page.locator('.capture-halt')
-    await expect(stop.locator('.capture-halt-count')).toContainText('do what the note under Section says')
+    const order = '1 of them passed before S. Feed that one first, then do what the note under Section says for the rest.'
+    await expect.soft(stop.locator('.capture-halt-count'), 'the stop does not put the lost card and the S first').toContainText(order)
     await stop.getByRole('button', { name: 'Use the last section' }).click()
     await expect(stop).toHaveCount(0)
     await expect.soft(note, 'the answered stop miscounts the cards behind the S').toContainText(
       'The next card was not saved. Capture it after that S.',
     )
     const warn = page.locator('.capture-stage-warn')
-    await expect(warn).toContainText('1 of them passed before S. Feed that one first, then do what the note under Section says for the rest.')
+    await expect(warn, 'the viewfinder does not put the lost card and the S first').toContainText(order)
     await expect(warn, 'the card can be fed before the lost one').not.toContainText('Press S again first')
     expect(wire.posts(), 'card 2 was sent').toBe(2)
     expect(writesMade.opened()).toBe(0)

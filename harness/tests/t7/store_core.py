@@ -33,6 +33,7 @@ from pipeline import join
 # hand-built candidate seed the table first, through the real fold).
 from pipeline import skus as sku_pipeline
 from server import capture_server, pipeline_routes
+from store import clock as store_clock
 from store import db, files, master, photos, queues, rows
 from store.session import Store
 from scripts import serve
@@ -2339,7 +2340,9 @@ def check_boxes_and_listings(checks: Checks) -> None:
     # older file from cancelling it. Both halves flip, and the shape is kept so the two
     # readings sit side by side.
     before_stamp = listing.live_as_of
-    listing.sale()
+    # AFTER THE READING, which is dated far ahead: a sale the reading already holds is not counted.
+    with mock.patch.object(master, "now", lambda: "2999-03-01T00:00:00.000+00:00"):
+        listing.sale()
     checks.ok(
         listing.live_as_of == before_stamp
         and listing.live_as_of == "2999-01-01T00:00:00+00:00",
@@ -2363,6 +2366,28 @@ def check_boxes_and_listings(checks: Checks) -> None:
         "cannot split a file that landed between two sales",
     )
     listing.sale(undone=True)
+
+    # A SALE WITH A DATE AND NO TIME may have followed any reading of its day, so only a later day's
+    # reading holds it. The reading below is 1 PM Central on the day of the sale.
+    same_day = "2026-12-18T19:00:00+00:00"
+    for label, day in (("bare", "2026-12-18"), ("stored as noon", store_clock.utc_stamp("2026-12-18"))):
+        read_first = master.Listing(sku="read-first", live=5, live_as_of=same_day)
+        checks.equal(read_first.sale(at=day), 1, f"A DATE-ONLY SALE ({label}) is counted against a reading of that day")
+        dated = master.Listing(sku="date-only", live=5, live_as_of="2026-12-17T12:00:00+00:00")
+        dated.sale(at=day)
+        dated.sale(at="2026-12-20T12:00:00+00:00")
+        dated.observe_live(5, same_day)
+        checks.equal(dated.sold_here, 2, f"A READING OF THAT DAY keeps the date-only sale ({label}) counted")
+        dated.sale(undone=True, at=day)
+        checks.equal(dated.sold_here, 1, f"and its Undo gives back that one sale ({label})")
+        dated.sale(at=day)
+        dated.observe_live(5, "2026-12-19T12:00:00+00:00")
+        checks.equal(dated.sold_here, 1, f"control: the next day's reading holds the date-only sale ({label})")
+    timed = master.Listing(sku="timed", live=5, live_as_of=same_day)
+    checks.equal(
+        timed.sale(at="2026-12-18T17:00:00+00:00"), 0,
+        "control: a sale with a time before the reading of the same day is held by it",
+    )
     legacy = master.Listing.from_record(
         {"sku": "legacy", "live": 3, "at": "2026-09-01T12:00:00+00:00"}
     )
@@ -2406,10 +2431,16 @@ def check_boxes_and_listings(checks: Checks) -> None:
         "stamp where the last reading put it",
     )
     releasing.release(3)
-    checks.ok(
-        releasing.live == 0 and releasing.live_as_of == releasing.at
-        and releasing.live_as_of != "2020-01-01T00:00:00+00:00",
-        "and one that reached `live` dates the reading now — an observation like a sale",
+    checks.equal(
+        (releasing.live, releasing.live_as_of, releasing.released_at, releasing.live_observed_at),
+        (0, "2020-01-01T00:00:00+00:00", releasing.at, releasing.at),
+        "one that reached `live` is no reading from TCGplayer: `live_as_of` stays, and the "
+        "release has its own stamp",
+    )
+    checks.equal(
+        (releasing.observe_live(2, "2021-01-01T00:00:00+00:00"), releasing.live),
+        (master.KEPT, 0),
+        "AN EXPORT OLDER THAN THE RELEASE is still KEPT out, though it is newer than the reading",
     )
     checks.raises(
         master.UnknownState,

@@ -352,15 +352,16 @@ pressed then, or one that raises the stop for an expired pick, is still owed, be
 placed the divider. The note under Section says that no section was started, asks first for the
 cards that passed before that S, and stays after the answer until an S lands or the box changes.
 A card saved there that the note did not ask for changes it: it then says that the cards saved
-since are in an old section. A card saved there that the note did ask for leaves the passed total
-and the number before that S. The screen cannot tell that card from the next one, so the note
-then also says to capture a card from before S that is not captured yet. In
-motion mode the refused card may still be at the lens, so the answer photographs it again. It
-does not when anything since the card's press could have put another card there: a motion
-fire, a stall, a START of the dispenser or a change of trigger. Nor does it when another box is
-on screen, or while an S has no answer: that S may have written its divider, so the note's reload
-comes first. The stop then counts the card with the others. A held photo that `Retry saving`
-sends into a refusal stays held. The answer re-aims it.
+since are in an old section. No saved card lowers the passed total or the number before that S,
+because the screen cannot tell a card set aside from the next one. The lines then ask only for
+the cards not fed yet, and the note says to capture a card from before S that is not captured
+yet. In motion mode the refused card may still be at the lens, so the answer photographs it
+again. It does not when anything since the card's press could have put another card there: a
+motion fire, a stall, a START of the dispenser or a change of trigger. Nor does it when another
+box is on screen, when the card was pressed after an owed S, or while an S has no answer: that S
+may have written its divider, so the note's reload comes first. A later press of S that starts no
+section keeps that note. The stop then counts the card with the others. A held photo that
+`Retry saving` sends into a refusal stays held. The answer re-aims it.
 
 **A re-space that lands DURING a capture that itself succeeds** is caught a different way. The
 response's own `layout_token` and `section_div` are read back. If the token moved, the pick is

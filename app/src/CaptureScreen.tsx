@@ -386,6 +386,8 @@ type Halt =
       retake?: boolean
       /** The lens mark at the refused card's press. A different mark now means another card may be there. */
       lens?: string
+      /** The refused card's place among the presses: one pressed past an owed S goes after that S. */
+      press?: number
       /** The box is being read again, to see whether "Keep section N" can be offered. */
       reading?: boolean
     }
@@ -736,10 +738,13 @@ type Aim = { div: string | null; token: string | undefined }
 class SaveHeld extends Error {}
 /** A card pressed behind an S that did not confirm its divider: sent, it could file in front of it. */
 class SectionDropped extends Error {}
-/** A card saved after an S that started no section, as an undo has to take it back. `asked`: it met one of the
- *  note's asks. `counted`: it left the passed total. `spare`: it was lost or retaken, so in no count. `guessed`:
- *  the screen took it for an asked card and cannot know that it is one. */
-type Took = { id: string; asked: boolean; counted: boolean; spare: boolean; guessed: boolean }
+/** A saved card taken for one that the note asks for in front of an S that started no section, as an undo has to
+ *  take it back. `spare`: it was lost or retaken, so in no count. `guessed`: the screen cannot know it is that card. */
+type Took = { id: string; spare: boolean; guessed: boolean }
+/** Keeps only the note of an S with no answer. That S may have written its divider, so no press takes its words
+ *  down: a reload does, or an S that lands. */
+const unansweredOnly = <T extends { failed?: string }>(note: T | null): T | null =>
+  note?.failed === 'unanswered' ? note : null
 /** The box and section a card was aimed at when it was pressed: what a later refusal is about, whatever
  *  is on screen by then. */
 type AimedAt = { box: number; bid: number | null; section: SectionDetail | null }
@@ -1780,6 +1785,8 @@ export function CaptureScreen() {
       /** Why no section was started. A refused S wrote nothing. One with no answer may have written its divider,
        *  so no line says to press S again. A stopped one waits for a section to be chosen. */
       failed?: 'refused' | 'unanswered' | 'stopped'
+      /** For an S with no answer: the counted cards that passed before it, so they belong in the old section. */
+      before?: number
       /** S was pressed with a section stop up, or raised it. That S is owed like any other, so the line stays after
        *  the stop is answered. Its sentence is written at render. */
       atStop?: boolean
@@ -1794,23 +1801,17 @@ export function CaptureScreen() {
   /* The S that started no section: its box, and the last card pressed when the screen said so. A card pressed later
    * and saved there goes on without that S. `ahead`: how many cards the note asks for first, so those do not count.
    * `spare`: saves still to come that are in no count, of a lost card or one a stop's answer photographs. `took`:
-   * what each saved card did, so an undo takes it back. `taking`: a stop's answer is photographing one now. */
+   * the saved cards taken for asked ones, so an undo asks again. `taking`: a stop's answer is photographing one. */
   const owedSRef = useRef<{ box: number; after: number; ahead: number; spare: number; took: Took[]; taking?: boolean } | null>(null)
-  /* The saved cards of an S that started none, kept for an undo when another S there starts none either. */
-  const tookIn = useCallback(
-    (onBox: number): Took[] =>
-      owedSRef.current?.box === onBox ? owedSRef.current.took.map((took) => ({ ...took, asked: false })) : [],
-    [],
-  )
   /* A card that passes in `onBox` now goes behind an S: cards are counted behind one already, or one is owed there
    * with none behind it yet. */
   const sOwedIn = useCallback((onBox: number | null) => behindSRef.current > 0 || owedSRef.current?.box === onBox, [])
-  /* Set while the cards counted on screen include some an S has since caught up with: they are fed again, and only
-   * `Set aside` is left to press. */
+  /* Set while some of the cards counted on screen may be saved already, so the lines ask only for those not fed:
+   * an S has since caught up with them, or a card saved after an S that started none may be one of them. */
   const [caughtUp, setCaughtUp] = useState(false)
-  /* What had passed when the S now owed was pressed, so is in front of its divider, and is not saved since: `all`
-   * the cards on screen or held by a stop, the `stalls` among them, and the `stop`'s own. `refused`: the stop's
-   * refused card is in that last count already. */
+  /* What had passed when the S now owed was pressed, so is in front of its divider: `all` the cards on screen or
+   * held by a stop, the `stalls` among them, and the `stop`'s own. `refused`: the stop's refused card is in that
+   * last count already. */
   const [atS, setAtS] = useState({ all: 0, stalls: 0, stop: 0, refused: false })
   const atSRef = useRef(atS)
   atSRef.current = atS
@@ -1934,28 +1935,7 @@ export function CaptureScreen() {
   /* Whether a card waits on the owed S, and whether the stop's answer takes its card again. From the render too. */
   const behindOpen = useRef(false)
   const retakesOpen = useRef(false)
-  /* A counted card from in front of the owed S is saved: it leaves the passed total and the number before S. */
-  const countOut = useCallback((): boolean => {
-    const at = atSRef.current
-    if (at.all <= 0) return false
-    const stall = stallsOpen.current > 0 && at.stalls > 0 && (at.all <= at.stalls || declinedRef.current === 0)
-    if (!stall && declinedRef.current === 0) return false
-    const fewer = stall ? 1 : 0
-    // The refs move at once: a second answer can land before the next render.
-    atSRef.current = { ...at, all: at.all - 1, stalls: at.stalls - fewer }
-    if (stall) {
-      stallsOpen.current -= 1
-      setStallsSpent((n) => n + 1)
-    } else {
-      declinedRef.current -= 1
-      setDeclined((n) => n - 1)
-      // With no declined card left, a later stall is not the repeated picture's.
-      if (declinedRef.current === 0) setRefusedPicture(null)
-    }
-    setAtS((prev) => ({ ...prev, all: prev.all - 1, stalls: prev.stalls - fewer }))
-    return true
-  }, [])
-  /* A saved card is taken back. A counted one is in the counts again, and one the note asked for is asked for again. */
+  /* A card the note asked for first is taken back, so the note asks for it again. */
   const askAheadAgain = useCallback((target: UndoTarget) => {
     const owed = owedSRef.current
     const id = target.captureId ?? `${target.box}/${target.index}`
@@ -1963,13 +1943,6 @@ export function CaptureScreen() {
     if (owed === null || back === undefined) return
     owed.took.splice(owed.took.indexOf(back), 1)
     if (back.spare) owed.spare += 1
-    if (back.counted) {
-      declinedRef.current += 1
-      atSRef.current = { ...atSRef.current, all: atSRef.current.all + 1 }
-      setDeclined((n) => n + 1)
-      setAtS((prev) => ({ ...prev, all: prev.all + 1 }))
-    }
-    if (!back.asked) return
     owed.ahead += 1
     setSectionNote((note) =>
       note?.cardAhead === 'captured' || note?.cardAhead === 'retaken' ? { ...note, cardAhead: 'lost' } : note,
@@ -3001,7 +2974,7 @@ export function CaptureScreen() {
       if (refuseWhileSaving(false)) return
       // A note about the box being left is not a fact about the next one.
       boxChangesRef.current += 1
-      setSectionNote(null)
+      setSectionNote(value === box ? unansweredOnly : null)
       if (value !== box) {
         setBehindS(0)
         owedSRef.current = null
@@ -3786,7 +3759,7 @@ export function CaptureScreen() {
    *  `Halt` type). `doSection` calls it only for an S with a card pressed behind it: with none,
    *  its own inline refusal carries the server's sentence. */
   const handleSectionMismatch = useCallback(
-    async (code: string, text: string, about: AimedAt, retake: boolean, lens?: string) => {
+    async (code: string, text: string, about: AimedAt, retake: boolean, lens?: string, press?: number) => {
       sectionStopRef.current = true
       // THE STORED PICK REVERTS NOW — whatever the operator answers, a stale localStorage
       // entry must not survive to mislead the NEXT restore.
@@ -3811,6 +3784,7 @@ export function CaptureScreen() {
         keepDiv: null,
         retake,
         lens,
+        press,
         reading: ordinal !== null,
       }
       setHalt(raised)
@@ -4149,10 +4123,13 @@ export function CaptureScreen() {
           const id = card.capture_id ?? card.key
           const spare = owed.spare > 0
           if (spare) owed.spare -= 1
+          /* Only the screen's own retake is known to be the card it is taken for. Any other may be one counted
+           * from in front of the S, or the next card: no count drops, and the lines ask only for those not fed. */
+          const guessed = owed.taking !== true
+          if (guessed && atSRef.current.all > 0) setCaughtUp(true)
           if (owed.ahead > 0) {
-            // A card the note asked for first. The last of them ends the ask. Only the screen's own retake is
-            // known to be such a card: any other is taken for one, and the note's words hold for either.
-            owed.took.push({ id, asked: true, spare, counted: !spare && countOut(), guessed: owed.taking !== true })
+            // A card the note asked for first. The last of them ends the ask.
+            owed.took.push({ id, spare, guessed })
             owed.ahead -= 1
             owed.taking = false
             if (owed.ahead === 0)
@@ -4164,9 +4141,6 @@ export function CaptureScreen() {
             if (!behindOpen.current) {
               owedSRef.current = null
               setBehindS(0)
-            } else if (!spare && countOut()) {
-              // Those from in front of the S are fed first, so this one is taken for one of them.
-              owed.took.push({ id, asked: false, spare, counted: true, guessed: false })
             }
             setSectionNote((note) =>
               note === null || note.done || note.quiet
@@ -4223,7 +4197,7 @@ export function CaptureScreen() {
             if (triggerMode !== 'manual') setSwallowed((prev) => ({ ...prev, halted: prev.halted + 1 }))
             return
           }
-          void handleSectionMismatch(err.code, describe(err).text, about, triggerMode !== 'manual', lens)
+          void handleSectionMismatch(err.code, describe(err).text, about, triggerMode !== 'manual', lens, press)
           return
         }
         // This frame stays in memory, in capture order, for Retry saving. A save held behind an
@@ -4296,7 +4270,6 @@ export function CaptureScreen() {
     takeBoxes,
     pickAhead,
     cardNotRecorded,
-    countOut,
     product,
     rarityClaim,
     syncCaptureIds,
@@ -4538,7 +4511,7 @@ export function CaptureScreen() {
           }
         }
         setPendingDivider(null)
-        setSectionNote(null)
+        setSectionNote(unansweredOnly)
         setUndoNote({ done: true, text: 'Undone', position: null, code: null, did: 1, want: 1 })
       } catch (err) {
         // A REFUSED DIVIDER UNDO IS FINAL: the divider is built on, so `U` goes back to the
@@ -4681,19 +4654,12 @@ export function CaptureScreen() {
         const retaken = retakesOpen.current ? 1 : 0
         owedSRef.current = { box, after: pressRef.current, ahead: markAhead() + retaken, spare: retaken, took: [] }
       }
-      setSectionNote((note) =>
-        note !== null && !note.done && !note.quiet && note.atStop !== true && note.savedSince !== true
-          ? note
-          : {
-              done: false,
-              atStop: true,
-              place: null,
-              renumbered: null,
-              code: null,
-              text: '',
-              // An S with no answer stays unanswered: this press does not settle it.
-              failed: note?.failed === 'unanswered' ? 'unanswered' : undefined,
-            },
+      setSectionNote(
+        (note) =>
+          unansweredOnly(note) ??
+          (note !== null && !note.done && !note.quiet && note.atStop !== true && note.savedSince !== true
+            ? note
+            : { done: false, atStop: true, place: null, renumbered: null, code: null, text: '' }),
       )
     }
     // The second test raises the stop for an expired pick, and this S is stopped by it too.
@@ -4703,7 +4669,7 @@ export function CaptureScreen() {
     }
     sectionBusyRef.current = true
     setSectionBusy(true)
-    setSectionNote(null)
+    setSectionNote(unansweredOnly)
     if (!sOwedIn(box)) markAhead()
     // READ BEFORE THE AWAIT: the section the pick names and the box's own last section, as
     // this render already has them — a `boxRecords` update from the response below must
@@ -4732,8 +4698,12 @@ export function CaptureScreen() {
           waiting.dropped = true
           // A lost card is captured again before the S; a held one is sent by Retry saving, an older press.
           const lost = photoHeld() ? 0 : 1
-          owedSRef.current = { box, after: pressRef.current, ahead: lost, spare: lost, took: tookIn(box) }
-          setSectionNote({ done: false, place: null, renumbered: null, code: null, text: '', cardAhead: photoHeld() ? 'held' : 'lost' })
+          owedSRef.current = { box, after: pressRef.current, ahead: lost, spare: lost, took: [] }
+          const cardAhead = photoHeld() ? 'held' : 'lost'
+          setSectionNote((note) => ({
+            ...(unansweredOnly(note) ?? { done: false, place: null, renumbered: null, code: null, text: '' }),
+            cardAhead,
+          }))
           return null
         }
         // A card ahead can re-key the box; its answer says where the pick is now.
@@ -4857,7 +4827,7 @@ export function CaptureScreen() {
         // An empty section has its divider already, so no card waits on an S any more.
         if (empty && behindSRef.current > 0 && declinedRef.current > 0) setCaughtUp(true)
         if (empty) setBehindS(0)
-        owedSRef.current = empty ? null : { box, after: pressRef.current, ahead: 0, spare: 0, took: tookIn(box) }
+        owedSRef.current = empty ? null : { box, after: pressRef.current, ahead: 0, spare: 0, took: [] }
         const dropsCard = waiting.dropped && waiting.cardBehind
         const unanswered = !empty && gotNoAnswer(err)
         /* A refused section is stale for a card behind the S too, from this press or an earlier one, and pressing S
@@ -4867,7 +4837,7 @@ export function CaptureScreen() {
           owesCard && isSectionRefusal(err) ? 'stopped' : unanswered ? 'unanswered' : 'refused'
         if (owesCard && isSectionRefusal(err))
           void sectionMismatchRef.current(err.code, describe(err).text, { box, bid: boxBid, section: priorPicked }, false)
-        setSectionNote({
+        const said = {
           done: false,
           place: null,
           renumbered: null,
@@ -4877,7 +4847,12 @@ export function CaptureScreen() {
                 text: `${priorPicked === null && priorLast === null ? 'This section' : `Section ${(priorPicked ?? priorLast)!.section}`} is still empty. Capture a card first.`,
                 code: null,
               }
-            : { ...describe(err), cardBehind: dropsCard, failed }),
+            : { ...describe(err), cardBehind: dropsCard, failed, before: atSRef.current.all }),
+        }
+        // An earlier S with no answer is not settled by this one.
+        setSectionNote((note) => {
+          const open = unansweredOnly(note)
+          return open === null ? said : { ...open, cardAhead: undefined, cardBehind: !empty && (dropsCard || open.cardBehind === true) }
         })
         return null
       } finally {
@@ -4889,7 +4864,7 @@ export function CaptureScreen() {
     })()
     sectionInFlightRef.current = run
     await run
-  }, [aimNow, box, boxBid, halt, haltIfPickExpired, lastSection, nextAsk, photoHeld, pickAhead, pickSection, pickedSection, refreshShotLabels, sOwedIn, sectionPickKey, setPendingDivider, takeBoxes, tookIn])
+  }, [aimNow, box, boxBid, halt, haltIfPickExpired, lastSection, nextAsk, photoHeld, pickAhead, pickSection, pickedSection, refreshShotLabels, sOwedIn, sectionPickKey, setPendingDivider, takeBoxes])
 
   /* The seam, with both implementations behind it now. The key trigger is Gate B's; the
    * motion trigger is Gate C's, and the screen still does not know which one is armed —
@@ -5054,9 +5029,20 @@ export function CaptureScreen() {
    * in motion mode is still at the lens and motion will not fire on it again, so it is photographed
    * here — unless another card may have replaced it, or another box is on screen: then the stop counts it. */
   const [retake, setRetake] = useState(0)
+  /* The press of the screen's own second photo of a refused card: a stop for that photo is about the same card. */
+  const retakenRef = useRef(0)
   useEffect(() => {
-    if (retake > 0) fireCaptureRef.current()
+    if (retake === 0) return
+    const before = pressRef.current
+    fireCaptureRef.current()
+    if (pressRef.current > before) retakenRef.current = pressRef.current
   }, [retake])
+  /* A refused card pressed past an owed S goes after its divider, so a photo of it now would file in front. */
+  const passedAfterS = () => {
+    const owed = owedSRef.current
+    if (halt?.where !== 'section' || halt.press === undefined || owed?.box !== halt.box) return false
+    return halt.press > owed.after && halt.press !== retakenRef.current
+  }
   /* One answer for the stop's sentence, its count and its buttons. */
   const willRetake = () =>
     halt !== null &&
@@ -5066,6 +5052,7 @@ export function CaptureScreen() {
     box === halt.box &&
     boxBid === halt.bid &&
     halt.lens === lensMark() &&
+    !passedAfterS() &&
     // An S with no answer may have written its divider, with this card behind it: the note's reload comes first.
     sectionNote?.failed !== 'unanswered'
   /* A refused card that motion was to take again is one of the stop's cards once it cannot be taken again. */
@@ -5079,6 +5066,7 @@ export function CaptureScreen() {
       halt?.where === 'section' &&
       halt.retake === true &&
       !willRetake() &&
+      !passedAfterS() &&
       !atS.refused &&
       owed?.box === halt.box &&
       owed.ahead > 0
@@ -5564,20 +5552,28 @@ export function CaptureScreen() {
     halt !== null && halt.where === 'section' && (halt.box !== box || halt.bid !== boxBid)
       ? captureBoxLabel(halt.box, boxNameOf(halt.box))
       : null
+  const owedNow = owedSRef.current
+  // A saved card was taken for one the note asked for. It may be another, so the words hold for either.
+  const unsure =
+    owedNow?.box === box && owedNow.took.some((took) => took.guessed)
+      ? ' If a card that passed before S is not captured yet, capture it first.'
+      : ''
+  // The condition is read before the press it changes.
+  const pressAgain = unsure === '' ? ' Press S again.' : `${unsure} Then press S.`
   /* What follows `No section was started`. */
   const cardAheadSaid =
     sectionNote?.cardAhead === undefined
       ? null
       : sectionNote.cardAhead === 'captured'
-        ? '. Press S again.'
+        ? `.${pressAgain}`
         : sectionNote.cardAhead === 'retaken'
-          ? ': a card before it was not recorded at first. Press S again.'
+          ? `: a card before it was not recorded at first.${pressAgain}`
           : sectionNote.cardAhead === 'lost'
             ? retakes
               ? ': a card before it was not recorded. It is photographed again after you choose a section. Then press S.'
               : ': a card before it was not recorded. Capture that card, then press S again.'
             : heldView.length === 0
-              ? ', because a card before it was still unsaved when you pressed S. Press S again.'
+              ? `, because a card before it was still unsaved when you pressed S.${pressAgain}`
               : way === null
                 ? ': a card before it is not saved. Press Retry saving, then press S again.'
                 : ': a card before it cannot be sent. Read the notice above, then press S after that card.'
@@ -5613,7 +5609,6 @@ export function CaptureScreen() {
      and after a saved card it asks for none. */
   const noteAsks = countedBehind > 0 && stallsBehind === 0 && sectionNote?.savedSince !== true
   /* The cards a stopped S still asks for in front of its divider. One the stop's answer takes asks for nothing. */
-  const owedNow = owedSRef.current
   const aheadAsked = owedNow?.box === box ? Math.max(0, owedNow.ahead - (retakes || owedNow.taking === true ? 1 : 0)) : 0
   /* A card pressed behind an S that started no section goes after the S, so the line says that order. An S that
      got no answer may have started it, a stopped one needs a section chosen, a card ahead of the S has a step of
@@ -5641,22 +5636,49 @@ export function CaptureScreen() {
         : 'after you open the page at the address the server expects'
   const heldEnd = heldWhen === null ? '' : ` ${heldWhen}`
   const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`
+  // A reload loses a held photo, so it is sent first. One that cannot be sent has its own notice.
+  const retryFirst = heldView.length > 0 && way === null ? 'Press Retry saving first. ' : ''
+  /* An S with no answer may have written its divider. A card that passed before it goes in the old section, so
+   * it is fed there before the new one is picked. With no such card, and no counted card behind the S, a card fed
+   * now can still be filed in the old section, so the lines send the person to the note's reload first. */
+  const oldCards = sectionNote?.failed === 'unanswered' ? (sectionNote.before ?? 0) : 0
+  const noteFirst = sectionNote?.failed === 'unanswered' && !behindOwed
+  const feedAfterNote = (those: string) =>
+    `Set ${those} aside. Do what the note under Section says first, then feed ${those} again${unfed}.`
+  /* The reload takes this line and the note with it, so the line gives every step. */
+  const feedOldFirst = (those: string, total: number, old: number) => {
+    const all = old >= total
+    const who = !all ? `${old} of them` : total === 1 ? 'It' : 'They'
+    const feed = all ? those : old === 1 ? 'that one' : 'those'
+    return (
+      `Set ${those} aside. ${who} passed before S. ${retryFirst}Reload the page, pick the section you were in, ` +
+      `and feed ${feed}${unfed}. Then pick the new section if it is there, or press S if it is not` +
+      `${all ? '' : ', and feed the rest'}.`
+    )
+  }
+  const waitForSection = (those: string) => `Set ${those} aside and wait for the new section to save.`
   const feedAgain =
-    !behindOwed
-      ? caughtUp
-        ? heldWhen === null
-          ? `Feed ${them} again${unfed}, then press Set aside.`
-          : `Press Set aside. If you have not fed ${them} again, feed ${them} ${heldWhen}.`
-        : `Set ${them} aside and feed ${them} again${heldEnd}.`
-      : sectionBusy
-        ? `Set ${them} aside and wait for the new section to save.`
-        : beforeS > 0
-          ? `Set ${them} aside. ${beforeS} of them passed before S. ${heldWhen === null ? 'Feed' : `${sentence(heldWhen)}, feed`} ` +
-            `${beforeS === 1 ? 'that one' : 'those'} first${unfed}, ` +
-            `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
-          : toNote
-            ? `Set ${them} aside. Do what the note under Section says${noteAsks ? '.' : `, then feed ${them} again${heldEnd}.`}`
-            : `Set ${them} aside. Press S again first, then feed ${them} again${heldEnd}.`
+    oldCards > 0
+      ? sectionBusy
+        ? waitForSection(them)
+        : feedOldFirst(them, missedNow, oldCards)
+      : noteFirst
+        ? feedAfterNote(them)
+        : !behindOwed
+          ? caughtUp
+            ? heldWhen === null
+              ? `Feed ${them} again${unfed}, then press Set aside.`
+              : `Press Set aside. If you have not fed ${them} again, feed ${them} ${heldWhen}.`
+            : `Set ${them} aside and feed ${them} again${heldEnd}.`
+          : sectionBusy
+            ? waitForSection(them)
+            : beforeS > 0
+              ? `Set ${them} aside. ${beforeS} of them passed before S. ${heldWhen === null ? 'Feed' : `${sentence(heldWhen)}, feed`} ` +
+                `${beforeS === 1 ? 'that one' : 'those'} first${unfed}, ` +
+                `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
+              : toNote
+                ? `Set ${them} aside. Do what the note under Section says${noteAsks ? '.' : `, then feed ${them} again${heldEnd}.`}`
+                : `Set ${them} aside. Press S again first, then feed ${them} again${heldEnd}.`
   /* ONE TOTAL UNDER A BANNER. The banner covers the viewfinder's warning, so it counts those cards with its own,
      gives their order, and the warning is not drawn. */
   const oneTotal = haltShown && !emptyStand && missedNow > 0
@@ -5671,24 +5693,35 @@ export function CaptureScreen() {
       : 'after you resume'
   const onceFirst = sentence(once)
   const feedWhen = heldWhen ?? once
-  // An S is owed and every card here passed in front of it: they are fed before that S, not by the note.
+  // An S is owed and every card here passed in front of it: they are fed before that S, unless it has no answer.
   const allAhead = sOwedIn(box) && !behindOwed
-  // With no card of the viewfinder's in the total, only the stop's own can have passed before the S.
-  const bannerBeforeS = oneTotal ? beforeS : behindOwed ? atS.stop : 0
+  /* With no card of the viewfinder's in the total, only the stop's own can have passed before the S. A refused
+     card still owed in front of the S is one of them, though the stop did not hold it at the press. */
+  const bannerBeforeS = (oneTotal ? beforeS : behindOwed ? atS.stop : 0) + (behindOwed && refusedAhead() ? 1 : 0)
+  const bannerOld = oneTotal ? oldCards : Math.min(oldCards, atS.stop)
+  // A section stop takes no card until a section is chosen, so that step is read before the feed.
+  const chooseFirst = sectionStopped ? ' and choose a section' : ''
+  const stopFeed = sectionStopped && heldWhen === null ? 'Feed' : `${sentence(feedWhen)}, feed`
   const passedSteps =
-    oneTotal && behindS > 0 && sectionBusy
-      ? `Set ${passedThem} aside and wait for the new section to save.`
-      : bannerBeforeS > 0
-        ? `Set ${passedThem} aside. ${bannerBeforeS} of them passed before S. ${sentence(feedWhen)}, feed ` +
-          `${bannerBeforeS === 1 ? 'that one' : 'those'} first${unfed}, ` +
-          `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
-        : sOwed && !allAhead
-          ? `Set ${passedThem} aside. ${onceFirst}, do what the note under Section says${noteAsks ? '.' : `, then feed ${passedThem} again${heldEnd}.`}`
-          : oneTotal && caughtUp && behindS === 0
-            ? heldWhen === null
-              ? `Set ${passedThem} aside. ${onceFirst}, feed ${passedThem} again if you have not.`
-              : `Set ${passedThem} aside. If you have not fed ${passedThem} again, feed ${passedThem} ${heldWhen}.`
-            : `Set ${passedThem} aside and re-feed ${passedThem} ${feedWhen}.`
+    bannerOld > 0
+      ? sectionBusy
+        ? waitForSection(passedThem)
+        : feedOldFirst(passedThem, inBanner, bannerOld)
+      : noteFirst
+        ? feedAfterNote(passedThem)
+        : oneTotal && behindS > 0 && sectionBusy
+          ? waitForSection(passedThem)
+          : bannerBeforeS > 0
+            ? `Set ${passedThem} aside${chooseFirst}. ${bannerBeforeS} of them passed before S. ${stopFeed} ` +
+              `${bannerBeforeS === 1 ? 'that one' : 'those'} first${unfed}, ` +
+              `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
+            : sOwed && !allAhead
+              ? `Set ${passedThem} aside. ${onceFirst}, do what the note under Section says${noteAsks ? '.' : `, then feed ${passedThem} again${heldEnd}.`}`
+              : oneTotal && caughtUp && behindS === 0
+                ? heldWhen === null
+                  ? `Set ${passedThem} aside. ${onceFirst}, feed ${passedThem} again if you have not.`
+                  : `Set ${passedThem} aside. If you have not fed ${passedThem} again, feed ${passedThem} ${heldWhen}.`
+                : `Set ${passedThem} aside and re-feed ${passedThem} ${feedWhen}.`
   const passedLine =
     inBanner > 0 ? (
       <p className="capture-halt-message capture-halt-count">
@@ -5706,38 +5739,50 @@ export function CaptureScreen() {
   const waitingSaid = `${sentence(waitingNotSaved)}.`
   const waitingThose = waitingCards === 1 ? 'that card' : 'those cards'
   const sectionNoteSaid = (note: NonNullable<typeof sectionNote>): string => {
+    // A card from before an S with no answer is fed in the old section, between the reload and the new pick.
+    const oldFirst =
+      `${retryFirst}Reload the page. Pick the section you were in and feed the ${oldCards === 1 ? 'card' : 'cards'} ` +
+      `from before S${unfed}. Then pick the new section if it is there, or press S if it is not.`
     if (note.savedSince === true) {
       // An S with no answer may have written its divider, so it keeps its reload and claims no section for certain.
       if (note.failed === 'unanswered') {
-        const look = 'Cards saved since may be in the old section. Reload the page. Pick the new section if it is there.'
-        return unconfirmedLine(unconfirmedWrite('new section', `${look} If it is not, press S before you feed cards for the new one.`))
+        const since = 'Cards saved since may be in the old section.'
+        const look =
+          oldCards > 0
+            ? oldFirst
+            : `${retryFirst}Reload the page. Pick the new section if it is there. If it is not, press S before you feed cards for the new one.`
+        return unconfirmedLine(unconfirmedWrite('new section', `${since} ${look}`))
       }
       // `An old section`: a section picked since this S is one too.
       return 'No section was started. Cards saved since are in an old section. Press S before you feed cards for the new one.'
     }
     const after = waitingCards === 0 ? '' : ` ${waitingSaid} Capture ${waitingCards === 1 ? 'it' : 'them'} after that S.`
-    // A saved card was taken for one the note asked for. It may be another, so the words hold for either.
-    const unsure =
-      owedNow?.box === box && owedNow.took.some((took) => took.asked && took.guessed)
-        ? ' If a card that passed before S is not captured yet, capture it first.'
-        : ''
-    if (cardAheadSaid !== null) return `No section was started${cardAheadSaid}${unsure}${after}`
+    // An S with no answer may have written, so its reload outranks what a later S found.
+    if (note.failed === 'unanswered') {
+      const look =
+        oldCards > 0 ? oldFirst : `${retryFirst}Reload the page. Pick the new section if it is there, or press S if it is not.`
+      const lost = note.cardAhead === 'lost'
+      const body =
+        waitingCards === 0
+          ? `${look}${lost ? ' Then capture the card that was not recorded.' : ''}`
+          : `${waitingSaid} ${look} Then capture ${waitingThose}${lost ? ' and the one not recorded' : ''}.`
+      return unconfirmedLine(unconfirmedWrite('new section', body))
+    }
+    if (cardAheadSaid !== null) return `No section was started${cardAheadSaid}${after}`
     if (note.atStop === true) {
-      const first =
-        aheadAsked === 0 ? '' : aheadAsked === 1 ? 'capture the card set aside, then ' : 'capture the cards set aside, then '
-      const press = halt?.where === 'section'
+      const stopped = halt?.where === 'section'
+      // After a guessed save no number of cards holds, so the sentence that holds for either card is the ask.
+      if (unsure !== '')
+        return `No section was started.${stopped ? ' Choose a section above.' : ''}${unsure} Then press S.${after}`
+      const first = aheadAsked === 0 ? '' : `capture the ${aheadAsked === 1 ? 'card' : 'cards'} from before S, then `
+      const press = stopped
         ? `Choose a section above, ${first || 'then '}press S.`
         : first === '' ? 'Press S again.' : `${sentence(first)}press S.`
-      return `No section was started. ${press}${unsure}${after}`
+      return `No section was started. ${press}${after}`
     }
     if (note.failed === 'stopped') {
       const press = halt?.where === 'section' ? 'Choose a section, press S' : 'Press S'
       return `No section was started, and ${waitingNotSaved}. ${press}, then capture ${waitingThose}.`
-    }
-    if (note.failed === 'unanswered') {
-      const look = 'Reload the page. Pick the new section if it is there, or press S if it is not.'
-      const body = waitingCards === 0 ? look : `${waitingSaid} ${look} Then capture ${waitingThose}.`
-      return unconfirmedLine(unconfirmedWrite('new section', body))
     }
     if (note.failed === 'refused' && waitingCards > 0)
       return `${note.text} ${waitingSaid} Press S, then capture ${waitingThose}.`
@@ -6553,6 +6598,7 @@ export function CaptureScreen() {
                     setRefusedPicture(null)
                     setCaughtUp(false)
                     setAtS({ all: 0, stalls: 0, stop: 0, refused: false })
+                    setSectionNote((note) => (note?.before ? { ...note, before: 0 } : note))
                   }}
                 >
                   Set aside

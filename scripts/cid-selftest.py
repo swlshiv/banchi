@@ -1115,7 +1115,7 @@ def case_a_store_with_photographs_still_to_move_refuses_remove_and_move() -> Non
             refusal = None
         except capture_server.BadRequest as exc:
             refusal = str(exc)
-        check(refusal is not None and "banchi cards photos --write" in refusal,
+        check(refusal is not None and "./banchi cards photos --write" in refusal,
               f"{door}: refused on a store whose photographs are not moved, naming the command "
               f"(got {refusal!r})")
         equal(names(home), held, f"{door}: and no record changed")

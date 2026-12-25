@@ -57,5 +57,9 @@ export const SAME_PICTURE = {
 /** What the screen says of it: the picture is the same, and the camera may have stopped. */
 export const SAME_PICTURE_SAID = [/same (picture|photo)/i, /camera[^.]{0,40}(stopped|stalled|froze|frozen|asleep|stuck)/i]
 
-/** What it never says: nothing is held, so nothing is unsaved, and no machine words. */
-export const SAME_PICTURE_NEVER = /not saved|retry saving|unique|constraint|something went wrong|inside the server/i
+/** What it never says: nothing is held, so no card is named as unsaved and no retry is offered, and no
+ *  machine words. */
+export const NOTHING_HELD_NEVER = /card \d+ was not saved|retry saving|unique|constraint|something went wrong|inside the server/i
+
+/** As above, where no card has saved since the refusal: the passed card is not yet counted as unsaved. */
+export const SAME_PICTURE_NEVER = new RegExp(`not saved|${NOTHING_HELD_NEVER.source}`, 'i')

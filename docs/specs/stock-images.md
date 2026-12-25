@@ -41,8 +41,8 @@ The cell reads "ME01: Mega Evolution" and the vendored set is named "Mega Evolut
 copy, none of 542 Pokemon cards resolved until this was handled. `pipeline/join.py:normalize_set` is
 not touched, because that fold drives the pricing join (D25) and this resolver is neither.
 `_PokemonImages._set_id_for` tries the cell as given, and only on a miss strips a leading `"CODE: "`
-(any text up to the first colon) and tries again. A set with a real hyphen in its name still matches
-on the first try. After the fix, Pokemon resolved 542 of 542 and Riftbound 1904 of 1913. The 9
+(any text up to the first colon), or a leading `"SM - "` or `"XY - "` (two series TCGplayer writes
+with a dash), and tries again. A name the tree holds as written is never cut. After the colon fix, Pokemon resolved 542 of 542 and Riftbound 1904 of 1913. The 9
 Riftbound misses are a raw-number formatting question, a stray space around the slash, left as found.
 
 ## Never blocks a request

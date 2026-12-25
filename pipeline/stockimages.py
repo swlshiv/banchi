@@ -59,6 +59,7 @@ import json
 import re
 import threading
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
@@ -72,6 +73,7 @@ from pipeline.pricehistory import (
     EXTENDED_NUMBER,
     PriceHistoryError,
     Market,
+    NotResolvable,
     ProductIndex,
     Unreachable,
     extended,
@@ -98,15 +100,15 @@ VENDOR_ROOT = Path(__file__).resolve().parent.parent / "vendor" / "pokemon-tcg-d
 
 POKEMON_KEY = "pokemon"
 
-# A STORE'S OWN `set_name` OFTEN CARRIES A COMMUNITY CODE THE VENDORED TREE DOES NOT
+# A STORE'S OWN `set_name` OFTEN CARRIES A COMMUNITY CODE OR A SERIES NAME THE VENDORED TREE DOES NOT
 # (measured on a real-store copy, the review round: "ME01: Mega Evolution" against the
 # vendored set's plain "Mega Evolution", 0 of 542 Pokemon rows resolving before this).
 # `pipeline/join.py:normalize_set` is NOT touched for this — that fold drives the pricing
 # join (D25) and D22's own taxonomies, and this resolver is neither. The prefix is stripped
 # here, once, and only as a SECOND try after the unstripped name has already missed, so a
-# set genuinely named "SM - Celestial Storm" (a real hyphen, not a code colon) still matches
-# on its first try.
-_CODE_PREFIX = re.compile(r"^[^:]+:\s*")
+# name the tree holds as written is never cut. TCGplayer also writes two series with a dash
+# ("SM - Cosmic Eclipse", "XY - Evolutions"), which the tree names without it.
+_CODE_PREFIX = re.compile(r"^(?:[^:]+:\s*|(?:SM|XY) - )")
 
 # A RAW ON-HAND NUMBER SOMETIMES CARRIES SPACES AROUND THE SLASH ("019 / 166"). This used to
 # need a lookup-only fold ahead of `join.number_index_key`, because that function used to keep
@@ -199,6 +201,10 @@ class _PokemonImages:
             return None
         return ids.get(join.normalize_set(stripped))
 
+    def lacks(self, set_name: str) -> bool:
+        """True when the set list was read and does not name this set. An unread list is False."""
+        return self._set_id_for(set_name) is None and bool(self._set_ids)
+
     def url_for(self, set_name: str, number: str) -> Optional[str]:
         set_id = self._set_id_for(set_name)
         if set_id is None:
@@ -283,8 +289,8 @@ class CatalogProduct(NamedTuple):
 class _ImageIndex(NamedTuple):
     """One tcgcsv group's products, indexed for a photo lookup two ways.
 
-    `by_number` is a single card's key, as `_fetch_tcgcsv` always built — `setdefault`,
-    first-product-wins, same posture as before. `products`/`urls_by_product_id` are F2's own
+    `by_number` is a single card's key, and holds no number that two products share: a number
+    alone names neither. `products`/`urls_by_product_id` are F2's own
     addition (the owner: *"why does the sales page not pull the icons"*), for a SEALED
     product — a booster box, an ETB — which carries no card number at all.
 
@@ -410,6 +416,12 @@ class StockImages:
                 by_number={}, products=ProductIndex(by_number={}, by_name={}), urls_by_product_id={}
             )
         results = payload.get("results") or ()
+        # COUNTED OVER EVERY LISTED PRODUCT, one with no picture or no `productId` included.
+        sharing = Counter(
+            join.number_index_key(number)
+            for number in (extended(product, EXTENDED_NUMBER) for product in results)
+            if number
+        )
         by_number: Dict[str, str] = {}
         urls_by_product_id: Dict[int, str] = {}
         for product in results:
@@ -418,12 +430,11 @@ class StockImages:
                 continue
             number = extended(product, EXTENDED_NUMBER)
             if number:
-                # `setdefault`: the first product a group lists for a number wins. A SECOND
-                # product sharing a number would be two physical cards this resolver cannot
-                # tell apart from a `(set, number)` pair alone — the same ambiguity
-                # `ProductIndex.find` refuses on, here just kept rather than raised, because
-                # a photo miss costs a blank tile and not a wrong listing.
-                by_number.setdefault(join.number_index_key(number), str(url))
+                # A NUMBER TWO PRODUCTS SHARE IS LEFT OUT: the first one listed would draw its
+                # picture for the other printing. `url_for_card` answers it, by name.
+                key = join.number_index_key(number)
+                if sharing[key] == 1:
+                    by_number[key] = str(url)
             try:
                 product_id = int(product["productId"])
             except (KeyError, TypeError, ValueError):
@@ -560,7 +571,8 @@ class StockImages:
 
     def url_for(self, game: str, set_name: str, number: str) -> Optional[str]:
         """The image for one card, or `None` on a join miss, a cold cache, or an
-        unreachable catalogue — NEVER raises and NEVER blocks on a network call. A tcgcsv
+        unreachable catalogue, or a number that two products share (`url_for_card` answers that
+        one by name). NEVER raises and NEVER blocks on a network call. A tcgcsv
         fetch that fails answers `None` exactly like a miss — `#/pricing` and Inventory's
         Sets view both draw fine with no photo, and a public mirror having a bad moment
         must not take either screen down with it (the same posture `_history_unreachable`
@@ -764,6 +776,23 @@ class StockImages:
                 entry = self._cache.get((game, set_name))
                 if entry is not None and entry[1].urls_by_product_id:
                     return
+
+    def catalog_lacks(self, game: str, set_name: str) -> bool:
+        """Why `catalog_products` answered None. True when the catalogue answered and holds no such
+        set, so asking again changes nothing. False when its list could not be read. BLOCKING."""
+        if game == POKEMON_KEY:
+            return self._pokemon.lacks(set_name)
+        category_id = None
+        try:
+            with self._market_lock:
+                category_id = self._market.category_id(str(game_registry.get(game)["product_line"]))
+                self._market.group_id(category_id, set_name)
+        except NotResolvable:
+            # A miss on a list served stale after a failed refresh says nothing about the catalogue.
+            return category_id is not None and not self._market.serving_stale(f"tcgcsv/{category_id}/groups")
+        except (PriceHistoryError, KeyError):
+            return False
+        return False
 
     def catalog_products(
         self, game: str, set_name: str, group_id: Optional[int] = None

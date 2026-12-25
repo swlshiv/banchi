@@ -45,7 +45,7 @@ export type MixFilters = Readonly<Partial<Record<DimId, readonly string[]>>>
 
 const BANDS = ['No price yet', 'Under $1', '$1 to $5', '$5 to $20', '$20 and up'] as const
 const RARITY_ORDER = ['Common', 'Uncommon', 'Rare', 'Epic', 'Showcase']
-const STATE_ORDER = ['On hand', 'Sold', 'Not listed yet']
+const STATE_ORDER = ['On hand', 'Sold', 'Not matched yet']
 const NOT_SOLD = 'Not sold'
 const NO_WEEK = 'No date'
 
@@ -59,9 +59,11 @@ export function priceBand(price: number | null): string {
 
 
 /** Each SKU's Sales gross (`salesOf`'s refund-adjusted, priced lines, summed) split equally across
- *  the sold cards `cards` holds for it. So a SKU's Mix revenue is exactly Sales' figure for it: an
- *  unpriced line adds nothing, and a line Sales dropped adds no card. A SKU with sold cards and no
- *  sale gets 0. Pass every card, never a filtered slice, so a slice carries only its own share. */
+ *  the sold cards `cards` holds for it. So the Mix revenue of a SKU with sold cards is exactly Sales'
+ *  figure for it: an unpriced line adds nothing, and a line Sales dropped adds no card. A SKU with
+ *  sold cards and no sale gets 0, and a SKU with sales and no sold card is absent. Pass every card,
+ *  never a filtered slice, so a slice carries only its own share. This is revenue's figure; what one
+ *  copy sold for is `unitPrices`. */
 export function soldShare(cards: readonly MixCard[], sales: readonly Sale[]): Record<string, number> {
   const gross: Record<string, number> = {}
   for (const sale of sales) gross[sale.sku] = (gross[sale.sku] ?? 0) + sale.gross
@@ -72,8 +74,24 @@ export function soldShare(cards: readonly MixCard[], sales: readonly Sale[]): Re
   return out
 }
 
-/** A card's price: a sold card's is its SKU's average sale price (none if the orders never saw
- *  it, never a market reading passed off as a sale), any other card's is its own reading. */
+/** What one copy of each SKU sold for on average: the gross over the copies sold at a known price,
+ *  never over the cards the store marked sold. A SKU with no priced sale is absent. */
+export function unitPrices(sales: readonly Sale[]): Record<string, number> {
+  const gross: Record<string, number> = {}
+  const copies: Record<string, number> = {}
+  for (const sale of sales) {
+    if (!sale.priceKnown) continue
+    gross[sale.sku] = (gross[sale.sku] ?? 0) + sale.gross
+    copies[sale.sku] = (copies[sale.sku] ?? 0) + sale.quantity
+  }
+  const out: Record<string, number> = {}
+  for (const sku of Object.keys(copies)) if (copies[sku]! > 0) out[sku] = gross[sku]! / copies[sku]!
+  return out
+}
+
+/** A card's price: a sold card's is what `salePrice` holds for its SKU (none if it holds none,
+ *  never a market reading passed off as a sale), any other card's is its own reading. The price band
+ *  and the median pass `unitPrices`; revenue passes `soldShare`. */
 export function priceOf(card: MixCard, salePrice: SalePrice): number | null {
   if (card.state !== 'Sold') return card.price
   return card.sku !== null && card.sku in salePrice ? salePrice[card.sku]! : null
@@ -103,7 +121,7 @@ const median = (values: number[]): number | null => {
 
 /** One measure over a group of cards. `null` is a dash: a ratio over nothing, weeks of stock with
  *  no sale in 14 days, a median over no prices. */
-export function measureOf(cards: readonly MixCard[], measure: MeasureId, salePrice: SalePrice): number | null {
+export function measureOf(cards: readonly MixCard[], measure: MeasureId, salePrice: SalePrice, unit: SalePrice = salePrice): number | null {
   const sold = cards.filter((card) => card.state === 'Sold')
   const recent = cards.reduce((n, card) => n + card.soldRecent, 0)
   switch (measure) {
@@ -117,7 +135,7 @@ export function measureOf(cards: readonly MixCard[], measure: MeasureId, salePri
     case 'median': {
       const prices: number[] = []
       for (const card of cards) {
-        const price = priceOf(card, salePrice)
+        const price = priceOf(card, unit)
         if (price !== null) prices.push(price)
       }
       return median(prices)
@@ -163,7 +181,10 @@ export type PivotSpec = {
   /** One measure, or several when `across` is null. */
   readonly measure: MeasureId | readonly MeasureId[]
   readonly filters: MixFilters
+  /** A sold card's share of its SKU's gross: what `revenue` adds up. */
   readonly salePrice: SalePrice
+  /** What one copy sold for: the price band and the median. `salePrice` when not given. */
+  readonly unitPrice?: SalePrice
 }
 
 export type PivotRow = { readonly key: string; readonly cells: Record<string, number | null> }
@@ -180,29 +201,29 @@ export type Pivot = {
 export const ALL = 'All'
 
 export function pivot(cards: readonly MixCard[], spec: PivotSpec): Pivot {
-  const { by, across, filters, salePrice } = spec
+  const { by, across, filters, salePrice, unitPrice = salePrice } = spec
   const measures = ([] as MeasureId[]).concat(spec.measure as MeasureId | MeasureId[])
-  const kept = filterCards(cards, filters, salePrice)
+  const kept = filterCards(cards, filters, unitPrice)
   const first = measures[0]!
-  const split = across === null ? null : orderValues(across, kept.map((card) => dimValue(card, across, salePrice)))
+  const split = across === null ? null : orderValues(across, kept.map((card) => dimValue(card, across, unitPrice)))
   const columns = split === null ? measures.map(String) : [...split, ALL]
   const cellsOf = (group: readonly MixCard[]): Record<string, number | null> => {
     const cells: Record<string, number | null> = {}
     if (across === null) {
-      for (const measure of measures) cells[measure] = group.length === 0 ? null : measureOf(group, measure, salePrice)
+      for (const measure of measures) cells[measure] = group.length === 0 ? null : measureOf(group, measure, salePrice, unitPrice)
       return cells
     }
     for (const value of split!) {
-      const part = group.filter((card) => dimValue(card, across, salePrice) === value)
-      cells[value] = part.length === 0 ? null : measureOf(part, first, salePrice)
+      const part = group.filter((card) => dimValue(card, across, unitPrice) === value)
+      cells[value] = part.length === 0 ? null : measureOf(part, first, salePrice, unitPrice)
     }
-    cells[ALL] = group.length === 0 ? null : measureOf(group, first, salePrice)
+    cells[ALL] = group.length === 0 ? null : measureOf(group, first, salePrice, unitPrice)
     return cells
   }
-  const keys = orderValues(by, kept.map((card) => dimValue(card, by, salePrice)))
+  const keys = orderValues(by, kept.map((card) => dimValue(card, by, unitPrice)))
   const rows = keys.map((key) => ({
     key,
-    cells: cellsOf(kept.filter((card) => dimValue(card, by, salePrice) === key)),
+    cells: cellsOf(kept.filter((card) => dimValue(card, by, unitPrice) === key)),
   }))
   return { columns, rows, total: cellsOf(kept), matched: kept.length }
 }
