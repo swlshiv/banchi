@@ -502,7 +502,7 @@ function usePressGuards(stack: RefObject<HTMLDivElement | null>, list: readonly 
   const guarded = useRef(new Set<number>())
   useLayoutEffect(() => {
     list.forEach((t, at) => {
-      if (!t.leaving || guarded.current.has(t.id)) return
+      if (!t.leaving || t.ttlMs === 5000 || guarded.current.has(t.id)) return
       const box = stack.current?.children[at]?.getBoundingClientRect()
       if (box === undefined) return
       guarded.current.add(t.id)

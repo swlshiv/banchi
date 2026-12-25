@@ -522,7 +522,7 @@ export function Dialog({
 
   return createPortal(
     <>
-      <div ref={scrim} className="bn-scrim" onClick={() => close.current()} />
+      <div ref={scrim} className="bn-scrim" onClick={(event) => { if (event.detail < 2) close.current() }} />
       <div
         ref={panel}
         className={[DIALOG_PANEL[kind], className].filter(Boolean).join(' ')}

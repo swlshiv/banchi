@@ -957,7 +957,7 @@ export function NoticePress({
   readonly onPress: () => void
 }) {
   return (
-    <Button size="sm" icon="refresh" title={title} tabIndex={tabIndex} busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onPress}>
+    <Button size="sm" icon="refresh" title={title} tabIndex={tabIndex} busy={busy} disabled={disabled} aria-busy={busy ? 'true' : undefined} onClick={busy ? undefined : onPress}>
       <span className="bn-notice-word">{children}</span>
     </Button>
   )
