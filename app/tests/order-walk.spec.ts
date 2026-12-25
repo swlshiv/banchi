@@ -579,7 +579,7 @@ test('the newest pull stays undoable well past the old twenty-second window', as
 
 /* -------------------------------------------------------------------------------------- 4 */
 
-test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold #' + rep, async ({ page }) => {
   const wire = await open(page)
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
 
@@ -980,7 +980,7 @@ test('one card at two stops with nothing missing draws no strip', async ({ page 
   await expect(page.locator('.orders-strip'), 'the hide rule counts cards, not takes').toHaveCount(0)
 })
 
-test('one card at two stops with 2 missing keeps one thumbnail showing 2, and only the last row says "2 Short", through a sale and its undo', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('one card at two stops with 2 missing keeps one thumbnail showing 2, and only the last row says "2 Short", through a sale and its undo #' + rep, async ({ page }) => {
   // Four wanted, two in the boxes.
   let sold = 0
   const orders = (): OrdersPayload =>
