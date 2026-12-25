@@ -10161,8 +10161,8 @@ for (const [when, kept, press] of [
 
 /* ONE TABLE OF ACTS ON AN OFFERED ROW, each in the same visit with no reload: after the act the field holds what the press
  * then posts for the card. A price is named in the body or saved in the store; with neither, the press sends the rule's own
- * price, and only then does the field show the rule's figure; no act under the custom rule ends there. The card has copies to add,
- * a price saved on an earlier visit (the live one) and a kept tick, so it is offered its suggestion at load. */
+ * price, and only then does the field show the rule's figure; under the custom rule, the act on a row at the rule ends there.
+ * The card has copies to add, a price saved on an earlier visit (the live one) and a kept tick, so it is offered its suggestion at load. */
 type OfferedAct = {
   act: string
   /** The field after the act. */
@@ -10172,8 +10172,10 @@ type OfferedAct = {
   /** The rule has nothing to start from on the card (`rule_price: null`), so the box pressed on its listing is all that
    *  gives it a figure. Under a custom rule alone. The page is loaded again after the act. */
   noFigure?: true
-  /** The run's own group for the card is at the rule, so only its listing asks for a tick. Under a custom rule alone:
-   *  a ready-made rule moves such a row to the rule's figure by name. The page is loaded again after the act. */
+  /** The run's own group for the card is at the rule, so only its listing asks for a tick. Under a custom rule alone.
+   *  A custom rule makes a figure for a priced card (`pipeline/pricing.py` `rule_price`), as a ready-made one does, so a
+   *  cleared row moves to `rule_price` by name and takes no offer back (D273: a row whose own price moves something
+   *  keeps it). The page is loaded again after the act. */
   atRule?: true
   /** The act ends with the offer back on the row, and it is still there after a reload. */
   offersAgain?: true
@@ -10273,7 +10275,7 @@ const OFFERED_ACTS: readonly OfferedAct[] = [
       await expect.poll(() => sentAnswers(wire), 'the saved answer is removed from the store').not.toHaveProperty('9000006')
     },
   },
-  { act: 'Clear Typed Prices on a row at the rule', want: '12.41', atRule: true, press: (page) => clearTyped(page) },
+  { act: 'Clear Typed Prices on a row at the rule', want: '22.03', atRule: true, press: (page) => clearTyped(page) },
   {
     act: 'Restore of an earlier clear',
     want: '12.41',
@@ -10427,9 +10429,12 @@ for (const [ruled, rule, figure] of [
       await expect(ahriField(page), 'the field after the act').toHaveValue(want)
       if (noFigure || atRule || offersAgain) {
         const offer = async (when: string) => {
-          await expect(ahriField(page), `${when}: the field holds the suggestion`).toHaveValue(want)
-          await expect(ahriBox(page), `${when}: the box stays ticked`).toBeChecked()
-          await expect(rowNamed(page, 'Ahri').getByText('Suggested', { exact: true }), `${when}: the price reads as a suggestion`).toBeVisible()
+          await expect(ahriField(page), `${when}: the field holds what goes`).toHaveValue(want)
+          if (atRule) await expect(ahriBox(page), `${when}: no Send box on a row that goes at the rule`).toHaveCount(0)
+          else {
+            await expect(ahriBox(page), `${when}: the box stays ticked`).toBeChecked()
+            await expect(rowNamed(page, 'Ahri').getByText('Suggested', { exact: true }), `${when}: the price reads as a suggestion`).toBeVisible()
+          }
           await expect(page.getByRole('button', { name: /Live Cop/ }), `${when}: the press names the move`).toContainText(`2 Live Copies Move to $${want}`)
         }
         await offer('after the act')
@@ -10442,7 +10447,8 @@ for (const [ruled, rule, figure] of [
       await expect.poll(() => sendPosts(wire).length, 'the press reached the server').toBe(1)
       const named = sentPrices(wire).find((one) => one.sku === '9000006')
       const goes = named?.price ?? store['9000006']?.value
-      expect(shown, `the field shows what the press sends for the card (body ${JSON.stringify(named ?? null)})`).toBe(goes ?? figure)
+      /* With no price named or saved, the card goes at the rule's own: `rule_price` for a row at the rule. */
+      expect(shown, `the field shows what the press sends for the card (body ${JSON.stringify(named ?? null)})`).toBe(goes ?? (atRule ? '22.03' : figure))
       const moves = (sentBody(wire) as { moves?: { sku: string; price: string }[] }).moves ?? []
       for (const move of moves.filter((one) => one.sku === '9000006')) expect(move.price, 'the live copies move to the same figure').toBe(shown)
     })
