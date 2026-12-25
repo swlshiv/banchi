@@ -2972,7 +2972,7 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
-  /** Cards of this run that a claim correction took off their product and that wait for Join Again. */
+  /** Cards of this run that a press of Join Again would take up. */
   join_again?: number
   /** Whether a claim of this run still holds cards: it can be released. Said of a send with no usable reply,
    *  of expired answers and of a run with no card list; absent or false elsewhere. */

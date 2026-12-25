@@ -4355,14 +4355,14 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
             unbound = _unbind_join_match(snapshot, key, changed, functools.partial(snapshot.events_at, key))
 
         body = _card_summary(snapshot.inventory, card, created=False)
-        body["join_again"] = int(unbound)
-        waiting = {str(card.run): 1} if unbound and card.run else {}
+        waits = pipeline_routes.join_again_waits(snapshot, [key]) if unbound else {}
+        body["join_again"] = len(waits)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
         filed = [key] if card.sku else []
 
     if changed:
         _requeue_free_read([key], filed)
-    body["join_again_runs"] = _join_again_runs(waiting)
+    body["join_again_runs"] = _join_again_runs(Counter(waits.values()))
     return body
 
 
@@ -4594,7 +4594,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
             if _unbind_join_match(snapshot, key, changed, box_lines):
                 unbound.append(key)
-        waiting = Counter(str(inventory.cards[key].run) for key in unbound if inventory.cards[key].run)
+        waits = pipeline_routes.join_again_waits(snapshot, unbound)
         filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
 
     _requeue_free_read([key for _at, key, _changed in applied], filed)
@@ -4613,8 +4613,8 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
         ],
         "sidecars_rewritten": sidecars,
         # Cards that lost their listing and wait for Join Again, and the runs that hold them.
-        "join_again": len(unbound),
-        "join_again_runs": _join_again_runs(waiting),
+        "join_again": len(waits),
+        "join_again_runs": _join_again_runs(Counter(waits.values())),
     }
 
 

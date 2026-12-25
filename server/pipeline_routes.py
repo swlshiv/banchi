@@ -937,7 +937,7 @@ class BoxFacts:
     retired: FrozenSet[str] = frozenset()
     #: `(card, place)` of those still photographed and not read, which a press can read.
     captured: FrozenSet[Tuple[str, str]] = frozenset()
-    #: `(run, place)` of those a claim correction took off their product, which wait for their run's next join.
+    #: `(run, place)` of those a press of Join Again would take up (`join_again_waits`).
     unbound: FrozenSet[Tuple[str, str]] = frozenset()
 
 
@@ -1009,6 +1009,35 @@ def _run_drawer(
     return RunDrawer(name=None, former=True)
 
 
+def join_again_waits(snapshot, places: Sequence[str]) -> Dict[str, str]:
+    """`{position: run}` of the cards among `places` that a press of Join Again would take up. The
+    rows of Runs and a claim correction's receipt both count these.
+
+    Such a card is on hand, read, and has no product. No question is open for it in Review or Parked:
+    that one waits for an answer. It is not stood down, which the join skips. Its run was matched
+    once: before that, Join Again is not the run's next press."""
+    if not places:
+        return {}
+    rows = snapshot.inventory.cards.select_in(("run", "state", "sku", "identity_source"), "key", places)
+    waits = {
+        place: run
+        for place, (run, state, sku, source) in rows
+        if run and not sku and source == master.IDENTITY_READ and state == master.IDENTIFIED
+    }
+    asked = {
+        place
+        for queue in (snapshot.review, snapshot.parked)
+        for place, cleared in queue.entries.pluck("cleared_by_human", waits).items()
+        if not cleared
+    }
+    waits = {place: run for place, run in waits.items() if place not in asked}
+    if not waits:
+        return {}
+    down = snapshot.stood_down()
+    matched = {run for run in set(waits.values()) if _manifest(files.runs_dir() / run).get("joined")}
+    return {place: run for place, run in waits.items() if run in matched and place not in down}
+
+
 def _box_names() -> Dict[int, "BoxFacts"]:
     """`box -> what the registry knows about the drawer wearing that number right now`.
 
@@ -1067,10 +1096,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
                 continue
             rows = list(inventory.cards.select(("run", "cid", "state", "sku", "identity_source"), box=box))
             stamps = [values[:3] for _key, values in rows]
-            unbound[box] = {
-                (run, place) for place, (run, _cid, state, sku, source) in rows
-                if run and not sku and source == master.IDENTITY_READ and state == master.IDENTIFIED
-            }
+            unbound[box] = {place for place, (_run, _cid, _state, sku, _source) in rows if not sku}
             runs_here = {run for run, _cid, _state in stamps if isinstance(run, str) and run.strip()}
             if runs_here:
                 present[box] = runs_here
@@ -1079,14 +1105,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             captured[box] = {
                 (cid, place) for place, (_run, cid, state, _sku, _source) in rows if cid and state == master.CAPTURED
             }
-        # A card a join could not match is in a queue: it waits for an answer and not for another join.
-        places = [place for waits in unbound.values() for _run, place in waits]
-        queued = {
-            place
-            for queue in (snapshot.review, snapshot.parked)
-            for place, cleared in queue.entries.pluck("cleared_by_human", places).items()
-            if not cleared
-        } if places else set()
+        waits = join_again_waits(snapshot, [place for places in unbound.values() for place in places])
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
         return {}
     names: Dict[int, BoxFacts] = {}
@@ -1113,7 +1132,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             cids=frozenset(cids.get(box, ())),
             retired=frozenset(retired.get(box, ())),
             captured=frozenset(captured.get(box, ())),
-            unbound=frozenset((run, place) for run, place in unbound.get(box, ()) if place not in queued),
+            unbound=frozenset((waits[place], place) for place in unbound.get(box, ()) if place in waits),
         )
     return names
 
@@ -3229,7 +3248,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
             len(_still_waiting(manifest, _billed_places(manifest) | released, names)) if _cut_off(manifest) else 0
         ),
         "left_waiting": len(manifest.get("left_waiting") or []),
-        # Cards of this run that a claim correction took off their product: they wait for Join Again.
+        # Cards of this run that a press of Join Again would take up.
         "join_again": sum(run == directory.name for facts in names.values() for run, _place in facts.unbound),
         "saved_answers": len(manifest["written"]) if isinstance(manifest.get("written"), list) else None,
         # Whether a paid press now would read with the model that read this run.
