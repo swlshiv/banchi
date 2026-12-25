@@ -474,11 +474,15 @@ test.describe('#/product — the per-product view', () => {
   })
 
   test('a sale older than the chart is listed where the history has no begin day', async ({ page }) => {
-    await page.route(HISTORY_URL, (route) => json(route, { ...historyPayload(), history_begins: null }))
+    /* The server states no begin day only where no bucket holds a price or a sale. */
+    const held = historyPayload()
+    const ranges = held.ranges.map((r) => ({ ...r, latest_market: null, points: r.points.map((p) => ({ ...p, market: null, quantity: 0, low: null, high: null })) }))
+    await page.route(HISTORY_URL, (route) => json(route, { ...held, history_begins: null, ranges }))
     await page.goto(VIEW_ROUTE)
     const view = page.locator('main.producthistory')
-    await expect(view.locator('svg.producthistory-chart').first()).toBeVisible()
     await expect(view.getByText('ORD-0900', { exact: false }), 'an older sale is neither drawn nor listed').toBeVisible()
+    await expect(view.locator('.producthistory-outside .producthistory-note'), 'the note names a price that this history does not hold')
+      .toContainText('they sold before the oldest day in this history')
   })
 
   test('a history the demo does not hold is headed as not in the demo, never as a failed read', async ({ page }) => {
