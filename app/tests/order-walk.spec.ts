@@ -4782,3 +4782,132 @@ for (const width of [820, 1440]) {
     expect(await measure(), 'the sold row keeps its height, and the row below stays where it was').toEqual(before)
   })
 }
+
+const SPARE_CID = cidOf('d')
+const DRAGONITE_SKU = '9400002'
+
+/** `twoStopTwoSkuPlan` with a second Volcanion in Box 5 that its stop does not pick. */
+function sparedPlan(): WalkPlan {
+  const [first, second] = twoStopTwoSkuPlan().stops
+  const spare = walkPlanCopy({ box: 5, index: 22, capture_id: SPARE_CID, key: '5/22', label: 'WB1 R2, Section 2, Card 18', here: false })
+  return walkPlanOf([{ ...first!, takes: [{ ...first!.takes[0]!, copies: [...first!.takes[0]!.copies, spare] }] }, second!])
+}
+
+/** A third card, one copy at a third stop. */
+function dragoniteStop(): WalkPlanStop {
+  const copy = walkPlanCopy({ box: 7, index: 5, capture_id: cidOf('c'), key: '7/5', label: 'RB Rares, Section 1, Card 5', place: { section: 1, box_name: 'RB Rares' } })
+  return walkPlanStop({ key: 'box/7/section/1', box: 7, box_name: 'RB Rares', section: 1, order: 3, takes: [walkPlanTake({ sku: DRAGONITE_SKU, name: 'Dragonite', number_display: '090', copies: [copy] })] })
+}
+
+/** Ada's orders, one copy wanted of each card named, every card in the boxes. A card in `sold` is recorded, and an
+ *  order with every card recorded is no longer open. */
+function ordersSold(orders: readonly { number: string; cards: readonly (readonly [sku: string, name: string])[] }[], sold: ReadonlySet<string>): OrdersPayload {
+  const made = orders.map(({ number, cards }) => {
+    const key = `TCGplayer:${number}`
+    const lines = cards.map(([sku, name]) => {
+      const done = sold.has(sku) ? 1 : 0
+      return line({ order: number, order_key: key, sku, owed: 1 - done, fulfilled: done, line: { ...line().line, sku, name }, picks: done ? [] : [pick()] })
+    })
+    const recorded = cards.filter(([sku]) => sold.has(sku)).length
+    const progress = cards.map(([sku]) => ({ ...progressOf({ wanted: 1, recorded: sold.has(sku) ? 1 : 0 })[0]!, sku }))
+    const row = { ...order({ key, number, wanted: cards.length, lines: lines.map((one) => one.line), progress }), recorded, open: recorded < cards.length }
+    return { row, answer: { key, number, complete: !row.open, outstanding: 0, lines } }
+  })
+  return payloadOf(made.map((one) => one.row), made.map((one) => one.answer))
+}
+
+/* A new plan lists no take at the stop of a pressed row. The row stays, and the card's other copy stays counted: a
+ * refused press reads it from the plan's answer, and a sale that leaves the card owed to no one reads it from the store. */
+for (const how of ['refused', 'sold'] as const) {
+  test(`a ${how} row kept through a new plan still counts the card's other copy On Hand`, async ({ page }) => {
+    const before = sparedPlan()
+    const moved = walkPlanCopy({ box: 5, index: 22, capture_id: SPARE_CID, key: '5/22', label: 'WB1 R2, Section 2, Card 18' })
+    const elsewhere = walkPlanStop({ key: 'box/5/section/2', box: 5, box_name: 'WB1 R2', order: 4, takes: [walkPlanTake({ copies: [moved] })] })
+    /* The new plan holds a card the walk does not, so the walk takes that plan. */
+    const after = walkPlanOf([before.stops[1]!, dragoniteStop(), ...(how === 'refused' ? [elsewhere] : [])])
+    let pressed = false
+    const sold = new Set<string>()
+    await open(page, {
+      plan: () => (pressed ? after : before),
+      orders: () => ordersSold([{ number: ORDER_NUMBER, cards: [[SKU, 'Volcanion'], [SKU_B, 'Tricksy Tentacles']] }], sold),
+      cards: () => {
+        const all = groupedCards(walkPlanOf([...before.stops, dragoniteStop()]))
+        if (pressed) delete all['3/21']
+        return all
+      },
+      onPull: () => {
+        pressed = true
+        if (how === 'sold') sold.add(SKU)
+      },
+      refuse: () => (how === 'refused' ? { status: 409, code: 'already_sold', message: ALREADY_SOLD } : null),
+    })
+    const onHand = page.locator(`${CURRENT_PICK} .browse-hero-fig`).filter({ hasText: 'On Hand' }).locator('.browse-hero-fig-value')
+    await expect(onHand, 'control: both copies are in the boxes').toHaveText('2')
+
+    const row = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
+    await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    if (how === 'sold') {
+      await expect(row.getByRole('button', { name: /^Undo/ }), 'control: the sale has landed').toBeEnabled()
+      await returnRead(page)
+    }
+    await expect(walkLines(page).filter({ hasText: 'Dragonite' }), 'control: the walk holds the new plan').toBeVisible()
+    await page.locator('.orders-walk-press', { hasText: 'Volcanion' }).first().click()
+    await expect(row, 'control: the pressed row is kept').toBeVisible()
+    await expect(onHand, 'the copy in Box 5 is still on hand').toHaveText('1')
+  })
+}
+
+test('a sale that closes one of a buyer’s orders keeps the card strip, the sold row’s Undo and the folded picked line', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
+  const all = walkPlanOf([...twoStopTwoSkuPlan().stops, dragoniteStop()])
+  const sold = new Set<string>()
+  const skuOf: Record<number, string> = { 21: SKU, 40: SKU_B }
+  const orders = () =>
+    ordersSold(
+      [
+        { number: ORDER_NUMBER, cards: [[SKU, 'Volcanion']] },
+        { number: 'ORD-A2', cards: [[SKU_B, 'Tricksy Tentacles'], [DRAGONITE_SKU, 'Dragonite']] },
+      ],
+      sold,
+    )
+  await open(page, {
+    /* The server lists no sold copy. */
+    plan: () => walkPlanOf(all.stops.filter((stop) => !sold.has(stop.takes[0]!.sku))),
+    orders,
+    cards: groupedCards(all),
+    onPull: (body) => {
+      for (const target of (body as { targets: PullTarget[] }).targets) sold.add(skuOf[target.index]!)
+    },
+  })
+  const hide = page.locator('.orders-walk-tools').getByRole('button', { name: /^Picked/ })
+  const folded = page.locator('.orders-walk-tools .bn-hidetoggle-count')
+  const list = page.locator('.orders-walk-list')
+  const sell = async (name: string, key: string) => {
+    await page.locator('.orders-walk-press', { hasText: name }).click()
+    const row = page.locator(`${CURRENT_PICK} [data-copy-key="${key}"]`)
+    await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    await expect(row.getByRole('button', { name: /^Undo/ }), `control: ${name} is sold`).toBeEnabled()
+    return row
+  }
+
+  /* Hide Picked folds at the press: sell Tricksy Tentacles with it off, then press it on. */
+  if ((await hide.getAttribute('aria-pressed')) === 'true') await hide.click()
+  await sell('Tricksy Tentacles', '5/40')
+  await hide.click()
+  await expect(folded, 'control: one picked line is folded').toHaveText('1')
+  await expect(list, 'control: the folded line is off the list').not.toContainText('Tricksy Tentacles')
+  await expect(page.locator(STRIP_CARD), 'control: the strip draws the three cards').toHaveCount(3)
+
+  const replanned = page.waitForResponse(/\/orders\/walk-plan$/)
+  const row = await sell('Volcanion', '3/21')
+  await (await replanned).finished()
+  await afterPaint(page)
+
+  await expect.soft(page.locator(STRIP_CARD), 'the strip keeps its three cards').toHaveCount(3)
+  await expect.soft(folded, 'the picked line stays folded').toHaveText('1')
+  await expect.soft(list, 'the folded line stays off the list').not.toContainText('Tricksy Tentacles')
+  await expect(walkLines(page).filter({ hasText: 'Volcanion' }), 'the sold line stays on the list').toHaveCount(1)
+  /* The sale filled its line, so the walk has stepped to the next card: go back to it. */
+  await page.locator('.orders-walk-press', { hasText: 'Volcanion' }).click()
+  await expect(row.getByRole('button', { name: /^Undo/ }), 'the card pane keeps the sold row and its Undo').toBeEnabled()
+})
