@@ -304,9 +304,7 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
       ) : one !== undefined ? (
         <>
           <span data-typed>{one.name || one.sku}</span>
-          {one.later !== undefined ? (
-            <> was left out: {why(one.later, null)}.</>
-          ) : one.live === null ? (
+          {one.live === null ? (
             ' has no price live.'
           ) : shownOther(one) ? (
             <>
@@ -326,7 +324,7 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
       )}
       {outcome.unread ? `${rows.length > 0 ? ' ' : ''}${unreadWords(outcome.unreadSent)}` : null}
       {outcome.staged ? ' Do not publish the upload in TCGplayer’s Staged list.' : null}
-      {left > 0 ? ` ${count(left, one?.later === undefined ? 'card' : 'other card')} ${left === 1 ? 'was' : 'were'} not sent.` : null}
+      {left > 0 ? ` ${count(left, 'card')} ${left === 1 ? 'was' : 'were'} not sent.` : null}
     </>
   )
 }
@@ -341,7 +339,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: JoinedOutcome; rea
             {row.name || row.sku}
           </span>
           <span className="send-figure">
-            {row.later !== undefined ? why(row.later, null) : row.live === null ? 'no price live' : shownOther(row) ? <>shows {money(row.live)}</> : known(row.live) ? <>still {money(row.live)}</> : 'did not change'}
+            {row.live === null ? 'no price live' : shownOther(row) ? <>shows {money(row.live)}</> : known(row.live) ? <>still {money(row.live)}</> : 'did not change'}{row.later === undefined ? null : <>, {why(row.later, null)}</>}
           </span>
         </li>
       ))}

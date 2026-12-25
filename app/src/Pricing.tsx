@@ -3930,6 +3930,7 @@ export function Pricing() {
             {newest?.at && lineTrouble.code !== 'live_read_slow' ? ` List from ${clockTime(newest.at)}.` : ''}
           </span>
           <ServerSaid detail={readSaid(lineTrouble).detail} />
+          <button type="button">Try Again</button>
         </span>
       )}
       </span>
