@@ -5299,7 +5299,7 @@ test('Stand down this order stands down only that order, with a receipt and an U
   const group = sheet.locator('.bn-set-group-danger')
   await expect(group).toContainText('Stand down this order')
   await expect(group).toContainText('Can be undone')
-  await expect(group, 'an open order is not said to free copies in its note').not.toContainText('can be sent again')
+  await expect(group, 'an open order that owes a copy says that the press frees it').toContainText('Its copies can be sent again.')
   await group.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
@@ -5312,13 +5312,27 @@ test('Stand down this order stands down only that order, with a receipt and an U
   const receipt = page.locator('.bn-toast-receipt')
   await expect(receipt).toContainText('Stood down 1 order')
   await expect(receipt).toContainText('Nothing was marked sold')
-  await expect(receipt, 'an open order is not said to free copies in its receipt').not.toContainText('can be sent again')
+  await expect(receipt, 'the receipt of an open order that owed a copy says what the press freed').toContainText('Its copies can be sent again.')
   await receipt.locator('button.bn-toast-action').click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(2)
   expect(wire.filter((one) => one.path === '/orders/close')[1]?.body).toEqual({
     lines: [{ source: 'TCGplayer', number: SECOND_ORDER, sku: SKU }],
     undo: true,
   })
+})
+
+test('an open order with every copy pulled says nothing about copies that can be sent', async ({ page }) => {
+  const base = order()
+  const pulled = { ...base.progress[0]!, recorded: 1, outstanding: 0, copies: ['cap-pulled'] }
+  await open(page, { orders: payloadOf([order({ recorded: 1, progress: [pulled] })], []) })
+  await openManage(page)
+  const group = page.locator('.orders-manage-sheet .bn-set-group-danger')
+  await expect(group, 'precondition: the stand-down is offered').toContainText('Marks nothing sold')
+  await expect(group, 'the note frees no copy').not.toContainText('can be sent again')
+  await group.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+  const receipt = page.locator('.bn-toast-receipt')
+  await expect(receipt).toContainText('Nothing was marked sold')
+  await expect(receipt, 'the receipt frees no copy').not.toContainText('can be sent again')
 })
 
 /* UNDO IS EXACT. A line closed earlier is not the stand-down's to reopen: `reopen_line` reopens every

@@ -2881,20 +2881,24 @@ for (const [state, takeable, orders] of [
 
 /* A STAND-DOWN'S UNDO PRESSED ON PRICING. The order goes back to holding its copies, so the row's figures and the send
  * card's line of shipped orders are read again with no reload. */
-test('an order Undo pressed on Pricing reads the row’s copies and the shipped orders line again', async ({ page }) => {
+for (const { left, held, title } of [
+  { left: 1, held: 2, title: 'an order Undo pressed on Pricing reads the row’s copies and the shipped orders line again' },
+  { left: 0, held: 3, title: 'an order Undo that leaves no copy to send takes the row’s Qty field away' },
+])
+test(title, async ({ page }) => {
   let stoodDown = false
   const row = () => ({
-    ...sku({ add_to_quantity: stoodDown ? 3 : 1, copies: 3 }),
+    ...sku({ add_to_quantity: stoodDown ? 3 : left, copies: 3 }),
     on_hand: 3,
-    bought: stoodDown ? 0 : 2,
-    bought_orders: stoodDown ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 2)],
+    bought: stoodDown ? 0 : held,
+    bought_orders: stoodDown ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], held)],
   })
   const send = () =>
     sendSummary({
       state: 'checked',
       checked_at: new Date().toISOString(),
       check: { export: 'live.csv', found: 3, expected: 3, missing: [] },
-      ...(stoodDown ? {} : { sold_unpulled: 2, sold_unpulled_orders: [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 2)] }),
+      ...(stoodDown ? {} : { sold_unpulled: held, sold_unpulled_orders: [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], held)] }),
     })
   /* The size the Orders specs use: the buyer's panel is in view there. */
   await setViewport(page, { width: 1440, height: 900 })
@@ -2916,7 +2920,7 @@ test('an order Undo pressed on Pricing reads the row’s copies and the shipped 
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ closed: 1, still_open: 0, moved: 1 }) })
   })
   const facts = page.locator('.pricing-row .pricing-where')
-  await expect(facts, 'precondition: the order holds two copies').toContainText('2 bought, not pulled')
+  await expect(facts, 'precondition: the order holds two copies').toContainText(`${held} bought, not pulled`)
 
   await page.evaluate(() => void (window.location.hash = '#/orders?pullable=0'))
   await showDoneOnly(page)
@@ -2927,12 +2931,22 @@ test('an order Undo pressed on Pricing reads the row’s copies and the shipped 
   await expect(page.locator('.bn-toast-receipt')).toBeVisible()
   await page.evaluate((run) => void (window.location.hash = `#/pricing?run=${run}`), RUN)
   await expect(facts, 'precondition: Pricing loaded after the stand-down').toContainText('3 can be sent')
-  await expect(unpulledLine(page, 2), 'precondition: no shipped orders line after the stand-down').toHaveCount(0)
+  await expect(unpulledLine(page, held), 'precondition: no shipped orders line after the stand-down').toHaveCount(0)
+
+  /* A FIGURE TYPED WHILE ALL THREE CAN GO. The Undo then leaves fewer than it asks for. */
+  const quantity = page.locator('.pricing-row input[aria-label^="How many of the 3 copies"]')
+  await quantity.fill('3')
+  await expect(quantity, 'precondition: the typed figure stands').toHaveValue('3')
 
   await page.locator('.bn-toast-receipt button.bn-toast-action').click()
-  await expect.soft(facts, 'the row reads the copies to send again').toContainText('1 can be sent')
-  await expect.soft(facts, 'the row reads the bought copies again').toContainText('2 bought, not pulled')
-  await expect.soft(unpulledLine(page, 2), 'the shipped orders line is read again').toBeVisible()
+  await expect.soft(facts, 'the row reads the bought copies again').toContainText(`${held} bought, not pulled`)
+  await expect.soft(unpulledLine(page, held), 'the shipped orders line is read again').toBeVisible()
+  if (left > 0) {
+    await expect.soft(facts, 'the row reads the copies to send again').toContainText('1 can be sent')
+    await expect.soft(quantity, 'a typed figure never stands above what can go').toHaveValue('1')
+  } else {
+    await expect.soft(quantity, 'a row with no copy to send draws no Qty field').toHaveCount(0)
+  }
 })
 
 /* A RECEIPT THAT NAMES UNPULLED COPIES IS DRAWN WHEREVER IT SITS: the server names each card's
