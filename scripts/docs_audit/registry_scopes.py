@@ -1545,29 +1545,63 @@ def _browser_requirements(module, tracked: Set[str], makefile: str) -> List[Tupl
     return out
 
 
-def sparse_checkout_findings(where: str, job: str, block: str, needed: Iterable[str]) -> List[Tuple[str, str]]:
+def sparse_checkout_findings(where: str, job: str, block: str, needed: Iterable[str],
+                             texts: Iterable[Tuple[str, str]] = ()) -> List[Tuple[str, str]]:
     """A browser job may leave a folder out of its checkout only when the suite needs nothing under it.
 
-    `needed` holds the paths the suite depends on and the patterns of SCOPE. A line this cannot read is a finding."""
+    `needed` holds the paths the suite depends on and the patterns of SCOPE. `texts` holds each file the suite loads
+    with its code: one that names the folder is refused too, since a path joined from pieces is no literal that
+    `needed` could hold. A line this cannot read is a finding."""
     out: List[Tuple[str, str]] = []
-    found = re.search(r"^( *)sparse-checkout: \|[+-]?\n((?:\1 +\S.*\n)+)", block, re.M)
-    if found is None:
-        if "sparse-checkout:" in block:
+    lines = block.split("\n")
+    keys = [i for i, line in enumerate(lines) if re.match(r"^\s*sparse-checkout:", line)]
+    texts = list(texts)
+    for key in keys:
+        if not re.fullmatch(r"\s*sparse-checkout: \|[+-]?", lines[key]):
             out.append((where, f"`{job}` has a `sparse-checkout` this reader cannot read. Write it as a `|` block."))
-        return out
-    for line in (ln.strip() for ln in found.group(2).splitlines()):
-        if line == "/*":
             continue
-        folder = re.fullmatch(r"!/([\w./-]+/)", line)
-        if folder is None:
-            out.append((where, f"`{job}` has the sparse-checkout line `{line}`. Only `/*` and `!/<folder>/` are read."))
-            continue
-        lost = sorted(path for path in needed if path.startswith(folder.group(1)) or folder.group(1).startswith(path))
-        if lost:
-            out.append((where, (
-                f"`{job}` leaves `{folder.group(1)}` out of its checkout, and the browser suite needs `{lost[0]}`.\n"
-                "  Its cases would meet a missing file, or pass without it.")))
+        depth = len(lines[key]) - len(lines[key].lstrip())
+        for raw in lines[key + 1:]:
+            line = raw.strip()
+            if line and len(raw) - len(raw.lstrip()) <= depth:
+                break
+            if line in ("", "/*"):  # the action drops a blank line and reads on
+                continue
+            folder = re.fullmatch(r"!/([\w./-]+/)", line)
+            if folder is None:
+                out.append((where, f"`{job}` has the sparse-checkout line `{line}`. Only `/*` and `!/<folder>/` are read."))
+                continue
+            left_out = folder.group(1)
+            lost = sorted(path for path in needed if path.startswith(left_out) or left_out.startswith(path))
+            name = left_out.rstrip("/").rsplit("/", 1)[-1]
+            named = sorted(path for path, code in texts if name in code)
+            if lost:
+                out.append((where, (
+                    f"`{job}` leaves `{left_out}` out of its checkout, and the browser suite needs `{lost[0]}`.\n"
+                    "  Its cases would meet a missing file, or pass without it.")))
+            elif named:
+                out.append((where, (
+                    f"`{job}` leaves `{left_out}` out of its checkout, and `{named[0]}` names `{name}`.\n"
+                    "  A case that reads it would meet a missing file, or skip.")))
     return out
+
+
+def shard_checkout_findings(flows: Iterable[Tuple[str, str, Optional[str]]], needed: Iterable[str],
+                            texts: Iterable[Tuple[str, str]]) -> List[Tuple[str, str]]:
+    """Every job that runs the browser suite, as (file, job, workflow text or None for no such file)."""
+    out: List[Tuple[str, str]] = []
+    needed, texts = list(needed), list(texts)
+    for where, job, text in flows:
+        block = _yaml_job_block(text, job) if text is not None else None
+        if block is None:
+            out.append((where, f"has no `{job}` job, so what its checkout leaves out is unknown."))
+        else:
+            out.extend(sparse_checkout_findings(where, job, block, needed, texts))
+    return out
+
+
+#: The jobs that run the browser suite, by workflow file.
+SHARD_JOBS = (("checks.yml", "design-check"), ("try.yml", "specs"))
 
 
 def check_browser_scope(report: Report) -> None:
@@ -1647,13 +1681,14 @@ def check_browser_scope(report: Report) -> None:
 
     for where, message in browser_gate_findings(read(CHECK_WORKFLOW)):
         findings.append(Finding(where, message))
+    flows = [(rel(CHECK_WORKFLOW.with_name(name)), job,
+              read(CHECK_WORKFLOW.with_name(name)) if exists(CHECK_WORKFLOW.with_name(name)) else None)
+             for name, job in SHARD_JOBS]
     needed = seen | {str(entry["path"]).split("*")[0] for entry in scope}
-    for flow, job in ((CHECK_WORKFLOW, "design-check"), (CHECK_WORKFLOW.with_name("try.yml"), "specs")):
-        block = _yaml_job_block(read(flow), job) if exists(flow) else None
-        if block is None:
-            findings.append(Finding(rel(flow), f"has no `{job}` job, so what its checkout leaves out is unknown."))
-            continue
-        findings.extend(Finding(where, message) for where, message in sparse_checkout_findings(rel(flow), job, block, needed))
+    texts = [(rel(path), _blank_ts_comments(read(path)))
+             for path in _walk(APP_TESTS, (".ts", ".tsx")) + _walk(APP_SRC, (".ts", ".tsx"))]
+    for where, message in shard_checkout_findings(flows, needed, texts):
+        findings.append(Finding(where, message))
 
     report.add("browser scope", MECHANICAL, findings,
                f"{len(scope)} entries cover {len(seen)} derived dependencies, read fail-open",

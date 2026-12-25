@@ -811,7 +811,7 @@ jobs:
 
       # NO `demo-assets/` HERE. It is most of the repository's bytes and the suite reads none of it, so a shard fetches a
       # quarter of the data. A slow server once made one full checkout last 16 minutes. The `browser scope` row of
-      # `make docs-audit` refuses a folder in this list that the suite reads.
+      # `make docs-audit` refuses a folder in this list that the suite reads or names.
       - if: steps.gate.outputs.run == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

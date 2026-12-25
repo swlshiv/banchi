@@ -19,7 +19,7 @@ from .core import EXPECTED_EMPTY, Finding, MECHANICAL, Report, Row, _sibling, ex
 from .dispatch import check_subject_counts
 from .harness_criteria import _CRITERION_BAR, _harness_claim_findings
 from .hygiene import _prose_blanked
-from .registry_scopes import CHECK_WORKFLOW, _SCOPE_STEP_RE, _repo_literals, _yaml_job_block, browser_gate_findings, sparse_checkout_findings
+from .registry_scopes import CHECK_WORKFLOW, _SCOPE_STEP_RE, _repo_literals, _yaml_job_block, SHARD_JOBS, browser_gate_findings, shard_checkout_findings, sparse_checkout_findings
 from .screens import _S9_BRACKET
 
 
@@ -162,6 +162,22 @@ def run(ok) -> None:
     ok(any("Only `/*`" in m for m in _sparse(_design.replace("!/demo-assets/", "!*.json"))), "a sparse-checkout line that is no folder is refused")
     ok(any("cannot read" in m for m in _sparse(_design.replace("sparse-checkout: |", "sparse-checkout: app"))),
        "a sparse-checkout written another way is a finding, never a pass")
+    ok(any("needs `app/`" in m for m in _sparse(_design.replace("            !/demo-assets/\n", "\n            !/app/\n"))),
+       "a line after a blank one is read, as the action reads it")
+    _joined = [("app/tests/x.spec.ts", "readFileSync(join(HERE, '..', '..', 'demo-assets', 'cards.json'))")]
+    ok(any("`app/tests/x.spec.ts` names `demo-assets`" in m
+           for _, m in sparse_checkout_findings("w", "design-check", _design, _suite, _joined)),
+       "a spec that joins the path of a left-out folder from pieces is refused")
+    _texts = {name: read(CHECK_WORKFLOW.with_name(name)) for name, _job in SHARD_JOBS}
+    ok(not shard_checkout_findings([(n, j, _texts[n]) for n, j in SHARD_JOBS], _suite, []),
+       "each job that runs the browser suite leaves out only what the suite does not need")
+    for _flow, _job in SHARD_JOBS:
+        _broken = {**_texts, _flow: _texts[_flow].replace("!/demo-assets/", "!/app/")}
+        ok(any(w == _flow and "needs `app/`" in m
+               for w, m in shard_checkout_findings([(n, j, _broken[n]) for n, j in SHARD_JOBS], _suite, [])),
+           f"`{_job}` of {_flow} with no `app/` is refused")
+    ok(any("has no `specs` job" in m for _, m in shard_checkout_findings([("try.yml", "specs", None)], _suite, [])),
+       "a missing workflow is a finding")
 
     # THE PASS RECORDER, READ OFF ITS OWN STEPS (D136, D141). The record job is a needed job: its
     # only job-level `if:` is the `pr_full` clause, with no status function, and its gate step computes
