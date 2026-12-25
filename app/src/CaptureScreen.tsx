@@ -31,7 +31,6 @@ import {
   newCaptureId,
   noAnswerToast,
   setMatchSweep,
-  unconfirmedWrite,
   openSection,
   photoUrl,
   type PhotoRef,
