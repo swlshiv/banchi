@@ -1719,11 +1719,11 @@ img.bn-crop[data-cropped='true'] {
   .bn-toasts { right: var(--bn-3); left: var(--bn-3); width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
 /* Where one cell hides less of a dialog than a column does (kit/toast.tsx `standClear`) the stack is one cell, the
-   newest in front. Each toast keeps the place it arrived in, a newer one a step higher, so the edge of each older one
-   shows under it. Each is as tall as the tallest, so no older one stands out of the cell. The class is written
-   twice to win over a screen's own `.bn-toasts`. */
+   newest in front. The second toast stands a step higher than the first, and every later one two steps, so at most two
+   older edges show under the newest. Each is as tall as the tallest, so no older one stands out of the cell. The class
+   is written twice to win over a screen's own `.bn-toasts`. */
 .bn-toasts.bn-toasts[data-cell] { display: grid; align-items: stretch; gap: 0; }
-.bn-toasts.bn-toasts[data-over]:not([data-cell]) { display: flex; flex-direction: column-reverse; }
+.bn-toasts.bn-toasts:is([data-over], [data-beside]):not([data-cell]) { display: flex; flex-direction: column-reverse; }
 .bn-toasts[data-cell] .bn-toast { grid-area: 1 / 1; outline: 1px solid color-mix(in srgb, currentColor 45%, transparent); outline-offset: -1px; }
 .bn-toasts[data-cell]:has(> .bn-toast:nth-child(2)) { padding-top: var(--bn-2); }
 .bn-toasts[data-cell]:has(> .bn-toast:nth-child(3)) { padding-top: var(--bn-4); }
@@ -1749,7 +1749,11 @@ img.bn-crop[data-cropped='true'] {
 :root[data-theme='dark'] .bn-toast { background: var(--bn-surface); color: var(--bn-ink); box-shadow: var(--bn-shadow-3); }
 /* A dismissed toast fades and keeps its box (opacity and transform only), so the toasts beside it hold
    their places. The stack drops the boxes together once every toast has faded. */
-.bn-toast[data-leaving] { animation: bn-toast-out var(--bn-t) var(--bn-ease-in) forwards; pointer-events: none; }
+.bn-toast[data-leaving] { animation: bn-toast-out var(--bn-t) var(--bn-ease-in) forwards; }
+/* For a moment after a toast goes, its place takes the presses (kit/toast.tsx `PRESS_GUARD_MS`): the fading box
+   itself, with nothing in it to press, and a guard that stands on when the box has left. Then both let them through. */
+.bn-toast[data-leaving]:not([data-guard]), .bn-toast[data-leaving] * { pointer-events: none; }
+.bn-toast-guard { position: fixed; z-index: 80; }
 @keyframes bn-toast-out {
   from { opacity: 1; }
   to { opacity: 0; transform: translateY(6px) scale(0.98); }

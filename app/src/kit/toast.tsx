@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { Icon, type IconName } from './Icon'
 import { IconButton } from './index'
 
@@ -85,6 +85,17 @@ export function dismissToast(id: number): void {
   }, LEAVE_MS)
 }
 
+/** A faded toast keeps its box so that no standing toast moves. Over a dialog the stack is placed anew when a toast
+ *  arrives or the dialog on top changes, so the blank boxes go then: they would lift the standing toasts over more of
+ *  it. False when there was none. */
+function dropFaded(): boolean {
+  if (!toasts.some((t) => faded.has(t.id))) return false
+  const kept = toasts.filter((t) => !faded.has(t.id))
+  for (const t of toasts) faded.delete(t.id)
+  toasts = kept
+  return true
+}
+
 /** Runs `run` once a toast dismissed before this call has faded, so a toast it posts takes the box that one left. */
 export function afterFade(run: () => void): void {
   window.setTimeout(run, LEAVE_MS)
@@ -94,6 +105,7 @@ export function toast(input: ToastInput): number {
   const id = nextId++
   const ttlMs = input.ttlMs ?? (input.kind === 'receipt' ? 20000 : input.kind === 'refusal' ? 0 : 5000)
   const next: Toast = { ...input, id, ttlMs }
+  if (panelOnTop !== null) dropFaded()
   toasts = [...toasts, next]
   emit()
   /* Past five standing toasts the oldest fades, like a dismissed one: it never leaves the stack under the others. */
@@ -111,8 +123,10 @@ export function toastStands(id: number): boolean {
   return toasts.some((t) => t.id === id && !t.leaving)
 }
 
-/** A press on a toast's action: it runs, and the toast goes. */
+/** A press on a toast's action: it runs, and the toast goes. A toast that is already going takes no second press:
+ *  its button keeps the keyboard's focus while it fades. */
 function pressToastAction(t: Toast): void {
+  if (!toastStands(t.id)) return
   t.action?.onPress()
   dismissToast(t.id)
 }
@@ -211,9 +225,10 @@ export function ToastLine({ current, states }: { readonly current: string; reado
 /* ---- the stack keeps off a dialog -------------------------------------------------------------
    A refusal stays until dismissed, so it must not stand on a title or a control of the dialog or sheet on
    top. The stack is never moved in the tree (that restarts each drain bar and reads each alert again) and
-   takes no room in the dialog (that moves its buttons). It stands where it hides least: in its corner or
-   above the panel's foot, as a column or as one cell. The title and the presses outside the body weigh most,
-   then a receipt's Undo behind a newer toast, then the body's presses, then pictures and words. */
+   takes no room in the dialog (that moves its buttons). It stands where it hides least: in its corner, in the
+   window beside the panel, or above the panel's foot, as a column or as one cell. The title and the presses
+   outside the body weigh most, then a receipt's Undo behind a newer toast, then the body's presses, then
+   pictures and words. */
 
 const BODY = '.bn-overlay-body, .inv-dialog-body, .inv-sheet-body, .runs-composer-body'
 const FOOT = '.bn-overlay-foot, .inv-dialog-foot, .runs-composer-foot'
@@ -222,21 +237,41 @@ const PRESS = 'button, a[href], input, select, textarea, summary, label, .bn-che
 /** The presses that lift the stack even where not every press can be cleared. */
 const MAIN_PRESS = '.bn-btn, .bn-check'
 const PICTURE = 'img, svg, canvas, video, progress'
-/** Between the stack and what it stands above, and between it and the panel's side. */
+/** Between the stack and what it stands above or beside. */
 const GAP = 8
+/** Between the stack and the panel's side over it, or the window's foot beside it. */
 const SIDE = 16
+const WIDEST = 380
+/** The narrowest the stack stands beside a panel: its width on Capture (`CaptureScreen.css`). */
+const NARROWEST = 250
+/** Where the stack may stand. The earlier one wins a tie. */
+const PLACES = [
+  { at: 'corner', cell: false },
+  { at: 'beside', cell: false },
+  { at: 'corner', cell: true },
+  { at: 'beside', cell: true },
+  { at: 'over', cell: false },
+  { at: 'over', cell: true },
+] as const
 
 /** The dialog or sheet on top, as the overlay stack tells it (`kit/overlay.tsx`). */
 let panelOnTop: HTMLElement | null = null
 const panelWatchers = new Set<(panel: HTMLElement | null) => void>()
 
 export function keepToastsOff(panel: HTMLElement | null): void {
+  if (panel !== null && panel !== panelOnTop && dropFaded()) emit()
   panelOnTop = panel
   for (const watcher of panelWatchers) watcher(panel)
 }
 
 function crosses(a: DOMRect, b: DOMRect): boolean {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+}
+
+/** Whether the element, or the text's element, is painted: `visibility: hidden` keeps a box with nothing in it. */
+function painted(node: Node): boolean {
+  const el = node instanceof Element ? node : node.parentElement
+  return el?.checkVisibility?.({ visibilityProperty: true }) ?? true
 }
 
 function canScroll(body: HTMLElement): boolean {
@@ -259,11 +294,13 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null)
   const inBody = (node: Node) => body?.contains(node) === true
   const under = (node: Node, box: DOMRect) => {
     const clip = inBody(node) ? view : bounds
-    return box.width > 0 && box.height > 0 && crosses(at, box) && crosses(at, clip) && crosses(box, clip)
+    return box.width > 0 && box.height > 0 && crosses(at, box) && crosses(at, clip) && crosses(box, clip) && painted(node)
   }
   const drawn = [...panel.querySelectorAll(`h2, ${PRESS}, ${PICTURE}`)].filter((el) => el !== body && under(el, el.getBoundingClientRect()))
   const outside = drawn.filter((el) => !inBody(el) && el.matches(`h2, ${PRESS}`)).length
-  const undo = stack.matches('[data-cell]') ? stack.querySelectorAll('.bn-toast-receipt:not(:last-child) > button.bn-toast-action').length : 0
+  /* In one cell the newest standing toast is in front. A faded one hides no Undo and offers none. */
+  const behind = [...stack.querySelectorAll('.bn-toast:not([data-leaving])')].slice(0, -1)
+  const undo = stack.matches('[data-cell]') ? behind.filter((el) => el.matches('.bn-toast-receipt') && el.querySelector(':scope > button.bn-toast-action') !== null).length : 0
   let presses = drawn.filter((el) => inBody(el) && el.matches(PRESS)).length
   /* Nothing makes room under a corner, so a body that scrolls there hides one press at least. */
   if (!stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && crosses(at, view)) presses = Math.max(presses, 1)
@@ -290,9 +327,10 @@ function makeRoom(body: HTMLElement | null, wanted: number): void {
   body.style.setProperty('--bn-toast-room', `${room}px`)
 }
 
-/** Chooses the stack's place among the four, and gives the body the room that place needs. */
+/** Chooses the stack's place among `PLACES`, and gives the body the room that place needs. */
 function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void {
   stack?.removeAttribute('data-over')
+  stack?.removeAttribute('data-beside')
   stack?.removeAttribute('data-cell')
   stack?.removeAttribute('style')
   if (panel === null) return
@@ -309,22 +347,34 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   const ceiling = body?.getBoundingClientRect().top ?? bounds.top
   const boxesOf = (selector: string) =>
     [...(body?.querySelectorAll(selector) ?? [])]
+      .filter(painted)
       .map((el) => el.getBoundingClientRect())
       .filter((box) => box.height > 0)
       .sort((a, b) => b.top - a.top)
-  /* Puts the stack in place 0 to 3: corner column, corner cell, over column, over cell. Returns the room the
-     body then needs at its end, or null where the stack would stand above the body's top. */
-  const arrange = (place: number): number | null => {
+  /* Puts the stack in one place. Returns the room the body then needs at its end, or null where the place does
+     not exist: too little width beside the panel, or a stack that would reach above the window or the body. */
+  const arrange = ({ at: where, cell }: (typeof PLACES)[number]): number | null => {
     stack.removeAttribute('style')
-    stack.toggleAttribute('data-over', place > 1)
-    stack.toggleAttribute('data-cell', place % 2 === 1)
-    if (place < 2) return 0
+    stack.toggleAttribute('data-over', where === 'over')
+    stack.toggleAttribute('data-beside', where === 'beside')
+    stack.toggleAttribute('data-cell', cell)
+    if (where === 'corner') return 0
     /* The window's usable right and bottom edges, without a scrollbar's gutter. Inline, so it wins over
        each screen's own place for the stack. */
     Object.assign(stack.style, { position: 'fixed', inset: 'auto 0 0 auto' })
     const edge = stack.getBoundingClientRect()
+    if (where === 'beside') {
+      /* At the panel's right, else at its left: a sheet stands against the window's right edge. */
+      const onRight = edge.right - bounds.right - 2 * GAP >= NARROWEST
+      const free = (onRight ? edge.right - bounds.right : bounds.left) - 2 * GAP
+      if (free < NARROWEST) return null
+      stack.style.width = `${Math.min(WIDEST, free)}px`
+      stack.style.right = `${onRight ? GAP : edge.right - bounds.left + GAP}px`
+      stack.style.bottom = `${SIDE}px`
+      return stack.getBoundingClientRect().top < GAP ? null : 0
+    }
     stack.style.right = `${edge.right - bounds.right + SIDE}px`
-    stack.style.width = `${Math.min(380, bounds.width - 2 * SIDE)}px`
+    stack.style.width = `${Math.min(WIDEST, bounds.width - 2 * SIDE)}px`
     const stand = (above: number) => {
       stack.style.bottom = `${edge.bottom - above + GAP}px`
       return stack.getBoundingClientRect()
@@ -342,9 +392,9 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
     if (presses.some((press) => crosses(at, press))) at = liftOver(boxesOf(MAIN_PRESS))
     return at.top < ceiling ? null : floor - at.top
   }
-  let best = 0
+  let best: (typeof PLACES)[number] = PLACES[0]
   let least = Infinity
-  for (const place of [0, 1, 2, 3]) {
+  for (const place of PLACES) {
     const hidden = arrange(place) === null ? Infinity : hides(stack, panel, body)
     if (hidden < least) [best, least] = [place, hidden]
   }
@@ -364,9 +414,9 @@ function showFocus(stack: HTMLElement | null, panel: HTMLElement): void {
   body.scrollTop += fitsAbove ? box.bottom - cover.top + GAP : box.top - cover.bottom - GAP
 }
 
-/** Chooses the stack's place anew when a toast arrives, when the panel on top changes, and when the window, the
- *  panel or what it holds changes size or ends an animation. A toast that goes leaves the stack where it is, so
- *  the next one is uncovered in the same place. Never on a scroll. */
+/** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window, the panel
+ *  or what it holds changes size or ends an animation, and when the panel gains or loses an element. A dismissal by
+ *  itself leaves the stack where it is, so the next toast is uncovered in the same place. Never on a scroll. */
 function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
   const [panel, setPanel] = useState(panelOnTop)
   const newest = useRef(0)
@@ -423,51 +473,87 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
   }, [stack, panel])
 }
 
+/** How long a toast that goes still takes the presses at its place. A second press of the same hand, on its Undo or
+ *  Dismiss, must not reach what stood under it: a choice of a dialog can write with no confirm. */
+const PRESS_GUARD_MS = 600
+
+type Guard = { readonly id: number; readonly box: CSSProperties }
+
+/** The places of the toasts that have just gone. Each outlives its toast, which may leave the stack sooner. */
+function usePressGuards(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): readonly Guard[] {
+  const [guards, setGuards] = useState<readonly Guard[]>([])
+  const guarded = useRef(new Set<number>())
+  useLayoutEffect(() => {
+    list.forEach((t, at) => {
+      if (!t.leaving || guarded.current.has(t.id)) return
+      const box = stack.current?.children[at]?.getBoundingClientRect()
+      if (box === undefined) return
+      guarded.current.add(t.id)
+      setGuards((held) => [...held, { id: t.id, box: { left: box.left, top: box.top, width: box.width, height: box.height } }])
+      window.setTimeout(() => setGuards((held) => held.filter((guard) => guard.id !== t.id)), PRESS_GUARD_MS)
+    })
+  }, [stack, list])
+  return guards
+}
+
 const ICONS: Record<ToastKind, IconName> = { receipt: 'undo', status: 'info', ok: 'check', refusal: 'alert' }
 
 export function Toaster() {
   const list = useToasts()
   const stack = useRef<HTMLDivElement | null>(null)
+  /* Before the stack is placed anew, so each guard is drawn where its toast stood. */
+  const guards = usePressGuards(stack, list)
   useStandClear(stack, list)
-  if (list.length === 0) return null
+  /* The guards are drawn before the stack, so a standing toast is above them and takes its own presses. */
   return (
-    <div ref={stack} className="bn-toasts" aria-live="polite">
-      {list.map((t) => (
-        <div key={t.id} className={`bn-toast bn-toast-${t.kind}${t.tone === 'danger' ? ' bn-toast-fault' : ''}`} role={t.kind === 'refusal' ? 'alert' : 'status'} data-leaving={t.leaving ? 'true' : undefined} aria-hidden={t.leaving ? true : undefined}>
-          <Icon name={t.icon ?? ICONS[t.kind]} size={16} className="bn-toast-icon" />
-          <div className="bn-toast-text">
-            <div className="bn-toast-title">{t.title}</div>
-            {t.body ? <div className="bn-toast-body">{t.body}</div> : null}
-            {t.extra}
-          </div>
-          {t.action && t.spent ? (
-            <span className="bn-toast-action" data-spent aria-hidden="true">
-              {t.action.label}
-              {t.action.kbd ? <kbd className="bn-kbd">{t.action.kbd}</kbd> : null}
-            </span>
-          ) : t.action ? (
-            <button
-              type="button"
-              className="bn-toast-action"
-              onClick={() => pressToastAction(t)}
-            >
-              {t.action.label}
-              {t.action.kbd ? <kbd className="bn-kbd">{t.action.kbd}</kbd> : null}
-            </button>
-          ) : null}
-          <IconButton
-            icon="x"
-            label="Dismiss"
-            size="sm"
-            className="bn-toast-close"
-            onClick={() => {
-              dismissToast(t.id)
-              t.onLost?.()
-            }}
-          />
-          {t.ttlMs > 0 ? <span key={t.run ?? 0} className="bn-toast-drain" style={{ animationDuration: `${t.ttlMs}ms`, animationPlayState: t.held ? 'paused' : undefined }} /> : null}
-        </div>
+    <>
+      {guards.map((guard) => (
+        <div key={guard.id} className="bn-toast-guard" aria-hidden="true" style={guard.box} onMouseDown={(event) => event.preventDefault()} />
       ))}
-    </div>
+      {list.length === 0 ? null : (
+        <div ref={stack} className="bn-toasts" aria-live="polite">
+          {list.map((t) => (
+            <div
+              key={t.id}
+              className={`bn-toast bn-toast-${t.kind}${t.tone === 'danger' ? ' bn-toast-fault' : ''}`}
+              role={t.kind === 'refusal' ? 'alert' : 'status'}
+              data-leaving={t.leaving ? 'true' : undefined}
+              data-guard={guards.some((guard) => guard.id === t.id) ? '' : undefined}
+              aria-hidden={t.leaving ? true : undefined}
+            >
+              <Icon name={t.icon ?? ICONS[t.kind]} size={16} className="bn-toast-icon" />
+              <div className="bn-toast-text">
+                <div className="bn-toast-title">{t.title}</div>
+                {t.body ? <div className="bn-toast-body">{t.body}</div> : null}
+                {t.extra}
+              </div>
+              {t.action && t.spent ? (
+                <span className="bn-toast-action" data-spent aria-hidden="true">
+                  {t.action.label}
+                  {t.action.kbd ? <kbd className="bn-kbd">{t.action.kbd}</kbd> : null}
+                </span>
+              ) : t.action ? (
+                <button type="button" className="bn-toast-action" onClick={() => pressToastAction(t)}>
+                  {t.action.label}
+                  {t.action.kbd ? <kbd className="bn-kbd">{t.action.kbd}</kbd> : null}
+                </button>
+              ) : null}
+              <IconButton
+                icon="x"
+                label="Dismiss"
+                size="sm"
+                className="bn-toast-close"
+                onClick={() => {
+                  if (!toastStands(t.id)) return
+                  dismissToast(t.id)
+                  t.onLost?.()
+                }}
+              />
+              {t.ttlMs > 0 ? <span key={t.run ?? 0} className="bn-toast-drain" style={{ animationDuration: `${t.ttlMs}ms`, animationPlayState: t.held ? 'paused' : undefined }} /> : null}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   )
 }

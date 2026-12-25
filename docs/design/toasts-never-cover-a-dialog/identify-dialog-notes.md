@@ -11,18 +11,19 @@ the dialog, so it stands over the body in more states than the app does.
 
 ## Choices
 
-1. **The stack stays one element at the window.** It stands in its corner, or over the dialog's body right above the
-   foot, 16px inside the dialog's right edge, as wide as `.bn-toasts` is today (less in a narrow dialog). Gain: the
-   head, the foot and the dialog's size never change, and no toast is rebuilt. Loss: over the body it covers words
-   until they are scrolled clear. Pick: this.
+1. **The stack stays one element at the window.** It stands in its corner, or in the window beside the dialog, or
+   over the dialog's body right above the foot, 16px inside the dialog's right edge, as wide as `.bn-toasts` is today
+   (less in a narrow dialog). Beside, it is at the dialog's right, else at its left, at least 250px wide. The mockup
+   does not draw it beside. Gain: the head, the foot and the dialog's size never change, and no toast is rebuilt.
+   Loss: over the body it covers words until they are scrolled clear. Pick: this.
 
-2. **The stack takes the place that hides least: its corner as a column, its corner as one cell, then over the body
-   as a column or as one cell, the earlier one on a tie.** The title, Close, stage and foot buttons count first,
-   then a receipt's Undo behind a newer toast, then the body's presses (a body that scrolls under a corner counts as
-   one at least), then pictures and words. Pick: this.
+2. **The stack takes the place that hides least: its corner as a column, beside the dialog as a column, its corner as
+   one cell, beside as one cell, then over the body as a column or as one cell, the earlier one on a tie.** The title,
+   Close, stage and foot buttons count first, then a receipt's Undo behind a newer toast, then the body's presses (a
+   body that scrolls under a corner counts as one at least), then pictures and words. Pick: this.
 
-3. **In one cell the newest toast is in front and the edge of each older one shows under it, so it fits where a
-   column does not, and an older toast cannot be read until the newer ones go.**
+3. **In one cell the newest toast is in front, and at most the edges of the two oldest show under it, so it fits
+   where a column does not, and an older toast cannot be read until the newer ones go.**
    Departs from: the column in `app/src/kit.css` `.bn-toasts`. Pick: this.
 
 4. **Over the body, a press that stands in the stack's place lifts the stack above it, and a place that would reach
@@ -34,9 +35,9 @@ the dialog, so it stands over the body in more states than the app does.
    10 boxes, so it must stay out of the flow. The room never shrinks past where the scroll stands. Gain: a toast
    that goes moves nothing. Loss: after a scroll to the end, an empty band stays where the toast was. Pick: this.
 
-6. **The place is chosen anew when a toast arrives, when the dialog on top changes, and when the window, the dialog
-   or what it holds changes size or ends an animation.** A toast that goes leaves the stack where it is, so the next
-   one is uncovered in the same place. Pick: this.
+6. **The place is chosen anew when a toast arrives, when the dialog on top changes, when the window, the dialog or
+   what it holds changes size or ends an animation, and when the dialog gains or loses an element.** A dismissal by
+   itself leaves the stack where it is, so the next one is uncovered in the same place. Pick: this.
 
 ## What the builder also needs
 
