@@ -21,6 +21,8 @@ import { card, group } from './cardFixtures'
 export interface InventoryStore {
   /** `GET /boxes`: the box roster the screen reads on mount. */
   boxes: unknown
+  /** Each box's `content_digest`, sent only when the read asks `?with_digest=1`, as `do_boxes` sends it. */
+  digest?: string
   /** `GET /inventory/1`: box 1's cards, keyed `box/index`. */
   cards: Record<string, unknown>
   /** `GET /search?q=`: the answer to one query. */
@@ -97,7 +99,11 @@ export async function stubInventoryWire(page: Page, store: InventoryStore): Prom
     route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }),
   )
   await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [] }))
-  await page.route(/\/boxes$/, (route) => json(route, store.boxes))
+  await page.route(/\/boxes(\?.*)?$/, (route) => {
+    const asked = new URL(route.request().url()).searchParams.get('with_digest') === '1'
+    const rows = (store.boxes as { boxes: object[] }).boxes
+    return json(route, asked && store.digest !== undefined ? { boxes: rows.map((row) => ({ ...row, content_digest: store.digest })) } : store.boxes)
+  })
   await page.route(/\/inventory\/1$/, (route) => json(route, { version: 2, cards: store.cards, listings: {} }))
   await page.route(/\/search\?/, (route) => {
     const asked = new URL(route.request().url()).searchParams.get('q') ?? ''
