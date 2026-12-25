@@ -236,7 +236,9 @@ A card that passes is recorded, or the screen says why not:
   refused at a section stop in key mode is asked for in front of an `S` pressed under that stop.
 - With another box on screen, the viewfinder warning and a stop banner name the box that the
   counted cards passed in, and say to pick it before those cards are fed. A card that a section
-  stop refused passed in the box of that stop.
+  stop refused passed in the box of that stop. Where the line also holds steps of an `S` pressed
+  on the box on screen, those steps come first and the other box comes last, because a box
+  change drops them.
 - An `S` on the box on screen asks nothing of a card counted in another box. No line, and no
   kept step, counts that card as before or after that `S`. The other steps, such as to set it
   aside, what to feed first and what was fed already, stay.
@@ -263,6 +265,9 @@ A card that passes is recorded, or the screen says why not:
   it asks for. `Done`, a box change, a reload or `U` on the divider of the first such `S` drops
   that step. `U` on a later divider keeps it, and the cards from before the earlier `S` are still
   asked for.
+- While an `S` is still to be pressed, the kept step is read ahead of the note that asks for
+  that `S`. After `Done` the note keeps its room until the box changes, so `Review` does not
+  move up under the pointer. The `Done` row is under the question's answers.
 
 ### 5.6 — New section
 
