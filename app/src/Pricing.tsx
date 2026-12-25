@@ -2437,7 +2437,8 @@ export function Pricing() {
       const share = rowShare(row, standing)
       if (share.needsPrice) continue
       const asked = askedFor(row)
-      if (asked !== undefined) byHand += 1
+      /* A row with no copy to send draws no Qty field, so it holds no typed quantity that can be seen. */
+      if (asked !== undefined && share.ready > 0) byHand += 1
       const going = asked === undefined ? share.ready : Math.min(asked, share.ready)
       if (going === 0) continue
       outRows += 1
@@ -4795,8 +4796,10 @@ function PricingRow({
   /* THE TICK THAT LETS A SUGGESTION OR A NEW COPY THAT NEEDS THE OWNER GO, by its name. */
   const tick = listed?.tick ?? fresh?.tick ?? null
   /* THE QTY FIELD SHOWS ONLY WHERE IT CAN SAY SOMETHING (UX-084, TXT-08): more than one copy, or a
-     figure already typed. A single copy goes, or is held; there is no quantity to choose. */
-  const showQty = source.copies && !sku.at_cap && (sku.copies > 1 || asked !== '')
+     figure already typed. A single copy goes, or is held, and a row with no copy to send has nothing
+     to choose. A figure can fall under one already typed, so the field shows no more than can go. */
+  const showQty = source.copies && !sku.at_cap && sku.add_to_quantity > 0 && (sku.copies > 1 || asked !== '')
+  const shownAsked = asked !== '' && Number(asked) > sku.add_to_quantity ? String(sku.add_to_quantity) : asked
   /* ONE SENTENCE FOR "HOW MANY", NEVER TWO NUMBERS THAT DISAGREE (the owner's review,
      2026-09-26): the runs' own claim (`claimed_add`) never appears beside the copy count —
      it rode only the title, below — because "11 copies" next to "1 of 13 can go" read as a
@@ -4977,16 +4980,16 @@ function PricingRow({
               placeholder={String(sku.add_to_quantity)}
               aria-label={`How many of the ${sku.copies} copies of ${sku.name} go in this file`}
               title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It clears once the file is written.`}
-              value={asked}
+              value={shownAsked}
               onChange={(event) => {
                 const text = event.currentTarget.value
                 if (/^\d{0,3}$/.test(text)) onAsked(text)
               }}
-              onBlur={(event) => {
-                const value = Number.parseInt(event.currentTarget.value, 10)
+              onBlur={() => {
+                const value = Number.parseInt(asked, 10)
                 if (!Number.isFinite(value)) return
                 const kept = Math.min(value, sku.add_to_quantity)
-                if (String(kept) !== event.currentTarget.value) onAsked(String(kept))
+                if (String(kept) !== asked) onAsked(String(kept))
               }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') event.currentTarget.blur()

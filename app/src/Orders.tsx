@@ -1256,8 +1256,8 @@ const SEALED_LABEL = 'Sealed Product'
 const NOT_SHIPPING_LABEL = "It Isn't Shipping"
 const STOOD_DOWN_ORDER_RECEIPT = 'Stood down 1 order'
 const STAND_DOWN_ORDER_LABEL = 'Stand down this order'
-/* A STAND-DOWN ENDS THE HOLD ON THE COPIES AN ORDER STILL OWED, so a press on a shipped order says that they can be
-   sent. */
+/* A STAND-DOWN ENDS THE HOLD ON THE COPIES AN ORDER STILL OWED, open or shipped, so a press on an order that owes
+   copies says that they can be sent. */
 const SENDABLE_AGAIN = 'Its copies can be sent again.'
 const THEIR_COPIES_SENDABLE = 'Their copies can be sent again.'
 const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Cancelled or Refunded', order_not_shipping: 'Cancelled or Refunded', shipped_elsewhere: 'Already Shipped' }
@@ -2639,7 +2639,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             kind: 'receipt',
             icon: 'check',
             title: STOOD_DOWN_ORDER_RECEIPT,
-            body: `${done.still_open} still open. Nothing was marked sold.${order.open ? '' : ` ${SENDABLE_AGAIN}`}`,
+            body: `${done.still_open} still open. Nothing was marked sold.${copiesOwedOf(order) > 0 ? ` ${SENDABLE_AGAIN}` : ''}`,
             ttlMs: UNDO_WINDOW_MS,
             action: {
               label: 'Undo',
@@ -5058,9 +5058,10 @@ function ManagePanel({
           <SettingsTrouble failure={refused === undefined ? failure : null} />
           {/* A SHIPPED ORDER THAT STILL OWES COPIES holds them off every send, and its cards may still be owned: it
               takes "Already Shipped" and no other stand-down. Pull and Mark Sold would both take a card out of stock.
-              The press ends the hold, so the note says that its copies can go out again. */}
+              An order that owes copies, open or shipped, holds them, and the press ends the hold, so the note says
+              that they can go out again. An open order with every copy pulled frees none. */}
           {order.open || (order.terminal && !isCanceled(order.status) && copiesOwedOf(order) > 0) ? (
-            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={order.open ? 'Marks nothing sold' : `Marks nothing sold. ${SENDABLE_AGAIN}`} danger>
+            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={copiesOwedOf(order) > 0 ? `Marks nothing sold. ${SENDABLE_AGAIN}` : 'Marks nothing sold'} danger>
               {(
                 [
                   ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],
