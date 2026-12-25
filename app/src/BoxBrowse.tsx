@@ -659,7 +659,7 @@ type BoxBrowseProps = {
   /** The cards a Move from the box sheet took. */
   onCardsMoved?: (taken: readonly MovedCard[]) => void
 
-  /** A Move from the box sheet refused because a ticked card was sold or retired. */
+  /** A Move from the box sheet refused because a ticked card was sold, retired or moved. */
   onCardLeft?: (left: LeftCard, picked: number) => void
 
   /** Every SKU's listing record, as this component's own `GET /inventory` answered it. Handed

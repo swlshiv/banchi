@@ -389,7 +389,9 @@ async function moveBackFrom(at: CardAim, receipt: Receipt, aim: MoveSection | nu
  * this card, or run on past the cap, so nothing is known of where it is. A read that fails is thrown. */
 type Trail =
   | { readonly end: 'held' | 'sold' | 'retired'; readonly key: string; readonly box: number; readonly card: InventoryCard; readonly hops: number }
-  | { readonly end: 'deleted' | 'lost' }
+  /* One member to each tag, or a check of both tags does not narrow the pair away. */
+  | { readonly end: 'deleted' }
+  | { readonly end: 'lost' }
 
 const MOVES_FOLLOWED = 8
 async function followMoves(from: string, cid: string): Promise<Trail> {
@@ -792,7 +794,7 @@ function InventoryWalk({
     [tellWhere],
   )
 
-  /* The box sheet's Move is refused whole when one ticked card has left, so the toast names that card and leads there. */
+  /* The box sheet's Move is refused whole when one ticked card has left or moved, so the toast names that card and leads there. */
   const sheetRefused = useCallback(
     (left: LeftCard, picked: number) => {
       const key = `${left.box}/${left.index}`
@@ -800,10 +802,15 @@ function InventoryWalk({
       const title =
         picked === 1
           ? `This press did not move ${left.name ?? 'this card'}.`
-          : `This press moved no card, because of ${left.name ?? 'one of them'}.`
-      tellLeft(left.how, { key, box: left.box }, left.cid, title)
+          : `This press moved no card, because of ${left.name ?? 'a card with no name'}.`
+      if (left.how !== 'moved') {
+        tellLeft(left.how, { key, box: left.box }, left.cid, title)
+        return
+      }
+      const next = onScreen.current ? 'Show the card' : 'Search for the card'
+      tellWhere(key, left.box, left.cid, title, `It has already moved. ${next} to see where it is.`)
     },
-    [holdRank, tellLeft],
+    [holdRank, tellLeft, tellWhere],
   )
 
   const searchCard = useCallback(
@@ -1220,7 +1227,7 @@ function InventoryWalk({
               const onward = await followMoves(there, current.cid)
               found = onward.end === 'lost' ? await followMoves(receipt.key, current.cid) : onward
             } catch (err) {
-              keepUndo(receipt, describeFailure(err), stayed, 'Undo could not read where it is now. This press moved nothing.', 'Search for the card to see where it is.')
+              keepUndo(receipt, describeFailure(err), stayed, 'Undo could not read where it is now.', 'Search for the card to see where it is.')
               setBusyKey(null)
               return
             }
@@ -1234,7 +1241,7 @@ function InventoryWalk({
               const name = receipt.name
               const action = onScreen.current && name !== null ? { label: 'Search by Name', onPress: () => searchCard(name) } : undefined
               const next = action === undefined ? ' Search for the card to see where it is.' : ''
-              const told = toast({ kind: 'refusal', tone: 'warn', title: stayed, body: `This press moved nothing. ${CANNOT_FOLLOW}${next}`, action })
+              const told = toast({ kind: 'refusal', tone: 'warn', title: stayed, body: `${CANNOT_FOLLOW}${next}`, action })
               placeToasts.set(told, { key: receipt.key, cid: current.cid, here: onScreen.current })
               setBusyKey(null)
               return

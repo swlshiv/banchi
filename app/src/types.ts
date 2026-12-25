@@ -4327,9 +4327,10 @@ export type PullTarget = CardAim
  *  where it never read one. */
 export type MovedCard = { readonly key: string; readonly cid: string }
 
-/** The sold or retired card that a move was refused over, off the refusal's `data` (`_refuse_move_of_departed`). */
+/** The card that left, which a move was refused over, off the refusal's `data` (`_refuse_move_of_departed`). `box` and
+ *  `index` are where its record stands now. `moved` is a card that is on hand there. */
 export type LeftCard = {
-  readonly how: 'sold' | 'retired'
+  readonly how: 'sold' | 'retired' | 'moved'
   readonly box: number
   readonly index: number
   readonly cid: string

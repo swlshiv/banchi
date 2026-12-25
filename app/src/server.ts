@@ -330,7 +330,7 @@ export function moveInTheWay(refusal: unknown): CardAim | null {
   const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
   return (data as { readonly undo_move?: CardAim } | null | undefined)?.undo_move ?? null
 }
-/** The sold or retired card a move was refused over, where the server names it. Reads a thrown error. */
+/** The card that left, which a move was refused over, where the server names it. Reads a thrown error. */
 export function cardThatLeft(refusal: unknown): LeftCard | null {
   const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
   return (data as { readonly left?: LeftCard } | null | undefined)?.left ?? null

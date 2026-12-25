@@ -308,7 +308,7 @@ export function BoxOps({
   record: BoxRecord
   /** The cards a Move from this sheet took. */
   onMoved?: (taken: readonly MovedCard[]) => void
-  /** A Move refused because one of its `picked` cards was sold or retired: the screen names it and leads there. */
+  /** A Move refused because one of its `picked` cards was sold, retired or moved: the screen names it and leads there. */
   onCardLeft?: (left: LeftCard, picked: number) => void
   /** The box's on-hand cards by section, for narrowing a Move or a Claims write inside its own
    *  sheet. The default is the whole box; the scope sentence on the control says which. */

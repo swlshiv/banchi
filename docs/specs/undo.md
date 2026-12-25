@@ -256,7 +256,9 @@ Actions (`leftSentence`) and carries Try Again, which works once that is pressed
 toast standing. A retired row holds no Undo: only the retirement's 20 s toast, `U`, or Bring this card back takes it
 back. So a retired card gets the same toast, wherever it was retired. A refused Move says the same words with Show Card
 alone, and so do a refused Mark Sold of a retired card and a refused Retire of a sold card. The box sheet's refused Move
-does the same, and its toast names the card (`sheetRefused`). Mark Sold of a card sold elsewhere says Already sold, and
+does the same, and its toast names the card (`sheetRefused`). For a ticked card that moved since it was ticked, and that
+the move links still lead to, the toast's Show Card goes to where the card is now. Mark Sold of a card sold elsewhere
+says Already sold, and
 Retire of a card retired elsewhere says Already retired, each with no Undo. When the card has already left where the
 move put it, the screen follows the store's `moved_to` records (`followMoves`) and says where the card is now, or that it
 was sold or retired there. It says the card was deleted only where the store cleared the link. Where the links lead to no
