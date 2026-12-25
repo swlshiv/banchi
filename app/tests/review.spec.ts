@@ -2564,6 +2564,15 @@ for (const size of [
       expect.soft(await covered(page, choices.map((at, i): Control => [`choice ${i + 1}`, at])), 'one toast covers these choices').toEqual([])
       await dialog.getByRole('button', { name: /Given away/ }).click({ trial: true, timeout: 3000 })
     }
+    /* The last line says what cannot be undone. Where a standing refusal is over it, a scroll must free it. */
+    await dismissToasts(page)
+    const whole = await placesOf([['the dialog', dialog]])
+    await raiseRefusal(page)
+    expect
+      .soft(await canBeScrolledClear(dialog.locator('.bn-overlay-body'), dialog.locator('.review-close-foot')), 'no scroll of the body gets the line about deleting a capture out from under a toast')
+      .toBe(true)
+    expect.soft(await placesOf([['the dialog', dialog]]), 'a standing toast moved or resized the dialog').toEqual(whole)
+    await dismissToasts(page)
     await everyStackHidesNothingItNeedNot(page, dialog)
     /* At this width the window has room beside the dialog, so three toasts cover none of it. */
     if (size.width === 1180) {
@@ -2631,6 +2640,46 @@ test('a press that starts a run says so in the Identify dialog, and raises no to
   await afterPaint(page)
   const said = await page.locator('.bn-toasts .bn-toast').allTextContents()
   expect(said.filter((text) => /started/i.test(text)), 'a toast repeats what the dialog already says').toEqual([])
+})
+
+/* A refused check draws a notice, and the next press takes it off, so the dialog shrinks under the pointer. The second
+ * press of a double press then lands outside it, on the scrim. */
+test('a double press on Check cost while a refusal shows leaves the Identify dialog open', async ({ page }) => {
+  await page.clock.install()
+  const composer = await openIdentify(page, { width: 1440, height: 900 })
+  await paidReading(composer)
+  let asked = 0
+  await page.route(/\/pipeline\/preflight$/, async (route) => {
+    asked += 1
+    /* The later check gets no answer while the case runs. */
+    if (asked > 1) return
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'claim_unreadable', message: 'A claim on these cards could not be read. Nothing was started.' } }),
+    })
+  })
+  const check = composer.locator('.runs-composer-foot').getByRole('button', { name: /^Check cost/ })
+  await check.click()
+  const refusal = composer.locator('.runs-composer-body .bn-notice', { hasText: 'A claim on these cards' })
+  await expect(refusal).toBeVisible()
+  await expect(check).toBeEnabled()
+  await settleAnimations(page)
+  const at = (await check.boundingBox())!
+  const x = at.x + at.width / 2
+  const y = at.y + at.height - 3
+  await page.mouse.click(x, y)
+  await expect(refusal, 'the press did not take the refusal off, so the dialog does not shrink').toHaveCount(0)
+  const shrunk = (await composer.boundingBox())!
+  expect(y, 'the dialog did not shrink away from the pointer, so nothing is tested').toBeGreaterThan(shrunk.y + shrunk.height)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+  await afterPaint(page)
+  await expect(composer, 'the second press of a double press closed the dialog').toHaveCount(1)
+  /* A press of its own on the scrim still closes it. */
+  await page.clock.fastForward(5_000)
+  await page.mouse.click(x, y)
+  await expect(composer, 'a single press outside the dialog no longer closes it').toHaveCount(0)
 })
 
 test('a start that answers after the Identify dialog closed raises the “started” toast', async ({ page }) => {
