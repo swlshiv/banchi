@@ -2638,18 +2638,25 @@ test('a Mark sold refused as already sold keeps focus on the search box the pers
   await expect(search, 'focus stays on the search box the person moved to, not taken back by the refused sale').toBeFocused()
 })
 
-test('a phone sticky Mark sold the server refuses as already sold leaves focus off the page body', async ({ page }) => {
+/** The phone walk on `2/1`, whose sticky bar holds that copy's Mark Sold. `sale` answers the write. */
+async function openPhoneBar(page: Page, sale: (held: Cards[string]) => SaleStub) {
   await setViewport(page, { width: 390, height: 844 })
   const cards: Cards = {
     ...CARDS,
     '2/1': card({ index: 1, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 3, cid: 'thievul-cid' }),
   }
   const store: Store = { cards, search: (query) => searchAnswer(query, cards) }
-  await open(page, BOXES, store, () => PRICING, () => {
-    const held = cards['2/1']
-    if (held !== undefined) held.state = 'sold'
+  await open(page, BOXES, store, () => PRICING, sale(cards['2/1']!), {
+    settle: '.card-locations-owner',
+    route: '/#/inventory?box=2&card=thievul-cid',
+  })
+}
+
+test('a phone sticky Mark sold the server refuses as already sold leaves focus off the page body', async ({ page }) => {
+  await openPhoneBar(page, (held) => () => {
+    held.state = 'sold'
     return { status: 409, body: { error: { code: 'already_sold', message: 'Box 2, card 1 is already sold.' } } }
-  }, { settle: '.card-locations-owner', route: '/#/inventory?box=2&card=thievul-cid' })
+  })
   const bar = page.locator('.browse-actionbar-slot')
 
   await bar.getByRole('button', { name: /^Mark Sold/ }).focus()
@@ -2659,6 +2666,49 @@ test('a phone sticky Mark sold the server refuses as already sold leaves focus o
 
   const onBody = await page.evaluate(() => document.activeElement === document.body)
   expect(onBody, 'focus fell to the page body after the refused sticky Mark sold').toBe(false)
+})
+
+test('Enter on the phone bar’s Mark Sold and then on its Undo keeps focus in the bar', async ({ page }) => {
+  await openPhoneBar(page, (held) => movesOnSale((undo) => (held.state = undo ? 'identified' : 'sold')))
+  const bar = page.locator('.browse-actionbar-slot')
+  const sell = bar.getByRole('button', { name: /^Mark Sold/ })
+  const undo = bar.getByRole('button', { name: /^Undo/ })
+
+  await sell.focus()
+  await page.keyboard.press('Enter')
+  await expect(undo, 'the bar draws Undo after the sale').toBeVisible()
+  await expect.soft(undo, 'Enter on the bar’s Mark Sold sent focus away from the bar’s Undo').toBeFocused()
+
+  await undo.focus()
+  await page.keyboard.press('Enter')
+  await expect(sell, 'the bar draws Mark Sold again after the undo').toBeVisible()
+  await expect(sell, 'Enter on the bar’s Undo did not leave focus on the bar’s Mark Sold').toBeFocused()
+})
+
+test('on a phone, Tab to a row’s Move scrolls it clear of the bottom bars', async ({ page }) => {
+  await setViewport(page, { width: 390, height: 844 })
+  await open(page, BOXES, MANY_STORE, () => PRICING, SALE, { settle: '.card-locations-owner', route: '/#/inventory?box=2&card=cid-many-1' })
+  const row = page.locator('.card-locations-owner .card-locations-row[data-copy-key="2/20"]')
+  const move = row.getByRole('button', { name: 'Move', exact: true })
+  const retire = row.getByRole('button', { name: 'Retire' })
+  const bar = page.locator('.browse-actionbar')
+  await settled(page)
+
+  /* The row's Move stands at the window's foot, under the bars, and the focus is on the control before it. */
+  await move.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().bottom - window.innerHeight + 4))
+  await retire.evaluate((el) => (el as HTMLElement).focus({ preventScroll: true }))
+  const barTop = (await bar.boundingBox())!.y
+  const before = (await move.boundingBox())!
+  expect(before.y + before.height, 'Move does not start under the bars, so this proves nothing').toBeGreaterThan(barTop)
+
+  await page.keyboard.press('Tab')
+  await expect(move, 'Tab did not reach the row’s Move').toBeFocused()
+  await expect
+    .poll(async () => {
+      const at = (await move.boundingBox())!
+      return at.y + at.height
+    }, { message: 'the focused Move stays under the bottom bars' })
+    .toBeLessThanOrEqual(barTop)
 })
 
 
@@ -6689,6 +6739,28 @@ for (const from of ['the list', 'By Set'] as const) {
     await expect(landedRow(page), 'the card’s row is out of view').toBeInViewport({ ratio: 1 })
   })
 }
+
+/* The same 820 layout: only the page can bring the row in, and a By Set tile opens the walk on a card far down it. */
+test('at 820 wide a By Set tile press brings the card’s row into view', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  const tile = { sku: '8937370', cid: 'cid-many-35', box: 2, name: 'Thievul', number_display: '090/132', qty: 40, image_url: null, printing: null }
+  await page.route(/\/pipeline\/sets$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ at: '2026-09-25T00:00:00+00:00', groups: [{ game: 'pokemon', set_name: 'ME01: Mega Evolution', cards: [tile] }], no_set: [] }),
+    }),
+  )
+  /* The tiles ask for their sold prices, and this case reads none. */
+  await page.route(/\/pipeline\/price-now\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: {} }) }))
+  await open(page, BOXES, MANY_STORE, () => PRICING, SALE, { route: '/#/inventory?view=sets', settle: '.sets-tile' })
+  await page.locator('.sets-tile', { hasText: 'Thievul' }).click()
+  await expect(landed(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 35')
+  await settled(page)
+  const list = page.locator('.inventory-detail .card-locations-rows')
+  expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight), 'the list scrolls by itself, so this proves nothing about the page').toBeLessThanOrEqual(1)
+  await expect(landedRow(page), 'the By Set press left the card’s row out of view').toBeInViewport({ ratio: 1 })
+})
 
 test('UN-14 back — at 820 wide Show Card brings a row that the window’s foot cuts whole into view', async ({ page }) => {
   const show = await strandedAmongMany(page, { width: 820, height: 1180 })
@@ -12653,7 +12725,7 @@ for (const act of ['sale', 'retirement'] as const) {
       const answer = searchAnswer(query)
       const groups = answer.groups.map((group) => ({
         ...group,
-        copies: group.copies.map((copy) => (copy.key === '2/3' ? { ...copy, has_photo: false, place: null } : copy)),
+        copies: group.copies.map((copy) => (copy.key === '2/3' ? { ...copy, has_photo: act === 'retirement', place: null } : copy)),
       }))
       return { ...answer, groups } as unknown as ReturnType<typeof searchAnswer>
     }
@@ -12667,7 +12739,16 @@ for (const act of ['sale', 'retirement'] as const) {
     if (act === 'sale') {
       await lost.getByRole('button', { name: /^Mark Sold/ }).click()
     } else {
+      const dialog = page.getByRole('dialog')
+      await lost.getByRole('button', { name: 'Move', exact: true }).click()
+      await expect.soft(dialog, 'the Move dialog names the copy by its store key').toHaveAccessibleName('Move: place unknown')
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
       await lost.getByRole('button', { name: 'Retire' }).click()
+      await expect.soft(dialog, 'the Retire dialog names the copy by its store key').toHaveAccessibleName('Retire: place unknown')
+      await expect.soft(dialog.locator('.inventory-confirm-place'), 'the Retire dialog shows the store key as the place').toHaveText('Place unknown')
+      await expect.soft(dialog.locator('.position-bar'), 'the Retire dialog draws an empty position bar').toHaveCount(0)
+      await expect.soft(dialog.locator('.inventory-confirm-photo'), 'the photograph is described by a store key').toHaveAttribute('alt', 'The card')
       await page.locator('.inventory-retire-reason').first().click()
     }
 
