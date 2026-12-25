@@ -1982,10 +1982,24 @@ test('a card whose claim took its listing off says so, and names the press that 
   )
   await expect.soft(page.locator('.review-sentence')).not.toContainText('Join Again')
   await expect(page.locator('.review-question-title')).toHaveText('Which listing is this card?')
-  await expect(page.locator('.review-question-sub')).toHaveText('The claim no longer fits the listing')
+  await expect(page.locator('.review-question-sub')).toHaveText('A claim changed')
   /* The card came with no rows by design, so the search rows do not say that none matched. */
   await expect(page.locator('.review-catalog')).toContainText('Export rows matched on what was read.')
   await expect(page.locator('.review-catalog')).not.toContainText('No matching row')
+  await expect(page.locator('.review-catalog-mode'), 'over rows, the line that speaks of them is drawn').toBeVisible()
+})
+
+test('a card with no rows by design says nothing of rows over an empty search', async ({ page }) => {
+  const sent = await open(page, [entry(14, 'claim_changed', null, [])], [], [])
+
+  await expect.poll(() => sent.filter((s) => s.url.includes('/catalog?')).length, { message: 'the search ran' }).toBeGreaterThan(0)
+  await expect(page.locator('.review-catalog-mode')).toBeHidden()
+})
+
+test('a card the export holds no row for, with an empty search, claims no rows', async ({ page }) => {
+  await open(page, [entry(14, 'no_catalog_row', null, [])], [], [])
+
+  await expect(page.locator('.review-catalog-mode')).toHaveText('No matching row.')
 })
 
 test('a card whose claim took its listing off names that listing, with its rarity', async ({ page }) => {

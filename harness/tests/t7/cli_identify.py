@@ -11727,8 +11727,28 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             checks.equal(_held_card("3/1").sku, None, f"{label}: the listing comes off")
             _code, text = send(run_dir)
             checks.ok(_held_card("3/1").sku is None, f"{label}: a send before a join does not list it", text)
+            checks.ok(
+                "matches it by its claims as they are now" in text,
+                f"{label}: and the refusal says what the join does with it", text,
+            )
             _bound, text = join(run_dir)
             checks.ok(_held_card("3/1").sku == after, f"{label}: the next join matches by the ladder", text)
+
+    # A SEND OF SEVERAL RUNS refuses none of them for that card: it leaves the card out until a join.
+    with isolated_home():
+        first = waiting_run()
+        claim({"variant": "reverse_holo"})
+        join(first)
+        second = waiting_run(photo=99)
+        join(second)
+        claim({"variant": None})
+        checks.equal(_held_card("3/1").sku, None, "several runs: the listing comes off (control)")
+        with quiet() as said:
+            code = cli_entry.main(["emit", str(first), str(second)])
+        checks.equal(code, 0, "several runs: the send goes through (control)")
+        checks.equal(
+            _held_card("3/1").sku, None, "several runs: a send before a join leaves the emptied card out"
+        )
 
     # A WARNING THAT NO JOIN ASKS STAYS THE CARD'S QUESTION through a claim, a join, a refresh and a send.
     def warn(reason: str) -> None:

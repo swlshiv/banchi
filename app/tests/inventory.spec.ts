@@ -9465,6 +9465,34 @@ test('a card with an open question in the queue says so, and says whether it can
 })
 
 
+for (const reason of ['claim_changed', 'game_changed']) {
+  test(`a ${reason} card with no candidate rows is sent to Review to pick its listing`, async ({ page }) => {
+    await open(page)
+    await page.route(/\/queues$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          review: [
+            {
+              position: CARD_1, box: 2, index: 1, label: CARD_1, photo: null,
+              read: { name: 'Volcanion', number: '025', printed_total: '132', set_hint: 'ME01' },
+              confidence: null, reason, candidates: [],
+              first_seen: centralDaysAgo(2), market: null, cleared_by_human: false,
+            },
+          ],
+          parked: [],
+        }),
+      }),
+    )
+    await page.reload()
+    await expandAll(page)
+    const pane = page.locator('.browse-queued')
+    await expect(pane).toContainText('Pick its listing on Review.')
+    await expect(pane).not.toContainText('cannot be answered')
+  })
+}
+
 // ------------------------------------------------ D67: the number a screen draws, drawn once
 
 /* A GAME THAT PRINTS NO DENOMINATOR, WHICH IS A QUARTER OF THE STORE. Riftbound puts one
