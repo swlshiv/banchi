@@ -1786,6 +1786,8 @@ img.bn-crop[data-cropped='true'] {
 .bn-toast-line-state[data-tone='warn'] .bn-icon { color: var(--bn-warn); }
 .bn-toast-line-state[data-tone='danger'] .bn-icon { color: var(--bn-danger); }
 .bn-toast-action { position: relative; justify-content: center; }
+/* A second press with no line of its own words, under the body. */
+.bn-toast-text > .bn-toast-action { margin-top: var(--bn-2); }
 .bn-toast-action[data-busy='true'] { color: transparent; pointer-events: none; }
 .bn-toast-action[data-busy='true']::after {
   content: '';

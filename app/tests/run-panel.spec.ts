@@ -191,6 +191,10 @@ type SelectionBody = {
   max_edge?: number
 }
 
+/** The position keys a quote names (`keys` on `POST /pipeline/preflight`): the cards the server resolved for the selection,
+ *  and the ones the Start must send. A `keys` selection echoes its own list. */
+const quotedKeys = (body: SelectionBody): string[] => body.keys ?? (body.box ?? [9]).flatMap((box) => [`${box}/1`, `${box}/3`])
+
 async function open(
   page: Page,
   options: {
@@ -277,6 +281,8 @@ async function open(
     matcherRead?: number
     /** What `POST /pipeline/match/prepare` answers. Recorded into the wire, never started. */
     prepare?: unknown
+    /** The card count the started run answers with: the SERVER's own count of what it took. */
+    sentCards?: number
   } = {},
 ): Promise<Wire[]> {
   const wire: Wire[] = []
@@ -342,7 +348,7 @@ async function open(
             pid: 4242,
             selection: body,
             scope: drawers.length === 1 ? { box: drawers[0], whole_box: true, cards: null } : null,
-            cards: 40,
+            cards: options.sentCards ?? 40,
             argv: [],
           },
         ],
@@ -407,6 +413,7 @@ async function open(
         ok: true,
         exit_code: 0,
         selection: body,
+        keys: quotedKeys(body),
         sentence: drawers.length > 0 ? `box ${drawers.join(', ')}` : 'captured',
         scope: drawers.length === 1 ? { box: drawers[0], whole_box: true, cards: null } : null,
         capture_dirs: ['/tmp/captures/cards'],
@@ -1061,6 +1068,25 @@ for (const at of [
   })
 }
 
+/* The line stands beside the run's cost, so a card answered before the run is never counted as one it read. */
+for (const run of [
+  { name: 'some cards were answered before it', sent: 2, before: 3, said: '2 cards sent to be read, 3 already answered' },
+  { name: 'every card was answered before it', sent: 0, before: 5, said: '5 cards already answered' },
+  { name: 'no card was answered before it', sent: 5, before: 0, said: '5 cards read' },
+  /* Three cards: one answered before, and one of the two the run was over was never sent. */
+  { name: 'one card was answered before it and one was never sent', sent: 2, batched: 1, before: 1, said: '1 card sent to be read, 1 already answered' },
+  { name: 'the free reader matched cards and one was answered before it', sent: 4, matched: 4, before: 1, said: '4 cards matched free, 1 already answered' },
+]) {
+  test(`a finished read where ${run.name} counts what it sent`, async ({ page }) => {
+    const done = { phase: 'join', joined: false, counts: { cards_in: 5 }, photographed: run.sent, batched: run.batched }
+    const free = run.matched === undefined ? {} : { manifest: { flags: { engine: 'marqo-b' }, matched: run.matched } }
+    await open(page, { runs: [runRow(done)], detail: { ...done, ...free, already_answered: run.before } })
+    await openRun(page)
+    const step = await identifyStep(page)
+    await expect(step.locator('.runs-step-summary')).toHaveText(run.said)
+  })
+}
+
 test('an open run with one answer saved says how many cards are read and how many are out', async ({ page }) => {
   const partly = {
     collected: false,
@@ -1474,7 +1500,9 @@ test('the estimate and the card count are on screen before the confirm is', asyn
   await expect(confirm).toContainText('36')
 })
 
-test('the confirm sends confirm:true and the selection the picker is showing', async ({ page }) => {
+/* THE PRESS BUYS THE CARDS THE QUOTE NAMED. A selection by box or state is re-read when the run starts, so a card
+ * photographed after the quote would be bought with no figure for it. The Start sends the quote's own `keys`. */
+test('the confirm sends exactly the cards the quote named, and the start message counts the cards to send', async ({ page }) => {
   const wire = await open(page)
   await atReading(page)
   await checkCost(page)
@@ -1483,33 +1511,57 @@ test('the confirm sends confirm:true and the selection the picker is showing', a
   await expect(page.locator('.run-quote')).toHaveCount(0)
   await expect(page.locator('.runs-receipt')).toBeVisible()
 
+  /* THE PRICE IS FOR THE CARDS TO SEND. The quote counted 36 of 40 cards, and the server took all 40: the toast and
+   * the receipt put the money beside 36. Short waits, because the toast leaves by itself. */
+  const brief = { timeout: 2000 }
+  const toastBody = page.locator('.bn-toast', { hasText: 'started' })
+  const line = page.locator('.runs-receipt-line')
+  await expect.soft(toastBody, 'the toast counts the cards to send').toContainText('(36 cards)', brief)
+  await expect.soft(line, 'the receipt counts the cards to send').toContainText('36 cards sent to be read', brief)
+  await expect.soft(line, 'an exact count is not called a ceiling').not.toContainText(/at most/i, brief)
+
   const spend = wire.find((row) => row.path === '/pipeline/identify')
   expect(spend).toBeTruthy()
   const body = spend?.body as Record<string, unknown>
   expect(body.confirm).toBe(true)
-  /* ONE ROUTE, ONE CONFIRM, ONE SELECTION. The selection is the payload rather than a `scopes`
-     list inside it, which is what keeps the money behind one door with one refusal path.
-     `box` is a TERM and is an array even for one drawer, so a reader never has to ask which
-     shape it got before it can ask anything else. */
-  expect(body.box).toEqual([9])
+  expect(body.keys, 'the Start sends the cards the quote named').toEqual(['9/1', '9/3'])
+  expect(body.box, 'the Start does not name a box, which a later photograph joins').toBeUndefined()
+  expect(body.state).toBeUndefined()
+  expect(body.section).toBeUndefined()
+  /* The reading travels with the keys. */
+  expect(body.engine).toBe('haiku')
+  expect(body.crop).toBe(true)
+  expect(body.max_edge).toBe(1200)
   /* NO `indices` AND NO `scopes`, ASSERTED AS ABSENCES. Both are refused BY NAME server-side
      rather than ignored — a term the route quietly dropped would be a press over the whole
      drawer reported as a press over one card — so a screen that still sent either would earn a
      400 in front of the operator at the one moment that costs money. */
   expect(body.indices).toBeUndefined()
   expect(body.scopes).toBeUndefined()
-  /* And no `keys`, because nothing was ticked: this is the whole drawer. An empty ARRAY would
-     be refused there, deliberately, and the screen must never send one. */
-  expect(body.keys).toBeUndefined()
 })
 
-test('the estimate is spent by the confirm, so a second run needs a second preflight', async ({
+test('the estimate is spent by the confirm, and the start message gives the server’s own count', async ({
   page,
 }) => {
-  await open(page)
+  /* The quote counted 36 to send. The server answers 34: two cards left the box before the Start. */
+  await open(page, { sentCards: 34 })
   await atReading(page)
   await checkCost(page)
   await page.locator('.run-button-money').click()
+
+  const receipt = page.locator('.runs-receipt')
+  await expect(receipt).toBeVisible()
+  const line = receipt.locator('.runs-receipt-line')
+  /* Short waits: the toast leaves by itself, and each claim must be read while it is up. */
+  const brief = { timeout: 2000 }
+  const toastBody = page.locator('.bn-toast', { hasText: 'started' })
+  await expect.soft(toastBody, 'the start toast gives the server’s count').toContainText(/\b34 cards\b/, brief)
+  await expect.soft(toastBody).not.toContainText(/\b36 cards\b/, brief)
+  await expect.soft(line, 'the receipt gives the server’s count').toContainText(/\b34 cards\b/, brief)
+  await expect.soft(line).not.toContainText(/\b36 cards\b/, brief)
+  /* The quote held answered cards and the server took fewer than it, so 34 is only a ceiling. */
+  await expect.soft(toastBody, 'the toast calls the count a ceiling').toContainText('(at most 34 cards)', brief)
+  await expect.soft(line, 'the receipt calls the count a ceiling').toContainText('At most 34 cards sent to be read', brief)
 
   /* The quote is cleared on success rather than left standing. Without this, pressing the
      confirm twice would start two runs on one estimate — and the second would be a second
@@ -1527,6 +1579,9 @@ test('nothing to send draws no confirm at all, and says why', async ({ page }) =
   const quote = page.locator('.run-quote')
   await expect(quote).toContainText('Nothing to send')
   await expect(quote).toContainText('nothing to spend')
+  /* 4 of 40 are answered, so the rest are not sent for some other reason. */
+  await expect(quote).toContainText('No card in this selection will be sent to be read')
+  await expect(quote).not.toContainText('are already answered')
 })
 
 test('a live claim on these cards blocks the confirm rather than racing it', async ({
@@ -1555,6 +1610,8 @@ test('a live claim on these cards blocks the confirm rather than racing it', asy
   await expect(page.locator('.run-button-money')).toHaveCount(0)
   const quote = page.locator('.run-quote')
   await expect(quote).toContainText('already paying to read 3 of these cards')
+  /* The way out it names is the word on the claims panel's own button. */
+  await expect(quote).toContainText('Watch that run, or release its cards if it has stopped.')
   await expect(quote).toContainText('2026-08-24-box9-01')
   /* AND THE COUNT IS ON THE LINE, because two cards is a double-click and four hundred is a
      different mistake — which is the figure D174 put on the row for exactly this reason. */
@@ -1852,9 +1909,282 @@ test('several drawers are one selection, one estimate and one confirm', async ({
 
   await confirm.click()
   const spend = wire.find((row) => row.path === '/pipeline/identify')
-  const sent = spend?.body as { confirm?: unknown; box?: number[] }
+  const sent = spend?.body as { confirm?: unknown; box?: number[]; keys?: string[] }
   expect(sent.confirm).toBe(true)
-  expect(sent.box).toEqual([9, 12])
+  expect(sent.keys, 'the Start sends the cards the quote named, from both boxes').toEqual(['9/1', '9/3', '12/1', '12/3'])
+  expect(sent.box).toBeUndefined()
+})
+
+/* A CHECK THAT FAILED IS NOT A QUOTE. The route answers 200 with `ok: false`, a non-zero exit, no figure, and the
+ * command's own refusal as the last line of its console. */
+/* The reason on screen is the refusal line, without its prefix. A line that names a path or a flag stays behind
+ * "What the server said". */
+const NO_REASON = 'The check stopped before it counted the cards.'
+/* The held box keeps an empty line for saved answers, except over what still needs reading, which commonly holds none. */
+for (const [name, reason, said, selection, cacheLines] of [
+  ['says why', 'Nothing to identify: box 9 names no photograph, out of 40 scanned', 'Nothing to identify', { box: [9] }, 1],
+  ['drops the refusal prefix', 'refused: another send holds 3 of these cards', 'Another send holds 3 of these cards.', { box: [9] }, 1],
+  ['keeps a path off the screen', 'refused: cannot read /tmp/box9/manifest', NO_REASON, { box: [9] }, 1],
+  ['keeps a flag off the screen', 'stopped: pass --reidentify-stale to read them again', NO_REASON, { box: [9] }, 1],
+  ['over what still needs reading keeps no empty saved-answers line', 'refused: another send holds 3 of these cards', 'Another send holds 3 of these cards.', { state: 'captured' }, 0],
+] as const) test(`a failed cost check ${name}, and offers no figure and no spend`, async ({ page }) => {
+  await open(page)
+  await atReading(page)
+  await page.route(/\/pipeline\/preflight$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: false,
+        exit_code: 1,
+        selection,
+        keys: ['9/1'],
+        sentence: 'box 9',
+        scope: null,
+        capture_dirs: ['/tmp/captures/cards'],
+        console: `capture dir     /tmp/box9\n${reason}\n`,
+        claimed: null,
+        total: { photographs: null, cache_hits: null, to_send: null, estimate_usd: null, cards: 1, ...NO_FREE_FIELDS },
+      }),
+    }),
+  )
+  const answered = page.waitForResponse(/\/pipeline\/preflight$/)
+  await page.getByRole('button', { name: /^Check cost/ }).click()
+  await answered
+
+  const composer = page.locator('.runs-composer')
+  await afterPaint(page)
+  /* Each claim soft and short, so one failure neither hides the others nor runs the case out of time. */
+  const brief = { timeout: 2000 }
+  const notice = page.locator('.runs-check-failed')
+  await expect.soft(notice, 'the reason is on screen with no disclosure opened').toContainText(said, { ...brief, useInnerText: true })
+  await expect.soft(notice, 'no prefix, path or flag on screen').not.toContainText(/refused:|stopped:|\/tmp|--/, { ...brief, useInnerText: true })
+  await expect.soft(page.locator('.run-button-money'), 'no spend button').toHaveCount(0, brief)
+  await expect.soft(page.locator('.runs-quote-money'), 'no figure').toHaveCount(0, brief)
+  await expect.soft(composer).not.toContainText(/\b0 cards to (send|match)/, brief)
+  await expect.soft(composer, 'no claim of a quote').not.toContainText('quoted for exactly these cards', brief)
+  await expect.soft(composer.locator('.runs-quote-sizer .runs-quote-cache'), 'the lines held for saved answers').toHaveCount(cacheLines, brief)
+})
+
+/* TWO RUNS OF ONE BOX ON ONE DAY CAN BE TOLD APART: each row carries its card count and its clock time. */
+test('the run picker’s rows carry each run’s card count and time', async ({ page }) => {
+  /* `photographed` counts what was SENT: a run answered wholly from the store sent 0 cards and still holds 37. */
+  const row = (run: string, created_at: string, sent: number, cards: number, answered?: number) =>
+    runRow({ run, created_at, photographed: sent, counts: { cards_in: cards }, answered })
+  /* The first run answered 40 cards and 3 failed before the join, so picking it takes 40. The second has no
+     `answered`, and states the join's count. The third sent nothing: picking it takes the cards of its press.
+     The fourth holds no answers yet. The fifth sent nothing and recorded no cards. */
+  await open(page, {
+    runs: [
+      row('2026-08-24-box9-01', '2026-08-24T18:12:00+00:00', 0, 37, 40),
+      row('2026-08-24-box9-02', '2026-08-24T18:45:00+00:00', 58, 58),
+      runRow({ run: '2026-08-24-box9-03', created_at: '2026-08-24T19:05:00+00:00', counts: {}, nothing_sent: 7, answers_not_in: false }),
+      runRow({ run: '2026-08-24-box9-04', created_at: '2026-08-24T19:20:00+00:00', counts: {}, answers_not_in: true }),
+      runRow({ run: '2026-08-24-box9-05', created_at: '2026-08-24T19:35:00+00:00', counts: {}, phase: 'failed', nothing_sent: null, answers_not_in: false }),
+    ],
+  })
+  await openComposer(page)
+  await page.locator('.runs-starts').getByRole('button', { name: 'A previous run’s cards' }).click()
+  await page.locator('.runs-composer').getByRole('button', { name: /Pick one/ }).click()
+  const options = page.getByRole('listbox').getByRole('option')
+  await expect(options).toHaveCount(5)
+  const [first = '', second = '', unsent = '', notIn = '', unnamed = ''] = await options.allInnerTexts()
+  expect.soft(unnamed, 'a run that sent nothing and recorded no cards says so').toContain('nothing sent')
+  expect.soft(unsent, 'a run that sent nothing counts its press and says so').toMatch(/\b7 cards\b[\s\S]*nothing sent/)
+  expect.soft(notIn, 'a run with no answers yet says so').toContain('answers not in')
+  expect.soft(first, 'control: an answered run says neither').not.toMatch(/nothing sent|answers not in/)
+  expect(first, 'the first run’s row counts the cards picking it takes').toMatch(/\b40 cards\b/)
+  expect(second, 'the second run’s row carries its card count').toMatch(/\b58\b/)
+  const clock = /\b\d{1,2}:\d{2}\b/
+  expect(first, 'the first run’s row carries its time').toMatch(clock)
+  expect(second, 'the second run’s row carries its time').toMatch(clock)
+  expect(first.match(clock)?.[0]).not.toBe(second.match(clock)?.[0])
+})
+
+const NOT_IN = 'Its answers are not in. Its Identify step shows how far the read got.'
+
+/** Picks a run whose answers are not in as the selection and checks its cost: the server refuses it. */
+async function refusedRunCheck(page: Page) {
+  const runs = ['2026-08-24-box9-01', '2026-08-24-box9-02'].map((run, at) =>
+    runRow({ run, created_at: `2026-08-24T18:${at}5:00+00:00`, answered: 40, answers_not_in: at === 1 }),
+  )
+  await open(page, { runs })
+  await page.route(/\/pipeline\/preflight$/, async (route) => {
+    const body = route.request().postDataJSON() as { run?: string }
+    if (body.run !== '2026-08-24-box9-02') return route.fallback()
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'run_answers_not_in', message: NOT_IN } }),
+    })
+  })
+  await openComposer(page)
+  await page.locator('.runs-starts').getByRole('button', { name: 'A previous run’s cards' }).click()
+  await page.locator('.runs-composer').getByRole('button', { name: /Pick one/ }).click()
+  /* By its place, so the case reaches the check whatever words the row carries. */
+  await page.getByRole('listbox').getByRole('option').nth(1).click()
+  await toReading(page)
+  await page.getByRole('button', { name: /^Check cost/ }).click()
+  await expect(page.locator('.runs-composer .bn-notice').filter({ hasText: NOT_IN })).toBeVisible()
+}
+
+test('a run whose answers are not in is refused in its own words, with a press that opens that run', async ({ page }) => {
+  const detailReads: string[] = []
+  page.on('request', (request) => {
+    const found = /\/pipeline\/runs\/([^/]+)$/.exec(new URL(request.url()).pathname)
+    if (found !== null) detailReads.push(found[1] ?? '')
+  })
+  await refusedRunCheck(page)
+  const way = page.locator('.runs-composer').getByRole('button', { name: 'Open That Run' })
+  await expect(way, 'the refusal carries a way to the run').toBeVisible()
+  await way.click()
+  await expect(page.locator('.runs-composer')).toBeHidden()
+  await expect(page.locator('.runs-detail-panel')).toBeVisible()
+  await expect.poll(() => detailReads.at(-1), { message: 'the run opened is the refused one' }).toBe('2026-08-24-box9-02')
+
+  /* The answers come in while the sheet is shut: the next opening reads the runs again and repeats no refusal. */
+  await page.route(/\/pipeline\/runs$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const runs = ['2026-08-24-box9-01', '2026-08-24-box9-02'].map((run, at) =>
+      runRow({ run, created_at: `2026-08-24T18:${at}5:00+00:00`, answered: at === 1 ? 33 : 40, answers_not_in: false }),
+    )
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ runs }) })
+  })
+  await page.locator('.runs-actions').getByRole('button', { name: /^Identify/ }).click()
+  await expect(page.locator('.runs-composer')).toBeVisible()
+  await expect.soft(page.locator('.runs-composer .bn-notice').filter({ hasText: NOT_IN }), 'the shut sheet’s refusal is not repeated').toHaveCount(0)
+  await page.locator('.runs-stages').getByRole('button', { name: 'Cards' }).click()
+  await expect(page.locator('.runs-composer .runs-pick-said'), 'the picked run’s row is read again').toContainText('33 cards')
+})
+
+test('a refusal about one run is not said of the next run picked', async ({ page }) => {
+  await refusedRunCheck(page)
+  await page.locator('.runs-stages').getByRole('button', { name: 'Cards' }).click()
+  await page.locator('.runs-composer .runs-pick-said').getByRole('button', { name: /40 cards/ }).click()
+  await page.getByRole('listbox').getByRole('option').nth(0).click()
+  await expect(page.locator('.runs-composer .bn-notice').filter({ hasText: NOT_IN })).toHaveCount(0)
+})
+
+/** Holds preflight number `n` (from 1) until the case releases it, and answers it as `answers[n]` says: a quote whose
+ *  sentence names it, or a 500. Registered after `open`, so it wins. */
+async function heldChecks(page: Page, hold: number[], fail: number[] = []) {
+  const bodies: SelectionBody[] = []
+  const release: Record<number, () => void> = {}
+  const gates = new Map(hold.map((n) => [n, new Promise<void>((done) => (release[n] = done))]))
+  await page.route(/\/pipeline\/preflight$/, async (route) => {
+    const body = route.request().postDataJSON() as SelectionBody
+    const n = bodies.push(body)
+    await gates.get(n)
+    /* A screen that cancels the old check leaves nothing to answer. */
+    const answer = (reply: { status: number; contentType: string; body: string }) => route.fulfill(reply).catch(() => null)
+    if (fail.includes(n)) {
+      await answer({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'preflight_failed', message: `Check number ${n} broke.` } }),
+      })
+      return
+    }
+    await answer({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        exit_code: 0,
+        selection: body,
+        keys: quotedKeys(body),
+        sentence: `check number ${n}`,
+        scope: null,
+        capture_dirs: ['/tmp/captures/cards'],
+        console: PREFLIGHT_CONSOLE,
+        claimed: null,
+        total: { photographs: 40, cache_hits: 0, to_send: 40, estimate_usd: 0.42, cards: 40, ...NO_FREE_FIELDS },
+      }),
+    })
+  })
+  return { bodies, release }
+}
+
+/** Opens the sheet with its own first check held, changes the choice to box 9, and goes to the second stage. */
+async function changeChoiceWhileChecking(page: Page, checks: { bodies: SelectionBody[] }) {
+  await page.locator('.runs-actions').getByRole('button', { name: /^Identify/ }).click()
+  await expect.poll(() => checks.bodies.length, { message: 'the sheet checks the default choice by itself' }).toBe(1)
+  await pickBox(page, 9)
+  await toReading(page)
+}
+
+/** Lets a released reply land: the request ends (answered, or canceled by the screen), then two painted frames. */
+async function land(page: Page, release: () => void) {
+  const isCheck = (request: { url(): string }) => request.url().endsWith('/pipeline/preflight')
+  const ended = Promise.race(
+    (['requestfinished', 'requestfailed'] as const).map((event) =>
+      page.waitForEvent(event as 'requestfinished', isCheck).catch(() => null),
+    ),
+  )
+  release()
+  await ended
+  await afterPaint(page)
+}
+
+test('a changed choice can be checked at once, and the old check’s late answer changes nothing', async ({ page }) => {
+  await open(page)
+  const checks = await heldChecks(page, [1, 2])
+  await changeChoiceWhileChecking(page, checks)
+
+  const check = page.getByRole('button', { name: /^Check cost/ })
+  await expect(check, 'the check for the new choice is not blocked by the old one').toBeEnabled()
+  await check.click()
+  await expect.poll(() => checks.bodies.length).toBe(2)
+  expect(checks.bodies[1]?.box).toEqual([9])
+
+  await land(page, checks.release[1]!)
+  await expect(check, 'the old answer does not end the new check’s wait').toBeDisabled()
+  await expect(page.locator('.runs-composer')).not.toContainText('check number 1')
+
+  await land(page, checks.release[2]!)
+  await expect(page.locator('.runs-quote-sentence')).toHaveText('check number 2')
+})
+
+test('an old check that answers after the choice changed, with no new check, is dropped', async ({ page }) => {
+  await open(page)
+  const checks = await heldChecks(page, [1])
+  await changeChoiceWhileChecking(page, checks)
+
+  /* NOTHING CHANGES ON A DROPPED ANSWER, so the case waits until the screen has read its body: a frame asked for after
+     the read runs once the screen's own continuation has. */
+  await page.evaluate(() => {
+    const read = Response.prototype.text
+    const seen = window as unknown as { answerRead: Promise<void> }
+    seen.answerRead = new Promise((done) => {
+      Response.prototype.text = function () {
+        const body = read.call(this)
+        if (this.url.endsWith('/pipeline/preflight')) void body.then(() => requestAnimationFrame(() => done()))
+        return body
+      }
+    })
+  })
+  await land(page, checks.release[1]!)
+  await page.evaluate(() => (window as unknown as { answerRead: Promise<void> }).answerRead)
+  await afterPaint(page)
+  /* ONE COUNT, NOT A RETRIED ONE: the toast expires by itself, so an assert that waits for none passes on the defect. */
+  expect(await page.locator('.bn-toast', { hasText: 'Estimate retired' }).count(), 'no quote was shown, so none is retired').toBe(0)
+  await expect(page.locator('.runs-quote-sentence')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Check cost/ })).toBeEnabled()
+})
+
+test('an old check that fails late puts no error over the new quote', async ({ page }) => {
+  await open(page)
+  const checks = await heldChecks(page, [1], [1])
+  await changeChoiceWhileChecking(page, checks)
+
+  const check = page.getByRole('button', { name: /^Check cost/ })
+  await expect(check, 'the check for the new choice is not blocked by the old one').toBeEnabled()
+  await check.click()
+  await expect(page.locator('.runs-quote-sentence')).toHaveText('check number 2')
+
+  await land(page, checks.release[1]!)
+  await expect(page.locator('.runs-composer')).not.toContainText('Check number 1 broke')
+  await expect(page.locator('.runs-quote-sentence')).toHaveText('check number 2')
 })
 
 test('one reading reaches the whole selection, and there is not one per drawer', async ({
@@ -2521,7 +2851,9 @@ test('#/runs?state=captured opens the composer on its default scope, the way sta
 
   const spend = wire.find((row) => row.path === '/pipeline/identify')
   const body = spend?.body as Record<string, unknown>
-  expect(body.state).toBe('captured')
+  /* The quote was over the state `captured`; the Start names the cards it quoted, never the state. */
+  expect(body.keys).toEqual(['9/1', '9/3'])
+  expect(body.state).toBeUndefined()
   expect(body.box).toBeUndefined()
 })
 
@@ -3531,9 +3863,11 @@ test('a live send says what it is holding, and is NOT offered a release', async 
   await expect(panel).toBeVisible()
   /* THE FIGURE IS THE CARDS, NOT THE ROWS. One claim over fourteen cards and fourteen claims
      over one card each are the same row count and completely different situations. */
-  await expect(panel).toContainText('14 cards held by 1 send')
+  await expect(panel).toContainText('14 cards locked by 1 send')
+  await expect(panel).toContainText('Cards locked by a running send')
   await expect(panel).toContainText('2026-09-12-box3-01')
-  await expect(panel.getByText('Running')).toBeVisible()
+  /* The row's own pill: the heading says "a running send" too. */
+  await expect(panel.getByText('Running', { exact: true })).toBeVisible()
   /* THE SAFETY PROPERTY, AND THE REASON THIS CASE EXISTS. Releasing a claim whose run is
      still submitting re-opens those cards to a second press — the double invoice the claim
      was written to prevent — so the control is NOT DRAWN, rather than drawn and disabled. */
@@ -3545,7 +3879,7 @@ test('a live send says what it is holding, and is NOT offered a release', async 
 test('a send whose holder is gone keeps its cards, says so, and offers the way out', async ({ page }) => {
   await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: '2026-09-12-box7-01' })] })
   const panel = page.locator('.claims')
-  await expect(panel).toContainText('3 cards held by 1 send')
+  await expect(panel).toContainText('3 cards locked by 1 send')
   await expect(panel.getByText('Holder gone')).toBeVisible()
   /* THE SENTENCE HAS TO SAY WHY THE CARDS ARE STILL HELD, because a dead holder looks like a
      bug until you know a killed send has already been billed. */
@@ -3554,7 +3888,7 @@ test('a send whose holder is gone keeps its cards, says so, and offers the way o
   await expect(panel.locator('.bn-notice')).toContainText('Look in the Anthropic console before a release')
   await expect(panel.getByRole('button', { name: /^Release 3 cards/ })).toBeVisible()
   /* A send that the card calls ended is not a live one, and it has no finish to wait for. */
-  await expect.soft(panel).not.toContainText(/live send/i)
+  await expect.soft(panel).not.toContainText(/running send/i)
   await expect.soft(panel).not.toContainText('Clears when the run finishes')
 })
 
@@ -3569,7 +3903,7 @@ test('a claim with no send says a release is safe, in singular words for one car
   })
   const panel = page.locator('.claims')
   const notice = panel.locator('.bn-notice')
-  await expect.soft(notice).toContainText('its card stays held. Nothing was bought for it, so a release is safe.')
+  await expect.soft(notice).toContainText('its card stays locked. Nothing was bought for it, so a release is safe.')
   await expect.soft(notice).not.toContainText('billed')
   await expect.soft(notice).not.toContainText('Collect')
   await panel.getByRole('button', { name: /^Release 1 card/ }).click()
@@ -3578,7 +3912,7 @@ test('a claim with no send says a release is safe, in singular words for one car
   /* Nothing was bought for this claim, so the question names no bill. */
   await expect.soft(ask).not.toContainText(/billed/i)
   await ask.getByRole('button', { name: /^Release/ }).click()
-  await expect.soft(page.getByText('no longer holds it. Another send may buy it now.')).toBeVisible()
+  await expect.soft(page.getByText('no longer locks it. Another send may buy it now.')).toBeVisible()
 })
 
 test('with both kinds of claim stuck, the notice and the row say which one is safe', async ({ page }) => {
@@ -3700,7 +4034,7 @@ test('the release names its receipt and confirms, and the page does not move und
   /* THE HEADLINE COUNTS WHAT IS STILL HELD, never the rows on screen — a row kept for its
      receipt is holding nothing, and counting it would overstate the lock at the one moment
      the operator is watching it fall. */
-  await expect(panel).toContainText('14 cards held by 1 send')
+  await expect(panel).toContainText('14 cards locked by 1 send')
 
   const release = wire.filter((call) => call.path.endsWith('/release'))
   expect(release).toHaveLength(1)
@@ -3888,7 +4222,7 @@ for (const failed of [
 
     const said = page.locator('.bn-toast')
     if (!failed.mayHaveReleased) {
-      await expect(said, 'a refused release is not said to be refused').toContainText('That claim was not released')
+      await expect(said, 'a refused release is not said to be refused').toContainText('That lock was not released')
       return
     }
     await expect(said).toBeVisible()
@@ -4870,6 +5204,7 @@ test('a free quote with every card already answered does not say the free read i
   await expect(quote).toBeVisible()
 
   await expect(quote).toContainText('Nothing to send')
+  await expect(quote).toContainText('All 40 cards in this selection are already answered')
   await expect(quote).not.toContainText(/not set up/i)
 })
 
@@ -4905,7 +5240,8 @@ test('the free confirm names the second look as the only spend, and sends the fr
   const body = identifyBody(wire)
   expect(body?.confirm).toBe(true)
   expect(body?.engine).toBe('marqo-b')
-  expect(body?.box).toEqual([9])
+  expect(body?.keys, 'the free Start sends the quoted cards too').toEqual(['9/1', '9/3'])
+  expect(body?.box).toBeUndefined()
   /* THE FREE READER CUTS ITS OWN PHOTOGRAPH, so the reading never rides along, and it never asks to re-buy. */
   expect(body?.crop).toBeUndefined()
   expect(body?.max_edge).toBeUndefined()
@@ -5041,8 +5377,10 @@ test('a joined free run settles what neither queue holds: second-look total less
   await open(page, {
     detail: {
       joined: true,
-      counts: joinedCounts({ held: 2, main: 1, parked: 1, out: 1 }),
-      manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(6) },
+      counts: joinedCounts({ held: 2, main: 1, parked: 1, out: 2 }),
+      /* 9/7 was never sent and 9/8 was given back, so neither got a second look. The join's `paid_read_out`
+         counts 9/7 and not 9/8. */
+      manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(8), not_sent: ['9/7'], left_waiting: ['9/8'] },
     },
   })
   await openFreeRun(page)

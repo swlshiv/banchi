@@ -1154,10 +1154,14 @@ CHECKS = (
         "target": "cloud-setup-selftest",
         "shard": "guards-1",
         "runs": "bash scripts/cloud-setup-selftest.sh",
-        "asserts": "scripts/worktree-guard.sh run in a throwaway primary clone, with npm and "
-                   "python3.12 stubbed: with CLAUDE_CODE_REMOTE=true it installs the Python and "
-                   "app packages once and arms the git hooks, and a failed download still exits "
-                   "0. Without it, as on the owner's Mac, it installs and arms nothing. "
+        "asserts": "scripts/worktree-guard.sh run in a throwaway primary clone, with npm, "
+                   "python3.12 and claude-settings' session-setup stubbed: with "
+                   "CLAUDE_CODE_REMOTE=true it starts the shared command on the clone, which "
+                   "installs the Python and app packages and arms the git hooks, and a failed "
+                   "command still exits 0. Without the command it says so. Without the mark, as "
+                   "on the owner's Mac, it installs and arms nothing. scripts/venv-files.py "
+                   "installs again when the digest of requirements.txt moves, leaves no digest "
+                   "after a failed install, and installs nothing for a current .venv. "
                    "scripts/harness-files.sh says a missing source and exits 0, and on a failed "
                    "copy exits 1 and leaves no harness/.cache.",
         "needs": ("python3", "bash", "git"),
