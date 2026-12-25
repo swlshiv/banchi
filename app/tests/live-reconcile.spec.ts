@@ -79,6 +79,7 @@ async function open(
     const body = route.request().postDataJSON()
     wire.push({ path: '/pipeline/reconcile-live', body })
     const refused = refuses(Boolean(body.write), wire.length)
+    await new Promise((done) => setTimeout(done, 1500))
     const done = body.write ? `${report}\n\nsettled          393 listing(s)` : report
     await route.fulfill({
       status: 200,
