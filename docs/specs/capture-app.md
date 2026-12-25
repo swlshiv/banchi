@@ -210,9 +210,11 @@ A card that passes is recorded, or the screen says why not:
   photo. Those cards are captured again, in order. It offers `Reload Page` and no `Retry saving`.
   A page on the wrong address offers neither, because a reload does not move it. A stop banner
   over such a photo offers `Close`, not `Resume captures`: nothing can resume.
+- A held photo whose section moved is refused again until a section is chosen. So while a
+  section stop is up, the words ask for the section first, and `Retry saving` is off until then.
 - A failed read of the box list, the set list, the sitting or the newest card says so and
   offers `Ask again`. A held section pick whose box could not be read says `Box not read yet`
-  on the Section row and offers `Ask Again` there. A pick pressed while the list lags moves
+  on the Section row and offers `Ask again` there. A pick pressed while the list lags moves
   nothing, and the row says `Not changed` until the next pick or capture, or until a read shows
   that the pick is gone. The last section can still be picked then, with its next card as `?`.
 - Cards that pass behind an `S` that started no section, pressed or declined, are counted until
@@ -241,7 +243,7 @@ A card that passes is recorded, or the screen says why not:
   from before the `S`, and one that passed after it, if it is not fed yet. The viewfinder does
   not call a later miss `before S` for them. After a later `S`, the note names each section by
   its number and ends on the newest one. The question about a new section covers the note, so
-  it waits until as many cards are saved as that step asks for.
+  while that step stands it comes only in the newest section, where the step ends.
 - A box change, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
   later divider keeps it, and the cards from before the earlier `S` are still asked for.
 

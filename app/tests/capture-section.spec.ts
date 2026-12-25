@@ -2512,6 +2512,69 @@ test('a held photo refused section_gone on Retry saving is re-aimed by the answe
   expect(posts.at(-1)?.section).toBeUndefined()
 })
 
+test('under a section stop a held photo waits for the section, and the words and the press say so', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  let first = true
+  await page.route(/\/capture$/, (route) => {
+    if (!first) return route.fallback()
+    first = false
+    return route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }),
+    })
+  })
+  const posts = capturePosts(page) as Posted[]
+  await page.keyboard.press('c')
+  const retry = page.getByRole('button', { name: 'Retry saving' })
+  const notice = page.locator('.capture-unsaved')
+  await expect(notice).toContainText('Press Retry saving.')
+  wire.bumpToken()
+  await retry.click()
+  await expect(halted(page)).toContainText('changed after a re-space')
+  const steps = 'Choose a section, then press Retry saving.'
+  await expect.soft(notice, 'the notice names a press that is refused again').toContainText(steps)
+  await expect.soft(page.getByText(`A photo is not saved. ${steps}`).first(), 'Setup names a press that is refused again').toBeAttached()
+  await expect.soft(retry, 'a press that is refused again is offered').toBeDisabled()
+  await page.getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await expect(notice).toContainText('Press Retry saving.')
+  await retry.click()
+  await expect(notice, 'the held photo is refused for good').toHaveCount(0)
+  expect(posts.at(-1)).toMatchObject({ section: '6', layout_token: 'tok2' })
+})
+
+test('a photo the store already holds leaves a section stop up, and the stop counts that card', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let first = true
+  await page.route(/\/capture$/, async (route) => {
+    if (!first) return route.fallback()
+    first = false
+    await gate
+    return route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'photo_already_stored', message: 'That photo is stored already.' } }),
+    })
+  })
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  await storePick(page, { ageMs: HALF_AN_HOUR_AND_MORE })
+  await page.keyboard.press('s')
+  await expect(halted(page)).toContainText('your section pick expired')
+  release()
+  await expect(halted(page).locator('.capture-inline-count'), 'the card that was not recorded is in no count').toHaveText('1 card')
+  await expect(halted(page), 'the answer took the section stop down').toContainText('your section pick expired')
+  await page.getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await captureLands(page, posts)
+})
+
 test('a fire declined while the refused card was saving means that card is counted, not taken again', async ({ page }) => {
   const wire = await open(page)
   await pickRares(page)
@@ -2945,17 +3008,17 @@ test('a spacing then a failed box read: the Section row names the picked section
   await captureLands(page, posts)
   expect(posts[1]).toMatchObject({ section: '6r', layout_token: 'tok2' })
   await expect(page.locator('.capture-box-slot')).toContainText('card 13')
-  const again = page.getByRole('button', { name: 'Ask Again' })
+  const again = page.getByRole('button', { name: 'Ask again' })
   await expect(again, 'an unread box offers no way to ask for it').toBeVisible()
   await expect(sectionRow(page)).toContainText('Box not read yet')
   const unread = await place(page, '.capture-section-slot')
   await again.click()
-  await expect.poll(() => reads.length, { message: 'Ask Again read nothing' }).toBe(2)
+  await expect.poll(() => reads.length, { message: 'Ask again read nothing' }).toBe(2)
   await afterPaint(page)
-  await expect.soft(again, 'Ask Again leaves the row while its read is out').toBeVisible()
+  await expect.soft(again, 'Ask again leaves the row while its read is out').toBeVisible()
   if ((await again.count()) === 1) {
-    await expect.soft(again, 'Ask Again does not say it is busy').toHaveAttribute('data-busy', 'true')
-    await expect.soft(again, 'the focus dropped off Ask Again').toBeFocused()
+    await expect.soft(again, 'Ask again does not say it is busy').toHaveAttribute('data-busy', 'true')
+    await expect.soft(again, 'the focus dropped off Ask again').toBeFocused()
   }
   await reads[1]!()
   await expect(again).toHaveCount(0)
@@ -2993,9 +3056,9 @@ for (const [press, move] of [
       await expect(word, `the word left the row when the read ${lands ? 'landed' : 'failed'}`).toHaveCount(1)
       await expect.soft(sectionRow(page)).toContainText('Not changed')
       if (!lands) {
-        // At 820 Ask Again narrows the row, and this is the one sentence that says the press did nothing.
+        // At 820 Ask again narrows the row, and this is the one sentence that says the press did nothing.
         await setViewport(page, { width: 820, height: 1180 })
-        await expect(page.getByRole('button', { name: 'Ask Again' })).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Ask again' })).toBeVisible()
         await settleFonts(page)
         const cut = await word.evaluate((el) => {
           const out: string[] = []
@@ -3005,7 +3068,7 @@ for (const [press, move] of [
           }
           return out
         })
-        expect.soft(cut, 'the word is cut at 820 beside Ask Again').toEqual([])
+        expect.soft(cut, 'the word is cut at 820 beside Ask again').toEqual([])
       }
       await captureLands(page, posts)
       expect(posts[1], 'the card left the picked section').toMatchObject({ section: '6r', layout_token: 'tok2' })
@@ -3057,7 +3120,7 @@ test('[ with the Section list open while the box list lags the pick asks for the
   await expect.poll(() => reads.length).toBe(1)
   // With no read left out, the press has to ask for one itself: a read still out would be shared.
   await reads[0]!(true)
-  await expect(page.getByRole('button', { name: 'Ask Again' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ask again' })).toBeVisible()
   // The mouse, not the row's own click: whatever is drawn over the middle takes the press, as under a finger.
   await sectionRow(page).scrollIntoViewIfNeeded()
   const row = (await sectionRow(page).boundingBox())!
@@ -3787,10 +3850,22 @@ test('a card set aside keeps its step in view when the pause would ask for a new
   await expect(page.getByText('Start a new section?'), 'the question covers the step for the card set aside').toBeHidden()
   await expect(sectionNoteLine(page)).toBeVisible()
   await expect(sectionNoteLine(page)).toContainText('the card from before S if you have not')
-  // One more saved card may be the one set aside, so the question may come again.
+  // The card is fed, and the last step is still to do: to pick the new section.
   await feed(page, CARD - 80)
   await expect.poll(() => posts.length).toBe(2)
-  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  const capture = page.getByRole('button', { name: 'Capture', exact: true })
+  await expect(capture).toBeEnabled()
+  await page.clock.runFor(10_000)
+  await afterPaint(page)
+  await expect(page.getByText('Start a new section?'), 'the question covers the last step, and would split the old section').toBeHidden()
+  await expect(sectionNoteLine(page)).toContainText('Then pick the new section')
+  await page.keyboard.press(']')
+  await expect(sectionRow(page)).toContainText('Section 4 of 4')
+  for (let n = 3; n <= 13; n += 1) {
+    await capture.click()
+    await expect.poll(() => posts.length).toBe(n)
+    await expect(capture).toBeEnabled()
+  }
   await page.clock.runFor(10_000)
   await expect(page.getByText('Start a new section?'), 'the question stays away for the rest of the box').toBeVisible()
 })
@@ -3912,7 +3987,7 @@ test('a read that shows the pick is gone takes the unread word down', async ({ p
   await reads[0]!(true)
   await expect(sectionRow(page)).toContainText('Not changed')
   wire.removeSection('6r')
-  await page.getByRole('button', { name: 'Ask Again' }).click()
+  await page.getByRole('button', { name: 'Ask again' }).click()
   await expect.poll(() => reads.length).toBe(2)
   await reads[1]!()
   await expect(sectionRow(page)).toContainText('Your pick is gone')
@@ -3937,7 +4012,7 @@ test('the last section picked while the box is unread shows no next card number'
   await expect.soft(page.locator('.capture-box-slot'), 'the Box row states a number the list cannot know').toContainText('next card ?')
   await expect.soft(page.locator('.capture-foot-next'), 'the foot states a number the list cannot know').toHaveText('next card ?')
   await expect.soft(sectionRow(page), 'the row no longer says the box is unread').toContainText('Box not read yet')
-  await expect.soft(page.getByRole('button', { name: 'Ask Again' }), 'the way to ask again is gone').toBeVisible()
+  await expect.soft(page.getByRole('button', { name: 'Ask again' }), 'the way to ask again is gone').toBeVisible()
   await captureLands(page, posts)
   expect(posts[1]?.section, 'the card did not go to the last section').toBeUndefined()
 })
