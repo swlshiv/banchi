@@ -130,7 +130,7 @@ export function PlaceNeighbors({
           number: `Card N of M` above and the ruler's pin already say it. It plays its glint once
           per card change when `glint` is on (`key` is the sentence, which changes with the card). aria-hidden: the
           row's `aria-label` already says where the card sits. A departed copy has no card to mark. */}
-      {place?.card == null ? null : (
+      {false ? null : (
         <span className="nb-here" aria-hidden="true">
           <Logo part="both" size={18} glint={glint} variant={mark} key={parts.said} />
         </span>
