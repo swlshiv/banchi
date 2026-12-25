@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sample: pull walk, blind designer 1</title>
+<title>Sample: pull walk, blind designer 1, directed finish</title>
 <style>
 :root{
   --bg:#E7E9F3; --panel:#FFFFFF; --panel-2:#F4F5FA; --ink:#15122A; --ink-2:#4F4B6B; --ink-3:#6E6A88;
@@ -336,7 +336,7 @@ kbd{font:700 11px/1 system-ui,-apple-system,sans-serif;display:inline-flex;align
 .slot.ghost .hit .card-art,.slot.ghost .hit .no-art{background:transparent;border:2px dashed var(--line);box-shadow:none}
 .slot.ghost .no-art>*{visibility:hidden}
 .slot.ghost .pic::after{display:none}
-.slot.ghost .cap b{color:var(--ink-3);font-weight:600}
+.slot.ghost .cap b{color:var(--ink-2);font-weight:600}
 .tick{position:absolute;inset:0 0 auto 0;height:calc(var(--w) * 1.5);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--box-now);font-size:calc(var(--w) * .3);font-weight:900;pointer-events:none}
 .tick small{font-size:13px;font-weight:900}
 .justbox{position:absolute;inset:0 0 auto 0;height:calc(var(--w) * 1.5);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;padding:6px;background:color-mix(in srgb,var(--panel) 92%,transparent);border:3px solid var(--box-now);border-radius:4.5% / 3%;box-shadow:var(--glow) var(--box-now);z-index:2}
@@ -357,7 +357,8 @@ kbd{font:700 11px/1 system-ui,-apple-system,sans-serif;display:inline-flex;align
 .rk.gets .n small{color:var(--on-box)}
 .rk.gets .fill{background:color-mix(in srgb,var(--on-box) 30%,transparent)}
 .rk.gets .fill i{background:var(--on-box)}
-.rk.off{opacity:.45}
+.rk.off{color:var(--ink-3)}
+.rk.off .n small{color:var(--ink-3)}
 .rk.full .n::before{content:"\2713 ";color:var(--done)}
 .rk.gets.full .n::before{color:var(--on-box)}
 .rk.all{height:24px;font-weight:900;border:1px solid var(--line);grid-template-columns:1fr auto;margin-bottom:4px}
@@ -398,12 +399,14 @@ kbd{font:700 11px/1 system-ui,-apple-system,sans-serif;display:inline-flex;align
 .bigs{display:flex;gap:20px;align-items:baseline}
 .bigs b{font-size:28px;font-weight:900;letter-spacing:-.03em}
 .bigs b.w{color:var(--warn)}
+/* a contrast theme drops box shadows, so every ring that marks "this one" is an outline there */
+@media (forced-colors:active){.main .hit .card-art,.main .hit .no-art,.slot:not(.ghost) .hit .card-art,.secs button.cur,.sgrid button.on .th,.meter i.cur,.stop.cur,.tile.sel,.seg button.on{outline:3px solid Highlight}}
 </style>
 </head>
 <body>
 <div id="frame">
   <div id="mock">
-    <b>Sample</b><span>no card, buyer, price or count here is real</span><span>blind designer 1</span>
+    <b>Sample</b><span>no card, buyer, price or count here is real</span><span>blind designer 1; directed: finish the page that stands, keep its idea</span>
     <div class="tabs" id="tabs"></div>
   </div>
   <div id="app"></div>
@@ -766,7 +769,8 @@ function stripHTML(sid,v){
   const groups=[];
   slots.forEach(s=>{const g0=Math.max(0,s.a-1),g1=Math.min(o.length-1,s.b+1),g=groups[groups.length-1];
     if(g&&g0<=g.g1+1){g.g1=Math.max(g.g1,g1);g.slots.push(s)}else groups.push({g0,g1,slots:[s]})});
-  const gap=n=>n>0?'<div class="gap" style="--gw:'+Math.round(8+Math.sqrt(n)*4)+'px" aria-label="'+n+' cards to flip past"><i></i><span>flip<br>'+n+'</span></div>':'';
+  let said=false; /* "flip" is written on the first stack; the same shape says it on the others */
+  const gap=n=>{if(n<=0)return '';const word=said?'':'flip<br>';said=true;return '<div class="gap" style="--gw:'+Math.round(8+Math.sqrt(n)*4)+'px" aria-label="'+n+' cards to flip past"><i></i><span>'+word+n+'</span></div>'};
   let h='';
   groups.forEach((g,gi)=>{
     h+='<div class="grp">'+(gi?'':'<div class="end"><span>back</span></div>'+gap(g.g0));

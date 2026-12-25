@@ -25,7 +25,7 @@ the section's cards and the envelopes move under the large card.
 
 2. **Unrolled: the whole section.** The bold one. The six boxes are the navigation. The open section runs
    from back to front like the box itself: wanted cards stand large between their real neighbours, and the
-   cards to flip past are a stack of edges that says "flip" and the count. Envelopes fill on the right.
+   cards to flip past are a stack of edges with their count, and the first stack says "flip". Envelopes fill on the right.
    Gain: he flips through once and takes everything on the way, in any order, with no next button.
    Loss: cards are under a third the width of Spotlight's. It fits 11 kinds in one section. Well past
    that, the pictures get small.
