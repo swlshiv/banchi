@@ -20,9 +20,10 @@ export type Toast = {
   readonly spent?: boolean
   /** Dismissed and folding away; gone from the list one beat later. */
   readonly leaving?: boolean
-  /** Stands in the box that a pressed toast left, and holds that box's height, until the next toast arrives
-   *  (`emptiedBox`). */
-  readonly inPlace?: number
+  /** Stands in the box that a pressed toast left (`emptiedBox`): it holds that box's height, and stands apart if that
+   *  one did. It keeps both in the corner, so no toast above it falls. Over a dialog they go when the stack is placed
+   *  anew (`dropFaded`). */
+  readonly inPlace?: { readonly height: number; readonly apart: boolean }
   /** Under the body, inside the text column: a `ToastLine`, with presses of its own that do not
    *  dismiss the toast (`ToastPress`). */
   readonly extra?: ReactNode
@@ -52,8 +53,12 @@ let nextId = 1
 const clocks = new Map<number, number>()
 /** The toasts a person has pressed: only their places take the next presses (`usePressGuards`). */
 const pressed = new Set<number>()
-/** The toast that a press on its action took down last, until the next toast arrives. */
-let answered = 0
+/** The presses that a toast answers. Every other action opens something and posts none. */
+const ANSWERED_PRESSES: readonly string[] = ['Undo', 'Try Again']
+/** How long the pressed toast's box waits for that answer. A toast that comes later answers nothing. */
+const ANSWER_MS = 10_000
+/** The pressed toast whose answer is still to come, until the next toast arrives. */
+let answered: { readonly id: number; readonly until: number } | undefined
 
 function startClock(id: number, ttlMs: number): void {
   window.clearTimeout(clocks.get(id))
@@ -102,14 +107,14 @@ export function dismissToast(id: number): void {
   }, LEAVE_MS)
 }
 
-/** A faded toast keeps its box so that no standing toast moves. Over a dialog the stack is placed anew when a toast
- *  arrives or the dialog on top changes, so the blank boxes go then: they would lift the standing toasts over more of
- *  it. False when there was none. */
+/** A faded toast keeps its box, and an answer holds the height of the box it took, so that no standing toast moves.
+ *  Over a dialog the stack is placed anew when a toast arrives or the dialog on top changes, so both go then: they would
+ *  lift the standing toasts over more of it. False when there was neither. */
 function dropFaded(): boolean {
-  if (!toasts.some((t) => faded.has(t.id))) return false
+  if (!toasts.some((t) => faded.has(t.id) || t.inPlace !== undefined)) return false
   const kept = toasts.filter((t) => !faded.has(t.id))
   for (const t of toasts) faded.delete(t.id)
-  toasts = kept
+  toasts = kept.map((t) => (t.inPlace === undefined ? t : { ...t, inPlace: undefined }))
   return true
 }
 
@@ -118,31 +123,39 @@ export function afterFade(run: () => void): void {
   window.setTimeout(run, LEAVE_MS)
 }
 
+/** A box's laid-out height, to the layout's own 1/64 px and without the fade's scale. `offsetHeight` is a whole number,
+ *  which would hold an answer a fraction taller than the box it took. */
+function heightOf(el: Element): number {
+  return Math.round(parseFloat(getComputedStyle(el).height) * 64) / 64
+}
+
 /** Where the next toast stands instead of at the end: the box of the toast whose action was just pressed, so the answer
  *  moves no other toast. None where that box is gone, or a standing toast is drawn over it, which would hide the answer.
  *  A new "Undo" is no answer, and the newest one must stay last (`pressUndoToast`). */
-function emptiedBox(input: ToastInput): { readonly at: number; readonly height: number } | undefined {
-  const at = toasts.findIndex((t) => t.id === answered && t.leaving)
-  if (at === -1 || input.action?.label === 'Undo') return
+function emptiedBox(input: ToastInput): { readonly at: number; readonly inPlace: NonNullable<Toast['inPlace']> } | undefined {
+  if (answered === undefined || Date.now() > answered.until || input.action?.label === 'Undo') return
+  const { id } = answered
+  const at = toasts.findIndex((t) => t.id === id && t.leaving)
+  if (at === -1) return
   const drawn = [...(document.querySelector('.bn-toasts')?.children ?? [])] as HTMLElement[]
   const left = drawn[at]
   if (left === undefined) return
   const box = left.getBoundingClientRect()
   const covered = drawn.slice(at + 1).some((el) => !el.matches('[data-leaving]') && crosses(box, el.getBoundingClientRect()))
-  return covered ? undefined : { at, height: left.offsetHeight }
+  return covered ? undefined : { at, inPlace: { height: heightOf(left), apart: left.hasAttribute('data-apart') } }
 }
 
 export function toast(input: ToastInput): number {
   const id = nextId++
   const ttlMs = input.ttlMs ?? (input.kind === 'receipt' ? 20000 : input.kind === 'refusal' ? 0 : 5000)
   const place = emptiedBox(input)
-  const next: Toast = { ...input, id, ttlMs, inPlace: place?.height }
-  answered = 0
+  const next: Toast = { ...input, id, ttlMs, inPlace: place?.inPlace }
+  answered = undefined
   if (place !== undefined) {
     toasts = toasts.map((t, at) => (at === place.at ? next : t))
   } else {
     if (panelOnTop !== null) dropFaded()
-    toasts = [...toasts.map((t) => (t.inPlace === undefined ? t : { ...t, inPlace: undefined })), next]
+    toasts = [...toasts, next]
   }
   emit()
   /* Past five standing toasts the oldest fades, like a dismissed one: it never leaves the stack under the others. */
@@ -166,9 +179,10 @@ export function toastStands(id: number): boolean {
 function pressToastAction(t: Toast): void {
   if (!toastStands(t.id)) return
   pressed.add(t.id)
+  /* Set before the press runs, so a toast that the press posts at once uses it up. */
+  if (t.action !== undefined && ANSWERED_PRESSES.includes(t.action.label)) answered = { id: t.id, until: Date.now() + ANSWER_MS }
   t.action?.onPress()
   dismissToast(t.id)
-  answered = t.id
 }
 
 /** Presses the newest "Undo" a toast on screen still offers. False when none does. */
@@ -488,7 +502,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
   useLayoutEffect(() => {
     /* A toast that fits the emptied box it took is no arrival: the stack stays. A taller one grows the stack, so the
        stack is placed anew. With no toast left the body gives back its room. */
-    const arrived = list.some((t, at) => t.id > newest.current && (t.inPlace === undefined || (stack.current?.children[at] as HTMLElement).offsetHeight > t.inPlace))
+    const arrived = list.some((t, at) => t.id > newest.current && (t.inPlace === undefined || heightOf(stack.current!.children[at]!) > t.inPlace.height))
     if (arrived || list.length === 0) standClear(stack.current, panel)
     newest.current = Math.max(newest.current, ...list.map((t) => t.id))
   }, [stack, panel, list])
@@ -587,8 +601,8 @@ export function Toaster() {
               data-leaving={t.leaving ? 'true' : undefined}
               data-guard={guards.some((guard) => guard.id === t.id) ? '' : undefined}
               data-in-place={t.inPlace === undefined ? undefined : ''}
-              data-apart={t.inPlace === undefined ? undefined : ''}
-              style={t.inPlace === undefined ? undefined : { minHeight: t.inPlace }}
+              data-apart={t.inPlace?.apart ? '' : undefined}
+              style={t.inPlace === undefined ? undefined : { minHeight: t.inPlace.height }}
               aria-hidden={t.leaving ? true : undefined}
               /* Any press inside it, a `ToastPress` too, may take it down. */
               onClickCapture={(event) => {
