@@ -1461,7 +1461,7 @@ test('the control that spends does not exist until the free preflight has answer
 
 test('the estimate and the card count are on screen before the confirm is', async ({ page }) => {
   /* Lines ahead of the report, so the log is taller than its well. */
-  await open(page, { consoleLead: 'scanned         one photograph\n'.repeat(60) })
+  await open(page, { consoleLead: `${'scanned         one photograph\n'.repeat(60)}${'a sentence too long for one line of the log '.repeat(8)}\n` })
   await atReading(page)
   await checkCost(page)
 
@@ -1487,6 +1487,10 @@ test('the estimate and the card count are on screen before the confirm is', asyn
      was ever about. */
   await revealServerSaid(page.locator('.runs-composer'))
   await expect(page.locator('.run-console').first()).toContainText('estimated cost  $0.42')
+  /* A long line wraps: nothing of it is cut off at the side. */
+  await expect
+    .poll(() => page.locator('.run-console').first().evaluate((el) => el.scrollWidth - el.clientWidth), { message: 'the log scrolls sideways' })
+    .toBeLessThanOrEqual(0)
   /* It follows its tail, where this command's figures are. Only the live check's report opens at its top. */
   await expect
     .poll(() => page.locator('.run-console').first().evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop <= 1), {
@@ -5777,6 +5781,7 @@ test('a run that wrote its answers to no card says so, and names no empty slot',
   const bar = page.locator('.run-row').first().locator('.runs-stagebar')
   await expect.soft(bar).toHaveClass(/\bruns-stagebar-warn\b/)
   await expect.soft(bar).not.toHaveClass(/\bruns-stagebar-done\b/)
+  await expect.soft(bar, 'no stage ran, so the bar claims no count of stages').toHaveAttribute('aria-label', 'Finished with no card written')
   const step = panel.locator('.runs-step').first()
   await expect(step).toHaveClass(/\bruns-step-done\b/)
   const mark = step.locator('.runs-step-mark')
@@ -5858,6 +5863,16 @@ test('what the preflight printed sits behind What the server said', async ({ pag
   await atReading(page)
   await checkCost(page)
   await expectRawBehindFold(page, '.runs-composer', RAW)
+})
+
+/* The last join queued 3 and Review holds 1 now. The list's answer carries no count of Review. */
+test('a joined run counts the cards Review holds now, on its page and on its open row', async ({ page }) => {
+  const joined = { phase: 'emit', joined: true, counts: { cards_in: 40, skus: 30, queued_main: 3, queued_parked: 0 } }
+  await open(page, { runs: [runRow(joined)], detail: { ...joined, in_review: 1 } })
+  await openRun(page)
+  await expect(page.getByRole('link', { name: 'Answer 1 in the review queue' })).toBeVisible()
+  await expect.soft(page.locator('.runs-detail-panel')).toContainText('30 products, 1 to review')
+  await expect.soft(page.locator('.run-row').first()).toContainText('1 to review')
 })
 
 test('a claim receipt id sits behind What the server said', async ({ page }) => {
