@@ -39,6 +39,7 @@ from identify.matchconst import UNREAD_EMPTY_SLOT
 from pipeline import games, join, orders, pricing, routing, sendguard, tcgcsv, variant
 from store import clock, files, master, photos, queues
 from store import orders as order_store
+from store.cache import ENGINE_MATCHER
 from store.session import Store
 
 
@@ -452,6 +453,13 @@ READING_NONE = "none"
 # itself. A caller MUST refuse this card loudly and name why, never file a blank or a
 # catalog-echoing identification.
 READING_UNAVAILABLE = "unavailable"
+
+
+def one_signal(engine: Optional[str], card: Optional[master.Card]) -> bool:
+    """A free read's name and number are copied from one catalog row, so they are one signal and
+    release no claim. A card already bound to a product is not asked about again. The one home of
+    that rule, for every builder of `join.IdentifiedCard` that routes."""
+    return engine == ENGINE_MATCHER and not (card is not None and card.sku)
 
 
 class CardReading(NamedTuple):
@@ -2771,6 +2779,12 @@ def _resolve(
         # already holds is never pinned to a copy: it is a count per SKU, spent off
         # `SkuMatch.unsent` (D147).
         committed = held is not None and held.state in master.TERMINAL_STATES
+        # WHO READ IT: a run's own record carries the engine; a store-backed payload does not, so the
+        # saved answer says.
+        engine = identification.get("engine")
+        if engine is None:
+            saved = snapshot.cache.get(key)
+            engine = saved.engine if saved is not None else None
         join_reads[f"{int(box)}/{int(index)}"] = JoinRead(
             cid=held.cid if held is not None else None,
             name=identification.get("name") or "",
@@ -2816,6 +2830,7 @@ def _resolve(
                 answered_sku=held.sku if answered else None,
                 answered_condition=held.condition if answered else None,
                 committed=committed,
+                one_signal=one_signal(engine, held),
             )
         )
 
@@ -3078,6 +3093,9 @@ def queue_entry(queued: join.QueuedCard) -> queues.QueueEntry:
             "rarity_claim": (
                 None if card.rarity_claim is None else list(card.rarity_claim)
             ),
+            # The free reader matched a picture and read no number, so the screen says that and not
+            # "misread". Absent for every other card.
+            **({"free_reader": True} if card.one_signal else {}),
             # THE FREE READER'S TOP PICK, on a card whose paid answer is held for review. Absent
             # for every other card, so no entry written before the flow existed changes.
             **(
