@@ -3,8 +3,9 @@
 .pricefacts { display: flex; flex-direction: column; gap: var(--bn-5); min-width: 0; }
 .pricefacts-section { display: flex; flex-direction: column; gap: var(--bn-2); min-width: 0; }
 .pricefacts-section h3 { margin: 0; font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); color: var(--bn-ink); }
-/* Two lines held: a dated Market's sentence wraps with a long date, and the grid under it stays put. */
-.pricefacts-when { margin: 0; line-height: var(--bn-lh-base); min-height: calc(2em * var(--bn-lh-base)); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+/* One line held. Prices Now holds two: a dated Market's sentence wraps with a long date, and the grid under it stays put. */
+.pricefacts-when { margin: 0; line-height: var(--bn-lh-base); min-height: calc(1em * var(--bn-lh-base)); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+.pricefacts-when-dated { min-height: calc(2em * var(--bn-lh-base)); }
 .pricefacts-none { margin: 0; color: var(--bn-ink-2); }
 
 /* FOUR COLUMNS WHERE THERE IS ROOM, TWO WHERE THERE IS NOT. */

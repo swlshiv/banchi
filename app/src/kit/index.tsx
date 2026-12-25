@@ -591,10 +591,13 @@ export function Pill({
   outline,
   className,
   title,
+  roomFor,
   children,
 }: {
   /** The full text, for a row that clips the pill. */
   readonly title?: string
+  /** A longer word this icon pill may come to say: the pill holds that width now, so the change moves nothing (D313). */
+  readonly roomFor?: string
   readonly tone?: PillTone
   /** `sm` (18px) is the pill inside a button, a tab or a dense row. */
   readonly size?: 'sm' | 'md'
@@ -614,10 +617,16 @@ export function Pill({
   ]
     .filter(Boolean)
     .join(' ')
-  return (
+  const pill = (
     <span className={classes} title={title}>
       {icon ? <Icon name={icon} size={size === 'sm' ? 10 : 12} /> : null}
       {children}
+    </span>
+  )
+  if (roomFor === undefined) return pill
+  return (
+    <span className="bn-pill-room" data-room={roomFor}>
+      {pill}
     </span>
   )
 }

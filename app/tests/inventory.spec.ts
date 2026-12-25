@@ -4916,6 +4916,10 @@ test('the mid-box delete aims with the target’s own cid and reports the shift'
   await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
   await openCardOps(page)
   await page.getByRole('menuitem', { name: 'Remove' }).click()
+  /* What `do_remove_card` refuses over: a sold, retired or moved card after it. A listed one does not. */
+  const dialog = page.getByRole('dialog', { name: 'Remove this card' })
+  await expect(dialog, 'a moved card is not named as one that refuses the delete').toContainText(/sold, retired,? or moved/i)
+  await expect(dialog, 'a listed card is named as one that refuses the delete').not.toContainText(/or listed/i)
   await page.getByRole('button', { name: 'Delete this card' }).click()
 
   const removed = wire.find((sent) => sent.path.endsWith('/remove'))
@@ -5342,6 +5346,31 @@ test('the reclaim names the count and the bytes, sends confirm, and both presses
   /* The receipt names the keys, which is the only evidence left: the bytes are gone. */
   await expect(page.locator('.boxops-receipt')).toContainText('Reclaimed 2 photographs from ME01 commons')
   await expect(page.locator('.boxops-receipt')).toContainText('2/3, 2/7')
+})
+
+/* The records are marked before the files go (`do_reclaim_box_photos`), so a reclaim with no answer may have deleted some. */
+test('a reclaim that stops partway says photographs may be gone, and counts again', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  let stopped = false
+  await page.route(/\/boxes\/\d+\/photos$/, (route) =>
+    stopped
+      ? route.fulfill({ json: { box: 2, reclaimable: { cards: 1, bytes: 1_800_000, indices: [7] }, reclaimed: { cards: 1, indices: [3] }, on_hand_photos: 3 } })
+      : route.fallback(),
+  )
+  await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) => {
+    stopped = true
+    return route.fulfill({ status: 500, json: { error: { code: 'server_error', message: 'The server failed.' } } })
+  })
+  await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
+  await page.getByRole('button', { name: 'Delete 2 photographs from ME01 commons permanently' }).click()
+
+  const panel = page.locator('.boxops-confirm')
+  await expect(panel, 'nothing says that photographs may be gone').toContainText(
+    /may (already )?(be gone|have been deleted|have gone)|some (photographs )?may be gone|may or may not (be|have been) deleted/i,
+  )
+  await expect(panel, 'the count from before the reclaim still stands').not.toContainText('2 photographs, 3.4 MB, would go')
+  await expect(panel).toContainText('1 photograph,')
 })
 
 test('a reclaim that had to keep a photograph it could not read says so', async ({ page }) => {
@@ -9876,17 +9905,42 @@ test('a SKU the run never priced draws its store reading in the band', async ({ 
 test('a card with a SKU and no run draws the store\'s held market price in the band', async ({ page }) => {
   const noRun: Cards = { ...JOINED, '2/1': { ...JOINED['2/1']!, run: null } }
   /* $7.31 is in no run table, so only the store's held price for the SKU can draw it. */
-  await page.route(/\/pipeline\/price-facts/, (route) =>
+  await page.route(/\/pipeline\/price-now\?/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ sku: '8937370', name: null, at: null, through: null, prices: { market: '7.31', low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }),
+      body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }),
     }),
   )
   await open(page, BOXES, { cards: noRun, search: (query) => searchAnswer(query, noRun) })
   /* SCOPE FIRST: the card on screen is 2/1, SKU 8937370, and no run has read it. */
   await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
   await expect(bandMarket(page)).toHaveText('$7.31')
+})
+
+test('walking a box of cards with no run asks for their store prices once, and draws each', async ({ page }) => {
+  const prices: Record<string, string> = { '8937370': '7.31', '8937373': '2.25', '8937374': '3.50' }
+  let asked = 0
+  const at = 1755864000
+  await page.route(/\/pipeline\/price-(facts|now)\?/, (route) => {
+    asked += 1
+    const url = new URL(route.request().url())
+    const skus = url.searchParams.getAll('sku')
+    const body = url.pathname.endsWith('price-now')
+      ? { prices: Object.fromEntries(skus.filter((sku) => prices[sku]).map((sku) => [sku, { market: prices[sku], at, source: 'live' }])) }
+      : { sku: skus[0], name: null, at, through: null, prices: { market: prices[skus[0]!] ?? null, low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  /* SCOPE FIRST: no card of this fixture has a run. */
+  expect(Object.values(CARDS).every((held) => held.run === null), 'the fixture gained a run').toBe(true)
+  await open(page)
+  await expandAll(page)
+  for (const [row, sku] of [[0, '8937370'], [5, '8937373'], [6, '8937374']] as const) {
+    await page.locator('.browse-row').nth(row).click()
+    await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText(sku)
+    await expect(bandMarket(page)).toHaveText(`$${prices[sku]}`)
+  }
+  expect(asked, 'one price request for each card, not one for the box').toBeLessThanOrEqual(1)
 })
 
 test("the band's figure is labelled Market, and the Details row names its figure At last match", async ({

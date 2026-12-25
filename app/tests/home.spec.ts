@@ -382,6 +382,43 @@ for (const [what, run, want] of [
   })
 }
 
+/** The lines behind the standing line that run past their own box, where an ellipsis hides them and a thumb cannot
+ *  reach the hover title. */
+const cutLines = (page: Page) =>
+  page.locator('.home-standing-behind-lab').evaluateAll((labels) =>
+    labels
+      .filter((label) => {
+        const box = label.closest('p')!.getBoundingClientRect()
+        return [...label.getClientRects()].some((r) => r.right > box.right + 1 || r.bottom > box.bottom + 1)
+      })
+      .map((label) => label.textContent),
+  )
+
+/* A run whose match stopped may never be matched, so it may not hold the one line for good. */
+test('a stopped match does not hide cards waiting to be identified behind a line with nothing to do', async ({ page }) => {
+  const run = { match_problem: { code: 'export_needs_set_hint', message: 'Every card has to name its set.', step: 'fetch' } }
+  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+  await page.route(/\/status$/, (route) => json(route, { ...statusWith(0), states: { identified: 1, captured: 3 } }))
+  await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [runRow(run)] }))
+  /* The typed prices are refused too, so the line behind holds that note as well as the stopped run. */
+  await page.route(
+    (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+    (route) => route.fulfill(REFUSED),
+  )
+  await page.goto('/#/')
+  await expect(page.locator('.home-standing-say'), 'the line is not drawn').toContainText(/\w/)
+  await expect(page.locator('.home-standing'), 'the line names no press for the stopped run and gives the line to nothing else').toContainText(
+    /photographed and not identified|try again|open (it|the run|that run)|press/i,
+  )
+  const behind = page.locator('.home-standing-behind')
+  await expect(behind, 'the failed read of the typed prices is not said').toContainText(/typed prices could not be read/i)
+  await expect(behind, 'the stopped run is not named').toContainText('1 run could not be matched to TCGplayer.')
+  for (const width of [820, 1440]) {
+    await setViewport(page, { width, height: 1000 })
+    await expect.poll(() => cutLines(page), { message: `at ${width} wide a line behind the standing line is cut` }).toEqual([])
+  }
+})
+
 test('Try Again on the typed-prices line stays, busy, while it reads', async ({ page }) => {
   let asked = 0
   let release!: () => void
@@ -1276,6 +1313,8 @@ for (const ended of ['already matched', 'waiting for its match'] as const) {
     await expect(line).toContainText('identifying')
     await expect(note).toHaveText('nothing to price')
     const before = { ...reads }
+    const reviewTile = page.locator('a.home-stage[href="#/review"]')
+    const reviewBox = await reviewTile.boundingBox()
     done = true
     await page.clock.runFor(120_000)
     await expect(line, 'the run finished and Home still says it is running').not.toContainText('identifying')
@@ -1290,6 +1329,10 @@ for (const ended of ['already matched', 'waiting for its match'] as const) {
       const figure = page.locator('a.home-stage[href="#/pricing"] .home-stage-figure')
       await expect(note, 'the worklist is read again and the tile draws the old answer').toHaveText('reading the worklist…')
       await expect(figure, 'the tile draws an old count while the worklist is read again').toHaveText('—')
+      /* The status is out too, so the Review tile holds no count of its own, and keeps its size. */
+      await expect(reviewTile.locator('.home-stage-note'), 'the Review tile does not say the count is being read').toContainText(/reading|counting/i)
+      await expect(reviewTile.locator('.home-stage-figure'), 'the Review tile draws the old count while the new one is read').not.toHaveText('0')
+      expect((await reviewTile.boundingBox())?.height, 'the Review tile changed height while the count is read').toBe(reviewBox?.height)
       /* The worklist answers first: the typed prices are still out, and the tile still waits for them. */
       const answered = page.waitForResponse(/\/pipeline\/pricing(\?|$)/)
       release()
@@ -1323,18 +1366,6 @@ test('each run is dated by when it was made, not by the last save of its file', 
   await expect(meta.nth(0)).toContainText(/Sep 0?1\b|\b1 Sep/)
   await expect(meta.nth(1)).toContainText(/Sep 0?2\b|\b2 Sep/)
 })
-
-/** The lines behind the standing line that run past their own box, where an ellipsis hides them and a thumb cannot
- *  reach the hover title. */
-const cutLines = (page: Page) =>
-  page.locator('.home-standing-behind-lab').evaluateAll((labels) =>
-    labels
-      .filter((label) => {
-        const box = label.closest('p')!.getBoundingClientRect()
-        return [...label.getClientRects()].some((r) => r.right > box.right + 1 || r.bottom > box.bottom + 1)
-      })
-      .map((label) => label.textContent),
-  )
 
 /* A refused run list is said with its press, whatever leads the line. On the second read the first list landed, the
  * match ended, and the old list is still in hand, so the line must not rank on it. */
