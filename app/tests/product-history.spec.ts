@@ -742,6 +742,22 @@ test.describe('#/product — the per-product view', () => {
     const weeks = ['2026-08-03', '2026-08-10', '2026-08-17']
     const chart = await openRange(page, weeks[0]!, weeks.map((at, i) => priced(at, `${10 + i}.00`)), { width: null })
     await expect(rightDate(chart)).toHaveText('Aug 23, 2026')
+    const view = page.locator('main.producthistory')
+    await expect(view.locator('.producthistory-span'), 'the range header ends on another day than the chart').toContainText('→ Aug 23, 2026')
+    await expect(view.locator('.producthistory-product-meta'), 'the saved-history pill names another day than the chart').toContainText('Saved history, through Aug 23, 2026')
+  })
+
+  test('a sale two days after the last bucket stands whole inside the drawing, and its day ends the chart', async ({ page }) => {
+    const orders = ordersPayload()
+    await page.route(/\/orders$/, (route) => json(route, { ...orders, orders: [{ ...orders.orders[0]!, placed_at: '2026-08-07T12:00:00+00:00' }] }))
+    const chart = await openRange(page, '2026-08-01', [priced('2026-08-01', '15.00'), priced('2026-08-05', '16.00')])
+    const mark = chart.locator('path.producthistory-fill-mark')
+    await expect(mark, 'the sale is drawn').toHaveCount(1)
+    const drawing = (await chart.boundingBox())!
+    const sale = (await mark.boundingBox())!
+    expect(sale.x + sale.width, 'the sale mark passes the right side of the drawing').toBeLessThanOrEqual(drawing.x + drawing.width)
+    await expect(rightDate(chart), 'the chart does not end on the sale\'s day').toHaveText('Aug 7, 2026')
+    await expect(page.locator('main.producthistory .producthistory-span'), 'the range header ends on another day than the chart').toContainText('→ Aug 7, 2026')
   })
 
   /* A range with no price in it names the newest one only where that is older than the range itself. */
