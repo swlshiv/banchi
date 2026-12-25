@@ -9,6 +9,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -163,6 +164,22 @@ def plain_cause(exc: BaseException) -> str:
     if isinstance(exc, (KeyError, TypeError, ValueError)):
         return "a record in it is not in the shape Banchi expects"
     return "something unexpected went wrong"
+
+
+def command_line(pid: int) -> str:
+    """The full command line `ps` reports for this pid, or "" where it will not answer. It says which process
+    a pid names now, which signal 0 cannot: a pid is reused."""
+    try:
+        got = subprocess.run(  # noqa: S603 — argv list, no shell, one integer argument
+            ["ps", "-ww", "-p", str(int(pid)), "-o", "command="],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (got.stdout or "").strip()
 
 
 def home() -> Path:

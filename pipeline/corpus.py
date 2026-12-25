@@ -589,8 +589,9 @@ def drop_unrun_clears(before: "Corpus") -> None:
 
 #: The ticks the owner pressed on `#/pricing`, kept beside `prices.json` so they survive a reload
 #: (the owner asked that ticks save, so he never re-ticks). SKU -> `{"price", "on"}`: `price` is
-#: the suggested price the press was made against, `on` is the press, so an untick is kept too, and
-#: `group` is the group the row sat in when it was pressed (`needs_you` or `suggested`).
+#: the suggested price the press was made against, `on` is the press, so an untick is kept too,
+#: `group` is the group the row sat in when it was pressed (`needs_you` or `suggested`), and `asking`
+#: is the price TCGplayer showed then.
 #:
 #: A SIDE FILE AND NOT A KEY IN `prices.json`, for the reason the kept clears are one: a tick is a
 #: change to what the next send carries and no answer for a card. In the corpus it would move the
@@ -606,9 +607,9 @@ def ticks_path() -> Path:
 
 
 def read_ticks() -> Dict[str, dict]:
-    """Every kept tick, SKU -> `{"price", "on", "group"}`. A file that will not parse is no ticks: a tick
-    lost is a tick pressed again, and nothing in `prices.json` is at risk. A tick with no group
-    (one kept before the group was stored) is not read: it could hold in no group."""
+    """Every kept tick, SKU -> `{"price", "on", "group"}`, and `asking` where one was kept. A file that will not
+    parse is no ticks: a tick lost is a tick pressed again, and nothing in `prices.json` is at risk. A tick with no
+    group (one kept before the group was stored) is not read: it could hold in no group."""
     target = ticks_path()
     if not target.is_file():
         return {}
@@ -620,19 +621,25 @@ def read_ticks() -> Dict[str, dict]:
     out: Dict[str, dict] = {}
     for sku, row in (rows if isinstance(rows, dict) else {}).items():
         if isinstance(row, dict) and isinstance(row.get("price"), str) and isinstance(row.get("on"), bool) and isinstance(row.get("group"), str):
-            out[str(sku)] = {"price": row["price"], "on": row["on"], "group": row["group"]}
+            out[str(sku)] = _tick(row)
     return out
 
 
+def _tick(row: dict) -> dict:
+    """The fields of one kept tick."""
+    asking = {"asking": row["asking"]} if isinstance(row.get("asking"), str) else {}
+    return {"price": row["price"], "on": row["on"], "group": row["group"], **asking}
+
+
 def change_ticks(keep: Dict[str, dict], drop: Iterable[str] = ()) -> None:
-    """Keep `keep` (SKU -> `{"price", "on", "group"}`) over the ticks already kept, and forget `drop`.
+    """Keep `keep` (SKU -> `{"price", "on", "group", "asking"}`) over the ticks already kept, and forget `drop`.
     The caller holds the store lock (`files.exclusive`). The file goes when no tick is left."""
     from store import files
 
     ticks = read_ticks()
     for sku in drop:
         ticks.pop(str(sku), None)
-    ticks.update({str(sku): {"price": row["price"], "on": row["on"], "group": row["group"]} for sku, row in keep.items()})
+    ticks.update({str(sku): _tick(row) for sku, row in keep.items()})
     if not ticks:
         ticks_path().unlink(missing_ok=True)
         return
@@ -670,6 +677,19 @@ def revision(path: Optional[Path] = None) -> str:
     if not target.is_file():
         return ""
     return hashlib.sha256(target.read_bytes()).hexdigest()[:16]
+
+
+def typed_digest(book: "Corpus") -> str:
+    """A digest of what a person set in `book`: the policy, and each price and hold.
+
+    For a press that writes the file itself before it prices from it, where `revision` would refuse the press's own
+    write: a join seeds an empty answer for a card with no market price, which sets nothing and does not move this.
+    """
+    import hashlib
+
+    answers = {sku: [answer.value, answer.channel] for sku, answer in book.answers.items() if answer.value is not None}
+    body = json.dumps([book.to_payload()["policy"], answers], sort_keys=True)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
 
 
 def stamp_answers(before: "Corpus", after: "Corpus", at: str) -> List[str]:

@@ -499,6 +499,67 @@ def check_send_suggestion_beside_typed_price(checks: Checks) -> None:
                     "the suggestion posts as \"suggested\"",
                 )
 
+    # A SEND USES ONLY A PRICE THE SCREEN SHOWED. The screen read the prices, then another device saved one.
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send: the prices moved since the screen read them"):
+            run_dir = _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            read = pipeline_routes._corpus_revision()
+            _typed(ARTICUNO_SKU, "1.23")
+            body = {"runs": [run_dir.name], "confirm": True, "prices": [{"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}]}
+            before = _postings(ARTICUNO_SKU)
+            with mock.patch.object(pipeline_routes, "refresh_before_send", wraps=pipeline_routes.refresh_before_send) as refresh:
+                outcome = _outcome(lambda: send_routes.do_send({**body, "revision": read}))
+                checks.equal(outcome, ("refused", "corpus_moved"), "a send on prices saved elsewhere since the read is refused corpus_moved")
+                checks.equal(refresh.call_count, 0, "and it is refused before the prices are refreshed, which can write the file itself")
+            checks.equal((_rows(portal), _postings(ARTICUNO_SKU)), ({}, before), "nothing goes to TCGplayer and nothing is recorded")
+            outcome = _outcome(lambda: send_routes.do_send({**body, "revision": pipeline_routes._corpus_revision()}))
+            checks.equal(outcome[0], "answered", "control: the same press on the revision the file has now is answered")
+
+    # A SAVE THAT LANDS DURING THE PRESS: the revision holds when the press starts, and another device saves before
+    # `emit` reads the prices. The control is a join's empty seed, which sets nothing.
+    real_refresh = pipeline_routes.refresh_before_send
+
+    def saving(sku: str, value, channel: str):
+        def during(*args, **kwargs):
+            answer = real_refresh(*args, **kwargs)
+            book = corpus.Corpus.read()
+            book.answers[sku] = corpus.Answer(value=value, channel=channel)
+            book.write()
+            return answer
+
+        return during
+
+    for label, runs_count in (("no run", 0), ("one run", 1), ("two runs", 2)):
+        for saved, during, moved in (
+            ("another price", saving(ARTICUNO_SKU, "1.23", "price"), True),
+            ("an empty seed", saving("9999999", None, "unknown"), False),
+        ):
+            with run_folder() as run, isolated_home(run), send_portal() as portal:
+                _seed_sync()
+                with _case(checks, f"send: {saved} saved during the press, {label}"):
+                    if runs_count:
+                        body = _adding_send(_adding_world(checks, portal, runs_count=runs_count), "2.06")
+                    else:
+                        _one_copy_live(checks, portal)
+                        body = {"runs": [], "confirm": True,
+                                "prices": [{"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}]}
+                    _seed_send_suggestions()
+                    body["revision"] = pipeline_routes._corpus_revision()
+                    before = _postings(DUNSPARCE_SKU)
+                    with mock.patch.object(pipeline_routes, "refresh_before_send", side_effect=during) as refresh:
+                        outcome = _outcome(lambda body=body: send_routes.do_send(body), any_error=True)
+                    checks.equal(refresh.call_count, 1, f"{label}, {saved}: precondition: the save landed after the first check")
+                    if moved:
+                        checks.ok(outcome[0] == "refused" and outcome[1].startswith("corpus_moved"),
+                                  f"{label}: a price saved during the press is refused corpus_moved", f"got {outcome}")
+                        checks.equal((_rows(portal), _postings(DUNSPARCE_SKU)), ({}, before),
+                                     f"{label}: and nothing goes to TCGplayer or is recorded")
+                    else:
+                        checks.ok(outcome[0] == "answered", f"{label}: an empty seed is not a save, so the send goes",
+                                  f"got {outcome}")
+
 
 def _past_cap_world(checks: Checks, portal) -> None:
     """Dunsparce live at 3.00, unsold 60 days, with a market of 2.06. The engine's own suggestion is 2.06: 31% from the live
@@ -550,7 +611,7 @@ def check_send_past_cap_needs_a_tick(checks: Checks) -> None:
         _seed_sync()
         with _case(checks, "send: ticked past-cap suggestion"):
             _past_cap_world(checks, portal)
-            pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you"}}})
+            pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "asking": "3.00", "on": True, "group": "needs_you"}}})
             outcome = _outcome(lambda: send_routes.do_send({"runs": [], "confirm": True, "prices": [_past_cap_row(ticked=True)]}))
             checks.equal(
                 outcome[0] if outcome[0] == "refused" else "answered",
@@ -597,7 +658,7 @@ def check_send_past_cap_needs_a_tick(checks: Checks) -> None:
             )
             _set_listing(DUNSPARCE_REVERSE_SKU, first_seen_live=_noon(_day(60)))
             _market_reading(DUNSPARCE_REVERSE_SKU, "2.60", "2.90")
-            pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you"}}})
+            pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "asking": "3.00", "on": True, "group": "needs_you"}}})
             try:
                 send_routes.do_send({
                     "runs": [],
@@ -756,11 +817,12 @@ def check_send_suggestion_drift_live_moved(checks: Checks) -> None:
                 checks.equal(_rows(portal), {ARTICUNO_SKU: ("0", "24.00")}, "only Articuno goes")
 
 
-def _held_tick(sku: str, price: str) -> None:
+def _held_tick(sku: str, price: str, asking: str) -> None:
     """The owner's kept tick on a suggestion `sku` at `price`, pressed in the Suggested group, the group a
-    suggestion row sits in (`pipeline/worklist.py:with_ticks` holds a tick only in its own group)."""
+    suggestion row sits in (`pipeline/worklist.py:with_ticks` holds a tick only in its own group), against `asking`,
+    the price the screen showed."""
     with files.exclusive(files.inventory_dir()):
-        corpus.change_ticks({sku: {"price": price, "on": True, "group": "suggested"}})
+        corpus.change_ticks({sku: {"price": price, "asking": asking, "on": True, "group": "suggested"}})
 
 
 def check_send_live_moved_note_source_and_tick(checks: Checks) -> None:
@@ -775,10 +837,10 @@ def check_send_live_moved_note_source_and_tick(checks: Checks) -> None:
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             with _case(checks, f"send: Dunsparce left out, {label}"):
-                _one_copy_live(checks, portal, prices={DUNSPARCE_SKU: "2.30"})
+                _one_copy_live(checks, portal, prices={DUNSPARCE_SKU: "2.40"})
                 _seed_send_suggestions()
                 if held:
-                    _held_tick(DUNSPARCE_SKU, "2.06")
+                    _held_tick(DUNSPARCE_SKU, "2.06", "2.50")
                 outcome = _outcome(lambda: send_routes.do_send({
                     "runs": [],
                     "confirm": True,
@@ -1718,7 +1780,7 @@ def check_send_suggestion_with_new_copies(checks: Checks) -> None:
                 names = _adding_world(checks, portal, live_price="3.00")
                 _seed_send_suggestions()
                 if ticked:
-                    pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you"}}})
+                    pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "asking": "3.00", "on": True, "group": "needs_you"}}})
                     checks.ok(DUNSPARCE_SKU in corpus.read_ticks(), "precondition: the tick is kept before the press")
                 body = _adding_send(names, "2.06", was="3.00", **({"ticked": True} if ticked else {}))
                 outcome = _outcome(lambda body=body: send_routes.do_send(body))

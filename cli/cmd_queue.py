@@ -32,6 +32,9 @@ from store.session import Store
 from cli import cmd_join, cmd_prices, requeue, runs
 from cli import resolve as run_resolve
 
+#: The line a `--write` with nothing to change prints. `POST /queues/refresh` reads it to answer that it wrote nothing.
+NOTHING_TO_WRITE = "nothing to write — every open entry already reads the way this pass resolves it."
+
 
 def _recorded_exports(root: Optional[Path] = None) -> "List[Tuple[str, Path]]":
     """Every export the JOINED runs recorded, oldest first, deduped by path.
@@ -185,7 +188,8 @@ def refresh(args, say) -> int:
     say(f"policy           threshold={threshold} rule={rule} basis={basis}")
     say("")
     say(f"open entries     {plan.examined}")
-    say(f"answered, left alone   {plan.cleared} — a cleared entry is never re-queued (D28)")
+    # The Re-Check sheet shows these lines, so none names a decision id or a terminal flag.
+    say(f"answered, left alone   {plan.cleared} — a cleared entry is never re-queued")
     say("")
     say(f"unchanged        {plan.unchanged}")
     say(f"refreshed        {len(plan.refreshed)} entry(ies) {'not rewritten' if lost else 'rewritten in place'}")
@@ -197,7 +201,7 @@ def refresh(args, say) -> int:
         if dropped:
             say(
                 f"                   -{dropped} candidate row(s) dropped: not Near Mint "
-                f"(D137 — this lists Near Mint)"
+                f"(this lists Near Mint)"
             )
         if plan.answerable:
             say(
@@ -230,9 +234,9 @@ def refresh(args, say) -> int:
             f"the card now at their position"
         )
         say(
-            "                   a mid-box delete slides every higher card down one (D10), and "
+            "                   a mid-box delete slides every higher card down one, and "
             "the question is rebuilt for the card that is THERE. The store says which slot a "
-            "card is in (D36)."
+            "card is in."
         )
 
     if plan.skipped:
@@ -254,6 +258,12 @@ def refresh(args, say) -> int:
         if len(rest) > 8:
             say(f"    ... and {len(rest) - 8} more")
 
+    def report_counts() -> None:
+        """The counts for a screen, so it never reads the prose above (`--json`)."""
+        if getattr(args, "json", False):
+            counts = {"touched": plan.touched, "refreshed": len(plan.refreshed), "resolved": len(plan.resolved)}
+            say(json.dumps({"counts": counts}, sort_keys=True))
+
     if lost:
         say("")
         say(lost)
@@ -261,15 +271,14 @@ def refresh(args, say) -> int:
 
     if not args.write:
         say("")
-        say(
-            f"DRY RUN — nothing written. {plan.touched} entry(ies) would change. "
-            f"Re-run with --write to apply."
-        )
+        say(f"DRY RUN — nothing written. {plan.touched} entry(ies) would change.")
+        report_counts()
         return 0
 
     if not plan.touched:
         say("")
-        say("nothing to write — every open entry already reads the way this pass resolves it.")
+        say(NOTHING_TO_WRITE)
+        report_counts()
         return 0
 
     with store.write() as writable:
@@ -292,4 +301,5 @@ def refresh(args, say) -> int:
             "                   a position counted as NEW moved between the two queues — "
             "the entry it left behind is released in the same transaction (`queues.apply_run`)."
         )
+    report_counts()
     return 0

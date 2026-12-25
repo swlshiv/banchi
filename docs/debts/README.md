@@ -12,7 +12,7 @@ never reused. The numbers with no entry are:
 1, 4, 5, 7, 10, 12, 13, 15, 16, 17, 18, 21, 24, 25, 28, 29,
 35, 36, 37, 38, 40, 42, 43, 45, 46, 47, 49, 51, 52, 53, 54, 55,
 56, 57, 58, 66, 71, 72, 73, 74, 75, 76, 78, 79, 80, 81, 87, 88,
-92, 93, 94, 95, 97, 98, 105, 106, 107, 108, 111, 112, 113, 116, 117, 119, 120, 124, 126,
+92, 93, 94, 95, 97, 98, 105, 106, 107, 108, 111, 112, 113, 115, 116, 117, 119, 120, 124, 126,
 127, 128, 131, 132, 133
 ```
 
@@ -44,7 +44,7 @@ DEBT9 The sigil check matches text, so a renamed local walks past it
 DEBT11 A long write keeps its slot, and enough slow or waiting requests fill the pool
 DEBT14 A pooled card reaches the pricing table and the box walk, and `located` suppresses the label everywhere and the photograph nowhere
 DEBT19 The revert guard is exact, and three shapes of reversal walk past it
-DEBT20 Two liveness oracles read a pid, and a recycled one lies to both
+DEBT20 A recycled pid makes `reap` take another process for the recorded one
 DEBT22 A control shrunk inside its own sticky bar is invisible to the thumb-floor sweep
 DEBT23 A sale fixture that moves after the press is only wrong sometimes, so no check can flag it
 DEBT26 The Intelligent Mail barcode encoder is written, correct against the Postal Service's own examples, and parked on a branch
@@ -59,7 +59,7 @@ DEBT41 Pricing never offers "Make this the rule"
 DEBT44 pokemontcg.io is deprecated (ends 2027-03-01), and `pipeline/stockimages.py` does not call it today
 DEBT48 `scripts/reap-selftest.sh` has no arm for an UNKNOWN verdict
 DEBT50 git traps hit from this checkout
-DEBT59 an unreadable live submission claim has no way out on screen
+DEBT59 the refusal for an unreadable claim does not say where to release it
 DEBT60 the demo builds with Hide unpullable forced off
 DEBT61 build proposals are still open
 DEBT62 the demo photos are about 290 MB of plain git, and the owner left them there
@@ -89,7 +89,6 @@ DEBT104 a death between an Unhold's receipt write and its store commit leaves th
 DEBT109 the assertion after Escape goes red on the CI runner, and the cause is unread
 DEBT110 the merge-speed guard's 10 s wall-clock backstop can fail on a loaded machine
 DEBT114 the waiting-page scan misses some address and credential shapes
-DEBT115 a new copy's tick on the pricing list outlives a change to its price
 DEBT118 a new code file with no map line passes the commit and fails only in make check and CI
 DEBT121 a hold take-off writes a price with no posting
 DEBT122 the owner's 2 to 4 second saves and slow reads are not fully reproduced

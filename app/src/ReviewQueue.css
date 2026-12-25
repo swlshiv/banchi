@@ -76,11 +76,15 @@
 :root[data-theme='dark'] .review-well,
 :root[data-theme='dark'] .review-group-grid { box-shadow: var(--bn-shadow-2), inset 0 0 0 1px var(--bn-line-strong); }
 @media (max-width: 1199px) {
-  .review { --rv-photo-h: min(calc(100vh - 168px), 640px); --rv-band-h: 126px; }
-  /* The health line takes its own row, and the band is sized for that row always, so a short line and a long one give one height. */
-  .review .review-band { padding-block: var(--bn-2); gap: var(--bn-2); }
-  .review .review-band-foot { row-gap: var(--bn-1); }
-  .review-band-health { flex-basis: 100%; }
+  /* The band grows with the press's height, which is taller under a thumb. */
+  .review { --rv-photo-h: min(calc(100vh - 168px), 640px); --rv-band-h: calc(96px + var(--bn-control-h)); }
+  /* The health line takes its own row, and the band is sized for two of its lines always: the longest line wraps once,
+     and a short one gives the same height. The second line's room comes from the band's own spacing and from the gap
+     under the page head, so the card starts no lower. */
+  .review .bn-page-head { margin-bottom: var(--bn-3); }
+  .review .review-band { padding-block: var(--bn-1-5); gap: var(--bn-1-5); }
+  .review .review-band-foot { row-gap: 0; }
+  .review .review-band-health { flex-basis: 100%; min-block-size: 2lh; }
 }
 @media (max-width: 1023px) {
   .review { --rv-photo-h: min(calc(100vh - 216px), 620px); }
@@ -152,7 +156,7 @@
   .review-band-foot { flex-wrap: nowrap; }
   .review-band-health { flex: 1 1 0; min-inline-size: 0; }
 }
-/* THE SET-NAMED LINE IS A BUTTON (`ReviewBandSheet.tsx`). Its face is one text line, so the health row keeps its height (D313);
+/* A HEALTH LINE THAT IS A PRESS (the set-named line, a stopped run's lock). Its face is one text line, so the health row keeps its height (D313);
    the 40px thumb floor is a `::before` that grows the hit area only, as the kit's icon button does (D117). */
 .review-band-named {
   position: relative;
