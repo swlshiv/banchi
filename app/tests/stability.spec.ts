@@ -1254,7 +1254,72 @@ test('L2 shell: a new toast leaves the older ones where they are (S16)', async (
   await send(3)
   await page.waitForTimeout(500) // keep: asserts the first toast holds still for 500ms under newer ones
   expect(await first.boundingBox(), 'the first toast holds its place under two newer ones').toEqual(at)
+
+  /* A title-only answer takes the taller box of the receipt it answers, and holds that height under later arrivals. */
+  await page.reload()
+  await settleFonts(page)
+  await page.evaluate(async () => {
+    const { toast } = await import(/* @vite-ignore */ ['/src/kit', 'toast.tsx'].join('/'))
+    const press = () => window.setTimeout(() => toast({ kind: 'ok', title: 'Sale undone', ttlMs: 600_000 }), 400)
+    toast({ kind: 'receipt', title: 'Marked sold', body: 'Charizard ex, box 7, section 1, card 41, is marked sold and left the walk.', action: { label: 'Undo', onPress: press } })
+    toast({ kind: 'refusal', title: 'Nothing was paid for', body: 'An older refusal.' })
+  })
+  const refusal = page.locator('.bn-toast', { hasText: 'An older refusal.' })
+  await expect(refusal).toBeVisible()
+  await settleMotion(page)
+  const [held, box] = [await refusal.boundingBox(), (await page.locator('.bn-toast-receipt').boundingBox())!]
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+  await expect(page.locator('.bn-toast-ok', { hasText: 'Sale undone' })).toBeVisible()
+  await settleMotion(page)
+  await afterPaint(page)
+  expect.soft(await refusal.boundingBox(), 'the answer to the Undo moved the refusal above it').toEqual(held)
+  await page.evaluate(async () => {
+    const { toast } = await import(/* @vite-ignore */ ['/src/kit', 'toast.tsx'].join('/'))
+    toast({ kind: 'ok', title: 'Saved', ttlMs: 600_000 })
+  })
+  const later = page.locator('.bn-toast', { hasText: 'Saved' })
+  await expect(later).toBeVisible()
+  await settleMotion(page)
+  await afterPaint(page)
+  expect(box.height, 'the receipt is no taller than a title-only toast, so no height can be lost').toBeGreaterThan((await later.boundingBox())!.height + 10)
+  expect(await refusal.boundingBox(), 'the next arrival dropped the refusal above the answer').toEqual(held)
 })
+
+/* The box of a pressed toast waits only for the answer to that press. A toast that answers nothing stacks on top. */
+for (const press of [
+  { action: 'Show Card', when: 'after Show Card, which nothing answers', waitMs: 0 },
+  { action: 'Undo', when: '11 s after an Undo that nothing answered', waitMs: 11_000 },
+] as const) {
+  test(`L2 shell: a toast ${press.when} stacks on top`, async ({ page }) => {
+    await page.clock.install()
+    await setViewport(page, { width: 1440, height: 900 })
+    await page.goto('/#/')
+    await settleFonts(page)
+    await page.evaluate(async (label) => {
+      const { toast } = await import(/* @vite-ignore */ ['/src/kit', 'toast.tsx'].join('/'))
+      toast({ kind: 'receipt', title: 'Marked sold', action: { label, onPress: () => {} } })
+      toast({ kind: 'refusal', title: 'Nothing was paid for', body: 'An older refusal.' })
+    }, press.action)
+    const refusal = page.locator('.bn-toast', { hasText: 'An older refusal.' })
+    await expect(refusal).toBeVisible()
+    await settleMotion(page)
+    await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+    await expect(page.locator('.bn-toast[data-leaving]')).toHaveCount(1)
+    await page.clock.runFor(press.waitMs + 500)
+    await settleMotion(page)
+    await expect(page.locator('.bn-toast[data-leaving]'), 'the pressed toast left no box for a later toast to take').toHaveCount(1)
+    await page.evaluate(async () => {
+      const { toast } = await import(/* @vite-ignore */ ['/src/kit', 'toast.tsx'].join('/'))
+      toast({ kind: 'ok', title: 'Saved', ttlMs: 600_000 })
+    })
+    const later = page.locator('.bn-toast', { hasText: 'Saved' })
+    await expect(later).toBeVisible()
+    await settleMotion(page)
+    await afterPaint(page)
+    const [top, under] = [(await later.boundingBox())!, (await refusal.boundingBox())!]
+    expect(top.y + top.height, 'the later toast took the pressed box under the standing refusal').toBeLessThanOrEqual(under.y)
+  })
+}
 
 const sendToast = (page: Page, i: number, ttlMs: number) =>
   page.evaluate(
