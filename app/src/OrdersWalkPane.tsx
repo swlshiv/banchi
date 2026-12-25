@@ -588,6 +588,9 @@ async function runSell(job: Extract<LineWrite, { kind: 'sell' }>): Promise<void>
     if (outcome.failure.code === ALREADY_SOLD || outcome.failure.code === COPY_ALREADY_PULLED) {
       sale.gone = true
       strandLineSale(sale, 'elsewhere')
+      /* The copy is gone, and only the plan says whether the store is now short of the card: without it a line with no
+         other copy still asks for one and offers no press. */
+      rereadWalk()
     } else dropLineSale(sale)
   } else {
     sale.place = outcome.place

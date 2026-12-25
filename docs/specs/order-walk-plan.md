@@ -307,9 +307,10 @@ stop, and becomes a spare at its new place. A renamed box or section renames its
 the answer as a new plan only when the held copies cannot cover what is owed, the answer's
 `shortfall` for a held card grew, or a card is owed that it does not hold. A new plan for the same
 buyers keeps the rows this walk sold, with their Undo (`keepingSales`). A press refused because
-another screen sold or pulled the copy first is no sale of the walk's: its row reads Sold, and the
-line still asks for the copy. A read that a write overtook changes nothing here, and is asked
-once more when the write line is empty.
+another screen sold or pulled the copy first is no sale of the walk's: its row reads Sold, the
+line still asks for the copy, and the walk reads the plan again, so a shortage that the refusal
+shows is drawn at once. A new plan keeps no such row. A read that a write overtook changes
+nothing here, and is asked once more when the write line is empty.
 
 While the walk holds its stops, a copy that leaves the store marks its own row and moves nothing
 around it (D313). The stop stays in the list even when every copy in it has left the store, because
@@ -609,8 +610,8 @@ lists both, because Home counts their orders. A row listed for that shared copy 
 A shortage the walk plan knows and the orders read does not counts as "short" too, and the chip adds it
 (`statusWithUnboxed`). A copy the newer plan finds back leaves the count. A buyer who is short reads "Partly picked"
 only with a copy picked (D304). With none picked the pill reads "N short", and an order's row in Manage reads "Short".
-An order that wants a card its buyer is short of does not read "Ready" there. The narrow chip over the walk says no
-"0 cards to pick" before the next place.
+An order that wants a card its buyer is short of does not read "Ready" there, and a card the newer plan finds every
+copy of leaves no order "Short" for it. The narrow chip over the walk says no "0 cards to pick" before the next place.
 
 Orders chips keep their form and have a hover text box that explains each one (B16, built).
 

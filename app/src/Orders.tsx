@@ -995,11 +995,17 @@ const SHIPPED_PILL: { label: string; tone: PillTone; icon: IconName } = { label:
 
 const CANCELED_PILL: { label: string; tone: PillTone; icon: IconName } = { label: 'Canceled', tone: 'default', icon: 'x' }
 
+const NO_BACK: ReadonlySet<string> = new Set()
+
 /** One order's status pill, for the Manage rows and the opened order. `wantsShort` says the order wants a card its
- *  buyer is short of: every line may be filled alone and not all together (D212), so it is not "Ready". */
-function orderPill(order: OrderRow, answer: ResolvedOrder | null, wantsShort = false): { label: string; tone: PillTone; icon: IconName } {
+ *  buyer is short of: every line may be filled alone and not all together (D212), so it is not "Ready". `back` names
+ *  the cards the walk plan finds every copy of again, which the orders read still calls short. */
+function orderPill(order: OrderRow, answer: ResolvedOrder | null, wantsShort = false, back = NO_BACK): { label: string; tone: PillTone; icon: IconName } {
   if (isCanceled(order.status)) return CANCELED_PILL
-  const own = statusOf(order, answer)
+  const own = statusOf(order, answer && {
+    ...answer,
+    lines: answer.lines.map((line) => (back.has(line.sku) && (line.reason === 'short' || line.reason === 'no_copies_on_hand') ? { ...line, reason: 'resolved' as const } : line)),
+  })
   const status = own === 'ready' && wantsShort ? 'short' : own
   if (!order.open && status !== 'done') return SHIPPED_PILL
   return status === 'short' && soldCopiesOf([order]) === 0 ? SHORT_PILL : STATUS_PILL[status]
@@ -2548,7 +2554,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const names = lineNames(rows, rawCards)
       try {
         const aim = rows.map((row) => ({ source: row.source, number: row.number }))
-        const done = await afterWrite(() => closeOrders(aim, reason))
+        const done = await afterWrite(() => closeOrders(aim, reason)).finally(rereadWalk)
         if (!live.current) return
         if (done.moved === 0) {
           sayNothingToStandDown('Those orders are already closed.')
@@ -2683,7 +2689,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const label = standDownLabel(candidates, 'order')
       const names = lineNames(payload?.orders ?? [], rawCards)
       try {
-        const done = await afterWrite(() => reconcileBacklog(cutoff))
+        const done = await afterWrite(() => reconcileBacklog(cutoff)).finally(rereadWalk)
         if (!live.current) return
         if (done.moved === 0) {
           sayNothingToStandDown('Those orders are already closed.')
@@ -2795,7 +2801,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
                   onPress: () => {
                     void (async () => {
                       try {
-                        await afterWrite(() => closeLines(aim, reason))
+                        await afterWrite(() => closeLines(aim, reason)).finally(rereadWalk)
                       } catch (err) {
                         toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
                       }
@@ -4670,6 +4676,13 @@ function PullStage({
       }),
     )
   const unboxed = shownGroup === null ? 0 : totalCopies(buyerCounts(shownGroup)).notInBoxes - totalCopies(copiesBySku(shownGroup.open, answers)).notInBoxes
+  /* The buyer's cards the orders read calls missing and the walk plan finds every copy of. */
+  const backSkus = (group: BuyerGroup): ReadonlySet<string> => {
+    const said = buyerCounts(group)
+    return new Set(
+      [...copiesBySku(group.open, answers)].filter(([sku, own]) => own.notInBoxes > 0 && said.get(sku)?.notInBoxes === 0).map(([sku]) => sku),
+    )
+  }
   /* The head's status, which the Manage sheet it opens says too. */
   const headStatus =
     shownGroup === null
@@ -4910,6 +4923,7 @@ function PullStage({
             status={manageGroup.key === shownGroup?.key ? headStatus : (statusByGroup.get(manageGroup.key) ?? 'done')}
             unboxed={manageGroup.key === shownGroup?.key ? unboxed : 0}
             shortOrders={openOrdersWanting(manageGroup.open, answers, buyerCounts(manageGroup), 'notInBoxes')}
+            backSkus={backSkus(manageGroup)}
             lanesByOrder={lanesByOrder}
             store={store}
             rawCards={rawCards}
@@ -4991,6 +5005,7 @@ function ManagePanel({
   onBack,
   unboxed,
   shortOrders,
+  backSkus,
 }: {
   readonly group: BuyerGroup
   readonly answers: ReadonlyMap<string, ResolvedOrder>
@@ -4999,6 +5014,8 @@ function ManagePanel({
   readonly unboxed: number
   /** The open orders that want a card this buyer is short of (`orderPill`). */
   readonly shortOrders: readonly string[]
+  /** The cards the walk plan finds every copy of again (`orderPill`). */
+  readonly backSkus: ReadonlySet<string>
   readonly lanesByOrder: ReadonlyMap<string, ShippingLane>
   readonly store: StoreCopies | null
   readonly rawCards: ReadonlyMap<string, InventoryCard>
@@ -5078,6 +5095,7 @@ function ManagePanel({
             variant="panel"
             hidePicks
             wantsShort={shortOrders.includes(order.key)}
+            backSkus={backSkus}
           />
           {/* A line already closed says so in its own box (`OrderLineRow`); every other failure is said here. */}
           <SettingsTrouble failure={refused === undefined ? failure : null} />
@@ -5147,7 +5165,7 @@ function ManagePanel({
       </div>
       <SettingsGroup title="Orders" note="Open one to see its lines">
         {group.orders.map((one) => {
-          const word = orderPill(one, answers.get(one.key) ?? null, shortOrders.includes(one.key)).label
+          const word = orderPill(one, answers.get(one.key) ?? null, shortOrders.includes(one.key), backSkus).label
           const owes = copiesOwedOf(one)
           return (
             <SettingsOp
@@ -5499,6 +5517,7 @@ function OrderDetail({
   hidePicks,
   refused,
   wantsShort,
+  backSkus,
 }: {
   readonly order: OrderRow
   readonly answer: ResolvedOrder | null
@@ -5523,9 +5542,11 @@ function OrderDetail({
   readonly hidePicks?: boolean
   /** The order wants a card its buyer is short of (`orderPill`). */
   readonly wantsShort?: boolean
+  /** The cards the walk plan finds every copy of again (`orderPill`). */
+  readonly backSkus?: ReadonlySet<string>
 }) {
   const status = statusOf(order, answer)
-  const pill = orderPill(order, answer, wantsShort)
+  const pill = orderPill(order, answer, wantsShort, backSkus)
   const placed = whenLabel(order.placed_at)
   const shipTo = shipToOf(order)
 
