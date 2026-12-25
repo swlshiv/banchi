@@ -1034,9 +1034,9 @@ function quarterOf(days: readonly string[]): ProductHistoryPayload {
 type MarketFrom = { at: string; source: 'archive' | 'live' } | null
 
 /* One `price-facts` answer. */
-const factsBody = (readingAt: string | null, marketNow: string | null, from: MarketFrom) =>
+const factsBody = (readingAt: string | null, marketNow: string | null, from: MarketFrom, through: string | null = null) =>
   JSON.stringify({
-    sku: 'GALLERY-1', name: 'Gardevoir ex', at: readingAt === null ? null : Date.parse(readingAt) / 1000, through: null,
+    sku: 'GALLERY-1', name: 'Gardevoir ex', at: readingAt === null ? null : Date.parse(readingAt) / 1000, through,
     prices: readingAt === null ? null : { market: '2.72', low: '2.50', low_with_shipping: '3.00', direct_low: null },
     market_now: marketNow, market_now_at: from === null ? null : Date.parse(from.at) / 1000, market_now_source: from?.source ?? null,
     shelf: null, days: [], facts: {},
@@ -1124,11 +1124,12 @@ test('the product sheet shows the archive Market, dated, for a card with no save
 })
 
 /* A Market that is not the saved reading's own, by where it came from. The history's figure is dated by
- * its own point: the May points are older than every point the chart draws. */
+ * its own point, by the last day that bucket covers: the May points are older than every point the chart draws. */
 for (const c of [
   { how: 'a live figure that differs from the saved reading', days: ['2026-08-26', '2026-08-29'], marketNow: '2.90', from: { at: '2026-09-04T12:00:00Z', source: 'live' }, fails: false, market: '$2.90', day: 'Sep 4, 2026' },
-  { how: 'the history figure, when the server sends no Market', days: ['2026-05-01', '2026-05-20'], marketNow: null, from: null, fails: false, market: '$11.00', day: 'May 20, 2026' },
-  { how: 'the history figure, when the price read fails', days: ['2026-08-26', '2026-08-29'], marketNow: null, from: null, fails: true, market: '$11.00', day: 'Aug 29, 2026' },
+  { how: 'the history figure, when the server sends no Market', days: ['2026-05-01', '2026-05-20'], marketNow: null, from: null, fails: false, market: '$11.00', day: 'May 22, 2026' },
+  { how: 'the history figure, when the price read fails', days: ['2026-08-26', '2026-08-29'], marketNow: null, from: null, fails: true, market: '$11.00', day: 'Aug 31, 2026' },
+  { how: 'the history figure by today at the latest, when its bucket runs past today', days: ['2026-08-26', '2026-09-04'], marketNow: null, from: null, fails: true, market: '$11.00', day: 'Sep 5, 2026' },
 ] as const) {
   test(`the history card dates ${c.how}`, async ({ page }) => {
     await openOver(page, quarterOf(c.days), '2026-08-01T12:00:00Z', c.marketNow, c.from, { fails: c.fails })
@@ -1158,6 +1159,16 @@ for (const size of [SIZES[0], SIZES[2]]) {
     await expect(marketFact(page)).toContainText('$11.00')
     await afterPaint(page)
     expect(await held(), 'the card or its prices moved when the facts landed').toEqual(before)
+    /* Two by two, the next row's label is under the day. */
+    if (size.width < 1100) {
+      await expect(marketDayOf(page)).toHaveText('Sep 1, 2026')
+      const price = await boxOf(marketFact(page).locator('.bn-money'))
+      const day = await boxOf(marketDayOf(page))
+      const next = await boxOf(card(page).locator('.hfloat-facts dt', { hasText: 'Lowest, shipped' }))
+      const toPrice = day.y - (price.y + price.height)
+      const toNext = next.y - (day.y + day.height)
+      expect(toPrice, `the day is ${toPrice}px from its price and ${toNext}px from the next row's label`).toBeLessThan(toNext)
+    }
   })
 }
 
@@ -1172,7 +1183,7 @@ test('the product sheet\'s price grid stays put when a long dated Market sentenc
   await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(productHistory()) }))
   await page.route(/\/pipeline\/price-facts/, async (route) => {
     await held
-    await route.fulfill({ contentType: 'application/json', body: factsBody('2026-09-05T17:20:00Z', '2.90', { at: '2026-08-30T12:00:00Z', source: 'live' }) })
+    await route.fulfill({ contentType: 'application/json', body: factsBody('2026-09-05T17:20:00Z', '2.90', { at: '2026-08-30T12:00:00Z', source: 'live' }, '2026-09-04') })
   })
   await page.goto(PRICING)
   await page.locator('.pricing-row a.pricing-name').first().click()
@@ -1191,6 +1202,19 @@ test('the product sheet\'s price grid stays put when a long dated Market sentenc
   })
   expect(lines, 'the sentence wraps, so the case reaches the second line').toBe(2)
   expect(await gridDrop(), 'the price grid moved when the sentence landed').toBeCloseTo(before, 0)
+
+  /* "Sales through" is one short line, so no line is held empty under it. */
+  const sales = page.locator('.bn-sheet .pricefacts-section[aria-labelledby="pricefacts-sales"]')
+  await expect(sales.locator('.pricefacts-when')).toHaveText('Sales through Sep 4, 2026')
+  const under = await sales.locator('.pricefacts-when').evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return {
+      gap: el.nextElementSibling!.getBoundingClientRect().top - range.getBoundingClientRect().bottom,
+      line: parseFloat(getComputedStyle(el).lineHeight),
+    }
+  })
+  expect(under.gap, 'a blank line stands between "Sales through" and the sales under it').toBeLessThan(under.line)
 })
 
 test('"Last 90 days" draws nothing older than 90 days', async ({ page }) => {
@@ -1227,14 +1251,41 @@ test('a saved reading older than the chart is dated, or gives way to the newer f
   await expect(marketFact(page), 'Market is an old figure with no day, and the chart ends on another').toContainText(/Aug 1, 2026|\$11\.00/)
 })
 
-test('a history whose last price is older than 90 days keeps the asking line, or gives the day of that price', async ({ page }) => {
-  await openOver(page, { ...quarterOf(['2026-04-01', '2026-05-20']), asking_postings: payloadWithAsking().asking_postings }, '2026-09-04T12:00:00Z')
-  await expect(card(page).locator('.hfloat-legend'), 'the legend names his asking line').toContainText('Your price')
-  await expect
-    .poll(async () => (await card(page).locator('[data-float="asking"]').count()) > 0 || /May 20/.test(await card(page).locator('.hfloat-chart').innerText()), {
-      message: 'the legend names marks that are not drawn, and no day is given for the last price',
-    })
-    .toBe(true)
+/* The window starts on Jun 7. A bucket that ends before it is named by its last day. One that runs into it is
+ * named by its first, so a card that says it has nothing in 90 days gives no day inside them. */
+for (const c of [
+  { what: 'the last day of its bucket', last: '2026-05-20', day: 'May 22, 2026' },
+  { what: 'no day inside those 90 days', last: '2026-06-05', day: 'Jun 5, 2026' },
+]) {
+  test(`a history whose last price is older than 90 days keeps the asking line, and gives ${c.what}`, async ({ page }) => {
+    await openOver(page, { ...quarterOf(['2026-04-01', c.last]), asking_postings: payloadWithAsking().asking_postings }, '2026-09-04T12:00:00Z')
+    await expect(card(page).locator('.hfloat-legend'), 'the legend names his asking line').toContainText('Your price')
+    await expect(card(page).locator('[data-float="asking"]'), 'the asking line the legend names is not drawn').toHaveCount(1)
+    const words = card(page).locator('.hfloat-chart .hfloat-none')
+    await expect(words, 'the card does not say its window holds no price').toContainText('No price history in the last 90 days.')
+    await expect(words, 'the card does not give the day of the newest price').toContainText(`The newest price in the history is from ${c.day}.`)
+    await expect(marketDayOf(page), 'Market is dated another day than the words give').toHaveText(c.day)
+  })
+}
+
+test('a card whose month holds no price draws the range that has one, and never says there is none', async ({ page }) => {
+  /* A live read: month and annual, no quarter and no stated width. */
+  const at = (day: string, market: string | null) =>
+    market === null ? { at: day, market: null, quantity: 0, low: null, high: null } : { at: day, market, quantity: 1, low: '1.00', high: '30.00' }
+  const range = (name: string, points: ReturnType<typeof at>[], latest: string | null) =>
+    ({ range: name, width_days: null, buckets: points.length, from: points[0]!.at, to: points[points.length - 1]!.at, latest_market: latest, points })
+  const history: ProductHistoryPayload = {
+    ...productHistory(),
+    source: 'live',
+    history_begins: '2026-06-20',
+    ranges: [
+      range('month', [at('2026-08-30', null), at('2026-08-31', null), at('2026-09-01', null)], null),
+      range('annual', [at('2026-06-20', '10.00'), at('2026-06-27', '11.00')], '11.00'),
+    ],
+  }
+  await openOver(page, history, '2026-09-04T12:00:00Z')
+  await expect(card(page).locator('.producthistory-spread'), 'the range with prices is not drawn').toHaveCount(2)
+  await expect(card(page), 'the card says there is no price history, and there is').not.toContainText('No price history')
 })
 
 /* A window too short for the card caps the chart. Its price labels stay apart, or the card says why it drew none. */
@@ -1286,6 +1337,15 @@ test('the card draws the market line on the scale of its price axis', async ({ p
   expect(drawn).toHaveLength(2)
   expect(Math.abs(drawn[0]!.y - y(10)), 'the $10 point sits at $10 on the axis').toBeLessThanOrEqual(1)
   expect(Math.abs(drawn[1]!.y - y(11)), 'the $11 point sits at $11 on the axis').toBeLessThanOrEqual(1)
+})
+
+test('an asking price replaced before the chart does not stretch the price axis', async ({ page }) => {
+  const posting = (at: string, price: string): AskingPosting => ({ at: Date.parse(at) / 1000, price, source: 'emit', replaced: null })
+  /* The $500 price was replaced before the first bucket, so the step never draws it. */
+  const asking = [posting('2026-05-01T12:00:00Z', '500.00'), posting('2026-06-01T12:00:00Z', '14.00')]
+  await openOver(page, { ...quarterOf(['2026-08-26', '2026-08-29']), asking_postings: asking }, '2026-09-04T12:00:00Z')
+  await expect(card(page).locator('[data-float="asking"]'), 'the price in force is drawn').toHaveCount(1)
+  await expect(card(page).locator('.producthistory-tick-price').last(), 'the price axis reaches a price nothing draws').toHaveText('$30.00')
 })
 
 /* ---- `#/pricing`: WHAT THE CARD SAYS ABOUT ITS RANGE AND ITS FAILED READS ----

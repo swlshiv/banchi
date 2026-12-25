@@ -1,6 +1,6 @@
 // Protects: The product history draws market prices and the owner's own sales as two different shapes, and leaves the deep link cleanly.
 // Governs: D278, D227
-import { test, expect, type Page, type Route } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { marketVertices, priceScale, seedPopulatedPricing } from './routeFixtures'
 
@@ -502,6 +502,14 @@ test.describe('#/product — the per-product view', () => {
     await expect(view.locator('svg.producthistory-chart').first(), 'a failed sales read hid the whole price history').toBeVisible()
     await expect(view, 'nothing says the sales could not be read').toContainText(/sales[^.]{0,60}(could not|couldn.t|did not|not been)|(could not|couldn.t)[^.]{0,60}sales/i)
     await expect(view, '"No sales are on record" stands beside a failed order read').not.toContainText('No sales are on record')
+
+    /* With no range there is no legend to say it, so the page says it in a notice of its own. */
+    await page.route(HISTORY_URL, (route) => json(route, { ...historyPayload(), history_begins: null, never_sold: true, ranges: [] }))
+    await page.reload()
+    const notice = view.locator('.bn-notice', { hasText: 'Your sales could not be read' })
+    await expect(notice, 'a card with no history says nothing of the failed sales read').toBeVisible()
+    await expect(notice.getByRole('button', { name: RETRY }), 'the notice offers no retry').toBeVisible()
+    await expect(view).not.toContainText('No sales are on record')
   })
 
   test('price facts that could not be read offer a retry that draws them', async ({ page }) => {
@@ -623,13 +631,16 @@ test.describe('#/product — the per-product view', () => {
   })
 
   type Pt = ProductHistoryRange['points'][number]
+  const rightDate = (chart: Locator) => chart.locator('text.producthistory-tick:not(.producthistory-tick-price)').last()
   const priced = (at: string, market: string | null): Pt =>
     market === null ? { at, market: null, quantity: 0, low: null, high: null } : { at, market, quantity: 1, low: '1.00', high: '30.00' }
-  async function openRange(page: Page, begins: string, points: Pt[]) {
+  async function openRange(page: Page, begins: string, points: Pt[], { width = 1 as number | null } = {}) {
+    /* The right edge stops at today, so today is pinned after every point. */
+    await page.clock.setFixedTime(new Date('2026-09-05T18:00:00Z'))
     const payload: ProductHistoryPayload = {
       ...historyPayload(),
       history_begins: begins,
-      ranges: [{ range: 'month', width_days: 1, buckets: points.length, from: points[0]!.at, to: points[points.length - 1]!.at, latest_market: points[points.length - 1]!.market, points }],
+      ranges: [{ range: 'month', width_days: width, buckets: points.length, from: points[0]!.at, to: points[points.length - 1]!.at, latest_market: points[points.length - 1]!.market, points }],
     }
     await page.route(/\/pipeline\/products\/[^/]+\/history$/, (route) => json(route, payload))
     await page.goto(VIEW_ROUTE)
@@ -666,7 +677,38 @@ test.describe('#/product — the per-product view', () => {
     ])
     await expect(chart).toContainText('Aug 4, 2026')
     await expect(chart).not.toContainText('Aug 1, 2026')
+    await expect(rightDate(chart), 'the newest date on the axis is not the newest data\'s day').toHaveText('Aug 5, 2026')
   })
+
+  test('a live range with no stated width ends on the last day its newest week covers', async ({ page }) => {
+    const weeks = ['2026-08-03', '2026-08-10', '2026-08-17']
+    const chart = await openRange(page, weeks[0]!, weeks.map((at, i) => priced(at, `${10 + i}.00`)), { width: null })
+    await expect(rightDate(chart)).toHaveText('Aug 23, 2026')
+  })
+
+  /* A range with no price in it names the newest one only where that is older than the range itself. */
+  for (const c of [
+    { what: 'gives the day of an older price', at: '2026-06-10', says: 'No price history in this period.The newest price in the history is from Jun 16, 2026.' },
+    { what: 'names no day that falls inside it', at: '2026-08-03', says: 'No prices in this period.' },
+  ]) {
+    test(`an empty range of the product page ${c.what}`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-09-05T18:00:00Z'))
+      await page.route(/\/orders$/, (route) => json(route, { ...ordersPayload(), orders: [] }))
+      await page.route(HISTORY_URL, (route) =>
+        json(route, {
+          ...historyPayload(),
+          history_begins: '2026-06-01',
+          ranges: [
+            { range: 'month', width_days: 1, buckets: 2, from: '2026-08-01', to: '2026-08-05', latest_market: null, points: [priced('2026-08-01', null), priced('2026-08-05', null)] },
+            { range: 'annual', width_days: 7, buckets: 1, from: c.at, to: c.at, latest_market: '10.00', points: [priced(c.at, '10.00')] },
+          ],
+        }),
+      )
+      await page.goto(VIEW_ROUTE)
+      const empty = page.locator('main.producthistory .producthistory-range').first().locator('.producthistory-chart-empty')
+      await expect(empty).toHaveText(c.says)
+    })
+  }
 
   /* ux-w2 B7 (sales-plan.md, signed off). Red on main until the build lands. Each range chart takes three price ticks on its
      value axis and three date ticks on its time axis. A tick is an SVG text node: a price tick carries a

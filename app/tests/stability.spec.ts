@@ -32,7 +32,7 @@ const BUDGET = 0.01
 
 /** A store with priced holdings, so the shelf draws its figure and spark. The shell's default
  *  answers "nothing priced", which is a thinner frame than a real store's. */
-async function pricedShelf(page: Page): Promise<void> {
+async function pricedShelf(page: Page, { recentLeftOff = false } = {}): Promise<void> {
   await page.route(/\/pipeline\/holdings-value(\?|$)/, (route) =>
     route.fulfill({
       status: 200,
@@ -47,6 +47,8 @@ async function pricedShelf(page: Page): Promise<void> {
         totals: [
           { start: '2026-08-01', value: '100.00', priced_names: 8, unpriced_names: 2, gap_before: false },
           { start: '2026-09-01', value: '120.00', priced_names: 9, unpriced_names: 1, gap_before: false },
+          /* A newest sweep that priced only some cards is left off the line, and the shelf says so. */
+          ...(recentLeftOff ? [{ start: '2026-09-18', value: '60.00', priced_names: 5, unpriced_names: 5, gap_before: false }] : []),
         ],
         unmarked: { names: 1 },
         sealed_excluded: { names: 2, reason: 'sealed product has no card record' },
@@ -1348,12 +1350,8 @@ test('L2 shell: web fonts arriving late move nothing (S17)', async ({ page }) =>
   expect(sumOf(moved), describeShifts(moved)).toBe(0)
 })
 
-test('L2 shell: a Sales podium thumbnail arriving moves nothing (S18)', async ({ page }) => {
-  const STOCK = 'https://tcgplayer-cdn.tcgplayer.com/product/705996_200w.jpg'
-  await page.route(STOCK, async (route) => {
-    await new Promise((r) => setTimeout(r, 2000)) // keep: stubbed answer held 2000 ms on purpose, a latency fixture
-    await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"><rect width="63" height="88" fill="#ccc"/></svg>' })
-  })
+/** One shipped sale, so Sales draws its totals, its podium and the shelf. */
+async function oneSale(page: Page): Promise<void> {
   const order = {
     key: 'TCGplayer:ORD-1', source: 'TCGplayer', number: 'ORD-1', placed_at: '2026-09-10T10:00:00+00:00', status: 'Shipped',
     first_seen: '2026-09-10T10:05:00+00:00', changed_at: null, buyer: 'Ada', wanted: 1, recorded: 1, open: false, terminal: true, progress: [],
@@ -1362,6 +1360,15 @@ test('L2 shell: a Sales podium thumbnail arriving moves nothing (S18)', async ({
   await page.route(/\/orders$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ summary: '1 order', orders: [order], resolution: { orders: [], counts: { resolved: 0, short: 0, no_copies_on_hand: 0, sku_unknown: 0, sku_unseen: 0, not_a_single: 0 } } }) }),
   )
+}
+
+test('L2 shell: a Sales podium thumbnail arriving moves nothing (S18)', async ({ page }) => {
+  const STOCK = 'https://tcgplayer-cdn.tcgplayer.com/product/705996_200w.jpg'
+  await page.route(STOCK, async (route) => {
+    await new Promise((r) => setTimeout(r, 2000)) // keep: stubbed answer held 2000 ms on purpose, a latency fixture
+    await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"><rect width="63" height="88" fill="#ccc"/></svg>' })
+  })
+  await oneSale(page)
   await page.route(/\/skus\/photos\?/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ photos: {}, stock_photos: { '9100001': STOCK } }) }),
   )
@@ -1378,6 +1385,39 @@ test('L2 shell: a Sales podium thumbnail arriving moves nothing (S18)', async ({
   const moved = (await readShifts(page)).shifts.filter((s) => s.at >= mark)
   expect(sumOf(moved), describeShifts(moved)).toBe(0)
 })
+
+for (const width of [1440, 820]) {
+  test(`held frame: the Sales shelf with one recent reading left off moves nothing when it lands, at ${width}`, async ({ page }) => {
+    let release!: () => void
+    const held = new Promise<void>((done) => (release = done))
+    await oneSale(page)
+    await pricedShelf(page, { recentLeftOff: true })
+    await page.route(/\/pipeline\/holdings-value(\?|$)/, async (route) => {
+      await held
+      await route.fallback()
+    })
+    await setViewport(page, { width, height: 1000 })
+    await page.goto('/#/revenue')
+    const shelf = page.locator('.revenue-shelf')
+    /* How far down the shelf its last note ends: everything under the shelf sits below that. */
+    const end = async (note: Locator) => {
+      const last = (await note.boundingBox())!
+      return last.y + last.height - (await shelf.boundingBox())!.y
+    }
+    const hold = shelf.locator('.revenue-shelf-hold > :last-child')
+    await expect(hold, 'the shelf read is still out').toBeAttached()
+    await expect(page.locator('.revenue-podium .revenue-tile').first()).toBeVisible()
+    await settleFonts(page)
+    await settleMotion(page)
+    const before = await end(hold)
+    release()
+    await expect(shelf).toContainText('1 recent reading left off')
+    await expect(hold).toHaveCount(0)
+    await afterPaint(page)
+    const after = await end(shelf.locator('.revenue-shelf-note', { hasText: /sealed$/ }))
+    expect(Math.abs(after - before), `the shelf's end moved from ${before} to ${after}px when the read landed`).toBeLessThan(1)
+  })
+}
 
 test('L2 shell: the Fulfiller column does not animate its width (S19)', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 1000 })
