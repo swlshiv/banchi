@@ -23,6 +23,7 @@ import base64
 import io
 import json
 import os
+import re
 import shutil
 import time
 from contextlib import contextmanager
@@ -644,6 +645,11 @@ def check_game_price_list_with_no_run(checks: Checks) -> None:
             status, said, code = press(port, "pokemon")
             checks.equal((status, code, said.get("reused")), (200, None, False), "2. the press fetches the game's list with no run")
             checks.equal(asked, [(3, [])], "2. the whole category, narrowed to no set")
+            after = pipeline_routes.do_pipeline_match_sweep(f"{a},{b}", "unadopted").get("cards") or []
+            checks.equal([bool(row.get("list_here")) for row in rows], [False, False],
+                         "2. (control) before the press, no row says its game's list is here")
+            checks.equal([row.get("list_here") for row in after], [True, True],
+                         "2. after it, the sheet's read says each game's list is here, so a reload does not offer the fetch again")
             checks.ok(bool(said.get("rows")), "2. and says how many rows it holds", repr(said))
             _sweep(answer)
             checks.equal((_card(a)[0], _card(b)[0]), (master.IDENTIFIED, master.IDENTIFIED), "3. the free reader then files the waiting cards")
@@ -673,6 +679,25 @@ def check_game_price_list_with_no_run(checks: Checks) -> None:
             checks.equal((status, code), (502, "tcg_export_too_large"), "8. a list over the download limit keeps its own code")
             checks.equal((said.get("error") or {}).get("message"), passed,
                          "8. and gets no advice about narrowing it: a game's own list is whole on purpose")
+
+        def over_the_limit(_scope):  # the download's own refusal, in its own words
+            with mock.patch.object(pipeline_routes.tcg_export, "MAX_BYTES", 10):
+                return pipeline_routes.tcg_export._check_body(b"x" * 11, {})
+
+        with mock.patch.object(pipeline_routes.tcg_export, "fetch", over_the_limit), engine_sweep._serving() as port:
+            status, said, code = press(port, "pokemon")
+            message = str((said.get("error") or {}).get("message") or "")
+            checks.equal((status, code), (502, "tcg_export_too_large"), "9. (control) the download's own refusal reaches the sheet")
+            checks.ok("under 2 MB" not in message and "is not one" not in message,
+                      "9. it does not call a whole game's list too large to be a real list", message)
+
+    with isolated_home():
+        card = _shoot(ARTICUNO)
+        _sweep(_results((card,), {card: ARTICUNO}))
+        _seed_export(at=time.time() - 3 * 86400)
+        rows = pipeline_routes.do_pipeline_match_sweep(card, "unadopted").get("cards") or []
+        checks.equal([bool(row.get("list_here")) for row in rows], [False],
+                     "10. (control) a list from an earlier day is not today's list")
 
 
 def check_queue_refresh_keeps_free_hold(checks: Checks) -> None:
@@ -1303,6 +1328,18 @@ def check_waiting_run_is_never_left_behind(checks: Checks) -> None:
                   "1. and one log line names its place and the cause", f"said: {said!r}")
         checks.equal(_sweep_runs(), runs_before, "1. no second run is opened")
 
+        from server import pipeline_routes
+
+        def counts_holding(key: str) -> int:
+            answer = pipeline_routes.do_pipeline_match_sweep(key)
+            return sum(answer.get(n) or 0 for n in ("matched_here", "paid", "unread", "unhinted", "unadopted", "aside"))
+
+        checks.equal(counts_holding(bad), 1, "5. (control) the set-aside card is in one count of the band")
+        engine_sweep._reshoot(bad)
+        checks.ok(counts_holding(bad) >= 1,
+                  "5. shot again as the sheet says, the card is read again or stays in a count: it does not leave them all",
+                  f"card: {cards[bad].state}, sku {cards[bad].sku!r}; queued: {bad in engine_sweep._queue()}")
+
     with isolated_home(), _pinned_day(_central(2026, 10, 22, 15, 0)):
         held, new = waiting_run()
         runs_before = _sweep_runs()
@@ -1384,6 +1421,20 @@ def check_each_game_has_its_own_run(checks: Checks) -> None:
         checks.equal(reads, 1, "(precondition) the two games are read in one chunk")
         got = sorted((sorted(_run_keys(r)), _manifest(r).get("joined")) for r in _sweep_runs())
         checks.equal(got, sorted([([poke], True), ([rift], True)]), "2. two games in one chunk give two joined runs")
+
+    with isolated_home():
+        _seed_export().write_bytes(b"one,two,three\ncut short,\n")  # a torn file: it parses on no pass
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        poke = _shoot(ARTICUNO)  # the oldest card: its game's file is the damaged one
+        rift = _shoot(ADAPTATRON, hint="", game="riftbound")
+        engine_sweep._worker_until_done({poke: ARTICUNO, rift: ADAPTATRON}, runs=3)
+        cards = Store().read().inventory.cards
+        checks.equal((cards[poke].state, poke in sweep.aside(), poke in sweep.tried()), (master.CAPTURED, False, False),
+                     "3. (control) the card behind the damaged file still waits for the free reader, and is not set aside")
+        checks.equal((cards[rift].state, bool(cards[rift].sku)), (master.IDENTIFIED, True),
+                     "3. one game's damaged price list does not hold the other game's card")
+        checks.ok(re.search(r"price list|export", sweep.fault() or "", re.I) is not None,
+                  "4. and the pause names the price list as its cause", f"the cause shown: {sweep.fault()!r}")
 
 
 def _join_run(run_dir: Path, export: Path) -> tuple:
