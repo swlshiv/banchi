@@ -74,7 +74,7 @@ async function whileMatching<T>(ask: () => Promise<T>): Promise<T> {
 }
 
 /** A person's own press asks `run` again. One that ends with nothing recorded on the run is kept against it, as
- *  `askEach` keeps its own, so the row never reads Matching with nothing running. */
+ *  `askOne` keeps its own, so the row never reads Matching with nothing running. */
 export function matchAgain(run: string) {
   failed.delete(run)
   return whileMatching(async () => {
@@ -101,38 +101,47 @@ export function waitingForMatch(runs: readonly RunSummary[]): readonly RunSummar
   )
 }
 
-/** Asks each of `runs` once. Answers the ones someone else holds, and the ones whose ask got no answer. A failed
- *  ask is kept against its run (`matchFailure`), since nothing may record it on the run. */
-async function askEach(
-  runs: readonly RunSummary[],
-): Promise<{ readonly held: readonly RunSummary[]; readonly lost: readonly RunSummary[] }> {
-  const held: RunSummary[] = []
-  const lost: RunSummary[] = []
-  for (const row of runs) {
-    failed.delete(row.run)
-    try {
-      const reason = (await matchRun(row.run)).reason
-      if (reason === 'running') held.push(row)
-      /* A restart killed the join: nothing matched and nothing was recorded. */
-      if (reason === 'cut_off') {
-        failed.set(row.run, CUT_OFF)
-        lost.push(row)
-      }
-    } catch (err) {
-      failed.set(row.run, describeFailure(err))
-      /* A refusal is an answer, and asking it again would call TCGplayer over it. */
-      if (gotNoAnswer(err)) lost.push(row)
+/* How many matches are asked at once. The server runs four changes at a time (`WRITE_SLOTS`), so one stays free for
+ * the person's own press, and one slow match holds no other. */
+const MATCHES_AT_ONCE = 3
+
+/** Asks one run's match once. `held`: someone else holds it. `lost`: the ask got no answer. A failed ask is kept against
+ *  its run (`matchFailure`), since nothing may record it on the run. */
+async function askOne(row: RunSummary): Promise<'held' | 'lost' | 'answered'> {
+  failed.delete(row.run)
+  try {
+    const reason = (await matchRun(row.run)).reason
+    if (reason === 'running') return 'held'
+    /* A restart killed the join: nothing matched and nothing was recorded. */
+    if (reason === 'cut_off') {
+      failed.set(row.run, CUT_OFF)
+      return 'lost'
     }
+  } catch (err) {
+    failed.set(row.run, describeFailure(err))
+    /* A refusal is an answer, and asking it again would call TCGplayer over it. */
+    if (gotNoAnswer(err)) return 'lost'
   }
-  return { held, lost }
+  return 'answered'
 }
 
-/** Asks `runs`, then asks again whatever got no answer, and waits out whatever someone else holds. */
-async function ask(runs: readonly RunSummary[]): Promise<void> {
-  const { held, lost } = await askEach(runs)
+/** Asks `runs`, then asks again whatever got no answer, and waits out whatever someone else holds. `onAnswer` hears
+ *  each run's answer. */
+async function ask(runs: readonly RunSummary[], onAnswer?: () => void): Promise<void> {
+  const queue = [...runs]
+  const lost: RunSummary[] = []
+  const askNext = async (): Promise<void> => {
+    for (let row = queue.shift(); row !== undefined; row = queue.shift()) {
+      const taken = row
+      const answer = await askOne(taken)
+      if (answer === 'lost') lost.push(taken)
+      /* Counted before the caller's count ends, so the matches out never read none between the two. */
+      if (answer === 'held') void whileMatching(() => waitOut(taken))
+      onAnswer?.()
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(MATCHES_AT_ONCE, queue.length) }, askNext))
   askLater(lost)
-  /* Counted before the caller's count ends, so the matches out never read none between the two. */
-  if (held.length > 0) void whileMatching(() => waitOut(held))
 }
 
 /* NOTHING IS COUNTED AS OUT WHILE THIS WAITS, so no row reads Matching with nothing running. */
@@ -146,25 +155,23 @@ function askLater(runs: readonly RunSummary[]): void {
   }, ASK_AGAIN_MS)
 }
 
-async function waitOut(held: readonly RunSummary[]): Promise<void> {
-  while (held.length > 0) {
+async function waitOut(held: RunSummary): Promise<void> {
+  let answer: Awaited<ReturnType<typeof askOne>>
+  do {
     await new Promise((done) => setTimeout(done, HELD_ASK_MS))
-    const next = await askEach(held)
-    askLater(next.lost)
-    held = next.held
-  }
+    answer = await askOne(held)
+  } while (answer === 'held')
+  if (answer === 'lost') askLater([held])
 }
 
-/** Match every run `waitingForMatch` names.
- *  Resolves true when at least one was asked, so the caller knows to read the list again. It does
- *  not wait for a held run: that one stays counted as out by itself. */
-export async function matchWaiting(runs: readonly RunSummary[]): Promise<boolean> {
+/** Match every run `waitingForMatch` names. `onAnswer` hears each run's first answer, so the caller reads the list
+ *  again without waiting for the other runs. A held run stays counted as out by itself. */
+export async function matchWaiting(runs: readonly RunSummary[], onAnswer?: () => void): Promise<void> {
   const waiting = waitingForMatch(runs)
-  if (waiting.length === 0) return false
+  if (waiting.length === 0) return
   for (const row of waiting) {
     asked.add(row.run)
     asks.set(row.run, (asks.get(row.run) ?? 0) + 1)
   }
-  await whileMatching(() => ask(waiting))
-  return true
+  await whileMatching(() => ask(waiting, onAnswer))
 }

@@ -779,6 +779,22 @@ def check_saved_file_and_routes(checks: Checks) -> None:
             (body.get("sales_read"), other.get("sales_read")), (True, False),
             "13. `sales_read` says whether the card's sales history was read, so no days can mean none sold",
         )
+        table = w.runs[0].directory / pipeline_routes.run_files.PRICING
+        kept = table.read_bytes()
+        checks.ok(body.get("shelf") is not None, "13. the card is on the waiting list of the first run", f"{body.get('shelf')!r}")
+        table.write_text("{ not json", "utf-8")
+        status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")
+        failed = json.loads(raw or b"{}").get("error") or {}
+        checks.ok(
+            status >= 500 and bool(failed.get("code")),
+            "13. a run table that cannot be read is told as a failure, never as a card on no run",
+            f"{status} {raw[:200]!r}",
+        )
+        table.unlink()
+        status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={DUNSPARCE_SKU}")
+        checks.equal(status, 200, "13. a run with no table yet is not a failure")
+        table.write_bytes(kept)
+
         class Unreadable:
             def read(self):
                 raise files.StoreError("the store cannot be read")

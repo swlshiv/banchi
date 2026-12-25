@@ -894,30 +894,32 @@ test('the palette lists every screen, off-nav ones included, and finds a card', 
     .toBe(true)
 })
 
-test('a refused card search hides the Cards group and says so in one line', async ({ page }) => {
-  await open(page, RING[0])
-  await page.route(/\/search\?/, (route) =>
-    route.fulfill({
-      status: 503,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }),
-    }),
-  )
-  await page.keyboard.press('Meta+k')
-  const palette = page.getByRole('dialog', { name: 'Go To', exact: true })
-  await palette.getByRole('combobox').fill('abra')
-  /* ONE line, and no Cards group. "abra" matches no screen, so the palette's own "Nothing matches" line is the
-     second line this could draw. It is counted too, and it must not show beside the refusal. */
-  await expect(palette.locator('.bn-cmdk-note')).toHaveCount(1)
-  await expect(palette.locator('.bn-cmdk-empty')).toHaveCount(0)
-  await expect(palette.locator('.bn-cmdk-group', { hasText: 'Cards' })).toHaveCount(0)
-  await expect(palette.locator('.bn-cmdk-note'), 'the server answered, and the line says it did not').not.toContainText(/did not answer/i)
-  // and the screens still answer beside it, under the one refusal line and no empty line
-  await palette.getByRole('combobox').fill('pricing')
-  await expect(palette.getByRole('option').first()).toHaveText(/Pricing/)
-  await expect(palette.locator('.bn-cmdk-note')).toHaveCount(1)
-  await expect(palette.locator('.bn-cmdk-empty')).toHaveCount(0)
-})
+for (const [how, reply] of [
+  ['refused', { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }],
+  /* A reply with no error body is still a reply. */
+  ['answered 404 with no error body', { status: 404, contentType: 'text/html', body: '<html>Not Found</html>' }],
+  ['answered 500 with no error body', { status: 500, contentType: 'text/html', body: '<html>Error</html>' }],
+  ['answered 403 with no error body', { status: 403, contentType: 'text/html', body: '<html>Forbidden</html>' }],
+] as const) {
+  test(`a card search ${how} hides the Cards group and says so in one line`, async ({ page }) => {
+    await open(page, RING[0])
+    await page.route(/\/search\?/, (route) => route.fulfill(reply))
+    await page.keyboard.press('Meta+k')
+    const palette = page.getByRole('dialog', { name: 'Go To', exact: true })
+    await palette.getByRole('combobox').fill('abra')
+    /* ONE line, and no Cards group. "abra" matches no screen, so the palette's own "Nothing matches" line is the
+       second line this could draw. It is counted too, and it must not show beside the refusal. */
+    await expect(palette.locator('.bn-cmdk-note')).toHaveCount(1)
+    await expect(palette.locator('.bn-cmdk-empty')).toHaveCount(0)
+    await expect(palette.locator('.bn-cmdk-group', { hasText: 'Cards' })).toHaveCount(0)
+    await expect(palette.locator('.bn-cmdk-note'), 'the server answered, and the line says it did not').not.toContainText(/did not answer/i)
+    // and the screens still answer beside it, under the one refusal line and no empty line
+    await palette.getByRole('combobox').fill('pricing')
+    await expect(palette.getByRole('option').first()).toHaveText(/Pricing/)
+    await expect(palette.locator('.bn-cmdk-note')).toHaveCount(1)
+    await expect(palette.locator('.bn-cmdk-empty')).toHaveCount(0)
+  })
+}
 
 test('a card search that got no answer says so', async ({ page }) => {
   await open(page, RING[0])
@@ -945,6 +947,25 @@ async function tabStops(page: Page, root: string, n: number): Promise<boolean[]>
     inside.push(await page.evaluate((sel) => document.querySelector(sel)?.contains(document.activeElement) ?? false, root))
   }
   return inside
+}
+
+/* A phone has no keyboard, so no screen's group in the sheet may offer R. */
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  const phone = size.width < 768
+  test(`the shortcuts sheet on every screen ${phone ? 'lists no R on a phone' : 'lists R on a desktop'}`, async ({ page }) => {
+    await setViewport(page, size)
+    await open(page, '#/pricing')
+    await page.keyboard.press('?')
+    const sheet = page.locator('.app-keys[role="dialog"]')
+    await expect(sheet).toBeVisible()
+    await sheet.locator('.app-keys-show-all').click()
+    const groups = sheet.locator('.app-keys-group')
+    const title = page.locator('.app-keys-group-title')
+    const screens = ['Capture', 'Review', 'Pricing', 'Codes', 'Slabs']
+    for (const screen of screens) await expect(title.filter({ hasText: screen }), `the sheet draws no ${screen} group`).toHaveCount(1)
+    const withR = groups.filter({ has: page.locator('kbd', { hasText: /^R$/ }) }).locator('.app-keys-group-title')
+    await expect.poll(async () => (await withR.allTextContents()).map((t) => t.trim()).sort()).toEqual(phone ? [] : [...screens].sort())
+  })
 }
 
 test('focus never escapes the open palette, keys sheet or phone drawer (UX-014)', async ({ page }) => {
