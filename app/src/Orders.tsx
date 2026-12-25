@@ -2639,7 +2639,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             kind: 'receipt',
             icon: 'check',
             title: STOOD_DOWN_ORDER_RECEIPT,
-            body: `${done.still_open} still open. Nothing was marked sold.${copiesOwedOf(order) > 0 ? ` ${SENDABLE_AGAIN}` : ''}`,
+            body: `${done.still_open} still open. Nothing was marked sold.${order.open && copiesOwedOf(order) === 0 ? ` ${SENDABLE_AGAIN}` : ''}`,
             ttlMs: UNDO_WINDOW_MS,
             action: {
               label: 'Undo',
@@ -5061,7 +5061,7 @@ function ManagePanel({
               An order that owes copies, open or shipped, holds them, and the press ends the hold, so the note says
               that they can go out again. An open order with every copy pulled frees none. */}
           {order.open || (order.terminal && !isCanceled(order.status) && copiesOwedOf(order) > 0) ? (
-            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={copiesOwedOf(order) > 0 ? `Marks nothing sold. ${SENDABLE_AGAIN}` : 'Marks nothing sold'} danger>
+            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={order.open && copiesOwedOf(order) === 0 ? `Marks nothing sold. ${SENDABLE_AGAIN}` : 'Marks nothing sold'} danger>
               {(
                 [
                   ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],

@@ -4798,7 +4798,7 @@ function PricingRow({
   /* THE QTY FIELD SHOWS ONLY WHERE IT CAN SAY SOMETHING (UX-084, TXT-08): more than one copy, or a
      figure already typed. A single copy goes, or is held, and a row with no copy to send has nothing
      to choose. A figure can fall under one already typed, so the field shows no more than can go. */
-  const showQty = source.copies && !sku.at_cap && sku.add_to_quantity > 0 && (sku.copies > 1 || asked !== '')
+  const showQty = source.copies && !sku.at_cap && (sku.copies > 1 || asked !== '')
   const shownAsked = asked !== '' && Number(asked) > sku.add_to_quantity ? String(sku.add_to_quantity) : asked
   /* ONE SENTENCE FOR "HOW MANY", NEVER TWO NUMBERS THAT DISAGREE (the owner's review,
      2026-09-26): the runs' own claim (`claimed_add`) never appears beside the copy count —
@@ -4980,7 +4980,7 @@ function PricingRow({
               placeholder={String(sku.add_to_quantity)}
               aria-label={`How many of the ${sku.copies} copies of ${sku.name} go in this file`}
               title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It clears once the file is written.`}
-              value={shownAsked}
+              value={asked}
               onChange={(event) => {
                 const text = event.currentTarget.value
                 if (/^\d{0,3}$/.test(text)) onAsked(text)
