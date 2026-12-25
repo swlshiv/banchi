@@ -412,7 +412,7 @@ async function open(
     const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>
     wire.push({ method: 'POST', path: '/pipeline/send', body })
     if (options.sendDelayMs !== undefined) await new Promise((r) => setTimeout(r, options.sendDelayMs)) // keep: stubbed answer held options.sendDelayMs ms on purpose, a latency fixture
-    const answer: { status: number; body?: unknown; code?: string; data?: unknown } = (
+    const answer: { status: number; body?: unknown; code?: string; message?: string; data?: unknown } = (
       options.send ?? (() => ({ status: 200, body: { send: sendSummary(), console: '' } }))
     )(body)
     await route.fulfill({
@@ -1641,14 +1641,14 @@ test('what the double-send guard held back is named, card by card', async ({ pag
 /* A NAME MAY HOLD A COMMA, and the send card must stay short: more than one held card is counted, and each is a line of its own in a fold. */
 test('more than one card held for its read is counted, and named one to a line in the fold', async ({ page }) => {
   const names = ['Guardian Angel (11 copies)', 'Jax, Unmatched']
-  const answered = sendSummary({ disputed: names })
+  const answered = sendSummary({ disputed: names, disputed_copies: 12 })
   await open(page, {
     send: () => ({ status: 200, body: { send: answered, console: '' } }),
     sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [answered] } : SENDS_NONE),
   })
   await sendPress(page).click()
   const held = page.locator('.send-not-sent')
-  await expect(held).toContainText('Not sent: 2 cards. The name read from their photos does not match the listing. Answer them in Review.')
+  await expect(held, 'more copies than cards: both are counted').toContainText('Not sent: 12 copies of 2 cards. The name read from their photos does not match the listing. Answer them in Review.')
   await expect(held.getByRole('listitem'), 'the names are folded').toHaveCount(0)
   await held.getByRole('button', { name: 'Show 2 Cards' }).click()
   await expect(held.getByRole('listitem'), 'one card to a line').toHaveText(names)
@@ -2209,6 +2209,9 @@ test('r8: a refused count of live copies is offered back at TCGplayer count', as
   await sendPress(page).click()
   const offer = page.locator('.send-resend')
   await expect(offer).toContainText(/2 live copies at \$22\.03 move to \$19\.99\./i)
+  await expect(offer, 'the title says the count differed').toContainText(
+    'TCGplayer holds a different number of live copies than the button counted, so nothing was sent.',
+  )
   await offer.getByRole('button', { name: 'Send $19.99' }).click()
   await expect.poll(() => sendPosts(wire).length).toBe(2)
   expect(sendPosts(wire)[1]?.body).toMatchObject({ moves: [{ sku: '8608859', price: '19.99', copies: 2 }] })
@@ -2406,11 +2409,15 @@ test('a live check that cannot run refuses the send, says why, and offers Try ag
 test('a send the pricing step refused shows its cause and what to do in the open', async ({ page }) => {
   const said =
     'The floors on this list differ: $1.00 for Box 3 and $3.00 for Box 4. One send takes one floor, so nothing was sent. Make them match, or send one batch at a time.'
-  await open(page, { send: () => ({ status: 409, code: 'not_sendable', message: said }) })
+  const detail = 'Run 2026-09-01-box3'
+  await open(page, { send: () => ({ status: 409, code: 'not_sendable', message: said, data: { detail } }) })
   await sendPress(page).click()
   const refusal = page.locator('.send-failure')
   await expect(refusal.getByText('Banchi could not make this send.')).toBeVisible()
   await expect(refusal.getByText(said), 'the cause and the next step are on screen').toBeVisible()
+  await expect(refusal.getByText(detail), 'the run folder name is closed away').toBeHidden()
+  await refusal.getByText('What the server said', { exact: true }).click()
+  await expect(refusal.getByText(detail), 'and one press away').toBeVisible()
 })
 
 test('a send with nothing left to add is a refusal, and offers no retry', async ({ page }) => {
@@ -12613,6 +12620,40 @@ for (const width of [1440, 820]) {
     expect(lux.down, 'the longer words are not cut down').toBeLessThanOrEqual(1)
     await expect(rowByPriceField(page, 'Mew').locator('.pricing-reason'), 'words past the room are whole in the tooltip').toHaveAttribute('title', long)
     await expect(rowByPriceField(page, 'Ahri').locator('.pricing-reason'), 'the listing at the rule is given no line').toHaveCount(0)
+  })
+}
+
+/* A RULE PRESS GROWS NO ROW (D313). It drops the tick on a row's suggestion, so the saved price stands again, far under
+ * market; and a listing with nothing to add stops being suggested. Neither row gains a line or words before the next load. */
+for (const width of [1440, 820]) {
+  test(`rule save at ${width}: a row taken past the drift edge gains no line, and no row moves`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const wire = await open(page, {
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '3.40' } },
+      skus: [sku({ sku: '9000006', name: 'Ahri', group: 'needs_you', ...liveAt('3.40', 2) }), atCap('9000004', 'Smite', '3.40', { on_hand: 3 }), sku()],
+      live: (seen) => [
+        { ...listing('9000006', 'Ahri', 'needs_you', '3.40', underUndercut(seen) ? '12.00' : '12.41'), ticked: underUndercut(seen) ? null : true },
+        underUndercut(seen) ? listing('9000004', 'Smite', 'at_rule', '3.40', '3.40') : listing('9000004', 'Smite', 'suggested', '3.40', '3.05'),
+      ],
+    })
+    await answerSavedCorpus(page, wire)
+    const names = ['Ahri', 'Smite', 'Articuno - 161/159']
+    const drift = rowByPriceField(page, 'Ahri').locator('.pricing-flag')
+    const tick = rowByPriceField(page, 'Ahri').getByRole('checkbox', { name: 'Send the new price for Ahri' })
+    await expect(tick, 'precondition: the suggestion is ticked').toBeChecked()
+    await expect(drift, 'precondition: the load drew no drift line').toHaveCount(0)
+    await expect(rowByPriceField(page, 'Smite'), 'precondition: the suggested row at its cap says what is on hand').toContainText('3 on hand')
+    const before = await placesOf(page, names)
+
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    await page.getByRole('dialog', { name: 'Pricing rule' }).getByRole('button', { name: 'Market −5%', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(tick, 'the figures are read again, and the tick dropped').not.toBeChecked()
+    await expect(rowByPriceField(page, 'Ahri').getByRole('textbox', { name: 'Price for Ahri' }), 'the saved price stands').toHaveValue('3.40')
+
+    await expect.soft(drift, 'the row gains no drift line').toHaveCount(0)
+    await expect.soft(rowByPriceField(page, 'Smite'), 'the row at its cap gains no words').not.toContainText('can be sent')
+    expect(await placesOf(page, names), 'no row moved or changed height').toEqual(before)
   })
 }
 

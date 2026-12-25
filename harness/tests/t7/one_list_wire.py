@@ -1504,7 +1504,7 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
                     master.position_key(3, 2), name="Charizard", number="4", printed_total="102", confidence="high",
                 )
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
-            held = "1 copy held back: the name read from the photo does not match this card."
+            held = "Held back: the name read from the photo does not match this card."
 
             def waiting() -> tuple:
                 work = pipeline_routes.do_pipeline_worklist([])
@@ -1558,7 +1558,7 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
         def old_row() -> tuple:
             work = pipeline_routes.do_pipeline_worklist([run_dir.name])
             row = next((one for one in work["skus"] if one["sku"] == DUNSPARCE_SKU), {})
-            return "held back" in str(row.get("nothing_to_add")), row.get("held_to_queue")
+            return str(row.get("nothing_to_add")).startswith("Held back"), row.get("held_to_queue")
 
         checks.equal(old_row(), (True, True), "precondition: the disputed card holds its row, with Send to queue it")
         capture_server.do_correct_answer(3, 1, {"sku": DUNSPARCE_REVERSE_SKU, "cid": cid_at(3, 1)})
@@ -1619,10 +1619,22 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
                     master.position_key(3, index), name="Charizard", number="4", printed_total="102",
                     confidence="high",
                 )
+        # Two held rows with nothing else to add: one heading for both, and each row's own line counts its copies.
+        rows = {one["sku"]: one for one in pipeline_routes.do_pipeline_worklist([])["skus"]}
+        heading = "Held back: the name read from the photo does not match this card. Press Send to put it in Review."
+        checks.equal([rows.get(sku, {}).get("nothing_to_add") for sku in (DUNSPARCE_SKU, ARTICUNO_SKU)],
+                     [heading, heading], "held rows share one heading, whatever their counts")
+        checks.equal([rows.get(sku, {}).get("held_for_read") for sku in (DUNSPARCE_SKU, ARTICUNO_SKU)],
+                     ["2 copies held back: the name read from their photos does not match this card. "
+                      "Press Send to put them in Review.",
+                      "1 copy held back: the name read from the photo does not match this card. "
+                      "Press Send to put it in Review."],
+                     "each held row's line counts its copies")
         answer = send_routes.do_send({"runs": named, "confirm": True})
         checks.equal(_pushed(DUNSPARCE_REVERSE_SKU), 1, "precondition: the undisputed card went")
         checks.equal(sorted(answer["send"]["disputed"]), ["Articuno - 161/159", "Dunsparce (2 copies)"],
                      "the answer names each held card once, with its count")
+        checks.equal(answer["send"].get("disputed_copies"), 3, "the answer counts the held copies behind the two names")
         try:
             send_routes.do_send({"runs": named, "confirm": True})
             said = "nothing was refused"
