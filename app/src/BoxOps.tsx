@@ -1144,7 +1144,7 @@ export function ClaimEditor({
   const typed = (field: ClaimField, set: (next: string) => void) => (next: string) => {
     set(next)
     if (next.trim() === '') {
-      if (armedByTyping.includes(field)) arm(field, false)
+      arm(field, false)
     } else if (!isArmed(field)) {
       arm(field, true)
       setArmedByTyping((held) => [...held, field])

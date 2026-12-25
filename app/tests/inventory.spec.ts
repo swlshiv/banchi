@@ -12873,6 +12873,30 @@ for (const [label, key] of [['Set Hint', 'set_hint'], ['Note', 'note']] as const
     await field.fill('ME02')
     await page.getByRole('button', { name: /^Apply to/ }).click()
     await expect.poll(() => wire.find((sent) => sent.method === 'PUT')?.body).toEqual({ [key]: 'ME02' })
+
+    /* Erased text asks for nothing: a row that typing switched on goes off again, so Apply cannot clear it. A row
+       whose switch the person pressed stays on when emptied, and Apply still clears it. */
+    const [otherLabel, otherKey] = label === 'Note' ? (['Set Hint', 'set_hint'] as const) : (['Note', 'note'] as const)
+    const other = page.locator('.boxops-claim-row', { hasText: otherLabel }).getByRole('switch')
+    const otherField = page.getByRole('textbox', { name: otherLabel })
+    await page.getByRole('button', { name: /^Claims/ }).click()
+    await expect(toggle, 'control: the reopened switch starts off').not.toBeChecked()
+    await field.fill('ME03')
+    await expect(toggle, 'control: typing switched the row on').toBeChecked()
+    await field.fill('')
+    await expect(toggle, 'erasing the typed text left the switch on').not.toBeChecked()
+    await field.fill('   ')
+    await expect(toggle, 'spaces alone switched the row on').not.toBeChecked()
+    await otherField.fill('x')
+    await other.uncheck()
+    await other.check()
+    await otherField.fill('y')
+    await otherField.fill('')
+    await expect(other, 'emptying a row switched on by hand switched it off').toBeChecked()
+    await page.getByRole('button', { name: /^Apply to/ }).click()
+    await expect
+      .poll(() => wire.filter((sent) => sent.method === 'PUT')[1]?.body, 'the second Apply did not send the hand-switched clear alone')
+      .toEqual({ [otherKey]: null })
   })
 }
 
