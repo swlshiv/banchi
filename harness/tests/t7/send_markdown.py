@@ -7337,14 +7337,16 @@ def check_send_store_backed_runs(checks: Checks) -> None:
     # what was sent. `started_by` marks a composer Start, `submitted` a command-line run.
     not_yet = "Nothing has been identified for this run yet"
     no_identities = "records no card identities"
-    for label, marker, started in (
-        ("a composer Start", {"started_by": "app"}, True),
-        ("a command-line identify", {"submitted": ["3/1"]}, True),
-        ("control: keys alone", {}, False),
+    for label, marker, started, live in (
+        ("a composer Start whose child is running", {"started_by": "app"}, True, True),
+        ("a command-line identify", {"submitted": ["3/1"]}, True, False),
+        ("control: keys alone", {}, False, False),
     ):
         with synced_home() as home:
             run = runs.create("t7-unanswered")
             run.set(selection={"keys": ["3/1"]}, **marker)
+            if live:
+                run.path(runs.PID_FILE).write_text(str(os.getpid()))
             try:
                 pipeline_routes.do_pipeline_export(run.name, {"scope": "category"})
                 fetch = "not refused"
@@ -7369,7 +7371,7 @@ def check_send_store_backed_runs(checks: Checks) -> None:
                 f"NO ANSWERS, {label}: Fetch asks for no second identify, and names where to look: {fetch!r}",
             )
             checks.equal(
-                ("identify` first" in preview, "its answers are not in yet" in preview),
+                ("identify` first" in preview, "its answers are not in" in preview),
                 (False, started),
                 f"NO ANSWERS, {label}: Preview asks for no second identify, and says the answers are not in: {preview[-300:]!r}",
             )
@@ -7379,6 +7381,33 @@ def check_send_store_backed_runs(checks: Checks) -> None:
                 f"NO ANSWERS, {label}: Preview refuses, and says nothing was sent only of a run with no send "
                 f"mark: {preview[-300:]!r}",
             )
+
+    # The same Start with no child left is over and sent nothing: no answers will come.
+    with synced_home() as home:
+        run = runs.create("t7-died-unsent")
+        run.set(selection={"keys": ["3/1"]}, started_by="app")
+        try:
+            pipeline_routes.do_pipeline_export(run.name, {"scope": "category"})
+            fetch = "not refused"
+        except pipeline_routes.PipelineRefusal as refused:
+            fetch = str(refused)
+        checks.equal(
+            fetch,
+            "Nothing was sent for this run, so there is nothing to fetch. Open its Identify step and press Identify Again.",
+            "NOTHING SENT, a dead composer Start: Fetch says nothing was sent, and what to press",
+        )
+        export = write_export(home / "unsent-export.csv")
+        with quiet() as said:
+            try:
+                code = entry.main(["join", str(run.directory), "--dry-run", "--export", str(export)])
+                preview = said.getvalue()
+            except runs.RunError as caught:
+                code, preview = None, said.getvalue() + str(caught)
+        checks.equal(
+            (code == 0, "nothing was sent for this run" in preview, "answers are not in" in preview),
+            (False, True, False),
+            f"NOTHING SENT, a dead composer Start: `join` refuses and says nothing was sent: {preview[-300:]!r}",
+        )
 
     with synced_home():
         run = runs.create("t7-never-read")
@@ -7418,7 +7447,7 @@ def check_send_store_backed_runs(checks: Checks) -> None:
             )
             checks.equal(said_of(run.directory), (2, False), f"NOTHING SENT, {label}: the run list counts the press's cards")
 
-    not_in = ("run_answers_not_in", "Its answers are not in yet. Its Identify step shows how far the read got.")
+    not_in = ("run_answers_not_in", "Its answers are not in. Its Identify step shows how far the read got.")
     for label, extra, live in (
         ("a batch is out", {"batch_ids": ["batch-1"]}, False),
         ("a send was not confirmed", {"unconfirmed": ["3/1"]}, False),
@@ -7432,6 +7461,29 @@ def check_send_store_backed_runs(checks: Checks) -> None:
                 run.path(runs.PID_FILE).write_text(str(os.getpid()))
             checks.equal(route_keys(run.name), not_in, f"ANSWERS NOT IN, {label}: the route refuses in the run's own words")
             checks.equal(said_of(run.directory), (None, True), f"ANSWERS NOT IN, {label}: the run list says so")
+
+    # A run that sent nothing and recorded no cards names none: the route, the run list and the command say so.
+    with synced_home():
+        run = runs.create("t7-nothing-recorded")
+        run.set(**died)
+        checks.equal(
+            route_keys(run.name),
+            (
+                "run_nothing_sent",
+                "Nothing was sent for this run, and it did not record which cards it was over. "
+                "Press Cards, then choose Everything that needs it.",
+            ),
+            "NOTHING SENT, no cards recorded: the route refuses with what happened and what to press",
+        )
+        checks.equal(said_of(run.directory), (None, False), "NOTHING SENT, no cards recorded: the run list waits for no answers")
+        with quiet() as said:
+            code = entry.main(["identify", "--run", run.name, "--dry-run", "--engine", "haiku"])
+        out = said.getvalue()
+        checks.equal(
+            (code, "did not record which cards" in out, "cards cannot be named" in out, "names no photograph" in out),
+            (1, True, True, False),
+            f"NOTHING SENT, no cards recorded: `identify --run` refuses with that cause: {out[-300:]!r}",
+        )
 
     # 2. SEND over the wire, 3. MIXED SEND with a classic run
     for mixed in (False, True):
