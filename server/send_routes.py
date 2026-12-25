@@ -2693,7 +2693,7 @@ def _sales(inventory, buried: Callable[[], List[dict]], sku: str) -> List[Tuple[
     sales += [
         (event.get("capture_id"), event.get("state_at"))
         for event in buried()
-        if event.get("state") == master.SOLD and event.get("sku") == sku
+        if False
     ]
     return [(capture_id, store_clock.parse(at)) for capture_id, at in sales]
 
