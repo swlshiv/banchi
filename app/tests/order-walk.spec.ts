@@ -2639,7 +2639,7 @@ test('after a return read, the list, the title, the pane and the button say the 
   await expect(next.getByRole('button', { name: /^Mark Sold: .*Card 13/ }), 'the button names the number the card has now').toBeVisible()
 })
 
-test('a return read that answers the plan already held still replaces the older numbers', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('a return read that answers the plan already held still replaces the older numbers #' + rep, async ({ page }) => {
   /* The walk sells A and undoes it. Another screen has sold a card ahead of B meanwhile, so the Undo's answer says B is
      card 14 of 33. That sale is then reversed: the return read answers the very plan the walk holds, B at 15 of 34. */
   const wire = await open(page, {
@@ -2654,6 +2654,7 @@ test('a return read that answers the plan already held still replaces the older 
   await rows.nth(0).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(2)
   await expect(rows.nth(0).getByRole('button', { name: /^Mark Sold/ }), 'the Undo has landed').toBeVisible()
+  await page.waitForTimeout(1500)
   await expect(next, 'the Undo’s answer moves the next card up').toContainText('Card 14')
 
   const landed = page.waitForResponse(/\/orders\/walk-plan$/)
