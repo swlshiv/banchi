@@ -414,7 +414,7 @@ function unplace(answer: ReturnType<typeof searchAnswer>, key: string | undefine
 
 /* The copy of a box that the server could not count, as `_copy_row` sends it: `_Places` answers a place block with no
  * label and no box total, and the photograph is still on disk. */
-function uncount(answer: ReturnType<typeof searchAnswer>, key: string | undefined) {
+function uncount(answer: ReturnType<typeof unplace>, key: string | undefined) {
   const groups = answer.groups.map((group) => ({
     ...group,
     copies: group.copies.map((copy) =>
