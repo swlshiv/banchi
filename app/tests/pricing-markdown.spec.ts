@@ -136,7 +136,7 @@ async function open(
     /** Where the case opens. Default: the read itself. */
     route?: string
     /** The answers `prices.json` already holds, SKU -> answer. Default: none. */
-    answers?: Record<string, { value: string; at?: string }>
+    answers?: Record<string, { value: string; at?: string; source?: 'suggested' }>
     /** What `GET /pipeline/trends-saved` answers: the strips the daily job saved (spec 7b, check 19). */
     saved?: { skus: Record<string, unknown>; note: unknown }
   } = {},
@@ -2067,7 +2067,10 @@ test('Mark down fills the rule price to the cent, and Send counts and sends exac
       live({ sku: '8608000', name: 'Kled', standing: 'refused', skip: 'too_young', proposed: null }),
     ],
     counts: { considered: 3, offered: 2, deferred: 0, refused: 1 },
+    /* A sent suggestion away from the live price is not a price he typed, so Mark Down does not skip it. */
+    answers: { '8608464': { value: '6.00', source: 'suggested' } },
   })
+  await expect(page.getByRole('button', { name: /^Mark down \d+$/ }), 'the sent suggestion is marked down with the rest').toHaveText('Mark down 2')
   await page.getByRole('button', { name: 'Mark down 2' }).click()
   await expect(page.getByRole('textbox', { name: 'Price for Articuno' })).toHaveValue('18.00')
   await expect(page.getByRole('textbox', { name: 'Price for Dunsparce' })).toHaveValue('4.50')
@@ -2196,8 +2199,10 @@ test('an earlier stored price rides only when it is above the live price, and is
       live({ sku: '8608859', name: 'Articuno', asking: '20.0000' }),
       live({ sku: '8608464', name: 'Dunsparce', asking: '5.0000' }),
       live({ sku: '8608000', name: 'Kled', asking: '3.0000' }),
+      /* A suggestion he sent and has since lowered by hand at TCGplayer: it is above the live price and he never typed it. */
+      live({ sku: '8608001', name: 'Wattrel', asking: '3.0000' }),
     ],
-    answers: { '8608859': { value: '20.00' }, '8608464': { value: '4.75' }, '8608000': { value: '3.5' } },
+    answers: { '8608859': { value: '20.00' }, '8608464': { value: '4.75' }, '8608000': { value: '3.5' }, '8608001': { value: '3.75', source: 'suggested' } },
   })
   const bar = page.getByRole('region', { name: 'Send these prices' })
   await expect(bar.getByRole('button', { name: 'Send 1 Price to TCGplayer' })).toBeVisible()

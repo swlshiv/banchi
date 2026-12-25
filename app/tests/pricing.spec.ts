@@ -264,6 +264,8 @@ async function open(
     history?: unknown | 'refuse'
     /** The stored `at` of an answer in `decisions`, by SKU — the first date a release keeps. */
     answerAt?: Record<string, string>
+    /** The origin `GET /pricing` names on a saved answer: `'suggested'` on a suggestion that was sent. A typed price has none. */
+    answerSource?: Record<string, 'suggested'>
     /** What `GET .../trends` answers for the SKUs a chunk asks about — D277. A function, not a
      *  payload, because the client CHUNKS the walk and the interesting cases are about which
      *  SKUs each request carries. */
@@ -737,7 +739,7 @@ async function open(
     for (const [sku, value] of Object.entries(
       (answers?.overrides ?? {}) as Record<string, unknown>,
     )) {
-      skus[sku] = { value, ...(options.answerAt?.[sku] ? { at: options.answerAt[sku] } : {}) }
+      skus[sku] = { value, ...(options.answerAt?.[sku] ? { at: options.answerAt[sku] } : {}), ...(options.answerSource?.[sku] ? { source: options.answerSource[sku] } : {}) }
     }
     for (const [sku, value] of Object.entries(
       (answers?.no_market_data ?? {}) as Record<string, unknown>,
@@ -2461,6 +2463,53 @@ test('a price refused under the floor names its card, why and what to do in the 
   await expect(refusal.getByText(raw), "the server's own list is closed away").toBeHidden()
 })
 
+/* A SUGGESTION THAT WAS SENT IS THE CARD'S PRICE, AND IT IS NOT ONE HE TYPED: a card that sold out and is scanned again holds it, and does not read "You". */
+for (const [what, source] of [
+  ['a price he typed', undefined],
+  ['a suggestion that was sent', 'suggested'],
+] as const) {
+  test(`a saved answer that is ${what} is named for what it is`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await open(page, {
+      skus: [sku({ sku: '9000006', name: 'Ahri' })],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '12.41' } },
+      ...(source === undefined ? {} : { answerSource: { '9000006': source } }),
+    })
+    const row = rowNamed(page, 'Ahri')
+    const field = row.getByRole('textbox', { name: 'Price for Ahri' })
+    await expect(field, 'control: the saved price is on the row').toHaveValue('12.41')
+    await expect(row.getByText('You', { exact: true }), source === undefined ? 'control: his price reads "You"' : 'a sent suggestion never reads "You"').toHaveCount(source === undefined ? 1 : 0)
+    /* What he types over it is his. */
+    await field.fill('5.00')
+    await field.press('Tab')
+    await expect(row.getByText('You', { exact: true }), 'a price typed over it reads "You"').toBeVisible()
+  })
+}
+
+/* "NOTHING HERE GOES UNTIL YOU TICK IT" MUST BE TRUE. A card whose new copies are at the rule, and whose live listing needs him, is filed under Needs You. */
+for (const [what, group] of [
+  ['its new copies wait for a tick', 'needs_you'],
+  ['its new copies are at the rule', 'at_rule'],
+] as const) {
+  test(`one list: the Needs You sentence is true of a listed card where ${what}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, {
+      skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group, rule_price: '3.40', ...liveAt('3.40', 2) })],
+      live: [listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41')],
+      /* A custom rule, so the screen takes `rule_price` as the row has it and no preset figure stands in. */
+      decisions: { rule: 'markup:15', basis: 'market', sub_threshold: null, overrides: {} },
+    })
+    const needs = listGroup(page, 'Needs You')
+    await expect(needs.getByRole('textbox', { name: 'Price for Ahri' }), 'precondition: filed under Needs You').toHaveCount(1)
+    const said = await needs.locator('.pricing-group-head').innerText()
+    await page.getByRole('button', { name: /^Send .*to TCGplayer$/ }).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    const held = sentBody(wire).quantities?.['9000006'] === 0
+    if (group === 'needs_you') expect(held, 'control: its copies are held out').toBe(true)
+    expect(held || !/nothing here goes until/i.test(said), `no copy goes under a sentence that says none does: ${said}`).toBe(true)
+  })
+}
+
 /* THE PRICING STEP'S SENTENCE names the cause and what to do, so it stands in the open, not behind "What the server said". */
 test('a send the pricing step refused shows its cause and what to do in the open', async ({ page }) => {
   const said =
@@ -2474,6 +2523,16 @@ test('a send the pricing step refused shows its cause and what to do in the open
   await expect(refusal.getByText(detail), 'the run folder name is closed away').toBeHidden()
   await refusal.getByText('What the server said', { exact: true }).click()
   await expect(refusal.getByText(detail), 'and one press away').toBeVisible()
+})
+
+/* `_empty_refusal` answers `not_sendable` with no `data` where the pricing step gave no detail. A fold that opens on the code alone says nothing. */
+test('a send the pricing step refused with no detail draws no fold', async ({ page }) => {
+  const said = 'Your saved prices cannot be read, so nothing was sent.'
+  await open(page, { send: () => ({ status: 409, code: 'not_sendable', message: said }) })
+  await sendPress(page).click()
+  const refusal = page.locator('.send-failure')
+  await expect(refusal.getByText(said), 'control: the cause is on screen').toBeVisible()
+  await expect(refusal.getByText('What the server said', { exact: true })).toHaveCount(0)
 })
 
 test('a send with nothing left to add is a refusal, and offers no retry', async ({ page }) => {
@@ -3752,21 +3811,37 @@ test('a file of copies and take-offs says on a later visit that it takes copies 
   await expect(page.locator('.send-unconfirmed')).toContainText('This file also takes 2 copies off TCGplayer.')
 })
 
-test('a send that skipped cards no longer in the store says so in one sentence, and says nothing when none', async ({ page }) => {
-  for (const [gone, sentence] of [
-    [['Articuno'], 'Not sent: Articuno. It is no longer in the store.'],
-    [['Articuno', 'Dunsparce'], 'Not sent: Articuno, Dunsparce. They are no longer in the store.'],
+/* THE COUNT AND A FEW NAMES, never one comma list: a card's name can hold a comma, and two cards can share one. */
+test('a send that skipped cards no longer in the store counts them and names a few, and says nothing when none', async ({ page }) => {
+  const twelve = Array.from({ length: 12 }, (_, at) => `Card${String(at).padStart(3, '0')}`)
+  for (const [gone, total] of [
+    [['Articuno'], null],
+    [['Spinning Axe', 'Spinning Axe', 'Neeko, Bleeding In'], 3],
+    [twelve, 12],
     [[], null],
   ] as const) {
-    const sent = sendSummary({ gone })
+    const sent = sendSummary({ gone: [...gone] })
     await open(page, {
       send: () => ({ status: 200, body: { send: sent, console: '' } }),
       sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sent] } : SENDS_NONE),
     })
     await sendPress(page).click()
-    await expect(page.locator('.send-card')).toContainText('TCGplayer')
-    if (sentence) await expect(page.locator('.send-card')).toContainText(sentence)
-    else await expect(page.locator('.send-card')).not.toContainText('Not sent')
+    const card = page.locator('.send-card')
+    await expect(card).toContainText('TCGplayer')
+    if (gone.length === 0) {
+      await expect(card).not.toContainText(/not sent|in the store/i)
+      continue
+    }
+    const note = card.locator('.send-not-sent')
+    await expect(note, 'control: the cards are said to be gone from the store').toContainText('in the store')
+    if (total === null) {
+      await expect(note, 'control: one card is named').toContainText('Articuno')
+      continue
+    }
+    const words = await note.innerText()
+    expect.soft(words, 'the count is said').toMatch(new RegExp(`\\b${total}\\b`))
+    expect.soft(words, 'the names are not one comma list').not.toMatch(/Spinning Axe, (Spinning Axe|Neeko)/)
+    expect.soft(words.match(/Card\d{3}/g)?.length ?? 0, 'a few are named, not all').toBeLessThanOrEqual(6)
   }
 })
 
