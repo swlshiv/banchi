@@ -422,8 +422,11 @@ def real_rows_reaches_every_python_suite_through_the_package_init() -> None:
     ]
     if not all(scope) or not require_selector():
         return
-    # slab-graders.unit.ts runs `from store import slabs` in a subprocess, and store/slabs.py imports store.rows.
-    want = sorted(set(registered_tests()) | set(real_groups()) | {"app/tests/unit/slab-graders.unit.ts"})
+    # Two unit suites reach it through a python subprocess: slab-graders.unit.ts runs `from store import slabs`, and
+    # store/slabs.py imports store.rows; pricing-send-refusals.unit.ts runs `from server import tcg_session`, whose
+    # functions import store.files.
+    reaching_units = {"app/tests/unit/slab-graders.unit.ts", "app/tests/unit/pricing-send-refusals.unit.ts"}
+    want = sorted(set(registered_tests()) | set(real_groups()) | reaching_units)
     select_expect("store/rows.py", ["store/rows.py"], ROOT, want, old_kinds=True)
 
 
