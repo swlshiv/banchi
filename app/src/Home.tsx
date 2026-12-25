@@ -715,9 +715,9 @@ export function Home() {
      failed, so an old figure never stands without a word. */
   const statusNow = ranked(status)
   const statusReading = status.state === 'loading' || status.busy
-  const counts = !statusReading && statusNow.state === 'ready' ? statusNow.value : null
-  const review = counts === null ? null : counts.queues.review
-  const parked = counts === null ? null : counts.queues.parked
+  const cardCounts = !statusReading && statusNow.state === 'ready' ? statusNow.value : null
+  const review = cardCounts === null ? null : cardCounts.queues.review
+  const parked = cardCounts === null ? null : cardCounts.queues.parked
   /* The tile's headline is #/review's own headline: `review + parked`, the same total
      `ReviewQueue.tsx`'s `total = everyone.length + done` reaches in steady state, where
      `apply_run` (`store/queues.py`) keeps a position out of both files at once. The transient
@@ -731,7 +731,7 @@ export function Home() {
      `states.captured`. Runs folded into Review (the owner's ruling, 2026-09-24): the spine no
      longer gives Runs its own tile, so the Review tile surfaces this the moment its own queue
      is empty, which is the one case a missing Runs tile would otherwise hide. */
-  const captured = counts === null ? null : (counts.states.captured ?? 0)
+  const captured = cardCounts === null ? null : (cardCounts.states.captured ?? 0)
 
   /* Orders: the figure is open orders; the note is the PULL BACKLOG the Orders screen itself
      draws as "N of M pulled" — `openCopiesOwed` (per line not stood down) over the ledger's open rows. What no box
