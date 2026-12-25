@@ -3,7 +3,7 @@
   {"name": "harness files", "kinds": ["worktree"], "run": ["bash", "scripts/harness-files.sh"],
    "done": ".serve/harness-files.done"},
   {"name": "venv", "kinds": ["worktree", "cloud-clone"], "run": ["python3", "scripts/venv-files.py"],
-   "done": ".venv/.deps-stamp", "background": true},
+   "input": "requirements.txt", "done": ".venv/.requirements-digest", "background": true},
   {"name": "app packages", "kinds": ["worktree", "cloud-clone"],
    "run": ["npm", "--prefix", "app", "ci"], "input": "app/package-lock.json",
    "done": "app/node_modules/.banchi-lock", "clone": "app/node_modules", "background": true}

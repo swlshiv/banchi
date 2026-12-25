@@ -107,7 +107,17 @@ export type StandingInput = {
   readonly matching?: boolean
   /** A count is being read again, so what is in hand may be old. */
   readonly rereading?: boolean
+  /** The Runs panel offers the run list's press, so the line that is about the run list offers no second one. */
+  readonly runsPanelOffers?: boolean
 }
+
+/** Said behind every line that counts while the run list is unread: no count holds a run that waits for its match. */
+const RUNS_UNREAD = 'The run list could not be read, so a run may still wait for its match'
+/** Said behind every line that counts while the typed prices are unread. */
+const PRICES_UNREAD = 'Your typed prices could not be read, so these counts may be off'
+
+/** A line behind that says a read failed. It is drawn in full, and the other lines behind may be cut. */
+export const isUnreadNote = (line: string): boolean => line === RUNS_UNREAD || line === PRICES_UNREAD
 
 /** A held or unlisted answer: the row stays back on purpose. */
 export function isWithheld(value: unknown): value is WithheldRecord | 'unlisted' {
@@ -272,6 +282,12 @@ function unknown(key: string, message: string, problem: string | null): Standing
 }
 
 export function standing(input: StandingInput): Standing | null {
+  const say = rankOf(input)
+  /* The note's press, whatever leads the line. */
+  return say !== null && input.press?.runs === true && say.behind.includes(RUNS_UNREAD) ? { ...say, retry: true } : say
+}
+
+function rankOf(input: StandingInput): Standing | null {
   const { status, orders, pricing, runs } = input
 
   /* Nothing is decided until the status has landed: it carries the card count that separates
@@ -343,13 +359,12 @@ export function standing(input: StandingInput): Standing | null {
   const unconfirmed = input.unconfirmed ?? null
   const live = runs === null ? null : runs.filter((r) => r.live)
 
-  /* BEHIND THE LINE: only what the spine does not already draw (the home lane's cut,
-     2026-09-24). A failed read of typed prices, and the send rank's cards owing a price or
-     runs owing a floor (b-pricing R4, R6-4, R8-1). The spine's own figures (to pull, to
-     review, runs to price, parked) never repeat here. THE FAILED-READ NOTE RIDES EVERY RANK
-     THAT DRAWS BEHIND THE LINE, ranks 5 and 6 too, which draw their own list (R8 review, LOW
-     note a). */
-  const unread: string[] = bookFailed ? ['Your typed prices could not be read, so these counts may be off'] : []
+  /* BEHIND THE LINE: only what the spine does not already draw. A failed read of typed prices or of the
+     run list, and the send rank's cards owing a price or runs owing a floor. The spine's own figures (to
+     pull, to review, runs to price, parked) never repeat here. THE FAILED-READ NOTE RIDES EVERY RANK THAT
+     DRAWS BEHIND THE LINE, ranks 5 and 6 too, which draw their own list. */
+  const runsUnread: string[] = input.runsFailed && runs === null ? [RUNS_UNREAD] : []
+  const unread: string[] = bookFailed ? [PRICES_UNREAD, ...runsUnread] : runsUnread
   const behind: string[] = [...unread]
   const add = (figure: number | null, label: string, when: boolean) => {
     if (when) behind.push(figure === null ? label : `${figure.toLocaleString()} ${label}`)
@@ -630,10 +645,10 @@ export function standing(input: StandingInput): Standing | null {
          the worklist's own counts, but nothing owed is a claim about every card, and it cannot
          be made while the answers are unknown. */
   if (bookFailed) {
-    return { ...unknown('pricing-answers-failed', input.failedWhy ?? 'your typed prices could not be read.', problem), retry: input.press?.book === true }
+    return { ...unknown('pricing-answers-failed', input.failedWhy ?? 'your typed prices could not be read.', problem), behind: runsUnread, retry: input.press?.book === true }
   }
   if (runs === null) {
-    const retry = input.press?.runs === true
+    const retry = input.press?.runs === true && input.runsPanelOffers !== true
     if (input.runsFailed && input.failedWhy != null) return { ...unknown('runs-unknown', input.failedWhy, problem), retry }
     if (input.runsFailed && input.answered?.runs) return { ...unknown('runs-unknown', 'the run list could not be read.', problem), retry }
     return {

@@ -33,8 +33,9 @@ name. Fixtures are never modified.
 writes, what it costs. `make explain` lists what `make check` runs, and `ARGS=<target>` says what one row is worth.
 `./banchi <command> --help` does the same for the CLI. `make map ARGS=<file|area|folder/|--stale>` reads `docs/map/`.
 `make map-check` holds `docs/map/`, the plain-English map of the code, in step with the code (config in `map.config.json`).
-`gh workflow run try.yml --ref <branch> -f specs='tests/orders.spec.ts' -f grep='...'` runs one suite on GitHub
-(`.github/workflows/try.yml` names its other inputs). The branch must hold `try.yml`, so merge main in first.
+`gh workflow run try.yml --ref tmp-run-<name> -f specs='tests/orders.spec.ts' -f grep='...'` runs one suite on GitHub.
+The top of `.github/workflows/try.yml` gives the commands and the other inputs. The branch is a throwaway with a commit of its own, so a red
+stays off the lane's head. On any other branch nothing runs. The branch must hold `try.yml`, so merge main in first.
 The full run stays the proof before a merge.
 On a busy Mac, commit, push to the draft pull request and read its `lane-touched-tests` run, which runs the test files
 the pull request edits, and start `try.yml` for one case.
@@ -154,6 +155,7 @@ whole repo:
 
 - **Name the rendering component and the state that selects it.**
   Run `make orient ARGS=app/src/Orders.tsx --name CopyMapView` before the brief. It prints which component draws it.
+  **NOT MECHANIZED:** a machine cannot tell that a brief names the wrong component.
 - **Never ask an agent to rebuild a state it has left.** Capture a "before" image before the edit, or not at all.
   A "before" image taken afterwards is the orchestrator's job, in a separate clean checkout.
   The shared layer's guard refuses a bare stash. **NOT MECHANIZED:** a machine cannot tell that a sentence requires undoing work.

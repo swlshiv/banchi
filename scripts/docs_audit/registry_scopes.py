@@ -65,11 +65,12 @@ CHECK_ENTRY_KEYS = (
 )
 
 # Each entry no shard runs, and the job of `checks.yml` whose step runs it instead. Any other None
-# is a silent CI gap. The seven in `checks` are there because the merge tool reads only the named
-# steps of a job (`merge.readyChecks` in .github/stamp.json), so a shard would run them again.
+# is a silent CI gap. The six in `checks`, and `docs-audit` in `records`, are there because the merge
+# tool reads only the named steps of a job (`merge.readyChecks` in .github/stamp.json), so a shard
+# would run them again.
 SHARDLESS: Dict[str, str] = {
     "unit": "checks",
-    "docs-audit": "checks",
+    "docs-audit": "records",
     "revert-guard": "revert-guard",
     "screen-freshness": "checks",
     "screen-freshness-selftest": "checks",
@@ -1340,6 +1341,60 @@ def _recorder_findings(where: str, passed: str, job: Optional[str]) -> List[Tupl
     return out
 
 
+_EXPR_TOKEN_RE = re.compile(
+    r"\s+|'(?:[^']|'')*'|&&|\|\||!=|==|[()]|(?:needs|github|steps|inputs|matrix)(?:\.[A-Za-z_][\w-]*)+")
+
+
+def _expression_answer(expr: str, values: Dict[str, str]) -> Optional[str]:
+    """What GitHub computes for a `${{ }}` body of quoted strings, names, `==`, `!=`, `&&`, `||` and brackets.
+
+    A name absent from `values` is empty, as on GitHub. None for any other form: unread, never a pass.
+    """
+    words: List[str] = []
+    at = 0
+    while at < len(expr):
+        token = _EXPR_TOKEN_RE.match(expr, at)
+        if token is None:
+            return None
+        at, word = token.end(), token.group(0)
+        if word[0] == "'":
+            words.append(repr(word[1:-1].replace("''", "'").lower()))
+        elif word[0].isalpha():
+            words.append(repr(values.get(word, "").lower()))
+        elif word.strip():
+            words.append({"&&": " and ", "||": " or "}.get(word, word))
+    try:
+        answer = eval("".join(words), {"__builtins__": {}})  # noqa: S307  only the tokens above reach it
+    except (SyntaxError, TypeError):
+        return None
+    return str(answer).lower() if isinstance(answer, bool) else str(answer)
+
+
+def queue_run_findings(where: str, design: str, job: str) -> List[Tuple[str, str]]:
+    """A merge queue run proves what lands, so no answer of a gate job may skip or narrow its matrix."""
+    out: List[Tuple[str, str]] = []
+    values = {
+        "github.event_name": "merge_group",
+        f"needs.{job}.outputs.run": "false",
+        f"needs.{job}.outputs.specs": "app/tests/one.spec.ts",
+        "needs.already-passed.outputs.skip": "true",
+    }
+    for name, pattern, wanted in (
+        ("gate step's `RUN`", r"^\s*RUN:\s*\$\{\{(.+)\}\}\s*$", lambda a: a == "true"),
+        ("matrix's `shard`", r"^\s*shard:\s*\$\{\{\s*fromJSON\((.+)\)\s*\}\}\s*$", lambda a: "," in a),
+        ("`SPECS`", r"^\s*SPECS:\s*\$\{\{(.+)\}\}\s*$", lambda a: a == ""),
+    ):
+        found = re.search(pattern, design, re.M)
+        answer = _expression_answer(found.group(1), values) if found else None
+        if answer is None:
+            out.append((where, f"`design-check`'s {name} could not be read, so its answer on a merge queue run is unknown."))
+        elif not wanted(answer):
+            out.append((where, (
+                f"`design-check`'s {name} obeys a gate job on a merge queue run, so a wrong answer there\n"
+                "  lands a tree that no browser tested. Read `github.event_name` for `merge_group` first.")))
+    return out
+
+
 def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
     """The workflow's wiring, as (where, message) pairs. Pure, so `--self-test` can mutate it."""
     where = rel(CHECK_WORKFLOW)
@@ -1412,6 +1467,8 @@ def browser_gate_findings(text: str) -> List[Tuple[str, str]]:
             out.append((where, (
                 f"`design-check`'s matrix does not read `{answer} != 'false'`, so it would not shrink\n"
                 "  to one shard on the same answer the gate gives, or would on a different one.")))
+
+        out.extend(queue_run_findings(where, design, job))
 
     passed = _yaml_job_block(text, "design-check-passed")
     if passed is not None:
@@ -1486,6 +1543,65 @@ def _browser_requirements(module, tracked: Set[str], makefile: str) -> List[Tupl
         for literal in _repo_literals(read(path), tracked):
             out.append((literal, f"read by {rel(path)}"))
     return out
+
+
+def sparse_checkout_findings(where: str, job: str, block: str, needed: Iterable[str],
+                             texts: Iterable[Tuple[str, str]] = ()) -> List[Tuple[str, str]]:
+    """A browser job may leave a folder out of its checkout only when the suite needs nothing under it.
+
+    `needed` holds the paths the suite depends on and the patterns of SCOPE. `texts` holds each file the suite loads
+    with its code: one that names the folder is refused too, since a path joined from pieces is no literal that
+    `needed` could hold. A line this cannot read is a finding."""
+    out: List[Tuple[str, str]] = []
+    lines = block.split("\n")
+    keys = [i for i, line in enumerate(lines) if re.match(r"^\s*sparse-checkout:", line)]
+    texts = list(texts)
+    for key in keys:
+        if not re.fullmatch(r"\s*sparse-checkout: \|[+-]?", lines[key]):
+            out.append((where, f"`{job}` has a `sparse-checkout` this reader cannot read. Write it as a `|` block."))
+            continue
+        depth = len(lines[key]) - len(lines[key].lstrip())
+        for raw in lines[key + 1:]:
+            line = raw.strip()
+            if line and len(raw) - len(raw.lstrip()) <= depth:
+                break
+            if line in ("", "/*"):  # the action drops a blank line and reads on
+                continue
+            folder = re.fullmatch(r"!/([\w./-]+/)", line)
+            if folder is None:
+                out.append((where, f"`{job}` has the sparse-checkout line `{line}`. Only `/*` and `!/<folder>/` are read."))
+                continue
+            left_out = folder.group(1)
+            lost = sorted(path for path in needed if path.startswith(left_out) or left_out.startswith(path))
+            name = left_out.rstrip("/").rsplit("/", 1)[-1]
+            named = sorted(path for path, code in texts if name in code)
+            if lost:
+                out.append((where, (
+                    f"`{job}` leaves `{left_out}` out of its checkout, and the browser suite needs `{lost[0]}`.\n"
+                    "  Its cases would meet a missing file, or pass without it.")))
+            elif named:
+                out.append((where, (
+                    f"`{job}` leaves `{left_out}` out of its checkout, and `{named[0]}` names `{name}`.\n"
+                    "  A case that reads it would meet a missing file, or skip.")))
+    return out
+
+
+def shard_checkout_findings(flows: Iterable[Tuple[str, str, Optional[str]]], needed: Iterable[str],
+                            texts: Iterable[Tuple[str, str]]) -> List[Tuple[str, str]]:
+    """Every job that runs the browser suite, as (file, job, workflow text or None for no such file)."""
+    out: List[Tuple[str, str]] = []
+    needed, texts = list(needed), list(texts)
+    for where, job, text in flows:
+        block = _yaml_job_block(text, job) if text is not None else None
+        if block is None:
+            out.append((where, f"has no `{job}` job, so what its checkout leaves out is unknown."))
+        else:
+            out.extend(sparse_checkout_findings(where, job, block, needed, texts))
+    return out
+
+
+#: The jobs that run the browser suite, by workflow file.
+SHARD_JOBS = (("checks.yml", "design-check"), ("try.yml", "specs"))
 
 
 def check_browser_scope(report: Report) -> None:
@@ -1564,6 +1680,14 @@ def check_browser_scope(report: Report) -> None:
                 "  no browser, and the green would be believed.")))
 
     for where, message in browser_gate_findings(read(CHECK_WORKFLOW)):
+        findings.append(Finding(where, message))
+    flows = [(rel(CHECK_WORKFLOW.with_name(name)), job,
+              read(CHECK_WORKFLOW.with_name(name)) if exists(CHECK_WORKFLOW.with_name(name)) else None)
+             for name, job in SHARD_JOBS]
+    needed = seen | {str(entry["path"]).split("*")[0] for entry in scope}
+    texts = [(rel(path), _blank_ts_comments(read(path)))
+             for path in _walk(APP_TESTS, (".ts", ".tsx")) + _walk(APP_SRC, (".ts", ".tsx"))]
+    for where, message in shard_checkout_findings(flows, needed, texts):
         findings.append(Finding(where, message))
 
     report.add("browser scope", MECHANICAL, findings,

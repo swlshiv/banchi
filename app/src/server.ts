@@ -34,6 +34,7 @@ import type {
   CatalogLookup,
   ReviewAnswer,
   CardAim,
+  LeftCard,
   SaleResult,
   SearchResult,
   ServerStatus,
@@ -328,6 +329,11 @@ export const PHOTO_ALREADY_STORED = 'photo_already_stored'
 export function moveInTheWay(refusal: unknown): CardAim | null {
   const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
   return (data as { readonly undo_move?: CardAim } | null | undefined)?.undo_move ?? null
+}
+/** The card that left, which a move was refused over, where the server names it. Reads a thrown error. */
+export function cardThatLeft(refusal: unknown): LeftCard | null {
+  const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
+  return (data as { readonly left?: LeftCard } | null | undefined)?.left ?? null
 }
 /** Did the server answer an undo with a refusal (a 4xx) rather than fail or time out? The same press can clear a
  *  network failure, a 5xx, or a busy store (a `retry` failure), so those keep the pull for another try. Any other
@@ -2078,7 +2084,19 @@ export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_tak
  * denial of service you write by accident — and it is why the hook below never sends one.
  */
 export async function search(q: string): Promise<SearchResult> {
-  return (await request(`/search?q=${encodeURIComponent(q)}`, NO_CACHE)) as SearchResult
+  const answer = (await request(`/search?q=${encodeURIComponent(q)}`, NO_CACHE)) as SearchResult
+  for (const group of answer.groups ?? []) for (const copy of group.copies) copy.place ??= unreadPlace(copy.key)
+  return answer
+}
+
+/* `_copy_row` keeps a copy whose place will not render and sends `place: null` for it. This stands in and claims no
+   place: no label, no section, no fraction. `box` and `index` are the store key's two halves, which a write aims by. */
+function unreadPlace(key: string): Place {
+  const [box, index] = key.split('/')
+  return {
+    label: null, box: Number(box), index: Number(index), slot: null, section: null, card: null,
+    box_name: null, section_start: 0, section_end: null, box_total: 0, fraction: null,
+  }
 }
 
 /**
@@ -2713,15 +2731,15 @@ export async function preflightRun(send: RunSend): Promise<RunPreflight> {
   })) as RunPreflight
 }
 
-/** The cards a spend over this selection would buy: photographed, and held by no live claim.
- *  FREE, decodes nothing, and writes nothing. Review's Identify strip counts, prices and spends this one list
- *  (D291), so the press can never buy a card the strip did not name. */
-export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number }> {
+/** The cards a spend over this selection would buy (`keys`): photographed, and held by no live claim.
+ *  `held` names the ones a claim holds, and is there only when one does. FREE: it decodes nothing and
+ *  writes nothing. Review's band asks about both lists and its press sends none of the held ones (D291). */
+export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number; held?: string[] }> {
   return (await request('/pipeline/waiting', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(onTheWire({ selection })),
-  })) as { keys: string[]; claimed: number }
+  })) as { keys: string[]; claimed: number; held?: string[] }
 }
 
 /** ONE PRESS IN THE SHAPE THE ROUTE READS, and the selection is the payload rather than a field
@@ -2875,6 +2893,23 @@ export async function releaseSubmission(receipt: string): Promise<ClaimRelease> 
   })) as ClaimRelease
 }
 
+/** Free a live claim the server cannot read, by key. `restoreUnreadableSubmission` undoes it. */
+export async function releaseUnreadableSubmission(key: string): Promise<SubmissionClaims> {
+  return (await request(`/pipeline/submissions/unreadable/${encodeURIComponent(key)}/release`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  })) as SubmissionClaims
+}
+
+export async function restoreUnreadableSubmission(key: string): Promise<SubmissionClaims> {
+  return (await request(`/pipeline/submissions/unreadable/${encodeURIComponent(key)}/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })) as SubmissionClaims
+}
+
 /** `POST /pipeline/runs/<name>/collect`: save the answers of a run whose batch was sent and not collected.
  *  It sends nothing new and costs nothing. */
 export async function collectRun(name: string): Promise<RunStarted> {
@@ -2930,6 +2965,10 @@ export function forgetPricing(): void {
 const PRICING_TABLE_TTL_MS = 5 * 60_000
 const pricingTables = new Map<string, { at: number; table: PricingPayload }>()
 
+/** What the live check counted. A preview counts what it would correct and record. A write also counts
+ *  the listings it left as they were: `held`, published too recently, and `kept`, newer in the store. */
+type LiveCounts = { copies: number; recorded: number; held?: number; kept?: number }
+
 /**
  * The whole store against one live TCGplayer export — the fourth command, unscoped (D87).
  *
@@ -2945,7 +2984,7 @@ export async function reconcileLive(
    *  already holds (D104). Never both — the route refuses rather than guessing. */
   file: CsvUpload | null,
   options: { write?: boolean; fetched?: string } = {},
-): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string }> {
+): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; counts?: LiveCounts | null; live_read_at?: string | null }> {
   return (await request('/pipeline/reconcile-live', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2954,7 +2993,7 @@ export async function reconcileLive(
       ...(options.fetched === undefined ? {} : { fetched: options.fetched }),
       write: Boolean(options.write),
     }),
-  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string }
+  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; counts?: LiveCounts | null; live_read_at?: string | null }
 }
 
 /* --------------------------------------------- the standing queues, refreshed store-wide */
@@ -4343,11 +4382,14 @@ export async function fetchOrderPicks(keys: readonly string[]): Promise<OrderPic
  * WRITE-SHAPED BUT WRITES NOTHING, no lock, one snapshot — `fetchOrderPicks`'s own reason.
  */
 export async function walkPlan(keys: readonly string[], cost?: string): Promise<WalkPlan> {
-  return (await request('/orders/walk-plan', {
+  const plan = (await request('/orders/walk-plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(cost === undefined ? { keys } : { keys, cost }),
   })) as WalkPlan
+  /* A take lists every copy on hand, so one may stand in a box whose place will not render (`unreadPlace`). */
+  for (const stop of plan.stops ?? []) for (const take of stop.takes) for (const copy of take.copies) copy.place ??= unreadPlace(copy.key)
+  return plan
 }
 
 /**

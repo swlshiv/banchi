@@ -10,8 +10,14 @@
    its own, so no tile moves when it arrives. */
 .sets-bar { display: flex; align-items: stretch; gap: var(--bn-4); }
 .sets-bar > .sets-controls { flex: 0 1 22rem; min-width: 0; width: 22rem; }
-.sets-said { flex: 1 1 0; min-width: 0; max-width: 30rem; contain: size; display: flex; flex-direction: column; }
+.sets-said { flex: 1 1 0; min-width: 0; max-width: 30rem; contain: size; container-type: inline-size; display: flex; flex-direction: column; }
 .sets-said > .bn-notice { padding-block: var(--bn-1); }
+/* A full disk or a damaged store says what to do, and only those two draw a body. The sentence stands beside the press,
+   on tight lines, so it stays in the bar. "What the server said" would repeat it there, so it is not drawn. */
+.sets-said > .bn-notice:has(.bn-notice-body) { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--bn-2); }
+.sets-said > .bn-notice:has(.bn-notice-body) .bn-notice-text { grid-column: 2; grid-row: 1; min-height: 0; padding-block: 0; line-height: var(--bn-lh-snug); }
+.sets-said > .bn-notice:has(.bn-notice-body) .bn-notice-action { grid-column: 3; grid-row: 1; }
+.sets-said > .bn-notice:has(.bn-notice-body) .bn-notice-said { display: none; }
 @media (max-width: 639px) {
   .sets-bar { flex-direction: column; }
   .sets-bar > .sets-controls { flex: none; width: 100%; }
@@ -20,8 +26,8 @@
 
 .sets-picker { max-width: 22rem; width: 100%; }
 
-/* ONE LINE FOR THE MARK, THE HEIGHT OF A PILL, ON EVERY TILE (D313). */
-.sets-tile-mark { min-block-size: var(--bn-pill-h); display: flex; max-width: 100%; }
+/* TWO MARK LINES, EACH THE HEIGHT OF A PILL, ON EVERY TILE (D313). */
+.sets-tile-mark { min-block-size: calc(2 * var(--bn-pill-h) + var(--bn-1)); display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-1); max-width: 100%; }
 /* A wanted tile's mark never wraps, and the buyer's name ends in an ellipsis. */
 .sets-tile-mark > .bn-pill { max-width: 100%; min-width: 0; }
 .sets-tile-mark .bn-icon { flex: none; }

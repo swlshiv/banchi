@@ -19,7 +19,7 @@ from .core import EXPECTED_EMPTY, Finding, MECHANICAL, Report, Row, _sibling, ex
 from .dispatch import check_subject_counts
 from .harness_criteria import _CRITERION_BAR, _harness_claim_findings
 from .hygiene import _prose_blanked
-from .registry_scopes import CHECK_WORKFLOW, _SCOPE_STEP_RE, _repo_literals, _yaml_job_block, browser_gate_findings
+from .registry_scopes import CHECK_WORKFLOW, _SCOPE_STEP_RE, _repo_literals, _yaml_job_block, SHARD_JOBS, browser_gate_findings, shard_checkout_findings, sparse_checkout_findings
 from .screens import _S9_BRACKET
 
 
@@ -101,13 +101,28 @@ def run(ok) -> None:
 
     _gate_closed = _in_job(
         "design-check",
-        "RUN: ${{ needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false'",
-        "RUN: ${{ needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run == 'true'",
+        "RUN: ${{ github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false')",
+        "RUN: ${{ github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run == 'true')",
         "fail-closed spelling in the gate step",
     )
     ok(any("gate step does not read `needs.browser-scope.outputs.run != 'false'`" in m
            for _, m in browser_gate_findings(_gate_closed)),
        "the fail-closed spelling in the gate step is refused by name")
+    # A MERGE QUEUE RUN TAKES NO "NOTHING TO RUN". Each expression is computed for a queue run whose
+    # scope answer is `false`, whose spec list is one file and whose tree reads as passed already.
+    for _key, _old, _new, _names in (
+        ("gate", "RUN: ${{ github.event_name == 'merge_group' || (", "RUN: ${{ (", "`RUN`"),
+        ("matrix", "fromJSON((github.event_name == 'merge_group' || (", "fromJSON(((", "`shard`"),
+        ("spec list", "SPECS: ${{ github.event_name != 'merge_group' && ", "SPECS: ${{ ", "`SPECS`"),
+        ("gate on the wrong event", "RUN: ${{ github.event_name == 'merge_group'",
+         "RUN: ${{ github.event_name == 'push'", "`RUN`"),
+    ):
+        _obeys = browser_gate_findings(_in_job("design-check", _old, _new, f"queue-run {_key}"))
+        ok(any("on a merge queue run" in m and _names in m for _, m in _obeys),
+           f"a {_key} that obeys the scope answer on a merge queue run is refused")
+    _unread = browser_gate_findings(_in_job(
+        "design-check", "RUN: ${{ github.event_name == 'merge_group'", "RUN: ${{ contains('merge_group', 'm')", "unread gate"))
+    ok(any("`RUN` could not be read" in m for _, m in _unread), "a gate the reader cannot compute is a finding, never a pass")
     _heavy_if = "${{ !cancelled() && needs.scope.outputs.pr_full != 'false' }}"
     _record_if = "${{ needs.scope.outputs.pr_full != 'false' }}"
     _design = _yaml_job_block(_workflow, "design-check") or ""
@@ -128,7 +143,7 @@ def run(ok) -> None:
        "a later step that does not read steps.gate.outputs.run is refused, and named")
     # The real shape: the head's gate reads clean, and each text the three mutations above change is in it.
     _anchors = (
-        "RUN: ${{ needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false'",
+        "RUN: ${{ github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false')",
         f"    if: {_heavy_if}",
         "if: steps.gate.outputs.run == 'true'\n        run: npm ci --prefix app",
     )
@@ -137,6 +152,36 @@ def run(ok) -> None:
         "the branch's real gate reads clean, and every text the three mutations change is in it",
         "\n".join(m for _, m in _gate),
     )
+    # WHAT A BROWSER SHARD LEAVES OUT OF ITS CHECKOUT is nothing the suite needs.
+    _suite = {"app/", "scripts/suite-lock.py", "Makefile"}
+
+    def _sparse(text):
+        return [m for _, m in sparse_checkout_findings("w", "design-check", text, _suite)]
+
+    ok("!/demo-assets/" in _design and not _sparse(_design), "the live shard checkout leaves out only what the suite does not need", str(_sparse(_design)))
+    for _left_out, _lost in (("app/", "app/"), ("app/tests/", "app/"), ("scripts/", "scripts/suite-lock.py")):
+        ok(any(f"needs `{_lost}`" in m for m in _sparse(_design.replace("!/demo-assets/", f"!/{_left_out}"))),
+           f"a shard checkout with no `{_left_out}` is refused, naming what the suite needs")
+    ok(any("Only `/*`" in m for m in _sparse(_design.replace("!/demo-assets/", "!*.json"))), "a sparse-checkout line that is no folder is refused")
+    ok(any("cannot read" in m for m in _sparse(_design.replace("sparse-checkout: |", "sparse-checkout: app"))),
+       "a sparse-checkout written another way is a finding, never a pass")
+    ok(any("needs `app/`" in m for m in _sparse(_design.replace("            !/demo-assets/\n", "\n            !/app/\n"))),
+       "a line after a blank one is read, as the action reads it")
+    _joined = [("app/tests/x.spec.ts", "readFileSync(join(HERE, '..', '..', 'demo-assets', 'cards.json'))")]
+    ok(any("`app/tests/x.spec.ts` names `demo-assets`" in m
+           for _, m in sparse_checkout_findings("w", "design-check", _design, _suite, _joined)),
+       "a spec that joins the path of a left-out folder from pieces is refused")
+    _texts = {name: read(CHECK_WORKFLOW.with_name(name)) for name, _job in SHARD_JOBS}
+    ok(not shard_checkout_findings([(n, j, _texts[n]) for n, j in SHARD_JOBS], _suite, []),
+       "each job that runs the browser suite leaves out only what the suite does not need")
+    for _flow, _job in SHARD_JOBS:
+        _broken = {**_texts, _flow: _texts[_flow].replace("!/demo-assets/", "!/app/")}
+        ok(any(w == _flow and "needs `app/`" in m
+               for w, m in shard_checkout_findings([(n, j, _broken[n]) for n, j in SHARD_JOBS], _suite, [])),
+           f"`{_job}` of {_flow} with no `app/` is refused")
+    ok(any("has no `specs` job" in m for _, m in shard_checkout_findings([("try.yml", "specs", None)], _suite, [])),
+       "a missing workflow is a finding")
+
     # THE PASS RECORDER, READ OFF ITS OWN STEPS (D136, D141). The record job is a needed job: its
     # only job-level `if:` is the `pr_full` clause, with no status function, and its gate step computes
     # `record` from the six conditions below. Every later step that writes a pass record

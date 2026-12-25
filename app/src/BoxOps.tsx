@@ -8,6 +8,7 @@ import type {
   BoxDeleteResult,
   BoxRecord,
   GameEntry,
+  LeftCard,
   BoxListingPlan,
   BoxListingRow,
   BoxPhotoPlan,
@@ -33,6 +34,7 @@ import {
   releaseBoxListings,
   updateBox,
   cardAim,
+  cardThatLeft,
   sectionGoneLine,
 } from './server'
 import { nonEmptySections, spansOf } from './position'
@@ -301,10 +303,13 @@ export function BoxOps({
   open,
   onClose,
   onMoved,
+  onCardLeft,
 }: {
   record: BoxRecord
   /** The cards a Move from this sheet took. */
   onMoved?: (taken: readonly MovedCard[]) => void
+  /** A Move refused because one of its `picked` cards was sold, retired or moved: the screen names it and leads there. */
+  onCardLeft?: (left: LeftCard, picked: number) => void
   /** The box's on-hand cards by section, for narrowing a Move or a Claims write inside its own
    *  sheet. The default is the whole box; the scope sentence on the control says which. */
   cards?: readonly PickGroup[]
@@ -491,14 +496,25 @@ export function BoxOps({
     setRefused(null)
     setSectionTrouble(null)
     const result = await write(() =>
-      afterWrite(() =>
-        moveCards(record.box, selection.length > 0 ? picked() : null, toBox, {
-          div: sectionDiv as string,
-          layoutToken: moveTargetToken as string,
-        }),
-      ),
+      afterWrite(async () => {
+        try {
+          return await moveCards(record.box, selection.length > 0 ? picked() : null, toBox, {
+            div: sectionDiv as string,
+            layoutToken: moveTargetToken as string,
+          })
+        } catch (err) {
+          const left = cardThatLeft(err)
+          if (left === null || onCardLeft === undefined) throw err
+          return { left }
+        }
+      }),
     )
-    if (result !== null) {
+    if (result !== null && 'left' in result) {
+      /* The sheet goes, so the toast's press can walk to the card. */
+      closeEdit()
+      onClose()
+      onCardLeft?.(result.left, selection.length)
+    } else if (result !== null) {
       onMoved?.(result.cards.map((card) => ({ key: card.moved, cid: ticks?.get(card.index) ?? onScreen.get(card.index) ?? '' })))
       setMoved(result)
       setEditing(null)
@@ -1040,6 +1056,16 @@ export type ClaimPatch = {
   note?: string | null
 }
 
+/** Each claim's name on screen, for the editor's row and for the receipt of a write. */
+export const CLAIM_LABELS: Readonly<Record<keyof ClaimPatch, string>> = {
+  game: 'Game',
+  setHint: 'Set Hint',
+  variant: 'Finish',
+  rarityClaim: 'Rarity',
+  product: 'Product',
+  note: 'Note',
+}
+
 export function ClaimEditor({
   scope,
   scopeLabel,
@@ -1121,10 +1147,25 @@ export function ClaimEditor({
   const showsProduct = productGame !== null && key === productGame && productList.length > 0
   const picked = productList.find((candidate) => candidate.key === product) ?? null
   const isArmed = (field: ClaimField) => armed.includes(field)
-  const arm = (field: ClaimField, on: boolean) =>
+  /* The rows that typing switched on. A press on a switch makes the row the person's own. */
+  const [armedByTyping, setArmedByTyping] = useState<readonly ClaimField[]>([])
+  const arm = (field: ClaimField, on: boolean) => {
+    setArmedByTyping((held) => held.filter((f) => f !== field))
     setArmed((held) =>
       on ? [...held.filter((f) => f !== field), field] : held.filter((f) => f !== field),
     )
+  }
+  /* Typing in a text field switches its row on, so Apply never ignores what was typed. Erasing the text switches such
+     a row off again: an empty field is a request to clear only on a row the person switched on. */
+  const typed = (field: ClaimField, set: (next: string) => void) => (next: string) => {
+    set(next)
+    if (next.trim() === '') {
+      if (armedByTyping.includes(field)) arm(field, false)
+    } else if (!isArmed(field)) {
+      arm(field, true)
+      setArmedByTyping((held) => [...held, field])
+    }
+  }
 
   /* A ROW THAT IS NOT DRAWN IS NOT ARMED. Arm Product against the code-card game, change the
      game select to Pokemon, and without this the row is gone from the screen while its claim
@@ -1160,7 +1201,7 @@ export function ClaimEditor({
         <FailureNotice failure={gamesFailure} title="Could not read the game list." onRetry={askGames} busy={gamesBusy} retryLabel="Try Again" compact />
       )}
 
-      <ClaimRow field="game" label="Game" armed={isArmed('game')} onArm={arm} says="required — nothing to clear it to">
+      <ClaimRow field="game" label={CLAIM_LABELS.game} armed={isArmed('game')} onArm={arm} says="required — nothing to clear it to">
         <Select
           label="Game"
           value={entries === null ? null : key}
@@ -1170,13 +1211,13 @@ export function ClaimEditor({
         />
       </ClaimRow>
 
-      <ClaimRow field="setHint" label="Set Hint" armed={isArmed('setHint')} onArm={arm} says="leave empty to clear it">
-        <PlainInput value={setHint} onChange={setSetHint} placeholder="ME01" label="Set Hint" mono />
+      <ClaimRow field="setHint" label={CLAIM_LABELS.setHint} armed={isArmed('setHint')} onArm={arm} says="leave empty to clear it">
+        <PlainInput value={setHint} onChange={typed('setHint', setSetHint)} placeholder="ME01" label="Set Hint" mono />
       </ClaimRow>
 
       <ClaimRow
         field="variant"
-        label="Finish"
+        label={CLAIM_LABELS.variant}
         armed={isArmed('variant')}
         onArm={arm}
         says="none chosen clears it, and the ladder infers the finish instead"
@@ -1212,7 +1253,7 @@ export function ClaimEditor({
         )}
       </ClaimRow>
 
-      <ClaimRow field="rarityClaim" label="Rarity" armed={isArmed('rarityClaim')} onArm={arm} says="none chosen clears it">
+      <ClaimRow field="rarityClaim" label={CLAIM_LABELS.rarityClaim} armed={isArmed('rarityClaim')} onArm={arm} says="none chosen clears it">
         {(entry?.rarities ?? []).length === 0 ? (
           <p className="boxops-machine">
             {entry === null ? 'rarities: unread' : `rarities: none for ${entry.display}`}
@@ -1245,7 +1286,7 @@ export function ClaimEditor({
       {!showsProduct ? null : (
         <ClaimRow
           field="product"
-          label="Product"
+          label={CLAIM_LABELS.product}
           armed={isArmed('product')}
           onArm={arm}
           says="which sealed product the stack came out of — none chosen clears it"
@@ -1269,8 +1310,8 @@ export function ClaimEditor({
         </ClaimRow>
       )}
 
-      <ClaimRow field="note" label="Note" armed={isArmed('note')} onArm={arm} says="free text — the only handle an unidentified card has">
-        <PlainInput value={note} onChange={setNote} placeholder="blue-eyes, japanese" label="Note" />
+      <ClaimRow field="note" label={CLAIM_LABELS.note} armed={isArmed('note')} onArm={arm} says="free text — the only handle an unidentified card has">
+        <PlainInput value={note} onChange={typed('note', setNote)} placeholder="blue-eyes, japanese" label="Note" />
       </ClaimRow>
 
       {!showsProduct ? null : (

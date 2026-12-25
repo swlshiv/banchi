@@ -32,9 +32,17 @@
 /* The list takes what the band leaves it, and it is the only thing in this column that does
    — D313 fixed the band's height and made the list the part that gives. The location card was
    `flex: none` beside it until D119 deleted the card. */
-.inventory-copies > .card-locations, .inventory-copies > .inventory-list > .card-locations, .inventory-copies > .inventory-held > .card-locations { flex: 1 1 auto; min-height: 0; }
+.inventory-copies > .card-locations, .inventory-list > .card-locations, .inventory-held > .card-locations { flex: 1 1 auto; min-height: 0; }
 /* The one list's wrapper is the list's own flex slot, so the answer, the held list and the known copy share one box (D313). */
 .inventory-list, .inventory-held { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; }
+.inventory-slot { display: contents; }
+/* A search and an orders read that failed for one cause: the list is inert and holds the card's own copy, so the one
+   notice lies on it, under the room for a place line of two lines, which a long box name takes (the stack
+   `.browse-unread` uses). The place stays readable and nothing moves. The tint is see-through, so the notice sits on
+   the surface color. */
+.inventory-stuck { display: grid; grid-template-rows: minmax(0, 1fr); flex: 1 1 auto; min-width: 0; min-height: 0; }
+.inventory-stuck > * { grid-area: 1 / 1; min-width: 0; }
+.inventory-stuck > .bn-notice { align-self: start; z-index: 1; margin: calc(var(--bn-3) + 2 * var(--bn-5)) var(--bn-2) 0; padding-block: var(--bn-2); background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); box-shadow: var(--bn-shadow-2); }
 /* The lone card's notice sits under the list and is its own size, not the list's. */
 .inventory-copies > .inventory-lone { flex: none; }
 
@@ -48,6 +56,10 @@
 .inventory-copies .card-locations-state > .bn-notice-compact { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--bn-2); flex: 1 1 auto; min-width: 0; padding: 0 0 0 var(--bn-2); }
 .inventory-copies .card-locations-state > .bn-notice-compact .bn-notice-text { grid-column: 2; grid-row: 1; min-height: 0; padding-block: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inventory-copies .card-locations-state > .bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 1; }
+/* A full disk or a damaged store says what to do, and only those two draw a body. That sentence wraps and is read
+   whole. The notice takes the two row gaps around its line, so the row keeps its height. */
+.inventory-copies .card-locations-state > .bn-notice-compact:has(.bn-notice-body) { margin-block: calc(-1 * var(--bn-2)); padding-block: 0; }
+.inventory-copies .card-locations-state > .bn-notice-compact:has(.bn-notice-body) .bn-notice-text { white-space: normal; overflow: visible; font-size: var(--bn-fs-xs); line-height: var(--bn-lh-snug); }
 
 /* A refused Move takes the place of the intro line and the Box press. They keep their room, unseen, so the
    dialog keeps its size. */
