@@ -227,9 +227,9 @@ export function ToastLine({ current, states }: { readonly current: string; reado
    A refusal stays until dismissed, so it must not stand on a title or a control of the dialog or sheet on
    top. The stack is never moved in the tree (that restarts each drain bar and reads each alert again) and
    takes no room in the dialog (that moves its buttons). It stands where it hides least: in its corner, in the
-   window beside the panel, or above the panel's foot, as a column or as one cell. The title and the presses
-   outside the body weigh most, then a receipt's Undo behind a newer toast, then the body's presses, then
-   pictures and words. */
+   window beside the panel, or above the panel's foot, as a column, as one cell, or as one cell with a receipt's
+   Undo apart under it. The title and the presses outside the body weigh most, then a receipt's Undo behind a
+   newer toast, then the body's presses, then pictures and words. */
 
 const BODY = '.bn-overlay-body, .inv-dialog-body, .inv-sheet-body, .runs-composer-body'
 const FOOT = '.bn-overlay-foot, .inv-dialog-foot, .runs-composer-foot'
@@ -245,14 +245,18 @@ const SIDE = 16
 const WIDEST = 380
 /** The narrowest the stack stands beside a panel: its width on Capture (`CaptureScreen.css`). */
 const NARROWEST = 250
-/** Where the stack may stand. The earlier one wins a tie. */
+/** Where the stack may stand, and how. `apart` is one cell for all but the receipts that still have their Undo, which
+ *  stand under it. The earlier one wins a tie. */
 const PLACES = [
-  { at: 'corner', cell: false },
-  { at: 'beside', cell: false },
-  { at: 'corner', cell: true },
-  { at: 'beside', cell: true },
-  { at: 'over', cell: false },
-  { at: 'over', cell: true },
+  { at: 'corner', as: 'column' },
+  { at: 'beside', as: 'column' },
+  { at: 'corner', as: 'apart' },
+  { at: 'beside', as: 'apart' },
+  { at: 'corner', as: 'cell' },
+  { at: 'beside', as: 'cell' },
+  { at: 'over', as: 'column' },
+  { at: 'over', as: 'apart' },
+  { at: 'over', as: 'cell' },
 ] as const
 
 /** The dialog or sheet on top, as the overlay stack tells it (`kit/overlay.tsx`). */
@@ -286,6 +290,11 @@ function contentEnd(body: HTMLElement): number {
   return content.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop + parseFloat(getComputedStyle(body).paddingBottom)
 }
 
+/** A standing receipt whose Undo can still be pressed. A faded one offers none. */
+function hasUndo(toast: Element): boolean {
+  return toast.matches('.bn-toast-receipt:not([data-leaving])') && toast.querySelector(':scope > button.bn-toast-action') !== null
+}
+
 /** What the stack hides where it stands, as one number in which one of a heavier kind outweighs any count of
  *  the lighter ones. What has scrolled out of view is not hidden. */
 function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null): number {
@@ -299,9 +308,9 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null)
   }
   const drawn = [...panel.querySelectorAll(`h2, ${PRESS}, ${PICTURE}`)].filter((el) => el !== body && under(el, el.getBoundingClientRect()))
   const outside = drawn.filter((el) => !inBody(el) && el.matches(`h2, ${PRESS}`)).length
-  /* In one cell the newest standing toast is in front. A faded one hides no Undo and offers none. */
-  const behind = [...stack.querySelectorAll('.bn-toast:not([data-leaving])')].slice(0, -1)
-  const undo = stack.matches('[data-cell]') ? behind.filter((el) => el.matches('.bn-toast-receipt') && el.querySelector(':scope > button.bn-toast-action') !== null).length : 0
+  /* In one cell the newest standing toast is in front of the others there. One that stands apart is not behind it. */
+  const behind = [...stack.querySelectorAll('.bn-toast:not([data-leaving], [data-apart])')].slice(0, -1)
+  const undo = stack.matches('[data-cell]') ? behind.filter(hasUndo).length : 0
   let presses = drawn.filter((el) => inBody(el) && el.matches(PRESS)).length
   /* Nothing makes room under a corner, so a body that scrolls there hides one press at least. */
   if (!stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && crosses(at, view)) presses = Math.max(presses, 1)
@@ -334,6 +343,7 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   stack?.removeAttribute('data-beside')
   stack?.removeAttribute('data-cell')
   stack?.removeAttribute('style')
+  stack?.querySelectorAll('[data-apart]').forEach((toast) => toast.removeAttribute('data-apart'))
   if (panel === null) return
   const body = panel.querySelector<HTMLElement>(BODY)
   /* A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only
@@ -352,13 +362,17 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
       .map((el) => el.getBoundingClientRect())
       .filter((box) => box.height > 0)
       .sort((a, b) => b.top - a.top)
+  const receipts = [...stack.querySelectorAll('.bn-toast')].filter(hasUndo)
   /* Puts the stack in one place. Returns the room the body then needs at its end, or null where the place does
-     not exist: too little width beside the panel, or a stack that would reach above the window or the body. */
-  const arrange = ({ at: where, cell }: (typeof PLACES)[number]): number | null => {
+     not exist: no receipt to stand apart, too little width beside the panel, or a stack that would reach above
+     the window or the body. */
+  const arrange = ({ at: where, as }: (typeof PLACES)[number]): number | null => {
+    if (as === 'apart' && receipts.length === 0) return null
+    for (const receipt of receipts) receipt.toggleAttribute('data-apart', as === 'apart')
     stack.removeAttribute('style')
     stack.toggleAttribute('data-over', where === 'over')
     stack.toggleAttribute('data-beside', where === 'beside')
-    stack.toggleAttribute('data-cell', cell)
+    stack.toggleAttribute('data-cell', as !== 'column')
     if (where === 'corner') return 0
     /* The window's usable right and bottom edges, without a scrollbar's gutter. Inline, so it wins over
        each screen's own place for the stack. */

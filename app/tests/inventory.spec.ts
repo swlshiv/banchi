@@ -12779,6 +12779,13 @@ for (const [panel, width, height, refusals] of [
       await expect(card, 'the Retire dialog draws no card block').toBeVisible()
       expect.soft(await covered(page, [['the photo, section and card number', card]]), 'standing toasts cover the card being retired').toEqual([])
     }
+    /* The refusals share one place in the window's corner and the receipt stands under them, so the dialog is free. */
+    if (panel === 'Retire' && height === 1180) {
+      const reasons = await page.locator('.inventory-retire-reason').all()
+      expect.soft(await covered(page, reasons.map((at, i): Control => [`reason ${i + 1}`, at])), 'standing toasts cover these reasons').toEqual([])
+      const shown = page.locator('.bn-toasts .bn-toast-close').last()
+      await expect.soft(shown, 'the newest refusal cannot be dismissed').toBeVisible()
+    }
     await page.locator('.bn-toasts .bn-toast-receipt button.bn-toast-action').click({ timeout: 3000 })
     expect(await page.evaluate(() => (window as unknown as { undone?: boolean }).undone), 'the click did not reach the receipt’s Undo').toBe(true)
   })
