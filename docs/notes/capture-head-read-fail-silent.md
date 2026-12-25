@@ -1,1 +1,0 @@
-- capture-head-read-fail-silent: when `CaptureScreen` cannot read the newest card of a box, its undo row is dropped and no message says why.

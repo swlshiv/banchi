@@ -106,7 +106,8 @@ cards. An Elite Trainer Box yields one ETB code. The operator feeds a stack from
 can see the box it came from. The camera cannot.
 
 So the product joins `game`, `set_hint`, `metadata_finish` and `rarity_claim` as a **capture
-claim** in D21's sense. It is client state, resent with every capture. It is written to the
+claim** in D21's sense. It belongs to the `pokemon_code` game: under any other game it is dropped.
+`None` in the picker clears it. It is client state, resent with every capture. It is written to the
 record and the sidecar, and it is correctable afterwards on the card that got it wrong. One
 picker replaces a fiducial crop, an OCR engine, a whitelist, a fuzzy matcher and a hand-built SKU
 table. No public list of code-card SKU strings exists, official or community. A GitHub code
