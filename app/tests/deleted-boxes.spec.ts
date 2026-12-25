@@ -313,6 +313,18 @@ test.describe('two deleted boxes that had the same number', () => {
       expect(new Set(heads).size, `two groups read the same: ${heads.join(' / ')}`).toBe(2)
       for (const head of heads) expect(head, 'the box’s name is gone from its head').toContain('Box 12')
     })
+
+    test(`two boxes of one name deleted in the same minute still read apart, ${what}`, async ({ page }) => {
+      await openInventory(page, [
+        buried('Volcanion', 'Box 12', trades, 1, '2026-09-26T12:00:01.000+00:00'),
+        buried('Eiscue', 'Box 12', bulk ?? null, 1, '2026-09-26T12:00:30.000+00:00'),
+      ])
+      await page.getByRole('button', { name: 'Records from deleted boxes' }).click()
+      const heads = page.getByRole('list', { name: 'Records from deleted boxes' }).locator('.browse-secttitle')
+      await expect(heads).toHaveCount(2)
+      const said = await heads.allTextContents()
+      expect(new Set(said).size, `two groups read the same: ${said.join(' / ')}`).toBe(2)
+    })
   }
 })
 
@@ -528,3 +540,23 @@ test.describe('#/inventory names where a moved card came from', () => {
     await expect(page.locator('.browse-fact', { hasText: 'Moved from' })).toHaveCount(0)
   })
 })
+
+for (const width of [1440, 820]) {
+  test(`a deleted box’s head with its delete date and time keeps to one line at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const buried = (name: string, at: string) => ({ ...departed({ how: 'sold', name, box: 12, index: 1, boxName: 'Old rares', buried: true }), buried_at: at })
+    await openInventory(page, [buried('Volcanion', '2026-09-26T12:00:00+00:00'), { ...buried('Eiscue', '2026-09-26T18:30:00+00:00'), box: 13 }])
+    await page.getByRole('button', { name: 'Records from deleted boxes' }).click()
+    const heads = page.getByRole('list', { name: 'Records from deleted boxes' }).locator('.browse-secttitle')
+    await expect(heads).toHaveCount(2)
+    await settleMotion(page)
+    for (const head of await heads.all()) {
+      const lines = await head.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return new Set([...range.getClientRects()].map((r) => Math.round((r.top + r.bottom) / 8))).size
+      })
+      expect(lines, `the head wraps: ${await head.textContent()}`).toBe(1)
+    }
+  })
+}

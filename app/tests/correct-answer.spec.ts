@@ -276,6 +276,7 @@ test('the listing-correction control is reachable on #/inventory for a card not 
   await expect(toast).toBeVisible()
   await expect(toast).toContainText('8937370')
   await expect(toast).toContainText('8925897')
+  await expect(toast, 'the corrected toast does not say where the card is').toContainText('Box 2, Section 1, Card 1')
   /* The panel reads the card again by itself, and the screen has no button named reload. */
   /* The note alone: the list of copies draws its own warning over this case's empty search. */
   const note = page.locator('.card-correction-note')

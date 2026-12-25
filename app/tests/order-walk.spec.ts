@@ -1302,7 +1302,7 @@ function shippedPlan(gone: ReadonlySet<string>, aWanted: number, bWanted: number
       section: 2,
       order: 1,
       span: { start: 12, end: 30 },
-      takes: [walkPlanTake({ printing: 'Foil', wanted: aWanted, for: [forRef], copies: shippedCopies(gone, 'A') })],
+      takes: [walkPlanTake({ finish: 'Foil', wanted: aWanted, for: [forRef], copies: shippedCopies(gone, 'A') })],
     }),
     walkPlanStop({
       key: 'box/5/section/1',
@@ -1311,7 +1311,7 @@ function shippedPlan(gone: ReadonlySet<string>, aWanted: number, bWanted: number
       section: 1,
       order: 2,
       span: { start: 1, end: 11 },
-      takes: [walkPlanTake({ printing: 'Foil', wanted: bWanted, for: [forRef], copies: shippedCopies(gone, 'B') })],
+      takes: [walkPlanTake({ finish: 'Foil', wanted: bWanted, for: [forRef], copies: shippedCopies(gone, 'B') })],
     }),
   ].filter((stop) => stop.takes[0]!.wanted > 0)
   return walkPlanOf(stops)

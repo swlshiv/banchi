@@ -1397,7 +1397,7 @@ test('L2 shell: the Fulfiller column does not animate its width (S19)', async ({
    chip arriving wraps. The sidebar is open (it narrows the header); the facts row must stay one pill tall. */
 const HERO_PARTS = ['.browse-hero-head', '.browse-hero-sub', '.browse-hero-side', '.browse-photo-frame', '.card-locations'] as const
 const HINT = 'Spiritforged Unleashed'
-const FOIL_LISTING = { name: 'Volcanion', number: '047', printed_total: '221', printing: 'Foil' }
+const FOIL_LISTING = { name: 'Volcanion', number: '047', printed_total: '221', finish: 'Foil' }
 for (const width of [1440, 820]) for (const wide of [false, true]) {
   test(`held frame: marking a copy sold and undoing it moves nothing in the card header${wide ? ', wide face' : ''}, at ${width}`, async ({ page }) => {
     test.setTimeout(120_000)

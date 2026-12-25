@@ -508,6 +508,7 @@ test.describe('#/product — the per-product view', () => {
       } else {
         await expect(section, 'the section does not say there is no saved market').toContainText(/no saved market/i)
         await expect(section, 'the section says the file holds no sale of this card').not.toContainText(/No sale of this/i)
+        await expect(section, 'the sentence is the long one').not.toContainText(/there is no saved market|your sales are not/i)
       }
     })
   }
