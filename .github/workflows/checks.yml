@@ -583,7 +583,7 @@ jobs:
       - name: Install
         run: npm ci --prefix app
 
-      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job (`Docs audit` is one too, in `records`). No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
+      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job (job `records` holds one more, and its name must not stand in this job: the tool would then look for the step here). No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
       - name: Unit tests
         run: make unit
 
