@@ -101,11 +101,12 @@ pending"), named `[data-tile]` for the checks.
 | Tile | Title | Note | Tone |
 |---|---|---|---|
 | `priced` | "Every card is priced", or "N need a price" | "N typed." counts rows with a typed price; "N typed quantity." counts quantities typed on rows; "None typed." when neither. With rows owing a price, "Price Them" shows those rows under the "No price yet" filter. | `ok`, or `warn` (amber) while any row owes a price |
-| `held` | "N held back" | "Not in this send." and "Show Held", which turns on the Held filter. With none held, "None held." | `info` |
+| `held` | "N kept off TCGplayer" | With copies this send takes off (D100): "This send takes off N copies." With none to take off: "Not in this send." With none kept off: "None kept off." | `info` |
 | `ready` | "N ready to go" (copies) | "Copies on M SKUs." (the SKUs the press counts), then "Joins K listings in your store." (the rows at the cap). With none ready: "Nothing ready yet", and no caption unless listings stand. | `accent` while N is above 0, else `idle` |
 
-- The counts are the figures the old line gave. No row moves between tiles (D86, a missing price
-  is unknown, not low).
+- The counts are the figures the old line gave, save the `held` tile's: it also counts a held card
+  still for sale that has no row on the list (D100). No row moves between tiles (D86, a missing
+  price is unknown, not low).
 - Each link clears the search and every other filter first, so it shows the rows its tile counts.
 - The tiles are drawn while the worklist is in flight, pending, above the card's own press (off,
   nothing to send). The bar is the height it will be, so the list lands under it (D313). Each

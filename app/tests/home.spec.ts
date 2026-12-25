@@ -903,6 +903,58 @@ test('after a server restart, an open Home reads a cut-off pricing read again', 
   await expect(say, 'the standing line stayed cut off after the restart').toContainText('send 2 copies to TCGplayer')
 })
 
+/* A RESTART CUTS OFF A MATCH AND CAN FAIL THE NEXT READ OF THE RUNS, which leaves the old list drawn. Whether Home
+ * asks for the match again or not, it must not go on saying one is out, and the counts must be read. */
+for (const listRead of ['is refused', 'lands'] as const) {
+  test(`after a restart cuts a match off, an open Home reads the counts again when the run list ${listRead}`, async ({ page }) => {
+    let boot = 'boot-1'
+    let posted = 0
+    let refusedReads = 0
+    await page.route(/\/status$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'X-Banchi-Boot': boot, 'Access-Control-Expose-Headers': 'X-Banchi-Boot' },
+        body: JSON.stringify(statusWith(0)),
+      }),
+    )
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/pipeline\/pricing(\?|$)/, (route) => (boot === 'boot-1' ? route.fallback() : json(route, mixedWorklist())))
+    await page.route(
+      (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+      (route) => {
+        if (boot === 'boot-1' || route.request().method() !== 'GET') return route.fallback()
+        return json(route, { corpus: { version: 1, policy: { rule: 'match', basis: 'market', sub_threshold: { flat: '0.49' } }, skus: {} }, path: '/tmp/prices.json', revision: 'rev-1' })
+      },
+    )
+    await page.route(/\/pipeline\/runs$/, (route) => {
+      if (boot !== 'boot-1' && listRead === 'is refused') {
+        refusedReads += 1
+        return route.fulfill(REFUSED)
+      }
+      return json(route, { runs: [runRow()] })
+    })
+    /* The first ask is cut off by the restart. A later one, if Home makes it, is answered. */
+    await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
+      posted += 1
+      return posted === 1 ? route.abort() : json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
+    })
+    await page.goto('/#/')
+    const tile = page.locator('a.home-stage[href="#/pricing"]')
+    const note = tile.locator('.home-stage-note')
+    await expect.poll(() => posted).toBe(1)
+    await expect(note, 'the cut-off match left the tile waiting before the restart').toHaveText('nothing to price')
+
+    boot = 'boot-2'
+    const answered = page.waitForResponse(/\/status$/)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await answered
+    if (listRead === 'is refused') await expect.poll(() => refusedReads, { message: 'the run list was not read after the restart' }).toBeGreaterThan(0)
+    await expect(tile, 'the counts stay held after the restart, with no match out').toContainText('to price, 2 ready')
+    await expect(page.locator('.home-standing-say'), 'Home says cards are being matched while nothing is out').not.toContainText('matching cards')
+  })
+}
+
 /* `running` TOOK NOTHING: another tab or a price refresh holds the run's match, so it is still out. */
 test('a match someone else holds stays out on Home, is asked again, and the counts are read when it ends', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
