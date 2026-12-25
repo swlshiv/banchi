@@ -11261,7 +11261,7 @@ test('one list: a new copy with no group on the wire files under Needs You and d
  * so "one line" fails there as a count, with the named cause, and never as a missing element.
  * ---------------------------------------------------------------------------------------------- */
 type MovedRow = { sku: string; name: string; was: string; price: string }
-type LeftRow = { sku: string; name: string; price: string; now: string | null }
+type LeftRow = { sku: string; name: string; price: string; now: string | null; why?: 'unticked' | 'no_tick' }
 const SUGGESTION_LINE = '[class*="send-suggestions"]'
 
 /** Presses Send on the one list with `answer` as the server's reply, at `width`. Returns the wire so a case can read what was sent. */
@@ -11318,6 +11318,39 @@ test('send suggestions: a card with no suggested price now is left out in one se
     'Roaring Moon ex was left out. It has no suggested price now.',
   )
 })
+
+/* NO TICK HELD (`why: 'no_tick'`): nobody need have taken a tick off, so no sentence says one was, or that a price changed. */
+const NO_TICK_IONO: LeftRow = { sku: '9000001', name: 'Iono', price: '12.41', now: null, why: 'no_tick' }
+
+for (const [what, rows, title] of [
+  ['one card', [NO_TICK_IONO], 'Iono was left out. Banchi holds no tick for it at this price now. Tick it in your list and send again.'],
+  ['every card of several', [NO_TICK_IONO, { ...NO_TICK_IONO, sku: '9000004', name: 'Roaring Moon ex' }], '2 cards were left out. Banchi holds no tick for them at their prices now. Tick them in your list and send again.'],
+  ['one card of two', [NO_TICK_IONO, { sku: '9000004', name: 'Roaring Moon ex', price: '5.45', now: '6.10' }], '2 cards were left out. Check your list and send again.'],
+] as const) {
+  test(`send suggestions: ${what} with no tick held is named as that, never as a tick taken off`, async ({ page }) => {
+    await pressSuggestionAnswer(page, { moved: [], left_out: [...rows] })
+    const line = page.locator(SUGGESTION_LINE)
+    await expect(line.locator('.bn-notice-title'), 'the sentence says that no tick is held').toHaveText(title)
+    if (rows.length > 1) {
+      await line.getByRole('button', { name: 'Show 2 Cards' }).click()
+      await expect(page.locator('ul.send-names > li', { hasText: 'Iono' }), 'the fold row says that no tick is held').toContainText(', no tick held')
+    }
+  })
+}
+
+for (const [what, data, title] of [
+  ['every row had its tick taken off', { changed: ['9000001'], no_tick: [] }, 'A tick on this list was taken off in another window, so nothing was sent. Reload the list.'],
+  ['one row has no tick held', { changed: ['9000001'], no_tick: ['9000001'] }, 'Banchi holds no tick for a card on this list at this price now, so nothing was sent. Load the list again and tick it.'],
+  ['one of two rows has no tick held', { changed: ['9000001', '9000002'], no_tick: ['9000001'] }, 'Banchi holds no tick for some cards on this list at their prices now, so nothing was sent. Load the list again and tick them.'],
+] as const) {
+  test(`send suggestions: a refused press where ${what} says so`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, { live: ONE_LIST_LIVE, send: () => ({ status: 409, code: 'suggestion_unticked', data }) })
+    await oneListSend(page).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    await expect(page.locator('.send-failure'), 'the refusal is worded from the rows it names').toContainText(title)
+  })
+}
 
 test('send suggestions: many cards are one sentence that counts each kind, in amber', async ({ page }) => {
   await pressSuggestionAnswer(page, MANY_SUGGESTIONS)
