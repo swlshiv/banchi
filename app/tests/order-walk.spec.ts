@@ -199,6 +199,34 @@ function twoCopyPlan(gone: ReadonlySet<string> = new Set()): WalkPlan {
   return walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: copies.length, copies })] })])
 }
 
+/** The copies the walk has sold and not undone, as `box/index`. `hooks` goes to `open`: a plan read off `sold` lists no
+ *  sold copy, as the server's does (`pipeline/walkplan.py` reads the copies on hand). A plan that still lists one reads to
+ *  the walk as a sale taken back on another screen, which drops that sale's receipt. */
+function followSales() {
+  const sold = new Set<string>()
+  const keysOf = (body: unknown) => (body as { targets: PullTarget[] }).targets.map((one) => `${one.box}/${one.index}`)
+  return {
+    sold,
+    hooks: {
+      onPull: (body: unknown) => keysOf(body).forEach((key) => sold.add(key)),
+      onUndo: (body: unknown) => keysOf(body).forEach((key) => sold.delete(key)),
+    },
+  }
+}
+
+/** `plan` with every box renamed. A case serves this from its Undo on, and waits for the screen to say the new name
+ *  (`undoReadDrawn`): the plan read the Undo sends, a moment later, has then landed and is drawn. */
+const RENAMED = 'Vintage'
+const renamedBoxes = (plan: WalkPlan): WalkPlan => ({
+  ...plan,
+  stops: plan.stops.map((stop) => ({
+    ...stop,
+    box_name: RENAMED,
+    takes: stop.takes.map((take) => ({ ...take, copies: take.copies.map((copy) => ({ ...copy, place: { ...copy.place, box_name: RENAMED } })) })),
+  })),
+})
+const undoReadDrawn = (page: Page) => expect(page.locator(VIEW), 'the plan read the Undo sends is drawn').toContainText(RENAMED)
+
 /** The place the plan's copy stands at for one pulled target, matched on box, index and capture id.
  *  A target the plan does not hold gets a place with no label, so a toast that reads it says so. */
 function placeOfTarget(plan: WalkPlan, target: PullTarget): Place {
@@ -579,8 +607,17 @@ test('the newest pull stays undoable well past the old twenty-second window', as
 
 /* -------------------------------------------------------------------------------------- 4 */
 
-test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold', async ({ page }) => {
-  const wire = await open(page)
+for (let rep = 0; rep < 12; rep++) test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold #' + rep, async ({ page }) => {
+  const sales = followSales()
+  let undone = false
+  const wire = await open(page, {
+    plan: () => (undone ? renamedBoxes(twoCopyPlan(sales.sold)) : twoCopyPlan(sales.sold)),
+    onPull: sales.hooks.onPull,
+    onUndo: (body) => {
+      sales.hooks.onUndo(body)
+      undone = true
+    },
+  })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
 
   await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
@@ -598,7 +635,10 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
 
   /* THE OLDER RECEIPT REGAINS "NEWEST" ONCE IT IS THE ONLY ONE LEFT — a rank, and ranks are
      recomputed each time the set of receipts changes, exactly as a stack's own top does when
-     the item above it is popped. */
+     the item above it is popped. It is read after the Undo's own plan read is drawn, which is the last thing to
+     change it. */
+  await undoReadDrawn(page)
+  await page.waitForTimeout(1500)
   await expect(rows.nth(0).getByRole('button', { name: 'Undo' })).toBeVisible()
 })
 
@@ -980,7 +1020,7 @@ test('one card at two stops with nothing missing draws no strip', async ({ page 
   await expect(page.locator('.orders-strip'), 'the hide rule counts cards, not takes').toHaveCount(0)
 })
 
-test('one card at two stops with 2 missing keeps one thumbnail showing 2, and only the last row says "2 Short", through a sale and its undo', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('one card at two stops with 2 missing keeps one thumbnail showing 2, and only the last row says "2 Short", through a sale and its undo #' + rep, async ({ page }) => {
   // Four wanted, two in the boxes.
   let sold = 0
   const orders = (): OrdersPayload =>
@@ -996,11 +1036,14 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
         },
       ],
     )
-  const plan = groupedPlan(ONE_AND_ONE)
+  const full = groupedPlan(ONE_AND_ONE)
+  const ref = { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 3 }
+  /* The plan lists no sold copy: with `e` sold, the walk is the first stop alone. */
+  const afterSale = walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [ref], copies: [groupCopy('a', true)] })] })])
   await open(page, {
-    plan,
+    plan: () => (sold > 0 ? afterSale : full),
     orders,
-    cards: groupedCards(plan),
+    cards: groupedCards(full),
     onPull: () => {
       sold += 1
     },
@@ -1018,18 +1061,33 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
   await expect(page.locator(`${STRIP_CARD} .orders-strip-count`), 'one thumbnail, the count of both stops').toHaveText(['2'])
   await shortOnLastOnly('before any sale')
 
+  const copy = page.locator(`${CURRENT_PICK} [data-copy-key="5/40"]`)
+  const sellAndReadAgain = async () => {
+    const written = page.waitForResponse(/\/orders\/pull$/)
+    await sellInPane(page, 'e')
+    await (await written).finished()
+    /* The second read is sent once the first is answered, so the first has landed by then. */
+    await returnRead(page)
+    await returnRead(page)
+    await expect(copy.getByRole('button', { name: /^Undo sale: / }), 'a plan read sent after the sale leaves the sale standing').toBeVisible()
+  }
+
   await walkLine(page, 1).click()
-  await sellInPane(page, 'e')
+  await sellAndReadAgain()
   await expect(pickOf(1), 'control: the last row is picked').toContainText('Picked')
   await shortOnLastOnly('after the sale')
 
-  await page.locator(`${CURRENT_PICK} [data-copy-key="5/40"]`).getByRole('button', { name: /^Undo/ }).click()
+  /* The Undo plans the walk again, a moment later: that read is answered before the next sale. */
+  const planned = page.waitForResponse(/\/orders\/walk-plan$/)
+  await copy.getByRole('button', { name: /^Undo/ }).click()
+  await (await planned).finished()
   await expect(pickOf(1), 'control: the last row asks again').toContainText('Pick 1')
+  await page.waitForTimeout(1500)
   await shortOnLastOnly('after the undo')
 
   /* The picked last line folds with Hide Picked: the shortage it carried is still said on the list. */
   await walkLine(page, 1).click()
-  await sellInPane(page, 'e')
+  await sellAndReadAgain()
   await expect(pickOf(1), 'control: the last row is picked again').toContainText('Picked')
   /* The toggle is on from the start, and folds the lines picked at the press that turns it on. */
   const hide = page.locator('.orders-walk-tools').getByRole('button', { name: /^Picked/ })
@@ -1092,21 +1150,34 @@ function groupedAgrees(page: Page) {
   }
 }
 
-test('two sales from a fold where the stop wants one count one for it and one for the next line, after a return read waived a copy', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('two sales from a fold where the stop wants one count one for it and one for the next line, after a return read waived a copy #' + rep, async ({ page }) => {
   test.slow() // each soft assert waits out its own timeout on a red run
   const other = { name: 'Tricksy Tentacles' }
   const full = groupedPlan({ first: { wanted: 2, here: ['a', 'b'] }, last: { wanted: 1, here: ['e'] }, spare: true, other })
   /* Another screen sold `a` for this order, so the first stop wants one less. */
   const less = groupedPlan({ first: { wanted: 1, here: ['b'] }, last: { wanted: 1, here: ['e'] }, spare: true, other })
   let elsewhere = false
-  const sold = new Set<string>()
-  const targetsOf = (body: unknown) => ((body as { targets?: PullTarget[] }).targets ?? []).map((one) => `${one.box}/${one.index}`)
+  let undone = false
+  const sales = followSales()
+  /* The server's plan after each write of the walk: with `b` sold one copy is still owed, at the last stop, and with `e`
+     sold too none is, so only the other card is walked. */
+  const [, middle, lastStop] = less.stops
+  const ref = { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 1 }
+  const atLast = { ...lastStop!, takes: [walkPlanTake({ wanted: 1, for: [ref], copies: [groupCopy('e', true), groupCopy('d', false)] })] }
+  const plan = (): WalkPlan => {
+    if (sales.sold.size === 2) return walkPlanOf([middle!])
+    if (sales.sold.size === 1) return walkPlanOf([middle!, atLast])
+    return elsewhere ? less : full
+  }
   await open(page, {
-    plan: () => (elsewhere ? less : full),
-    orders: () => twoWanted((elsewhere ? 2 : 3) - sold.size, 3),
+    plan: () => (undone ? renamedBoxes(plan()) : plan()),
+    orders: () => twoWanted((elsewhere ? 2 : 3) - sales.sold.size, 3),
     cards: groupedCards(full),
-    onPull: (body) => targetsOf(body).forEach((key) => sold.add(key)),
-    onUndo: (body) => targetsOf(body).forEach((key) => sold.delete(key)),
+    onPull: sales.hooks.onPull,
+    onUndo: (body) => {
+      sales.hooks.onUndo(body)
+      undone = true
+    },
   })
   const agree = groupedAgrees(page)
   await agree('before the return read', /^Pick 2/, /^Pick 1/, ['3', '1'], 4)
@@ -1122,6 +1193,8 @@ test('two sales from a fold where the stop wants one count one for it and one fo
   await agree('after two sales from the first stop', /Picked/, /Picked/, ['', '1'], 1)
 
   await page.keyboard.press('u')
+  await undoReadDrawn(page)
+  await page.waitForTimeout(1500)
   await agree('after the undo of the last sale', /Picked/, /^Pick 1/, ['1', '1'], 2)
 })
 
@@ -2839,11 +2912,21 @@ test('the row’s Undo is enabled once the sale is written, before its re-reads 
   }
 })
 
-test('U after an undo reverses the sale still standing before it, the newest one left', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('U after an undo reverses the sale still standing before it, the newest one left #' + rep, async ({ page }) => {
   /* `docs/specs/undo.md` §10: "Undoing the newest pull hands the rank back to the pull before it, if one still stands."
      Two sales stand, A then B on the next row. U takes B; the next U must take A, the newest sale still standing.
      Once B is undone, the pull before it is the newest standing pull, and the second U reverses A. */
-  const wire = await open(page, { plan: renumberPlan(), refreshed: renumbered })
+  const sales = followSales()
+  let undone = false
+  const wire = await open(page, {
+    plan: () => (undone ? renamedBoxes(renumberPlan(sales.sold)) : renumberPlan(sales.sold)),
+    refreshed: renumbered,
+    onPull: sales.hooks.onPull,
+    onUndo: (body) => {
+      sales.hooks.onUndo(body)
+      undone = true
+    },
+  })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
   const undos = () => undosOf(wire)
 
@@ -2863,6 +2946,9 @@ test('U after an undo reverses the sale still standing before it, the newest one
   })
   await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
 
+  /* A is still sold when the first U's plan read lands, and the second U is pressed on what that read left. */
+  await undoReadDrawn(page)
+  await page.waitForTimeout(1500)
   await page.keyboard.press('u')
   await expect.poll(() => undos().length, 'the second U finds the sale still standing, A, and reverses it').toBe(2)
   expect(undos()[1]?.body, 'the second U names the refresh list the row’s own Undo names, so the copy after A takes its restored place').toEqual({
