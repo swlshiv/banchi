@@ -94,7 +94,7 @@
 /* The separator between drawers is drawn here, never typed into the row (D218). It ends a drawer, so a
    wrapped line never starts with it. */
 .capture-odo-drawer ~ .capture-odo-drawer { margin-left: var(--bn-1-5); }
-.capture-odo-drawer:not(:last-child)::after { content: '·'; color: var(--bn-ink-4); }
+.capture-odo-drawer:not(:last-child)::after { content: '·'; margin-left: var(--bn-1-5); color: var(--bn-ink-4); }
 /* The drawer the Box field is on. The whole point of the split is that the operator can see
    the drawer they are NOT on, so the one they are on is the thing to mark. */
 .capture-odo-drawer.is-here { color: var(--bn-ink-2); }
@@ -688,6 +688,13 @@
   --bn-btn-bg: var(--bn-surface-3);
   --bn-btn-bg-hover: color-mix(in srgb, var(--vf-ink) 18%, transparent);
   --bn-btn-shadow: 0 0 0 1px var(--bn-line-strong), 0 1px 2px color-mix(in srgb, var(--vf-bg) 40%, transparent);
+  /* A pill's word has its own ink token, resolved at the root too, so the light theme's dark inks would sit
+     on the dark stage. */
+  --bn-pill-ink-accent: var(--vf-accent-hover);
+  --bn-pill-ink-ok: var(--vf-ok);
+  --bn-pill-ink-warn: var(--vf-warn);
+  --bn-pill-ink-danger: var(--vf-danger);
+  --bn-pill-ink-live: var(--vf-live);
 
   position: relative;
   display: grid;
@@ -986,7 +993,9 @@
   font-size: var(--bn-fs-sm);
   color: var(--vf-ink-2);
 }
-.capture-foot-box { display: flex; align-items: center; gap: var(--bn-2); min-width: 96px; flex: 0 1 auto; overflow: hidden; }
+/* The box keeps its whole name and the Tuning readout gives way first: `.capture-tuning` takes only what the
+   box leaves, down to its press, and a name longer than that is cut with an ellipsis. */
+.capture-foot-box { display: flex; align-items: center; gap: var(--bn-2); min-width: 0; flex: 0 1 auto; overflow: hidden; }
 .capture-foot-box > .capture-foot-next { flex: none; }
 .capture-foot-box > .bn-icon { color: var(--vf-ink-3); flex: none; }
 .capture-foot-box-name { font-weight: 600; color: var(--vf-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1346,11 +1355,16 @@
 .capture-carried { animation: capture-drop var(--bn-t-slow) var(--bn-ease-spring) both; }
 
 /* ---- tuning drawer: a pill in the stage foot, a panel floating above it ------------------------------------------ */
-.capture-tuning { flex: 0 1 auto; min-width: 0; }
+/* No `min-width` here: the floor is the press's own width, and the readout counts nothing toward it. The
+   icons opt out of base.css's `max-width: 100%`, which would count them as nothing too. */
+.capture-tuning { flex: 1 1 0; }
+.capture-tuning > summary > .bn-icon { flex: none; max-width: none; }
 .capture-tuning > summary {
   display: flex;
   align-items: center;
   gap: var(--bn-1-5);
+  width: fit-content;
+  margin-left: auto;
   height: 26px;
   min-width: 0;
   padding: 0 var(--bn-2) 0 var(--bn-2);
@@ -1375,8 +1389,11 @@
   max-width: 220px;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  /* A `minmax(0, ...)` track has no minimum, so the readout is what the foot takes back first. */
+  display: grid;
+  grid-template-columns: minmax(0, auto);
 }
+.capture-tuning-text { overflow: hidden; text-overflow: ellipsis; }
 .capture-tuning-sum:empty { display: none; }
 .capture-tuning-body {
   position: absolute;
@@ -1752,8 +1769,10 @@
 @media (max-width: 1279px) {
   body:has(.capture-shell) { --cap-toast-h: 92px; }
   body:has(.capture-shell) .bn-toasts { top: calc(var(--bn-topbar-h) + var(--bn-1) + env(safe-area-inset-top)); bottom: auto; display: grid; }
-  /* One cell, so no second toast reaches down, and no taller than the head: longer words scroll inside. */
-  body:has(.capture-shell) .bn-toast { grid-area: 1 / 1; max-height: var(--cap-toast-h); overflow-y: auto; padding-top: var(--bn-2); padding-bottom: var(--bn-2); }
+  /* One cell, so no second toast reaches down, and no taller than the head: longer words scroll inside. A receipt
+     that the kit stands apart over a dialog takes the row under the cell, so its Undo is not behind a newer toast. */
+  body:has(.capture-shell) .bn-toast { max-height: var(--cap-toast-h); overflow-y: auto; padding-top: var(--bn-2); padding-bottom: var(--bn-2); }
+  body:has(.capture-shell) .bn-toast:not([data-apart]) { grid-area: 1 / 1; }
   body:has(.capture-shell) .bn-toast-line { margin-top: var(--bn-1); }
   body:has(.capture-shell) .bn-toast-line-state { flex-direction: row; align-items: center; }
   /* A press that every state shares stands beside the line, as a state's own press does: on a row of its own it
