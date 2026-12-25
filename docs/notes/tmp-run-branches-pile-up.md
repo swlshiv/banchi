@@ -1,0 +1,1 @@
+- tmp-run-branches-pile-up: 237 `tmp-run-*` branches stood on origin, each a throwaway commit for one `try.yml` run. A cloud session may not delete a remote branch (HTTP 403), so the session that made one on a Mac takes it off the list. The top of `try.yml` gives the command. Seen: 2026-12-25 x1

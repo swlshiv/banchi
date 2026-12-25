@@ -127,9 +127,14 @@ jobs:
             exit 1
           fi
 
+      # No `demo-assets/`, as in `design-check` of `checks.yml`, which says why.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/demo-assets/
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:

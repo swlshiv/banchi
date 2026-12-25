@@ -54,8 +54,7 @@ make up                     # serve the app; open the link it prints
 
 Each screen's spec is in [`docs/specs/`](docs/specs/). Every step also runs from the terminal.
 `./banchi --help` lists the commands, and `<command> --help` lists its flags.
-The command list in
-[`CLAUDE.md`](CLAUDE.md) says which commands write.
+`make help` lists the targets, and `make help ARGS=<target>` says what one writes.
 
 ```sh
 ./banchi identify --dry-run <capture-dir>   # check everything, spend nothing
@@ -92,7 +91,7 @@ Naming follows D94 (Banchi names everything).
 
 ## More
 
-- [`CLAUDE.md`](CLAUDE.md): the rules agents work by, and the command list.
+- [`CLAUDE.md`](CLAUDE.md): the rules agents work by.
 - [`docs/map/`](docs/map/): the plain-English map of the code, one line per file. `make map-check` holds it in sync.
 - [`docs/decisions/`](docs/decisions/): each settled decision, one file each. `ls docs/decisions/` lists them.
 - [`docs/specs/`](docs/specs/): the spec for each feature.
