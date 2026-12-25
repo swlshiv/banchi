@@ -3502,6 +3502,32 @@ def _check_orders_after_the_reading(checks: Checks) -> None:
                 if status.startswith("Shipped"):
                     checks.equal(summary.get("sold_unpulled") or 0, 1, f"({name}) the copy is still named as not pulled")
 
+    # AN ORDER PLACED WHILE THE EXPORT WAS FETCHED CAN BE IN IT. The clock is the case's own: the fetch ends
+    # 60 s after the press, and the order is placed half a second into that last second.
+    for status in ("Ready to Ship", "Shipped - In Transit"):
+        name = f"order {status}, placed while the export was fetched"
+        with _case(checks, name), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            pressed = clock.now()
+            moment = [pressed]
+
+            def place(status=status, moment=moment) -> None:
+                moment[0] += timedelta(seconds=60)
+                _open_order(ARTICUNO_SKU, 1, "O-FETCH", clock.iso(moment[0] + timedelta(milliseconds=500)), status)
+
+            with _patched(clock, "now", lambda moment=moment: moment[0]), \
+                    _after_call(send_routes, "_fetch_live", place):
+                send_routes.do_live_check({})
+            checks.equal(
+                send_routes._read(send_routes.sends_dir() / stamp)["checked_at"], clock.iso(pressed),
+                f"PRECONDITION ({name}): the order is later than the press",
+            )
+            checks.equal(
+                _banner_send(stamp)["takeable"], 0,
+                f"AN ORDER PLACED DURING THE FETCH EXPLAINS A SHORTFALL ({name}): copies offered back",
+            )
+
 
 def _check_shipped_order_filled_by_hand(checks: Checks, cards) -> None:
     """A line closed by hand, with no card marked sold, does not put its copy back on offer.
@@ -3943,6 +3969,29 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
         checks.equal(_banner_send(stamp)["takeable"], 1, "control: once every order is read, the copy is offered back")
 
     _check_unreadable_held_order(checks)
+
+    checks.note("SEND SNAPSHOT 6 — an order sync that ends while the export is fetched")
+    with _case(checks, "a sync that ends during the fetch"), send_portal() as portal, isolated_home():
+        stamp = _press_and_age(checks, portal, [(3, 1, "Articuno", "161", None)], {ARTICUNO_SKU: 0})
+        moment = [clock.now()]
+
+        # THE SYNC ENDS AFTER THE PRESS AND 30 s BEFORE THE FETCH DOES, on the case's own clock.
+        def sync_then_end() -> None:
+            moment[0] += timedelta(seconds=60)
+            with _patched(order_store, "now", lambda: clock.iso(moment[0] - timedelta(seconds=30))):
+                _complete_sync()
+
+        with _patched(clock, "now", lambda: moment[0]), _after_call(send_routes, "_fetch_live", sync_then_end):
+            send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["takeable"], summary.get("awaiting_order_read")),
+            (0, True),
+            "A SYNC THAT ENDED DURING THE FETCH IS OLDER THAN THE READING: takeable, and waits on orders",
+        )
+        with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
+            _complete_sync()
+        checks.equal(_banner_send(stamp)["takeable"], 1, "control: a sync after the fetch releases the hold")
 
     checks.note("SEND SNAPSHOT 6 — Take Back while one card of the send still waits on the orders")
     with _case(checks, "take back with one card held"), send_portal() as portal, isolated_home():
