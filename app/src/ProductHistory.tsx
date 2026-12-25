@@ -157,7 +157,7 @@ function askingStep(postings: readonly AskingPosting[], fromMs: number, toMs: nu
 
 /** The last day a bucket that starts on `start` covers: today at the latest, and `start` at the earliest. A
  *  bucket is stamped with its first day, so its figure and the axis's right edge are dated by this one. */
-function bucketEnd(start: string, days: number): string {
+export function bucketEnd(start: string, days: number): string {
   const end = utcDay(Date.parse(start) + (days - 1) * DAY_MS)
   const today = localDay()
   const capped = end < today ? end : today

@@ -48,7 +48,7 @@ import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, t
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
 import { describeReadFailure } from './useRead'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
-import { bucketDays, GUTTER_B, historyFailureTitle, latestPriced, ProductChart, rangeSince, type Fill } from './ProductHistory'
+import { bucketDays, bucketEnd, GUTTER_B, historyFailureTitle, latestPriced, ProductChart, rangeSince, type Fill } from './ProductHistory'
 import { absoluteDate, dayDate, localDay, monthDay } from './dates'
 import { marketDay } from './PriceFacts'
 import './HistoryFloat.css'
@@ -137,7 +137,9 @@ function spanWords(range: ProductHistoryRange, begins: string | null, now: Date 
   const today = Date.parse(localDay(now))
   /* `at` is a bucket's first day. */
   if (today - (Date.parse(last) + width * DAY_MS) > ENDED_DAYS * DAY_MS) {
-    return first === last ? dayDate(first) : `${monthDay(`${first}T12:00:00`)} to ${dayDate(last)}`
+    /* The last day the last bucket covers, which the chart's right edge names too. */
+    const end = bucketEnd(last, width)
+    return first === end ? dayDate(first) : `${monthDay(`${first}T12:00:00`)} to ${dayDate(end)}`
   }
   const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + width
   if (named !== undefined && days <= named.days * 1.1) {
