@@ -137,7 +137,8 @@ def _shard_step_cases(ok) -> None:
         ok(got == ({"a"}, 1), f"a folded `run: {indicator}` block of the counted-skip step is one problem and no shard", str(got))
 
 
-# The checks that the merge tool reads from named steps of the `checks` job, so no shard runs them too.
+# The checks that the merge tool reads from named steps of a job (`registry_scopes.SHARDLESS` names it), so
+# no shard runs them too.
 _RUN_ONCE = ("unit", "docs-audit", "screen-freshness", "screen-freshness-selftest", "css-var-check",
              "token-literal-check", "typecheck")
 
@@ -184,7 +185,7 @@ def _mac_step_targets(workflow: str) -> Set[str]:
 
 
 def _run_once_cases(ok) -> None:
-    """A check the `checks` job runs as a named step runs in no shard, and the audit holds the job
+    """A check that a job runs as a named step runs in no shard, and the audit holds the job
     that stands in for the shard: its step must be there, and the job must not skip."""
     loaded = registry_scopes._checks_registry()
     if loaded is None:
@@ -196,7 +197,7 @@ def _run_once_cases(ok) -> None:
     ok(set(_RUN_ONCE) <= set(everywhere), "`make ci-check` on the Mac still lists the seven checks",
        str(sorted(set(_RUN_ONCE) - set(everywhere))))
     sharded = [str(e["target"]) for e in entries if e["target"] in _RUN_ONCE and e["shard"] is not None]
-    ok(not sharded, "no shard runs a check the `checks` job already runs", f"still in a shard: {sharded}")
+    ok(not sharded, "no shard runs a check a named step already runs", f"still in a shard: {sharded}")
     # The Mac job runs the product shards, so a product check that left them needs its own step there.
     mac = _mac_step_targets(registry_scopes.CHECK_WORKFLOW.with_name("mac.yml").read_text(encoding="utf-8"))
     ok("unit" in mac, "the Mac job still runs the unit tier, which no shard holds", str(sorted(mac)))
@@ -218,10 +219,10 @@ def _run_once_cases(ok) -> None:
             ok(any(name in f"{f.where} {f.message}" for f in added), label, str(sorted(added)))
 
         def step(target: str, new: str) -> str:
-            return _in_job(live, "checks", rf"^        run: make {target}\n", new)
+            return _in_job(live, registry_scopes.SHARDLESS[target], rf"^        run: make {target}\n", new)
 
         for target in _RUN_ONCE:
-            adds(f"with no `make {target}` step in the `checks` job it is a finding",
+            adds(f"with no `make {target}` step in the `{registry_scopes.SHARDLESS[target]}` job it is a finding",
                  step(target, "        run: echo skipped\n"), target)
         adds("with no step left in the `revert-guard` job that runs it, `revert-guard` is a finding",
              _in_job(live, "revert-guard", r"^        run: .*\n", "        run: echo skipped\n"), "revert-guard")
@@ -341,7 +342,7 @@ class mutate_guard:
     REPLAY_PROFILES = {"banchi": {"parts": {
         "harness": {"tests": r"^harness/tests/[^/]+\.py$"},
         "selftest_py": {"tests": r"^scripts/(?!map-check-selftest\.)[^/]*-selftest\.py$"},
-        "selftest_sh": {"tests": r"^scripts/(?!(githooks|worktree-provision)-selftest\.)[^/]*-selftest\.sh$"},
+        "selftest_sh": {"tests": r"^scripts/(?!githooks-selftest\.)[^/]*-selftest\.sh$"},
     }}}
 
 
@@ -459,8 +460,7 @@ def _draft_summary_cases(ok, run_dir: Path) -> None:
         ran, _, left = said.partition("### Changed test files this run did not run")
         return done, ran.split("### Browser specs")[0], left
 
-    left_out = ("scripts/map-check-selftest.py", "scripts/githooks-selftest.sh",
-                "scripts/worktree-provision-selftest.sh")
+    left_out = ("scripts/map-check-selftest.py", "scripts/githooks-selftest.sh")
     picked = ("scripts/serve-selftest.py", "scripts/janitor-selftest.sh")
     done, ran, left = summary("edited", *picked, *left_out)
     listed = all(f"`{p}`" in ran and f"`{p}`" not in left for p in picked)

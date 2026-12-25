@@ -4938,7 +4938,8 @@ export type SendSummary = {
     export: string
     found: number
     expected: number
-    missing: { sku: string; name: string; sent: number; found: number }[]
+    /** `offered_elsewhere`: another receipt of the card offers the Take Back first. */
+    missing: { sku: string; name: string; sent: number; found: number; offered_elsewhere?: boolean }[]
   } | null
   trimmed: SendTrim[]
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
@@ -4962,6 +4963,9 @@ export type SendSummary = {
   held: boolean
   /** Copies "Take them back" would return now. 0 until a live check has run past the wait. */
   takeable: number
+  /** Those copies by card. A card here may read as all found on this receipt: the copies short are
+   *  then another send's. */
+  offered?: { sku: string; name: string; copies: number }[]
   /** Copies the check counts as sold because they sit in shipped orders with no pull recorded here,
    *  and those orders: `names` is the cards on each. Absent where none. */
   sold_unpulled?: number
@@ -4974,7 +4978,8 @@ export type SendSummary = {
   taken_back_at: string | null
   /** What a TAKEN-BACK receipt still warns about, until the owner dismisses it: `staged`, an
    *  upload that may still wait in TCGplayer's Staged list; `old_file`, a downloaded file still
-   *  on the Mac. Either, published or uploaded now, would list the copies twice. */
+   *  on the Mac. Either, published or uploaded now, would list the copies twice. A `download` that
+   *  reads `staged` may do both. */
   warning: 'staged' | 'old_file' | 'rolled_back' | null
 }
 
