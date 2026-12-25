@@ -5397,6 +5397,23 @@ test('a stood-down order says "Stood down" in plain words, with the reason', asy
   await expect(page.locator('.orders-manage-sheet .orders-order-stood')).toHaveText('Stood down, cancelled or refunded')
 })
 
+test('a line already stood down in an open order says so, with nothing left to sell and no stand-down press', async ({ page }) => {
+  /* The server still resolves a closed line with its outstanding count. */
+  const gone = (sku: string, name: string) => line({ sku, reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, sold: 1, picks: [], line: { ...line().line, sku, name } })
+  await open(page, {
+    orders: payloadOf([halfClosedOrder()], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 2, lines: [gone(SKU, 'Volcanion'), gone(SIBLING_SKU, 'Sunrise')] }]),
+  })
+  await openManage(page)
+  const lines = page.locator('.orders-manage-sheet .orders-line')
+  const still = lines.filter({ hasText: 'Sunrise' })
+  const closed = lines.filter({ hasText: 'Volcanion' })
+  const presses = /Already Sent|Isn.t Shipping/
+  await expect(still.getByRole('button', { name: presses }), 'control: the open line offers both presses').toHaveCount(2)
+  await expect.soft(closed, 'the closed line is drawn and says it is stood down').toContainText(/stood down/i, { timeout: 2000 })
+  await expect.soft(closed, 'the closed line has nothing remaining').not.toContainText(/[1-9]\d* remaining/i, { timeout: 2000 })
+  await expect.soft(closed.getByRole('button', { name: presses }), 'the closed line offers no stand-down press').toHaveCount(0, { timeout: 2000 })
+})
+
 test('a refused stand-down says why inside the panel, with its code', async ({ page }) => {
   await open(page, { orders: twoOrderBuyer() })
   await page.route(/\/orders\/close$/, (route) =>
