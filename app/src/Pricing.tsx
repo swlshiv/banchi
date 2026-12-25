@@ -18,6 +18,7 @@ import {
   describeFailure,
   applyMarkdown,
   fetchLiveExport,
+  LIVE_READ_CODES,
   getMarkdownTable,
   getMarkdowns,
   getOrders,
@@ -791,8 +792,9 @@ function LiveCount({ live, soldHere, age }: { live: number; soldHere: number | u
 }
 
 /* THE ROW THUMBNAILS ARE CROPPED TO THE CARD (D125): one card per call, only what an observer
-   has brought near the viewport, answered once per session. 0.34 keeps the art and the name. */
-const THUMB_FOCUS = 0.34
+   has brought near the viewport, answered once per session. The 36x48 window is almost as tall as
+   the card, so 0.48 starts it at the card's top edge and cuts a little off the bottom. */
+const THUMB_FOCUS = 0.48
 
 function PricingThumb({
   at,
@@ -833,7 +835,7 @@ function PricingThumb({
           className="bn-crop"
           /* BY NAME (D172): `_relabel_positions` decorates each position with the card's cid at read
              time. The frozen run file is untouched; the slot route remains where none is found. */
-          src={photoUrl(at.box, at.index, at) ?? undefined}
+          src={photoUrl(at.box, at.index, at, null, 480) ?? undefined}
           alt=""
           loading="lazy"
           /* `data-cropped` BELONGS ON THE IMG, NOT THE BUTTON (the owner's review, 2026-09-26):
@@ -4090,7 +4092,18 @@ export function Pricing() {
           }
         />
       ) : (
-        <Retry compact title="Banchi could not read what is live." code={liveFailure.code} detail={liveFailure.message} busy={liveBusy} retryLabel="Try Again" onRetry={() => setLiveSettings(true)} />
+        /* A sentence no server wrote is read in the open, with no "What the server said" around it. */
+        <Retry
+          compact
+          title="Banchi could not read what is live."
+          code={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.code}
+          detail={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
+          busy={liveBusy}
+          retryLabel="Try Again"
+          onRetry={() => setLiveSettings(true)}
+        >
+          {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
+        </Retry>
       )}
     </>
   )
@@ -5400,7 +5413,7 @@ function LiveSheet({
           {note === null ? null : <p className="pricing-sheet-bad">{note}</p>}
         </div>
       )}
-      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={failure.code} />)}
+      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code} />)}
     </Sheet>
   )
 }
