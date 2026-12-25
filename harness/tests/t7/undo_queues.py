@@ -657,6 +657,14 @@ def _retired(index: int, undo: bool = False) -> None:
     capture_server.do_retire(3, index, body)
 
 
+def _list_one_copy(*keys: str) -> None:
+    """The cards at `keys` are one product, and one copy of it is pushed to TCGplayer."""
+    with Store().write() as snapshot:
+        for key in keys:
+            snapshot.inventory.cards[key].sku = ARTICUNO_SKU
+        snapshot.inventory.listing(ARTICUNO_SKU, condition="Near Mint").set(master.PUSHED, 1)
+
+
 def _no_offer(checks: Checks, press, label: str) -> str:
     said = _said(checks, press, f"{label} refuses")
     checks.equal((_offered(press), "press undo move" in said.lower()), (None, False), f"{label} offers no Undo Move")
@@ -842,6 +850,44 @@ def _check_every_card_in_the_way(checks: Checks) -> None:
         )
         checks.ok("stays" in said, "and it says that this card stays", said)
 
+    # THE LISTING HOLD REFUSES THE DELETE EVEN AFTER EVERY UNDO, so no sentence and no button may promise it.
+    for label, sold, moved in (
+        ("listed card 2 sold", (2,), None),
+        ("listed card 2 and card 4 sold", (2, 4), None),
+        ("listed card 2 sold, card 3 moved", (2,), 3),
+    ):
+        with isolated_home():
+            for box in (3, 3, 3, 3, 4):
+                capture_server.do_capture(capture_payload(box))
+            for index in sold:
+                _sold(index)
+            if moved:
+                _move(3, moved, 4)
+            _list_one_copy("3/2")
+            said = _no_offer(checks, remove_2, f"{label}: remove card 2")
+            if moved:
+                capture_server.do_move_card(4, 2, {"cid": cid_at(4, 2), "undo": True})
+            for index in sold:
+                _sold(index, undo=True)
+            refused = _refusal_text(remove_2)
+            checks.equal(refused and refused[0], "card_listed", f"scope: {label}: the delete refuses after every undo")
+            checks.ok("delete the card" not in said, f"{label}: the refusal never promises the delete", said)
+            checks.ok("stays" in said, f"{label}: and it says that this card stays", said)
+
+    # A SECOND COPY ON HAND BACKS THE LISTING, so the undo does lead to the delete and the refusal still says so.
+    with isolated_home():
+        for box in (3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        _sold(2)
+        _list_one_copy("3/2", "4/1")
+        said = _said(checks, remove_2, "listed card 2 sold, a second copy on hand: remove card 2 refuses")
+        _sold(2, undo=True)
+        answers(checks, remove_2, "scope: and once the sale is undone, the delete goes through")
+        checks.ok(
+            "undo the sale first, then delete the card" in said,
+            "so a listed card that another copy backs is still told to undo the sale and delete it", said,
+        )
+
 
 def _check_the_first_act_that_works(checks: Checks) -> None:
     """The Capture undo never sends the person to a press that will refuse him."""
@@ -853,15 +899,10 @@ def _check_the_first_act_that_works(checks: Checks) -> None:
         said = _refusal_text(press)
         return "" if said is None else said[0]
 
-    def listed_card_2() -> None:
-        with Store().write() as snapshot:
-            snapshot.inventory.cards["3/2"].sku = ARTICUNO_SKU
-            snapshot.inventory.listing(ARTICUNO_SKU, condition="Near Mint").set(master.PUSHED, 1)
-
     with isolated_home():
         for box in (3, 3):
             capture_server.do_capture(capture_payload(box))
-        listed_card_2()
+        _list_one_copy("3/2")
         checks.equal(
             code_of(lambda: capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})), "card_listed",
             "scope: Inventory refuses to delete the listed card 2",
@@ -890,7 +931,7 @@ def _check_the_first_act_that_works(checks: Checks) -> None:
         for box in (3, 3):
             capture_server.do_capture(capture_payload(box))
         _sold(2)
-        listed_card_2()
+        _list_one_copy("3/2")
         said = _said(checks, undo_1, "Capture undo below a sold card of a listed product refuses")
         _sold(2, undo=True)
         checks.equal(
