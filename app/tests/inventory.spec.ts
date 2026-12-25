@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, expectSizedPhoto, expectWholePhoto, settleAnimations } from './shell'
+import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, type Control } from './shell'
 import { runRow } from './routeFixtures'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
@@ -4969,6 +4969,10 @@ test('the mid-box delete aims with the target’s own cid and reports the shift'
   await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
   await openCardOps(page)
   await page.getByRole('menuitem', { name: 'Remove' }).click()
+  /* What `do_remove_card` refuses over: a sold, retired or moved card after it. A listed one does not. */
+  const dialog = page.getByRole('dialog', { name: 'Remove this card' })
+  await expect(dialog, 'a moved card is not named as one that refuses the delete').toContainText(/sold, retired,? or moved/i)
+  await expect(dialog, 'a listed card is named as one that refuses the delete').not.toContainText(/or listed/i)
   await page.getByRole('button', { name: 'Delete this card' }).click()
 
   const removed = wire.find((sent) => sent.path.endsWith('/remove'))
@@ -5395,6 +5399,31 @@ test('the reclaim names the count and the bytes, sends confirm, and both presses
   /* The receipt names the keys, which is the only evidence left: the bytes are gone. */
   await expect(page.locator('.boxops-receipt')).toContainText('Reclaimed 2 photographs from ME01 commons')
   await expect(page.locator('.boxops-receipt')).toContainText('2/3, 2/7')
+})
+
+/* The records are marked before the files go (`do_reclaim_box_photos`), so a reclaim with no answer may have deleted some. */
+test('a reclaim that stops partway says photographs may be gone, and counts again', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  let stopped = false
+  await page.route(/\/boxes\/\d+\/photos$/, (route) =>
+    stopped
+      ? route.fulfill({ json: { box: 2, reclaimable: { cards: 1, bytes: 1_800_000, indices: [7] }, reclaimed: { cards: 1, indices: [3] }, on_hand_photos: 3 } })
+      : route.fallback(),
+  )
+  await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) => {
+    stopped = true
+    return route.fulfill({ status: 500, json: { error: { code: 'server_error', message: 'The server failed.' } } })
+  })
+  await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
+  await page.getByRole('button', { name: 'Delete 2 photographs from ME01 commons permanently' }).click()
+
+  const panel = page.locator('.boxops-confirm')
+  await expect(panel, 'nothing says that photographs may be gone').toContainText(
+    /may (already )?(be gone|have been deleted|have gone)|some (photographs )?may be gone|may or may not (be|have been) deleted/i,
+  )
+  await expect(panel, 'the count from before the reclaim still stands').not.toContainText('2 photographs, 3.4 MB, would go')
+  await expect(panel).toContainText('1 photograph,')
 })
 
 test('a reclaim that had to keep a photograph it could not read says so', async ({ page }) => {
@@ -9929,17 +9958,42 @@ test('a SKU the run never priced draws its store reading in the band', async ({ 
 test('a card with a SKU and no run draws the store\'s held market price in the band', async ({ page }) => {
   const noRun: Cards = { ...JOINED, '2/1': { ...JOINED['2/1']!, run: null } }
   /* $7.31 is in no run table, so only the store's held price for the SKU can draw it. */
-  await page.route(/\/pipeline\/price-facts/, (route) =>
+  await page.route(/\/pipeline\/price-now\?/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ sku: '8937370', name: null, at: null, through: null, prices: { market: '7.31', low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }),
+      body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }),
     }),
   )
   await open(page, BOXES, { cards: noRun, search: (query) => searchAnswer(query, noRun) })
   /* SCOPE FIRST: the card on screen is 2/1, SKU 8937370, and no run has read it. */
   await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
   await expect(bandMarket(page)).toHaveText('$7.31')
+})
+
+test('walking a box of cards with no run asks for their store prices once, and draws each', async ({ page }) => {
+  const prices: Record<string, string> = { '8937370': '7.31', '8937373': '2.25', '8937374': '3.50' }
+  let asked = 0
+  const at = 1755864000
+  await page.route(/\/pipeline\/price-(facts|now)\?/, (route) => {
+    asked += 1
+    const url = new URL(route.request().url())
+    const skus = url.searchParams.getAll('sku')
+    const body = url.pathname.endsWith('price-now')
+      ? { prices: Object.fromEntries(skus.filter((sku) => prices[sku]).map((sku) => [sku, { market: prices[sku], at, source: 'live' }])) }
+      : { sku: skus[0], name: null, at, through: null, prices: { market: prices[skus[0]!] ?? null, low: null, low_with_shipping: null, direct_low: null }, shelf: null, days: [], facts: {} }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  /* SCOPE FIRST: no card of this fixture has a run. */
+  expect(Object.values(CARDS).every((held) => held.run === null), 'the fixture gained a run').toBe(true)
+  await open(page)
+  await expandAll(page)
+  for (const [row, sku] of [[0, '8937370'], [5, '8937373'], [6, '8937374']] as const) {
+    await page.locator('.browse-row').nth(row).click()
+    await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText(sku)
+    await expect(bandMarket(page)).toHaveText(`$${prices[sku]}`)
+  }
+  expect(asked, 'one price request for each card, not one for the box').toBeLessThanOrEqual(1)
 })
 
 test("the band's figure is labelled Market, and the Details row names its figure At last match", async ({
@@ -13425,6 +13479,339 @@ test('ux-wave1: the Inventory search query is in the hash and survives a reload'
   await expect.poll(() => page.evaluate(() => location.hash), { message: 'the query reaches the hash' }).toContain('Thievul')
   await page.reload()
   await expect(page.getByRole('searchbox').first(), 'the query is restored after a reload').toHaveValue('Thievul')
+})
+
+/* `TWO_BOXES` with `count` sections in the box a card is moved to, so the Move dialog lists that many rows. */
+function sectionedTarget(count: number) {
+  const sections = Array.from({ length: count }, (_, at) => at + 1)
+  return {
+    boxes: TWO_BOXES.boxes.map((box) =>
+      box.box === 7
+        ? { ...box, sections, sections_detail: sections.map((n) => ({ section: n, start: n, end: n, count: 1, div: String(n) })), layout_token: 'tok-7-a' }
+        : box,
+    ),
+  }
+}
+
+/** Opens the Move or Retire dialog of one card. Move has the box picked, so its section rows are listed. */
+async function openCopyDialog(page: Page, panel: 'Move' | 'Retire', sections: number) {
+  await open(page, sectionedTarget(sections))
+  const row = panel === 'Move' ? page.locator('.card-locations-row.is-current') : copyRow(page, CARD_1)
+  await row.getByRole('button', { name: panel, exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: new RegExp(`^${panel}`) })
+  await expect(dialog).toBeVisible()
+  if (panel === 'Move') {
+    await dialog.locator('.bn-pick').click()
+    await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
+    await expect(dialog.locator('.bn-section-pick-item')).toHaveCount(sections)
+  }
+  return dialog
+}
+
+/* A SHORT DIALOG CENTERED IN A NARROW WINDOW REACHES THE TOAST CORNER TOO: its foot presses sit at the right. A toast may
+ * stand over the body, so each press there (a Retire reason, a section row) must scroll clear of it. */
+for (const panel of ['Move', 'Retire'] as const) {
+  for (const size of [
+    { width: 1180, height: 820 },
+    { width: 820, height: 800 },
+    { width: 820, height: 1180 },
+    { width: 1440, height: 900 },
+    { width: 1440, height: 800 },
+  ]) {
+    test(`refusal toasts that stay neither cover nor move the ${panel} dialog’s title and buttons, at ${size.width}x${size.height}`, async ({ page }) => {
+      await setViewport(page, size)
+      const dialog = await openCopyDialog(page, panel, 9)
+      const buttons = await dialog.locator('.inv-dialog-foot button').all()
+      expect(buttons.length, `the ${panel} dialog has no foot button to read`).toBeGreaterThan(0)
+      const controls: Control[] = [
+        ['the title', dialog.locator('.inv-dialog-title')],
+        ...buttons.map((at, i): Control => [`foot button ${i + 1}`, at]),
+      ]
+      const presses = await dialog.locator(panel === 'Move' ? '.bn-section-pick-item' : '.inventory-retire-reason').all()
+      expect(presses.length, `the ${panel} dialog has no press in its body to read`).toBeGreaterThanOrEqual(5)
+      /* A Retire reason is a plain button. One toast covers none of them, and on a tall window three cover none. */
+      const reasons = panel === 'Retire' ? presses.map((at, i): Control => [`reason ${i + 1}`, at]) : []
+      const before = await toastsComeAndKeepClear(page, controls, size.height === 1180 ? { 1: reasons, 3: reasons } : { 1: reasons })
+      for (const [at, press] of presses.entries()) {
+        expect
+          .soft(await canBeScrolledClear(dialog.locator('.inv-dialog-body'), press), `no scroll of the body gets press ${at + 1} of ${presses.length} out from under a toast`)
+          .toBe(true)
+      }
+      await dismissToasts(page)
+      expect.soft(await placesOf(controls), 'dismissing the toasts moved a control of the dialog').toEqual(before)
+      /* The line over the foot takes its pixel from the foot's own padding, so the foot is no taller. */
+      const foot = await dialog.locator('.inv-dialog-foot').evaluate((el) => {
+        const style = getComputedStyle(el)
+        return {
+          line: style.borderTopWidth,
+          overPresses: parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop),
+          token: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bn-3')),
+        }
+      })
+      expect.soft(foot.line, 'the foot has no line between it and the scrolling body').toBe('1px')
+      expect.soft(foot.overPresses, 'the foot’s line made the foot taller').toBe(foot.token)
+      await everyStackHidesNothingItNeedNot(page, dialog)
+    })
+  }
+}
+
+/* At these sizes the window has no 250 px free beside the dialog, so the stack stands over it. */
+for (const size of [
+  { width: 1024, height: 768 },
+  { width: 820, height: 800 },
+]) {
+  test(`a Move dialog taller than the window keeps Cancel and Move out from under standing toasts, at ${size.width}x${size.height}`, async ({ page }) => {
+    await setViewport(page, size)
+    const dialog = await openCopyDialog(page, 'Move', 16)
+    const body = dialog.locator('.inv-dialog-body')
+    await settleAnimations(page)
+    const overflows = (el: Element) => el.scrollHeight > el.clientHeight
+    expect((await dialog.evaluate(overflows)) || (await body.evaluate(overflows)), '16 sections do not make the dialog taller than the window').toBe(true)
+    for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+
+    /* To the end, by whichever of the two scrolls. The stack is placed before this and is not placed again by a scroll. */
+    for (const scroller of [dialog, body]) await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    const foot: Control[] = ['Cancel', 'Move'].map((name): Control => [name, dialog.getByRole('button', { name, exact: true })])
+    for (const [name, at] of foot) await expect.soft(at, `${name} is not in the window`).toBeInViewport({ ratio: 1 })
+    expect.soft(await covered(page, foot), 'standing toasts cover these foot buttons').toEqual([])
+    expect.soft(await canBeScrolledClear(body, dialog.locator('.bn-section-pick-item').last()), 'no scroll of the body gets the last section row out from under a toast').toBe(true)
+
+    /* Tab brings a row into the body's view and no further, and the stack stands in that view. The section rows are one
+       Tab stop, the picked row, so a row that stands under a toast is picked first. */
+    for (const scroller of [dialog, body]) await scroller.evaluate((el) => (el.scrollTop = 0))
+    const rows = await dialog.locator('.bn-section-pick-item').all()
+    let under = -1
+    for (const [i, at] of rows.entries()) {
+      if (under === -1 && (await covered(page, [[`section row ${i + 1}`, at]])).length > 0) under = i
+    }
+    const row = rows[under]
+    expect(row, 'no section row stands under a toast, so Tab has nothing to scroll clear').toBeDefined()
+    if (row === undefined) return
+    /* A click in the page: the toast is in the way of a pointer's. */
+    await row.evaluate((el) => (el as HTMLElement).click())
+    await expect(row).toHaveAttribute('aria-checked', 'true')
+    await dialog.locator('.bn-pick').focus()
+    const focused = () => row.evaluate((el) => el === document.activeElement)
+    for (let press = 0; press < 6 && !(await focused()); press += 1) await page.keyboard.press('Tab')
+    expect(await focused(), 'Tab did not reach the picked section row').toBe(true)
+    expect.soft(await covered(page, [[`section row ${under + 1}`, row]]), 'the row took keyboard focus under a toast').toEqual([])
+  })
+}
+
+/* One cell hides what stands behind its front toast, so a receipt's Undo would be out of reach until the refusal goes. */
+for (const [panel, width, height, refusals] of [
+  ['Move', 1180, 820, 1],
+  ['Move', 820, 1180, 2],
+  ['Move', 820, 1180, 3],
+  ['Retire', 1180, 820, 1],
+  ['Retire', 820, 1180, 3],
+] as const) {
+  test(`a sale receipt’s Undo takes a click under ${refusals} newer refusals over the ${panel} dialog, at ${width}x${height}`, async ({ page }) => {
+    await setViewport(page, { width, height })
+    await openCopyDialog(page, panel, 9)
+    await settleAnimations(page)
+    await raiseReceipt(page)
+    for (let n = 0; n < refusals; n += 1) await raiseRefusal(page)
+    if (panel === 'Retire' && width === 1180) {
+      const card = page.locator('.inventory-retire-card')
+      await expect(card, 'the Retire dialog draws no card block').toBeVisible()
+      expect.soft(await covered(page, [['the photo, section and card number', card]]), 'standing toasts cover the card being retired').toEqual([])
+    }
+    /* The refusals share one place in the window's corner and the receipt stands under them, so the dialog is free. */
+    if (panel === 'Retire' && height === 1180) {
+      const reasons = await page.locator('.inventory-retire-reason').all()
+      expect.soft(await covered(page, reasons.map((at, i): Control => [`reason ${i + 1}`, at])), 'standing toasts cover these reasons').toEqual([])
+      const shown = page.locator('.bn-toasts .bn-toast-close').last()
+      await expect.soft(shown, 'the newest refusal cannot be dismissed').toBeVisible()
+    }
+    await page.locator('.bn-toasts .bn-toast-receipt button.bn-toast-action').click({ timeout: 3000 })
+    expect(await page.evaluate(() => (window as unknown as { undone?: boolean }).undone), 'the click did not reach the receipt’s Undo').toBe(true)
+  })
+}
+
+/* A toast that goes leaves a Retire reason under the finger, and a reason writes with no confirm. In this short window
+ * the window's corner would cover Cancel, so the stack stands over the dialog's reasons. */
+for (const [press, raise, target] of [
+  ['Undo', (page: Page) => raiseReceipt(page), '.bn-toasts .bn-toast-receipt button.bn-toast-action'],
+  ['Dismiss', (page: Page) => raiseRefusal(page), '.bn-toasts .bn-toast-close'],
+] as const) {
+  test(`a second press where the last toast’s ${press} stood does not reach a Retire reason under it`, async ({ page }) => {
+    await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
+    await setViewport(page, { width: 820, height: 640 })
+    const dialog = await openCopyDialog(page, 'Retire', 9)
+    await settleAnimations(page)
+    await page.clock.pauseAt(new Date('2030-01-01T10:05:00'))
+    /* The presses that reach a reason are counted and stopped, so none of them writes. */
+    await page.evaluate(() => {
+      const held = window as unknown as { reasonPresses: number }
+      held.reasonPresses = 0
+      document.addEventListener(
+        'click',
+        (event) => {
+          if (!(event.target as Element).closest('.inventory-retire-reason')) return
+          event.stopPropagation()
+          held.reasonPresses += 1
+        },
+        true,
+      )
+    })
+    const reached = () => page.evaluate(() => (window as unknown as { reasonPresses: number }).reasonPresses)
+    await raise(page)
+    const button = (await page.locator(target).boundingBox())!
+    const x = button.x + button.width / 2
+    const y = button.y + button.height / 2
+    const under = await dialog.locator('.inv-dialog-body').evaluate(
+      (body, at) => {
+        const reason = [...body.querySelectorAll('.inventory-retire-reason')]
+          .filter((el) => el.getBoundingClientRect().left < at.x && el.getBoundingClientRect().right > at.x)
+          .at(-1)
+        if (reason === undefined) return false
+        const before = reason.getBoundingClientRect()
+        body.scrollTop += before.top + before.height / 2 - at.y
+        const now = reason.getBoundingClientRect()
+        return now.top < at.y && now.bottom > at.y
+      },
+      { x, y },
+    )
+    expect(under, `no Retire reason could be put under the ${press} press, so nothing is tested`).toBe(true)
+    await page.mouse.click(x, y)
+    await page.clock.runFor(300)
+    await expect(page.locator('.bn-toasts .bn-toast'), 'the pressed toast has not left').toHaveCount(0)
+    await page.mouse.click(x, y)
+    expect.soft(await reached(), 'the second press reached a Retire reason').toBe(0)
+    await page.clock.runFor(400)
+    await page.mouse.click(x, y)
+    expect(await reached(), 'the place where the toast stood still takes the presses').toBe(1)
+  })
+}
+
+/* A faded toast keeps a blank box, which over a dialog would lift the standing toasts over more of it. The box goes with
+ * the next toast. Until then it keeps its row, also when the dialog grows with no press, so no refusal moves. */
+test('a receipt that expired over the Retire dialog keeps its row as the dialog grows, until a new refusal drops it', async ({ page }) => {
+  await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
+  await setViewport(page, { width: 820, height: 1180 })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
+  await settleAnimations(page)
+  await raiseReceipt(page, 60_000)
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  await expect(page.locator('.bn-toasts .bn-toast-receipt'), 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
+  await page.clock.runFor(61_000)
+  await expect(page.locator('.bn-toasts .bn-toast[data-leaving]'), 'the receipt did not expire and keep its box').toHaveCount(1)
+  await settleAnimations(page)
+
+  const refusal: Control[] = [['the newest refusal', page.locator('.bn-toasts .bn-toast-refusal').last()]]
+  const before = await placesOf(refusal)
+  const close = (await page.locator('.bn-toasts .bn-toast-close').last().boundingBox())!
+  const height = (await dialog.boundingBox())!.height
+  /* What a late read does: the body gains a line, and no one has pressed anything. */
+  await dialog.locator('.inv-dialog-body').evaluate((body) => {
+    const line = document.createElement('p')
+    line.style.height = '40px'
+    line.textContent = 'One more line, read after the dialog opened.'
+    body.append(line)
+  })
+  await afterPaint(page)
+  await settleAnimations(page)
+  expect((await dialog.boundingBox())!.height, 'the dialog did not grow, so the stack had no cause to move').toBeGreaterThan(height)
+  expect.soft(await placesOf(refusal), 'the refusal moved with no press').toEqual(before)
+  await page.mouse.click(close.x + close.width / 2, close.y + close.height / 2)
+  await expect(page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])'), 'a press on the place of its X did not close the refusal').toHaveCount(2)
+  /* Its fade runs out, so the next toast finds its box blank too. */
+  await page.clock.runFor(300)
+
+  await raiseRefusal(page)
+  await expect(page.locator('.bn-toasts .bn-toast'), 'a blank box still stands in the stack').toHaveCount(3)
+})
+
+test('the stack goes back to the free corner when the window grows, and a dismissed toast leaves the next in its place', async ({ page }) => {
+  await setViewport(page, { width: 1180, height: 820 })
+  await openCopyDialog(page, 'Move', 9)
+  await settleAnimations(page)
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  const stack = page.locator('.bn-toasts')
+  const placed = () => stack.evaluate((el) => [el.hasAttribute('data-over'), el.hasAttribute('data-beside'), el.hasAttribute('data-cell'), el.getAttribute('style') ?? ''])
+  expect((await placed()).slice(0, 3), 'the stack is a plain corner column at 1180x820, so the resize tests nothing').not.toEqual([false, false, false])
+  const held = await placed()
+  const next: Control[] = [['the next toast', page.locator('.bn-toasts .bn-toast').nth(1)]]
+  const before = await placesOf(next)
+  await page.locator('.bn-toasts .bn-toast-close').last().click()
+  /* A dismissed toast keeps its box until every toast has faded, so it is counted as gone by its mark. */
+  await expect(page.locator('.bn-toasts .bn-toast:not([data-leaving])')).toHaveCount(2)
+  await settleAnimations(page)
+  expect.soft(await placed(), 'a dismissed toast moved the stack to another place').toEqual(held)
+  expect.soft(await placesOf(next), 'the next toast moved when the one over it was dismissed').toEqual(before)
+
+  await setViewport(page, { width: 1440, height: 900 })
+  await expect.poll(async () => (await placed()).slice(0, 3), { message: 'the stack did not go back to a column in the corner' }).toEqual([false, false, false])
+  const gap = await stack.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const usable = document.querySelector('.bn-scrim')!.getBoundingClientRect()
+    return Math.max(usable.right - r.right, usable.bottom - r.bottom)
+  })
+  expect(gap, 'the stack does not stand in the window’s corner').toBeLessThanOrEqual(24)
+})
+
+/* An arrow key moves the focus along the section rows, and the browser brings each into the body's view, where the
+ * stack stands. A pointer press must scroll nothing: the row is already under the finger. */
+for (const size of [
+  { width: 1024, height: 768 },
+  { width: 820, height: 800 },
+]) {
+  test(`ArrowDown through the Move dialog’s section rows leaves no focused row under the stack, at ${size.width}x${size.height}`, async ({ page }) => {
+    await setViewport(page, size)
+    const dialog = await openCopyDialog(page, 'Move', 9)
+    const body = dialog.locator('.inv-dialog-body')
+    await settleAnimations(page)
+    for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+    await expect(page.locator('.bn-toasts[data-over]'), 'the stack does not stand over the Move dialog, so no row can be under it').toHaveCount(1)
+    const rows = dialog.locator('.bn-section-pick-item')
+    const focusedRow = () => rows.evaluateAll((all) => all.findIndex((el) => el === document.activeElement))
+    await dialog.locator('.bn-pick').focus()
+    for (let press = 0; press < 6 && (await focusedRow()) === -1; press += 1) await page.keyboard.press('Tab')
+    expect(await focusedRow(), 'Tab did not reach the section rows').not.toBe(-1)
+    const seen = new Set<number>()
+    for (let press = 0; press < 9; press += 1) {
+      await page.keyboard.press('ArrowDown')
+      await afterPaint(page)
+      const at = await focusedRow()
+      expect(at, 'an arrow key took the focus off the section rows').not.toBe(-1)
+      seen.add(at)
+      expect.soft(await covered(page, [[`section row ${at + 1}`, rows.nth(at)]]), 'a focused row is under the stack').toEqual([])
+    }
+    expect(seen.size, 'the arrow keys did not reach each of the nine rows').toBe(9)
+
+    /* The pointer: a row is scrolled half under the stack, then pressed on the half that shows. */
+    await body.evaluate((el) => (el.scrollTop = 0))
+    const top = await page.locator('.bn-toasts').evaluate((el) => Math.min(...[...el.children].map((toast) => toast.getBoundingClientRect().top)))
+    const half = await rows.evaluateAll((all, cover) => {
+      const scroller = all[0]!.closest('.inv-dialog-body')!
+      const at = all.findIndex((el) => el.getBoundingClientRect().top >= cover)
+      if (at === -1) return -1
+      const r = all[at]!.getBoundingClientRect()
+      scroller.scrollTop += r.top + r.height / 2 - cover
+      return at
+    }, top)
+    const box = (await rows.nth(Math.max(half, 0)).boundingBox())!
+    expect(box.y < top && box.y + box.height > top, 'no section row could be put half under the stack').toBe(true)
+    const scrolled = await body.evaluate((el) => el.scrollTop)
+    await page.mouse.click(box.x + 8, box.y + 4)
+    await afterPaint(page)
+    expect.soft(await body.evaluate((el) => el.scrollTop), 'a pointer press scrolled the body under the finger').toBe(scrolled)
+  })
+}
+
+/* In one cell an older toast taller than the front one would stand out above it, its text cut through. */
+test('an older, taller toast does not stand out above a newer, shorter one over the Move dialog', async ({ page }) => {
+  await setViewport(page, { width: 1024, height: 768 })
+  await openCopyDialog(page, 'Move', 9)
+  await settleAnimations(page)
+  await raiseRefusal(page)
+  await raiseRefusal(page, '')
+  await expect(page.locator('.bn-toasts'), 'the toasts do not share one cell, so nothing is tested').toHaveCSS('display', 'grid')
+  const [older, front] = await page
+    .locator('.bn-toasts .bn-toast')
+    .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top))
+  expect(older, 'the older toast reaches above the front one').toBeGreaterThanOrEqual((front ?? Number.NaN) - 1)
 })
 
 /* CARD DETAILS SAY TRUE FACTS. A card with a SKU is the printing its SKU names: the server sends it as `listing.printing`

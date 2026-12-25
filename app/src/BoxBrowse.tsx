@@ -3295,6 +3295,7 @@ export function BoxBrowse({
                       that one resets a MENU, not a fetch. */}
                   <CardPane
                     row={panelRow}
+                    boxRows={rows ?? undefined}
                     game={game}
                     /* REVIEW, PR #407: `pointer-events: none` (BoxBrowse.css) blocks the
                      * mouse alone. Tab still reached `CardOps`' "Card actions" button and
@@ -3879,7 +3880,7 @@ function CardOps({
             <p>
               Every card after it takes the number before it. <strong>No undo.</strong>
             </p>
-            <p className="bn-muted">Refused if a card after it was sold, retired or listed.</p>
+            <p className="bn-muted">Refused if a card after it was sold, retired or moved.</p>
             {trouble === null ? null : <Notice tone={failureTone(trouble)} title={trouble.message} code={trouble.code} />}
             {blockingMove === null ? null : (
               /* words="word-only-control" (rule 5): the refusal above names this press by its words. */

@@ -2,7 +2,7 @@
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto } from './shell'
-import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
+import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
 import { expectOneStagger } from './staggerCheck'
@@ -124,49 +124,6 @@ function inventoryPayload() {
         retire_reason: null,
         run: null,
       },
-    },
-  }
-}
-
-/** A 1x1 GIF, standing in for the sent bytes. The assertions here are about GEOMETRY and
- *  about which reading was asked for, never about what a photograph looks like — so the
- *  smallest decodable image is the honest fixture, and a real JPEG would be a large constant
- *  nothing reads. It differs per reading so a case can assert the picture CHANGED. */
-const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
-
-/** What `POST /pipeline/crop-preview` answers, in the shape the route really returns.
- *
- *  ONE CARD, WALKED BY `offset`. `rect` is in the ORIGINAL frame's pixels and the screen turns
- *  it into percentages, so the numbers here are chosen to divide cleanly: 216/2160 is 10%, and
- *  1728/2160 is 80%. An assertion that reads the rendered `left` back out is then checking the
- *  mapping rather than restating a magic string.
- *
- *  `band_absent` is the registry's refusal, and it has a fixture because it is a real state
- *  this route shipped without: `pipeline/games.py` holds which bands a game claims and only
- *  `pokemon` claims a number band, so a Riftbound card gets a cut and no strip. */
-function cropPreviewPayload(crop: boolean, maxEdge: number, offset: number, game = 'pokemon') {
-  const claimsBand = game === 'pokemon'
-  return {
-    scope: { box: 9, whole_box: true, cards: null },
-    capture_dir: '/tmp/captures/cards/box9',
-    crop,
-    max_edge: maxEdge,
-    total: 543,
-    offset,
-    sample: {
-      box: 9,
-      index: offset + 1,
-      game,
-      frame: [2160, 3840],
-      sent: crop ? [859, maxEdge] : [882, maxEdge],
-      rect: crop ? [216, 384, 1944, 3456] : null,
-      method: 'edges',
-      sent_image: `${PIXEL}#${crop ? 'crop' : 'whole'}-${maxEdge}`,
-      band_rect: claimsBand ? [59, 931, 800, 1117] : null,
-      band_px: claimsBand ? (crop ? [741, 186] : [704, 177]) : null,
-      band_absent: claimsBand
-        ? null
-        : `\`${game}\` claims no number band. \`geometry/crop.py\`'s bands are fractions measured on a Pokemon card.`,
     },
   }
 }
@@ -1659,23 +1616,46 @@ test('the estimate and the card count are on screen before the confirm is', asyn
   await expect(confirm).toContainText('36')
 })
 
+/* The open sheet raises no start message, because its own Started stage says it. So the Start is held, the sheet is
+ * shut, and the answer then raises the message. The sheet keeps the receipt for its next opening (`openAgain`). */
+async function confirmAndShut(page: Page): Promise<void> {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/pipeline\/identify$/, async (route) => {
+    await held
+    await route.fallback()
+  })
+  const sent = page.waitForRequest(/\/pipeline\/identify$/)
+  await page.locator('.run-button-money').click()
+  await sent
+  await page.locator('.runs-composer').getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.locator('.runs-composer')).toHaveCount(0)
+  release()
+}
+
+async function openAgain(page: Page): Promise<void> {
+  await page.locator('.runs-actions').getByRole('button', { name: /^Identify/ }).click()
+}
+
 /* THE PRESS BUYS THE CARDS THE QUOTE NAMED. A selection by box or state is re-read when the run starts, so a card
  * photographed after the quote would be bought with no figure for it. The Start sends the quote's own `keys`. */
 test('the confirm sends exactly the cards the quote named, and the start message counts the cards to send', async ({ page }) => {
   const wire = await open(page)
   await atReading(page)
   await checkCost(page)
-  await page.locator('.run-button-money').click()
-  /* The cost stage is left behind by the press, and what replaces it is the receipt. */
-  await expect(page.locator('.run-quote')).toHaveCount(0)
-  await expect(page.locator('.runs-receipt')).toBeVisible()
+  await confirmAndShut(page)
 
   /* THE PRICE IS FOR THE CARDS TO SEND. The quote counted 36 of 40 cards, and the server took all 40: the toast and
    * the receipt put the money beside 36. Short waits, because the toast leaves by itself. */
   const brief = { timeout: 2000 }
   const toastBody = page.locator('.bn-toast', { hasText: 'started' })
-  const line = page.locator('.runs-receipt-line')
   await expect.soft(toastBody, 'the toast counts the cards to send').toContainText('(36 cards)', brief)
+
+  /* The cost stage is left behind by the press, and what replaces it is the receipt. */
+  await openAgain(page)
+  await expect(page.locator('.runs-receipt')).toBeVisible()
+  await expect(page.locator('.run-quote')).toHaveCount(0)
+  const line = page.locator('.runs-receipt-line')
   await expect.soft(line, 'the receipt counts the cards to send').toContainText('36 cards sent to be read', brief)
   await expect.soft(line, 'an exact count is not called a ceiling').not.toContainText(/at most/i, brief)
 
@@ -1706,20 +1686,22 @@ test('the estimate is spent by the confirm, and the start message gives the serv
   await open(page, { sentCards: 34 })
   await atReading(page)
   await checkCost(page)
-  await page.locator('.run-button-money').click()
+  await confirmAndShut(page)
 
-  const receipt = page.locator('.runs-receipt')
-  await expect(receipt).toBeVisible()
-  const line = receipt.locator('.runs-receipt-line')
   /* Short waits: the toast leaves by itself, and each claim must be read while it is up. */
   const brief = { timeout: 2000 }
   const toastBody = page.locator('.bn-toast', { hasText: 'started' })
   await expect.soft(toastBody, 'the start toast gives the server’s count').toContainText(/\b34 cards\b/, brief)
   await expect.soft(toastBody).not.toContainText(/\b36 cards\b/, brief)
-  await expect.soft(line, 'the receipt gives the server’s count').toContainText(/\b34 cards\b/, brief)
-  await expect.soft(line).not.toContainText(/\b36 cards\b/, brief)
   /* The quote held answered cards and the server took fewer than it, so 34 is only a ceiling. */
   await expect.soft(toastBody, 'the toast calls the count a ceiling').toContainText('(at most 34 cards)', brief)
+
+  await openAgain(page)
+  const receipt = page.locator('.runs-receipt')
+  await expect(receipt).toBeVisible()
+  const line = receipt.locator('.runs-receipt-line')
+  await expect.soft(line, 'the receipt gives the server’s count').toContainText(/\b34 cards\b/, brief)
+  await expect.soft(line).not.toContainText(/\b36 cards\b/, brief)
   await expect.soft(line, 'the receipt calls the count a ceiling').toContainText('At most 34 cards sent to be read', brief)
 
   /* The quote is cleared on success rather than left standing. Without this, pressing the
@@ -4753,13 +4735,38 @@ test('rebind: the write lands a receipt with a way back to the new run, never co
 
 const matchPosts = (wire: Wire[]) => wire.filter((call) => call.method === 'POST' && call.path.endsWith('/match'))
 
-test('a finished reading is matched with nobody pressing anything', async ({ page }) => {
+test('a finished reading is matched with nobody pressing anything, and one slow match holds no other', async ({ page }) => {
   /* THE DEFAULT RUN HAS READ ITS CARDS AND WAITS FOR ITS MATCH: collected, not joined. The owner's
      ruling (flow interview, Q4) is that this step runs by itself, so arriving is the cue. */
-  const wire = await open(page, { match: () => ({ ran: true, ok: true, summary: runRow({ phase: 'emit' }) }) })
-  await expect.poll(() => matchPosts(wire).length).toBe(1)
+  let asked = 0
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  const wire = await open(page, {
+    runs: [runRow(), runRow({ run: '2026-09-02-box9-01' })],
+    /* The first match does not answer until the case ends. */
+    match: async () => {
+      asked += 1
+      if (asked === 1) await held
+      return { ran: true, ok: true, summary: runRow({ phase: 'emit' }) }
+    },
+  })
+  await expect.poll(() => matchPosts(wire).length).toBeGreaterThan(0)
   expect(matchPosts(wire)[0]?.body).toEqual({})
   await expect(page.locator('.run-row').first()).toContainText('Matching')
+  await expect.poll(() => matchPosts(wire).length, 'the second run waits for the first match to answer').toBe(2)
+  release()
+})
+
+test('a Try again answered that the match is already going says so, and never Matched', async ({ page }) => {
+  const { wire } = await openStoppedMatch(page, { match: () => ({ ran: false, reason: 'running', summary: runRow() }) })
+  await page.locator('.run-match-problem').getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => matchPosts(wire).length, 'the Try again reached the server').toBe(1)
+  /* Each element on its own: the text of `body` glues neighbors together, and a word boundary is lost. */
+  await expect(
+    page.getByText(/\balready\b[^.]*\b(match|matching|matched|going|running|under way)\b|\bmatch(ing)?\b[^.]*\balready\b|still (being )?match/i).first(),
+    'nothing says a match is already going',
+  ).toBeVisible()
+  await expect(page.getByText('Matched', { exact: true }), 'a match that is still going is called Matched').toHaveCount(0)
 })
 
 for (const at of [
