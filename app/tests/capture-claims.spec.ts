@@ -2132,14 +2132,58 @@ for (const theme of ['light', 'dark', 'abyssal-bloom', 'carnival-midway'] as con
   })
 }
 
-/* THE BOX UNDER THE VIEWFINDER IS NAMED WHOLE. A short name must not be cut while the Tuning chip, which can
- * give way, holds its full readout. */
+/* THE BOX UNDER THE VIEWFINDER IS NAMED WHOLE, in either trigger mode, and the Tuning chip gives way first,
+ * down to its press. At 1440 the stage is held at 360px with a row's name and a three-digit next card: there
+ * the box needs more than 60% of the foot while the foot still has room for it beside the press. */
+const ROW_BOXES = {
+  boxes: HAND_BOXES.boxes.map((row) =>
+    row.box === 3
+      ? {
+          ...row, name: 'BOX 2 ROW 11', fill: 749, next_index: 750, cards: 749, on_hand: 749,
+          sections_detail: [{ section: 1, start: 1, end: 749, count: 749 }],
+        }
+      : row,
+  ),
+}
+
 for (const width of [1440, 820] as const) {
   test(`in Motion the box's name under the viewfinder is not cut (${width})`, async ({ page }) => {
+    const wide = width === 1440
+    const boxName = wide ? 'BOX 2 ROW 11' : 'Epics'
+    const next = wide ? 750 : 8
     await setViewport(page, { width, height: 900 })
     await installCanvasCamera(page)
-    await open(page, { box: 3, bid: 23 }, GAMES, HAND_BOXES, { probe: false })
+    await open(page, { box: 3, bid: 23 }, GAMES, wide ? ROW_BOXES : HAND_BOXES, { probe: false })
     await connectCanvasCamera(page)
+    if (wide) {
+      const stage = page.locator('.capture-stage')
+      await stage.evaluate((el: HTMLElement) => {
+        el.style.width = '360px'
+      })
+      await expect.poll(async () => (await stage.boundingBox())!.width, { message: 'scope: the stage is 360px' }).toBe(360)
+    }
+
+    const name = page.locator('.capture-foot-box-name')
+    const press = page.locator('.capture-tuning > summary')
+    const whole = async (mode: string) => {
+      await expect(name).toHaveText(boxName)
+      await expect(page.locator('.capture-foot-next')).toHaveText(`next card ${next}`)
+      await expect
+        .poll(() => name.evaluate((el) => el.scrollWidth - el.clientWidth), { message: `the box name is cut in ${mode}` })
+        .toBeLessThanOrEqual(0)
+      await expect(press, `the Tuning press is gone in ${mode}`).toBeVisible()
+      const squeezed = await press.evaluate((summary) => {
+        const right = summary.getBoundingClientRect().right
+        const chevron = summary.querySelector('.capture-chev')!.getBoundingClientRect()
+        const icons = [...summary.querySelectorAll(':scope > .bn-icon')].map((icon) => icon.getBoundingClientRect().width)
+        return chevron.right > right || icons.some((size) => size < 12)
+      })
+      expect(squeezed, `the Tuning press is squeezed in ${mode}`).toBe(false)
+    }
+
+    await expect(page.locator('.capture-trigger'), 'scope: Manual is on').toHaveAttribute('data-trigger', 'manual')
+    await whole('Manual')
+
     const rig = page.locator('.capture-rig-summary')
     if ((await rig.getAttribute('aria-expanded')) === 'false') await rig.click()
     await page.getByRole('button', { name: /Trigger/ }).click()
@@ -2147,13 +2191,7 @@ for (const width of [1440, 820] as const) {
     await page.keyboard.press('Escape')
     await expect(page.locator('.capture-trigger'), 'scope: Motion is on').toHaveAttribute('data-trigger', 'motion')
     await expect(page.locator('.capture-tuning-sum'), 'scope: the Tuning chip has its readout').toContainText('armed')
-
-    const name = page.locator('.capture-foot-box-name')
-    await expect(name).toHaveText('Epics')
-    await expect
-      .poll(() => name.evaluate((el) => el.scrollWidth - el.clientWidth), { message: 'the box name is cut' })
-      .toBeLessThanOrEqual(0)
-    await expect(page.locator('.capture-tuning > summary'), 'the Tuning press is still there').toBeVisible()
+    await whole('Motion')
   })
 }
 
