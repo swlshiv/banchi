@@ -119,6 +119,21 @@ export function toast(input: ToastInput): number {
   return id
 }
 
+/** One toast for one trouble: a standing toast about the same thing is taken over where it stands, coming in anew with
+ *  its time started over, so a repeated press is answered and no second copy piles up. */
+export function toastOnce(input: ToastInput & { readonly about: string }): number {
+  const old = toasts.find((t) => !t.leaving && t.about === input.about)
+  if (old === undefined) return toast(input)
+  const id = nextId++
+  const ttlMs = input.ttlMs ?? old.ttlMs
+  window.clearTimeout(clocks.get(old.id))
+  clocks.delete(old.id)
+  toasts = toasts.map((t) => (t.id === old.id ? { ...input, id, ttlMs } : t))
+  emit()
+  startClock(id, ttlMs)
+  return id
+}
+
 /** Whether a toast still stands: not dismissed, and not faded. */
 export function toastStands(id: number): boolean {
   return toasts.some((t) => t.id === id && !t.leaving)
