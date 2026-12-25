@@ -3865,16 +3865,18 @@ def _read_hold(keys: Set[str], snapshot: "Snapshot") -> _ReadHold:
         elif entries[0] is None:
             unqueued = True
 
-    def said(subject: str, photo: str, them: str) -> str:
+    def said(subject: str, words: str, them: str) -> str:
         step = f" Press Send to put {them} in Review." if unqueued else f" Answer {them} in Review." if waiting else ""
-        return f"{subject}: the name read from {photo} does not match this card.{step}"
+        return f"{subject}: {words}.{step}"
 
     several = len(keys) > 1
+    photo = "their photos" if several else "the photo"
     return _ReadHold(
-        heading=said("Held back", "the photo", "it"),
+        # ONE HEADING SITS OVER ANY NUMBER OF ROWS, so its words hold for one card and for many.
+        heading=said("Held back", "a name read from a photo does not match its card", "each held card"),
         line=said(
             f"{len(keys)} {'copies' if several else 'copy'} held back",
-            "their photos" if several else "the photo",
+            f"the name read from {photo} does not match this card",
             "them" if several else "it",
         ),
         to_queue=unqueued,
@@ -4962,6 +4964,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             row["nothing_to_add"] = None if free else nothing
             # THE ROW SAYS WHY ITS COPIES STAY BEHIND, whether or not it has others to send, or a listing of its own.
             row["held_for_read"] = None if hold is None else hold.line
+            row["held_for_read_copies"] = 0 if hold is None else len(disputed_keys)
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:
                 row["listing"] = {

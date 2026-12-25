@@ -378,16 +378,18 @@ def _disagreement_sentence(setting: str, book, resolved_by_run, inventory) -> st
     return f"{said} {end} Make them match, or send one batch at a time."
 
 
-def _say_disputed(withheld: List[dict], say) -> None:
+def _say_disputed(withheld: List[dict], book, say) -> None:
     """The JSON line the send's receipt reads: each held-back name once, with its count past one copy, and the
-    copies in all."""
-    if not withheld:
+    copies in all. A card kept off TCGplayer is not named: an answer in Review does not send it."""
+    kept_off = {sku for sku, answer in book.answers.items() if answer.is_hold}
+    waiting = [item for item in withheld if item["sku"] not in kept_off]
+    if not waiting:
         return
     import json
 
-    copies = Counter(item["candidate"]["name"] for item in withheld)
+    copies = Counter(item["candidate"]["name"] for item in waiting)
     names = [name if held == 1 else f"{name} ({held} copies)" for name, held in copies.items()]
-    say(json.dumps({"send_disputed": {"names": names, "copies": len(withheld)}}))
+    say(json.dumps({"send_disputed": {"names": names, "copies": len(waiting)}}))
 
 
 def _unreadable_live(say) -> None:
@@ -395,7 +397,15 @@ def _unreadable_live(say) -> None:
 
 
 def _price_unused(say, refusal) -> None:
-    _screen_says(say, "Banchi could not send a price on this list, so nothing was sent.", detail=str(refusal))
+    _screen_says(say, refusal.sentence, refusal.detail)
+
+
+def _prices_unreadable(say, exc) -> None:
+    """A saved price file no send can use, as the console and the screen both say it."""
+    say(f"{corpus.FILENAME} is unusable: {exc}")
+    _screen_says(
+        say, "Your saved prices cannot be read, so nothing was sent.", detail=f"{corpus.FILENAME} is unusable: {exc}"
+    )
 
 
 _UNMATCHED_SENTENCE = (
@@ -819,7 +829,62 @@ def _say_guard(applied, would_by_sku, names, say) -> set:
 
 
 class PriceRefused(Exception):
-    """`--reprice-live` was asked for in a shape this press cannot honour. A sentence."""
+    """A named price or a take-off this press cannot honour.
+
+    `str` is the console's words. `sentence` is what the screen says in the open: which card, why, and what
+    to do next. `detail` is what it keeps behind "What the server said": an error's own words, or a SKU
+    with no card name."""
+
+    def __init__(self, console: str, sentence: str, detail: str = ""):
+        super().__init__(console)
+        self.sentence = sentence
+        self.detail = detail
+
+
+def _card_said(name, sku) -> Tuple[str, str]:
+    """`(who, detail)`: a card by its name and SKU, or "One card" with the SKU kept for the fold."""
+    if name and name != sku:
+        return f"{name} ({sku})", ""
+    return "One card on this list", f"SKU {sku}"
+
+
+def _unread_live_prices(exc) -> PriceRefused:
+    return PriceRefused(
+        f"the live export's prices could not be read: {exc}",
+        "Banchi could not read the prices TCGplayer shows now, so nothing was sent. Press Send again.",
+        str(exc),
+    )
+
+
+#: Each refused price (`sendguard.PriceNote.why`), as the screen says it after the card's name, with its next step.
+_UNSENDABLE = {
+    sendguard.REFUSED_NOT_SAVED: "the price saved for it is not the {price} on this list. Reload the list and check its price.",
+    sendguard.REFUSED_BELOW_FLOOR: "{price} is under your floor of {floor}. Type a price of {floor} or more.",
+    sendguard.REFUSED_NOT_IN_SEND: "this send does not price that card. Reload the list.",
+    sendguard.REFUSED_LIVE_MOVED: "TCGplayer shows another price now. Reload the list.",
+    sendguard.REFUSED_MOVE_UNNAMED: "its live copies would move to {price}, and this list did not show that. Reload the list.",
+    sendguard.REFUSED_MOVE_COUNT: "TCGplayer holds another number of live copies than this list counted. Reload the list.",
+}
+
+
+def _unsendable(refused, floor) -> PriceRefused:
+    """The named prices `sendguard` refused: the first three cards, each with its reason and next step."""
+    said, unnamed = [], []
+    for note in refused[:3]:
+        who, sku = _card_said(note.name, note.sku)
+        if sku:
+            unnamed.append(sku)
+        price = pricing.money(note.price) if note.price else "its price"
+        said.append(f"{who}: {_UNSENDABLE[note.why].format(price=price, floor=pricing.money(floor))}")
+    more = len(refused) - 3
+    if more > 0:
+        said.append(f"{more} more {'card cannot' if more == 1 else 'cards cannot'} go as listed either.")
+    return PriceRefused(
+        "a price the button named cannot be sent as it stands: "
+        + ", ".join(f"{note.sku} ({note.why})" for note in refused),
+        f"{' '.join(said)} Then press Send again.",
+        ", ".join(unnamed),
+    )
 
 
 def _named_prices(path) -> tuple:
@@ -842,7 +907,11 @@ def _named_prices(path) -> tuple:
             said = {"prices": said, "moves": []}
         skus = [str(row["sku"]) for row in said.get("prices") or []]
         if len(set(skus)) != len(skus):
-            raise PriceRefused("the named prices name a card twice; each card gets one price")
+            raise PriceRefused(
+                "the named prices name a card twice; each card gets one price",
+                "This list names one card's price twice, so nothing was sent. Reload the list, then press Send again.",
+                ", ".join(f"SKU {sku}" for sku, times in Counter(skus).items() if times > 1),
+            )
         prices = {
             str(row["sku"]): (str(row["price"]), None if row.get("was") in (None, "") else str(row["was"]))
             for row in said.get("prices") or []
@@ -860,7 +929,11 @@ def _named_prices(path) -> tuple:
         }
         return prices, moves, suggested
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        raise PriceRefused(f"the named prices could not be read: {exc}") from None
+        raise PriceRefused(
+            f"the named prices could not be read: {exc}",
+            "Banchi could not read the prices on this list, so nothing was sent. Reload the list, then press Send again.",
+            str(exc),
+        ) from None
 
 
 def _screen_prices(args, say) -> "corpus.Corpus":
@@ -872,7 +945,10 @@ def _screen_prices(args, say) -> "corpus.Corpus":
         import json
 
         say(json.dumps({"send_moved": {}}))
-        raise PriceRefused("the prices were saved after the screen read them")
+        raise PriceRefused(
+            "the prices were saved after the screen read them",
+            "Your saved prices changed after this list was read, so nothing was sent. Reload the list, then press Send again.",
+        )
     return book
 
 
@@ -913,14 +989,16 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
     if guarded is None:
         raise PriceRefused(
             "--reprice-live needs --live-guard: a price change is only ever measured against "
-            "what TCGplayer holds right now"
+            "what TCGplayer holds right now",
+            "Banchi did not read what is live at TCGplayer, so no price could be checked and nothing was sent. "
+            "Press Send again.",
         )
     named, told, kept = _named_prices(args.reprice_live)
     try:
         export = tcgcsv.read_export(Path(args.live_guard))
         prices = sendguard.live_prices(export.rows)
     except (OSError, ValueError, tcgcsv.MalformedCsv) as exc:
-        raise PriceRefused(f"the live export's prices could not be read: {exc}") from None
+        raise _unread_live_prices(exc) from None
     # A KEPT SUGGESTION IS A PRICE FOR A LISTING THIS PRESS MAY HOLD NO RUN ROW FOR, so it is
     # judged and filed on TCGplayer's own row, never on a plan row. The store holds its price only
     # once it is live, so the candidate price is the named one. A SKU TCGplayer does not list stays out of
@@ -945,10 +1023,7 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
         import json
 
         say(json.dumps(sendguard.price_report([], left, refused), sort_keys=True))
-        raise PriceRefused(
-            "a price the button named cannot be sent as it stands: "
-            + ", ".join(f"{note.sku} ({note.why})" for note in refused)
-        )
+        raise _unsendable(refused, floor)
     return changes, left, moves
 
 
@@ -968,7 +1043,7 @@ def _leave_out_moved(args, guarded, going, floor, matches_by_sku) -> dict:
     try:
         prices = sendguard.live_prices(tcgcsv.read_export(Path(args.live_guard)).rows)
     except (OSError, ValueError, tcgcsv.MalformedCsv) as exc:
-        raise PriceRefused(f"the live export's prices could not be read: {exc}") from None
+        raise _unread_live_prices(exc) from None
     _moves, left, _refused = sendguard.live_moves(
         going, told, guarded["live"], prices, floor, leave_live_moved=True
     )
@@ -1234,9 +1309,15 @@ def _suggested_rows(changes, headers) -> list:
             continue
         game = games.game_for_product_line(change.row.get("Product Line"))
         if game is None:
+            line = change.row.get("Product Line") or "blank"
+            who, detail = _card_said(change.name, change.sku)
             raise PriceRefused(
                 f"{change.name or change.sku} ({change.sku}) is in a Product Line Banchi does not file "
-                f"({change.row.get('Product Line') or 'blank'}), so its suggested price has no file to ride in"
+                f"({line}), so its suggested price has no file to ride in",
+                f"{who} is in a TCGplayer product line Banchi does not file ({line}), so its new price cannot go "
+                "and nothing was sent. Take its new price off this list, then press Send again. To change the "
+                "price, use TCGplayer.",
+                detail,
             )
         _fits_header(change.name or change.sku, change.sku, change.row, game, headers, "suggested price")
         out.append(_Take(change.sku, change.name, game, change.price, 0, change.row))
@@ -1251,10 +1332,22 @@ def _fits_header(name, sku, row, game, headers, what) -> None:
     """
     target = headers.get(game) or next(iter(headers.values()), tcgcsv.CANONICAL_HEADER)
     if set(row) != set(target):
-        odd = sorted(set(row) ^ set(target))
+        odd = ", ".join(sorted(set(row) ^ set(target)))
+        who, detail = _card_said(name, sku)
+        stops, step = (
+            ("its copies cannot be taken off", "Take its copies off at TCGplayer, then press Send again.")
+            if what == "take-off"
+            else (
+                "its new price cannot go",
+                "Take its new price off this list, then press Send again. To change the price, use TCGplayer.",
+            )
+        )
         raise PriceRefused(
             f"{name} ({sku}) is on TCGplayer with different columns than the "
-            f"export its {game} file is written with ({', '.join(odd)}), so its {what} has no file to ride in"
+            f"export its {game} file is written with ({odd}), so its {what} has no file to ride in",
+            f"{who} is on TCGplayer with different columns ({odd}) from the file Banchi writes "
+            f"{games.get(game)['display']} cards with, so {stops} and nothing was sent. {step}",
+            detail,
         )
 
 
@@ -1632,6 +1725,10 @@ def run_prices_only(args, say) -> int:
         takes, blocked, notes = _takeoffs([], book.for_run(None).withheld(), Store().read().inventory, args)
     except (decisions.MalformedDecisions, pricing.InvalidThreshold, GuardRefused, PriceRefused) as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
+        if isinstance(refusal, PriceRefused):
+            _price_unused(say, refusal)
+        elif isinstance(refusal, GuardRefused):
+            _unreadable_live(say)
         return 1
     if blocked:
         return _refuse_no_read(blocked, say)
@@ -1753,8 +1850,7 @@ def run(args, say) -> int:
         pricing.UnknownBasis,
         pricing.InvalidThreshold,
     ) as exc:
-        say(f"{corpus.FILENAME} is unusable: {exc}")
-        _screen_says(say, "Your saved prices cannot be read, so nothing was sent.")
+        _prices_unreadable(say, exc)
         return 1
     # THE POLICY BEFORE THE RESOLVE, THE ANSWERS AFTER IT. `resolve.load` needs the rule and
     # the basis to price a match at all; the per-SKU narrowing below needs the match list,
@@ -1804,7 +1900,7 @@ def run(args, say) -> int:
     # a few lines down is D86's corpus-level SKU set, and reusing the name would silently
     # shadow this one (`_withhold_disputed`'s own docstring explains the naming).
     disputed_positions = _withhold_disputed(resolved, snapshot)
-    _say_disputed(disputed_positions, say)
+    _say_disputed(disputed_positions, book, say)
     unheld = _unheld_positions(resolved, snapshot)
     if unheld:
         _refuse_unheld(run_dir.name, unheld, say)
@@ -1907,6 +2003,7 @@ def run(args, say) -> int:
         )
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
+        _price_unused(say, refusal)
         return 1
     if blocked:
         return _refuse_no_read(blocked, say)
@@ -2628,6 +2725,14 @@ def _run_merged(args, say) -> int:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
         _price_unused(say, refusal)
         return 1
+    except (
+        decisions.MalformedDecisions,
+        pricing.UnknownRule,
+        pricing.UnknownBasis,
+        pricing.InvalidThreshold,
+    ) as exc:
+        _prices_unreadable(say, exc)
+        return 1
     # OLDEST FIRST, WHICH DECIDES WHICH COPIES GO. Run names are date-prefixed, so this is
     # chronological; `merge.plan` slices the cap off the front of the union, so the copies that
     # reach the file are the ones that have been waiting longest.
@@ -2675,7 +2780,7 @@ def _run_merged(args, say) -> int:
     # ONE ENTRY PER CARD: each run whose table holds a card withholds it again, and the receipt, the log
     # and the queue write each count cards.
     disputed_positions = list({item["key"]: item for item in disputed_positions}.values())
-    _say_disputed(disputed_positions, say)
+    _say_disputed(disputed_positions, book, say)
     # THE WITHHELD POSITIONS' QUEUE ENTRY, WRITTEN NOW, IN ITS OWN TRANSACTION — `run`'s
     # own comment above says why: whatever else reads a queued position back off disk
     # (nothing does inside `run_merged` today, but `run`'s "missing" check is the proof
@@ -2812,6 +2917,7 @@ def _run_merged(args, say) -> int:
         )
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
+        _price_unused(say, refusal)
         return 1
     if blocked:
         return _refuse_no_read(blocked, say)

@@ -75,6 +75,12 @@ function moneyRuns(sentence: string): ReactNode {
   return runs
 }
 
+/** The sentence a refusal carries as data, drawn as `moneyRuns` draws it, or null where it carries none. */
+function refusedSays(data: unknown): ReactNode {
+  const sentence = (data as { sentence?: string } | undefined)?.sentence
+  return sentence === undefined ? null : moneyRuns(sentence)
+}
+
 /** What a press carries, in owner words: "3 copies", "2 price changes", or both joined. A price
  *  change is a card already live whose typed price moves; it adds no copy. */
 function carried(copies: number, prices: number): string {
@@ -2541,7 +2547,10 @@ export function SendCard({
           {moneyRuns(failure.message)}
         </Refusal>
       ) : (
-        <Refusal compact className="send-failure" title={refusalTitle(failure.code, failure.data, failure.noAnswer, failure.press)} code={failure.code} detail={failure.message} />
+        <Refusal compact className="send-failure" title={refusalTitle(failure.code, failure.data, failure.noAnswer, failure.press)} code={failure.code} detail={failure.message}>
+          {/* A REFUSED PRICE NO PRESS CAN SEND AGAIN: the pricing step names each card and its next step, in the open. */}
+          {refusedSays(failure.data)}
+        </Refusal>
       )}
 
       {undoFailure === null ? null : (

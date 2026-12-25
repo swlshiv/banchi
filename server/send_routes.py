@@ -1254,7 +1254,7 @@ def _beside_words(console: str) -> str:
     disputed = _disputed_names(console)
     if disputed:
         # A CARD'S NAME MAY HOLD A COMMA, so the names are set apart by semicolons.
-        said += f" Held back, because the name read from the photo does not match: {'; '.join(disputed)}."
+        said += f" Held back, because a name read from a photo does not match: {'; '.join(disputed)}."
     return said
 
 
@@ -1769,12 +1769,14 @@ _PRICE_REFUSALS = {
 
 
 def _price_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
-    """`emit`'s refusal of a named price, as the route's, or None. Names every card."""
+    """`emit`'s refusal of a named price, as the route's, or None. Names every card. `data.sentence` is the
+    pricing step's own words, for a screen with no press that can send these again."""
     said = _json_line(console, "send_prices") or {}
-    return _price_refused(said.get("refused") or [], step)
+    words = (_json_line(console, "send_refused") or {}).get("sentence")
+    return _price_refused(said.get("refused") or [], step, words)
 
 
-def _price_refused(refused: Sequence[dict], step: str) -> Optional[PipelineRefusal]:
+def _price_refused(refused: Sequence[dict], step: str, words: Optional[str] = None) -> Optional[PipelineRefusal]:
     """Refused price notes (`sendguard.PriceNote.as_dict`) as the route's refusal, or None."""
     if not refused:
         return None
@@ -1797,7 +1799,7 @@ def _price_refused(refused: Sequence[dict], step: str) -> Optional[PipelineRefus
         HTTPStatus.CONFLICT,
         "price_refused",
         f"{'; '.join(parts)}. Nothing was {step}.",
-        data={"refused": [dict(note) for note in refused]},
+        data={"refused": [dict(note) for note in refused], **({"sentence": words} if words else {})},
     )
 
 

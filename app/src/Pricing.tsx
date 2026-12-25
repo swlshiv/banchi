@@ -136,6 +136,7 @@ import {
   SortHeader,
   Tile,
   countFacets,
+  countText,
   filterRows,
   matchQuery,
   didYouMean,
@@ -1361,7 +1362,7 @@ export function Pricing() {
       const relaid = (one: MergedSku): MergedSku => {
         const counted = heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one
         const next = freshBy.get(one.sku)
-        return queuedNow(one) ? { ...counted, held_to_queue: false, nothing_to_add: next?.nothing_to_add ?? null, held_for_read: next?.held_for_read ?? null } : counted
+        return queuedNow(one) ? { ...counted, held_to_queue: false, nothing_to_add: next?.nothing_to_add ?? null, held_for_read: next?.held_for_read ?? null, held_for_read_copies: next?.held_for_read_copies } : counted
       }
       return {
         ...held,
@@ -3994,43 +3995,46 @@ export function Pricing() {
                 .join(' and ')}{' '}
               ready to send.
             </p>
-            {/* EACH PART'S ROOM IS ITS LONGEST TEXT (D313): a floor save or a rule press changes the counts, and the list
-                under the bar must not move for it. */}
-            <p className="pricing-figures-parts">
-              <span data-room={`${ROOM_COUNT} new, listing for ${ROOM_MONEY}`}>
-                <span className="bn-tile-say">
-                  <b>{figures.fresh}</b> new, listing for <Money value={figures.freshCents / 100} />
+            {/* THE LINE KEEPS THE HEIGHT OF ITS LONGEST TEXT (D313) and its parts sit close: an unseen copy of it, every part
+                at its longest, shares the one cell (`.bn-room`). A floor save or a rule press changes the counts, and the list
+                under the bar does not move for it. */}
+            <div className="bn-room">
+              <p className="pricing-figures-parts">
+                <span>
+                  <b>{countText(figures.fresh)}</b> new, listing for <Money value={figures.freshCents / 100} />
                 </span>
-              </span>
-              <span data-room={`${ROOM_COUNT} rises, up ${ROOM_MONEY} in all`}>
-                <span className="bn-tile-say">
-                  <b>{figures.up}</b> {figures.up === 1 ? 'rise' : 'rises'}, up <Money value={figures.upCents / 100} /> in all
+                <span>
+                  <b>{countText(figures.up)}</b> {figures.up === 1 ? 'rise' : 'rises'}, up <Money value={figures.upCents / 100} /> in all
                 </span>
-              </span>
-              <span data-room={`${ROOM_COUNT} falls, down ${ROOM_MONEY} in all`}>
-                <span className="bn-tile-say">
-                  <b>{figures.down}</b> {figures.down === 1 ? 'fall' : 'falls'}, down <Money value={figures.downCents / 100} /> in all
+                <span>
+                  <b>{countText(figures.down)}</b> {figures.down === 1 ? 'fall' : 'falls'}, down <Money value={figures.downCents / 100} /> in all
                 </span>
-              </span>
-              <span data-room={`${ROOM_COUNT} typed by you, listing for ${ROOM_MONEY}`}>
-                <span className="bn-tile-say">
-                  <b>{figures.typed}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
+                <span>
+                  <b>{countText(figures.typed)}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
                 </span>
-              </span>
-              <span data-room={`${ROOM_COUNT} kept off TCGplayer, ${ROOM_COUNT} copies still for sale`}>
-                <span className="bn-tile-say">
-                  <b>{keptOff}</b> kept off TCGplayer, {allForSale > 0 ? `${count(allForSale, 'copy', 'copies')} still for sale` : 'not in this send'}
+                <span>
+                  <b>{countText(keptOff)}</b> kept off TCGplayer, {allForSale > 0 ? `${count(allForSale, 'copy', 'copies')} still for sale` : 'not in this send'}
                 </span>
-              </span>
-              <span data-room={`${ROOM_COUNT} cards need a price, not in this send Price Them`} data-tone={behind.length > 0 ? 'warn' : undefined}>
-                <span className="bn-tile-say">
-                  <b>{behind.length}</b> {behind.length === 1 ? 'card needs' : 'cards need'} a price, not in this send{' '}
+                <span data-tone={behind.length > 0 ? 'warn' : undefined}>
+                  <b>{countText(behind.length)}</b> {behind.length === 1 ? 'card needs' : 'cards need'} a price, not in this send{' '}
                   <Button size="sm" variant="ghost" className="bn-tile-act" data-off={behind.length === 0 ? 'true' : undefined} onClick={() => priceThem(behind)}>
                     Price Them
                   </Button>
                 </span>
-              </span>
-            </p>
+              </p>
+              <div className="pricing-figures-most" aria-hidden="true">
+                {[
+                  `${ROOM_COUNT} new, listing for ${ROOM_MONEY}`,
+                  `${ROOM_COUNT} rises, up ${ROOM_MONEY} in all`,
+                  `${ROOM_COUNT} falls, down ${ROOM_MONEY} in all`,
+                  `${ROOM_COUNT} typed by you, listing for ${ROOM_MONEY}`,
+                  `${ROOM_COUNT} kept off TCGplayer, ${ROOM_COUNT} copies still for sale`,
+                  `${ROOM_COUNT} cards need a price, not in this send Price Them`,
+                ].map((longest) => (
+                  <span key={longest} data-room={longest} />
+                ))}
+              </div>
+            </div>
           </div>
         )}
         {barLoading ? (
@@ -4407,8 +4411,9 @@ export function Pricing() {
                     fieldKey={offered ?? 'own'}
                     from={fromWord(sku)}
                     behind={behindLine(sku)}
-                    /* The held rows' own heading already says it, so a row filed under it does not. */
+                    /* The held rows' own heading already says it, so a row filed under it does not: its copies line counts them. */
                     heldForRead={!readView && sku.nothing_to_add !== group.head ? (sku.held_for_read ?? null) : null}
+                    heldUnderHead={!readView && sku.nothing_to_add === group.head ? (sku.held_for_read_copies ?? 0) : 0}
                     load={loadKey}
                     unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
                     was={!oneList ? undefined : (() => {
@@ -4828,6 +4833,7 @@ function PricingRow({
   from,
   behind,
   heldForRead,
+  heldUnderHead,
   load,
   unpriced,
   was,
@@ -4889,6 +4895,8 @@ function PricingRow({
   behind: { words: string; tone: 'warn' | 'quiet'; room: string } | null
   /** Why copies of this card are held for a disputed read, said in the reason line, or null. */
   heldForRead: string | null
+  /** How many copies the heading over this row holds back, or 0. */
+  heldUnderHead: number
   /** The load the row is drawn from: its reason line takes its size once per load. */
   load: string
   /** What a rule pressed this visit left the row without, said under the field, or null. */
@@ -4976,7 +4984,9 @@ function PricingRow({
           .filter((part): part is string => part !== null)
           .join(', ') || null
       : sku.on_hand > 0
-        ? /* "0 can be sent" beside a Send tick would read as false, so a row drawn suggested that adds none leaves it
+        ? heldUnderHead > 0
+          ? `${sku.on_hand} on hand, ${heldUnderHead} held back`
+          : /* "0 can be sent" beside a Send tick would read as false, so a row drawn suggested that adds none leaves it
              out. It stays out after a re-read, so the line never grows longer under the rows below. */
           suggestedAtLoad && sku.at_cap
           ? `${sku.on_hand} on hand`

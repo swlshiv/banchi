@@ -702,7 +702,11 @@ span.pricing-thumb { cursor: default; }
 /* ---- the one list: send figures, value line, price source, tick on a new copy ---------------------------- */
 .pricing-figures { flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--bn-1); }
 .pricing-figures-head { margin: 0; font-family: var(--bn-font-display); font-size: var(--bn-fs-lg); font-weight: 800; color: var(--bn-ink); }
-.pricing-figures-parts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--bn-1) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+/* `align-content: start`: the line is as tall as its longest copy, and its own lines stay together at the top. */
+.pricing-figures-parts, .pricing-figures-most { margin: 0; display: flex; flex-wrap: wrap; align-content: start; gap: var(--bn-1) var(--bn-5); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+/* THE UNSEEN COPY holds the room. Generated content stays out of the text. */
+.pricing-figures-most { visibility: hidden; }
+.pricing-figures-most > span::before { content: attr(data-room); }
 .pricing-figures-parts b { color: var(--bn-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .pricing-figures-parts [data-tone='warn'] b { color: var(--bn-warn); }
 /* THE PRESS KEEPS ITS BOX AT A COUNT OF 0, so the line never changes its wrap. Its hit area reaches less far down than a tile's:
