@@ -79,6 +79,7 @@ async function open(
     const body = route.request().postDataJSON()
     wire.push({ path: '/pipeline/reconcile-live', body })
     const refused = refuses(Boolean(body.write), wire.length)
+    await new Promise((done) => setTimeout(done, 1500))
     const done = body.write ? `${report}\n\nsettled          393 listing(s)` : report
     await route.fulfill({
       status: 200,
@@ -729,6 +730,8 @@ for (const state of ['refuses', 'absent'] as const) {
     await clipboard(page, state)
     await open(page)
     await pick(page)
+    /* The log and its fold are drawn only when the preview answers. */
+    await expect(page.locator('.livecheck-console')).toContainText('agreed')
     await revealServerSaid(panel(page))
     const copy = panel(page).getByRole('button', { name: 'Copy what would change' })
     await expect(copy).toBeVisible()
@@ -766,6 +769,8 @@ test('Copy on a run log that worked raises no failure', async ({ page }) => {
   await clipboard(page, 'works')
   await open(page)
   await pick(page)
+  /* The log and its fold are drawn only when the preview answers. */
+  await expect(page.locator('.livecheck-console')).toContainText('agreed')
   await revealServerSaid(panel(page))
   await panel(page).getByRole('button', { name: 'Copy what would change' }).click()
 
