@@ -1343,7 +1343,7 @@ export async function toastsComeAndKeepClear(
   return before
 }
 
-/** Some scroll of the dialog's own body shows the whole control with no toast on it. */
+/** Some scroll of the dialog's own body, or of the page where `body` is `html`, shows the whole control with no toast on it. */
 export async function canBeScrolledClear(body: Locator, target: Locator): Promise<boolean> {
   const element = await target.elementHandle()
   return body.evaluate(
@@ -1353,7 +1353,8 @@ export async function canBeScrolledClear(body: Locator, target: Locator): Promis
       let clear = false
       for (let top = 0; !clear && top <= scroller.scrollHeight - scroller.clientHeight + 9; top += 10) {
         scroller.scrollTop = top
-        const view = scroller.getBoundingClientRect()
+        /* The page's own box is the whole document; what a scroll of it shows is the window. */
+        const view = scroller === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect()
         const r = el.getBoundingClientRect()
         const inView = r.top >= view.top - 1 && r.bottom <= view.bottom + 1
         clear =
