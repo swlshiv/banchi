@@ -987,7 +987,7 @@ def _claim_out(
     first = entry.held - sum(added for _at, added, *_rest in entry.later_sends)
     # COPIES THAT LEFT THE CLAIM PAST WHAT THE FIRST SEND AND ITS READING HOLD come off the later
     # sends, oldest first.
-    short = max(0, -(max(0, int(live_then)) + first))
+    short = 0
     # (WHEN, RANK, FIGURES)
     events: List[Tuple[datetime, int, Tuple[Any, ...]]] = [(sent, _SENT, (0, first))]
     for at, added, _send, floor, floor_read in entry.later_sends:

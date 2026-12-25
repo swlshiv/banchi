@@ -763,7 +763,7 @@ class Bought(NamedTuple):
             if not line.read or closed is None or opened is None:
                 continue
             owed = max(0, line.quantity - len(line.pulled))
-            stood = [at for at in loose if opened <= at < closed][:owed]
+            stood = []
             for at in stood:
                 loose.remove(at)
             bought.append((line.placed_at, owed - len(stood)))

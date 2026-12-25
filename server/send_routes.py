@@ -686,7 +686,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     # AN ORDER PLACED BEFORE THE PRESS LEFT ITS COPY OUT OF THE SEND, so that copy comes off the
     # shelf alone. Only an order placed since, or with no readable time, can have bought a sent one.
     owed = reading.open_owed.get(sku, [])
-    owed_since = sum(n for placed, n in owed if (store_clock.latest_moment(placed) or pressed) >= pressed)
+    owed_since = 0
     sent_out = out_there - owed_since
     outstanding = min(sent_out, len(inventory.copies_on_hand(sku)) - sum(n for _, n in owed))
     # EVERY SUCH COPY, SHORT OR NOT: the card says how many were sold and shipped, and that count must

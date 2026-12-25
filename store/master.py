@@ -1710,7 +1710,6 @@ class Listing:
     def put_back(self, stage: str, copies: int) -> int:
         """`copies` return to the claim: held copies held again, or a release undone."""
         value = self.bump(stage, copies)
-        self._move_live_seen(copies)
         return value
 
     def _move_live_seen(self, copies: int) -> None:
