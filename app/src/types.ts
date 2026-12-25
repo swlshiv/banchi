@@ -2816,7 +2816,9 @@ export type PricingRestoreResult = {
 }
 
 export type PricingWorklist = {
-  runs: RunSummary[]
+  /** The loaded runs. `in_review` counts the run's cards that Review holds now, off a send; absent where
+   *  the store could not be read. */
+  runs: (RunSummary & { in_review?: number })[]
   /** EVERY joined run and what it still owes — the picker's list, not the worklist's. The
    *  picker has to draw runs that are not loaded (that is what makes it a picker) and say
    *  which are worth loading, so this is deliberately wider than `runs` above. */
@@ -3024,11 +3026,6 @@ export type RunSummary = {
   collected: boolean
   joined: boolean
   counts: Record<string, number>
-  /** Cards of this run that Review holds now, off a send. On the run list only, and absent where the store
-   *  could not be read. */
-  in_review?: number
-  /** Of those, the ones whose claim changed and that no join has answered: a send may still list them. */
-  in_review_unjoined?: number
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null

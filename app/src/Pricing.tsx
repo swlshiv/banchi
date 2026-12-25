@@ -1160,8 +1160,6 @@ export function Pricing() {
     return () => window.removeEventListener('hashchange', fromHash)
   }, [])
 
-  /* The batches say how many cards wait in Review, so a join or a send asks for them again (`runsAsked`). */
-  const [runsAsked, setRunsAsked] = useState(0)
   /* THE LINK OPENS WHAT ITS LABEL COUNTED (UX-078): no run is picked for the visitor. The old
      demo auto-pick existed because the drawer and the trends were per-run; the product view reads
      by SKU and the trends ask each row's own run, so the whole worklist works. */
@@ -1178,7 +1176,7 @@ export function Pricing() {
     return () => {
       live = false
     }
-  }, [runsAsked])
+  }, [])
 
   /* THE LIST OF READS: a read opened by its stamp asks for it here; the one list takes it with its
      own load, so the newest read arrives with the worklist. */
@@ -1525,10 +1523,7 @@ export function Pricing() {
 
   useLeaveWarning(dirty || saving)
 
-  const openBatch = runs.find((row) => row.run === run)
-  const queued = openBatch?.in_review ?? 0
-  /* A claim change no join has answered may still find a listing at the send, so no leaving out is said then. */
-  const sendMayList = (openBatch?.in_review_unjoined ?? 0) > 0
+  const queued = run === null ? 0 : (work?.runs[0]?.in_review ?? 0)
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
@@ -1611,12 +1606,6 @@ export function Pricing() {
     setListedTyped((held) => ({ ...held, ...Object.fromEntries(Object.entries(taken.listed).filter(([sku]) => restored.includes(sku))) }))
   }, [])
 
-  /** A join or a send changed what waits: the worklist and the batches are read again. */
-  const rereadBehind = useCallback(() => {
-    reload()
-    setRunsAsked((asked) => asked + 1)
-  }, [reload])
-
   const afterSend = useCallback(() => {
     clearAsked()
     forgetTyped()
@@ -1626,8 +1615,8 @@ export function Pricing() {
     setTypedOverSaved(new Set())
     setTicks({})
     setListedTicks({})
-    rereadBehind()
-  }, [clearAsked, rereadBehind, forgetTyped])
+    reload()
+  }, [clearAsked, reload, forgetTyped])
 
   /** Write one or more answers as ONE undo entry (UN-12), pushing each one's previous value —
    *  including its ABSENCE — onto the undo stack together. Returns the entry's own id
@@ -3982,7 +3971,7 @@ export function Pricing() {
             held={loading}
             read={landed}
             onSent={afterSend}
-            onReread={rereadBehind}
+            onReread={reload}
             onPress={notePress}
           />
         )}
@@ -4085,11 +4074,7 @@ export function Pricing() {
         <Notice tone="warn" compact title={`${(work?.skipped ?? []).length} ${(work?.skipped ?? []).length === 1 ? 'batch' : 'batches'} could not be read, and ${(work?.skipped ?? []).length === 1 ? 'is' : 'are'} left out of this list.`} />
       )}
       {queued === 0 ? null : (
-        <Notice
-          tone="warn"
-          compact
-          title={`${queued} ${queued === 1 ? 'card waits' : 'cards wait'} in Review${sendMayList ? '' : `, and a send now leaves ${queued === 1 ? 'it' : 'them'} out`}.`}
-        />
+        <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card of this batch waits' : 'cards of this batch wait'} in Review.`} />
       )}
       {liveFailure === null ? null : liveExpired !== null ? (
         <SignInNotice
