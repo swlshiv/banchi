@@ -5072,7 +5072,7 @@ const SIZES = { 1440: 1000, 820: 1180 }
 
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1))
-  const pick = (list, v, d) => (list.includes(v) ? v : d)
+  const pick = (list, v, d) => list.find((one) => one === v) ?? d
   const s = pick(STATES.map((x) => x.id), p.get('s'), 'moved')
   return {
     s,
