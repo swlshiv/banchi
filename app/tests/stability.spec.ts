@@ -848,7 +848,7 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
     await seedPopulatedOrders(page)
     const plan = severalOrdersWalkPlan()
     const first = plan.stops[0]!.takes[0]!
-    first.printing = 'Foil' // the walk's finish pill is the SKU's printing, off the take
+    first.finish = 'Foil' // the walk's finish pill is the SKU's finish, off the take
     plan.stops[0]!.takes.push({ ...first, sku: '9191487', wanted: 3, copies: [{ ...first.copies[0]!, key: '3/22', place: { ...first.copies[0]!.place, index: 22 } }] })
     plan.shortfall.push({ sku: '9191487', name: first.name, wanted: 3, on_hand: 1, short: 2, for: first.for })
     await page.route(/\/orders\/walk-plan$/, (route) => json(route, plan))
