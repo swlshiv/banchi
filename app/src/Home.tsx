@@ -601,9 +601,10 @@ export function Home() {
   const tilesRead = [status, boxes, orders, runs].every((r) => r.state !== 'loading')
   const runRows = runs.state === 'ready' ? runs.value : null
   /* THE COUNTS WAIT FOR A MATCH, the one this list still owes included, because a match changes them. So each is
-     read once, and the list is known to owe one before either read can start. */
+     read once, and the list is known to owe one before either read can start. A list whose last read failed owes
+     none: nothing asks from it until a read lands, so it must not hold the counts. */
   const [askedOut, setAskedOut] = useState(matchesOut)
-  const matching = askedOut > 0 || (runRows !== null && waitingForMatch(runRows).length > 0)
+  const matching = askedOut > 0 || (runRows !== null && runs.failure === null && waitingForMatch(runRows).length > 0)
   const pricing = useLoad<PricingWorklist>(() => getPricingWorklist(), tilesRead && !matching)
   const book = useLoad(async () => (await getPricingCorpus()).corpus, tilesRead && !matching)
   /* A VISIT TO HOME RUNS A DUE LIVE CHECK (the owner's Q3 ruling): a send whose wait ended

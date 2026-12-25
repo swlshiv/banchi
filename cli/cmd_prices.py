@@ -78,8 +78,9 @@ def start_prices_file() -> None:
 def start_new_store_prices_file() -> None:
     """The default `prices.json` for a new store, where the write is not one that must be refused
     over a lost file: a Review answer or group answer, which can give a store its first SKU outside
-    a join or a send, and a master-set take-off's posting. It writes nothing over a lost file, so
-    that store stays refused.
+    a join or a send, and a master-set take-off's posting. A queue refresh can give the first SKU too:
+    it refuses over a lost file itself (`cli/cmd_queue.py` `refresh`), then calls this. It writes
+    nothing over a lost file, so that store stays refused.
 
     CALL IT LAST INSIDE THE `Store.write`, past every refusal: a refused press writes nothing, and
     the file is there before the commit. That write's lock is the corpus's own, so this takes no

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """WHICH TEST SUITES REACH ONE PRODUCT FILE?
 
-    scripts/tests-for.py <path> [--root DIR]
+    scripts/tests-for.py <path> [--root DIR] [--cache-dir DIR]
 
 Prints the repo-relative suites that load `<path>`, one per line, sorted:
 `harness/tests/tN_*.py` (a module with a top-level `run`), `harness/tests/t7/<group>.py` (a
@@ -47,15 +47,20 @@ by the change (nothing resolves it). The TypeScript scan also misses these shape
 The consumer runs the full set on a file this prints nothing for only when
 it chooses to: an empty answer is "no suite reaches it", not "it is safe".
 
-COST: reads and parses each Python file the suites reach once (about 5 seconds on this repo); starts no process.
-Stdlib only.
+COST: reads and parses each Python file the suites reach (6 CPU seconds here at idle, 24 at load
+7.6, measured on this repo). It keeps every suite's reach for one state of the tree, so the next ask of that tree costs one stat
+of each file and no parse. The kept copy is one JSON file per tree state under --cache-dir (default
+`~/.cache/banchi/tests-for`), at most CACHE_KEEP of them. A change to the size or the change time of any file
+under the tree, or to the three scripts, makes a new state. Starts no process. Stdlib only.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import importlib.util
+import json
 import os
 import posixpath
 import re
@@ -72,6 +77,12 @@ HOME = "harness/tests/home.py"
 HERMETIC = "harness/tests/t7/common.py"
 AGGREGATOR = "harness/tests/t7_store_and_seams.py"
 UNIT_DIR = "app/tests/unit"
+CACHE_KEEP = 20
+_HOMES = ("tests-for.py", "guard-scope.py", "browser-scope.py")
+# Folders no suite's reach depends on: git's own, installed packages, run output and nested worktrees.
+_UNKEYED = frozenset([".git", "node_modules", "__pycache__", ".venv", "venv", ".serve", "worktrees",
+                      "inventory", "captures", "runs", "test-results", "dist", "dist-demo",
+                      ".ruff_cache", ".mypy_cache", ".pytest_cache"])
 
 _WEB_SUFFIXES = (".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".css")
 _SCRIPT_SUFFIXES = (".js", ".mjs", ".cjs")  # a literal that is run, so its imports are followed
@@ -592,19 +603,57 @@ class Reach:
         return reach
 
 
-def select(root: Path, target: str) -> List[str]:
+def every_reach(root: Path) -> List[Tuple[str, Set[str]]]:
+    """(suite, the files it reaches), Python suites first."""
     reach = Reach(root)
     suites_py = reach.python_suites()
     inherited_all = reach.closure([HOME, *reach.parent_inits(HOME)], import_time=True)
     inherited_group = reach.closure([HERMETIC, AGGREGATOR], import_time=True)
-    chosen: List[str] = []
-    for suite in suites_py:
-        if target in reach.python_reach(suite, inherited_all, inherited_group):
-            chosen.append(suite)
-    for suite in reach.unit_suites():
-        if target in reach.unit_reach(suite):
-            chosen.append(suite)
-    return chosen
+    found = [(suite, reach.python_reach(suite, inherited_all, inherited_group)) for suite in suites_py]
+    found += [(suite, reach.unit_reach(suite)) for suite in reach.unit_suites()]
+    return found
+
+
+def tree_state(root: Path) -> str:
+    """One hash of where the tree is, and of the name, size and change time of each file a reach can depend on."""
+    digest = hashlib.sha256(str(root).encode("utf-8", "surrogateescape"))
+    files = [str(SCRIPTS / name) for name in _HOMES]
+    for folder, folders, names in os.walk(root):
+        folders[:] = sorted(d for d in folders if d not in _UNKEYED)
+        files.extend(os.path.join(folder, name) for name in sorted(names))
+    for path in files:
+        try:
+            stat = os.stat(path)
+            mark = f"{stat.st_size}:{stat.st_mtime_ns}"
+        except OSError:
+            mark = "gone"
+        digest.update(f"{path}\0{mark}\n".encode("utf-8", "surrogateescape"))
+    return digest.hexdigest()
+
+
+def kept_reach(root: Path, cache: Path) -> List[Tuple[str, Set[str]]]:
+    """`every_reach`, read from the kept copy of this tree state. A cache that cannot be read or written costs
+    the time of a fresh read and nothing else."""
+    kept = cache / f"{tree_state(root)}.json"
+    try:
+        return [(suite, set(files)) for suite, files in json.loads(kept.read_text(encoding="utf-8"))]
+    except (OSError, ValueError, TypeError):
+        pass
+    found = every_reach(root)
+    try:
+        cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+        part = kept.with_suffix(f".{os.getpid()}.part")
+        part.write_text(json.dumps([(suite, sorted(files)) for suite, files in found]), encoding="utf-8")
+        os.replace(part, kept)
+        for old in sorted(cache.glob("*.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True)[CACHE_KEEP:]:
+            old.unlink()
+    except OSError:
+        pass
+    return found
+
+
+def select(root: Path, target: str, cache: Path) -> List[str]:
+    return [suite for suite, files in kept_reach(root, cache) if target in files]
 
 
 def repo_relative(root: Path, raw: str) -> Optional[str]:
@@ -625,6 +674,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("path", help="repo-relative path of the changed file")
     parser.add_argument("--root", default=None,
                         help="the checkout to read (default: the current directory)")
+    parser.add_argument("--cache-dir", default=None,
+                        help="where the kept reach lives (default: ~/.cache/banchi/tests-for)")
     args = parser.parse_args(argv)
     root = Path(args.root or os.getcwd()).resolve()
     if not root.is_dir():
@@ -632,7 +683,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     target = repo_relative(root, args.path)
     if target is None:
         return 0
-    for suite in select(root, target):
+    cache = Path(args.cache_dir or Path.home() / ".cache" / "banchi" / "tests-for")
+    for suite in select(root, target, cache):
         print(suite)
     return 0
 
