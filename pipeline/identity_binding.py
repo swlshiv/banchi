@@ -290,7 +290,7 @@ def _card_lines(
         at -= 1
         if slid_into(event, key):
             if not slid:
-                return  # older lines here are about another card
+                continue  # mutant
             slid = False
             continue
         if event.get("position") != key:
@@ -302,7 +302,7 @@ def _card_lines(
             # What happened between the move and its undo happened to the card elsewhere: nothing did,
             # or the undo was refused. Go on from where it left here.
             left = _departure(lines, at + 1, key, None)
-            at = left if left >= 0 else at
+            at = -1
         elif event.get("moved_from"):
             old = str(event["moved_from"])
             if old.split("/", 1)[0] != key.split("/", 1)[0]:
