@@ -3856,6 +3856,56 @@ for (const how of ['gets no answer', 'lands'] as const) {
           ? 'Set them aside. 1 of them passed before S. Pick the section you were in and feed that one first. Then pick the new section.'
           : `Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}.`),
     )
+    // One more card of box 6 passes behind that S. The words to feed after it name box 6's cards alone.
+    await stallOne(page, 3, 1)
+    await expect(stageWarn(page).locator('.capture-refused'), 'the card of box 5 is among the rest fed after this S').toHaveText(
+      '3 cards never settled at the lens and were not photographed. ' +
+        '1 of them passed in Sub-box test, so pick that box before you feed that one. ' +
+        (how === 'lands'
+          ? 'Set them aside. 1 of them passed before S. Pick the section you were in and feed that one first. ' +
+            'Then pick the new section and feed the rest that passed in Second drawer.'
+          : 'Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ' +
+            'Then pick the new section if it is there, or press S in Second drawer if it is not, and feed the rest that passed there.'),
+    )
+  })
+}
+
+/* A card of box 5 is counted, then a refused S on box 6 has a card of box 6 behind it. `before`: the cards of
+ * box 6 counted ahead of that S. */
+for (const before of [0, 1] as const) {
+  test(`a card behind a refused S is asked for by its box beside another box's card, ${before} counted before the S`, async ({ page }) => {
+    const wire = await open(page, { six: 'undeclared' })
+    await pickRares(page)
+    await motionOn(page)
+    await stallOne(page)
+    await pickBox(page, 6)
+    await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+    // A card saved on box 6 ends the run of empty-stand reads, which would else take the warning's place.
+    const posts = capturePosts(page)
+    await feed(page, CARD)
+    await expect.poll(() => posts.length).toBe(1)
+    await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+    if (before === 1) await stallOne(page, 2, 1)
+    const release = await failS(page, 'refused', 6)
+    await release()
+    await expect(sectionNoteLine(page)).toContainText('No section was started')
+    await stallOne(page, 2 + before, 1)
+    await expect(stageWarn(page).locator('.capture-refused'), 'the card of box 5 is to be fed after the S on box 6').toHaveText(
+      `${2 + before} cards never settled at the lens and were not photographed. ` +
+        '1 of them passed in Sub-box test, so pick that box before you feed that one. ' +
+        (before === 0
+          ? 'Set them aside. Press S again in Second drawer first, then feed the card that passed in Second drawer again.'
+          : 'Set them aside. 1 of them passed before S. Feed that one first, then press S again in Second drawer and feed the rest that passed there.'),
+    )
+    // A stop's banner covers that warning and counts the same cards.
+    wire.bumpToken()
+    await feed(page, CARD - 40)
+    await expect(halted(page)).toContainText('Nothing was written')
+    await expect(passedLine(page), 'the banner gives the card of box 5 the steps of the S on box 6').toContainText(
+      before === 0
+        ? 'then feed the cards that passed in Second drawer again.'
+        : 'press S again in Second drawer and feed the rest that passed there.',
+    )
   })
 }
 
