@@ -165,6 +165,8 @@
   .card-locations-owner .card-locations-claim-id { display: inline; }
 }
 .card-locations-owner .card-locations-claim:hover { text-decoration: none; transform: translateY(-1px); }
+/* The "+1" beside a buyer's name never shrinks with it. */
+.wanted-more { flex: none; line-height: var(--bn-lh-snug); }
 
 /* THERE IS NO `min-width: 760px` BAND, AND ITS DELETION IS THE MEASUREMENT (2026-09-05).
    One used to sit here: `'place bar state action'`, the position bar lifted up into the row.

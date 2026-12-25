@@ -295,7 +295,7 @@ export function FilterBar<K extends string = string>({
       </div>
 
       {search?.failure === undefined || search.failure === null ? null : (
-        <FailureNotice failure={search.failure} title="The search did not answer." onRetry={search.onRetry} compact />
+        <FailureNotice failure={search.failure} title="The search did not answer." onRetry={search.onRetry} retryLabel="Try Again" compact />
       )}
 
       {count.quietAtRest === true && words.length === 0 && count.shown === count.total ? null : (

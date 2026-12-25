@@ -50,6 +50,15 @@ export function staleReading(at: string | null | undefined): boolean {
   return days !== null && days >= STALE_READING_DAYS
 }
 
+/** When the store last wrote a SKU's live figure: the reading from TCGplayer, or a box release after
+ *  it, which lowers the figure and is no reading (`store/master.py` `Listing`'s `live_observed_at`). */
+export function figureWrittenAt(listing: { readonly live_as_of: string | null; readonly released_at?: string | null } | undefined): string | null {
+  if (listing === undefined) return null
+  const released = listing.released_at ?? null
+  if (released === null) return listing.live_as_of
+  return listing.live_as_of === null || Date.parse(released) > Date.parse(listing.live_as_of) ? released : listing.live_as_of
+}
+
 /** The moment itself, as a person's clock says it — the hover behind the coarse phrase. The
  *  kit's one date and one clock format (`dates.ts`). */
 export function readingExact(at: string | null | undefined): string | undefined {

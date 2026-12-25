@@ -6,10 +6,26 @@
 
 .sets-controls { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-3); }
 
+/* A failed read is said beside the picker and the toggle, in room that is empty otherwise. It takes no height of
+   its own, so no tile moves when it arrives. */
+.sets-bar { display: flex; align-items: stretch; gap: var(--bn-4); }
+.sets-bar > .sets-controls { flex: 0 1 22rem; min-width: 0; width: 22rem; }
+.sets-said { flex: 1 1 0; min-width: 0; max-width: 30rem; contain: size; display: flex; flex-direction: column; }
+.sets-said > .bn-notice { padding-block: var(--bn-1); }
+@media (max-width: 639px) {
+  .sets-bar { flex-direction: column; }
+  .sets-bar > .sets-controls { flex: none; width: 100%; }
+  .sets-said { flex: none; contain: none; }
+}
+
 .sets-picker { max-width: 22rem; width: 100%; }
 
 /* ONE LINE FOR THE MARK, THE HEIGHT OF A PILL, ON EVERY TILE (D313). */
-.sets-tile-mark { min-block-size: var(--bn-pill-h); display: flex; }
+.sets-tile-mark { min-block-size: var(--bn-pill-h); display: flex; max-width: 100%; }
+/* A wanted tile's mark never wraps, and the buyer's name ends in an ellipsis. */
+.sets-tile-mark > .bn-pill { max-width: 100%; min-width: 0; }
+.sets-tile-mark .bn-icon { flex: none; }
+.sets-wanted-buyer { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; line-height: var(--bn-lh-snug); }
 
 .sets-empty { grid-column: 1 / -1; }
 
@@ -39,6 +55,7 @@
   text-align: left;
   cursor: pointer;
   min-height: 40px;
+  min-width: 0;
 }
 
 .sets-card-img {
