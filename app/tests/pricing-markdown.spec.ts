@@ -789,6 +789,33 @@ test('a mark-down send an expired sign-in stopped offers the sign-in press, and 
   await signInThenTriedAgain(page.locator('body'), saves, posts, /try again/i)
 })
 
+/* THE SEND CARD'S PRESS IS NOT THE ONE THE READ DREW: a save there answers both refusals on the read, and a later one is said again. */
+test('a mark-down send and a live read the sign-in stopped are not said as expired after a save at the send card', async ({ page }) => {
+  await page.route(/\/pipeline\/live-export$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message: 'No session.' } }) }),
+  )
+  await open(page, { send: () => ({ status: 502, code: 'tcg_session_expired' }), liveCheck: () => ({ status: 502, code: 'tcg_session_expired' }) })
+  const saves = await stubSignIn(page)
+  const send = sendCard(page).locator('.pricing-send-trouble')
+  const read = page.locator('.bn-status-slot > .bn-notice').filter({ hasText: 'The TCGplayer sign-in has expired' })
+  await page.getByRole('button', { name: 'Read Again' }).click()
+  await expect(read, 'control: the live read is said as stopped').toHaveCount(1)
+  await pressOnePrice(page)
+  await expect(send, 'control: the send is said as stopped').toContainText('The TCGplayer sign-in has expired')
+
+  await page.evaluate(() => (window.location.hash = '#/pricing'))
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await page.locator('.send-failure').getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(read, 'the live read is no longer said as expired').toHaveCount(0)
+
+  await goToRead(page, STAMP)
+  await expect(sendCard(page).locator('.send-press'), 'control: the read is drawn again').toBeVisible()
+  await expect(send, 'the mark-down send is no longer said as expired').toHaveCount(0)
+  await page.getByRole('button', { name: 'Read Again' }).click()
+  await expect(read, 'a read refused after the save is said').toHaveCount(1)
+})
+
 /** The line that says what the press is doing; empty once it is over. A drawn failure can be a status too, so it is named by class. */
 const pressLine = (page: Page) => page.getByRole('region', { name: 'Send these prices' }).locator('.bn-sr[role="status"]')
 
