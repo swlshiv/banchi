@@ -290,13 +290,13 @@ def _card_lines(
         at -= 1
         if slid_into(event, key):
             if not slid:
-                return  # older lines here are about another card
+                continue  # mutant
             slid = False
             continue
         if event.get("position") != key:
             continue
         yield event
-        if event.get("renumbered_from"):
+        if event.get("mutant"):
             key, slid = str(event["renumbered_from"]), True
         elif event.get("moved_back_from"):
             # What happened between the move and its undo happened to the card elsewhere: nothing did,
