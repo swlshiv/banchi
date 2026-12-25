@@ -13,7 +13,7 @@
   --bg:#f4f5f8; --surface:#ffffff; --surface-2:#eceef2; --surface-3:#f7f8fa;
   --ink:#0f1217; --ink-2:#3b414b; --ink-3:#666c76; --ink-4:#7f8791;
   --line:rgba(15,18,23,.08); --line-2:rgba(15,18,23,.16);
-  --place:#3d5af1; --place-tint:rgba(61,90,241,.10);
+  --place:#3d5af1; --place-tint:rgba(61,90,241,.10); --on-place:#ffffff;
   --take:#d63d2b; --take-tint:rgba(214,61,43,.10); --on-take:#ffffff;
   --ok:#15803d; --ok-tint:rgba(22,163,74,.12);
   --warn:#b45309; --warn-tint:rgba(217,119,6,.13);
@@ -21,6 +21,7 @@
   --card:#c9ced8; --card-edge:#aab1bd;
   --shadow:0 1px 2px rgba(15,18,23,.06),0 6px 20px -8px rgba(15,18,23,.18),0 0 0 1px rgba(15,18,23,.05);
   --photo-shadow:0 18px 40px -18px rgba(15,18,23,.55),0 0 0 1px rgba(15,18,23,.10);
+  --card-shadow:0 3px 8px -2px rgba(15,18,23,.40);
   --glow-take:none; --glow-place:none; --backdrop:none;
 }
 :root[data-theme="dark"]{
@@ -28,7 +29,7 @@
   --bg:#04060c; --surface:#0a101c; --surface-2:#070b14; --surface-3:#111a2b;
   --ink:#eef6ff; --ink-2:#bcd0e2; --ink-3:#86a0b8; --ink-4:#6b829a;
   --line:rgba(170,215,255,.11); --line-2:rgba(170,215,255,.24);
-  --place:#35e4ff; --place-tint:rgba(53,228,255,.13);
+  --place:#35e4ff; --place-tint:rgba(53,228,255,.13); --on-place:#04060c;
   --take:#ff2ec4; --take-tint:rgba(255,46,196,.15); --on-take:#14020f;
   --ok:#4dffb8; --ok-tint:rgba(77,255,184,.14);
   --warn:#ffb020; --warn-tint:rgba(255,176,32,.15);
@@ -36,6 +37,7 @@
   --card:#1c2a41; --card-edge:#35507a;
   --shadow:0 0 0 1px rgba(170,215,255,.10),0 10px 30px -14px rgba(0,0,0,.8);
   --photo-shadow:0 0 0 1px rgba(53,228,255,.34),0 0 44px -8px rgba(53,228,255,.34),0 30px 50px -20px rgba(255,46,196,.45);
+  --card-shadow:0 0 0 1px rgba(170,215,255,.22),0 6px 14px -4px rgba(0,0,0,.9);
   --glow-take:0 0 14px rgba(255,46,196,.65);
   --glow-place:0 0 12px rgba(53,228,255,.55);
   --backdrop:radial-gradient(1000px 640px at 92% -12%,rgba(53,228,255,.13),transparent 62%),radial-gradient(900px 620px at 24% 112%,rgba(255,46,196,.12),transparent 58%);
@@ -46,13 +48,13 @@ body{font:14px/1.3 'Inter',system-ui,sans-serif;font-variant-numeric:tabular-num
 body::before{content:"";position:fixed;inset:0;background:var(--backdrop);pointer-events:none;z-index:0}
 button,input{font:inherit;color:inherit;background:none;border:0}
 button{cursor:pointer;text-align:left}
+ul{list-style:none}
 :focus-visible{outline:2px solid var(--place);outline-offset:2px;border-radius:6px}
 kbd{font:500 10px/1 'JetBrains Mono',ui-monospace,monospace;border:1px solid var(--line-2);border-radius:4px;padding:2px 4px;color:var(--ink-3);min-width:17px;text-align:center;display:inline-block;background:var(--surface)}
-.dsp{font-family:'Manrope','Inter',system-ui,sans-serif;letter-spacing:-.02em}
 
 .app{position:relative;z-index:1;display:grid;grid-template-columns:64px 344px minmax(0,1fr);min-height:100vh;align-items:start}
 
-/* rail */
+/* navigation, folded */
 .rail{position:sticky;top:0;height:100vh;background:var(--surface);box-shadow:1px 0 0 var(--line);display:flex;flex-direction:column;align-items:center;padding:12px 0 10px;gap:2px}
 .mark{width:40px;height:40px;margin-bottom:10px;color:#8fa4b8}
 :root[data-theme="dark"] .mark{color:#d7e6f4}
@@ -70,6 +72,7 @@ kbd{font:500 10px/1 'JetBrains Mono',ui-monospace,monospace;border:1px solid var
 .search{display:flex;align-items:center;gap:8px;height:34px;border:1px solid var(--line-2);border-radius:8px;padding:0 8px 0 10px}
 .search input{flex:1;min-width:0;outline:none}
 .search input::placeholder{color:var(--ink-3)}
+.search:focus-within{border-color:var(--place);box-shadow:0 0 0 2px var(--place-tint)}
 .search svg{width:15px;height:15px;stroke:var(--ink-3);fill:none;stroke-width:1.8}
 .bhead{display:flex;align-items:center;justify-content:space-between;height:28px;margin-top:4px;padding:0 4px}
 .bhead h2{font-size:13px;font-weight:700}
@@ -79,14 +82,15 @@ kbd{font:500 10px/1 'JetBrains Mono',ui-monospace,monospace;border:1px solid var
 .buyer:hover{background:var(--surface-2)}
 .tick{width:13px;height:13px;border-radius:3px;border:1.4px solid var(--ink-4);display:grid;place-items:center}
 .buyer[aria-pressed="true"] .tick{background:var(--place);border-color:var(--place)}
-.buyer[aria-pressed="true"] .tick::after{content:"";width:7px;height:4px;border:solid var(--bg);border-width:0 0 1.6px 1.6px;transform:rotate(-45deg) translate(1px,-1px)}
+.buyer[aria-pressed="true"] .tick::after{content:"";width:7px;height:4px;border:solid var(--on-place);border-width:0 0 1.6px 1.6px;transform:rotate(-45deg) translate(1px,-1px)}
 .buyer .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.buyer .c{font-size:12px;font-weight:600;color:var(--ink-3);min-width:16px;text-align:right}
+.buyer .c{font-size:12px;font-weight:600;color:var(--ink-3);min-width:16px;text-align:right;white-space:nowrap}
+.buyer .c.in{color:var(--ok)}
+.buyer .c.less{color:var(--warn);font-weight:700;font-size:11px}
 .buyer.wants{background:var(--take-tint);color:var(--ink);font-weight:600}
 .buyer.wants .c{color:var(--take)}
-.buyer .c.in{color:var(--ok)}
 .blist.one{grid-template-columns:1fr;grid-auto-flow:row}
-.one .buyer{grid-template-columns:13px minmax(0,1fr) 58px 24px;height:29px;font-size:13.5px;gap:8px;border-radius:7px}
+.one .buyer{grid-template-columns:13px minmax(0,1fr) 58px 24px;height:27px;font-size:13.5px;gap:8px;border-radius:7px}
 .one .buyer .s{font-size:11px;color:var(--ink-3)}
 .buyer.cursor{box-shadow:inset 0 0 0 1.5px var(--place)}
 
@@ -94,225 +98,252 @@ kbd{font:500 10px/1 'JetBrains Mono',ui-monospace,monospace;border:1px solid var
 .whead{display:flex;justify-content:space-between;align-items:baseline;padding:8px 8px 4px}
 .whead h2{font-size:13px;font-weight:700}
 .whead span{font-size:11px;color:var(--ink-3)}
-.sec{display:grid;grid-template-columns:minmax(0,1fr) auto 30px;gap:10px;align-items:center;width:100%;height:30px;padding:0 8px;border-radius:7px;font-size:13px}
+.sec{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;width:100%;height:30px;padding:0 8px;border-radius:7px;font-size:13px}
 .sec:hover{background:var(--surface-2)}
 .sec .p{font-weight:600;white-space:nowrap}
 .sec .p i{font-style:normal;font-weight:400;color:var(--ink-3);margin-left:6px}
 .sec .t{font-size:11px;color:var(--ok);font-weight:600}
-.sec .q{font:800 15px/1 'Manrope',sans-serif;text-align:right}
-.sec.open{height:34px;background:var(--place-tint)}
+.q{font:800 15px/1 'Manrope',sans-serif;text-align:right;min-width:30px}
+.q.ok{color:var(--ok)}
+.q.warn{color:var(--warn);font:700 11px/1.1 'Inter',sans-serif;white-space:nowrap}
+.q.else{color:var(--place);font:700 11px/1.1 'Inter',sans-serif;white-space:nowrap}
+.sec.open{height:36px;background:var(--place-tint);box-shadow:var(--glow-place)}
 .sec.open .p,.sec.open .p i{color:var(--place)}
-.sec.open .q{font-size:19px;color:var(--place)}
+.sec.open .q:not(.warn):not(.else):not(.ok){font-size:20px;color:var(--place)}
 .sec.fin .p{color:var(--ink-3)}
-.sec.fin .q{color:var(--ok)}
-.cl{list-style:none;margin:3px 0 6px}
-.cl button{display:grid;grid-template-columns:20px minmax(0,1fr) 30px;gap:10px;align-items:center;width:100%;height:33px;padding:0 8px;border-radius:7px}
+.sec.earlier{color:var(--ink-3);border-bottom:1px solid var(--line);border-radius:7px 7px 0 0;margin-bottom:3px}
+.sec.earlier .p{font-weight:500}
+.sec.earlier .t{color:var(--place)}
+.cl{margin:3px 0 6px}
+.cl button{display:grid;grid-template-columns:28px minmax(0,1fr) auto auto;gap:8px;align-items:center;width:100%;height:46px;padding:0 8px;border-radius:7px}
 .cl button:hover{background:var(--surface-2)}
-.cl img{width:20px;height:30px;border-radius:2px;display:block;object-fit:contain}
+.cl img{width:28px;height:42px;border-radius:2px;display:block;object-fit:contain}
 .cl .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
-.cl .q{font:800 15px/1 'Manrope',sans-serif;text-align:right}
+.cl .nm small{display:block;font-size:11px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;font-weight:400}
+.cl .more{font-size:11px;color:var(--place);font-weight:600;white-space:nowrap}
 .cl button[aria-current="true"]{background:var(--take-tint)}
 .cl button[aria-current="true"] .nm{font-weight:700}
-.cl button[aria-current="true"] .q{color:var(--take)}
+.cl button[aria-current="true"] .q:not(.warn):not(.else):not(.ok){color:var(--take);font-size:19px}
 .cl button.fin .nm{color:var(--ink-3)}
-.cl button.fin img{opacity:.35}
-.cl button.fin .q{color:var(--ok)}
+.cl button.fin img{opacity:.38}
 
-/* stage */
-.stage{position:sticky;top:0;padding:12px 20px 16px;min-width:0;max-height:none}
+/* stage: the card in hand */
+.stage{position:sticky;top:0;padding:12px 20px 16px;min-width:0}
 .hand{display:grid;grid-template-columns:360px minmax(0,1fr);column-gap:24px}
-.take{height:106px;display:flex;flex-direction:column;justify-content:center}
+.take{height:106px;display:flex;flex-direction:column;justify-content:center;min-width:0}
 .take .big{font:800 78px/.92 'Manrope',sans-serif;letter-spacing:-.035em;color:var(--take);white-space:nowrap;text-shadow:var(--glow-take)}
 .take .big em{font-style:normal;font-size:50px;margin-right:14px;letter-spacing:-.02em}
-.take .sub{margin-top:8px;font-size:14px;font-weight:600;color:var(--ink-2);display:flex;gap:14px}
+.take .sub{margin-top:8px;font-size:14px;font-weight:600;color:var(--ink-2);display:flex;gap:14px;align-items:center;white-space:nowrap}
+.take .sub .ok{color:var(--ok)}
+.take .sub .warn{color:var(--warn)}
 .skip{display:inline-flex;gap:6px;align-items:center;color:var(--place);font-weight:700}
-.take.fin .big{color:var(--ok);text-shadow:none;font-size:52px}
+.take .endline{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.take.fin .big{color:var(--ok);text-shadow:none;font-size:52px;line-height:1}
 .take.fin.isshort .big{color:var(--warn)}
-.ident{height:106px;display:flex;flex-direction:column;justify-content:center;gap:6px;min-width:0}
-.ident h1{font:800 31px/1.08 'Manrope',sans-serif;letter-spacing:-.022em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ident{height:106px;display:flex;flex-direction:column;justify-content:center;gap:5px;min-width:0}
+.identrow{display:flex;gap:12px;align-items:center;min-width:0}
+.ident h1{flex:1;min-width:0;font:800 31px/1.25 'Manrope',sans-serif;letter-spacing:-.022em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ident h1.long{font-size:23px}
 .meta{display:flex;gap:14px;font-size:13px;color:var(--ink-3);white-space:nowrap}
 .meta b{color:var(--money);font:500 13px 'JetBrains Mono',ui-monospace,monospace}
 .forwho{font-size:13px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .forwho span+span::before{content:", "}
 .forwho i{font-style:normal;color:var(--ink-3);margin-right:6px}
-.tools{display:flex;gap:6px;margin-left:auto}
-.identrow{display:flex;gap:12px;align-items:center}
+.tools{display:flex;gap:6px}
 .step{display:flex;gap:6px;align-items:center;height:28px;padding:0 9px;border-radius:7px;border:1px solid var(--line-2);font-size:12px;color:var(--ink-2)}
 
 .photo{width:360px;height:540px;border-radius:14px;overflow:hidden;box-shadow:var(--photo-shadow);background:var(--surface-2);display:block;padding:0;cursor:zoom-in;position:relative}
 .photo img{width:100%;height:100%;object-fit:contain;display:block}
-.photo .pl{position:absolute;left:10px;bottom:10px;background:rgba(4,6,12,.82);color:#fff;font-size:12px;font-weight:600;padding:4px 8px;border-radius:6px}
-.nophoto{width:100%;height:100%;display:grid;place-content:center;text-align:center;font-size:11px;color:var(--ink-3);border:1px dashed var(--line-2);border-radius:inherit;padding:4px}
+.photo .cut{position:absolute;left:10px;bottom:10px;background:rgba(4,6,12,.84);color:#fff;font-size:12px;font-weight:600;padding:4px 8px;border-radius:6px}
 
-.places{min-width:0}
-.ph{display:grid;grid-template-columns:var(--cols);column-gap:10px;align-items:end;height:36px;padding:0 8px 7px}
-.ph h2{grid-column:1/-1;grid-row:1;justify-self:center;font:800 27px/1 'Manrope',sans-serif;letter-spacing:-.02em;color:var(--place);white-space:nowrap;text-shadow:var(--glow-place)}
-.places{--cols:var(--pw) minmax(0,1fr) 112px minmax(0,1fr) var(--pw) 92px;--pw:64px}
-.rows{list-style:none;display:flex;flex-direction:column;gap:6px}
-.copy{display:grid;grid-template-columns:var(--cols);column-gap:10px;align-items:center;height:104px;padding:0 8px;background:var(--surface);border-radius:12px;box-shadow:var(--shadow);position:relative}
-.copy .pic{width:var(--pw);height:calc(var(--pw) * 1.5);border-radius:5px;overflow:hidden;display:block}
-.copy .pic img{width:100%;height:100%;display:block;object-fit:contain}
-.nb{min-width:0;font-size:13.5px;line-height:1.25;font-weight:600}
-.nb span{display:block;font-weight:400;font-size:12px;color:var(--ink-3)}
-.nb.f{text-align:right}
-.slot{height:88px;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center}
-.slot svg{position:absolute;width:26px;height:30px;fill:none;stroke:var(--place);stroke-width:2.6;stroke-linecap:round;filter:drop-shadow(var(--glow-place))}
-.slot svg.tl{left:4px;top:2px}
-.slot svg.br{right:4px;bottom:2px;transform:rotate(180deg)}
-.slot .num{font:800 58px/1 'Manrope',sans-serif;letter-spacing:-.04em;margin:0 0 2px}
-.slot .of{font-size:11px;color:var(--ink-3);line-height:1}
-.sell{width:92px;height:44px;border-radius:9px;background:var(--place);color:var(--bg);font-weight:700;font-size:13px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;position:relative;line-height:1.1}
-:root:not([data-theme="dark"]) .sell{color:#fff}
-.sell kbd{background:transparent;color:inherit;border-color:currentColor;opacity:.85;font-size:9px;padding:1px 4px}
-.sell.undo{background:var(--surface);color:var(--ink)!important;box-shadow:inset 0 0 0 1.5px var(--line-2)}
-.acts{display:flex;flex-direction:column;align-items:stretch;gap:3px}
-.nothere{font-size:11px;color:var(--ink-3);display:flex;gap:5px;align-items:center;justify-content:center;height:20px;width:92px}
-.nothere:hover{color:var(--warn)}
-.copy.sold,.copy.gone{box-shadow:none;background:transparent;outline:1.5px dashed var(--line-2);outline-offset:-1.5px}
-.copy.sold .pic,.copy.gone .pic{opacity:.4}
+/* places: one row anatomy, sized to the number of copies */
+.places{min-width:0;display:flex;flex-direction:column}
+.ph{height:36px;display:flex;justify-content:center;align-items:flex-start;padding-top:1px}
+.ph h2{font:800 27px/1.1 'Manrope',sans-serif;letter-spacing:-.02em;color:var(--place);white-space:nowrap;text-shadow:var(--glow-place)}
+.grp{font-size:12px;font-weight:700;color:var(--ink-2);height:24px;padding:6px 8px 0}
+.rows{display:flex;flex-direction:column}
+.copy{height:var(--h);position:relative;display:grid;align-items:center;background:var(--surface);border-radius:12px;box-shadow:var(--shadow)}
+.rows.here{gap:6px}
+.rows.away{gap:4px}
+.rows.away .copy{background:transparent;box-shadow:inset 0 0 0 1px var(--line-2);border-radius:10px}
+.rows.away.dense{gap:3px}
+.copy.line{grid-template-columns:var(--pw) minmax(0,1fr) 108px minmax(0,1fr) var(--pw) var(--aw);grid-template-areas:"bp bn slot fn fp acts";column-gap:8px;padding:0 6px}
+.copy.tall{grid-template-columns:var(--pw) minmax(0,1fr) var(--pw);grid-template-rows:var(--ph) auto;grid-template-areas:"bp mid fp" "bn mid fn";column-gap:14px;row-gap:6px;padding:0 10px;align-content:center}
+.pic{width:var(--pw);height:var(--ph);border-radius:6px;display:block;position:relative}
+.pic img{width:100%;height:100%;display:block;object-fit:contain;border-radius:inherit}
+.pic.bp{grid-area:bp}
+.pic.fp{grid-area:fp}
+.nophoto{width:100%;height:100%;display:grid;place-content:center;text-align:center;font-size:11px;line-height:1.2;color:var(--ink-3);border:1px dashed var(--line-2);border-radius:inherit;padding:2px}
+.nb{min-width:0;font-size:13px;line-height:1.2;font-weight:600;max-height:var(--h);overflow:hidden}
+.nb span{display:block;font-weight:400;font-size:11.5px;color:var(--ink-3)}
+.nb.bn{grid-area:bn}
+.nb.fn{grid-area:fn;text-align:right}
+.line .nb{display:flex;flex-direction:column;justify-content:center}
+.tall .nb{text-align:center;align-self:start;font-size:12.5px;height:31px}
+.mid{grid-area:mid;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;align-self:stretch;min-width:0}
+.slot{grid-area:slot;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0}
+.br{display:inline-grid;grid-template-columns:var(--bk) auto var(--bk);align-items:stretch;column-gap:calc(var(--num) * .06)}
+.br svg{width:var(--bk);height:calc(var(--bk) * 1.15);fill:none;stroke:var(--place);stroke-width:2.6;stroke-linecap:round;filter:drop-shadow(var(--glow-place))}
+.br path{vector-effect:non-scaling-stroke}
+.br svg.tl{align-self:start}
+.br svg.br2{align-self:end;transform:rotate(180deg)}
+.num{font:800 var(--num)/1 'Manrope',sans-serif;letter-spacing:-.04em;text-align:center;min-width:1.2em;padding:calc(var(--num) * .04) 0}
+.of{font-size:11px;color:var(--ink-3);line-height:1.15;white-space:nowrap}
+.where{font-size:10.5px;font-weight:600;color:var(--ink-2);line-height:1.15;white-space:nowrap}
+.tall .where{font-size:15px}
+.tall .of{font-size:13px}
+.state{font-size:11px;font-weight:700;line-height:1.15;white-space:nowrap}
+.tall .state{font-size:13px}
+.acts{grid-area:acts;display:flex;flex-direction:column;gap:4px;width:var(--aw)}
+.acts.side2{flex-direction:row-reverse}
+.tall .acts{width:min(100%,190px)}
+.sell,.sub2{height:var(--bh);border-radius:9px;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;white-space:nowrap;width:100%;line-height:1.1;flex:none}
+.sell{background:var(--place);color:var(--on-place)}
+.sell:hover{filter:brightness(1.08)}
+.sell kbd{background:transparent;color:inherit;border-color:currentColor;opacity:.85}
+.sell.short{gap:3px;font-size:11px}
+.sell.short kbd{padding:1px 3px;min-width:14px}
+.sell.extra{background:transparent;color:var(--place);box-shadow:inset 0 0 0 1.5px var(--place)}
+.sell.plain{background:var(--surface);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line-2)}
+.sell.short{background:var(--warn);color:var(--surface)}
+.sub2{height:var(--bh2);font-weight:600;font-size:11.5px;color:var(--ink-3)}
+.sub2:hover{color:var(--warn);background:var(--warn-tint)}
+.sub2.plain{color:var(--ink-2)}
+.sub2 kbd{font-size:9px;padding:1px 3px}
+.side2 .sell{width:96px}
+.side2 .sub2{width:66px;height:var(--bh);gap:4px;box-shadow:inset 0 0 0 1px var(--line-2)}
+.side2 .sell:only-child{width:100%}
+.copy.line.thin{column-gap:6px}
+.thin .nb{font-size:12px;line-height:1.12}
+.thin .nb span{font-size:10px;letter-spacing:-.01em}
+.thin .slot{gap:0}
+.copy.sold{box-shadow:none;background:transparent;outline:1.5px dashed var(--ok);outline-offset:-1.5px}
+.copy.gone{box-shadow:none;background:var(--warn-tint);outline:1.5px dashed var(--warn);outline-offset:-1.5px}
+.rows.away .copy.sold{box-shadow:none}
+.rows.away .copy.gone{box-shadow:none;background:var(--warn-tint)}
+.copy.sold .pic,.copy.gone .pic{opacity:.36}
 .copy.sold .nb,.copy.gone .nb,.copy.sold .nb span,.copy.gone .nb span{color:var(--ink-3)}
-.copy.sold .slot svg{stroke:var(--ok);filter:none}
-.copy.sold .num{color:var(--ok)}
-.copy.sold .of{color:var(--ok);font-weight:700}
-.copy.gone .slot svg{stroke:var(--warn);filter:none}
-.copy.gone .num{color:var(--warn);text-decoration:line-through;text-decoration-thickness:4px}
-.copy.gone .of{color:var(--warn);font-weight:700}
-.places.mid{--pw:46px}
-.places.mid .copy{height:78px}
-.places.mid .slot{height:70px}
-.places.mid .num{font-size:40px}
-.places.mid .nothere{display:none}
-.places.tight{--pw:30px}
-.places.tight .copy{height:52px;border-radius:9px}
-.places.tight .slot{height:48px}
-.places.tight .slot svg{width:14px;height:18px;stroke-width:2}
-.places.tight .num{font-size:25px}
-.places.tight .of,.places.tight .nothere{display:none}
-.places.tight .sell{height:36px}
-
-.grp{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700;color:var(--ink-2);height:26px;padding:4px 8px 0}
-.else{list-style:none}
-.else .copy{height:37px;background:transparent;box-shadow:0 1px 0 var(--line);border-radius:0;--ew:22px}
-.else .copy .pic{width:22px;height:33px;border-radius:2px;justify-self:center}
-.else .nb{font-size:12px;line-height:1.15;font-weight:500;overflow:hidden;max-height:36px}
-.else .nb span{display:block;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.else .ad{text-align:center;line-height:1.1;white-space:nowrap}
-.else .ad small{display:block;font-size:10.5px;color:var(--ink-3)}
-.else .ad b{font:800 15px/1.1 'Manrope',sans-serif;color:var(--place)}
-.else .sell{height:30px;flex-direction:row;gap:4px;font-size:12px}
-.else .sell kbd{min-width:14px;padding:1px 3px}
-.else .sell.undo{background:var(--surface);color:var(--ink)!important}
-.else .copy.sold,.else .copy.gone{box-shadow:0 1px 0 var(--line);outline:0}
-.else .copy.sold .ad b{color:var(--ok)}
-
-.tilesx{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.tilesx .copy{display:grid;grid-template-columns:40px minmax(0,1fr) 40px 92px;column-gap:6px;height:84px;padding:0 8px}
-.tilesx .copy .pic{width:40px;height:60px}
-.tilesx .sell{height:44px}
-.ot{text-align:center;min-width:0;line-height:1.15}
-.ot small{display:block;font-size:10.5px;color:var(--ink-3);white-space:nowrap}
-.ot b{display:block;font:800 22px/1.15 'Manrope',sans-serif;color:var(--place);margin:1px 0 2px}
-.ot span{display:block;font-size:10.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ot span+span{color:var(--ink-3)}
-.places.mid .tilesx .copy{height:84px}
-.notice{display:flex;align-items:center;gap:10px;height:54px;padding:0 10px 0 14px;margin-bottom:6px;border-radius:12px;background:var(--warn-tint);font-weight:600}
-.notice p{flex:1;font-size:14px}
-.notice p b{color:var(--warn)}
-.btn{height:36px;padding:0 14px;border-radius:9px;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--line-2);font-weight:700;font-size:13px;display:inline-flex;gap:8px;align-items:center;white-space:nowrap}
-.btn.go{background:var(--place);color:var(--bg);box-shadow:none}
-:root:not([data-theme="dark"]) .btn.go{color:#fff}
-.btn.go kbd{background:transparent;color:inherit;border-color:currentColor}
-.next{margin-top:6px;display:inline-flex;align-self:flex-start}
+.copy.sold .br svg{stroke:var(--ok);filter:none}
+.copy.sold .num,.copy.sold .state{color:var(--ok)}
+.copy.gone .br svg{stroke:var(--warn);filter:none}
+.copy.gone .num,.copy.gone .state{color:var(--warn)}
+.copy.gone .num{text-decoration:line-through;text-decoration-thickness:4px}
+.copy.peek{outline:2.5px solid var(--take);outline-offset:-2.5px}
 
 /* the section row */
 .row{margin-top:14px;background:var(--surface);border-radius:14px;box-shadow:var(--shadow);padding:8px 16px 6px;position:relative}
 .rowhead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:22px;font-size:12px;color:var(--ink-3);font-weight:600}
-.rowhead .mid{color:var(--ink-2);display:flex;gap:16px}
-.rowhead .mid b{color:var(--ink)}
-.rowhead .mid .ok{color:var(--ok)}
-.rowhead>span:last-child{justify-self:end;display:flex;gap:12px;align-items:center}
-.undolast{display:flex;gap:6px;align-items:center;color:var(--ink);font-weight:700}
+.rowhead .tally{color:var(--ink-2);display:flex;gap:16px}
+.rowhead .tally b{color:var(--ink)}
+.rowhead .tally .ok,.rowhead .tally .ok b{color:var(--ok)}
+.rowhead>span:last-child{justify-self:end;display:flex;gap:14px;align-items:center}
+.undolast{display:flex;gap:6px;align-items:center;color:var(--ink);font-weight:700;white-space:nowrap}
 .tray{position:relative;height:158px}
-.tray .base{position:absolute;left:0;right:0;bottom:15px;height:3px;border-radius:2px;background:var(--place);opacity:.8;box-shadow:var(--glow-place)}
+.tray .base{position:absolute;left:0;right:0;bottom:15px;height:3px;border-radius:2px;background:var(--place);opacity:.85;box-shadow:var(--glow-place)}
+.leads{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:var(--card-edge);stroke-width:1.5;pointer-events:none}
 .sl{position:absolute;bottom:19px;border-radius:3px 3px 1px 1px;background:var(--card);box-shadow:inset 0 1px 0 var(--card-edge);height:46px}
 .sl.want{height:60px;background:var(--card-edge)}
-.sl.cur{height:128px;background:var(--take);box-shadow:var(--glow-take);color:var(--on-take);font:800 12px/1 'Manrope',sans-serif;text-align:center;padding-top:5px;border-radius:5px 5px 2px 2px;z-index:3}
-.sl.cur{cursor:pointer}
+.sl.cur{height:128px;background:var(--take);box-shadow:var(--glow-take);color:var(--on-take);font:800 12px/1 'Manrope',sans-serif;text-align:center;padding-top:5px;border-radius:5px 5px 2px 2px;z-index:3;cursor:pointer}
 .sl.cur:hover{filter:brightness(1.1)}
-.copy.peek{outline:2.5px solid var(--take);outline-offset:-2.5px}
 .sl.taken{background:transparent;box-shadow:none;border:1.5px dashed var(--ok);height:46px;opacity:.75}
-.sl.taken.cur{height:128px;color:var(--ok);opacity:1;box-shadow:none}
+.sl.taken.cur{height:128px;color:var(--ok);opacity:1}
 .sl.lost{background:var(--warn-tint);border:1.5px dashed var(--warn);color:var(--warn);box-shadow:none}
-.flag{position:absolute;width:26px;height:39px;border-radius:3px;overflow:hidden;padding:0;box-shadow:0 2px 6px rgba(0,0,0,.35);z-index:2}
-.flag img{width:100%;height:100%;object-fit:contain;display:block}
-.flag:hover{transform:scale(2.6);z-index:9}
-.stem{position:absolute;width:1.5px;background:var(--card-edge)}
+.flag{position:absolute;border-radius:4px;padding:0;box-shadow:var(--card-shadow);z-index:2;bottom:92px;background:var(--surface-2)}
+.flag img{width:100%;height:100%;object-fit:contain;display:block;border-radius:inherit}
+.flag:hover,.flag:focus-visible{transform:scale(2.5);transform-origin:50% 100%;z-index:9}
 .tk{position:absolute;bottom:0;font-size:10px;color:var(--ink-3);transform:translateX(-50%);line-height:1}
 
-/* first: the walk, before anyone is ticked */
-.map{padding:4px 0 0}
-.maphead{display:flex;align-items:center;gap:24px;height:88px}
-.maphead .fig{font:800 66px/1 'Manrope',sans-serif;letter-spacing:-.035em;color:var(--take);text-shadow:var(--glow-take)}
+/* before anyone is ticked: every section as cards standing in its box */
+.maphead{display:flex;align-items:center;gap:22px;height:76px}
+.fig{font:800 66px/1 'Manrope',sans-serif;letter-spacing:-.035em;color:var(--take);text-shadow:var(--glow-take)}
 .maphead h1{font:800 26px/1.15 'Manrope',sans-serif;letter-spacing:-.02em}
 .maphead p{color:var(--ink-3);font-size:13px;margin-top:3px}
 .maphead .btn{margin-left:auto;height:52px;padding:0 24px;font-size:16px;border-radius:12px}
-.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.tile{display:block;background:var(--surface);border-radius:14px;box-shadow:var(--shadow);padding:12px 14px 10px;min-width:0}
-.tile:hover{box-shadow:0 0 0 2px var(--place)}
-.tile header{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
-.tile header b{font:800 38px/1 'Manrope',sans-serif;color:var(--take);letter-spacing:-.03em}
-.tile header span{font:800 20px/1 'Manrope',sans-serif;color:var(--place)}
-.tile header i{font-style:normal;color:var(--ink-3);font-size:12px;margin-left:auto}
-.pics{display:flex;gap:6px;height:106px}
-.pics figure{width:52px;text-align:center}
-.pics img{width:52px;height:78px;border-radius:4px;display:block;object-fit:contain}
-.pics figcaption{font:800 16px/1 'Manrope',sans-serif;margin-top:6px}
-.mini{position:relative;height:14px;margin-top:4px;border-bottom:2px solid var(--place)}
-.mini i{position:absolute;bottom:1px;width:3px;height:11px;border-radius:1px;background:var(--take)}
-.smalls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:column;column-gap:12px;margin-top:14px;background:var(--surface);border-radius:14px;box-shadow:var(--shadow);padding:8px 10px}
-.small{display:grid;grid-template-columns:26px 104px minmax(0,1fr);gap:8px;align-items:center;height:40px;border-radius:7px;padding:0 4px}
-.small:hover{background:var(--surface-2)}
-.small b{font:800 18px/1 'Manrope',sans-serif;text-align:right}
-.small span{font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap}
-.small span i{display:block;font-style:normal;font-weight:400;color:var(--ink-3);font-size:11px}
-.small .s{display:flex;gap:2px;overflow:hidden}
-.small .s img{width:20px;height:30px;border-radius:2px;object-fit:contain}
+.btn{height:36px;padding:0 14px;border-radius:9px;background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--line-2);font-weight:700;font-size:13px;display:inline-flex;gap:8px;align-items:center;white-space:nowrap}
+.btn.go{background:var(--place);color:var(--on-place);box-shadow:var(--glow-place)}
+.btn.go kbd{background:transparent;color:inherit;border-color:currentColor}
+.shelves{display:flex;flex-wrap:wrap;gap:12px 14px;padding-top:8px;align-items:flex-end}
+.shelf{flex:1 0 auto;display:flex;flex-direction:column;position:relative;border-radius:8px;--cw:42px}
+.shelf.big{--cw:54px}
+.shelf>header{display:flex;align-items:center;gap:7px;height:32px;white-space:nowrap}
+.shelf>header b{font:800 30px/1 'Manrope',sans-serif;color:var(--take);letter-spacing:-.03em;text-shadow:var(--glow-take)}
+.shelf>header span{font:800 13px/1.15 'Manrope',sans-serif;color:var(--ink)}
+.shelf>header span i{display:block;font:500 11px/1.2 'Inter',sans-serif;color:var(--ink-3)}
+.shelf.big>header b{font-size:40px}
+.shelf.big>header span{font-size:17px;color:var(--place)}
+.shelf.big>header span i{display:inline;font:800 17px/1.15 'Manrope',sans-serif;color:var(--place);margin-left:6px}
+.stand{display:flex;gap:5px;align-items:flex-end;border-bottom:3px solid var(--place);padding:4px 2px 3px;box-shadow:0 10px 14px -12px var(--place)}
+:root[data-theme="dark"] .stand{box-shadow:0 7px 12px -8px var(--place)}
+.stand figure{width:var(--cw);text-align:center;flex:none;position:relative}
+.stand img{width:var(--cw);height:calc(var(--cw) * 1.5);border-radius:4px;display:block;object-fit:contain;box-shadow:var(--card-shadow)}
+.counts{display:flex;gap:5px;padding:4px 2px 0}
+.counts b{width:var(--cw);text-align:center;font:800 15px/1.2 'Manrope',sans-serif;flex:none}
+.shelf .from{position:absolute;right:0;top:4px;font-size:11px;font-weight:700;background:var(--place);color:var(--on-place);border-radius:6px;padding:5px 8px;opacity:0;pointer-events:none;white-space:nowrap}
+.shelf:hover .from,.shelf:focus-visible .from{opacity:1}
+.shelf:hover .stand{background:var(--place-tint)}
+.filler{flex:999 0 0;height:0}
 
-/* done */
-.done .maphead .fig{color:var(--ok);text-shadow:none}
-.shorts{margin-left:auto;display:flex;gap:28px;text-align:right}
-.shorts div b{display:block;font:800 30px/1 'Manrope',sans-serif;color:var(--warn)}
-.shorts div span{font-size:12px;font-weight:600;color:var(--ink-2)}
-.piles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:stretch}
-.pile{display:flex;flex-direction:column;gap:6px;background:var(--surface);border-radius:11px;box-shadow:var(--shadow);padding:8px 10px}
-.pile header{display:flex;align-items:baseline;gap:6px}
-.pile header b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pile header span{margin-left:auto;font:800 17px/1 'Manrope',sans-serif}
-.pile .got{display:flex;flex-wrap:wrap;gap:3px}
-.pile figure{position:relative;width:23px;height:34px}
-.pile figure img{width:23px;height:34px;border-radius:2px;display:block;object-fit:contain}
-.pile figure i{position:absolute;right:-2px;bottom:-2px;font:800 10px/1 'Manrope',sans-serif;background:var(--ink);color:var(--bg);border-radius:3px;padding:2px 3px;font-style:normal}
-.pile footer{display:flex;justify-content:space-between;align-items:flex-end;gap:8px;font-size:11px;color:var(--ink-3);margin-top:auto;white-space:nowrap}
-.pile footer .w{text-align:right;line-height:1.35}
-.pile footer .w{color:var(--warn);font-weight:700}
-.pile.lost{box-shadow:inset 0 0 0 1.5px var(--warn)}
-.pile ul{list-style:none;font-size:11px;color:var(--ink-2);line-height:1.45}
-.short{padding:4px 6px 10px}
-.short li{list-style:none;display:grid;grid-template-columns:minmax(0,1fr) 30px;gap:8px;align-items:center;padding:4px 8px;font-size:12.5px;min-height:28px}
-.short li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.short li small{display:block;color:var(--ink-3);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.short li b{font:800 14px/1 'Manrope',sans-serif;text-align:right}
-.short li.p{grid-template-columns:20px minmax(0,1fr) 30px;gap:10px}
-.short li img{width:20px;height:30px;border-radius:2px;object-fit:contain}
-.short .nf{background:var(--warn-tint);border-radius:8px;grid-template-columns:minmax(0,1fr) auto}
-.short .btn{height:28px;font-size:12px;padding:0 10px}
+/* the end: one row of cards per envelope */
+.done .fig{color:var(--ok);text-shadow:none}
+.tallies{margin-left:auto;display:flex;gap:28px;text-align:right}
+.tallies div b{display:block;font:800 30px/1 'Manrope',sans-serif}
+.tallies div span{font-size:12px;font-weight:600;color:var(--ink-2)}
+.tallies .warn b,.tallies .warn span{color:var(--warn)}
+.piles{display:flex;flex-wrap:wrap;gap:16px 22px;padding-top:8px;align-items:flex-end}
+.pile{flex:1 0 auto;min-width:148px;display:flex;flex-direction:column;border-radius:8px;--cw:48px}
+.pile>header{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+.pile>header b{font-size:13px;font-weight:700}
+.pile>header em{margin-left:auto;font:800 22px/1 'Manrope',sans-serif;font-style:normal}
+.pile>header em.less{color:var(--warn)}
+.pile>header em small{font:700 11px 'Inter',sans-serif;margin:0 3px}
+.pile .ship{display:block;font-size:11px;color:var(--ink-3);white-space:nowrap;height:15px}
+.pile .stand{border-bottom-color:var(--ok);box-shadow:none;gap:4px}
+.pile.lost .stand{border-bottom-color:var(--warn)}
+.pile:hover .stand{background:var(--place-tint)}
+.pile[aria-expanded="true"] .stand{background:var(--place-tint);border-bottom-color:var(--place)}
+.stand figure i{position:absolute;right:-3px;bottom:-2px;font:800 11px/1 'Manrope',sans-serif;background:var(--ink);color:var(--bg);border-radius:4px;padding:3px 4px;font-style:normal}
+.ghost{width:var(--cw);height:calc(var(--cw) * 1.5);border-radius:4px;border:1.5px dashed var(--warn);background:var(--warn-tint);position:relative;overflow:hidden;display:grid;place-items:center}
+.ghost img{position:absolute;inset:0;opacity:.34;box-shadow:none;width:100%;height:100%;object-fit:contain}
+.ghost s{position:relative;text-decoration:none;font:800 24px/1 'Manrope',sans-serif;color:var(--warn)}
+.pile .why{font-size:11px;font-weight:700;color:var(--warn);white-space:nowrap;min-height:17px;padding-top:3px}
+.opened{flex:1 0 100%;background:var(--surface);border-radius:14px;box-shadow:var(--shadow),0 0 0 1.5px var(--place);padding:14px 16px 16px;display:flex;flex-direction:column;gap:14px}
+.opened h2{font:800 19px/1.2 'Manrope',sans-serif;display:flex;align-items:baseline;gap:10px}
+.opened h2 span{font:600 12px 'Inter',sans-serif;color:var(--ink-3)}
+.opened h2 button{margin-left:auto;font:700 12px 'Inter',sans-serif;color:var(--place);display:flex;gap:6px;align-items:center}
+.gets{display:grid;grid-template-columns:repeat(auto-fill,104px);gap:14px}
+.gets figure{position:relative;--cw:104px}
+.gets img{width:104px;height:156px;object-fit:contain;display:block;border-radius:7px;box-shadow:var(--card-shadow)}
+.gets figcaption{font-size:12px;font-weight:600;line-height:1.25;margin-top:6px}
+.gets figcaption span{display:block;font-weight:400;font-size:11px;color:var(--ink-3)}
+.gets figure>i{position:absolute;right:-5px;top:-6px;font:800 15px/1 'Manrope',sans-serif;background:var(--ink);color:var(--bg);border-radius:6px;padding:4px 7px;font-style:normal}
+.gets .ghost img{position:absolute;height:100%;width:100%;box-shadow:none}
+.owed{border-top:1px solid var(--line);padding-top:10px}
+.owed h3{font-size:12px;font-weight:700;color:var(--ink-2);margin-bottom:6px}
+.owed ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 16px}
+.owed li{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:12px;min-height:45px}
+.owed li img{width:30px;height:45px;object-fit:contain;border-radius:3px}
+.owed li .pack{width:26px;height:42px;margin:0 2px;border-radius:3px;border:1.4px solid var(--line-2);background:linear-gradient(var(--line-2),var(--line-2)) 0 7px/100% 1.4px no-repeat,linear-gradient(var(--line-2),var(--line-2)) 0 32px/100% 1.4px no-repeat,var(--surface-2)}
+.owed li b{font:800 14px 'Manrope',sans-serif}
+
+.shortlist{padding:4px 6px 10px}
+.shortlist li{display:grid;grid-template-columns:minmax(0,1fr) 30px;gap:8px;align-items:center;padding:4px 8px;font-size:12.5px;min-height:28px}
+.shortlist li span{min-width:0}
+.shortlist li small{display:block;color:var(--ink-3);font-size:11px;line-height:1.35}
+.shortlist li>b{font:800 14px/1 'Manrope',sans-serif;text-align:right}
+.shortlist li.p{grid-template-columns:28px minmax(0,1fr) 30px;gap:10px}
+.shortlist li img{width:28px;height:42px;border-radius:2px;object-fit:contain}
+.shortlist .nf{background:var(--warn-tint);border-radius:8px;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;padding:8px;margin-bottom:4px}
+.shortlist .nf .name{font:700 13px/1.25 'Inter',sans-serif;display:block}
+.shortlist .nf small{color:var(--ink-2)}
+.shortlist .nf .btn{height:30px;font-size:12px;padding:0 9px;gap:6px}
 
 .zoom{position:fixed;inset:0;z-index:40;background:rgba(2,3,8,.86);display:grid;place-items:center;cursor:zoom-out}
 .zoom img{height:94vh;border-radius:18px}
 .bill{position:absolute;left:50%;top:50%;width:26px;height:16px;margin:-8px 0 0 -13px;pointer-events:none;color:var(--ok);animation:fly .9s cubic-bezier(0,0,.2,1) forwards;z-index:20}
-.bill svg{width:26px;height:16px}
+.bill svg{width:26px;height:16px;display:block}
+.sell.burst{position:relative}
 @keyframes fly{0%{transform:translate(0,0) rotate(0);opacity:1}70%{opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(var(--r));opacity:0}}
-.frozen .bill{animation-delay:-.42s;animation-play-state:paused}
+.frozen .bill{animation-delay:-.45s;animation-play-state:paused}
 @media (prefers-reduced-motion:reduce){.bill{display:none}.flag:hover{transform:none}}
 
 @media (max-width:1100px){
@@ -321,10 +352,24 @@ kbd{font:500 10px/1 'JetBrains Mono',ui-monospace,monospace;border:1px solid var
   .stage{padding:10px}
   .hand{grid-template-columns:1fr;row-gap:8px}
   .photo{width:200px;height:300px;justify-self:center}
-  .places{--pw:40px}
-  .sec .t{display:none}
-  .tiles,.smalls,.piles{grid-template-columns:1fr 1fr}
-  .smalls{grid-auto-flow:row}
+  .sec .t,.cl .more{display:none}
+  .copy.line{grid-template-columns:var(--pw) minmax(0,1fr) 88px minmax(0,1fr) var(--pw) 92px}
+  .acts.side2{flex-direction:column;width:92px}
+  .side2 .sub2{width:92px;height:18px}
+  .side2 .sell{width:92px;height:24px}
+  .side2 .sell{width:92px}
+  .sell.short{font-size:10.5px}
+  .gets{grid-template-columns:repeat(auto-fill,88px)}
+  .gets img,.gets figure{width:88px}
+  .gets img{height:132px}
+  .maphead{height:auto;flex-wrap:wrap;gap:8px 16px;padding-bottom:10px}
+  .map .maphead .btn{margin-left:0;width:100%;height:44px;justify-content:center}
+  .one .buyer{grid-template-columns:13px minmax(0,1fr) 24px}
+  .one .buyer .s{display:none}
+  .pile{--cw:44px}
+  .rowhead{grid-template-columns:auto 1fr auto;gap:12px;white-space:nowrap}
+  .rowhead .sn{display:none}
+  .rowhead .tally{gap:8px}
 }
 </style>
 </head>
@@ -343,10 +388,12 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const byId = new Map(D.cards.map(c => [c.id, c]));
 const KEY = (b,s,n) => b + '|' + s + '|' + n;
-/* the photo that shows the whole card: some copies were shot off center */
-const WHOLE = {'Thrill of the Hunt':'1/686', 'Void Assault':'1/687'};
+/* photos were checked by eye: the ones listed here cut the card */
+const CUT = new Set(['1/215','1/667','1/671','1/700','1/703','1/707','1/719','1/723','4/984','6/466']);
+/* by card id: the copy photo that shows the whole card best */
+const WHOLE = {1:'4/232',2:'1/664',4:'3/978',5:'6/590',15:'1/264',18:'4/454',19:'1/713',22:'4/630',24:'4/707',27:'1/90',30:'4/685',33:'3/1218',34:'3/323',35:'4/440',37:'4/63',38:'4/962',39:'3/999',56:'1/686',61:'1/687',63:'3/205',65:'4/983'};
 D.cards.forEach(c => { const all = c.places.map(p => p.photo);
-  c.face = WHOLE[c.name] || ['4/','6/','2/'].map(f => all.find(p => p.startsWith(f))).find(Boolean) || c.photo; });
+  c.face = WHOLE[c.id] || (CUT.has(c.photo) ? all.find(p => !CUT.has(p)) || c.photo : c.photo); });
 
 /* every copy on hand, and each section's length */
 const copyAt = new Map(), secLen = new Map();
@@ -357,8 +404,8 @@ D.cards.forEach(c => c.places.forEach(p => {
   secLen.set(p.box+'|'+p.section, Math.max(secLen.get(p.box+'|'+p.section)||0, p.card, p.of));
 }));
 
-const S = { ticked:new Set(), sold:new Set(), lost:new Set(), short:new Map(), log:[], stop:0, card:null,
-            route:[], query:'', hover:null, fresh:null, open:null, cursor:-1, zoom:null, freeze:false };
+const S = { ticked:new Set(), sold:new Set(), lost:new Set(), short:new Map(), log:[], seq:0, stop:0, card:null,
+            route:[], query:'', fresh:null, open:null, earlier:false, cursor:-1, freeze:false };
 
 /* ---------- the walk ---------- */
 const demand = id => byId.get(id).for.reduce((a,f) => a + (S.ticked.has(f.buyer) ? f.qty : 0), 0);
@@ -406,7 +453,8 @@ function buildRoute(){
   S.route = stops;
 }
 const soldOf = id => byId.get(id).places.filter(p => S.sold.has(KEY(p.box,p.section,p.card))).length;
-const remaining = id => Math.max(0, demand(id) - soldOf(id) - (S.short.get(id)||0));
+const shortOf = id => S.short.get(id) || 0;
+const remaining = id => Math.max(0, demand(id) - soldOf(id) - shortOf(id));
 function hereCopies(stop, id){
   return byId.get(id).places.filter(p => p.box===stop.box && p.section===stop.section)
     .map(p => copyAt.get(KEY(p.box,p.section,p.card))).sort((a,b) => b.card - a.card);
@@ -417,23 +465,43 @@ function hereNeed(stop, t){
   const free = cp.filter(c => !S.sold.has(c.key) && !S.lost.has(c.key)).length;
   return Math.max(0, Math.min(t.n - soldHere, free, remaining(t.id)));
 }
+const freeAway = (stop, id) => byId.get(id).places.filter(p => (p.box !== stop.box || p.section !== stop.section) && !away(KEY(p.box,p.section,p.card))).length;
+/* what one card stands at in this section. A tick only when the card's whole take is in */
+function cardState(stop, t){
+  const n = hereNeed(stop, t), rem = remaining(t.id), lost = hereCopies(stop,t.id).some(c => S.lost.has(c.key));
+  if (n) return {kind:'take', n, more:Math.min(rem-n, freeAway(stop, t.id))};
+  if (rem) return lost || !freeAway(stop, t.id) ? {kind:'lost', n:rem} : {kind:'else', n:rem};
+  if (shortOf(t.id)) return {kind:'short', n:shortOf(t.id)};
+  return {kind:'in'};
+}
+const stateMark = st => st.kind === 'take' ? `<span class="q">${st.n}</span>` : st.kind === 'in' ? '<span class="q ok">✓</span>'
+  : st.kind === 'lost' ? '<span class="q warn">Not Here</span>' : st.kind === 'short' ? `<span class="q warn">${st.n} Short</span>` : `<span class="q else">${st.n} Elsewhere</span>`;
 const stopWanted = s => s.take.reduce((a,t) => a+t.n, 0);
 const stopSold = s => s.take.reduce((a,t) => a + Math.min(t.n, hereCopies(s,t.id).filter(c => S.sold.has(c.key)).length), 0);
 const stopLeft = s => s.take.reduce((a,t) => a + hereNeed(s,t), 0);
+function stopMark(list){
+  const left = list.reduce((a,s) => a + stopLeft(s), 0);
+  if (left) return `<span class="q">${left}</span>`;
+  const sts = list.flatMap(s => s.take.map(t => cardState(s,t)));
+  if (sts.some(x => x.kind === 'lost')) return '<span class="q warn">Not Here</span>';
+  const short = sts.filter(x => x.kind === 'short').reduce((a,x) => a+x.n, 0);
+  return short ? `<span class="q warn">${short} Short</span>` : '<span class="q ok">✓</span>';
+}
 const allDone = () => S.ticked.size > 0 && D.cards.every(c => remaining(c.id) === 0);
 
-/* place as it stands now: a card taken in front of it moves its number down, and its neighbor changes */
+/* place as it stands now: a card taken, or not there, in front of it moves its number down and changes its neighbor */
+const away = k => S.sold.has(k) || S.lost.has(k);
 function now(c){
   let before = 0, gone = 0;
-  S.sold.forEach(k => { const o = copyAt.get(k); if (o.sk === c.sk) { gone++; if (o.card < c.card) before++; } });
+  [...S.sold, ...S.lost].forEach(k => { if (k === c.key) return; const o = copyAt.get(k); if (o.sk === c.sk) { gone++; if (o.card < c.card) before++; } });
   let back = c.back, n = c.card - 1;
-  while (S.sold.has(KEY(c.box,c.section,n))) { back = copyAt.get(KEY(c.box,c.section,n)).back; n--; }
+  while (away(KEY(c.box,c.section,n))) { back = copyAt.get(KEY(c.box,c.section,n)).back; n--; }
   let front = c.front, m = c.card + 1;
-  while (S.sold.has(KEY(c.box,c.section,m))) { front = copyAt.get(KEY(c.box,c.section,m)).front; m++; }
+  while (away(KEY(c.box,c.section,m))) { front = copyAt.get(KEY(c.box,c.section,m)).front; m++; }
   return { num:c.card - before, of:secLen.get(c.sk) - gone, back, front };
 }
 
-/* ---------- acts ---------- */
+/* ---------- acts. Every Undo takes back the one act it names ---------- */
 function firstOpen(from){
   for (let i = 0; i < S.route.length; i++) {
     const j = (from + i) % S.route.length;
@@ -442,13 +510,13 @@ function firstOpen(from){
   }
   return null;
 }
-function go(stop, card){ S.stop = stop; S.card = card; S.hover = null; S.open = null; render(); }
+function go(stop, card){ if (stop !== S.stop) S.earlier = false; S.stop = stop; S.card = card; S.open = null; render(); window.scrollTo(0,0); }
 function start(at){ if (!S.ticked.size) D.buyers.forEach(b => S.ticked.add(b.name)); buildRoute(); const f = firstOpen(at||0) || {stop:0, card:S.route[0].take[0].id}; go(f.stop, f.card); }
 function flat(){ const out = []; S.route.forEach((s,i) => s.take.forEach(t => out.push([i,t.id]))); return out; }
 function stepCard(d){
   const f = flat(); if (!f.length) return;
   let i = f.findIndex(x => x[0]===S.stop && x[1]===S.card);
-  i = (i + d + f.length) % f.length; go(f[i][0], f[i][1]); window.scrollTo(0,0);
+  i = (i + d + f.length) % f.length; go(f[i][0], f[i][1]);
 }
 function nextCard(){
   const s = S.route[S.stop];
@@ -456,22 +524,33 @@ function nextCard(){
   if (t) return go(S.stop, t.id);
   const f = firstOpen(S.stop+1); if (f) go(f.stop, f.card); else render();
 }
-function sell(k){
-  if (S.sold.has(k)) return;
-  S.lost.delete(k); S.sold.add(k); S.log.push({t:'sold', k, stop:S.stop, card:S.card}); S.fresh = k; render();
+function note(t, extra){ S.log.push(Object.assign({uid:++S.seq, t, stop:S.stop, card:S.card}, extra)); }
+function sell(k){ if (away(k)) return; S.sold.add(k); note('sold', {k}); S.fresh = k; render(); }
+function notHere(k){ if (away(k)) return; S.lost.add(k); note('lost', {k}); S.fresh = null; render(); }
+const shortAt = k => S.log.find(e => e.t === 'short' && e.at === k);
+function nameShort(id, k){
+  const at = k || [...S.lost].find(k => copyAt.get(k).id === id && !shortAt(k));
+  if (!at || !remaining(id)) return;
+  S.short.set(id, shortOf(id) + 1); note('short', {id, at}); render();
 }
-function notHere(k){ if (S.sold.has(k) || S.lost.has(k)) return; S.lost.add(k); S.log.push({t:'lost', k, stop:S.stop, card:S.card}); S.fresh = null; render(); }
-function nameShort(id, n){ S.short.set(id, (S.short.get(id)||0) + n); S.log.push({t:'short', id, n, stop:S.stop, card:S.card}); render(); }
-function undo(k){
-  let i = S.log.length - 1;
-  if (k) i = S.log.map(e => e.k).lastIndexOf(k);
-  if (i < 0) return;
-  const e = S.log.splice(i,1)[0];
-  if (e.t === 'sold') S.sold.delete(e.k);
-  if (e.t === 'lost') { S.lost.delete(e.k); S.short.delete(copyAt.get(e.k).id); }
-  if (e.t === 'short') S.short.delete(e.id);
-  S.fresh = null; go(e.stop, e.card);
+const lastAct = () => S.log[S.log.length-1];
+const actFor = (t, v) => [...S.log].reverse().find(e => e.t === t && (t === 'short' ? e.id === v : e.k === v));
+function dropShort(e){
+  S.log.splice(S.log.indexOf(e), 1);
+  const n = shortOf(e.id) - 1; n > 0 ? S.short.set(e.id, n) : S.short.delete(e.id);
 }
+function undo(uid, stay){
+  const e = S.log.find(x => x.uid === uid); if (!e) return;
+  if (e.t === 'short') dropShort(e);
+  else {
+    S.log.splice(S.log.indexOf(e), 1);
+    if (e.t === 'sold') S.sold.delete(e.k);
+    else { S.lost.delete(e.k); const sh = shortAt(e.k); if (sh) dropShort(sh); }
+  }
+  S.fresh = null;
+  stay ? render() : go(e.stop, e.card);
+}
+const undoLast = () => { if (lastAct()) undo(lastAct().uid); };
 function toggle(name){
   S.ticked.has(name) ? S.ticked.delete(name) : S.ticked.add(name);
   if (!S.ticked.size) { render(); return; }
@@ -492,21 +571,36 @@ function rail(){
   <div class="foot"><button data-theme-toggle title="Theme" aria-label="Theme"><svg viewBox="0 0 24 24"><path d="M20 14A8 8 0 0110 4a8 8 0 1010 10z"/></svg></button><div class="sample">Sample<br>data</div></div>`;
 }
 
-function buyerLeft(b){
-  let left = 0, lost = 0;
+/* who is short of what. No copy is given to a buyer: a shortage that several share stays unassigned */
+function shortFor(c){
+  const n = shortOf(c.id); if (!n) return null;
+  const wants = c.for.filter(f => S.ticked.has(f.buyer));
+  const all = wants.reduce((a,f) => a+f.qty, 0);
+  return {n, wants, sure: wants.length === 1 || n >= all};
+}
+function buyerState(b){
+  let left = 0, sure = 0, maybe = 0;
   D.cards.forEach(c => c.for.forEach(f => { if (f.buyer !== b.name) return;
-    if (!S.ticked.has(b.name) || remaining(c.id) > 0) left += f.qty; else if (S.short.get(c.id)) lost += Math.min(f.qty, S.short.get(c.id)); }));
-  return {left, lost};
+    if (!S.ticked.has(b.name) || remaining(c.id) > 0) { left += f.qty; return; }
+    const sh = shortFor(c); if (!sh) return;
+    if (sh.sure) sure += Math.min(f.qty, sh.n); else maybe += Math.min(f.qty, sh.n); }));
+  return {left, sure, maybe, got:b.inBoxes - sure};
 }
 function sideBuyers(){
   const q = S.query.trim().toLowerCase();
   const list = D.buyers.filter(b => !q || b.name.toLowerCase().includes(q) || D.cards.some(c => c.name.toLowerCase().includes(q) && c.for.some(f => f.buyer===b.name)));
   const cur = S.ticked.size && S.card && !allDone() ? byId.get(S.card) : null;
   const rows = list.map(b => {
-    const i = D.buyers.indexOf(b), on = S.ticked.has(b.name), v = buyerLeft(b);
+    const i = D.buyers.indexOf(b), on = S.ticked.has(b.name), v = buyerState(b);
     const wants = on && cur && cur.for.some(f => f.buyer===b.name);
-    const c = !on ? b.inBoxes : v.left ? v.left : v.lost ? `<span style="color:var(--warn)">${b.inBoxes - v.lost}</span>` : '✓';
-    return `<button class="buyer${wants?' wants':''}${S.cursor===i?' cursor':''}" data-buyer="${esc(b.name)}" aria-pressed="${on}" title="${esc(b.name)}, ${b.inBoxes} in boxes, ${b.notInBoxes} not, ${b.ship}"><span class="tick"></span><span class="n">${esc(b.name)}</span>${S.ticked.size?'':`<span class="s">${b.ship}</span>`}<span class="c${on&&!v.left&&!v.lost?' in':''}">${c}</span></button>`;
+    let c = b.inBoxes, cls = '';
+    if (on) {
+      if (v.left) c = v.left;
+      else if (v.maybe) { c = `${v.got - v.maybe}–${v.got}`; cls = ' less'; }
+      else if (v.sure) { c = v.got; cls = ' less'; }
+      else { c = '✓'; cls = ' in'; }
+    }
+    return `<button class="buyer${wants?' wants':''}${S.cursor===i?' cursor':''}" data-buyer="${esc(b.name)}" aria-pressed="${on}" title="${esc(b.name)}, ${b.inBoxes} in boxes, ${b.notInBoxes} not, ${b.ship}"><span class="tick"></span><span class="n">${esc(b.name)}</span>${S.ticked.size?'':`<span class="s">${b.ship}</span>`}<span class="c${cls}">${c}</span></button>`;
   }).join('');
   return `<section class="panel buyers">
     <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="q" placeholder="Buyer or card" value="${esc(S.query)}" autocomplete="off"><kbd>/</kbd></label>
@@ -515,62 +609,94 @@ function sideBuyers(){
     <div class="blist${S.ticked.size?'':' one'}" style="${S.ticked.size?`grid-template-rows:repeat(${Math.ceil(list.length/2)},22px)`:''}">${rows}</div>
   </section>`;
 }
+const short1 = n => n.replace(' (Alternate Art)', ', Alt Art');
+const split = n => { const s = short1(n), i = s.indexOf(', '); return i < 1 ? [s, ''] : [s.slice(0,i), s.slice(i+2)]; };
 function sideWalk(){
   if (!S.ticked.size) return '';
   if (allDone()) return sideShort();
-  const out = S.route.map((s,i) => {
-    const want = stopWanted(s), sold = stopSold(s), left = stopLeft(s), open = i === S.stop;
-    const head = `<button class="sec${open?' open':''}${!left?' fin':''}" data-stop="${i}"><span class="p">${esc(s.box)}<i>Section ${s.section}</i></span><span class="t">${sold && left ? sold+' taken' : ''}</span><span class="q">${left || '✓'}</span></button>`;
-    if (!open) return head;
-    return head + '<ul class="cl">' + s.take.map(t => { const c = byId.get(t.id), n = hereNeed(s,t);
-      return `<li><button data-card="${t.id}" aria-current="${t.id===S.card}" class="${n?'':'fin'}"><img src="${PH(c.face)}" alt=""><span class="nm">${esc(c.name)}</span><span class="q">${n || '✓'}</span></button></li>`; }).join('') + '</ul>';
-  }).join('');
+  const secRow = (s,i) => {
+    const sold = stopSold(s), left = stopLeft(s), open = i === S.stop;
+    return `<button class="sec${open?' open':''}${!left?' fin':''}" data-stop="${i}"><span class="p">${esc(s.box)}<i>Section ${s.section}</i></span><span class="t">${sold && left ? sold+' taken' : ''}</span>${stopMark([s])}</button>`;
+  };
+  let out = '';
+  /* sections already walked past fold into one line, so the open one is always at the top */
+  if (S.stop > 0) {
+    const before = S.route.slice(0, S.stop);
+    out += `<button class="sec earlier" data-earlier aria-expanded="${S.earlier}"><span class="p">${before.length} Earlier ${before.length===1?'Section':'Sections'}</span><span class="t">${S.earlier?'Hide':'Show'}</span>${stopMark(before)}</button>`;
+    if (S.earlier) out += before.map(secRow).join('');
+  }
+  const s = S.route[S.stop];
+  out += secRow(s, S.stop) + '<ul class="cl">' + s.take.map(t => {
+    const c = byId.get(t.id), st = cardState(s,t), [a,b] = split(c.name);
+    return `<li><button data-card="${t.id}" aria-current="${t.id===S.card}" class="${st.kind==='in'?'fin':''}" title="${esc(c.name)}"><img src="${PH(c.face)}" alt=""><span class="nm">${esc(a)}${b?`<small>${esc(b)}</small>`:''}</span><span class="more">${st.more ? st.more+' elsewhere' : ''}</span>${stateMark(st)}</button></li>`; }).join('') + '</ul>';
+  out += S.route.slice(S.stop+1).map((s,i) => secRow(s, S.stop+1+i)).join('');
   return `<section class="panel walk"><div class="whead"><h2>${S.route.length} Sections</h2><span>To Take Here</span></div>${out}</section>`;
 }
+/* the key U is shown only on the button that does what U does */
+const uk = e => e && lastAct() && e.uid === lastAct().uid ? ' <kbd>U</kbd>' : '';
 function sideShort(){
-  const lost = [...S.short].map(([id,n]) => { const c = byId.get(id); const k = [...S.lost].find(k => copyAt.get(k).id===id); const o = k && copyAt.get(k);
-    return `<li class="nf"><span>${esc(c.name)}<small>${c.for.map(f => esc(f.buyer)).join(', ')}</small><small>${o ? esc(o.box)+', Section '+o.section+', Card '+now(o).num : ''}</small></span><button class="btn" data-undo>Undo <kbd>U</kbd></button></li>`; }).join('');
+  const lost = [...S.short].map(([id,n]) => { const c = byId.get(id), sh = shortFor(c), e = actFor('short', id);
+    const o = e.at && copyAt.get(e.at);
+    const names = sh.wants.map(f => esc(f.buyer)).join(', ');
+    const who = sh.sure ? names + ' goes without' : (n === 1 ? 'One' : n) + ' of these goes without: ' + names;
+    return `<li class="nf"><img src="${PH(c.face)}" alt=""><span><b class="name">${esc(c.name)}</b><small>${o ? esc(o.box)+', Section '+o.section+', Card '+now(o).num : ''}</small><small>${who}</small></span><button class="btn" data-undo="${e.uid}" aria-label="Undo Short, ${esc(c.name)}">Undo${uk(e)}</button></li>`; }).join('');
   const miss = D.missing.map(m => ({m, n:m.for.reduce((a,f)=>a+(S.ticked.has(f.buyer)?f.qty:0),0)})).filter(x => x.n);
   const sealed = miss.filter(x => x.m.sealed), cards = miss.filter(x => !x.m.sealed);
   const li = x => `<li${x.m.photo?' class="p"':''}>${x.m.photo?`<img src="${PH(x.m.photo)}" alt="">`:''}<span>${esc(x.m.name)}${x.m.last ? `<small>Last in ${esc(x.m.last)}</small>` : ''}</span><b>${x.n}</b></li>`;
   const sum = a => a.reduce((t,x)=>t+x.n,0);
-  return `<section class="panel short">
+  return `<section class="panel shortlist">
     ${lost ? `<div class="whead"><h2>Not Found</h2><span>${[...S.short.values()].reduce((a,b)=>a+b,0)}</span></div><ul>${lost}</ul>` : ''}
     <div class="whead"><h2>Sealed, Not in Boxes</h2><span>${sum(sealed)}</span></div><ul>${sealed.map(li).join('')}</ul>
     <div class="whead"><h2>Cards, Not in Boxes</h2><span>${sum(cards)}</span></div><ul>${cards.map(li).join('')}</ul></section>`;
 }
 
-const name2 = n => { const i = n.indexOf(', '); return i < 1 ? esc(n) : esc(n.slice(0,i)) + '<span>' + esc(n.slice(i+2)) + '</span>'; };
-const pic = (p, label) => p ? `<span class="pic">${p.photo ? `<img src="${PH(p.photo)}" alt="${esc(p.name)}">` : `<span class="nophoto">No Photo</span>`}</span>` : `<span class="pic"><span class="nophoto">${label}</span></span>`;
-const BR = '<path d="M2 17V9a7 7 0 0 1 7-7h9"/>';
-function copyRow(c, key){
+/* ---------- places: one anatomy. back picture, the mark around the number, front picture, the acts ---------- */
+const BR = '<path d="M2 18V10a8 8 0 0 1 8-8h8"/>';
+const bracket = n => `<span class="br"><svg class="tl" viewBox="0 0 20 23">${BR}</svg><span class="num" aria-label="Card ${n}">${n}</span><svg class="br2" viewBox="0 0 20 23">${BR}</svg></span>`;
+const pic = (p, cls) => p ? `<span class="pic ${cls}">${p.photo ? `<img src="${PH(p.photo)}" alt="${esc(p.name)}" title="${esc(p.name)}">` : `<span class="nophoto">No Photo</span>`}</span>` : `<span class="pic ${cls}"><span class="nophoto">End of Box</span></span>`;
+const nb = (p, cls) => { if (!p) return `<div class="nb ${cls}"></div>`; const [a,b] = split(p.name); return `<div class="nb ${cls}" title="${esc(p.name)}">${esc(a)}${b?`<span>${esc(b)}</span>`:''}</div>`; };
+const keyName = i => i <= 9 ? String(i) : i === 10 ? '0' : i === 11 ? '−' : '';
+
+function placeRow(c, o){
   const p = now(c), sold = S.sold.has(c.key), lost = S.lost.has(c.key);
-  const act = sold || lost
-    ? `<button class="sell undo" data-undo="${c.key}">Undo <kbd>U</kbd></button>`
-    : `<button class="sell" data-sell="${c.key}">Mark Sold${key?` <kbd>${key}</kbd>`:''}</button><button class="nothere" data-lost="${c.key}">Not Here${key?` <kbd>⇧${key}</kbd>`:''}</button>`;
-  const num = p.num;
-  return `<li class="copy${sold?' sold':''}${lost?' gone':''}" data-copy="${c.key}">
-    ${pic(p.back,'End')}<div class="nb b">${p.back ? name2(p.back.name) : ''}</div>
-    <div class="slot"><svg class="tl" viewBox="0 0 20 19">${BR}</svg><span class="num" aria-label="Card ${num}">${num}</span><span class="of">${sold ? 'Sold' : lost ? 'Not Here' : 'of ' + p.of}</span><svg class="br" viewBox="0 0 20 19">${BR}</svg></div>
-    <div class="nb f">${p.front ? name2(p.front.name) : ''}</div>${pic(p.front,'End')}
-    <div class="acts">${act}</div></li>`;
+  const h = o.h, tall = h >= 150 && !o.narrow;
+  const ph = tall ? Math.min(h - 50, 232) : Math.min(h - 8, 132), pw = Math.round(ph * 2/3);
+  const num = tall ? Math.round(Math.min(132, Math.max(60, h * (o.here ? .34 : .28))))
+                   : Math.round(Math.min(58, Math.max(20, o.here ? h * .54 : (h - 14) * .72)));
+  const stack = tall || h >= 72;
+  const bh = tall ? 44 : stack ? Math.min(40, h - 34) : Math.min(34, h - 8), bh2 = tall ? 28 : 24;
+  const key = keyName(o.key), k = key ? ` <kbd>${key}</kbd>` : '', sk = key ? ` <kbd>⇧${key}</kbd>` : '';
+  const btn = [];
+  if (sold) { const e = actFor('sold', c.key); btn.push(`<button class="sell plain" data-rowundo="${e.uid}">Undo${uk(e)}</button>`); }
+  else if (lost) {
+    const e = actFor('lost', c.key), sh = shortAt(c.key);
+    if (sh) btn.push(`<button class="sell plain" data-rowundo="${sh.uid}">Undo Short${uk(sh)}</button>`);
+    else if (remaining(c.id)) btn.push(`<button class="sell short" data-short="${c.id}" data-at="${c.key}" title="Name It Short">Name It Short${[...S.lost].find(k => copyAt.get(k).id === c.id && !shortAt(k)) === c.key ? ' <kbd>N</kbd>' : ''}</button>`, `<button class="sub2 plain" data-rowundo="${e.uid}">Undo${uk(e)}</button>`);
+    else btn.push(`<button class="sell plain" data-rowundo="${e.uid}">Undo${uk(e)}</button>`);
+  } else {
+    btn.push(`<button class="sell${remaining(c.id)?'':' extra'}" data-sell="${c.key}">Mark Sold${k}</button>`,
+      `<button class="sub2" data-lost="${c.key}" title="Not Here${key?', Shift '+key:''}">Not Here${sk}</button>`);
+  }
+  const state = sold ? '<span class="state">Sold</span>' : lost ? `<span class="state">${shortAt(c.key) ? 'Short' : 'Not Here'}</span>` : '';
+  const where = o.here ? '' : `<span class="where">${esc(c.box)}, Section ${c.section}</span>`;
+  const under = o.here ? (h >= 52 ? state || `<span class="of">of ${p.of}</span>` : '') : (h >= 62 ? state : '');
+  const acts = `<div class="acts${stack?'':' side2'}">${btn.join('')}</div>`;
+  const slot = `<div class="slot">${where}${bracket(p.num)}${under}</div>`;
+  const style = `--h:${h}px;--ph:${ph}px;--pw:${pw}px;--num:${num}px;--bk:${Math.max(10, Math.round(num*.42))}px;--bh:${bh}px;--bh2:${bh2}px;--aw:${stack?96:166}px`;
+  return `<li class="copy ${tall?'tall':'line'}${h<46?' thin':''}${sold?' sold':''}${lost?' gone':''}" data-copy="${c.key}" style="${style}">
+    ${pic(p.back,'bp')}${nb(p.back,'bn')}${tall ? `<div class="mid">${slot}${acts}</div>` : slot}${nb(p.front,'fn')}${pic(p.front,'fp')}${tall ? '' : acts}</li>`;
 }
-function elseRow(c, key){
-  const p = now(c), sold = S.sold.has(c.key), lost = S.lost.has(c.key);
-  const one = s => s ? esc(s.name.split(', ')[0]) + (s.name.includes(', ') ? `<span>${esc(s.name.split(', ').slice(1).join(', '))}</span>` : '') : '';
-  return `<li class="copy${sold?' sold':''}${lost?' gone':''}" data-copy="${c.key}">
-    ${pic(p.back,'End')}<div class="nb b">${one(p.back)}</div>
-    <div class="ad"><small>${esc(c.box)}, Section ${c.section}</small><b>Card ${p.num}</b></div>
-    <div class="nb f">${one(p.front)}</div>${pic(p.front,'End')}
-    ${sold||lost ? `<button class="sell undo" data-undo="${c.key}">Undo</button>` : `<button class="sell" data-sell="${c.key}">Mark Sold${key?` <kbd>${key}</kbd>`:''}</button>`}</li>`;
-}
-function otherTile(c, key){
-  const p = now(c), sold = S.sold.has(c.key), lost = S.lost.has(c.key);
-  return `<li class="copy${sold?' sold':''}${lost?' gone':''}" data-copy="${c.key}">
-    ${pic(p.back,'End')}
-    <div class="ot"><small>${esc(c.box)}, Section ${c.section}</small><b>Card ${p.num}</b><span>${p.back?esc(p.back.name):'End of the Box'}</span><span>${p.front?esc(p.front.name):'End of the Box'}</span></div>
-    ${pic(p.front,'End')}
-    ${sold||lost ? `<button class="sell undo" data-undo="${c.key}">Undo</button>` : `<button class="sell" data-sell="${c.key}">Mark Sold${key?` <kbd>${key}</kbd>`:''}</button>`}</li>`;
+/* row heights from the number of copies: the column is the photo's height */
+function sizes(nh, ne){
+  const A = 540 - 36 - (ne ? 24 : 0);
+  const gaps = 6 * Math.max(0, nh-1) + (ne > 8 ? 3 : 4) * Math.max(0, ne-1);
+  if (!nh) return {h:0, e:Math.min(250, Math.floor((A - gaps) / ne))};
+  const unit = (A - gaps) / (1.4 * nh + ne);
+  let h = Math.min(nh === 1 && !ne ? 470 : 250, Math.floor(unit * 1.4));
+  let e = ne ? Math.min(h, 140, Math.floor((A - gaps - nh * h) / ne)) : 0;
+  if (ne && e < 40) e = 40;
+  if (ne && e * ne + h * nh + gaps > A) h = Math.floor((A - gaps - e * ne) / nh);
+  return {h:Math.max(46, h), e};
 }
 /* the copies of the open card: at this section front to back, then the rest */
 function copiesOf(){
@@ -580,151 +706,195 @@ function copiesOf(){
   return {here, other, all:here.concat(other)};
 }
 
+/* stand every other wanted card above the row: the tall spikes are walls, the pictures pack between them */
+function standing(xs, walls, W, fw, gap){
+  const free = []; let from = 0;
+  walls.slice().sort((a,b) => a[0]-b[0]).forEach(([a,b]) => { if (a - from >= fw) free.push([from, a]); from = Math.max(from, b); });
+  if (W - from >= fw) free.push([from, W]);
+  const pack = (i, k, [lo,hi]) => {
+    const L = xs.slice(i, i+k).map(x => x - fw/2);
+    for (let j = 0; j < k; j++) L[j] = Math.max(L[j], j ? L[j-1]+fw+gap : lo);
+    for (let j = k-1; j >= 0; j--) L[j] = Math.min(L[j], j < k-1 ? L[j+1]-fw-gap : hi-fw);
+    return {L, cost:L.reduce((a,l,j) => a + Math.abs(l+fw/2 - xs[i+j]), 0)};
+  };
+  let best = [{cost:0, L:[]}];
+  for (const iv of free) {
+    const cap = Math.floor((iv[1]-iv[0]+gap) / (fw+gap)), next = best.slice();
+    for (let i = 0; i < best.length; i++) { if (!best[i]) continue;
+      for (let k = 1; k <= cap && i+k <= xs.length; k++) {
+        const p = pack(i, k, iv), cost = best[i].cost + p.cost;
+        if (!next[i+k] || cost < next[i+k].cost) next[i+k] = {cost, L:best[i].L.concat(p.L)};
+      } }
+    best = next;
+  }
+  return best[xs.length] ? best[xs.length].L : null;
+}
+function actName(e){
+  const id = e.t === 'short' ? e.id : copyAt.get(e.k).id;
+  return (e.t === 'sold' ? 'Undo Sold: ' : e.t === 'lost' ? 'Undo Not Here: ' : 'Undo Short: ') + split(byId.get(id).name)[0];
+}
 function sectionRow(s, c){
-  const len = secLen.get(s.sk), W = $('#stage').clientWidth - 72 || 960, w = W/len, sw = Math.max(3, Math.min(17, w-4));
+  const len = secLen.get(s.sk), W = $('#stage').clientWidth - 72 || 960, w = W/len;
+  const sw = w < 9 ? Math.max(2, w-1.2) : Math.max(3, Math.min(17, w-4));
   const wanted = new Map();
-  s.take.forEach(t => hereCopies(s,t.id).forEach(cp => wanted.set(cp.card, cp)));
-  let h = '<div class="base"></div>', edge = [-99,-99];
+  s.take.forEach(t => { if (t.id === c.id || hereNeed(s,t)) hereCopies(s,t.id).forEach(cp => wanted.set(cp.card, cp)); else hereCopies(s,t.id).forEach(cp => { if (away(cp.key)) wanted.set(cp.card, cp); }); });
+  let h = '<div class="base"></div>';
+  const walls = [], stands = [];
   for (let n = 1; n <= len; n++) {
     const cp = wanted.get(n) || null, k = KEY(s.box,s.section,n), x = (n-.5)*w;
     const sold = S.sold.has(k), lost = S.lost.has(k), cur = cp && cp.id === c.id;
     let cls = 'sl', wd = sw, txt = '', tip = '';
-    if (cp) { cls += ' want'; tip = ` title="${esc(byId.get(cp.id).name)}, Card ${now(cp).num}"`; }
+    if (cp) { cls += ' want'; wd = Math.max(sw, 4); tip = ` title="${esc(byId.get(cp.id).name)}, Card ${now(cp).num}"`; }
     if (sold) cls += ' taken';
     if (lost) cls += ' lost';
-    if (cur) { cls += ' cur'; wd = Math.max(sw, Math.min(21, w-1)); txt = sold ? '✓' : lost ? '✕' : now(cp).num; wd = Math.max(wd, 17); }
+    if (cur) { cls += ' cur'; wd = Math.max(18, Math.min(22, w-1)); txt = sold ? '✓' : lost ? '✕' : now(cp).num; walls.push([x-wd/2-1, x+wd/2+1]); }
     h += `<div class="${cls}" style="left:${x-wd/2}px;width:${wd}px"${tip}${cur?` data-peek="${k}"`:''}>${txt}</div>`;
-    if (cp && !cur && !sold && !lost) {
-      const tier = edge[0] < x-13 ? 0 : edge[1] < x-13 ? 1 : -1;
-      if (tier >= 0) {
-        edge[tier] = x+13;
-        const bottom = 84 + tier*44;
-        h += `<div class="stem" style="left:${x-.75}px;bottom:79px;height:${bottom-79}px"></div><button class="flag" data-card="${cp.id}" style="left:${x-13}px;bottom:${bottom}px" title="${esc(byId.get(cp.id).name)}, Card ${now(cp).num}"><img src="${PH(byId.get(cp.id).face)}" alt="${esc(byId.get(cp.id).name)}"></button>`;
-      }
-    }
+    if (cp && !cur && !sold && !lost) stands.push({x, cp});
+  }
+  /* the largest picture that lets each card stand near its own place; else the largest that fits at all */
+  const xs = stands.map(f => f.x), near = (L, fw) => L && L.every((l,i) => Math.abs(l+fw/2 - xs[i]) <= fw*.8);
+  let fw = 44, L = null;
+  while (fw > 36 && !near(L = standing(xs, walls, W, fw, 3), fw)) fw -= 2;
+  if (!near(L, fw)) { fw = 44; while (fw > 18 && !(L = standing(xs, walls, W, fw, 3))) fw -= 2; }
+  if (L) {
+    let leads = '';
+    stands.forEach((f,i) => { const card = byId.get(f.cp.id), cx = L[i]+fw/2;
+      leads += `<path d="M${cx} 66V68L${f.x} 75V79"/>`;
+      h += `<button class="flag" data-card="${card.id}" style="left:${L[i]}px;width:${fw}px;height:${fw*1.5}px" title="${esc(card.name)}, Card ${now(f.cp).num}"><img src="${PH(card.face)}" alt="${esc(card.name)}"></button>`; });
+    h += `<svg class="leads" viewBox="0 0 ${W} 158" preserveAspectRatio="none">${leads}</svg>`;
   }
   /* the ruler reads the numbers as they stand now */
   let phys = 0; const step = len > 90 ? 20 : 10;
-  for (let n = 1; n <= len; n++) { if (S.sold.has(KEY(s.box,s.section,n))) continue; phys++; if (phys === 1 || phys % step === 0) h += `<span class="tk" style="left:${(n-.5)*w}px">${phys}</span>`; }
-  const sold = stopSold(s), left = stopLeft(s);
-  const last = [...S.log].reverse().find(e => e.t === 'sold');
+  for (let n = 1; n <= len; n++) { if (away(KEY(s.box,s.section,n))) continue; phys++; if (phys === 1 || phys % step === 0) h += `<span class="tk" style="left:${(n-.5)*w}px">${phys}</span>`; }
+  const sold = stopSold(s), left = stopLeft(s), last = lastAct();
   return `<section class="row" aria-label="Section ${s.section}, back to front">
-    <div class="rowhead"><span>Back</span><span class="mid"><span>Section ${s.section}</span><span><b>${left}</b> to take</span>${sold?`<span class="ok"><b class="ok">${sold}</b> taken</span>`:''}</span>
-    <span>${last ? `<button class="undolast" data-undo>Undo ${esc(byId.get(copyAt.get(last.k).id).name.split(', ')[0])} <kbd>U</kbd></button>`:''}Front</span></div>
+    <div class="rowhead"><span>Back</span><span class="tally"><span class="sn">Section ${s.section}</span><span><b>${left}</b> to take</span>${sold?`<span class="ok"><b>${sold}</b> taken</span>`:''}</span>
+    <span>${last ? `<button class="undolast" data-undo="${last.uid}">${esc(actName(last))} <kbd>U</kbd></button>`:''}Front</span></div>
     <div class="tray">${h}</div></section>`;
 }
 
-const forw1 = c => { const f = c.for.filter(f=>S.ticked.has(f.buyer)); return f.length === 1 ? ' ' + esc(f[0].buyer) + ' goes without' : ' One of these buyers goes without'; };
 function cardView(){
   const s = S.route[S.stop], c = byId.get(S.card), t = s.take.find(t => t.id===S.card) || s.take[0];
   const cp = copiesOf();
-  const rem = remaining(c.id), here = hereNeed(s,t), dem = demand(c.id), got = soldOf(c.id);
-  const lostAny = cp.here.some(x => S.lost.has(x.key));
-  const mode = cp.here.length >= 6 ? ' tight' : (cp.here.length >= 4 || (lostAny && cp.other.length)) ? ' mid' : '';
-  const lostHere = cp.here.filter(x => S.lost.has(x.key)), shorted = S.short.get(c.id)||0;
-  const freeElse = cp.other.filter(x => !S.sold.has(x.key) && !S.lost.has(x.key)).length;
-  const freeAll = cp.all.filter(x => !S.sold.has(x.key) && !S.lost.has(x.key)).length;
-  const openOther = lostHere.length > 0;
+  const rem = remaining(c.id), here = hereNeed(s,t), dem = demand(c.id), got = soldOf(c.id), shorted = shortOf(c.id);
+  const lostN = cp.all.filter(x => S.lost.has(x.key)).length;
   let take;
   if (rem) {
-    const sub = [here ? `<span>${here} here</span>` : '', rem-here ? `<span>${rem-here} elsewhere</span>` : '', got ? `<span style="color:var(--ok)">${got} taken</span>` : ''].join('');
+    const there = Math.min(rem-here, freeAway(s, c.id));
+    const sub = [here ? `<span>${here} here</span>` : '', there ? `<span>${there} elsewhere</span>` : '', got ? `<span class="ok">${got} taken</span>` : '',
+      lostN ? `<span class="warn">${lostN} not here</span>` : '', shorted ? `<span class="warn">${shorted} short</span>` : ''].join('');
     take = `<div class="take" aria-live="polite"><div class="big"><em>Take</em>${rem}</div><div class="sub">${sub}${here ? '' : '<button class="skip" data-next>Next Card <kbd>↵</kbd></button>'}</div></div>`;
   } else {
-    take = `<div aria-live="polite" class="take fin${shorted?' isshort':''}"><div class="big">${shorted ? (got ? `${got} Taken, ${shorted} Short` : `${shorted} Short`) : (dem>1?`All ${got} Taken`:'Taken')}</div><button class="btn go next" data-next>Next Card <kbd>↵</kbd></button></div>`;
+    const sh = shortFor(c);
+    const big = shorted ? `${shorted} Short` : dem>1 ? `All ${got} Taken` : 'Taken';
+    const sub = shorted ? [got ? `<span class="ok">${got} taken</span>` : '', `<span class="warn">${sh.sure ? sh.wants.map(f => esc(f.buyer)).join(', ') + ' goes without' : 'One of these ' + sh.wants.length + ' buyers goes without'}</span>`].join('') : '';
+    take = `<div aria-live="polite" class="take fin${shorted?' isshort':''}"><div class="endline"><div class="big">${big}</div><button class="btn go" data-next>Next Card <kbd>↵</kbd></button></div>${sub?`<div class="sub">${sub}</div>`:''}</div>`;
   }
-  const face = S.hover ? copyAt.get(S.hover).photo : c.face;
   const forw = c.for.filter(f => S.ticked.has(f.buyer));
+  const narrow = innerWidth <= 1100;
+  const z = sizes(cp.here.length, cp.other.length);
   let key = 0;
-  const hereRows = cp.here.map(x => copyRow(x, ++key <= 9 ? key : 0)).join('');
-  let other = '';
-  if (cp.other.length) {
-    const rows = cp.other.map(x => { key++; return openOther ? otherTile(x, key<=9?key:0) : elseRow(x, key<=9?key:0); }).join('');
-    other = openOther
-      ? `<div class="grp"><span>Other Places</span></div><ul class="tilesx">${rows}</ul>`
-      : `<div class="grp"><span>Elsewhere</span></div><ul class="else">${rows}</ul>`;
-  }
-  let notice = '';
-  if (lostHere.length && rem) {
-    const x = lostHere[0];
-    notice = `<div class="notice" role="status"><p><b>Card ${now(x).num} is not here.</b> ${freeElse ? freeElse + (freeElse===1?' other place below':' other places below') : freeAll ? 'Take another copy here' : 'No other copy'}</p><button class="btn" data-short="${c.id}">Name It Short <kbd>N</kbd></button></div>`;
-  }
-  if (shorted) notice = `<div class="notice" role="status"><p><b>Named ${shorted} short.</b>${forw1(c)}</p><button class="btn" data-undo>Undo <kbd>U</kbd></button></div>`;
+  const hereRows = cp.here.map(x => placeRow(x, {here:true, h:z.h, key:++key, narrow})).join('');
+  const awayRows = cp.other.map(x => placeRow(x, {here:false, h:z.e, key:++key, narrow})).join('');
   return `<div class="hand">
     ${take}
     <div class="ident">
-      <div class="identrow"><h1>${esc(c.name)}</h1><div class="tools"><button class="step" data-step="-1" aria-label="Previous Card"><kbd>←</kbd></button><button class="step" data-step="1" aria-label="Next Card"><kbd>→</kbd></button></div></div>
+      <div class="identrow"><h1 class="${c.name.length>26?'long':''}" title="${esc(c.name)}">${esc(c.name)}</h1><div class="tools"><button class="step" data-step="-1" aria-label="Previous Card"><kbd>←</kbd></button><button class="step" data-step="1" aria-label="Next Card"><kbd>→</kbd></button></div></div>
       <div class="meta"><span>${esc(c.number)}</span><span>${esc(c.set)}</span><span>${esc(c.rarity)}</span>${c.foil?'<span>Foil</span>':''}<span>${esc(c.condition)}</span><span>Market <b>$${c.market.toFixed(2)}</b></span></div>
       <div class="forwho"><i>For</i>${forw.map(f => `<span>${esc(f.buyer)}${f.qty>1?' '+f.qty:''}</span>`).join('')}</div>
     </div>
-    <button class="photo" data-zoom="${face}" aria-label="Enlarge ${esc(c.name)}"><img src="${PH(face)}" alt="${esc(c.name)}"></button>
-    <div class="places${mode}">
-      ${notice}
-      <div class="ph"><h2>${esc(s.box)}, Section ${s.section}</h2></div>
-      <ul class="rows">${hereRows}</ul>
-      ${other}
+    <button class="photo" data-zoom="${c.face}" aria-label="Enlarge ${esc(c.name)}"><img src="${PH(c.face)}" alt="${esc(c.name)}">${CUT.has(c.face)?'<span class="cut">Photo Cuts the Card</span>':''}</button>
+    <div class="places">
+      ${cp.here.length ? `<div class="ph"><h2>${esc(s.box)}, Section ${s.section}</h2></div><ul class="rows here">${hereRows}</ul>` : ''}
+      ${cp.other.length ? `<div class="grp">Elsewhere</div><ul class="rows away${cp.other.length>8?' dense':''}">${awayRows}</ul>` : ''}
     </div>
   </div>
   ${sectionRow(s, c)}`;
 }
 
+/* before anyone is ticked: the walk itself, every section as the cards it will give, standing in its box */
 function mapView(){
   buildRoute();
   const total = S.route.reduce((a,s)=>a+stopWanted(s),0);
-  const picsOf = s => s.take.slice().sort((a,b)=>b.n-a.n);
-  const tiles = S.route.slice(0,4).map((s,i) => {
-    const len = secLen.get(s.sk);
-    const ticks = s.take.flatMap(t => hereCopies(s,t.id)).map(c => `<i style="left:calc(${(c.card-.5)/len*100}% - 1.5px)"></i>`).join('');
-    return `<button class="tile" data-go="${i}"><header><b>${stopWanted(s)}</b><span>${esc(s.box)}, Section ${s.section}</span><i>of ${len} cards</i></header>
-    <div class="pics">${picsOf(s).map(t => `<figure><img src="${PH(byId.get(t.id).face)}" alt="${esc(byId.get(t.id).name)}" title="${esc(byId.get(t.id).name)}"><figcaption>${t.n}</figcaption></figure>`).join('')}</div>
-    <div class="mini" aria-hidden="true">${ticks}</div></button>`;
-  }).join('');
-  const rest = S.route.slice(4);
-  const smalls = rest.map((s,i) => `<button class="small" data-go="${i+4}"><b>${stopWanted(s)}</b><span>${esc(s.box)}<i>Section ${s.section}</i></span><div class="s">${picsOf(s).map(t => `<img src="${PH(byId.get(t.id).face)}" alt="${esc(byId.get(t.id).name)}" title="${esc(byId.get(t.id).name)}">`).join('')}</div></button>`).join('');
-  return `<div class="map"><div class="maphead"><div class="fig">${total}</div><div><h1>Cards in ${S.route.length} Sections</h1><p>${D.counts.notInBoxes} more are not in boxes</p></div>
+  const sealed = D.missing.filter(m => m.sealed).reduce((a,m)=>a+m.qty,0);
+  const shelves = S.route.map((s,i) => `<button class="shelf${i<4?' big':''}" data-go="${i}" aria-label="Walk all ${D.buyers.length} buyers from ${esc(s.box)}, Section ${s.section}: ${stopWanted(s)} cards">
+      <header><b>${stopWanted(s)}</b><span>${esc(s.box)}<i>Section ${s.section}</i></span></header>
+      <div class="stand">${s.take.map(t => { const c = byId.get(t.id); return `<figure><img src="${PH(c.face)}" alt="${esc(c.name)}" title="${esc(c.name)}"></figure>`; }).join('')}</div>
+      <div class="counts">${s.take.map(t => `<b>${t.n}</b>`).join('')}</div>
+      <span class="from">Walk All From Here</span></button>`).join('');
+  return `<div class="map"><div class="maphead"><div class="fig">${total}</div><div><h1>Cards in ${S.route.length} Sections</h1><p>${D.counts.notInBoxes - sealed} more cards and ${sealed} sealed items are not in boxes</p></div>
     <button class="btn go" data-walkall>Walk All ${D.buyers.length} Buyers <kbd>↵</kbd></button></div>
-    <div class="tiles">${tiles}</div>
-    <div class="smalls" style="grid-template-rows:repeat(${Math.ceil(rest.length/3)},40px)">${smalls}</div></div>`;
+    <div class="shelves">${shelves}<span class="filler"></span></div></div>`;
 }
 
+/* the end: what stands in each envelope */
+function envelope(b){
+  const got = [], less = [];
+  D.cards.forEach(c => c.for.forEach(f => { if (f.buyer !== b.name) return;
+    const sh = shortFor(c), miss = sh ? Math.min(f.qty, sh.n) : 0;
+    if (sh) less.push({c, n:miss, sure:sh.sure, of:sh.wants.length});
+    if (f.qty - miss > 0) got.push({c, n:f.qty - miss}); }));
+  return {got, less, v:buyerState(b)};
+}
+const ghost = x => `<div class="ghost" title="${esc(x.c.name)}"><img src="${PH(x.c.face)}" alt="${esc(x.c.name)}"><s>${x.sure?'✕':'?'}</s></div>`;
+const countOf = v => v.maybe ? `<em class="less">${v.got - v.maybe}<small>or</small>${v.got}</em>` : `<em class="${v.sure?'less':''}">${v.got}</em>`;
+const whyShort = less => less.map(x => x.sure ? 'No ' + esc(split(x.c.name)[0]) : 'One ' + esc(split(x.c.name)[0]) + ' among ' + x.of).join(', ');
+const got1 = g => `<figure><img src="${PH(g.c.face)}" alt="${esc(g.c.name)}" title="${esc(g.c.name)}">${g.n>1?`<i>${g.n}</i>`:''}</figure>`;
+function openBuyer(b){
+  const {got, less, v} = envelope(b);
+  const cards = got.map(g => { const [a,t] = split(g.c.name);
+    return `<figure><img src="${PH(g.c.face)}" alt="${esc(g.c.name)}">${g.n>1?`<i>${g.n}</i>`:''}<figcaption>${esc(a)}<span>${esc(t || g.c.set)}</span></figcaption></figure>`; }).join('')
+    + less.map(x => `<figure>${ghost(x)}<figcaption>${esc(split(x.c.name)[0])}<span>${x.sure ? 'Not found' : 'One of ' + x.of + ' buyers goes without'}</span></figcaption></figure>`).join('');
+  const miss = D.missing.map(m => ({m, f:m.for.find(f => f.buyer === b.name)})).filter(x => x.f);
+  return `<section class="opened" id="opened"><h2>${esc(b.name)} <span>${v.maybe ? `${v.got - v.maybe} or ${v.got}` : v.got} cards, ${b.ship}</span><button data-pile="${esc(b.name)}">Close <kbd>Esc</kbd></button></h2>
+    <div class="gets">${cards}</div>
+    ${miss.length ? `<div class="owed"><h3>${b.notInBoxes} Not in Boxes</h3><ul>${miss.map(x => `<li>${x.m.photo?`<img src="${PH(x.m.photo)}" alt="">`:'<i class="pack"></i>'}<span>${esc(x.m.name)}</span><b>${x.f.qty}</b></li>`).join('')}</ul></div>` : ''}</section>`;
+}
 function doneView(){
-  let pulled = 0;
-  S.sold.forEach(()=>pulled++);
+  const pulled = S.sold.size;
   const lostN = [...S.short.values()].reduce((a,b)=>a+b,0);
   const buyers = D.buyers.filter(b => S.ticked.has(b.name));
   const notIn = buyers.reduce((a,b)=>a+b.notInBoxes,0);
-  const left = new Map(S.short);
   const piles = buyers.map(b => {
-    const got = [], lost = [];
-    D.cards.forEach(c => c.for.forEach(f => { if (f.buyer !== b.name) return;
-      const sh = Math.min(f.qty, left.get(c.id)||0); if (sh) { left.set(c.id, left.get(c.id)-sh); lost.push(c.name); }
-      if (f.qty - sh > 0) got.push({c, n:f.qty-sh}); }));
-    const n = got.reduce((a,g)=>a+g.n,0);
-    const open = S.open === b.name;
-    const miss = D.missing.filter(m => m.for.some(f => f.buyer===b.name)).map(m => `<li>${esc(m.name)}${m.for.find(f=>f.buyer===b.name).qty>1?' '+m.for.find(f=>f.buyer===b.name).qty:''}</li>`).join('');
-    return `<button class="pile${lost.length?' lost':''}" data-pile="${esc(b.name)}" aria-expanded="${open}"><header><b>${esc(b.name)}</b><span>${n}</span></header>
-      <div class="got">${got.map(g => `<figure title="${esc(g.c.name)}"><img src="${PH(g.c.face)}" alt="${esc(g.c.name)}">${g.n>1?`<i>${g.n}</i>`:''}</figure>`).join('')}</div>
-      <footer><span>${b.ship}</span><span class="w">${[lost.length ? 'No ' + lost.map(esc).join(', ') : '', b.notInBoxes ? b.notInBoxes+' not in boxes' : ''].filter(Boolean).join('<br>')}</span></footer>
-      ${open ? `<ul>${lost.map(x=>`<li>${esc(x)}, not found</li>`).join('')}${miss}</ul>` : ''}</button>`;
+    const {got, less, v} = envelope(b);
+    const figs = got.map(got1).join('') + less.map(x => `<figure>${ghost(x)}</figure>`).join('');
+    return `<button class="pile${less.length?' lost':''}" data-pile="${esc(b.name)}" aria-expanded="${S.open===b.name}"><header><b>${esc(b.name)}</b>${countOf(v)}</header>
+      <span class="ship">${b.ship}${b.notInBoxes ? `, ${b.notInBoxes} not in boxes` : ''}</span>
+      <div class="stand">${figs}</div>
+      <div class="why">${whyShort(less)}</div></button>`;
   }).join('');
   return `<div class="done"><div class="maphead"><div class="fig">${pulled}</div><div><h1>Cards Pulled</h1><p>${buyers.length} Buyers, ${S.route.length} Sections</p></div>
-    <div class="shorts"><div><b>${lostN+notIn}</b><span>Short</span></div></div></div>
-    <div class="piles">${piles}</div></div>`;
+    <div class="tallies"><div class="warn"><b>${lostN}</b><span>Not Found</span></div><div><b>${notIn}</b><span>Not in Boxes</span></div></div></div>
+    <div class="piles">${piles}<span class="filler"></span></div></div>`;
+}
+/* an opened envelope lies under the whole line that holds it */
+function placeOpen(){
+  if (!S.open) return;
+  const b = D.buyers.find(x => x.name === S.open), el = $(`.pile[data-pile="${CSS.escape(S.open)}"]`); if (!b || !el) return;
+  let last = el; const bottom = el.offsetTop + el.offsetHeight;
+  while (last.nextElementSibling && last.nextElementSibling.classList.contains('pile') && Math.abs(last.nextElementSibling.offsetTop + last.nextElementSibling.offsetHeight - bottom) < 6) last = last.nextElementSibling;
+  last.insertAdjacentHTML('afterend', openBuyer(b));
 }
 
 function render(){
   const y = window.scrollY, focusQ = document.activeElement && document.activeElement.id === 'q';
   $('#side').innerHTML = sideBuyers() + sideWalk();
+  $('#stage').style.position = 'static';
   $('#stage').innerHTML = !S.ticked.size ? mapView() : allDone() ? doneView() : cardView();
+  if (S.ticked.size && allDone()) placeOpen();
   $('#stage').style.position = !S.ticked.size || allDone() || $('#stage').scrollHeight > innerHeight ? 'static' : 'sticky';
   $('#app').classList.toggle('frozen', S.freeze);
   if (S.fresh) { const b = $(`.copy[data-copy="${CSS.escape(S.fresh)}"] .sell`); if (b) burst(b); }
   if (focusQ) { const q = $('#q'); q.focus(); q.setSelectionRange(q.value.length,q.value.length); }
   window.scrollTo(0,y);
 }
+/* flying cash, along the row that was sold and no further */
 function burst(el){
+  el.classList.add('burst');
+  const room = Math.max(8, el.closest('.copy').offsetHeight/2 - 12);
   for (let i = 0; i < 8; i++) {
     const s = document.createElement('span'); s.className = 'bill';
-    s.style.setProperty('--dx', (-150 + i*26) + 'px'); s.style.setProperty('--dy', (-40 - (i%3)*30) + 'px'); s.style.setProperty('--r', ((i%2?1:-1)*(20+i*8)) + 'deg');
+    s.style.setProperty('--dx', (-90 - i*30) + 'px'); s.style.setProperty('--dy', ([-1,.7,-.4,1,-.8,.3,.9,-.6][i]*room) + 'px'); s.style.setProperty('--r', ((i%2?1:-1)*(18+i*7)) + 'deg');
     s.innerHTML = '<svg viewBox="0 0 26 16"><rect x="1" y="1" width="24" height="14" rx="2.5" fill="var(--surface)" stroke="currentColor" stroke-width="1.6"/><circle cx="13" cy="8" r="3.4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
     s.addEventListener('animationend', () => s.remove());
     el.appendChild(s);
@@ -733,88 +903,98 @@ function burst(el){
 }
 
 /* ---------- input ---------- */
+function pile(name){
+  S.open = S.open === name ? null : name; render();
+  if (S.open) $('#opened')?.scrollIntoView({block:'nearest'});
+}
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-sell],[data-undo],[data-lost],[data-short],[data-next],[data-step],[data-card],[data-stop],[data-go],[data-walkall],[data-all],[data-buyer],[data-zoom],[data-pile],[data-theme-toggle],[data-nav],.zoom');
+  const el = e.target.closest('[data-sell],[data-rowundo],[data-undo],[data-lost],[data-short],[data-next],[data-step],[data-card],[data-stop],[data-earlier],[data-go],[data-walkall],[data-all],[data-buyer],[data-zoom],[data-pile],[data-theme-toggle],[data-nav],.zoom');
   if (!el) return;
   e.preventDefault(); S.freeze = false;
   const d = el.dataset;
   if (el.classList.contains('zoom')) return el.remove();
   if ('sell' in d) sell(d.sell);
-  else if ('undo' in d) undo(d.undo || null);
+  else if ('rowundo' in d) undo(+d.rowundo, true);
+  else if ('undo' in d) undo(+d.undo);
   else if ('lost' in d) notHere(d.lost);
-  else if ('short' in d) { const s = S.route[S.stop]; nameShort(+d.short, 1); }
+  else if ('short' in d) nameShort(+d.short, d.at);
   else if ('next' in d) nextCard();
   else if ('step' in d) stepCard(+d.step);
   else if ('card' in d) go(S.stop, +d.card);
   else if ('stop' in d) { const i = +d.stop, s = S.route[i]; go(i, (s.take.find(t => hereNeed(s,t)>0)||s.take[0]).id); }
+  else if ('earlier' in d) { S.earlier = !S.earlier; render(); }
   else if ('go' in d) start(+d.go);
   else if ('walkall' in d) start(0);
   else if ('all' in d) { if (S.ticked.size) { S.ticked.clear(); render(); } else start(0); }
   else if ('buyer' in d) toggle(d.buyer);
   else if ('zoom' in d) zoom(d.zoom);
-  else if ('pile' in d) { S.open = S.open === d.pile ? null : d.pile; render(); }
+  else if ('pile' in d) pile(d.pile);
   else if ('themeToggle' in d) setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 });
 function zoom(p){ const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img src="${PH(p)}" alt="">`; document.body.appendChild(z); }
 document.addEventListener('input', e => { if (e.target.id === 'q') { S.query = e.target.value; render(); } });
+/* pointing at a copy shows its own photo, if that photo holds the whole card */
+function showCopy(e){
+  const r = e.target.closest('.copy'); if (!r) return;
+  const c = copyAt.get(r.dataset.copy), img = $('.photo img');
+  if (c && img && c.photo && !CUT.has(c.photo)) { img.src = PH(c.photo); $('.photo').dataset.zoom = c.photo; }
+}
 document.addEventListener('mouseover', e => {
   const sl = e.target.closest('[data-peek]');
   document.querySelectorAll('.copy.peek').forEach(x => x.classList.remove('peek'));
   if (sl) $(`.copy[data-copy="${CSS.escape(sl.dataset.peek)}"]`)?.classList.add('peek');
-  const r = e.target.closest('.copy'); if (!r) return;
-  const c = copyAt.get(r.dataset.copy), img = $('.photo img');
-  if (c && img && c.photo) { img.src = PH(c.photo); $('.photo').dataset.zoom = c.photo; }
+  showCopy(e);
 });
-document.addEventListener('focusin', e => {
-  const r = e.target.closest('.copy'); if (!r) return;
-  const c = copyAt.get(r.dataset.copy), img = $('.photo img');
-  if (c && img && c.photo) { img.src = PH(c.photo); $('.photo').dataset.zoom = c.photo; }
-});
+document.addEventListener('focusin', showCopy);
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target.id === 'q') { if (e.key === 'Escape') { S.query = ''; e.target.blur(); render(); } return; }
   const z = $('.zoom'); if (z) { if (e.key === 'Escape' || e.key === 'z') z.remove(); return; }
   S.freeze = false;
   const walking = S.ticked.size && !allDone();
-  const digit = /^Digit([1-9])$/.exec(e.code);
+  const digit = /^(?:Digit(\d)|(Minus))$/.exec(e.code);
   if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
   else if (e.key === 'a') { if (S.ticked.size) { S.ticked.clear(); render(); } else start(0); }
-  else if (e.key === 'u') undo();
+  else if (e.key === 'u') undoLast();
+  else if (e.key === 'Escape') { if (S.open) pile(S.open); }
   else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); S.cursor = (S.cursor + (e.key==='ArrowDown'?1:-1) + D.buyers.length) % D.buyers.length; render(); }
   else if (e.key === ' ' && S.cursor >= 0) { e.preventDefault(); toggle(D.buyers[S.cursor].name); }
-  else if (e.key === 'Enter' && !S.ticked.size) start(0);
+  else if (e.key === 'Enter' && !S.ticked.size) { if (e.target.tagName !== 'BUTTON') start(0); }
   else if (!walking) return;
   else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && !hereNeed(S.route[S.stop], S.route[S.stop].take.find(t => t.id===S.card))) nextCard();
   else if (e.key === 'ArrowRight' || e.key === 'j') stepCard(1);
   else if (e.key === 'ArrowLeft' || e.key === 'k') stepCard(-1);
-  else if (e.key === 'n' && copiesOf().here.some(c => S.lost.has(c.key)) && remaining(S.card)) nameShort(S.card, 1);
+  else if (e.key === 'n' && copiesOf().all.some(c => S.lost.has(c.key))) nameShort(S.card);
   else if (e.key === 'z') { const b = $('.photo'); if (b) zoom(b.dataset.zoom); }
-  else if (digit && !e.repeat) { const c = copiesOf().all[+digit[1]-1]; if (c) e.shiftKey ? notHere(c.key) : sell(c.key); }
+  else if (digit && !e.repeat) { const i = digit[2] ? 11 : +digit[1] || 10; const c = copiesOf().all[i-1]; if (c) e.shiftKey ? notHere(c.key) : sell(c.key); }
 });
 
 /* ---------- states in the address ---------- */
 function setTheme(t){ document.documentElement.dataset.theme = t; }
-function takeStop(i, id, n){ hereCopies(S.route[i], id).slice(0,n).forEach(c => { S.sold.add(c.key); S.log.push({t:'sold', k:c.key, stop:i, card:id}); }); }
+function takeStop(i, id, n){ hereCopies(S.route[i], id).filter(c => !away(c.key)).slice(0,n).forEach(c => { S.sold.add(c.key); S.log.push({uid:++S.seq, t:'sold', k:c.key, stop:i, card:id}); }); }
+function lose(i, id, at){ const k = hereCopies(S.route[i], id)[at].key; S.lost.add(k); S.log.push({uid:++S.seq, t:'lost', k, stop:i, card:id}); }
+function short(i, id){ const at = [...S.lost].find(k => copyAt.get(k).id === id && !shortAt(k)); S.short.set(id, shortOf(id)+1); S.log.push({uid:++S.seq, t:'short', id, at, stop:i, card:id}); }
 function load(){
   const h = new URLSearchParams(location.hash.slice(1));
   setTheme(h.get('t') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   const s = h.get('s') || 'first';
-  S.ticked.clear(); S.sold.clear(); S.lost.clear(); S.short.clear(); S.log = []; S.fresh = null; S.freeze = false; S.hover = null; S.open = null;
+  S.ticked.clear(); S.sold.clear(); S.lost.clear(); S.short.clear(); S.log = []; S.seq = 0; S.stop = 0; S.fresh = null; S.freeze = false; S.open = null; S.earlier = false;
   if (s === 'first') { S.card = null; render(); return; }
-  D.buyers.forEach(b => S.ticked.add(b.name)); buildRoute(); S.stop = 0;
+  D.buyers.forEach(b => S.ticked.add(b.name)); buildRoute();
   const id = name => S.route[0].take.find(t => byId.get(t.id).name === name).id;
-  const thrill = id('Thrill of the Hunt'), alpha = id('Alpha Strike'), moon = id('Moonfall'), vile = id('Vilemaw');
+  const thrill = id('Thrill of the Hunt'), alpha = id('Alpha Strike'), moon = id('Moonfall'), lb = id('LeBlanc, Everywhere At Once');
   S.card = S.route[0].take[0].id;
   if (s === 'mid' || s === 'sold') { takeStop(0,thrill,4); takeStop(0,alpha,3); S.card = moon; }
-  if (s === 'sold') { const k = hereCopies(S.route[0],moon)[1].key; S.sold.add(k); S.log.push({t:'sold', k, stop:0, card:moon}); S.fresh = k; S.freeze = true; }
-  if (s === 'missing') { takeStop(0,thrill,4); S.card = alpha; const k = hereCopies(S.route[0],alpha)[1].key; S.lost.add(k); S.log.push({t:'lost', k, stop:0, card:alpha}); }
-  if (s === 'short') { takeStop(0,thrill,4); takeStop(0,alpha,3); S.card = vile; const k = hereCopies(S.route[0],vile)[0].key; S.lost.add(k); S.log.push({t:'lost', k, stop:0, card:vile}); S.short.set(vile,1); S.log.push({t:'short', id:vile, n:1, stop:0, card:vile}); }
-  if (s === 'done') {
-    const k = hereCopies(S.route[0],vile)[0].key; S.lost.add(k); S.short.set(vile,1); S.log.push({t:'lost', k, stop:0, card:vile});
-    S.route.forEach((st,i) => st.take.forEach(t => { if (t.id !== vile) takeStop(i,t.id,t.n); }));
-    S.stop = S.route.length - 1;
+  if (s === 'sold') { const k = hereCopies(S.route[0],moon)[1].key; S.sold.add(k); S.log.push({uid:++S.seq, t:'sold', k, stop:0, card:moon}); S.fresh = k; S.freeze = true; }
+  if (s === 'missing') { takeStop(0,thrill,4); S.card = alpha; lose(0,alpha,1); }
+  if (s === 'short') { takeStop(0,thrill,4); takeStop(0,alpha,3); S.card = lb; lose(0,lb,0); short(0,lb); }
+  if (s === 'done' || s === 'buyer') {
+    lose(0,thrill,0); short(0,thrill); lose(0,lb,0); short(0,lb);
+    S.route.forEach((st,i) => st.take.forEach(t => { if (t.id !== lb) takeStop(i, t.id, Math.min(t.n, remaining(t.id))); }));
+    S.stop = S.route.length - 1; S.card = S.route[S.stop].take[0].id;
   }
   render();
+  if (s === 'buyer') { window.scrollTo(0,0); pile('Mara Quill'); }
 }
 window.addEventListener('resize', render);
 window.addEventListener('hashchange', () => { load(); window.scrollTo(0,0); });
