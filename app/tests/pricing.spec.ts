@@ -20,6 +20,7 @@ import type {
   TrendsPayload,
 } from '../src/types'
 import { setViewport } from './phoneSwitch'
+import { expectPressesReach, expectPressesUnder } from './noticePresses'
 import { sendSummary, stubHistoryCard } from './routeFixtures'
 import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 
@@ -13649,6 +13650,32 @@ test('a second press on Restore while the first is in flight sends no second res
   release()
   await expect.poll(() => wire.filter((r) => r.path === '/pricing/restore').length).toBe(1)
   expect(posts, 'one restore, not two').toBe(1)
+})
+
+/* The send card's notice is compact, and a choice of profiles under a long sentence is not one line. */
+test('send card, a profile that signed out before its press: the choice sits under the sentence', async ({ page }) => {
+  const stillSignedIn = [
+    { label: 'Personal (Default)', folder: 'Default' },
+    { label: 'Work (Profile 4)', folder: 'Profile 4' },
+  ]
+  await open(page, { send: () => ({ status: 502, code: 'tcg_session_expired' }) })
+  await page.route(/\/session\/save$/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'no_chrome_login', message: "Chrome profile 'Shop' holds no TCGplayer sign-in.", data: { state: 'profiles', profiles: stillSignedIn } } }),
+    }),
+  )
+  await sendPress(page).click()
+  const notice = page.locator('.send-failure')
+  await notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
+  await expect(notice.locator('.bn-notice-code'), 'control: the signed-out answer is drawn').toHaveText('no_chrome_login')
+  const presses = [...stillSignedIn.map((one) => one.label), 'Use Chrome’s Sign-in', 'Use a Copied Header']
+  for (const width of [1440, 820]) {
+    await setViewport(page, { width, height: 900 })
+    await expectPressesReach(page, notice, presses, `the send card at ${width}`)
+    await expectPressesUnder(page, notice, `the send card at ${width}`)
+  }
 })
 
 /* ------------------------------------------------------------------------------------------------
