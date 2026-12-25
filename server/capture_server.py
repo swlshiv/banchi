@@ -15696,7 +15696,7 @@ def do_order_ingest(payload: dict) -> dict:
             report.unchanged += one.unchanged
             stored.append(record.key)
         if _orders_awaiting_store is not None and _orders_awaiting_store[0] <= set(stored):
-            snapshot.ledger.record_sync(_orders_awaiting_store[1])
+            snapshot.ledger.record_sync()
             _orders_awaiting_store = None
 
     return {

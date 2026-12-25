@@ -697,7 +697,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     pressed = _pressed_at(oldest_stamp, oldest)
     sales = reading.order_sales(sku, pressed)
     # AN ORDER THAT CAN ONLY HAVE BEEN PLACED AFTER THE READING does not explain what it showed short.
-    after = [(store_clock.earliest_moment(sale.order.placed_at) or read) > read for sale in sales]
+    after = [(store_clock.parse(sale.order.placed_at) or read) > read for sale in sales]
     early = [sale for sale, is_later in zip(sales, after) if not is_later]
     later = [sale for sale, is_later in zip(sales, after) if is_later]
     later_pulled = {copy for sale in later for copy in sale.pulled}
@@ -2911,7 +2911,7 @@ def _nothing_to_take(record: dict, held: bool) -> PipelineRefusal:
         return PipelineRefusal(
             HTTPStatus.CONFLICT,
             "take_back_held",
-            "Banchi cannot tell yet whether these copies reached TCGplayer: an order could not "
+            "Banchi cannot tell yet whether these copies reached TCGplayer: the order sync is "
             "be read, or the last order fetch or live reading is too old to judge on. Check what "
             "is live, or fetch orders, and try again. Nothing changed.",
         )
