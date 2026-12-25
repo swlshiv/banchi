@@ -1080,7 +1080,7 @@ test('the odometer counts the sitting and says which drawers it went to', async 
 
   await shootInto(page, 4, 1, 2)
   await expect(captured).toHaveText('5')
-  /* THE DOT IS CSS NOW, NOT TYPED TEXT (D218) — `.capture-odo-drawer + .capture-odo-drawer::before`
+  /* THE DOT IS CSS NOW, NOT TYPED TEXT (D218) — `.capture-odo-drawer:not(:last-child)::after`
      draws it, so the two drawers' own text runs together with no separator character. */
   await expect(page.locator('.capture-odo-split')).toHaveText(
     'Where this sitting went: S key 3Next drawer 2',
@@ -1881,15 +1881,46 @@ test('a newest card that cannot be read says so, and asking again brings its und
   await expect(rows(page)).toHaveCount(1)
 })
 
-const sittingRow = (index: number) => ({
-  box: 3, index, key: `3/${index}`, label: `Box 3, Section 1, Card ${index}`, section: 1, card: index,
-  new_box: index === 1, created: true, photo: `/tmp/3-${index}.jpg`, capture_id: null, place: { box_total: index },
+const sittingRow = (index: number, box = 3) => ({
+  box, index, key: `${box}/${index}`, label: `Box ${box}, Section 1, Card ${index}`, section: 1, card: index,
+  new_box: index === 1, created: true, photo: `/tmp/${box}-${index}.jpg`, capture_id: null, place: { box_total: index },
   captured_at: '2026-09-25T12:00:00+00:00', set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
 })
 const sittingOf = (cards: number) => ({
   status: 200,
   contentType: 'application/json',
   body: JSON.stringify({ open: true, gap_minutes: 30, cards: Array.from({ length: cards }, (_, i) => sittingRow(i + 1)) }),
+})
+
+test('at 820, a sitting over eleven named boxes shows every name whole and nothing scrolls sideways', async ({ page }) => {
+  const names = [
+    'S key', 'Violet uncommons', 'Paldea rares', 'Obsidian holos', 'Temporal reverses', 'Surging commons',
+    'Twilight rares', 'Shrouded holos', 'Stellar uncommons', 'Prismatic singles', 'Journey trainers',
+  ]
+  const boxes = names.map((name, at) => ({ ...BOX, box: at + 3, bid: at + 13, name }))
+  await page.route(/\/capture\/sitting$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ open: true, gap_minutes: 30, cards: boxes.map((each) => sittingRow(1, each.box)) }),
+    }),
+  )
+  await setViewport(page, { width: 820, height: 1180 })
+  await open(page, { boxes })
+  const drawers = page.locator('.capture-odo-drawer')
+  await expect(drawers).toHaveCount(names.length)
+  await expect(drawers.locator('[data-typed]')).toHaveText(names)
+  const cut = await drawers.evaluateAll((all) =>
+    all
+      .filter((el) => {
+        const box = el.getBoundingClientRect()
+        return box.left < 0 || box.right > document.documentElement.clientWidth
+      })
+      .map((el) => el.textContent),
+  )
+  expect.soft(cut, 'these boxes run off the screen').toEqual([])
+  const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(sideways, 'the page scrolls sideways').toBeLessThanOrEqual(1)
 })
 
 test('a sitting that cannot be read says so, and asking again brings the recent cards', async ({ page }) => {
