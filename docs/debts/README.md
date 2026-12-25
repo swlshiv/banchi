@@ -44,7 +44,7 @@ DEBT9 The sigil check matches text, so a renamed local walks past it
 DEBT11 A long write keeps its slot, and enough slow or waiting requests fill the pool
 DEBT14 A pooled card reaches the pricing table and the box walk, and `located` suppresses the label everywhere and the photograph nowhere
 DEBT19 The revert guard is exact, and three shapes of reversal walk past it
-DEBT20 Two liveness oracles read a pid, and a recycled one lies to both
+DEBT20 A recycled pid makes `reap` take another process for the recorded one
 DEBT22 A control shrunk inside its own sticky bar is invisible to the thumb-floor sweep
 DEBT23 A sale fixture that moves after the press is only wrong sometimes, so no check can flag it
 DEBT26 The Intelligent Mail barcode encoder is written, correct against the Postal Service's own examples, and parked on a branch
@@ -59,7 +59,7 @@ DEBT41 Pricing never offers "Make this the rule"
 DEBT44 pokemontcg.io is deprecated (ends 2027-03-01), and `pipeline/stockimages.py` does not call it today
 DEBT48 `scripts/reap-selftest.sh` has no arm for an UNKNOWN verdict
 DEBT50 git traps hit from this checkout
-DEBT59 an unreadable live submission claim has no way out on screen
+DEBT59 the refusal for an unreadable claim does not say where to release it
 DEBT60 the demo builds with Hide unpullable forced off
 DEBT61 build proposals are still open
 DEBT62 the demo photos are about 290 MB of plain git, and the owner left them there

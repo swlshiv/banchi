@@ -11,8 +11,9 @@ import { ToastLine, ToastPress, dismissToast, toast, toastStands } from './kit/t
 import { writeMark } from './server'
 
 /** A screen's read of what it shows. `null`: the same, or nothing drawn to compare. A function: the answer
- *  differs, and calling it draws the new one. It throws when it could not read. */
-export type Reread = () => Promise<(() => void) | null>
+ *  differs, and calling it draws the new one. It throws when it could not read. `atPress` says that the press asked:
+ *  a read that may stay silent on the return must still throw then, or the press would draw only a part. */
+export type Reread = (atPress: boolean) => Promise<(() => void) | null>
 
 /** Thrown when a write of this window's own is out: the store is ahead of the screen by no other window, so
  *  nothing is said, and a press stays a press. */
@@ -38,11 +39,11 @@ let timer: number | undefined
 const stands = () => shown !== null && toastStands(shown.id)
 
 /** One read after another, because a burst of clients kills the capture server. */
-async function readAll(): Promise<{ reader: Reader; draw: () => void }[]> {
+async function readAll(atPress: boolean): Promise<{ reader: Reader; draw: () => void }[]> {
   const found: { reader: Reader; draw: () => void }[] = []
   const mark = quietMark()
   for (const reader of [...readers]) {
-    const draw = await reader.current()
+    const draw = await reader.current(atPress)
     if (draw !== null) found.push({ reader, draw })
   }
   /* A write that began while these read makes what they found, and what they did not, worth nothing. */
@@ -54,7 +55,7 @@ async function look(): Promise<void> {
   if (stands()) return
   let found: Awaited<ReturnType<typeof readAll>>
   try {
-    found = await readAll()
+    found = await readAll(false)
   } catch {
     return
   }
@@ -79,7 +80,7 @@ function ShowAgain() {
     if (id === undefined) return
     setBusy(true)
     try {
-      const found = await readAll()
+      const found = await readAll(true)
       /* Dismissed while it read: the person kept the old answer. */
       if (!toastStands(id)) return
       for (const entry of found) entry.draw()

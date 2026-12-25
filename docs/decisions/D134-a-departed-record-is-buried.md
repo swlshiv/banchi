@@ -24,7 +24,7 @@ This amends D10's owner ruling 3. Ruling 3 blocked a box's delete while any card
 
 **Sale and retirement undo on a deleted box.** Reversing a sale or a retirement is a route over the still-existing record. Once a record is buried, there is no record to reverse, only a line describing what happened. This was already true, because the box could never be deleted while such a record stood. The change is that the box no longer has to stand forever for the undo option to exist. The undo option and the box now go together.
 
-**The departed rows and copies-list entries for that box on `#/inventory`.** A buried record is not a row anywhere a box is rendered. Only the Deleted boxes shelf reads it.
+**The departed rows and copies-list entries for that box on `#/inventory`.** A buried record is not a row anywhere a box is rendered. Only the Deleted boxes shelf draws it. A buried sale still counts as a sale of its SKU (`store/master.py` `Inventory`'s `buried_sales`).
 
 **D36's realign by digest, for a run still un-joined over a deleted box.** A moved card's digest and its photograph both travel with the transplant, so realign still works for those. A sold or retired card's digest is kept in the burial line, but the photograph it would be checked against is gone. That is the boundary D89's reclaim already draws, for a sold card whose photograph was reclaimed while its box still stood.
 

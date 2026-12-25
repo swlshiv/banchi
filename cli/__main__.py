@@ -321,7 +321,7 @@ def build_parser() -> argparse.ArgumentParser:
     session_source.add_argument(
         "--profile",
         default="",
-        help="the Chrome profile to read, by folder or display name. Needed only when two profiles are signed in.",
+        help="the Chrome profile to read, by folder or display name. Needed when the command stops and lists the profiles.",
     )
     session_source.add_argument(
         "--clipboard",
@@ -629,6 +629,7 @@ def build_parser() -> argparse.ArgumentParser:
         "(ghost cards of a buried box). Read-only.",
     )
     reconcile.add_argument("--out", help="with --phantoms: write the worklist CSV here")
+    reconcile.add_argument("--json", action="store_true", help="with --live: also print one line of JSON counts")
 
     # --------------------------------------------------------------------------- queue
     #
@@ -659,7 +660,7 @@ def build_parser() -> argparse.ArgumentParser:
     refreshing.add_argument(
         "--json",
         action="store_true",
-        help="also print one line of machine-readable JSON. The prose is unchanged either way.",
+        help="also print machine-readable JSON lines. The prose is unchanged either way.",
     )
 
     # -------------------------------------------------------------------------- prices

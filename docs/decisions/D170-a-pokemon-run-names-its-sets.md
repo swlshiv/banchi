@@ -2,17 +2,17 @@
 
 **A game whose category cannot be fetched whole may not have its fetch chosen by cards that said nothing.** The owner ruled this.
 
-Three options went to the owner for the Pokemon catalogue fetch. The fetch sat at 97.24% of `tcg_export.MAX_BYTES`. The options: refuse early under the cap, leave it visible, or fix the cause. The owner chose the third: make unhinted Pokemon cards impossible.
+Three options went to the owner for the Pokemon catalogue fetch. The fetch sat just under the download limit of the time. The options: refuse early under the cap, leave it visible, or fix the cause. The owner chose the third: make unhinted Pokemon cards impossible.
 
 ### The measurement, and what it is not
 
-**One forced whole-category Pokemon fetch: 32,629,598 B over 222,849 rows.** That is 97.24% of the 33,554,432 B ceiling the download is refused past. Headroom is 903 KB. The one set the owner's Pokemon cards all name is 238,482 B. The widening is 137x, and it lands two per cent short of a refusal.
+**One forced whole-category Pokemon fetch: 32,629,598 B over 222,849 rows.** The one set the owner's Pokemon cards all name is 238,482 B. The widening is 137x. The download limit is `tcg_export.MAX_BYTES` (D166), and this rule does not rest on it.
 
-**D76 wrote that a widening is always safe.** For this category it is 903 KB from a refusal. "Safe" was never wrong in principle. It was unbounded, and one category has now been measured past the point where it holds.
+**D76 wrote that a widening is always safe.** "Safe" was never wrong in principle. It was unbounded, and one category has now been measured where it costs 137x.
 
 **One unhinted card is enough, and that is D76's rule working correctly.** A set filter is legal only where every card of the game is hinted and every hint resolves. A hint is evidence about the card that carries it. The box stops being unanimous when one card says nothing. The fetch then goes from 238 KB to 32.6 MB.
 
-**This is preventive. Nothing was broken.** On the owner's live store: 543 Pokemon cards, all 543 carrying `ME01`, none unhinted. Riftbound holds 700 unhinted of 1,992. That costs nothing. Its `export_scope` is `category`, so its whole 10,078-row catalogue downloads as one file, however its cards are labelled. The 97.24% figure came from a fetch made to measure the cliff, not from anything this store does.
+**This is preventive. Nothing was broken.** On the owner's live store: 543 Pokemon cards, all 543 carrying `ME01`, none unhinted. Riftbound holds 700 unhinted of 1,992. That costs nothing. Its `export_scope` is `category`, so its whole 10,078-row catalogue downloads as one file, however its cards are labelled. The 32.6 MB figure came from a fetch made to measure the cliff, not from anything this store does.
 
 ### Where it is enforced, and why not the other three places
 

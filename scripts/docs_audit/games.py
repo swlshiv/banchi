@@ -205,9 +205,8 @@ HINT_REASON_NON_TRANSPORT = {
         "rather than about the portal."
     ),
     "unreachable": (
-        "the CLIENT's own, invented in `loadSets`'s catch when the request never reached the "
-        "capture server. No server sends it, and the operator cannot tell it from "
-        "`tcg_unreachable`, which is why the screen labels them together."
+        "the CLIENT's own, drawn when `loadSets` got no answer from the capture server. No "
+        "server sends it, and its sentence names the app rather than TCGplayer."
     ),
 }
 FIXTURES_DIR = ROOT / "fixtures"
@@ -592,7 +591,7 @@ def check_game_vocabulary(report: Report) -> None:
         #
         # `export_needs_hint` refuses a real run — it is the only field here that can stop
         # an operator mid-pipeline — and it is a JUDGEMENT ABOUT A NUMBER: that this game's
-        # whole category is too close to `tcg_export.MAX_BYTES` to widen into on a guess.
+        # whole category is too large to widen into on a guess.
         # Authored without `export_category_bytes` beside it, that judgement is unarguable
         # and unre-makeable by the next person to read the entry, so it is refused.
         #

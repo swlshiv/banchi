@@ -23,6 +23,7 @@ not tell us which ones anyway.
 from __future__ import annotations
 
 import csv
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Tuple
@@ -30,7 +31,8 @@ from typing import Dict, Tuple
 from cli import cmd_reprice, runs
 from pipeline import join, livecheck, sendguard, tcgcsv
 from pipeline import skus as skus_walk
-from store import master
+from store import db as store_db
+from store import files, master
 from store.session import Store
 
 
@@ -65,10 +67,9 @@ def _card_counts(inventory):
         elif master.state_is_on_hand(state):
             hand[sku] = hand.get(sku, 0) + 1
     # THE SALES A BOX DELETE BURIED are sales still, and their cards are gone from the walk above.
-    for sku, listing in inventory.listings.items():
-        if listing.buried_sales:
-            seen.add(sku)
-            sold[sku] = sold.get(sku, 0) + len(listing.buried_sales)
+    for sku, buried in inventory.buried_sales().items():
+        seen.add(sku)
+        sold[sku] = sold.get(sku, 0) + len(buried)
     return sold, hand, seen
 
 
@@ -86,11 +87,7 @@ def _gone_since(offered, hand, inventory, as_of: str) -> Dict[str, int]:
         if listing is None or live <= hand.get(sku, 0):
             continue
         taken = listing.reading_taken_at(live, as_of)
-        since = sum(
-            1
-            for card in inventory.positions_for_sku(sku)
-            if card.state == master.SOLD and master.newer_stamp(taken, card.state_at) is not True
-        )
+        since = sum(1 for at in inventory.sale_stamps(sku) if master.newer_stamp(taken, at) is not True)
         gone[sku] = max(0, live - (listing.live_reading(live, as_of) - since))
     return gone
 
@@ -285,6 +282,9 @@ def run_live(args, say) -> int:
         say("`pushed` is left alone: it is the cumulative record of what was sent, and")
         say("`cli/resolve.py:_copies_out` already corrects a stuck one against the physical")
         say("ceiling. Re-run with --write.")
+        if getattr(args, "json", False):
+            # The counts for the screen, so it never reads the prose above.
+            say(json.dumps({"counts": {"copies": sum(adopt.values()), "recorded": would_record}}, sort_keys=True))
         return 0
 
     moved = 0
@@ -368,6 +368,12 @@ def run_live(args, say) -> int:
             for sku in just_published
             if sku in writable.inventory.listings
         }
+    # WHEN THE STORE WAS LAST CHECKED, which the screen says after a reload.
+    conn = store_db.connect(files.inventory_dir())
+    try:
+        store_db.set_live_checked_at(conn, as_of)
+    finally:
+        conn.close()
 
     say("")
     say(f"settled          {touched} listing(s); {moved} copy(ies) of `{master.LIVE}` "
@@ -401,6 +407,10 @@ def run_live(args, say) -> int:
             f"sold.")
         say("Mark the sold ones on #/inventory; what is left is a listing you pulled or a")
         say("row TCGplayer refused. Nothing here adjusts them — `pushed` is a record.")
+    if getattr(args, "json", False):
+        # What the write left as it was, so the screen does not say the whole store matches.
+        say(json.dumps({"counts": {"copies": moved, "recorded": recorded,
+                                   "held": len(held_back), "kept": kept_count}}, sort_keys=True))
     return 0
 
 
@@ -446,8 +456,7 @@ def phantom_worklist(inventory, rows, taken_at: int):
             for c in inventory.positions_for_sku(sku)
             if c.state == master.SOLD and not ghost(c)
         ]
-        listing = inventory.listings.get(sku)
-        sold += listing.buried_sales if listing is not None else []
+        sold += [at for _capture_id, at in inventory.buried_sales().get(sku, ())]
         # `sales_before`'s own test, over REAL sales only: it would count a ghost's sale too.
         before = [at for at in sold if master.newer_stamp(taken, at) is True]
         sold_since[sku] = len(sold) - len(before)
@@ -593,12 +602,6 @@ def run(args, say) -> int:
     say(f"listings         {listings}")
     say(f"inventory        {held}")
 
-    if not report.ok:
-        say("")
-        say("NOT a clean round trip. Both directions are above; neither is ignorable —")
-        say("a row TCGplayer has that this run did not send means something else wrote it,")
-        say("and a row that did not land means a card is marked pushed and is not staged.")
-
     text = "\n".join(
         [
             f"run: {run_dir.name}",
@@ -622,6 +625,11 @@ def run(args, say) -> int:
             "ok": report.ok,
         }
     )
+    if not report.ok:
+        say("")
+        say(runs.NOT_CLEAN)
+        say("a row TCGplayer has that this run did not send means something else wrote it,")
+        say("and a row that did not land means a card is marked pushed and is not staged.")
     say("")
     say(f"report           {path}")
     return 0 if report.ok else 1

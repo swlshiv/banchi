@@ -3,6 +3,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
+import { setViewport } from './phoneSwitch'
 import { sealEveryTest } from './shell'
 
 /* THE DELETED BOXES SHELF, AND `#/inventory`'S "MOVED FROM" (D134 point 5, amended by the owner's
@@ -169,6 +170,71 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
   })
 
+  test('the shelf is reached while the boxes are unread', async ({ page }) => {
+    let failing = true
+    await openInventory(page, DEPARTED, {
+      boxesRoute: (route) => (failing ? boxesFail(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOXES) })),
+    })
+    await expect(page.getByText('Could not read your boxes')).toBeVisible()
+    const shelf = page.getByRole('button', { name: 'Records from deleted boxes' })
+    await expect(shelf, 'the shelf is hidden although its own read worked').toBeVisible()
+    await shelf.click()
+    await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+    await expect(page.getByRole('searchbox'), 'a search stands over boxes that were never read').toHaveCount(0)
+
+    // The next read of the boxes works. The pressed box's own read is held, so the case can look while it is out.
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(/\/inventory\/1$/, async (route) => {
+      await held
+      await route.fallback()
+    })
+    failing = false
+    await page.getByRole('button', { name: 'Try Again', exact: true }).click()
+    await expect(page.getByText('Could not read your boxes')).toHaveCount(0)
+    const cells = page.locator('.browse-boxcell')
+    await expect(cells, 'no rail after Try Again, so no way on').toHaveCount(3)
+    await expect(page.locator('.browse-body-loading'), 'the loading shape stands after the boxes were read').toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+    await expect(page.getByRole('searchbox'), 'Try Again did not bring the search back').toHaveAttribute('placeholder', /^Search \d+ box/)
+
+    const boxRead = page.waitForRequest(/\/inventory\/1$/)
+    await cells.filter({ hasText: 'Common bulk' }).click()
+    await boxRead
+    await expect(cells, 'the rail left while the pressed box was being read').toHaveCount(3)
+    release()
+    // "Moved from" is a fact of the box's own card, which no record of a deleted box draws.
+    await expect(page.getByText('Moved from', { exact: true })).toBeVisible()
+  })
+
+  test('a search carried by the address opens no box while the boxes are unread', async ({ page }) => {
+    const answered = page.waitForResponse(/\/search\?/)
+    await openInventory(page, DEPARTED, { hash: '?q=eevee', boxesRoute: boxesFail })
+    await answered
+    await expect(page.getByText('Could not read your boxes')).toBeVisible()
+    const shelf = page.getByRole('button', { name: 'Records from deleted boxes' })
+    await expect(shelf, 'the search left the deleted boxes for a box that was never read').toBeVisible()
+    await shelf.click()
+    await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Eevee' }), 'a card of an unread box is drawn').toHaveCount(0)
+  })
+
+  test('the phone bar offers no Search while the boxes are unread', async ({ page }) => {
+    await setViewport(page, { width: 390, height: 844 })
+    let failing = true
+    await openInventory(page, DEPARTED, {
+      boxesRoute: (route) => (failing ? boxesFail(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOXES) })),
+    })
+    const bar = page.locator('.browse-mobilebar')
+    await expect(bar).toBeVisible()
+    await expect(bar.getByRole('button', { name: 'Search' }), 'a Search is offered over boxes that were never read').toHaveCount(0)
+    failing = false
+    await page.getByRole('button', { name: 'Try Again', exact: true }).click()
+    await expect(bar.getByRole('button', { name: 'Search' }), 'Try Again did not bring Search back').toBeVisible()
+  })
+
   test('a late answer moves nothing: the screen waits for it before drawing the rail (D313)', async ({ page }) => {
     // The answer is held until the case has measured the walk, so "late" is a state the case holds, not a guessed delay.
     let release = () => {}
@@ -238,6 +304,11 @@ test.describe('two deleted boxes that had the same number', () => {
       const list = page.getByRole('list', { name: 'Records from deleted boxes' })
       await expect(list.locator('.browse-row')).toHaveCount(3)
       await expect(list.locator('.browse-secttitle')).toHaveCount(2)
+      /* The delete dates differ, so the two heads must read differently. */
+      // The text, not what is drawn: the head's style sets it in capitals.
+      const heads = await list.locator('.browse-secttitle').allTextContents()
+      expect(new Set(heads).size, `two groups read the same: ${heads.join(' / ')}`).toBe(2)
+      for (const head of heads) expect(head, 'the box’s name is gone from its head').toContain('Box 12')
     })
   }
 })
@@ -371,10 +442,13 @@ function searchAnswer(query: string): { query: string; groups: unknown[] } {
   return { query, groups: [] }
 }
 
+const boxesFail = (route: Route) =>
+  route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+
 async function openInventory(
   page: Page,
   departedRows: unknown[] = [],
-  options: { boxes?: unknown; graveyard?: (route: Route) => unknown } = {},
+  options: { boxes?: unknown; boxesRoute?: (route: Route) => unknown; graveyard?: (route: Route) => unknown; hash?: string } = {},
 ): Promise<void> {
   // Inventory reads the burial lines for its Deleted boxes shelf, so every case answers `GET /graveyard`.
   await page.route(
@@ -389,8 +463,10 @@ async function openInventory(
   await page.route(/\/pipeline\/runs$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [] }) }),
   )
-  await page.route(/\/boxes$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(options.boxes ?? BOXES) }),
+  await page.route(
+    /\/boxes$/,
+    options.boxesRoute ??
+      ((route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(options.boxes ?? BOXES) })),
   )
   // BOTH BOXES, NOT ONLY THE ONE THE FIRST TEST NEEDS. `BOXES` registers two open boxes
   // (`Common bulk` and the empty `Rares`), and the rail's own recency/prefetch can ask for
@@ -415,7 +491,7 @@ async function openInventory(
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ orders: [], updated_at: null }) }),
   )
 
-  await page.goto('/#/inventory')
+  await page.goto(`/#/inventory${options.hash ?? ''}`)
   await settleFonts(page)
   await expect(page.locator('main').first()).toBeVisible()
 }

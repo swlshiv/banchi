@@ -133,9 +133,11 @@ one.
 The box field is one free-text control. It searches number and name together. It reads
 `GET /boxes` on mount and on open. `POST /boxes` creates a box by name and allocates the
 lowest free number inside the lock (`next_box_number`), so no number can be mistyped. A
-duplicate name refuses `name_taken`. The creation row is drawn last, so Enter on the top row
-cannot make a junk box. A box has no seal and no capacity (D299). New-box entry has no
-confirmation.
+duplicate name refuses `name_taken`. The creation row is drawn last. On a typed name, Enter
+takes the top row, so part of a name makes no junk box. A typed number takes that box or makes
+it, and never a box whose number only holds those digits. The readout and the note under the
+list say which of the two Enter does. A box has no seal and no capacity (D299). New-box entry
+has no confirmation.
 
 Box, set hint and finish are client state, resent on every capture. The server holds no notion
 of a current box, so two devices can work without a session.
@@ -189,6 +191,62 @@ Every capture sends a `capture_id`. A response can be lost between commit and cl
 the same id then returns the original card with `created` false and burns no index. That is a
 retry of one request and not a queue.
 
+A card that passes is recorded, or the screen says why not:
+
+- In motion mode a camera track that ends or mutes raises a halt. It names the last card
+  recorded.
+- A press that takes no photo while the last one is still saving, with the camera off or not
+  sending video, or with the section pick gone, says so under the dispenser button. A held
+  photo, a halt and a missing box or game already stand on screen in their own words.
+- A motion fire that takes no photo leaves a warning on the viewfinder until `Set aside`. A
+  fire under a halt is counted on the halt instead, or on that warning where the halt draws no
+  banner. While a photo is held, the motion chip says `Paused`, and the notice and the Setup block
+  say why. A fire the dispenser refuses is neither:
+  before a card's COMPLETE, or after its photo, the fire sees a card that is not yet down or is
+  already photographed. A card that gets no photo ends in the dispenser's no-photo stop.
+- While a photo or a new section is saving, or a photo is held, leaving the screen or the page
+  asks first.
+- A held photo that `Retry saving` cannot send says so, and that a reload drops every held
+  photo. Those cards are captured again, in order. It offers `Reload Page` and no `Retry saving`.
+  A page on the wrong address offers neither, because a reload does not move it. A stop banner
+  over such a photo offers `Close`, not `Resume captures`: nothing can resume.
+- A held photo whose section moved is refused again until a section is chosen. So while a
+  section stop is up, the words ask for the section first, and `Retry saving` is off until then.
+- A failed read of the box list, the set list, the sitting or the newest card says so and
+  offers `Ask again`. A held section pick whose box could not be read says `Box not read yet`
+  on the Section row and offers `Ask again` there. A pick pressed while the list lags moves
+  nothing, and the row says `Not changed` until the next pick or capture, or until a read shows
+  that the pick is gone. The last section can still be picked then, with its next card as `?`.
+- Cards that pass behind an `S` that started no section, pressed or declined, are counted until
+  an `S` lands or the box changes. The note under Section gives that number. A card saved there
+  without the `S` does not end the count: the note then says where the saved cards are, and the
+  viewfinder and a stop banner say to do what it says before they feed the counted cards again.
+  The viewfinder also counts cards missed before the `S`, and says to feed those
+  first. No saved card lowers either number, because the screen cannot tell which card it was:
+  the lines then ask only for the cards not fed yet. Once the `S` lands, it says to feed
+  again the cards not fed yet and then press `Set aside`. While a stop banner is up, it states
+  one total for its own cards and the viewfinder's, and the viewfinder warning is not drawn.
+  When the banner goes, its cards join that warning's count. A section stop banner that says
+  to feed cards from before the `S` first also says to choose a section before that.
+- An `S` with no answer may have written its divider. While a counted card from before it is
+  not set aside, the viewfinder, a stop banner and the note say to reload the page, pick the
+  old section, feed that card there, and then pick the new section, or press `S` if it is not
+  there. With a card already set aside, the note alone gives every step, and the viewfinder and
+  a stop banner send the person to it. With no card from before the `S`, and no counted card
+  behind it, they say to do what the note says first.
+- Once an `S` lands, a counted card from before it is not fed where the next card now goes. The
+  viewfinder and a stop banner say to pick its section, feed it, and then pick the new section.
+  Once a card has saved in that section, they add `if you have not`.
+- Each counted card keeps the section it passed in. The lines call the section just before the
+  new one `the section you were in`, and name any other by its number.
+- `Set aside` ends the counts and not the step: the note under Section still asks for a card
+  from before the `S`, and one that passed after it, if it is not fed yet. The viewfinder does
+  not call a later miss `before S` for them. After a later `S`, the note names each section by
+  its number and ends on the newest one. The question about a new section covers the note, so
+  while that step stands it comes only in the newest section, where the step ends.
+- A box change, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
+  later divider keeps it, and the cards from before the earlier `S` are still asked for.
+
 ### 5.6 — New section
 
 `S` puts one divider in front of the next card, as the physical divider goes into the box. It
@@ -203,8 +261,12 @@ it shares their trigger primitive.
   a quiet sentence and never a halt, because a refused divider changed nothing. No note beside
   a control prints a reason code (D196, no user-visible string may name a decision). Only a
   halt's "What the server said" does.
+- `S` and a capture wait for each other, so the divider goes where it was pressed.
+- A card pressed behind an `S` that the server did not confirm is not sent, and the viewfinder
+  says to feed it again, after the `S`. An empty section is the one exception, and takes the card. Where the
+  `S` was refused because the section had moved, the section stop goes up too.
 - `U` takes the divider back out while it is the last one and no card is behind it (UN-15,
-  `DELETE /boxes/<box>/sections?div=<key>`). After that, the remedy is the dividers editor on
+  `DELETE /boxes/<box>/sections?div=<key>`). The tab keeps that undo across a reload. After that, the remedy is the dividers editor on
   `#/inventory`. A `resectioned` history line carries the layout it moved from.
 - There is no dialog. A confirm on a screen shot at feeder pace is what `docs/DESIGN.md`
   refuses.

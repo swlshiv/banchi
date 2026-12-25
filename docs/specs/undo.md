@@ -114,6 +114,7 @@ refuses `renumber_blocked` if any higher card in the drawer has sold, retired or
 block (D10 ruling 1).
 `app/src/server.ts`'s `removeCardInPlace` is the client half. The capture strip's rows carry the same press
 that `BoxBrowse.tsx`'s `CardOps` has. The slide is wanted, because the cards are still in the hand.
+The strip calls the press removing, so it sends `removing` and the refusals say remove. Inventory's say delete.
 
 `U` still undoes the newest capture. The strip lists the whole sitting, newest first, across drawers, in the
 order the hand took them (D164). The granular press sits beside it.
@@ -254,11 +255,23 @@ Capture is 50% of the pain, a wrong sale 30%, a wrong Review answer 20%. "Q" nam
 box's sections changed, it uses the section that holds the card's old place now. When the store names no section, the
 screen says that the card stays, offers Show Card to reach it and use Move there, and the receipt goes. A move's Undo
 that did not go through and can still be pressed keeps the receipt, and its toast carries Try Again: no answer, a boxes
-read that failed, or a card that is sold, retired or being read (`moveUndoFailed`). When the card has already left where
-the move put it, the screen follows the store's `moved_to` records and says where the card is now, or that it could not
-find it (`followMoves`). After a move back the walk follows the card, if it still stood on a place the card left
-(`WalkTo`'s `from`). A moved record's row offers no write. `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
-It spends every receipt of a card that it takes (`sheetMoved` in `app/src/Inventory.tsx`), so no Undo, Try Again or `U` takes that move back.
+read that failed, a card being read, or a card sold from this screen, whose row holds that Undo
+(`moveUndoFailed`). A card sold elsewhere also keeps the receipt. Its toast names Bring this card back under
+Actions (`leftSentence`) and carries Try Again, which works once that is pressed, and Show Card, whose press leaves the
+toast standing. A retired row holds no Undo: only the retirement's 20 s toast, `U`, or Bring this card back takes it
+back. So a retired card gets the same toast, wherever it was retired. A refused Move says the same words with Show Card
+alone, and so do a refused Mark Sold of a retired card and a refused Retire of a sold card. The box sheet's refused Move
+does the same, and its toast names the card (`sheetRefused`). For a ticked card that moved since it was ticked, and that
+the move links still lead to, the toast's Show Card goes to where the card is now. Mark Sold of a card sold elsewhere
+says Already sold, and
+Retire of a card retired elsewhere says Already retired, each with no Undo. When the card has already left where the
+move put it, the screen follows the store's `moved_to` records (`followMoves`) and says where the card is now, or that it
+was sold or retired there. It says the card was deleted only where the store cleared the link. Where the links lead to no
+card, it says that Banchi cannot follow this card's moves from here, and offers a search for the card's name. After a move
+back the walk follows the card, if it still stood on a place the card left (`WalkTo`'s `from`). A moved record's row
+offers no write: the row and the photo pane say where the card is now and lead there (`useMovedWhere`, off `stands_at`).
+`BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo. It spends every receipt of a
+card that it takes (`sheetMoved` in `app/src/Inventory.tsx`), so no Undo, Try Again or `U` takes that move back.
 
 When a delete of a lower card took the card's number down, the move back aims at the new number (`slidTo`). It follows
 only a lower number in the same box. A Try Again, and a toast that says where the card is, go when the screen goes
@@ -336,7 +349,8 @@ T7's `check_undo_until_built_on` proves each one.
 - **UN-2, screen half.** `getCaptureSitting()` runs once. It waits for the game registry, which is the one thing
   that can resolve a hydrated card's `game` key into a `GameEntry`. A second read would duplicate every row
   `shots` already holds. `undoNote` reads `capture_built_on` as it reads every other refusal: the server's own
-  sentence and code, unchanged. It also offers a "Manage box" button, named for the refused card's own box.
+  sentence and code, unchanged. It also offers an "Open on Inventory" button, which opens Inventory at the refused
+  card.
 
 ### 11.10 The sale, Review and Pricing screens
 
