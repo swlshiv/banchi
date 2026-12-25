@@ -3645,6 +3645,27 @@ def check_send_snapshot_open_order(checks: Checks) -> None:
             "AN OPEN ORDER HAS TAKEN THE COPY: it is sold, so nothing is missing and nothing "
             "goes back",
         )
+    with _case(checks, "open order before the send, its card pulled after it"), send_portal() as portal, synced_home():
+        _open_order(ARTICUNO_SKU, 1, "O-BEFORE-SEND", _ORDERED_BEFORE)
+        stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 5)), {ARTICUNO_SKU: 0})
+        send_routes.do_live_check({})
+        checks.equal(
+            (_banner_send(stamp)["copies"], _banner_send(stamp)["takeable"]),
+            (3, 3),
+            "THE ORDER'S COPY WAS LEFT OUT OF THE SEND: all three sent copies can be taken back",
+        )
+        with Store().write() as snapshot:  # a pull is recorded against the card's capture id
+            snapshot.inventory.cards[master.position_key(3, 1)].capture_id = "pulled-1"
+        capture_server.do_order_pull(
+            {
+                "source": "TCGplayer", "number": "O-BEFORE-SEND", "sku": ARTICUNO_SKU,
+                "targets": [{"box": 3, "index": 1, "cid": cid_at(3, 1)}],
+            }
+        )
+        checks.equal(
+            _banner_send(stamp)["takeable"], 3,
+            "A PULL FOR AN ORDER PLACED BEFORE THE SEND is no sale since it: the figure stands",
+        )
     _check_snapshot_shipped_order(checks)
 
 
@@ -4429,6 +4450,26 @@ def check_bought_money_points(checks: Checks) -> None:
         checks.equal(_pushed_count(ARTICUNO_SKU), 4, "control: the later send is taken back")
         checks.equal(_figures(), (2, 1), "A LATER SEND TAKEN BACK leaves the older order its copy of the claim")
 
+    # The same through the Take Back press. A send of two, an order that buys one of them, then a send of
+    # three: TCGplayer shows the first send's other copy and none of the second's. Five on hand, one
+    # live and one owed, so three are free once the second send is taken back.
+    with _case(checks, "bought, Take Back: the later of two sends"), send_portal() as portal, synced_home():
+        first = _press_and_age(checks, portal, _articuno_cards(range(1, 3)), {ARTICUNO_SKU: 0})
+        # The first press and its order are dated in the past, so the second press is surely after both.
+        directory = send_routes.sends_dir() / first
+        record = send_routes._read(directory)
+        record["at"] = "2021-01-01T00:00:00+00:00"
+        send_routes._write(directory, record)
+        _set_pushed_at("2021-01-01T00:00:00+00:00")
+        _open_order(ARTICUNO_SKU, 1, "O-BACK", "2022-01-01T00:00:00+00:00")
+        # THREE COPIES IN THE SECOND SEND: a file with the first one's rows is refused as a double send.
+        second = [(4, index, "Articuno", "161", None) for index in (1, 2, 3)]
+        stamp = _press_and_age(checks, portal, second, {ARTICUNO_SKU: 1})
+        send_routes.do_live_check({})
+        checks.equal(_banner_send(stamp)["takeable"], 3, "control: the second send's copies are offered back")
+        send_routes.do_take_back(stamp, {"confirm": True})
+        checks.equal(_offered(), 3, "AFTER A TAKE BACK the copies Pricing offers are the truth")
+
 
 def check_bought_rows_and_capture(checks: Checks) -> None:
     """A card with every free copy bought keeps a row under the bought heading. A shipped order's hold
@@ -4455,21 +4496,27 @@ def check_bought_rows_and_capture(checks: Checks) -> None:
                 )
 
     october, december = "2026-10-06T23:00:00+00:00", "2026-12-05T12:00:00+00:00"
-    # label, the order's status, its time, its copies, (copies, capture time) changed from before the order, wanted.
-    # A shipped order cannot have sent a card captured after it. An open one still owes every copy.
+    # label, the order's status, its time, its copies, (copies, capture time) changed from before the order, wanted,
+    # and the copies of an open order placed ahead of it.
+    # A shipped order cannot have sent a card captured after it. An open one still owes every copy, and what it owes
+    # takes nothing from a shipped order's bound: a later copy can still fill it.
     shipped, open_ = _IN_TRANSIT, "Pending"
-    for label, status, placed, copies, changed, wanted in (
-        ("shipped, every copy captured after the order", shipped, october, 1, (range(1, 5), december), (4, 0)),
-        ("shipped, one of three captured before the order", shipped, october, 3, (range(2, 5), december), (3, 1)),
-        ("open, every copy captured after the order", open_, october, 1, (range(1, 5), december), (3, 1)),
-        ("open, one of three captured before the order", open_, october, 3, (range(2, 5), december), (1, 3)),
-        ("control: a copy with no capture time", shipped, october, 1, (range(1, 5), None), (3, 1)),
+    for label, status, placed, copies, changed, wanted, ahead in (
+        ("shipped, every copy captured after the order", shipped, october, 1, (range(1, 5), december), (4, 0), 0),
+        ("shipped, one of three captured before the order", shipped, october, 3, (range(2, 5), december), (3, 1), 0),
+        ("open, every copy captured after the order", open_, october, 1, (range(1, 5), december), (3, 1), 0),
+        ("open, one of three captured before the order", open_, october, 3, (range(2, 5), december), (1, 3), 0),
+        ("control: a copy with no capture time", shipped, october, 1, (range(1, 5), None), (3, 1), 0),
         ("control: a date-only order, captured that day", shipped, "2026-10-06", 1,
-         (range(1, 5), "2026-10-06T15:00:00+00:00"), (3, 1)),
+         (range(1, 5), "2026-10-06T15:00:00+00:00"), (3, 1), 0),
+        ("shipped, behind an open order, two copies captured after both", shipped, october, 2,
+         (range(3, 5), december), (0, 4), 2),
     ):
         with _case(checks, f"bought, capture time: {label}"), synced_home():
             _bought_seam(checks, _articuno_cards(range(1, 5)), live={ARTICUNO_SKU: 0})
             _captured_at(changed[1], changed[0])
+            if ahead:
+                _open_order(ARTICUNO_SKU, ahead, "O-AHEAD", "2026-10-05T12:00:00+00:00")
             _open_order(ARTICUNO_SKU, copies, "O-CAPTURE", placed, status)
             checks.equal(_figures(), wanted, f"THE HOLD ENDS WITH THE CAPTURE TIME ({label}): offered and held")
 
@@ -4556,7 +4603,7 @@ class _ModelShelf:
     def holds(self) -> int:
         return sum(
             1 for order in self.orders
-            if (order.placed_at is None and not order.pulled)
+            if order.placed_at is None
             or (order.owes and order.marked and order.status == _MODEL_OPEN)
         )
 
@@ -4714,7 +4761,8 @@ WHAT THE MODEL TAKES AS TRUE:
 
 THE HOLDS, where the offer may stay under the truth by one copy for each:
   - a hand mark beside an OPEN order: nothing says that the mark is the order's card;
-  - an order with NO READABLE TIME, until a card is pulled for it, its line closed or not.
+  - an order with NO READABLE TIME, pulled or not, its line closed or not: nothing shows that it bought
+    from a send, so it never lowers the claim.
 
 FOUR MORE DIFFERENCES ARE NOT HOLDS. Each has an assert of its own, so the two asserts that judge every
 other order of events stay readable while one of them is red.
@@ -4920,7 +4968,7 @@ def check_send_snapshot_shared_sku(checks: Checks) -> None:
             checks, portal, [(3, 1, "Articuno", "161", None), (3, 2, "Articuno", "161", None)], {ARTICUNO_SKU: 0}
         )
         send_routes.do_live_check({})
-        _open_order(ARTICUNO_SKU, 1, "O-WAITING", _from_press(first, 1), "Shipped - In Transit")
+        _open_order(ARTICUNO_SKU, 1, "O-WAITING", _pushed_at(), "Shipped - In Transit")
 
         def named() -> tuple:
             sends = send_routes.do_sends()["sends"]
