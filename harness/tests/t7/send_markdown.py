@@ -51,6 +51,7 @@ from harness.tests.t7.common import (
     DUNSPARCE_SKU,
     FIXTURE_EXPORT,
     QuietHandler,
+    REPO_ROOT,
     RIFTBOUND_EXPORT,
     SEAM_SKUS,
     _live_export_bytes,
@@ -8797,6 +8798,29 @@ def check_send_store_backed_follows_cards(checks: Checks) -> None:
         checks.ok("cards" not in runs.open_run(run.directory).manifest, "(e) and writes no `cards` map back into the manifest")
 
 
+def _screen_not_sent(esbuild: Path, lists: List[List[str]]) -> List[str]:
+    """The title the receipt draws for each list of gone cards, off `NotSent` in `app/src/SendCard.tsx` itself."""
+    source = REPO_ROOT / "app" / "src" / "SendCard.tsx"
+    with tempfile.TemporaryDirectory() as tmp:
+        bundle = Path(tmp) / "send-card.cjs"
+        # THE COMPONENT IS PRIVATE, so the bundle is of the file's own text with one export added.
+        subprocess.run(
+            [str(esbuild), "--bundle", "--loader=tsx", "--jsx=automatic", "--loader:.css=empty", "--format=cjs",
+             "--platform=node", "--log-level=error", "--define:__BN_DEMO__=false", "--define:import.meta.env={}",
+             f"--outfile={bundle}"],
+            input=source.read_text("utf-8") + "\nexport { NotSent }\n", cwd=source.parent, text=True, check=True,
+        )
+        script = (
+            f"const s = require({json.dumps(str(bundle))});"
+            f"const lists = {json.dumps(lists)};"
+            "process.stdout.write(JSON.stringify(lists.map((gone) => s.NotSent({gone}).props.title)));"
+        )
+        done = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            raise RuntimeError(f"node could not read the receipt: {done.stderr.strip()[:900]}")
+        return json.loads(done.stdout)
+
+
 def check_send_skips_gone_card(checks: Checks) -> None:
     """SEND THE REST over the wire (owner's ruling on #751). A sweep run holds a card since
     removed: POST /pipeline/send answers 200, TCGplayer receives the card still in the store,
@@ -8870,6 +8894,16 @@ def check_send_skips_gone_card(checks: Checks) -> None:
     alone = "Not sent: Neeko, Bleeding In. It is no longer in the store."
     checks.equal(resolve.gone_sentence(names), several, "gone cards: each name once, a repeated name with its copies")
     checks.equal(resolve.gone_sentence(names[:1]), alone, "one gone card alone: 'It is'")
+    # THE RECEIPT SAYS THE SAME SENTENCE, which the screen words by itself.
+    lists = [names, names[:1]]
+    esbuild = REPO_ROOT / "app" / "node_modules" / ".bin" / "esbuild"
+    if not esbuild.exists() or shutil.which("node") is None:
+        checks.skip("t7-gone-sentence-no-node-modules", "app/node_modules missing, run make worktree-setup")
+    else:
+        checks.equal(
+            _screen_not_sent(esbuild, lists), [resolve.gone_sentence(said) for said in lists],
+            "the receipt's sentence for gone cards is the one the pipeline says",
+        )
     gone_line = json.dumps({"send_gone": {"names": names, "cids": ["a", "b", "c"]}})
     # A REFUSAL THAT STANDS IN THE OPEN says its own cause and step; the gone cards go behind the fold, on their own line.
     for label, detail, folded in (
