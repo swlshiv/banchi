@@ -1116,6 +1116,44 @@ for (const at of [
   })
 }
 
+test('a failed run that may be billed does not say that nothing was spent', async ({ page }) => {
+  const died = { phase: 'failed', collected: false, batch_ids: [], may_be_billed: 1, counts: {}, usage: {} }
+  await open(page, { runs: [runRow(died)], detail: died })
+  await openRun(page)
+  await expect(page.locator('.run-step-money')).toHaveText('May be billed')
+})
+
+test('the Identify step says once that more may be billed', async ({ page }) => {
+  const collected = { phase: 'join', collected: true, may_be_billed: 1, counts: {}, usage: { cost_usd: 0.15 } }
+  await open(page, { runs: [runRow(collected)], detail: collected })
+  await openRun(page)
+  const head = page.locator('.runs-step').first().locator('.runs-step-head')
+  await expect(head).toContainText(/may be billed/i)
+  const text = await head.innerText()
+  expect(text.match(/may be billed/gi)?.length, `the heading says it twice: ${text}`).toBe(1)
+})
+
+test('a run over one ticked card counts it in the singular, in its row and its head', async ({ page }) => {
+  const one = { scope: { box: 9, whole_box: false, cards: 1 }, photographed: 1 }
+  await open(page, { runs: [runRow(one)], detail: one })
+  await expect.soft(page.locator('.run-row'), 'the row says (1 cards)').not.toContainText(/\b1 cards\b/i)
+  await openRun(page)
+  const head = page.locator('.runs-detail-head')
+  await expect(head).toContainText(/\b1 ticked card/i)
+  await expect.soft(head, 'the head says 1 ticked cards').not.toContainText(/\b1 ticked cards\b/i)
+})
+
+/* A refused answer in Review sends the person to "the run with the date in the card's run name". That date is
+ * the folder's, which on a run made late in the evening can differ from the local day of `created_at`. */
+test('a row of Past Runs says the day in the run’s name, beside its age', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
+  const late = { run: '2026-08-24-box9-01', created_at: '2026-08-23T12:00:00-05:00' }
+  await open(page, { runs: [runRow(late)], detail: late })
+  const row = page.locator('.run-row')
+  await expect(row).toContainText(/days ago/)
+  await expect(row, 'the row does not show the day that the refusal names').toContainText(/Aug 24/)
+})
+
 /* `photographed` is how many cards the run was sent over. A card whose read failed is one of them. */
 test('the list counts a card whose read failed among the cards to read', async ({ page }) => {
   const partly = {
@@ -1135,7 +1173,7 @@ test('a run whose lost send was released says so, and does not read as Pending',
   const freed = { collected: false, phase: 'ready', batch_ids: [], released: 1, may_be_billed: 1, counts: {}, usage: {} }
   await open(page, { runs: [runRow(freed)], detail: freed })
   await openRun(page)
-  await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card released with no answer. May be billed')
+  await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText(/^1 card unlocked with no answer\. May be billed$/)
   await expect.soft(page.locator('.run-row')).toContainText('Not read')
 })
 
@@ -1146,6 +1184,13 @@ test('a refused send says the cards were not sent', async ({ page }) => {
   await expect.soft(page.locator('.run-row')).toContainText('Not sent')
   await openRun(page)
   await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('2 cards not sent')
+  const panel = page.locator('.runs-detail-panel')
+  await expect.soft(
+    panel.getByText('Nothing was sent, so nothing was spent. Press Identify Again.').filter({ visible: true }),
+    'the run gives no reason and no way on',
+  ).toHaveCount(1)
+  await expect.soft(panel.getByRole('button', { name: 'Identify Again' })).toBeEnabled()
+  await expect.soft(page.locator('.run-step-money')).toHaveText('Nothing spent')
 })
 
 // --------------------------------------------------------------------------- the reading
@@ -1560,7 +1605,7 @@ test('a read that is only starting is not called paid for, and names no release'
   await expect(quote).toContainText('Watch that run.')
   await expect(quote).not.toContainText('of these cards')
   await expect(quote).not.toContainText('already being paid for')
-  await expect(quote).not.toContainText('release')
+  await expect(quote).not.toContainText(/release|unlock/i)
 })
 
 // ------------------------------------------------------------------------- the free steps
@@ -2026,7 +2071,7 @@ for (const state of [
   {
     name: 'held',
     over: { collectable: false, unconfirmed: 1, answers_pending: false },
-    says: /then release the claim above and collect here to finish this run\. If the batch is there, do not identify this card again\./,
+    says: /then [Uu]nlock .* above and collect here to finish this run\. If the batch is there, do not identify this card again\./,
     collect: 'hidden',
   },
   {
@@ -2070,7 +2115,7 @@ for (const state of [
   {
     name: 'expired with cards held',
     over: { answers_expired: true, claim_held: true },
-    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. Release them above, then identify them again\.$/,
+    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. [Uu]nlock them above, then identify them again\.$/,
     collect: 'hidden',
     again: 'disabled',
   },
@@ -2084,7 +2129,7 @@ for (const state of [
   {
     name: 'expired with one card held',
     over: { answers_expired: true, batched: 1, claim_held: true },
-    says: /^This card was sent more than 29 days ago, and its answer is no longer kept\. Release it above, then identify it again\.$/,
+    says: /^This card was sent more than 29 days ago, and its answer is no longer kept\. [Uu]nlock it above, then identify it again\.$/,
     collect: 'hidden',
     again: 'disabled',
   },
@@ -2098,7 +2143,7 @@ for (const state of [
   {
     name: 'no card list with cards held',
     over: { no_card_list: true, claim_held: true, collectable: false },
-    says: /^This run did not record which cards it sent, so its answers cannot be collected here\. Release them above, then identify them again\.$/,
+    says: /^This run did not record which cards it sent, so its answers cannot be collected here\. [Uu]nlock them above, then identify them again\.$/,
     collect: 'hidden',
     again: 'disabled',
   },
@@ -2113,7 +2158,7 @@ for (const state of [
   {
     name: 'expired with saved answers and an unconfirmed send held',
     over: { answers_expired: true, answers_pending: false, saved_answers: 5, unconfirmed: 3, claim_held: true, collectable: false },
-    says: /^The answers for 5 cards are saved\. The send for 3 cards was not confirmed\. Answers are kept for 29 days, so none can be collected for them now\. Release them above, then identify those 3 again\.$/,
+    says: /^The answers for 5 cards are saved\. The send for 3 cards was not confirmed\. Answers are kept for 29 days, so none can be collected for them now\. [Uu]nlock them above, then identify those 3 again\.$/,
     collect: 'hidden',
     again: 'disabled',
   },
@@ -2134,7 +2179,7 @@ for (const state of [
   {
     name: 'no card list with one answer saved and one out',
     over: { no_card_list: true, answers_pending: true, saved_answers: 1, counts: { cards_read: 1, cards_out: 1 }, claim_held: true, collectable: false },
-    says: /^The answer for 1 card is saved\. 1 card was sent, and its answer cannot be collected here\. Release it above, then identify that card again\.$/,
+    says: /^The answer for 1 card is saved\. 1 card was sent, and its answer cannot be collected here\. [Uu]nlock it above, then identify that card again\.$/,
     collect: 'hidden',
     again: 'disabled',
   },
@@ -2177,6 +2222,37 @@ for (const state of [
     again: 'none',
   },
   { name: 'elsewhere', over: { collectable: false, read_elsewhere: true }, says: /A read started on the Mac itself is still going/, collect: 'hidden' },
+  /* A run that counted no batch does not know which of its cards were sent. */
+  {
+    name: 'offer with no batched count',
+    over: { batched: null, unsent: null, photographed: 3 },
+    says: /Collecting sends nothing new and costs nothing more/,
+    never: /3 cards were sent/,
+    collect: 'ready',
+  },
+  {
+    name: 'expired with no answer saved and most cards never sent',
+    over: { answers_expired: true, batched: 2, unsent: 6, photographed: 8, claim_held: false, collectable: false },
+    says: /\b6 (cards )?(of them )?(were )?never sent/,
+    never: /These cards were sent more than 29 days ago/,
+    collect: 'hidden',
+  },
+  {
+    name: 'offer with saved answers and one batch of several not in',
+    over: { batched: 8, saved_answers: 5, counts: { cards_out: 3 } },
+    says: /Collecting sends nothing new and costs nothing more/,
+    never: /their answers are not saved/,
+    collect: 'ready',
+  },
+  {
+    name: 'expired that can be finished, with the other cards read since',
+    over: { answers_expired: true, answers_pending: true, saved_answers: 5, counts: { cards_read: 5, cards_out: 3 }, claim_held: false, collectable: true, to_identify: [] },
+    says: /Finish This Run keeps the saved answers/,
+    never: /go(es)? back to waiting/,
+    collect: 'hidden',
+    again: 'none',
+    finish: true,
+  },
 ] as const) {
   test(`a sent run in the ${state.name} state says what became of it`, async ({ page }) => {
     const fields = { ...WAITING, ...state.over }
@@ -2184,6 +2260,11 @@ for (const state of [
     await openRun(page)
     const panel = page.locator('.runs-detail-panel')
     await expect(panel.getByText(state.says).filter({ visible: true })).toHaveCount(1)
+    if ('never' in state) await expect(panel.getByText(state.never).filter({ visible: true }), 'the run says what is not so').toHaveCount(0)
+    await expect(
+      panel.locator('.runs-became').getByText(/releas|\bheld\b|the claim/i).filter({ visible: true }),
+      'the run uses a retired word for a lock',
+    ).toHaveCount(0)
     const collect = panel.getByRole('button', { name: /^Collect/ })
     if (state.collect === 'hidden') await expect(collect).toHaveCount(0)
     else if (state.collect === 'busy') await expect(collect).toBeDisabled()
@@ -2203,7 +2284,7 @@ for (const state of [
     } else if (state.again === 'disabled') {
       await expect(again).toBeDisabled()
     } else {
-      await expect(panel.getByText(/Release (it|them) above/).filter({ visible: true })).toHaveCount(0)
+      await expect(panel.getByText(/[Uu]nlock (it|them) above/).filter({ visible: true })).toHaveCount(0)
       await again.click()
       await expect(page.locator('.runs-composer')).toBeVisible()
     }
@@ -2245,9 +2326,9 @@ test('releasing a held claim brings up Collect Answers with no reload', async ({
   })
   await openRun(page)
   const collect = page.locator('.runs-detail-panel').getByRole('button', { name: /^Collect/ })
-  await expect(page.locator('.runs-detail-panel').getByText(/then release the claim above/).filter({ visible: true })).toHaveCount(1)
+  await expect(page.locator('.runs-detail-panel').getByText(/then [Uu]nlock .* above/).filter({ visible: true })).toHaveCount(1)
   await expect(collect).toHaveCount(0)
-  await page.locator('.claims').getByRole('button', { name: /^Release 1 card/ }).click()
+  await page.locator('.claims').getByRole('button', { name: /^Release 1 card/i }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
   await expect(collect).toBeVisible()
 })
@@ -2259,13 +2340,13 @@ for (const at of [
     name: 'while a claim holds the cards',
     held: true,
     cards: 2,
-    says: `${UNSURE}release these cards above, then press Identify Again. If it is there, do not identify these cards again.`,
+    says: `${UNSURE}unlock these cards above, then press Identify Again. If it is there, do not identify these cards again.`,
   },
   {
     name: 'while a claim holds one card',
     held: true,
     cards: 1,
-    says: `${UNSURE}release this card above, then press Identify Again. If it is there, do not identify this card again.`,
+    says: `${UNSURE}unlock this card above, then press Identify Again. If it is there, do not identify this card again.`,
   },
   {
     name: 'once no claim holds one card',
@@ -3055,12 +3136,31 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
   await expect(page.locator('.runs-correction')).toHaveCount(0)
   const head = page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head')
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
-  await expect(
-    page.getByText(
-      'Fixed a rarity or a finish on Inventory? Press Join again. It is free. A listing you chose yourself, or one whose copy may be at TCGplayer, does not change.',
-    ),
-  ).toBeVisible()
+  await expectCorrectionLine(page)
 })
+
+/** The line names every claim a join reads, a set and a game too, and the press that reads them. */
+async function expectCorrectionLine(page: Page) {
+  const line = page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-body p').filter({ hasText: 'Inventory' })
+  await expect(line, 'the Match step says nothing about a correction').toHaveCount(1)
+  await expect.soft(line).toContainText(/Join Again/i)
+  await expect.soft(line, 'the line leaves out a set').toContainText(/\bset\b/i)
+  await expect.soft(line, 'the line leaves out a game').toContainText(/\bgame\b/i)
+}
+
+for (const [what, over] of [
+  ['waiting to be compared', { phase: 'reconcile', joined: true }],
+  ['done', { phase: 'done', joined: true }],
+] as const) {
+  test(`and it still stands on a joined run that is ${what}`, async ({ page }) => {
+    const run = { ...over, counts: { cards_in: 40, skus: 30, queued_main: 0, queued_parked: 0 } }
+    await open(page, { runs: [runRow(run)], detail: run })
+    await openRun(page)
+    const head = page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head')
+    if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
+    await expectCorrectionLine(page)
+  })
+}
 
 for (const phase of ['failed', 'ready', 'identify']) {
   test(`and it is not drawn on a run that has never been joined, in the ${phase} phase`, async ({ page }) => {
@@ -3558,19 +3658,39 @@ test('no claim draws no panel at all, which is what a healthy store looks like',
   await expect(page.locator('.claims')).toHaveCount(0)
 })
 
+for (const width of [1440, 820]) {
+  test(`the claims panel keeps its title, rows and buttons inside its border, at ${width} wide`, async ({ page }) => {
+    await setViewport(page, { width, height: 1180 })
+    await open(page, { claims: [claimRow({ holder_alive: false, cards: 3 })] })
+    const panel = page.locator('.claims')
+    await expect(panel.locator('.claims-row')).toBeVisible()
+    const gaps = await panel.evaluate((box) => {
+      const edge = box.getBoundingClientRect()
+      const gap = (selector: string) => {
+        const at = (box.querySelector(selector) as HTMLElement).getBoundingClientRect()
+        return Math.min(at.left - edge.left, edge.right - at.right, at.top - edge.top, edge.bottom - at.bottom)
+      }
+      return { title: gap('.claims-title'), words: gap('.claims-who'), button: gap('.claims-act button') }
+    })
+    expect.soft(gaps.title, 'the title touches the border').toBeGreaterThanOrEqual(8)
+    expect.soft(gaps.words, 'the row touches the border').toBeGreaterThanOrEqual(8)
+    expect.soft(gaps.button, 'the button touches the border').toBeGreaterThanOrEqual(8)
+  })
+}
+
 test('a live send says what it is holding, and is NOT offered a release', async ({ page }) => {
   await open(page, { claims: [claimRow()] })
   const panel = page.locator('.claims')
   await expect(panel).toBeVisible()
   /* THE FIGURE IS THE CARDS, NOT THE ROWS. One claim over fourteen cards and fourteen claims
      over one card each are the same row count and completely different situations. */
-  await expect(panel).toContainText('14 cards held by 1 send')
+  await expect(panel).toContainText(/14 cards held by 1 send/i)
   await expect(panel).toContainText('2026-09-12-box3-01')
   await expect(panel.getByText('Running')).toBeVisible()
   /* THE SAFETY PROPERTY, AND THE REASON THIS CASE EXISTS. Releasing a claim whose run is
      still submitting re-opens those cards to a second press — the double invoice the claim
      was written to prevent — so the control is NOT DRAWN, rather than drawn and disabled. */
-  await expect(panel.getByRole('button', { name: /Release/ })).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: /Release|Unlock/ })).toHaveCount(0)
   /* And no warning: nothing here is stuck. */
   await expect(panel.locator('.bn-notice')).toHaveCount(0)
 })
@@ -3578,16 +3698,17 @@ test('a live send says what it is holding, and is NOT offered a release', async 
 test('a send whose holder is gone keeps its cards, says so, and offers the way out', async ({ page }) => {
   await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: '2026-09-12-box7-01' })] })
   const panel = page.locator('.claims')
-  await expect(panel).toContainText('3 cards held by 1 send')
+  await expect(panel).toContainText(/3 cards locked by 1 send/i)
   await expect(panel.getByText('Holder gone')).toBeVisible()
   /* THE SENTENCE HAS TO SAY WHY THE CARDS ARE STILL HELD, because a dead holder looks like a
      bug until you know a killed send has already been billed. */
   await expect(panel.locator('.bn-notice')).toContainText('already been billed')
   /* A send with no confirmed reply is settled in the console, not here. */
-  await expect(panel.locator('.bn-notice')).toContainText('Look in the Anthropic console before a release')
-  await expect(panel.getByRole('button', { name: /^Release 3 cards/ })).toBeVisible()
+  await expect(panel.locator('.bn-notice')).toContainText(/Look in the Anthropic console before (an unlock|you unlock)/i)
+  await expect(panel.getByRole('button', { name: /^Release 3 cards/i })).toBeVisible()
   /* A send that the card calls ended is not a live one, and it has no finish to wait for. */
   await expect.soft(panel).not.toContainText(/live send/i)
+  await expect.soft(panel, 'the panel still uses the retired words').not.toContainText(/releas|\bheld\b/i)
   await expect.soft(panel).not.toContainText('Clears when the run finishes')
 })
 
@@ -3602,16 +3723,17 @@ test('a claim with no send says a release is safe, in singular words for one car
   })
   const panel = page.locator('.claims')
   const notice = panel.locator('.bn-notice')
-  await expect.soft(notice).toContainText('its card stays held. Nothing was bought for it, so a release is safe.')
+  await expect.soft(notice).toContainText(/its card stays locked\. Nothing was bought for it, so (an unlock|unlocking it) is safe\./i)
   await expect.soft(notice).not.toContainText('billed')
   await expect.soft(notice).not.toContainText('Collect')
-  await panel.getByRole('button', { name: /^Release 1 card/ }).click()
+  await panel.getByRole('button', { name: /^Release 1 card/i }).click()
   const ask = page.getByRole('alertdialog')
   await expect(ask, 'Release acts on one click with no question').toBeVisible()
+  await expect.soft(ask, 'the question uses a retired word').not.toContainText(/releas|\bheld\b/i)
   /* Nothing was bought for this claim, so the question names no bill. */
   await expect.soft(ask).not.toContainText(/billed/i)
   await ask.getByRole('button', { name: /^Release/ }).click()
-  await expect.soft(page.getByText('no longer holds it. Another send may buy it now.')).toBeVisible()
+  await expect.soft(page.getByText(/Another send may buy it now\./)).toBeVisible()
 })
 
 test('with both kinds of claim stuck, the notice and the row say which one is safe', async ({ page }) => {
@@ -3624,11 +3746,20 @@ test('with both kinds of claim stuck, the notice and the row say which one is sa
   const panel = page.locator('.claims')
   const notice = panel.locator('.bn-notice')
   await expect.soft(notice).toContainText('1 card may have already been billed')
-  await expect.soft(notice).toContainText('Nothing was bought for the other 3 cards, so releasing them is safe.')
+  await expect.soft(notice).toContainText('Nothing was bought for the other 3 cards, so unlocking them is safe.')
   /* The other send has nothing to collect, so the warning speaks of the run that offers it alone. */
-  await expect.soft(notice).toContainText("If a run offers Collect Answers, press it before you release that run's cards.")
+  await expect.soft(notice).toContainText("If a run offers Collect Answers, press it before you unlock that run's cards.")
   await expect.soft(panel.locator('.claims-row').filter({ hasText: 'box3-01' })).toContainText('nothing bought')
   await expect.soft(panel.locator('.claims-row').filter({ hasText: 'box7-01' })).not.toContainText('nothing bought')
+  /* The run of this claim offers Collect Answers, so the question itself says to collect first. */
+  const ask = page.getByRole('alertdialog')
+  await panel.getByRole('button', { name: /^Release 3 cards/i }).click()
+  await expect.soft(ask, 'the question of a collectable claim does not say to collect first').toContainText('Collect Answers')
+  await ask.getByRole('button', { name: /^Cancel/ }).click()
+  await expect(ask).toHaveCount(0)
+  await panel.getByRole('button', { name: /^Release 1 card/i }).click()
+  await expect(ask).toBeVisible()
+  await expect.soft(ask, 'a claim with nothing to collect is told to collect (control)').not.toContainText('Collect Answers')
 })
 
 test('the release names its receipt and confirms, and the page does not move under the press', async ({ page }) => {
@@ -3693,14 +3824,15 @@ test('the release names its receipt and confirms, and the page does not move und
      into view ITSELF — measured at 309px of scroll, attributed to the press by a case that
      sampled first and clicked second. That is the test's own mechanics, not the panel's, and
      a floor that cannot tell them apart is measuring Playwright. */
-  await panel.getByRole('button', { name: /^Release 3 cards/ }).scrollIntoViewIfNeeded()
+  await expect(panel.getByRole('button', { name: /^Release 3 cards/i }), 'the control does not say Unlock').toBeVisible()
+  await panel.getByRole('button', { name: /^Release 3 cards/i }).scrollIntoViewIfNeeded()
   await settled()
 
   /* IT ASKS FIRST, because a release can buy the same cards again. One press writes nothing, and
      Cancel writes nothing. */
   const releases = () => wire.filter((call) => call.path.endsWith('/release'))
   const ask = page.getByRole('alertdialog')
-  await panel.getByRole('button', { name: /^Release 3 cards/ }).click()
+  await panel.getByRole('button', { name: /^Release 3 cards/i }).click()
   await expect(ask, 'Release acts on one click with no question').toBeVisible()
   expect(releases(), 'the release was sent before the person answered').toHaveLength(0)
   await expect(ask, 'the question does not say the cards can be bought again').toContainText(/again/i)
@@ -3717,12 +3849,15 @@ test('the release names its receipt and confirms, and the page does not move und
   const beforeShape = await pageShape()
   const beforeRows = await rowCount()
 
-  await panel.getByRole('button', { name: /^Release 3 cards/ }).click()
+  await panel.getByRole('button', { name: /^Release 3 cards/i }).click()
   await ask.getByRole('button', { name: /^Release/ }).click()
   await expect(ask).toHaveCount(0)
 
   /* THE CONTROL BECOMES ITS OWN RESULT, IN THE SLOT IT STOOD IN (D57). */
   await expect(panel.getByText('Released 3 cards')).toBeVisible()
+  await expect.soft(panel.locator('.bn-notice'), 'the notice still says the unlocked cards stay locked').not.toContainText(
+    /stays? (held|locked)|Anthropic console/i,
+  )
 
   expect({
     panel: await panelHeight(),
@@ -3733,7 +3868,7 @@ test('the release names its receipt and confirms, and the page does not move und
   /* THE HEADLINE COUNTS WHAT IS STILL HELD, never the rows on screen — a row kept for its
      receipt is holding nothing, and counting it would overstate the lock at the one moment
      the operator is watching it fall. */
-  await expect(panel).toContainText('14 cards held by 1 send')
+  await expect(panel).toContainText(/14 cards held by 1 send/i)
 
   const release = wire.filter((call) => call.path.endsWith('/release'))
   expect(release).toHaveLength(1)
@@ -3926,24 +4061,31 @@ for (const failed of [
     /* A claim with no run has no name on screen but its row's: the card count and the start time. */
     await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: null })] })
     await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => answerFault(route, { fault: failed.fault }))
-    await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/ }).click()
+    await expect(page.locator('.claims').getByRole('button', { name: /^Release 3 cards/i }), 'the control does not say Unlock').toBeVisible()
+    await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/i }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
 
     const said = page.locator('.bn-toast')
     if (!failed.mayHaveReleased) {
-      await expect(said, 'a refused release is not said to be refused').toContainText('That claim was not released')
+      await expect(said, 'a refused release is not said to be refused').toContainText(/was not unlocked/)
       return
     }
     await expect(said).toBeVisible()
     await expect.soft(said, 'a release with no answer is said not to have happened').not.toContainText(
-      /was not released|nothing was written/,
+      /was not (released|unlocked)|nothing was written/,
     )
-    await expect(said).toContainText('The store did not confirm the release')
+    await expect(said).toContainText(/The store did not confirm the release/)
     const named = /[Tt]he send of 3 cards \(started [^)]+\)/
     await expect.soft(said, 'the message does not name the send as its row does').toContainText(named)
     await expect.soft(said, 'the message names a receipt the row never shows').not.toContainText('sub-')
-    await expect.soft(said).toContainText('If its row is gone, those cards are no longer held.')
+    await expect.soft(said).toContainText(/If its row is gone, those cards are no longer held\./)
 
+    /* A SECOND PRESS MAY GET NO ANSWER TOO, and the press that is answered takes both messages away. */
+    if (failed.fault === 'lost') {
+      await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/i }).click()
+      await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+      await expect(said.filter({ hasText: 'did not confirm the release' })).toHaveCount(2)
+    }
     /* THE SECOND PRESS IS ANSWERED: released by it, or already released by the first. */
     const released = failed.fault === 'lost'
     await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) =>
@@ -3953,7 +4095,7 @@ for (const failed of [
         body: JSON.stringify({ receipt: 'sub-20260912T090000-aaaaaa', run: null, released, cards: released ? 3 : 0, claims: [] }),
       }),
     )
-    await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/ }).click()
+    await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/i }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
     const answered = said.filter({ hasText: released ? 'Released 3 cards' : 'was already released' })
     await expect.soft(answered, 'the answered press does not name the send').toContainText(named)
@@ -5574,7 +5716,7 @@ for (const late of [
 
 /** Submission records the store cannot read, answered as the server answers them: a release takes the row off the
  *  list and a restore puts it back. -> the writes the page sent. */
-async function stuckRecords(page: Page, holders: boolean[], lost: readonly string[] = []) {
+async function stuckRecords(page: Page, holders: boolean[], lost: readonly string[] = [], unlanded: readonly string[] = []) {
   const rows = holders.map((holder_alive, at) => ({ key: `bad-${at + 1}`, run: null, started_at: '2026-09-12T09:00:00+00:00', holder_alive }))
   const gone = new Set<string>()
   const writes: { path: string; body: unknown }[] = []
@@ -5585,6 +5727,8 @@ async function stuckRecords(page: Page, holders: boolean[], lost: readonly strin
   await page.route(/\/pipeline\/submissions\/unreadable\/[^/]+\/(release|restore)$/, (route) => {
     const [, key, verb] = new URL(route.request().url()).pathname.match(/unreadable\/([^/]+)\/(release|restore)$/) ?? []
     writes.push({ path: `${key}/${verb}`, body: route.request().postDataJSON() })
+    /* A press that never reached the store: nothing is written and no answer comes. */
+    if (unlanded.includes(`${key}/${verb}`)) return route.abort('connectionreset')
     if (verb === 'release') gone.add(key ?? '')
     else gone.delete(key ?? '')
     /* A lost reply: the write landed, and its answer never arrives. */
@@ -5645,6 +5789,18 @@ test('releasing one of two unreadable records does not say sending is open', asy
   await expect.soft(panel, 'sending is called open with a record still unreadable').not.toContainText('Sending is open again')
   await expect.soft(panel).toContainText('sending stays stopped')
   await expect.soft(panel.locator('#claims-heading')).toHaveText('A send is stuck')
+})
+
+test('a second record’s release with no answer keeps the first record’s Undo', async ({ page }) => {
+  const writes = await stuckRecords(page, [false, false], [], ['bad-2/release'])
+  const panel = page.locator('.claims')
+  await releaseFirstRecord(page)
+  await panel.getByRole('button', { name: 'Release this record' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release the Record' }).click()
+  await expect(page.locator('.bn-toast').filter({ hasText: 'did not confirm' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Undo' }), 'the first record’s Undo is gone').toHaveCount(1)
+  await panel.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => writes.map((write) => write.path).at(-1)).toBe('bad-1/restore')
 })
 
 test('an unreadable record whose send still runs is offered no release', async ({ page }) => {
