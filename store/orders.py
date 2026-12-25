@@ -958,8 +958,8 @@ class Ledger:
         exactly the orders that would NOT be unchanged, but a hand-built list or a race with
         a concurrent fetch can still repeat one, and a repeat must cost nothing.
 
-        A NAME WRITE DOES NOT STAMP `changed_at`: that is when an order was read, and the live
-        check compares a reading with it (`latest_ingest`). A name is not an order read.
+        A NAME WRITE DOES NOT STAMP `changed_at`: that is when an order was read, and a name is
+        not an order read.
         """
         return self._name_field(source, number, "buyer", buyer)
 
@@ -1569,13 +1569,20 @@ class Ledger:
             out, key=lambda r: (r.placed_at is None, r.placed_at or "", r.key)
         )
 
+    def open_quantity(self, sku: Any) -> int:
+        """One SKU's figure from `open_quantities`."""
+        return self.open_quantities().get(str(sku).strip(), 0)
+
     def open_quantities(self) -> Dict[str, int]:
         """SKU -> the copies open orders still owe: the sales TCGplayer has made that a card in a
         box does not yet show (`server/send_routes._sku_snapshot` subtracts them from the shelf).
-        A terminal status owes nothing, a stood-down line owes nothing, and a pulled copy is
-        already sold (`outstanding` counts it off), so no copy is counted twice.
+        A terminal status owes nothing here (`shipped_unpulled` reads the shipped ones), a
+        stood-down line owes nothing, and a pulled copy is already sold (`outstanding` counts it
+        off), so no copy is counted twice.
 
         ONE PASS OVER THE ORDERS FOR EVERY SKU: a caller that judges many SKUs asks once."""
+        # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each open order costs a statement.
+        list(self.fulfilment)
         owed: Dict[str, int] = {}
         for key, record in self.orders.items():
             if is_terminal_status(record.status):
@@ -1585,12 +1592,65 @@ class Ledger:
                     owed[sku] = owed.get(sku, 0) + self.outstanding(key, sku)
         return owed
 
-    def latest_ingest(self) -> Optional[str]:
-        """When the newest order the feed taught this ledger was added or changed, or None for
-        an empty ledger. Only an order read moves it. A sync that learns nothing stamps nothing,
-        so this can read older than `last_sync`: a reader that holds copies out until it moves
-        errs on the safe side."""
-        return max((record.changed_at for record in self.orders.values() if record.changed_at), default=None)
+    def shipped_unpulled(
+        self, sku: Any, since: datetime, sold: Sequence[Tuple[Optional[str], datetime]] = ()
+    ) -> List[Tuple[OrderRecord, int]]:
+        """Each shipped order placed at or after `since` that still owes copies of this SKU, with how
+        many, oldest first. Those copies left with no pull recorded and no card marked sold.
+
+        SHIPPED IS A TERMINAL STATUS THAT IS NOT A CANCEL, the part `open_quantity` leaves out, so no
+        order is in both. A stood-down line and a pulled copy owe nothing. An order that cannot be
+        shown to be older than `since` counts: one whose `placed_at` cannot be read, and one with a
+        date and no time on the day of `since` (`clock.latest_moment`). A copy wrongly held is safer
+        than a sold copy offered back.
+
+        `sold` IS (CAPTURE ID, WHEN) FOR EACH CARD OF THIS SKU MARKED SOLD SINCE `since`. The caller
+        already counts each one. A card a line holds was pulled, so its line owes it no longer. A
+        card no line holds was marked by hand: marked after an order was placed, it stands for one of
+        that order's copies, and that copy is not returned. A line filled by hand takes a mark first."""
+        wanted = str(sku).strip()
+        owing: List[Tuple[OrderRecord, Optional[datetime], int]] = []
+        filled = 0
+        # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each order costs a statement.
+        list(self.fulfilment)
+        for key, record in self.orders.items():
+            if is_canceled_status(record.status) or record.line_for(wanted) is None:
+                continue
+            latest = clock.latest_moment(record.placed_at)
+            if latest is not None and latest < since:
+                continue
+            placed = clock.parse(record.placed_at)
+            row = self.recorded(key, wanted)
+            filled += int(row.by_hand)
+            if not is_terminal_status(record.status) or row.closed:
+                continue
+            owed = self.outstanding(key, wanted)
+            if owed > 0:
+                owing.append((record, placed, owed))
+        if not owing:
+            return []
+        held = {copy for rows in self.fulfilment.values() for row in rows.values() for copy in row.copies}
+        free = sorted(at for capture_id, at in sold if not capture_id or str(capture_id) not in held)[filled:]
+        out: List[Tuple[OrderRecord, int]] = []
+        for record, placed, owed in sorted(owing, key=lambda item: (item[0].placed_at or "", item[0].key)):
+            used = [at for at in free if placed is None or at >= placed][:owed]
+            for at in used:
+                free.remove(at)
+            if owed > len(used):
+                out.append((record, owed - len(used)))
+        return out
+
+    def shipped_owing_skus(self) -> Set[str]:
+        """Every SKU a shipped order still owes copies of: the only SKUs `shipped_unpulled` can name."""
+        # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each shipped order costs a statement.
+        list(self.fulfilment)
+        return {
+            str(line.sku).strip()
+            for key, record in self.orders.items()
+            if is_terminal_status(record.status) and not is_canceled_status(record.status)
+            for line in record.lines
+            if self.outstanding(key, line.sku) > 0 and not self.recorded(key, line.sku).closed
+        }
 
     def last_sync(self) -> Optional[str]:
         """When the last complete order sync ended, one that brought nothing new included, or

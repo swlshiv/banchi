@@ -742,8 +742,9 @@ export function Home() {
   const recounting = matching || pricing.busy || book.busy
   const runsToPrice = !recounting && pricing.state === 'ready' ? runsOwingPrice(pricing.value.roster) : null
   /* And the copies ready to send, by the bar's own rule (R4): never an unpriced or held copy. */
-  const readyCopies =
-    pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value).ready : null
+  const counts = pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value) : null
+  const readyCopies = counts === null ? null : counts.ready
+  const waitingCopies = counts === null ? 0 : counts.waiting
 
   /* THE STANDING LINE. The policy is `standing.ts`; this only hands it the readings and
      keeps the three non-values apart, which is the whole of what that module needs to obey
@@ -859,14 +860,20 @@ export function Home() {
       /* THE HEADLINE IS THE COUNT THE NOTE LEADS WITH (B10): with no run owing a price the note
          names the ready copies, so the figure is that count. */
       figure:
-        runsToPrice === null ? '—' : runsToPrice === 0 && readyCopies !== null && readyCopies > 0 ? readyCopies.toLocaleString() : String(runsToPrice),
+        runsToPrice === null
+          ? '—'
+          : runsToPrice === 0 && readyCopies !== null && readyCopies > 0
+            ? readyCopies.toLocaleString()
+            : runsToPrice === 0 && waitingCopies > 0
+              ? waitingCopies.toLocaleString()
+              : String(runsToPrice),
       note: matching
         ? 'matching cards…'
         : runsToPrice === null
           ? pricing.state === 'failed'
             ? 'worklist not read'
             : 'reading the worklist…'
-          : pricingTileNote(runsToPrice, readyCopies),
+          : pricingTileNote(runsToPrice, readyCopies, waitingCopies),
       tone: runsToPrice ? 'warn' : runsToPrice === 0 ? 'ok' : undefined,
     },
     {
