@@ -1,7 +1,7 @@
 // Protects: Orders groups by buyer, walks each order, sends a pull with the pressed row's capture id, and shows all six unfillable reasons.
 // Governs: D91, D97, D113, D313, D132, D193, D203
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
-import { sealEveryTest, stubStore } from './shell'
+import { sealEveryTest, covered, raiseRefusal, settleAnimations, stubStore } from './shell'
 import { line, order, payloadOf, pick, place, progressOf, severalOrders } from './routeFixtures'
 import { afterPaint, settleMotion } from './motionSettled'
 import { closeFilters, openFilters, pickFacet, showDoneOnly } from './ordersFilterSheet'
@@ -1001,6 +1001,17 @@ test('a resolved line offers no stand-down, because its remedy is the pick rows'
      still on the shelf. */
   await open(page)
   await expect(page.locator('.orders-standdown')).toHaveCount(0)
+})
+
+test('three standing toasts cover nothing of the Add Orders sheet with room beside it, at 1180x820', async ({ page }) => {
+  await open(page)
+  await setViewport(page, { width: 1180, height: 820 })
+  await openStore(page)
+  const sheet = page.locator('.orders-store-sheet')
+  await expect(sheet).toBeVisible()
+  await settleAnimations(page)
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  expect(await covered(page, [['the Add Orders sheet', sheet]]), 'standing toasts cover the sheet').toEqual([])
 })
 
 test('an order the marketplace already shipped is proposed for stand-down, and the status only proposes', async ({
