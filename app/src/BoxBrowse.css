@@ -559,6 +559,8 @@
 .browse-hero-lead[data-empty] > .browse-hero-fig:nth-child(3) { grid-column: 2; }
 .browse-hero-lead[data-empty] > .browse-hero-fig:nth-child(4) { grid-column: 3; }
 .browse-hero-empty { grid-area: 1 / 1 / auto / span 3; inline-size: 0; min-inline-size: 100%; z-index: 1; }
+/* With no sentence in it, the empty slot draws no line over its blank space. */
+.browse-hero-lead[data-empty]:not(:has(.browse-hero-empty)) { border-top-color: transparent; }
 .bn-ghost, .bn-ghost * { color: transparent; user-select: none; }
 .bn-ghost { position: relative; }
 .bn-ghost > .bn-ghost-bar { position: absolute; inset: 0; min-height: 0; }
@@ -786,6 +788,10 @@
 .browse-absent .bn-icon { color: var(--bn-ink-4); }
 .browse-absent p { font-size: var(--bn-fs-md); color: var(--bn-ink-2); max-width: 26ch; }
 .browse-absent .browse-machine { max-width: 100%; }
+/* A moved record's sentence holds three lines and its press one width, so the press stays put when the read of the
+   card's place lands. */
+.browse-absent .absent-photo.is-moved p { min-block-size: 3lh; display: grid; align-content: center; }
+.browse-absent .absent-photo.is-moved .bn-btn { min-inline-size: 18ch; justify-content: center; }
 .browse-reshoot { display: flex; flex-direction: column; gap: var(--bn-2); align-items: center; }
 .browse-machine {
   font-family: var(--bn-font-mono);
