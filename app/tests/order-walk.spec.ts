@@ -4501,7 +4501,7 @@ test('a sale refused as already sold on the only copy says the copy is not in bo
   const wire = await open(page, {
     plan: () => (refused ? walkPlanOf([], [volcanionShort(0)]) : twoCopyPlan(new Set(['5/22']))),
     orders,
-    cards: () => (refused ? {} : { '3/21': WALK_CARD }),
+    cards: (): Record<string, object> => (refused ? {} : { '3/21': WALK_CARD }),
     refuse: (body) => {
       if (body.undo === true) return null
       refused = true
