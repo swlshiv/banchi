@@ -319,8 +319,6 @@ def unjoined_owed(run_dir, missing, snapshot) -> Tuple[str, dict]:
         {
             "run": run_dir.name,
             "places": named,
-            # Every card's key, in the order of `places`: the join press asks which of them got a product.
-            "keys": list(missing),
             "more": len(missing) - len(named),
             "created_at": run_dir.manifest.get("created_at"),
             "waiting": waiting,
@@ -2441,23 +2439,6 @@ def _resolve_one(run_dir, book, say, args):
         return None
 
 
-def _say_unjoined(resolved_runs, snapshot, say) -> None:
-    """A send of several batches goes on without a card whose batch has to be joined again, where a send
-    of one batch refuses (`unjoined_owed`). Each such card is named. The JSON line is what the send's
-    receipt reads (`server/send_routes.py` `_unjoined_places`)."""
-    import json
-
-    waiting = sorted({
-        position for resolved in resolved_runs for position in resolved.queued_positions
-        if not _recorded(snapshot, position)
-    })
-    if not waiting:
-        return
-    places = [join.said_place(snapshot.inventory, *key.split("/")) for key in waiting]
-    say(f"not sent         {len(places)} card(s) whose batch has to be joined again: {'; '.join(places)}")
-    say(json.dumps({"send_unjoined": {"places": places}}))
-
-
 def _say_gone(resolved, say) -> None:
     """SEND THE REST: name each card the run held that the store no longer has, by its
     last-known name. The sentence is for the person; the JSON line is what the send's receipt
@@ -2585,7 +2566,6 @@ def _run_merged(args, say) -> int:
     if disputed_positions:
         with store.write() as writable:
             _queue_withheld(writable, disputed_positions)
-    _say_unjoined(resolved_by_run.values(), store.read(), say)
     # THE DOUBLE-SEND GUARD, OVER THE UNION OF EVERY LEG (`_apply_guard` says why the union).
     # Applied to the legs BEFORE `merge.plan`, which takes the tightest `asked` any leg names.
     legs_by_sku: "OrderedDict[str, list]" = OrderedDict()

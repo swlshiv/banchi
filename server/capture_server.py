@@ -19022,7 +19022,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             if match:
                 return self._json(
                     HTTPStatus.OK,
-                    pipeline_routes.do_pressed_step(
+                    pipeline_routes.do_pipeline_step(
                         match.group(1), match.group(2), self._body()
                     ),
                 )

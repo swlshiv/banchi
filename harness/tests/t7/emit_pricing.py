@@ -6394,6 +6394,7 @@ def check_a_send_stopped_by_a_changed_game_names_the_card(checks: Checks) -> Non
             (run_dir.name, [place], 0, run_dir.manifest.get("created_at"), True),
             "and it carries the run, the card's place, when the run was made and that the card already waits in Review",
         )
+        checks.equal(owed.get("keys"), ["3/2"], "and the card's key, which the join press names")
         checks.ok(place in said, "the refusal names the card", said)
         checks.ok(run_dir.name in said, "it names the run", said)
         checks.ok("Join Again" in said, "it names the Join Again press as the button spells it", said)

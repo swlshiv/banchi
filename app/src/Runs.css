@@ -149,9 +149,7 @@
   font-size: var(--bn-fs-sm);
   line-height: 1.55;
   color: var(--bn-ink-2);
-  /* A long line wraps: cut at the edge, a sentence is read only by scrolling sideways. */
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  white-space: pre;
   tab-size: 4;
 }
 

@@ -1507,6 +1507,28 @@ def _join_answers_a_cleared_claim(checks: Checks) -> None:
                 f"{label}: and the card is left in Review", repr(entry),
             )
 
+    # A JOIN THAT DID NOT BIND THE CARD HAS NAMED NO PRODUCT, so a send of the same day binds none either,
+    # also where the export it reads now would match the card.
+    with send_portal() as portal, synced_home():
+        run, _ = seam_run(checks, cards, market={DUNSPARCE_SKU: THEN, ARTICUNO_SKU: ARTICUNO_THEN})
+        _name_sets(run)
+        _claim({"variant": "normal"})
+        _claim({"variant": None})
+        table = run.directory / "export.csv"
+        matching = table.read_bytes()
+        _number_gone(table)
+        command(checks, "join", str(run.directory), "--export", str(table))
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2g. the join did not bind the card (control)")
+        table.write_bytes(matching)
+        outcome = _send_now(run)
+        checks.ok(outcome[0] == "answer", "2g. the send goes (control)", repr(outcome[1:])[:400])
+        checks.equal(set(_uploaded(portal)), {ARTICUNO_SKU}, "2g. with the other card alone")
+        entry = Store().read().review.entries.get("3/1")
+        checks.ok(
+            Store().read().inventory.cards["3/1"].sku is None and entry is not None and not entry.cleared_by_human,
+            "2g. and the card stays in Review with no listing", repr(entry),
+        )
+
     # CLEARED AGAIN AFTER THAT JOIN, THE CARD WAITS AGAIN.
     with send_portal() as portal, synced_home() as home:
         run = _stale_run(checks, portal, home, cards)

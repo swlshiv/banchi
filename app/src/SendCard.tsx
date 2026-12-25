@@ -276,9 +276,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
  *  join, which is free and safe to press twice. The join puts each card named in Review, so a send then leaves it
  *  out, save a card that lost its listing to an emptied claim, which the join matches again (`rematch`). A card
  *  whose listing a claim took off waits in Review before the join, and can be answered there. A join
- *  that works changes what is ready to send, so the plan is read again (`onJoined`), and the notice says which
- *  named card got a listing and which waits (`matched`). A join the server turns down is finished on the batch
- *  itself. */
+ *  that works changes what is ready to send, so the plan is read again (`onJoined`). A join the server turns down
+ *  is finished on the batch itself. */
 function JoinFirst({
   join,
   code,
@@ -295,15 +294,12 @@ function JoinFirst({
   const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
   /* What the last join said. It takes the send refusal's place behind the disclosure. */
   const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string }>({})
-  /* The named cards the last join left with a product. Null where its answer did not say. */
-  const [matched, setMatched] = useState<readonly string[] | null>(null)
   const press = async () => {
     setState('joining')
     try {
-      const result = await afterWrite(() => runStep(join.run, 'join', { cards: join.keys }))
+      const result = await afterWrite(() => runStep(join.run, 'join'))
       /* The whole of what the join printed: a refusal's cause stands above its closing line. */
       setSaid({ detail: result.console?.trim() })
-      setMatched(result.matched ?? null)
       setState(result.ok ? 'joined' : 'refused')
       if (result.ok) onJoined()
     } catch (err) {
@@ -320,25 +316,9 @@ function JoinFirst({
   const waits = `${cards} ${several ? 'wait' : 'waits'} in Review. Answer ${them} there, or join ${batch} again`
   /* A join matches a card that lost its listing to an emptied claim (`rematch`), so it does not say Review holds it. */
   const rematch = join.rematch === true
-  const keys = matched === null ? [] : (join.keys ?? [])
-  const got = keys.filter((key) => matched?.includes(key))
-  const left = keys.filter((key) => !matched?.includes(key))
-  /* `places` names the first few cards, in the order of `keys`: the rest are a count. */
-  const named = (some: readonly string[]) => {
-    const shown = some.flatMap((key) => join.places[keys.indexOf(key)] ?? [])
-    const rest = some.length - shown.length
-    if (shown.length === 0) return `${rest} other ${rest === 1 ? 'card' : 'cards'}`
-    return `${shown.join('; ')}${rest > 0 ? `; and ${rest} more` : ''}`
-  }
-  const goes = got.length === 0 ? '' : ` ${named(got)} ${got.length > 1 ? 'have a listing now and go' : 'has a listing now and goes'} in the next send.`
-  const stays =
-    left.length === 0 ? '' : ` ${named(left)} ${left.length > 1 ? 'wait in Review, and a send leaves them out' : 'waits in Review, and a send leaves it out'}.`
-  const joined =
-    keys.length > 0
-      ? `Joined ${batch} again.${goes}${stays} Press Send.`
-      : rematch
-        ? `Joined ${batch} again for ${cards}. Press Send. A card that has no listing yet waits in Review.`
-        : `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a send leaves ${them} out. Answer ${them} there, or press Send.`
+  const joined = rematch
+    ? `Joined ${batch} again for ${cards}. Press Send. A card that has no listing yet waits in Review.`
+    : `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a send leaves ${them} out. Answer ${them} there, or press Send.`
   const offer =
     join.waiting === true
       ? `Nothing was sent. ${waits}${rematch ? '' : ` so a send leaves ${them} out`}.`
@@ -370,12 +350,10 @@ function JoinFirst({
       title={title}
       action={
         state === 'joined' ? (
-          /* No press where every named card got a listing: none of them is in Review. */
-          keys.length > 0 && left.length === 0 ? undefined : (
-            <a className="bn-btn bn-btn-sm" href="#/review">
-              Open Review
-            </a>
-          )
+          /* Kept for a rematch too: the join answer does not say which named card got a listing and which waits. */
+          <a className="bn-btn bn-btn-sm" href="#/review">
+            Open Review
+          </a>
         ) : state === 'refused' ? (
           <a className="bn-btn bn-btn-sm" href={`#/runs?run=${encodeURIComponent(join.run)}`}>
             Open the Batch
@@ -704,29 +682,16 @@ function OwedTakeOffsLine({
   )
 }
 
-/** SEND THE REST: the cards this send left out, each named: those the store no longer has, by last-known name,
- *  and those whose batch has to be joined again, by place. */
-function NotSent({ gone = [], unjoined = [] }: { readonly gone?: readonly string[]; readonly unjoined?: readonly string[] }) {
-  const one = unjoined.length === 1
+/** SEND THE REST: the cards the run held that the store no longer has, by last-known name. */
+function NotSent({ gone }: { readonly gone?: readonly string[] }) {
+  if (gone === undefined || gone.length === 0) return null
   return (
-    <>
-      {gone.length === 0 ? null : (
-        <Notice
-          tone="info"
-          compact
-          className="send-not-sent"
-          title={`Not sent: ${gone.join(', ')}. ${gone.length === 1 ? 'It is' : 'They are'} no longer in the store.`}
-        />
-      )}
-      {unjoined.length === 0 ? null : (
-        <Notice
-          tone="warn"
-          compact
-          className="send-not-sent"
-          title={`Not sent: ${unjoined.join('; ')}. Join ${one ? 'its' : 'their'} batch again, then send ${one ? 'it' : 'them'}.`}
-        />
-      )}
-    </>
+    <Notice
+      tone="info"
+      compact
+      className="send-not-sent"
+      title={`Not sent: ${gone.join(', ')}. ${gone.length === 1 ? 'It is' : 'They are'} no longer in the store.`}
+    />
   )
 }
 
@@ -2755,7 +2720,7 @@ export function SendCard({
           {/* WHAT THE GUARD HELD BACK, ANSWERED TO THE PRESS THAT MADE IT. It is read once,
               right after this visit's own send; a later visit does not carry it in the bar. */}
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TrimList trimmed={standing.trimmed} /> : null}
-          {sent !== null && sent.stamp === standing.stamp ? <NotSent gone={standing.gone} unjoined={standing.unjoined} /> : null}
+          {sent !== null && sent.stamp === standing.stamp ? <NotSent gone={standing.gone} /> : null}
           {answered !== null && sent !== null && sent.stamp === standing.stamp ? <SuggestionNotes answer={answered} /> : null}
           {/* "CAME OFF" IS SAID ONLY OF A TAKE-OFF NOTHING DOUBTS: with a row turned away, or one a check found still live, the receipt above says what becomes of it. */}
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' && holds(standing) !== 'takes' && !standing.take_lapsed && !(standing.state === 'waiting' && standing.turned_away > 0) ? <TookOff taken={standing.taken_off} /> : null}

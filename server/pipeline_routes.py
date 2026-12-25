@@ -3280,16 +3280,6 @@ def do_pipeline_run(name: str) -> dict:
     body["already_answered"] = _already_answered(directory, body["manifest"])
     saved = _saved_keys(directory)
     body["no_answer"] = [] if saved is None else sorted(saved[1], key=claims.by_position)
-    if body["joined"]:
-        # PRICING'S COUNT OF THIS RUN'S CARDS THAT REVIEW HOLDS NOW (`do_pipeline_worklist`), so the two
-        # screens say one number. Absent where the store cannot be read: the page draws the last join's.
-        try:
-            snapshot = Store().read()
-            waiting = _held_by_review(snapshot.inventory, snapshot.review.owed_entries(snapshot.inventory.cards))
-        except Exception as exc:  # noqa: BLE001 — a count is never worth an unanswered run page
-            files.log_cause("run review count", exc)
-        else:
-            body["in_review"] = len(waiting & _run_card_ids(directory, body["manifest"]))
     return body
 
 
@@ -9843,11 +9833,7 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
 
     # A card's game and set as it claims them now. A card whose game changed is not in the fetch,
     # unless no other card is left: then its new game's export lets the join file it in Review.
-    snapshot = Store().read()
-    now = run_resolve.current_claims({"cards": cards}, snapshot.inventory, by_key=False)
-    if run.store_backed:  # its records name the card's game as it is now: the cache says what was read
-        now = run_resolve.read_as_now(now, snapshot)
-    cards = now["cards"]
+    cards = run_resolve.current_claims({"cards": cards}, Store().read().inventory, by_key=False)["cards"]
     counted = [r for r in cards.values() if r.get("status") != routing.GAME_CHANGED] or list(cards.values())
 
     by_game: Dict[str, dict] = {}
@@ -10775,11 +10761,9 @@ def do_pipeline_export(name: str, payload: dict) -> dict:
             ) from None
 
     # A PARTIAL FETCH STILL ANSWERS FOR THE ASKED GAME ONLY IF THE FILE'S OWN PRODUCT LINE SAYS IT IS THAT GAME.
-    # A RUN WHOSE EVERY CARD GOES TO REVIEW FOR A CHANGED GAME NEEDS NO CATALOG, so the plan names none: the
-    # file then answers for the game it was asked for.
     answers_for = (
         ([asked["game"]] if asked["game"] in claimed else [])
-        if plan is None or not plan.by_game
+        if plan is None
         else [game for game in plan.by_game if plan.by_game[game] == target]
     )
     if not answers_for:
@@ -11018,23 +11002,8 @@ def _match_locked(name: str, directory: Path, payload: dict, open_read: bool) ->
     return {"ran": True, "ok": True, "console": result["console"], "summary": _summary(directory)}
 
 
-def do_pressed_step(name: str, step: str, payload: dict) -> dict:
-    """`POST /pipeline/runs/<name>/<join|emit|reconcile>` — `do_pipeline_step`, as a screen's press asks it.
-    A join may name cards: `matched` answers which of them it left with a product, so the screen can say
-    which one goes in the next send and which one waits in Review."""
-    answer = do_pipeline_step(name, step, payload)
-    asked = payload.get("cards")
-    if step == "join" and answer["ok"] and not answer["dry_run"] and isinstance(asked, list):
-        held = Store().read().inventory.cards
-        answer["matched"] = [
-            key for key in asked
-            if isinstance(key, str) and (card := held.get(key)) is not None and card.sku
-        ]
-    return answer
-
-
 def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
-    """A free step (`join`, `emit` or `reconcile`), run in the request.
+    """`POST /pipeline/runs/<name>/<join|emit|reconcile>` — a free step, run in the request.
 
     Free and fast, so it answers with its own stdout rather than a summary of it. That is
     the same choice `docs/DESIGN.md`'s copy rule makes for owner screens — the pipeline's

@@ -928,7 +928,6 @@ def _summary(
         "check": record.get("check"),
         "trimmed": (record.get("guard") or {}).get("trimmed") or [],
         "gone": record.get("gone") or [],
-        "unjoined": record.get("unjoined") or [],
         "trimmed_copies": int((record.get("guard") or {}).get("trimmed_copies") or 0),
         "accepted": accepted,
         "turned_away": _turned_away(record),
@@ -1301,15 +1300,7 @@ def _beside_words(console: str) -> str:
     gone = _gone_names(console)
     if gone:
         said += f" {resolve.gone_sentence(gone)}"
-    unjoined = _unjoined_places(console)
-    if unjoined:
-        said += f" Not sent, because a batch has to be joined again: {'; '.join(unjoined)}."
     return said
-
-
-def _unjoined_places(console: str) -> List[str]:
-    """The cards a send of several batches left out until a join, off emit's `send_unjoined` line."""
-    return list((_json_line(console, "send_unjoined") or {}).get("places") or [])
 
 
 def _empty_reasons(empty: dict, trimmed: list, step: str) -> "PipelineRefusal":
@@ -2320,7 +2311,6 @@ def _write_and_send(
             # THE CARDS A STORE-BACKED RUN HELD THAT THE STORE NO LONGER HAS, by last-known
             # name: skipped, and named on the receipt.
             "gone": _gone_names(console),
-            "unjoined": _unjoined_places(console),
             "pushed": None,
             "published_at": None,
             "check_after": None,

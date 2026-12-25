@@ -30,6 +30,7 @@ from http import HTTPStatus
 from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Optional
 from harness.tests import Checks
 from cli import __main__ as cli_entry
 from cli import cmd_reconcile, resolve, runs
@@ -8504,7 +8505,7 @@ def _as_child(run_dir: Path) -> None:
 
 
 @contextmanager
-def _stand_in_portal(*, cookie: bool = True):
+def _stand_in_portal(*, cookie: bool = True, body: Optional[bytes] = None):
     """TCGplayer's Filtered Export, stood in for on 127.0.0.1 for the length of the `with`.
 
     It answers the two calls `server/tcg_export.py` makes: the filter vocabulary, with one set
@@ -8519,7 +8520,7 @@ def _stand_in_portal(*, cookie: bool = True):
         "Conditions": [{"Text": "All Conditions", "Value": "0"}],
         "Printings": [{"Text": "All Printings", "Value": "0"}],
     }
-    body = FIXTURE_EXPORT.read_bytes()
+    body = FIXTURE_EXPORT.read_bytes() if body is None else body
     hits = {"filters": 0, "export": 0}
 
     class Portal(http.server.BaseHTTPRequestHandler):
@@ -11715,6 +11716,8 @@ def check_paid_run_already_joined_is_not_told_to_wait(checks: Checks) -> None:
 def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
     """A finish or a game corrected after the answers landed, then a join: the join does what was asked."""
     from cli import __main__ as cli_entry, cmd_identify
+    from harness.tests.t7 import send_markdown
+    from pipeline import join as join_places
 
     normal, reverse = "8608459", "8608464"
 
@@ -11911,6 +11914,10 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         rows = pipeline_routes.do_pipeline_worklist([run_dir.name])["runs"]
         return next(r for r in rows if r["run"] == run_dir.name).get("in_review")
 
+    def on_page(run_dir) -> object:
+        """The same figure on the batch's own page."""
+        return pipeline_routes.do_pipeline_run(run_dir.name).get("in_review")
+
     def answer() -> None:
         capture_server.do_review_stand_down(3, 1, {"reason": "not_listing", "cid": cid_at(3, 1)})
 
@@ -11929,6 +11936,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             claim(wrong)
             checks.equal(_held_card("3/1").sku, None, f"{label}: the card lost its product (control)")
             checks.equal(in_review(run_dir), 1, f"{label}: the worklist counts the question a claim opened, with no join")
+            checks.equal(on_page(run_dir), 1, f"{label}: and the batch's own page says the same number")
             polled = next(r for r in pipeline_routes.do_pipeline_runs()["runs"] if r["run"] == run_dir.name)
             checks.equal(
                 sorted({"in_review", "in_review_unjoined"} & set(polled)), [],
@@ -11969,6 +11977,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             )
             answer()
             checks.equal((reasons("3/1"), in_review(run_dir)), ([], 0), f"{label}: an answered question is not counted")
+            checks.equal(on_page(run_dir), 0, f"{label}: nor on the batch's own page")
 
     # A CHANGED GAME ALONE IS NOT SAID TO BE ANOTHER CLAIM: that question already speaks of the game.
     with isolated_home():
@@ -12030,6 +12039,27 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         checks.equal(code, 0, "several runs: the send goes through (control)")
         checks.equal(
             _held_card("3/1").sku, None, "several runs: a send before a join leaves the emptied card out"
+        )
+        place = join_places.said_place(Store().read().inventory, 3, 1)
+        checks.ok(
+            any(line.startswith("not sent") and place in line for line in said.getvalue().splitlines()),
+            "several runs: and the send names the card it left out", said.getvalue(),
+        )
+
+    # THE SAME SEND FROM THE SCREEN: the receipt names that card.
+    with send_markdown.send_portal() as portal, send_markdown.synced_home():
+        first = waiting_run()
+        claim({"variant": "reverse_holo"})
+        join(first)
+        second = waiting_run(photo=99)
+        join(second)
+        claim({"variant": None})
+        portal["live"] = _live_export_bytes({normal: 0})
+        place = join_places.said_place(Store().read().inventory, 3, 1)
+        sent = send_routes.do_send({"runs": [first.name, second.name], "confirm": True})
+        checks.equal(
+            (sent.get("send") or {}).get("unjoined"), [place],
+            "several runs from the screen: the receipt names the card that waits for a join",
         )
 
     # A DISPUTED NAME HOLDS A LISTED CARD OFF A SEND, so the run list counts it.
@@ -12149,6 +12179,59 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                 f"{label}: it gives the card the product of the new finish (control)",
             )
             checks.ok(not listed(sent[0]), f"{label}: the card then stands on no list", said.getvalue())
+
+    # A BATCH READ FROM THE STORE, with one card's game corrected and then every card's. Join Again joins it,
+    # the card goes to Review, and the fetch asks no export for the old answer's game.
+    riftbound_export = Path(FIXTURE_EXPORT).parent / "riftbound_export_untouched.csv"
+    for label, corrected, body, waits in (
+        ("one card's game corrected", ["3/1"], Path(FIXTURE_EXPORT), ["3/2"]),
+        ("every card's game corrected", ["3/1", "3/2"], riftbound_export, []),
+    ):
+        label = f"a store-read batch, {label}"
+        with isolated_home(), _stand_in_portal(body=body.read_bytes()):
+            _capture_cards(2, variant="normal", set_hint="SV09")
+            with Store().write() as snapshot:
+                for key in ("3/1", "3/2"):
+                    snapshot.inventory.record_identification(
+                        key, name="Dunsparce", number="120", printed_total="159", confidence="high",
+                        run="t7-sweep", detected_finish="normal",
+                    )
+                    snapshot.cache.put(key, dict(DUNSPARCE_PAYLOAD), f"digest-{key}", "t7", game="pokemon")
+            command(checks, "join", "--keys", "3/1,3/2", "--export", str(FIXTURE_EXPORT))
+            run_dir = runs.latest()
+            checks.ok(
+                run_dir.store_backed and _held_card("3/1").sku == normal,
+                f"{label}: the batch is read from the store and its cards are bound (control)",
+            )
+            for key in corrected:
+                capture_server.do_put_card(3, int(key[-1]), {"game": "riftbound", "cid": cid_at(3, int(key[-1]))})
+            try:
+                pipeline_routes.do_pipeline_export(run_dir.name, {})
+                refused = None
+            except pipeline_routes.PipelineRefusal as caught:
+                refused = f"{caught.code}: {caught}"
+            checks.equal(refused, None, f"{label}: the fetch with no game named is not refused")
+            httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+            thread = _spawn_server(httpd)
+            try:
+                status, raw, _ = request(
+                    httpd.server_address[1], "POST", f"/pipeline/runs/{run_dir.name}/join",
+                    payload={"cards": ["3/1", "3/2"]},
+                )
+            finally:
+                httpd.shutdown()
+                thread.join(timeout=5)
+            pressed = json.loads(raw or b"{}")
+            checks.equal((status, pressed.get("ok")), (200, True), f"{label}: Join Again joins: {raw[-600:]!r}")
+            checks.equal(pressed.get("matched"), waits, f"{label}: it answers which named card has a listing")
+            checks.equal(
+                [
+                    entry["reason"] for entry in capture_server.do_queues()["review"]
+                    if f"{entry['box']}/{entry['index']}" in corrected
+                ],
+                ["game_changed"] * len(corrected),
+                f"{label}: each corrected card stands in Review for its game",
+            )
 
     # AN ANSWER READ UNDER THE OLD GAME goes to Review, so a weak one buys no second read.
     weak = cmd_identify._custom_id("3/1")

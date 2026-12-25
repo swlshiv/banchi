@@ -4173,8 +4173,6 @@ export async function runStep(
     cap?: number | null
     /* THE PER-CARD FIGURES, for the same reason — one card or three runs, one control. */
     quantities?: Record<string, number>
-    /* The cards a join is asked about: its answer names those it left with a product. */
-    cards?: readonly string[]
   } = {},
 ): Promise<RunStepResult> {
   if (step === 'join') pricingTables.delete(name)
@@ -4197,7 +4195,6 @@ export async function runStep(
          the ordinary press into a refusal. */
       ...(typeof options.cap === 'number' ? { cap: options.cap } : {}),
       ...quantitiesClaim(options.quantities),
-      cards: options.cards,
     }),
   })) as RunStepResult
   /* AGAIN AFTER THE ANSWER: a table read while the join ran is the old join's. */
