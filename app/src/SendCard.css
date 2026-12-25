@@ -22,22 +22,19 @@
   flex: 0 1 auto;
 }
 
-/* THE STATUS LINE TAKES THE FREE END OF THE PRESS ROW, so it costs the bar no height and the first card stays in view.
-   It is always mounted and empty until a read of the send status fails or a price change's check answers
-   (`markdownResult.tsx`). Its lines are set close, so three fit inside the press's height and a result that a timer
-   draws moves nothing (D313). A longer one grows the row rather than spill over what is under it. */
-.send-act .send-unread { flex: 1 1 18rem; min-width: 0; min-height: var(--bn-control-h-lg); display: flex; align-items: center; gap: var(--bn-2); }
+/* THE STATUS LINE HAS A ROW OF ITS OWN UNDER THE PRESSES, since beside them its longest words have no room. It is always
+   mounted and empty until a read of the send status fails or a price change's check answers (`markdownResult.tsx`), and
+   keeps its height before either, so a result that a timer draws moves nothing (D313). It sits close under the presses,
+   so the first price box stays in view. A result longer than that height, as with a very long card name, grows the row. */
+.send-act .send-unread { flex: 0 0 100%; min-width: 0; min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-tight) * var(--bn-fs-sm))); margin-top: calc(-1 * var(--bn-1)); display: flex; align-items: center; gap: var(--bn-2); }
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
 .send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-tight); }
+/* A price's own typeface would otherwise make its line a pixel taller than the others. */
+.send-unread > .send-why .bn-money { line-height: 1; }
 .send-unread > .bn-btn { flex: none; }
-/* BESIDE SEND'S OWN REASON an empty line takes no width, so the reason does not send it to a row of its own. */
-.send-act .send-why ~ .send-unread:empty { flex-basis: 0; }
-/* WHERE THE PAGE IS NARROW the line has its own row under the press, since beside it the words have no room. It holds
-   three lines there before and after they arrive, which the longest result takes at 820 when it names a long card. */
+/* WHERE THE PAGE IS NARROW the words are set looser, and the longest takes four of those lines at 820. */
 @container bn-page (max-width: 899px) {
-  .send-act .send-unread,
-  .send-act .send-why ~ .send-unread:empty { flex-basis: 100%; }
-  .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(4 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
   .send-unread > .send-why { line-height: var(--bn-lh-snug); }
 }
 /* The capped moves panel under that row takes a thinner edge, so the first card stays in view. */
@@ -317,12 +314,11 @@
 .send-toggle > * { grid-area: 1 / 1; }
 .send-toggle > [data-hidden] { visibility: hidden; }
 
-/* THE PRESS'S BOX COMES FROM THE ROW AND NEVER FROM ITS WORDS, so a count that grows from 1 to 312 moves no door. */
+/* THE PRESS'S WIDTH COMES FROM THE PAGE, never from its words or the row's free space, so neither a count that grows from
+   1 to 312 nor a line beside the doors moves a door. On a narrow page it leaves the two doors their 17rem. */
 @media (min-width: 768px) {
   .send-act .send-press.send-press-wide {
-    flex: 1 1 22rem;
-    max-width: 28rem;
-    min-width: 0;
+    flex: 0 0 min(clamp(25rem, 40cqi, 28rem), 100cqi - 17rem);
     white-space: normal;
     line-height: var(--bn-lh-snug);
     text-align: left;

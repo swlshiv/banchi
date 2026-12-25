@@ -65,20 +65,21 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    "What the server said".
 7. **"Took none" and `Success: false` use the card's rolled-back sentence**, as that branch draws it.
    One shared path with `server/send_routes.py` `_push_and_publish`.
-8. **The later check takes the free end of the press row** (`.send-unread`), with a fold and
-   "Dismiss". It is on the Send card, and on the stale bar, which has no Send card. Its lines are set
-   close, so three fit in the press's height. At 899px of page and narrower it takes its own row
-   under the press, and holds three lines there. The Send card's "Deal with your last send first."
-   follows every press, so its arrival moves none.
-   Gain: a timer can draw it without moving a button or a row. Loss: the sentence must stay short,
-   and a longer one grows the row. A normal notice under the press would push the list. A row of its
-   own at every width would push the first card off a 900px screen. Pick: the free end.
+8. **The later check has its own row under the presses** (`.send-unread`), with a fold and
+   "Dismiss", on the Send card and the stale bar. The row keeps its height before the result comes:
+   three close lines, or four looser ones at 899px of page and narrower. Beside the presses the
+   longest result has no room. The Send press takes its width from the page, and "Deal with your last
+   send first." follows every press, so it resizes and moves none. Where the page has no room for that
+   sentence beside them, it takes a line of its own and pushes what is under the presses down.
+   Gain: a timer can draw the result without moving a button or a row. Loss: the row is blank at rest,
+   and a longer result, as with a very long card name, grows it. A normal notice would push the list.
+   Pick: the reserved row, set close so the first price box stays on a 900px screen.
 9. **On the read's own view, the result takes the reserved line.** With no bar at all (nothing to
    send and nothing owed), the builder swaps it into the read line, as item 12 does. That case is
    not drawn.
-10. **The Staged warning is in the line**: "2 prices did not change. Do not publish the upload." The
-    full sentence (`STAGED_WARNING`) heads the list. On the read view the held title gains "or
-    publish the Staged upload".
+10. **The Staged warning is in the line**: "2 prices did not change. Do not publish the upload in
+    TCGplayer’s Staged list." The full sentence (`STAGED_WARNING`) heads the list. On the read view
+    the held title gains "or publish the Staged upload".
 11. **A closed read says so and turns both presses off**: "These prices went live at 2:25 PM. Your
     next price starts a new read." Download File is off too, also while held, so nothing writes over
     the sent file. The typed price, the focus and the row's place carry into the new read.
