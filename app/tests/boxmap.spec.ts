@@ -1035,6 +1035,30 @@ test('a failed re-read after Confirm keeps the map, the receipt and its Undo, an
   await expect(page.getByRole('button', { name: /^try again$/i })).toHaveCount(0)
 })
 
+/* A CONFIRM AND THE RE-READ AFTER IT FAIL FOR ONE CAUSE, and what to do about it is said once under the toolbar. */
+for (const [code, status, message] of [
+  ['disk_full', 507, "The Mac's disk is full. Free some space, then check what was saved and try again."],
+  ['store_damaged', 500, "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup."],
+] as const) {
+  test(`a Confirm and its re-read that both failed as ${code} say what to do once`, async ({ page }) => {
+    await openShelf(page)
+    const answer = { status, json: { error: { code, message } } }
+    let down = false
+    await page.route(/\/boxes(\?.*)?$/, (route) => (down ? route.fulfill(answer) : route.fallback()))
+    await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.fulfill(answer))
+    await draftOneMove(page)
+    down = true
+    const reread = page.waitForResponse((response) => response.request().method() === 'GET' && response.status() === status)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await reread
+    /* The whole answer block: each notice inside it is an alert of its own. */
+    const said = page.locator('.shelf-answer')
+    await expect(said.getByRole('button', { name: /^try again$/i }), 'the failed re-read offers no Try Again').toHaveCount(1)
+    await expect(said, 'the old map is not said to be old').toContainText('out of date')
+    await expect(said.getByText(message).filter({ visible: true }), 'the sentence that says what to do').toHaveCount(1)
+  })
+}
+
 /* A Confirm that met a busy store: the lock was never taken, so nothing was written. The reply is `CaptureHandler`'s own for
    `files.LockTimeout`. */
 const BUSY = 'The inventory is being used by another job, most likely an identify or a send that is still running. Wait for it to finish, then try again.'

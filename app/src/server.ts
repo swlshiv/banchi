@@ -495,6 +495,7 @@ const PRICES_UNREADABLE_LINE =
   'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
 const SCREEN_LINES: Readonly<Record<string, string>> = {
   [PRICES_LOST_CODE]: PRICES_LOST_LINE,
+  corpus_moved: 'The file with your typed prices changed since this screen read it. Read the prices again, then try once more.',
   corpus_unreadable: PRICES_UNREADABLE_LINE,
   order_seller_key_missing: SELLER_KEY_LINE,
   setting_unusable:
@@ -2083,7 +2084,19 @@ export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_tak
  * denial of service you write by accident — and it is why the hook below never sends one.
  */
 export async function search(q: string): Promise<SearchResult> {
-  return (await request(`/search?q=${encodeURIComponent(q)}`, NO_CACHE)) as SearchResult
+  const answer = (await request(`/search?q=${encodeURIComponent(q)}`, NO_CACHE)) as SearchResult
+  for (const group of answer.groups ?? []) for (const copy of group.copies) copy.place ??= unreadPlace(copy.key)
+  return answer
+}
+
+/* `_copy_row` keeps a copy whose place will not render and sends `place: null` for it. This stands in and claims no
+   place: no label, no section, no fraction. `box` and `index` are the store key's two halves, which a write aims by. */
+function unreadPlace(key: string): Place {
+  const [box, index] = key.split('/')
+  return {
+    label: null, box: Number(box), index: Number(index), slot: null, section: null, card: null,
+    box_name: null, section_start: 0, section_end: null, box_total: 0, fraction: null,
+  }
 }
 
 /**
@@ -3127,6 +3140,8 @@ export async function sendCopies(
     prices?: readonly PriceChange[]
     /** The live copies the button said listing rows move (round 7). */
     moves?: readonly LiveMove[]
+    /** The digest of the typed prices the screen read. The send refuses `corpus_moved` when they were saved since. */
+    revision?: string
   } = {},
 ): Promise<SendAnswer> {
   return (await request('/pipeline/send', {
@@ -3134,6 +3149,7 @@ export async function sendCopies(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       runs,
+      ...(options.revision === undefined ? {} : { revision: options.revision }),
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
       ...quantitiesClaim(options.quantities),
@@ -3152,8 +3168,8 @@ export async function sendCopies(
  * limit on the live price it reads itself (refused `suggestion_past_cap`).
  * **This changes what buyers pay.**
  */
-export async function sendSuggestions(prices: readonly PriceChange[]): Promise<SendAnswer> {
-  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })) })
+export async function sendSuggestions(prices: readonly PriceChange[], revision?: string): Promise<SendAnswer> {
+  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision })
 }
 
 /** Every send's receipt, what is written and not confirmed, and whether the live check is due. */
@@ -4368,11 +4384,14 @@ export async function fetchOrderPicks(keys: readonly string[]): Promise<OrderPic
  * WRITE-SHAPED BUT WRITES NOTHING, no lock, one snapshot — `fetchOrderPicks`'s own reason.
  */
 export async function walkPlan(keys: readonly string[], cost?: string): Promise<WalkPlan> {
-  return (await request('/orders/walk-plan', {
+  const plan = (await request('/orders/walk-plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(cost === undefined ? { keys } : { keys, cost }),
   })) as WalkPlan
+  /* A take lists every copy on hand, so one may stand in a box whose place will not render (`unreadPlace`). */
+  for (const stop of plan.stops ?? []) for (const take of stop.takes) for (const copy of take.copies) copy.place ??= unreadPlace(copy.key)
+  return plan
 }
 
 /**

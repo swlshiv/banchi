@@ -3150,6 +3150,16 @@ def check_card_decoration_one_home(checks: Checks) -> None:
                 str(record.get("raised") or sorted(record)),
             )
 
+        # A card with a SKU is the printing its SKU names, so the screen needs it beside the listing's name and number.
+        checks.ok(
+            not (base_full.get("listing") or {}).get("printing"),
+            "a plain Near Mint SKU carries no printing", str(base_full.get("listing")),
+        )
+        with Store().write() as snapshot:
+            snapshot.skus.entries[sku] = snapshot.skus.entries[sku]._replace(condition="Near Mint Foil", printing="Foil")
+        foil = capture_server.do_inventory_box(1)["cards"]["1/1"].get("listing") or {}
+        checks.equal(foil.get("printing"), "Foil", "the box route sends the printing of the card's SKU")
+
 
     # A CARD MOVED TWICE. Its first old place says where it stands now, and a refusal there names that place.
     with isolated_home():
