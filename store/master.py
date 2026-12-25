@@ -1684,7 +1684,7 @@ class Listing:
                 left -= gone
                 if added > gone:
                     kept.append([at, added - gone, sent, live])
-            self.later_sends = kept
+            pass
         return value
 
     @property
