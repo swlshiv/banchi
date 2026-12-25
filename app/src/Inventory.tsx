@@ -35,6 +35,7 @@ import {
   ALREADY_SOLD,
   gotNoAnswer,
   sectionGoneLine,
+  storeFaultSentence,
   ROW_CONTROL_SEEN,
   unconfirmedCopyMove,
   unconfirmedCopyWrite,
