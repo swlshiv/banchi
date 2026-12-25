@@ -1,24 +1,35 @@
-# Pull Walk, one long run (directed)
+# Pull Walk, one long run (directed, finished)
 
-**Idea.** The walk is one conveyor on one screen. The card in hand is large and fixed, with its two neighbors on both sides of it as they stand in the box. Cards to come wait under it, taken cards slide up, and the section number is huge as you enter it. Under the card the section is seen edge-on, one sliver a card: pulled cards leave gaps.
+**Idea.** The walk is one conveyor on one screen. The card in hand is very large and never moves, with its two neighbors beside it. Cards to come wait under it, taken cards slide up, and the section number is huge as you enter it.
 
-**Gives up.** The buyer list beside the card, any overview of the boxes during the walk, and jumping to a section (you can only look ahead with the arrows).
+**Gives up.** The buyer list beside the card, a box overview during the walk, and jumping to a section (the arrows only look ahead).
 
-**Choices** (gain, loss, my pick)
+**Finished in this pass**
 
-1. Buyers are picked on a start line, none ticked, then leave the screen. Gain: the card gets the width. Loss: to change buyers you finish or start a new walk. Pick: keep. Departs from: today's Orders layout, list at left and card at right. `Owner grant: yes`
-2. Order as today: fullest section first, then most copies, then name (`app/src/Orders.tsx` `cardsHere`, `pipeline/walkplan.py` `Stop` takes), copies by ascending card number. Gain: nothing new to learn. Loss: the hand can jump about inside a section. Pick: keep.
-3. A card split across sections shows its whole total at first ("3 here, 1 in WB1 R2, Section 2") and comes back there for the rest. Gain: no walking back and forth. Loss: that card shows twice. `Owner grant: yes`
-4. "Not Here" (X) moves to the next copy, and "Name It Short" (S) closes the line. Both are new. Gain: the walk never stops. Loss: what they write to stock is undecided; I would write nothing yet. `Owner grant: yes`
-5. A new dark palette: near black, with cyan for the place, orange for the section, mint for sold, pink for short, gold for money. Light keeps the app's colors. Loss: these values are not in the tokens. `Owner grant: yes`
-6. After the first sale in a section, its huge name shrinks to the top left. Gain: the card never moves. Loss: a quiet corner until the next section.
+1. Name It Short is offered once for each copy named Not Here. It closes the whole card only when no copy is left to try.
+2. The counts under Take include only copies that still stand. A split card says where the rest is.
+3. A short card shared by several buyers asks who goes without. Until then each of them shows a "?".
+4. With no copy left, the card gives way to the list of places by section, and Mark Sold is off.
+5. A photo that cuts the card is swapped for a whole one of the same printing. The page says so, and P shows this copy's own.
+6. The buyer list opens again from the walk (B or Orders), and cards already sold stay sold.
 
-**Least sure of**
+**Choices I am least sure of**
 
-- Space marks the lowest-numbered copy in this section unless you press another number. It claims none for a buyer, but it is a default.
-- The big picture is the photo of that very copy. Some photos are close-ups that cut the card. The printing's stock art would be cleaner and less true.
-- A taken card in the top line is small, about 50 px wide: enough to recognize, not to read.
+1. Space marks the lowest card number in this section unless you press another number. Gain: one key per card. Loss: the app chooses the copy. The other way is to wait for a number. My pick: keep.
+2. The swapped photo is of a different copy, so wear and centering can differ. The list of cut photos was made by eye. My pick: keep, with the label.
+3. While looking ahead, Space goes back to the card in hand and only Enter or the button sells. Gain: no sale of a card you are not holding. Loss: Space has two jobs. My pick: keep.
 
-**At 820** the two side columns drop under the card, the neighbors stay beside it, the taken line hides and the choices wrap.
+**Departs from a ruling**
 
-The data has no card without a photo; that case is drawn in code only (a named blank card).
+- Buyers are picked on a start screen and then leave. Departs from: Orders at the left and the card at the right. `Owner grant: yes`
+- One Mark Sold button acts on the copy in view, instead of one on each copy's row. `Owner grant: yes`
+- When a card has more places than the line holds, the last ones wait behind "N More Places" (M). Departs from: every copy shown. `Owner grant: yes`
+- Mark Sold and Walk are much larger than the buttons beside them. Departs from: equal sizes in one group. `Owner grant: yes`
+- A card split across sections shows its whole total and comes back later for the rest. `Owner grant: yes`
+- Not Here, Name It Short and "Who goes without?" are new. What they write to stock is not decided, and I would write nothing yet. `Owner grant: yes`
+- A new dark look with cyan, orange, mint, pink and gold, outside the tokens. `Owner grant: yes`
+- Another copy's photo stands in for this copy. `Owner grant: yes`
+
+**At 820** the side columns drop under the card, the neighbors stay beside it, the taken line hides, and the ruler and queue fall below the fold.
+
+**Not proven.** Every card in the data has a photo, so "not photographed" is in the code only. The order follows rising card numbers. Unchecked: whether card 1 is at the back or the front of a section.
