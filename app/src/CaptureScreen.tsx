@@ -6204,9 +6204,9 @@ export function CaptureScreen() {
           : bannerBeforeS > 0
             ? `Set ${passedThem} aside${chooseFirst}. ${bannerBeforeS} of them passed before S. ` +
               `${feedFirst(bannerBeforeS, stopLead)}, ` +
-              `then ${toNote ? `do what the note under Section says for ${theRest(bannerHere, inBanner)}` : pressThenRest(bannerHere, inBanner)}.`
+              `then ${toNote ? `do what the note under Section says for ${theRest(bannerHere, inBanner)}` : `press S again and feed the rest`}.`
             : sOwed && !allAhead && bannerHere > 0
-              ? `Set ${passedThem} aside. ${onceFirst}, do what the note under Section says${noteAsks ? '.' : `, then feed ${thoseAgain(passedThem, bannerHere, inBanner)} again${heldEnd}.`}`
+              ? `Set ${passedThem} aside. ${onceFirst}, do what the note under Section says${noteAsks ? '.' : `, then feed ${passedThem} again${heldEnd}.`}`
               : oneTotal && caughtUp && behindS === 0
                 ? heldWhen === null
                   ? `Set ${passedThem} aside. ${onceFirst}, feed ${passedThem} again if you have not.`
