@@ -1831,11 +1831,12 @@ export function CaptureScreen() {
       moveInTheWay?: CardAim | null
     }) | null
   >(null)
-  /* A long note stands over its Undo Move, so under a long strip the press it names opens below the fold. */
+  /* A note that is not done answers a press, and under a long strip it opens below the fold. The strip's
+   * last element is the note, or the press under it, so that one comes into view. */
   const recentRef = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (undoNote?.moveInTheWay == null) return
-    recentRef.current?.querySelector('.capture-undo-move')?.scrollIntoView({ block: 'nearest' })
+    if (undoNote === null || undoNote.done) return
+    recentRef.current?.lastElementChild?.scrollIntoView({ block: 'nearest' })
   }, [undoNote])
   /* SECTION 6'S GRANULARITY: A SEPARATE PRESS BESIDE `U`, NOT INSTEAD OF IT. `undoBack` above
    * always deletes the newest of a box (`undoCapture`) and walks newest-first; this is D10
@@ -4760,7 +4761,7 @@ export function CaptureScreen() {
       setRemoveBusy(true)
       setUndoNote(null)
       try {
-        const result: RemoveResult = await removeCardInPlace(cardAim(target))
+        const result: RemoveResult = await removeCardInPlace(cardAim(target), { removing: true })
         askAheadAgain(target)
         setShots((prev) =>
           prev
@@ -4827,8 +4828,7 @@ export function CaptureScreen() {
             did: 0,
             want: 0,
             ...refused,
-            // The server's refusals call this act deleting, and one note names it one way.
-            text: `Not deleted. ${refused.text}`,
+            text: `Not removed. ${refused.text}`,
             moveInTheWay: moveInTheWay(err),
           })
         }
@@ -7889,8 +7889,7 @@ export function CaptureScreen() {
                 it.
               </p>
               <p className="bn-muted">
-                It is refused if a card behind it has already sold, retired, or been picked up
-                for a listing.
+                Refused if a card after it was sold, retired or moved.
               </p>
             </div>
             <div className="inv-dialog-foot">

@@ -114,6 +114,7 @@ refuses `renumber_blocked` if any higher card in the drawer has sold, retired or
 block (D10 ruling 1).
 `app/src/server.ts`'s `removeCardInPlace` is the client half. The capture strip's rows carry the same press
 that `BoxBrowse.tsx`'s `CardOps` has. The slide is wanted, because the cards are still in the hand.
+The strip calls the press removing, so it sends `removing` and the refusals say remove. Inventory's say delete.
 
 `U` still undoes the newest capture. The strip lists the whole sitting, newest first, across drawers, in the
 order the hand took them (D164). The granular press sits beside it.

@@ -1086,7 +1086,7 @@
 .capture-film-paused { font-size: var(--bn-fs-sm); line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .capture-film-paused p { white-space: inherit; overflow: inherit; text-overflow: inherit; } /* one `.capture-quiet` line, always reserved (D313) */
 .capture-undo-note { font-size: var(--bn-fs-sm); line-height: 1.45; } /* one `.capture-quiet` line (D313) */
-.capture-undo-move { scroll-margin-bottom: calc(var(--bn-tabbar-h) + var(--bn-2)); } /* clear of the phone's tab bar */
+.capture-film > :is(.capture-undo-note, .bn-btn) { scroll-margin-bottom: calc(var(--bn-tabbar-h) + var(--bn-2)); } /* clear of the phone's tab bar */
 /* NOT `.bn-live-count`: the words "12 recent" are the figure, so the floor is the whole phrase */
 .capture-undo-depth { min-inline-size: 9ch; margin-left: var(--bn-1-5); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--bn-ink-3); }
 /* The empty strip holds room for its sentence or for a failed read and its press, so a failure moves no panel (D313). */
