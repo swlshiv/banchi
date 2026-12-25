@@ -294,6 +294,7 @@ async function sealCapture(page: Page): Promise<void> {
 
 /* --------------------------------------------------------------------------- the shell */
 
+
 /** `GET /status`, in the shape `ServerStatus` actually has.
  *
  *  `nav.spec.ts` records what a wrong shape costs: `status.cards` is read straight into
@@ -315,6 +316,9 @@ async function stubShell(page: Page, cards: number): Promise<void> {
   await page.route(/\/pipeline\/price-facts/, (route) =>
     json(route, { sku: '', name: '', at: null, through: null, prices: {}, shelf: {}, days: [], facts: null }),
   )
+  /* THE BAND'S HELD MARKET for cards with a SKU and no run (`getHeldPrice`): none held. A spec about a figure
+   *  registers its own handler, which is newer and wins. */
+  await page.route(/\/pipeline\/price-now\?/, (route) => json(route, { prices: {} }))
   /* THE BACKGROUND READER'S SWITCH: the Capture screen's Rig panel reads it when it is first shown.
    *  Off, nothing running. A spec about the switch registers its own handler after this one. */
   await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) =>
@@ -842,6 +846,55 @@ export async function stubStore(page: Page): Promise<void> {
 
 /* ------------------------------------------------------------------------ the entry point */
 
+/** The seal and the shell stubs on one page. `sealEveryTest` runs it for the `page` fixture; a case that
+ *  launches its own browser runs it on that page before its first handler. */
+export async function sealPage(page: Page, opts?: { store?: boolean; cards?: number; allowOutside?: readonly string[] }): Promise<void> {
+  await sealOutside(page, opts?.allowOutside ?? [])
+  await sealCapture(page)
+  await stubShell(page, opts?.cards ?? 0)
+  if (opts?.store === true) await stubStore(page)
+}
+
+/** Nothing reached the capture server or left the machine, and no banner or crash page stands. */
+export async function expectSealed(page: Page): Promise<void> {
+  const seen = leaked.get(page)
+  expect(seen, 'sealCapture never ran for this page — `sealEveryTest` is mis-wired').toBeDefined()
+  expect(
+    seen ?? [],
+    'reads reached the capture server — in the main checkout that is the owner’s real store.\n' +
+      'Stub them in this spec, or pass `{ store: true }` if this spec carries no fixtures.',
+  ).toEqual([])
+
+  const out = escaped.get(page)
+  expect(out, 'sealOutside never ran for this page — `sealEveryTest` is mis-wired').toBeDefined()
+  expect(
+    out ?? [],
+    'a request left this machine. The suite talks to this checkout’s Vite and capture ports\n' +
+      'and to nothing else — see `sealOutside`. If this is a web font, vendor it the way\n' +
+      '`app/src/fonts.css` vendors the three the app already uses.',
+  ).toEqual([])
+
+  /* TWO INVARIANTS OVER THE SHELL, because both of the failures they name were invisible at
+     the point they were caused and loud somewhere else entirely.
+
+     THE BANNER is a 44px strip above the view whenever `/status` does not answer. It shifts
+     every absolute measurement below it, so a floor asserted under it is asserted against a
+     screen the operator does not have. It failed two cases in `inventory.spec.ts` as bare
+     numbers and nothing said the word "offline". It cannot appear while the stub above holds,
+     which is exactly why its return should fail as itself.
+
+     THE CRASH PAGE: `RouteBoundary` swallows a throw and renders in the view's place, so the
+     control a case reaches for is simply not there. Playwright reports that as `element was
+     detached from the DOM` after a thirty-second timeout — six cases in `inventory.spec.ts`,
+     every one naming a switch and none naming `undefined.find` in `ClaimEditor`. Asserted on
+     the HEADING, not on `.no-such-view`, which the 404 view shares.
+
+     AT THE END RATHER THAN AFTER THE NAVIGATION, which is stronger than the hand-written
+     version this replaces: a screen that crashes halfway through a case is caught too. */
+  await expect(page.locator('.bn-banner')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'This screen stopped.' })).toHaveCount(0)
+}
+
 /** Seal the capture port for every test in the calling spec, and answer the shell.
  *
  *  CALL IT AT MODULE SCOPE, ABOVE EVERYTHING — above any `test.beforeEach`, above any `test()`.
@@ -856,49 +909,11 @@ export async function stubStore(page: Page): Promise<void> {
  *  named is still refused, for this spec exactly as for every other. */
 export function sealEveryTest(opts?: { store?: boolean; cards?: number; allowOutside?: readonly string[] }): void {
   test.beforeEach(async ({ page }) => {
-    await sealOutside(page, opts?.allowOutside ?? [])
-    await sealCapture(page)
-    await stubShell(page, opts?.cards ?? 0)
-    if (opts?.store === true) await stubStore(page)
+    await sealPage(page, opts)
   })
 
   test.afterEach(async ({ page }) => {
-    const seen = leaked.get(page)
-    expect(seen, 'sealCapture never ran for this page — `sealEveryTest` is mis-wired').toBeDefined()
-    expect(
-      seen ?? [],
-      'reads reached the capture server — in the main checkout that is the owner’s real store.\n' +
-        'Stub them in this spec, or pass `{ store: true }` if this spec carries no fixtures.',
-    ).toEqual([])
-
-    const out = escaped.get(page)
-    expect(out, 'sealOutside never ran for this page — `sealEveryTest` is mis-wired').toBeDefined()
-    expect(
-      out ?? [],
-      'a request left this machine. The suite talks to this checkout’s Vite and capture ports\n' +
-        'and to nothing else — see `sealOutside`. If this is a web font, vendor it the way\n' +
-        '`app/src/fonts.css` vendors the three the app already uses.',
-    ).toEqual([])
-
-    /* TWO INVARIANTS OVER THE SHELL, because both of the failures they name were invisible at
-       the point they were caused and loud somewhere else entirely.
-
-       THE BANNER is a 44px strip above the view whenever `/status` does not answer. It shifts
-       every absolute measurement below it, so a floor asserted under it is asserted against a
-       screen the operator does not have. It failed two cases in `inventory.spec.ts` as bare
-       numbers and nothing said the word "offline". It cannot appear while the stub above holds,
-       which is exactly why its return should fail as itself.
-
-       THE CRASH PAGE: `RouteBoundary` swallows a throw and renders in the view's place, so the
-       control a case reaches for is simply not there. Playwright reports that as `element was
-       detached from the DOM` after a thirty-second timeout — six cases in `inventory.spec.ts`,
-       every one naming a switch and none naming `undefined.find` in `ClaimEditor`. Asserted on
-       the HEADING, not on `.no-such-view`, which the 404 view shares.
-
-       AT THE END RATHER THAN AFTER THE NAVIGATION, which is stronger than the hand-written
-       version this replaces: a screen that crashes halfway through a case is caught too. */
-    await expect(page.locator('.bn-banner')).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'This screen stopped.' })).toHaveCount(0)
+    await expectSealed(page)
   })
 
   /* AND THE APP IS TORN DOWN WHILE THE SEAL IS STILL INSTALLED, which is the last hole and a
@@ -1093,6 +1108,219 @@ export async function refsBesideItem(page: Page): Promise<string[]> {
  *  are pinned for Trend and Qty, whose content ends flush with the cell. */
 export const KEPT_LEFT_PX: Record<string, number> = { trend: 8, qty: 4, price: 13 }
 export const KEPT_RIGHT_ZERO = ['trend', 'qty']
+
+/* A REFUSAL TOAST STAYS until dismissed, so it must never stand on an open dialog's title, Close or buttons, and it must not
+ * move them when it comes or goes. The one home for both readings. */
+
+export type Control = readonly [name: string, at: Locator]
+
+/* The live stack alone: the Kit sheet draws still pictures of toasts on the page itself. */
+const STANDING = '.bn-toasts .bn-toast:not([data-leaving])'
+
+/** One refusal that stays, pushed on the product's own stack: a dialog's scrim keeps a case from pressing what raises it.
+ *  An empty `body` makes a shorter toast. */
+export async function raiseRefusal(
+  page: Page,
+  body = 'Run 2026-09-25-box9-01 is already paying to read 3 of these cards. Nothing in this send was started.',
+): Promise<void> {
+  const before = await page.locator(STANDING).count()
+  await page.evaluate(async (said) => {
+    const kit = (await import('/src/kit/toast.tsx' as string)) as {
+      toast: (input: { kind: 'refusal'; title: string; body: string }) => number
+    }
+    kit.toast({ kind: 'refusal', title: 'Nothing was paid for', body: said })
+  }, body)
+  await expect(page.locator(STANDING)).toHaveCount(before + 1)
+  await settleAnimations(page)
+}
+
+/** The names of the controls that any standing toast overlaps by so much as a pixel. */
+export async function covered(page: Page, controls: readonly Control[]): Promise<string[]> {
+  const toasts = await page.locator(STANDING).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))
+  const names: string[] = []
+  for (const [name, at] of controls) {
+    const box = await at.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect)
+    if (toasts.some((t) => t.left < box.right && t.right > box.left && t.top < box.bottom && t.bottom > box.top)) names.push(name)
+  }
+  return names
+}
+
+/** What the stack hides of one dialog or sheet, by kind. `outside` is its title, Close, stage buttons and foot buttons,
+ *  `undo` a receipt's Undo that a pointer cannot reach, `presses` the body's controls and `words` its text. */
+export type Hidden = { outside: string[]; undo: string[]; presses: string[]; words: string[] }
+
+/** The one reading of what the stack hides: `now` where it stands, `corner` where it would stand with no dialog open. */
+async function readHidden(panel: Locator): Promise<{ now: Hidden; corner: Hidden }> {
+  return panel.evaluate((root, standing) => {
+    const BODY = '.bn-overlay-body, .inv-dialog-body, .inv-sheet-body, .runs-composer-body'
+    const PRESS = 'button, a[href], input, select, textarea, summary, label, .bn-check, [role="button"], [role="radio"], [role="checkbox"], [role="option"]'
+    const body = root.querySelector(BODY)
+    const crosses = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+    const read = () => {
+      const toasts = [...document.querySelectorAll(standing)].map((el) => el.getBoundingClientRect())
+      const bounds = root.getBoundingClientRect()
+      const under = (node: Node, box: DOMRect) => {
+        const clip = body?.contains(node) ? body.getBoundingClientRect() : bounds
+        return box.width > 0 && box.height > 0 && toasts.some((t) => crosses(t, box) && crosses(t, clip) && crosses(box, clip))
+      }
+      const hidden: { outside: string[]; undo: string[]; presses: string[]; words: string[] } = { outside: [], undo: [], presses: [], words: [] }
+      ;[...root.querySelectorAll(`h2, .runs-stages li, ${PRESS}`)].forEach((el, i) => {
+        if (!el.checkVisibility({ visibilityProperty: true }) || !under(el, el.getBoundingClientRect())) return
+        const said = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)
+        const name = `${el.tagName.toLowerCase()} ${i} "${said}"`
+        if (!body?.contains(el)) hidden.outside.push(name)
+        else if (el.matches(PRESS)) hidden.presses.push(name)
+      })
+      document.querySelectorAll('.bn-toasts .bn-toast-receipt:not([data-leaving]) button.bn-toast-action').forEach((el, i) => {
+        const r = el.getBoundingClientRect()
+        if (!el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) hidden.undo.push(`Undo ${i + 1}`)
+      })
+      const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      const range = document.createRange()
+      for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+        const said = node.textContent?.trim() ?? ''
+        if (said === '') continue
+        range.selectNodeContents(node)
+        if ([...range.getClientRects()].some((box) => under(node as Node, box))) hidden.words.push(said.slice(0, 40))
+      }
+      return hidden
+    }
+    const now = read()
+    const stack = document.querySelector('.bn-toasts')!
+    const held = ['data-over', 'data-cell', 'style'].map((name) => [name, stack.getAttribute(name)] as const)
+    for (const [name] of held) stack.removeAttribute(name)
+    const corner = read()
+    for (const [name, value] of held) if (value !== null) stack.setAttribute(name, value)
+    return { now, corner }
+  }, STANDING)
+}
+
+/** One toast on the product's own stack: a `receipt` carries an Undo, anything else is a refusal that stays. */
+export async function raiseReceipt(page: Page, ttlMs = 600_000): Promise<void> {
+  const before = await page.locator(STANDING).count()
+  await page.evaluate(async (ttl) => {
+    const kit = (await import('/src/kit/toast.tsx' as string)) as {
+      toast: (input: { kind: 'receipt'; title: string; ttlMs: number; action: { label: string; onPress: () => void } }) => number
+    }
+    kit.toast({ kind: 'receipt', title: 'Marked sold', ttlMs: ttl, action: { label: 'Undo', onPress: () => ((window as unknown as { undone?: boolean }).undone = true) } })
+  }, ttlMs)
+  await expect(page.locator(STANDING)).toHaveCount(before + 1)
+  await settleAnimations(page)
+}
+
+/** Raises `toasts` one at a time over `panel`, in the window the case has set, and after each one holds that the stack
+ *  hides no title, Close, stage or foot button, and no receipt's Undo and no press that the window's corner leaves free.
+ *  It starts from an empty stack and leaves one. */
+export async function toastsHideNothingTheyNeedNot(page: Page, panel: Locator, toasts: readonly ('receipt' | 'refusal')[]): Promise<void> {
+  const size = page.viewportSize()
+  await dismissToasts(page)
+  for (const [at, kind] of toasts.entries()) {
+    await (kind === 'receipt' ? raiseReceipt(page) : raiseRefusal(page))
+    const { now, corner } = await readHidden(panel)
+    const when = `at ${size?.width}x${size?.height} with ${toasts.slice(0, at + 1).join(', ')}`
+    expect.soft(now.outside, `the stack hides a title, Close, stage or foot button ${when}`).toEqual([])
+    /* A receipt's Undo can time out, so no place the stack takes may hide it. */
+    expect.soft(now.undo, `the stack hides a receipt’s Undo ${when}`).toEqual([])
+    /* The window's corner is a place only where it keeps off the title and the buttons. Where it does not, the stack
+     * stands somewhere else to keep them, and a body press may be the price. */
+    if (corner.outside.length > 0) continue
+    expect
+      .soft(
+        now.presses.filter((press) => !corner.presses.includes(press)),
+        `the stack covers presses that the window’s corner leaves free ${when} (words under it: ${now.words.join(' | ')})`,
+      )
+      .toEqual([])
+  }
+  await dismissToasts(page)
+}
+
+/** The lists every dialog is read with: one, two and three refusals, then a receipt followed by one, two and three. */
+export async function everyStackHidesNothingItNeedNot(page: Page, panel: Locator): Promise<void> {
+  await toastsHideNothingTheyNeedNot(page, panel, ['refusal', 'refusal', 'refusal'])
+  await toastsHideNothingTheyNeedNot(page, panel, ['receipt', 'refusal', 'refusal', 'refusal'])
+}
+
+/** Where each control stands, read without scrolling anything. */
+export async function placesOf(controls: readonly Control[]): Promise<Record<string, string>> {
+  const places: Record<string, string> = {}
+  for (const [name, at] of controls) {
+    places[name] = await at.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return [r.x, r.y, r.width, r.height].map((n) => Math.round(n)).join(' ')
+    })
+  }
+  return places
+}
+
+/** Whether the newest toast can have its Dismiss pressed: not hidden, off the window or under the dialog. An older one may
+ *  stand behind a newer one, so only the newest is asked. */
+async function newestPressable(page: Page): Promise<boolean> {
+  return page
+    .locator(STANDING)
+    .last()
+    .evaluate((toast) => {
+      const close = toast.querySelector('.bn-toast-close')
+      if (close === null) return false
+      const r = close.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+      return hit !== null && toast.contains(hit)
+    })
+}
+
+/** Newest first, the order a person can reach them in when they stand one behind another. */
+export async function dismissToasts(page: Page): Promise<void> {
+  const open = page.locator(`${STANDING} .bn-toast-close`)
+  for (let left = await open.count(); left > 0; left -= 1) await open.last().click()
+  await expect(page.locator('.bn-toasts .bn-toast')).toHaveCount(0)
+  await settleAnimations(page)
+}
+
+/** One, two and three toasts come: none covers a control, none moves one, and the newest can be dismissed. They are left
+ *  standing. Returns where the controls stood before the first. `atRest` names, by how many toasts stand, the choices that
+ *  no toast may cover even before a scroll. */
+export async function toastsComeAndKeepClear(
+  page: Page,
+  controls: readonly Control[],
+  atRest: Readonly<Record<number, readonly Control[]>> = {},
+): Promise<Record<string, string>> {
+  await settleAnimations(page)
+  const before = await placesOf(controls)
+  for (let standing = 1; standing <= 3; standing += 1) {
+    await raiseRefusal(page)
+    expect.soft(await covered(page, controls), `${standing} standing toasts cover these controls of the dialog`).toEqual([])
+    expect.soft(await covered(page, atRest[standing] ?? []), `${standing} standing toasts cover these choices at rest`).toEqual([])
+    expect.soft(await placesOf(controls), `toast ${standing} arriving moved a control of the dialog`).toEqual(before)
+    expect.soft(await newestPressable(page), `${standing} standing toasts, and the newest cannot be dismissed`).toBe(true)
+  }
+  return before
+}
+
+/** Some scroll of the dialog's own body shows the whole control with no toast on it. */
+export async function canBeScrolledClear(body: Locator, target: Locator): Promise<boolean> {
+  const element = await target.elementHandle()
+  return body.evaluate(
+    (scroller, { el, standing }) => {
+      if (el === null) return false
+      const held = scroller.scrollTop
+      let clear = false
+      for (let top = 0; !clear && top <= scroller.scrollHeight - scroller.clientHeight + 9; top += 10) {
+        scroller.scrollTop = top
+        const view = scroller.getBoundingClientRect()
+        const r = el.getBoundingClientRect()
+        const inView = r.top >= view.top - 1 && r.bottom <= view.bottom + 1
+        clear =
+          inView &&
+          [...document.querySelectorAll(standing)].every((toast) => {
+            const t = toast.getBoundingClientRect()
+            return !(t.left < r.right && t.right > r.left && t.top < r.bottom && t.bottom > r.top)
+          })
+      }
+      scroller.scrollTop = held
+      return clear
+    },
+    { el: element, standing: STANDING },
+  )
+}
 
 /* A small picture loads a small file: the address of a drawn photograph names the width it needs on a screen
  * of double density. `width=480` for a picture up to 240 px wide, `width=960` up to 480 px. A picture drawn wider,

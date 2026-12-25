@@ -71,24 +71,14 @@
 .capture-odo-matched .bn-stat-value { font-variant-numeric: tabular-nums; min-width: 4ch; }
 .capture-odo-rule { width: 1px; height: 24px; background: var(--bn-line); }
 .capture-odo-verdict { margin-left: var(--bn-1); }
-.capture-odo-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: var(--bn-0-5); }
+.capture-odo-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: var(--bn-0-5); min-width: 0; max-width: 100%; }
 /* WHERE THE SITTING WENT, AND IT HOLDS ITS HEIGHT EMPTY (D313). `min-height` is the line box
    this text would occupy, so the first drawer switch adds a figure to a line that was already
    there — nothing below it moves. Without the floor, the line appears on the first capture and
    pushes the viewfinder down while the operator is feeding. */
-/* INLINE FLOW, NOT FLEX, AND THAT IS A FIX RATHER THAN A PREFERENCE. As a flex row each
-   drawer was an item, and a flex item's LEADING whitespace is trimmed — so the separator's
-   own spacing vanished and the line rendered `Box 3 4· Box 4 2`, measured in the 1440 render.
-   A `gap` would have fixed the spacing and moved the separator's spaces out of the text
-   content, which is the string the spec asserts. Block flow keeps both: the spans wrap where
-   the separator is, and `white-space: nowrap` below keeps a drawer and its count together.
-
-   IT DOES NOT WRAP AT THE OWNER'S WORST REAL CASE, measured in the browser at each of the
-   three widths rather than estimated. Their longest multi-drawer sitting is three drawers —
-   2026-09-01, boxes 3 → 4 → 5 at 394/56/105 — which renders `Box 3 394 · Box 4 56 · Box 5
-   105` at 189px against 313px available at 390, and 354px at 820 and 1440. One line, 17px,
-   everywhere. A fourth drawer would wrap and grow the header by a line; the owner has never
-   opened one in a sitting, and if they do this is the measurement to redo. */
+/* INLINE FLOW, NOT FLEX: a flex item loses its leading space, and a `gap` leaves the text content.
+   The line breaks at the `<wbr>` between two drawers and grows the header by a line, right-aligned;
+   `white-space: nowrap` below keeps a drawer, its count and its separator together. */
 .capture-odo-split {
   display: block;
   text-align: right;
@@ -101,8 +91,10 @@
 }
 .capture-odo-drawer { white-space: nowrap; }
 .capture-odo-drawer b { font-weight: 700; color: var(--bn-ink-3); }
-/* The separator between drawers is drawn here, never typed into the row (D218). */
-.capture-odo-drawer + .capture-odo-drawer::before { content: '·'; margin-right: var(--bn-1-5); color: var(--bn-ink-4); }
+/* The separator between drawers is drawn here, never typed into the row (D218). It ends a drawer, so a
+   wrapped line never starts with it. */
+.capture-odo-drawer ~ .capture-odo-drawer { margin-left: var(--bn-1-5); }
+.capture-odo-drawer:not(:last-child)::after { content: '·'; color: var(--bn-ink-4); }
 /* The drawer the Box field is on. The whole point of the split is that the operator can see
    the drawer they are NOT on, so the one they are on is the thing to mark. */
 .capture-odo-drawer.is-here { color: var(--bn-ink-2); }
@@ -256,6 +248,9 @@
 .capture-row-switch:disabled .capture-track { opacity: 0.4; }
 .capture-row-switch[aria-checked='true'] .capture-track { background: var(--bn-accent); }
 .capture-row-switch[aria-checked='true'] .capture-track::after { translate: 6px 0; }
+/* A switch's value is never cut ("Unavailable" would read as "available"): the label gives way first. */
+.capture-row-switch { grid-template-columns: 22px auto minmax(0, auto) minmax(max-content, 1fr) 14px; }
+.capture-row-switch .capture-lab { overflow: hidden; text-overflow: ellipsis; }
 /* A switch that could not be read draws no track: its word takes that column, one size smaller, so it is read
    whole in the narrow rig card. */
 .capture-row-switch .capture-right.is-unread { grid-column: 4 / -1; }
@@ -371,6 +366,11 @@
 .capture-section-val.is-default strong { color: var(--bn-ink-3); font-weight: 400; }
 /* A stale pick's sentence takes the second line, so it covers nothing and moves nothing (D313). */
 .capture-section-val > span.capture-refused { color: var(--bn-danger); }
+/* A held pick whose box could not be read. The press stands beside the row, never over it, so the whole row still
+   opens the list and keeps its height. */
+.capture-section-val .capture-section-unread { color: var(--bn-danger); }
+.capture-section-slot > .capture-row { flex: 1 1 0; min-width: 0; }
+.capture-section-slot > .capture-section-again { flex: none; }
 .capture-row-lg:has(.capture-box-val.is-empty) { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1.5px var(--bn-accent); }
 .capture-row-lg:has(.capture-box-val.is-empty) .capture-row-icon { color: var(--bn-accent); }
 /* ink-3 is under 4.5:1 on the accent tint in Dark, so the label steps up with the ground. */
@@ -399,7 +399,7 @@
 /* THE SECTION ROW'S OWN SLOT (D313), the same trick one row down: the closed Row stays in
    flow and sizes it, and its own open field overlays it without moving the shutter or the
    blocker list below (docs/specs/subbox-capture.md §5). */
-.capture-section-slot { position: relative; min-height: 40px; }
+.capture-section-slot { position: relative; display: flex; align-items: center; min-height: 40px; }
 /* The closed row while the field is open: still in flow (it is what sizes the slot), but
    invisible and out of the tab order — the pinned overlay above it is what the operator
    sees and reaches. `visibility`, not `display: none`, is the whole trick: a hidden element
@@ -962,14 +962,15 @@
   gap: var(--bn-3);
   padding: var(--bn-3);
   border-radius: var(--bn-r-lg);
-  background: var(--bn-danger-tint);
+  /* The tint lies on the stage's own ground, so the sentence reads over any frame. */
+  background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--vf-bg);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bn-danger) 45%, transparent);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   color: var(--vf-ink);
   animation: bn-receipt-in var(--bn-t-slow) var(--bn-ease-spring) both;
 }
 .capture-stage-warn > .bn-icon { flex: none; color: var(--bn-danger); }
+/* The press keeps its words on one box at 820; the sentence gives way instead. */
+.capture-stage-warn > .bn-btn { flex: none; }
 .capture-stage-warn .capture-refused { flex: 1 1 auto; color: var(--vf-ink); }
 
 .capture-stage-foot {
@@ -1085,9 +1086,13 @@
 .capture-film-paused { font-size: var(--bn-fs-sm); line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .capture-film-paused p { white-space: inherit; overflow: inherit; text-overflow: inherit; } /* one `.capture-quiet` line, always reserved (D313) */
 .capture-undo-note { font-size: var(--bn-fs-sm); line-height: 1.45; } /* one `.capture-quiet` line (D313) */
+.capture-film > :is(.capture-undo-note, .bn-btn) { scroll-margin-bottom: calc(var(--bn-tabbar-h) + var(--bn-2)); } /* clear of the phone's tab bar */
 /* NOT `.bn-live-count`: the words "12 recent" are the figure, so the floor is the whole phrase */
 .capture-undo-depth { min-inline-size: 9ch; margin-left: var(--bn-1-5); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--bn-ink-3); }
-.capture-film-empty { display: flex; align-items: flex-start; gap: var(--bn-2); padding: var(--bn-1-5) var(--bn-1) var(--bn-1); font-size: var(--bn-fs-sm); }
+/* The empty strip holds room for its sentence or for a failed read and its press, so a failure moves no panel (D313). */
+.capture-film-empty { display: flex; align-items: center; justify-content: space-between; gap: var(--bn-2); box-sizing: content-box; min-block-size: max(2lh, var(--bn-control-h-sm)); padding: var(--bn-1-5) var(--bn-1) var(--bn-1); font-size: var(--bn-fs-sm); line-height: 1.45; }
+.capture-film-empty > p { margin: 0; min-width: 0; }
+.capture-film-empty > .bn-btn { flex: none; }
 /* UN-1: THE WHOLE SITTING SCROLLS INSIDE THE STRIP RATHER THAN GROWING THE PAGE (D164's cap
    is gone). Fixed at a round number of grid rows rather than a viewport fraction, so the strip's
    own height does not shift as the viewfinder above it resizes across breakpoints — `40vh`
@@ -1422,7 +1427,18 @@
 .capture-note-ok { display: block; color: var(--bn-ok); }
 .capture-stage-warn { align-items: center; }
 .capture-stage-warn .capture-refused { display: block; }
+/* The missed-card warning: its press stands under the sentence, so the sentence has the full width. */
+.capture-stage-warn.is-stacked { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-items: start; }
+.capture-stage-warn.is-stacked > .bn-btn { grid-column: 2; }
 .capture-servernote { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-1-5); padding: var(--bn-1-5) var(--bn-1) 0; }
+/* The open Box list scrolls inside a capped height: the failed read holds its bottom edge, in view at rest, and moves no row (D313). */
+.capture-boxes-failed { position: sticky; bottom: 0; z-index: 1; padding-block-end: var(--bn-1-5); background: var(--bn-surface); box-shadow: 0 -1px 0 var(--bn-line); }
+/* The not-saved notice and its press, clear of each other and of the panels under them. */
+.capture-unsaved { display: flex; flex-direction: column; gap: var(--bn-2); }
+.capture-unsaved > .bn-btn { align-self: flex-start; }
+.capture-unsaved:not(:last-child) { margin-block-end: var(--bn-2); }
+/* The section stop's "Keep" place once the read found nothing to keep: it holds the other button still (D313). */
+.capture-resume[data-none] { visibility: hidden; }
 /* `flex: none` — the count marks are a fixed-width sibling of `.capture-val-name` and never
    the thing an overflowing row shrinks or clips; the name box gives way first. */
 .capture-bits { display: inline-flex; flex: none; gap: var(--bn-0-5); margin-left: var(--bn-0-5); }

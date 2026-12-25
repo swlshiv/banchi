@@ -264,8 +264,8 @@ listing count, so a replay is a no-op. D63 makes that true by construction, beca
 allowlist (`project_summary`, `project_order`). `POST /orders/names` writes names for orders
 that the ledger already knows, from search summaries alone. `fetch_open_orders` already parses
 `buyerName` off every summary, so a names-only pass costs zero detail calls. `/orders/fetch`
-stores no order and no name. The one thing it may write is the time of a complete sync that
-brought no order.
+stores no order and no name. The one thing it may write is a complete sync that brought no
+order: its time, and the keys of the held orders it could not read (`_note_order_sync`).
 
 **It is two calls, and that is not an optimization failure.** The search result carries no
 per-line SKU. Only the order detail does, as `products[].skuId`. The SKU is the join key
@@ -309,18 +309,26 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   locks its cookie file, so the file is copied to a private folder, read there and removed.
   A space at either end of a value is removed.
 - **It never picks between profiles** (`server/tcg_session.py` `choose_profile`). With no profile
-  named, two that both hold a ticket stop the command, which lists their names and asks for
-  `--profile NAME`, or for the store's copied header with `--clipboard`. So does a profile whose
+  named, two that both hold a ticket are refused with their names. So is a profile whose
   cookie file cannot be read (`chrome_db_unreadable`) while another holds a ticket: the unread one
-  may be the store's, and the message says so however many others are signed in.
-- **The press also asks before it takes a profile it did not expect.** The folder of the last save
-  that both hosts confirmed, by the press or the command, is on record. A press with no profile
-  named that would take a different one writes nothing and offers the signed-in ones as a choice,
-  and the message says the one used last is not signed in.
+  may be the store's, and the message says so however many others are signed in. The message says
+  only why it asks, since the screens show it. The command adds its ways: `--profile NAME`, or the
+  store's copied header with `--clipboard` (`cli/cmd_session.py`).
+- **A named profile that holds no sign-in is refused with the others that do** (`no_chrome_login`).
+  The screen says that the pressed profile, under its button's label, is signed out, and offers the
+  others as a choice. With none to offer and another profile's cookie file unread, it says the same
+  and offers Use a Copied Header (`state: unreadable`). With none to offer and every file read, it
+  says Chrome holds no sign-in.
+- **The press and the command also ask before they take a profile they did not expect.** The folder
+  of the last save that both hosts confirmed, by either one, is on record. With no profile named, one
+  that would take a different profile writes nothing, lists the signed-in ones, and says the one used
+  last is not signed in. The press offers them as a choice. The command exits 2.
 - **A choice is a label and a folder.** A `profiles` refusal carries `error.data.profiles` as
   `[{label, folder}]`. The screen draws the label and sends the folder. A sent name picks a folder
   first, then a display name. The store's profile may not be among the choices, so the screen
-  keeps Use a Copied Header beside them and, outside the sheet, Use Chrome's Sign-In.
+  keeps Use a Copied Header beside them and, outside the sheet, Use Chrome's Sign-In. A save answers
+  the taken profile by its name, or by the choice's label where another profile has that name
+  (`server/tcg_session.py` `shown_name`).
 - **A Chrome folder or cookie file the terminal cannot read is `chrome_unreadable`, not `no_chrome`.** The message says to allow the terminal under System Settings, Privacy & Security, Full Disk Access, or to run from a terminal that can read the folder.
 - **The decryption is Chrome's on macOS.** A `v10` value is AES-128-CBC with a 16-space IV. The
   key is PBKDF2-HMAC-SHA1 of the Keychain's "Chrome Safe Storage" password, salt `saltysalt`, 1003

@@ -5018,7 +5018,9 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
     than each inventing its own. `source` says which table answered (`archive` or `live`) —
     carried through rather than discarded, because the two ages mean different things: an
     archived bucket's `at` is the calendar day the bucket covers, and a `readings` row's `at`
-    is the moment something last fetched or joined it.
+    is the moment something last fetched or joined it. `reading` is the `readings` row's own
+    figure wherever one is held, whichever table answered: the inventory band draws that one
+    for a card with no run, as it does for a card with one.
 
     A PLAIN READ, LIKE ITS PREDECESSOR: no socket, no run, no on-hand inventory anywhere in
     the walk. Still gated behind a press and not a mount, for the reason `#/revenue`'s own
@@ -5033,8 +5035,11 @@ def do_pipeline_price_now(skus: Sequence[str]) -> dict:
     out: Dict[str, dict] = {}
     for sku in skus:
         sku = str(sku)
-        said = _market_now(found.get(sku), [] if snapshot is None else snapshot.archive.for_sku(sku))
+        held = found.get(sku)
+        said = _market_now(held, [] if snapshot is None else snapshot.archive.for_sku(sku))
         if said is not None:
+            if held is not None and held.market:
+                said["reading"] = held.market
             out[sku] = said
     return {"prices": out}
 
@@ -9329,8 +9334,18 @@ def do_price_facts(sku: str) -> dict:
         try:
             directory = _open_run(leg)
             parsed = json.loads((directory / run_files.PRICING).read_text("utf-8"))
-        except (PipelineRefusal, OSError, ValueError):
+        # No such run, or a run with no prices file yet, holds nothing about the card.
+        except (PipelineRefusal, FileNotFoundError):
             continue
+        # A prices file that is there and cannot be read is a failure: skipped, the card would read as on no run.
+        except (OSError, ValueError) as exc:
+            files.log_cause("price facts", exc)
+            raise PipelineRefusal(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                "pricing_unreadable",
+                f"The prices file for run {leg} could not be read because {files.plain_cause(exc)}. "
+                "Match the run again to rewrite it.",
+            ) from None
         mine = [one for one in parsed.get("skus") or [] if str(one.get("sku")) == sku]
         if not mine:
             continue
@@ -10016,8 +10031,8 @@ def _scope_for_run(
     ):
         # THE DISPLAY NAME AND NOT THE KEY. `pokemon` is a registry key; `Pokémon` is what a
         # person calls the game, and CLAUDE.md's register rule is that an enum value is
-        # labelled rather than printed raw. This sentence is rendered verbatim on `#/runs`,
-        # so the raw key would be on screen.
+        # labelled rather than printed raw. This sentence is rendered verbatim on screen, so
+        # the raw key and a route would both show: the places are named in words.
         display = str(entry.get("display") or game)
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
@@ -10025,8 +10040,9 @@ def _scope_for_run(
             f"Every {display} card in a run has to name its set, and "
             f"{_unhinted_said(total, hinted, unresolved, reason, display)}. "
             f"{_widening_said(game, display)} "
-            f"Set the hint on the cards that lack one from #/inventory — open the box, "
-            f"Manage box, Set claims — or tick the sets on #/runs to ask for them anyway.",
+            f"Set the hint on the cards that lack one on Inventory — open the box, "
+            f"Manage box, Set claims — or tick the sets in Past Runs on Review to ask for "
+            f"them anyway.",
         )
 
     scope = tcg_export.Scope(category_id=category, set_ids=set_ids)

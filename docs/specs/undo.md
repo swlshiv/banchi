@@ -114,6 +114,7 @@ refuses `renumber_blocked` if any higher card in the drawer has sold, retired or
 block (D10 ruling 1).
 `app/src/server.ts`'s `removeCardInPlace` is the client half. The capture strip's rows carry the same press
 that `BoxBrowse.tsx`'s `CardOps` has. The slide is wanted, because the cards are still in the hand.
+The strip calls the press removing, so it sends `removing` and the refusals say remove. Inventory's say delete.
 
 `U` still undoes the newest capture. The strip lists the whole sitting, newest first, across drawers, in the
 order the hand took them (D164). The granular press sits beside it.
@@ -351,7 +352,8 @@ T7's `check_undo_until_built_on` proves each one.
 - **UN-2, screen half.** `getCaptureSitting()` runs once. It waits for the game registry, which is the one thing
   that can resolve a hydrated card's `game` key into a `GameEntry`. A second read would duplicate every row
   `shots` already holds. `undoNote` reads `capture_built_on` as it reads every other refusal: the server's own
-  sentence and code, unchanged. It also offers a "Manage box" button, named for the refused card's own box.
+  sentence and code, unchanged. It also offers an "Open on Inventory" button, which opens Inventory at the refused
+  card.
 
 ### 11.10 The sale, Review and Pricing screens
 

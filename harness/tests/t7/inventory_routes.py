@@ -2882,6 +2882,25 @@ def check_section_names(checks: Checks) -> None:
                   "control: a names save naming the box as it stands")
         _accepted(checks, port, "PUT", "/boxes/3", {"name": "Bulk"}, "control: a rename, which carries no layout,")
 
+    # TWO DIVIDERS MOVED IN ONE SAVE KEEP BOTH NAMES, also where one lands exactly on the other's old start.
+    for label, edit in (
+        ("to new starts", [1, 5, 10]),
+        ("the second onto the third's old start", [1, 8, 11]),
+        ("the third onto the second's old start", [1, 2, 4]),
+    ):
+        with isolated_home():
+            capture_server.do_create_box({"box": 3})
+            for _ in range(12):
+                capture_server.do_capture(capture_payload(3))
+            capture_server.do_put_box(3, {"sections": [1, 4, 8]})
+            capture_server.do_put_box(3, {"section_names": {"1": "A", "2": "B", "3": "C"}})
+            capture_server.do_put_box(3, {"sections": edit})
+            detail = capture_server.do_boxes()["boxes"][0]["sections_detail"]
+            checks.equal(
+                [(d["start"], d["name"]) for d in detail], list(zip(edit, ["A", "B", "C"])),
+                f"two dividers moved in one save, {label}: each section keeps its own name",
+            )
+
 
 def check_open_section(checks: Checks) -> None:
     """`POST /boxes/<box>/sections` — D10's divider, opened one at a time at the rig.

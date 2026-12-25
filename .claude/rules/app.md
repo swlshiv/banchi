@@ -110,5 +110,5 @@ Fulfiller's. The shell has these parts:
   `banchi.orders.last-check`.
   `app/eslint.config.js` bans `localStorage` outside `useCamera.ts` and `deviceMemory.ts`.
 
-  `sessionStorage` is a separate store. It holds `banchi.session.captureId`, `banchi.session.homeDeck` (the Home deck already played this sitting), `banchi.run-scope` (D39, a run's scope is a selection handed off) and `banchi.session.fulfiller` (the Fulfiller's undo list, card in hand and sale being written, D27, session state is device-local).
+  `sessionStorage` is a separate store. It holds `banchi.session.captureId`, `banchi.session.pendingDivider` (the divider `U` still takes back), `banchi.session.homeDeck` (the Home deck already played this sitting), `banchi.run-scope` (D39, a run's scope is a selection handed off) and `banchi.session.fulfiller` (the Fulfiller's undo list, card in hand and sale being written, D27, session state is device-local).
   The `storage keys` row of `make docs-audit` reconciles this roster (D27).

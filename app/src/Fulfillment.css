@@ -1202,6 +1202,7 @@
 }
 .fulfillment-panel,
 .ff-receipt {
+  --ff-receipt-top: var(--bn-4);
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -1209,15 +1210,28 @@
   align-items: center;
   column-gap: var(--bn-4);
   row-gap: var(--bn-3);
-  padding: var(--bn-4) var(--bn-5);
-  animation: bn-page-in var(--bn-t-slow) var(--bn-ease-out) backwards;
+  padding: var(--ff-receipt-top) var(--bn-5) var(--bn-4);
+  animation: ff-receipt-in var(--bn-t-slow) var(--bn-ease-out) backwards;
+}
+/* The receipt rises into the sheet by its padding, not by a transform: a moved box adds to the sheet's scroll length, and
+   a scroll bar that always shows flashes for it. The X rises with it. */
+@keyframes ff-receipt-in {
+  from {
+    opacity: 0;
+    padding-top: calc(var(--ff-receipt-top) + var(--bn-rise));
+    padding-bottom: calc(var(--bn-4) - var(--bn-rise));
+  }
+}
+@keyframes ff-receipt-x-in {
+  from { top: calc(var(--bn-2) + var(--bn-rise)); }
 }
 /* NO CLOCK (UN-5, finding #1): the fade a toast used to do is gone, so this is the one way
    back. `Undo` already sits in the grid's own top-right corner, so this reserves a strip
    ABOVE the triad rather than sharing its corner — a shared corner touched `Undo` closer
    than the 12px gap floor every pair of controls on this screen keeps. */
-.ff-receipt { padding-top: calc(var(--bn-4) + 44px + var(--bn-2)); }
+.ff-receipt { --ff-receipt-top: calc(var(--bn-4) + 44px + var(--bn-2)); }
 .ff-receipt-dismiss {
+  animation: ff-receipt-x-in var(--bn-t-slow) var(--bn-ease-out) backwards;
   position: absolute;
   top: var(--bn-2);
   right: var(--bn-2);

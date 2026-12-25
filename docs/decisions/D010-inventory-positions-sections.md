@@ -61,7 +61,7 @@ Departs from: the ruling above keeps a section only when a card was in it. Here 
 
 ### Capture asks about a new section after a pause
 
-After more than 10 cards in one section and a pause of 10 seconds, Capture asks whether to start a new section. It never presses `S`. Built: `app/src/CaptureScreen.tsx` `askShown` draws it in the note line's own cell, `SECTION_ASK_CARDS` and `SECTION_ASK_PAUSE_MS` hold the numbers. Not Now hides it until 10 more cards in that section, and a new section or a box change clears Not Now.
+After more than 10 cards in one section and a pause of 10 seconds, Capture asks whether to start a new section. It never presses `S`. It waits while the note line says an `S` started no section. Built: `app/src/CaptureScreen.tsx` `askShown` draws it in the note line's own cell, `SECTION_ASK_CARDS` and `SECTION_ASK_PAUSE_MS` hold the numbers. Not Now hides it until 10 more cards in that section, and a new section or a box change clears Not Now.
 
 ### The rule governs the INDEX; the label is a view
 
