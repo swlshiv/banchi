@@ -646,7 +646,12 @@ _ENV_WORD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 #: The one hook Claude Code runs narrowed by an environment prefix: the file and bash-c clauses
 #: alone (D171). The row expects the prefix on the entry.
 NARROWED_ENV = "BANCHI_SILENT_WRITE_ONLY=file,bash-c "
-NARROWED_HOOK = ("PreToolUse", "Bash", "scripts/silent-write-guard.py --hook")
+NARROWED_HOOK = ("PreToolUse", "Bash", "silent-write-guard.py --hook")
+
+#: The one way a hook names its script (`scripts/run-hook.sh`): anchored to the project folder, so a
+#: session in a subfolder still runs it.
+RUN_HOOK = "scripts/run-hook.sh"
+HOOK_LEAD = f'"{PROJECT_DIR_PREFIX}{RUN_HOOK}" '
 
 
 def _hook_triples(data: object) -> Set[Tuple[str, str, str]]:
@@ -713,7 +718,7 @@ def check_claude_hooks(report: Report) -> None:
     # The silent-write hook carries its prefix exactly. Any other spelling of it runs clauses the
     # shared layer already owns (D171).
     event, matcher, bare = NARROWED_HOOK
-    narrowed = (event, matcher, NARROWED_ENV + bare)
+    narrowed = (event, matcher, NARROWED_ENV + HOOK_LEAD + bare)
     for triple in sorted(claude_triples):
         if bare in triple[2] and triple != narrowed:
             findings.append(Finding(".claude/settings.json",
@@ -728,7 +733,17 @@ def check_claude_hooks(report: Report) -> None:
         script = words[0].strip('"') if words else ""
         # A hook that must not resolve against the session's cwd names its project root
         # (worktree-create.sh: a tree cut before the script existed had no copy).
+        if script and not script.startswith(PROJECT_DIR_PREFIX):
+            findings.append(
+                Finding(
+                    ".claude/settings.json",
+                    f"the {event} hook runs `{command}` by a relative path; start it with `{HOOK_LEAD.strip()}`.",
+                )
+            )
+            continue
         script = script.removeprefix(PROJECT_DIR_PREFIX)
+        if script == RUN_HOOK and len(words) > 1:
+            script = "scripts/" + words[1]
         if script and not exists(ROOT / script):
             findings.append(
                 Finding(
