@@ -7806,7 +7806,7 @@ def do_pricing_ticks(payload: dict) -> dict:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "ticks_invalid", "The drop list holds TCGplayer ids.")
     with files.exclusive(files.inventory_dir()):
         held = corpus.read_ticks()
-        corpus.change_ticks(keep, drop)
+        corpus.change_ticks(keep, [])
         ticks_file = str(corpus.ticks_path())
         _DROPPED_TICKS.update((ticks_file, sku) for sku in drop if sku in held)
         _DROPPED_TICKS.difference_update((ticks_file, sku) for sku in keep)
