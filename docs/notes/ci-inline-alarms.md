@@ -1,0 +1,1 @@
+- ci-inline-alarms: `dropped-start-alarm.yml`, `nightly-alarm`, the Mac `alarm` job and the demo `alarm` job are local scripts beside claude-settings' `actions/ci-alarm`. The shared action also alarms on a red main run, so it would post twice beside the three job alarms. Moving all four to it is one change, not four. Seen: 2026-12-25 x1
