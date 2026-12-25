@@ -312,6 +312,7 @@ import base64
 import binascii
 import contextlib
 import errno
+import functools
 import hashlib
 import json
 import os
@@ -338,7 +339,7 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 # `make server` runs this by path, so sys.path[0] is server/ and the project packages are
@@ -4058,7 +4059,20 @@ def do_inventory_copies(
 JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
 
 
-def _unbind_join_match(snapshot, key: str, changed) -> None:
+def _join_set_names(snapshot) -> Callable[[str, str], Tuple[str, ...]]:
+    """`(game, product line)` -> the sets a corrected set hint is read against: those the SKU table has
+    read for the line, and those the game's saved exports name. Make one for each write: it reads each
+    pair once, because both reads are whole and the write holds the store's lock."""
+
+    @functools.lru_cache(maxsize=None)
+    def names(game: str, product_line: str) -> Tuple[str, ...]:
+        table = snapshot.skus.entries.select(("set_name",), product_line=product_line)
+        return tuple(sorted({name for _sku, (name,) in table} | set(setnames.known_sets(game))))
+
+    return names
+
+
+def _unbind_join_match(snapshot, key: str, changed, set_names: Callable[[str, str], Tuple[str, ...]]) -> None:
     """A claim a join reads was corrected on a card a join bound, and now disagrees with the SKU's own
     game, set, rarity or finish: the binding goes, and the card waits in Review for the next join or a
     person. A claim that agrees leaves it. A SKU a person chose stays. So does the SKU of a copy that
@@ -4071,12 +4085,10 @@ def _unbind_join_match(snapshot, key: str, changed) -> None:
     if not claimed:
         return
     row = snapshot.skus.entries.get(card.sku)
-    if row is not None:
-        # THE GAME'S SETS: those the SKU table has read, and those its saved exports name.
-        table = snapshot.skus.entries.select(("set_name",), product_line=row.product_line)
-        known = {name for _sku, (name,) in table} | set(setnames.known_sets(card.game or games.DEFAULT_GAME))
-        if not claims_disagree(card, row, claimed, sorted(known)):
-            return
+    if row is not None and not claims_disagree(
+        card, row, claimed, set_names(card.game or games.DEFAULT_GAME, row.product_line)
+    ):
+        return
     listing = snapshot.inventory.listings.get(card.sku)
     out = run_resolve._out_for(listing, None, run_resolve._rows_for(snapshot.inventory, [card.sku])[card.sku])[0] or 0
     others = [
@@ -4249,7 +4261,7 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         # shape also carries both fields from one PUT without a second event.
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
-            _unbind_join_match(snapshot, key, changed)
+            _unbind_join_match(snapshot, key, changed, _join_set_names(snapshot))
 
         body = _card_summary(snapshot.inventory, card, created=False)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
@@ -4414,6 +4426,8 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
         applied: List[Tuple[int, str, dict]] = []
         unchanged = 0
         sidecars = 0
+        # ONE COMPLETION FOR EACH GAME, not one a card: it looks at every saved export, under the lock.
+        resolve_hint = functools.lru_cache(maxsize=None)(_resolve_set_hint)
         for at, key, card in targets:
             fields = dict(incoming)
             if "variant" in payload:
@@ -4436,7 +4450,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
             # (D213,
             # "the two `set_hint` patch paths".)
             if fields.get("set_hint"):
-                fields["set_hint"] = _resolve_set_hint(
+                fields["set_hint"] = resolve_hint(
                     fields["set_hint"], incoming.get("game", card.game)
                 )
             changed = {}
@@ -4465,9 +4479,10 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
                 )
                 sidecars += 1
 
+        set_names = _join_set_names(snapshot)
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
-            _unbind_join_match(snapshot, key, changed)
+            _unbind_join_match(snapshot, key, changed, set_names)
 
     _requeue_free_read([key for _at, key, _changed in applied])
 

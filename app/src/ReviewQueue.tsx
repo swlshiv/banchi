@@ -301,7 +301,7 @@ function sentence(entry: QueueEntryWire): Segment[] {
       return [say('This card has no box or index recorded — this screen can\'t say where it is.')]
 
     case 'claim_changed':
-      return [say('A claim on this card changed, so its listing came off. Press Join again on its run, or pick the listing here.')]
+      return [say('A claim on this card changed, so its listing came off. Press Join Again on its run, or pick the listing here.')]
 
     case 'game_changed':
       return [say('The game on this card changed after it was read, so that answer is not used. Search for its listing here.')]

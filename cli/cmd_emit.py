@@ -296,7 +296,7 @@ def _refuse_unjoined(run_dir, missing, inventory, say) -> None:
     _refused(
         say,
         f"Run {run_dir.name} has to be joined again for {places}{more}, so nothing was sent. "
-        f"Press Join again on that run, then send.",
+        f"Press Join Again on that run, then send.",
         join={
             "run": run_dir.name,
             "places": named,

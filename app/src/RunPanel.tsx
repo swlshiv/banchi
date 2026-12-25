@@ -1434,7 +1434,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     `_unbind_join_match`). */}
                 {detail.phase !== 'join' && detail.phase !== 'emit' ? null : (
                   <p className="runs-step-lede">
-                    Fixed a rarity or a finish on Inventory? Press Join again. It is free. A listing you chose yourself, or
+                    Fixed a rarity or a finish on Inventory? Press Join Again. It is free. A listing you chose yourself, or
                     one whose copy may be at TCGplayer, does not change.
                   </p>
                 )}
@@ -1552,7 +1552,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     disabled={busy !== null}
                     onClick={() => void doStep('join', { reviewBelowConfidence: reviewBelow })}
                   >
-                    Join again
+                    Join Again
                   </Button>
                   <FileButton
                     label="Join with an export…"
