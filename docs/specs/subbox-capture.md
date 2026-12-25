@@ -308,7 +308,9 @@ the note also names which later sections renumbered. It reads "Sections 3 to 5 a
 6." The strip re-reads `GET /capture/sitting` and patches each shot's own `label`, `section`
 and `card` by key (`refreshShotLabels`). A mid-box S renumbers every later section. A stored
 label is rendered at read time (D58), so it goes stale the instant the divider ahead of it
-moves.
+moves. So at the answer each shot in a later section takes its new section number, drops its
+label and keeps its card number, and a failed read leaves no old section to draw or to
+compare. A U that takes a mid-box divider out does the same the other way.
 
 **U after S** carries the divider's own key, `pendingDivider.div`, sent through
 `closeSection(box, div)`. `div` is `null` only when a response carried no
