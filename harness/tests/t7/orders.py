@@ -1986,12 +1986,13 @@ def check_order_ledger(checks: Checks) -> None:
         checks.equal(
             sorted(row.keys()),
             ["at", "by_hand", "closed_at", "closed_reason", "copies", "fulfilled",
-             "kind", "reason"],
+             "kind", "reason", "shipped_said"],
             "the stored row is COUNTS, its capture ids, stamps and the operator's own "
-            "words — and still not one position. D113 added five keys to this row and "
+            "words — and still not one position. D113 added keys to this row and "
             "this assertion is what made that a decision rather than a drift: `by_hand` "
             "and `reason` are the hand-fill, `closed_at`/`closed_reason` the stand-down, "
-            "`kind` the operator's claim. Every one is a fact about the LINE; none is a "
+            "`kind` the operator's claim, `shipped_said` a \"Shipped elsewhere\" press over "
+            "a line that owed nothing. Every one is a fact about the LINE; none is a "
             "slot, which is the property this roster exists to hold",
         )
         checks.equal(

@@ -4654,9 +4654,10 @@ def check_mark_sold(checks: Checks) -> None:
     )
     checks.equal(
         capture_server.SOLD_FIELDS,
-        ("undo", "still_here", "cid"),
-        "and mark-sold's whole body is the undo and its \"still here\" form (UN-7) plus the "
-        "cid the sale aims by: the position is in the path and the state is a constant",
+        ("undo", "still_here", "cid", "state_at"),
+        "and mark-sold's whole body is the undo and its \"still here\" form (UN-7), the "
+        "cid the sale aims by and the state_at an undo names its sale by: the position is "
+        "in the path and the state is a constant",
     )
 
     # ROUTING, and specifically that the sale does not shadow the two verbs already living

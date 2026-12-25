@@ -5863,8 +5863,9 @@ test('UN-7 — a sale built on is refused, and "This card is still here" is a di
 
   const calls = wire.filter((entry) => entry.path === '/inventory/2/4/sold')
   expect(calls).toHaveLength(2)
-  expect(calls[0]?.body).toEqual({ cid: NO_CID, undo: true })
-  expect(calls[1]?.body).toEqual({ cid: NO_CID, still_here: true })
+  const state_at = CARDS['2/4']!.state_at
+  expect(calls[0]?.body).toEqual({ cid: NO_CID, undo: true, state_at })
+  expect(calls[1]?.body).toEqual({ cid: NO_CID, still_here: true, state_at })
 })
 
 test('UN-7 finding #4 — "still here" reads the server\'s own order_effect, never one guessed sentence for all three facts', async ({
