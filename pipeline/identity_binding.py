@@ -267,9 +267,9 @@ def _departure(lines: Sequence[Mapping[str, object]], before: int, old: str, new
     where one is given. -1 where none says so."""
     for at in range(before - 1, -1, -1):
         line = lines[at]
-        if line.get("event") == MOVED and line.get("position") == old and line.get("moved_to"):
-            if new is None or line.get("moved_to") == new:
-                return at
+        moved_to = line.get("moved_to")
+        if line.get("event") == MOVED and line.get("position") == old and moved_to and new in (None, moved_to):
+            return at
     return -1
 
 
