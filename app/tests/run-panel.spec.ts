@@ -1075,10 +1075,12 @@ for (const run of [
   { name: 'no card was answered before it', sent: 5, before: 0, said: '5 cards read' },
   /* Three cards: one answered before, and one of the two the run was over was never sent. */
   { name: 'one card was answered before it and one was never sent', sent: 2, batched: 1, before: 1, said: '1 card sent to be read, 1 already answered' },
+  { name: 'the free reader matched cards and one was answered before it', sent: 4, matched: 4, before: 1, said: '4 cards matched free, 1 already answered' },
 ]) {
   test(`a finished read where ${run.name} counts what it sent`, async ({ page }) => {
     const done = { phase: 'join', joined: false, counts: { cards_in: 5 }, photographed: run.sent, batched: run.batched }
-    await open(page, { runs: [runRow(done)], detail: { ...done, already_answered: run.before } })
+    const free = run.matched === undefined ? {} : { manifest: { flags: { engine: 'marqo-b' }, matched: run.matched } }
+    await open(page, { runs: [runRow(done)], detail: { ...done, ...free, already_answered: run.before } })
     await openRun(page)
     const step = await identifyStep(page)
     await expect(step.locator('.runs-step-summary')).toHaveText(run.said)
@@ -1971,21 +1973,23 @@ test('the run picker’s rows carry each run’s card count and time', async ({ 
     runRow({ run, created_at, photographed: sent, counts: { cards_in: cards }, answered })
   /* The first run answered 40 cards and 3 failed before the join, so picking it takes 40. The second has no
      `answered`, and states the join's count. The third sent nothing: picking it takes the cards of its press.
-     The fourth holds no answers yet. */
+     The fourth holds no answers yet. The fifth sent nothing and recorded no cards. */
   await open(page, {
     runs: [
       row('2026-08-24-box9-01', '2026-08-24T18:12:00+00:00', 0, 37, 40),
       row('2026-08-24-box9-02', '2026-08-24T18:45:00+00:00', 58, 58),
       runRow({ run: '2026-08-24-box9-03', created_at: '2026-08-24T19:05:00+00:00', counts: {}, nothing_sent: 7, answers_not_in: false }),
       runRow({ run: '2026-08-24-box9-04', created_at: '2026-08-24T19:20:00+00:00', counts: {}, answers_not_in: true }),
+      runRow({ run: '2026-08-24-box9-05', created_at: '2026-08-24T19:35:00+00:00', counts: {}, phase: 'failed', nothing_sent: null, answers_not_in: false }),
     ],
   })
   await openComposer(page)
   await page.locator('.runs-starts').getByRole('button', { name: 'A previous run’s cards' }).click()
   await page.locator('.runs-composer').getByRole('button', { name: /Pick one/ }).click()
   const options = page.getByRole('listbox').getByRole('option')
-  await expect(options).toHaveCount(4)
-  const [first = '', second = '', unsent = '', notIn = ''] = await options.allInnerTexts()
+  await expect(options).toHaveCount(5)
+  const [first = '', second = '', unsent = '', notIn = '', unnamed = ''] = await options.allInnerTexts()
+  expect.soft(unnamed, 'a run that sent nothing and recorded no cards says so').toContain('nothing sent')
   expect.soft(unsent, 'a run that sent nothing counts its press and says so').toMatch(/\b7 cards\b[\s\S]*nothing sent/)
   expect.soft(notIn, 'a run with no answers yet says so').toContain('answers not in')
   expect.soft(first, 'control: an answered run says neither').not.toMatch(/nothing sent|answers not in/)
@@ -1997,7 +2001,7 @@ test('the run picker’s rows carry each run’s card count and time', async ({ 
   expect(first.match(clock)?.[0]).not.toBe(second.match(clock)?.[0])
 })
 
-const NOT_IN = 'Its answers are not in yet. Its Identify step shows how far the read got.'
+const NOT_IN = 'Its answers are not in. Its Identify step shows how far the read got.'
 
 /** Picks a run whose answers are not in as the selection and checks its cost: the server refuses it. */
 async function refusedRunCheck(page: Page) {
@@ -2037,6 +2041,20 @@ test('a run whose answers are not in is refused in its own words, with a press t
   await expect(page.locator('.runs-composer')).toBeHidden()
   await expect(page.locator('.runs-detail-panel')).toBeVisible()
   await expect.poll(() => detailReads.at(-1), { message: 'the run opened is the refused one' }).toBe('2026-08-24-box9-02')
+
+  /* The answers come in while the sheet is shut: the next opening reads the runs again and repeats no refusal. */
+  await page.route(/\/pipeline\/runs$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const runs = ['2026-08-24-box9-01', '2026-08-24-box9-02'].map((run, at) =>
+      runRow({ run, created_at: `2026-08-24T18:${at}5:00+00:00`, answered: at === 1 ? 33 : 40, answers_not_in: false }),
+    )
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ runs }) })
+  })
+  await page.locator('.runs-actions').getByRole('button', { name: /^Identify/ }).click()
+  await expect(page.locator('.runs-composer')).toBeVisible()
+  await expect.soft(page.locator('.runs-composer .bn-notice').filter({ hasText: NOT_IN }), 'the shut sheet’s refusal is not repeated').toHaveCount(0)
+  await page.locator('.runs-stages').getByRole('button', { name: 'Cards' }).click()
+  await expect(page.locator('.runs-composer .runs-pick-said'), 'the picked run’s row is read again').toContainText('33 cards')
 })
 
 test('a refusal about one run is not said of the next run picked', async ({ page }) => {
@@ -5359,8 +5377,10 @@ test('a joined free run settles what neither queue holds: second-look total less
   await open(page, {
     detail: {
       joined: true,
-      counts: joinedCounts({ held: 2, main: 1, parked: 1, out: 1 }),
-      manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(6) },
+      counts: joinedCounts({ held: 2, main: 1, parked: 1, out: 2 }),
+      /* 9/7 was never sent and 9/8 was given back, so neither got a second look. The join's `paid_read_out`
+         counts 9/7 and not 9/8. */
+      manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(8), not_sent: ['9/7'], left_waiting: ['9/8'] },
     },
   })
   await openFreeRun(page)
