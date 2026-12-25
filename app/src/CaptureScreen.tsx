@@ -127,6 +127,9 @@ const STALE_PICK_NOTE: Record<'gone', string> = {
 /** A pick pressed while the box row lags moves nothing. It stands until the next pick or capture, so a read that
  *  lands after the press does not take the word away. */
 const UNREAD_PICK_NOTE = 'Not changed'
+/** A frame that failed with no words of its own. Its steps begin with Resume, which a stop over a photo that cannot be
+ *  sent does not offer, so that stop leaves this sentence out. */
+const CAMERA_GAVE_NOTHING = 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.'
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
@@ -4044,7 +4047,7 @@ export function CaptureScreen() {
         if (!own) console.error('The camera frame could not be taken.', err)
         haltOnFailure({
           where: 'camera',
-          text: own ? err.message : 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.',
+          text: own ? err.message : CAMERA_GAVE_NOTHING,
           code: null,
         })
         return
@@ -5648,10 +5651,12 @@ export function CaptureScreen() {
     askSnooze.box === box &&
     askSnooze.section === pickedSection?.section &&
     askCards < askSnooze.count + SECTION_ASK_CARDS
-  /* The ask covers the note line, so it also waits while that line says an S did not start a section. */
+  /* The ask covers the note line, so it also waits while that line says an S did not start a section, or keeps the
+   * step for a card set aside. */
   const sectionFault = sectionNote !== null && !sectionNote.done && !sectionNote.quiet
   const askShown =
     !sectionFault &&
+    kept?.box !== box &&
     askPauseRan &&
     captureTick > 0 &&
     box !== null &&
@@ -6623,7 +6628,9 @@ export function CaptureScreen() {
                   : (haltCodeInfo?.headline ?? 'Captures stopped — check whether that card was recorded.')}
               </h2>
               {/* THE CAMERA'S OWN INSTRUCTION, in the open: it says what to do, and no server said it. */}
-              {halt.where === 'camera' ? <p className="capture-halt-message">{halt.text}</p> : null}
+              {halt.where === 'camera' && (way === null || halt.text !== CAMERA_GAVE_NOTHING) ? (
+                <p className="capture-halt-message">{halt.text}</p>
+              ) : null}
               <p className="capture-halt-message">
                 {halt.where === 'camera'
                   ? `Set aside the card at the lens and check the camera feed${way === null ? ' before you resume' : ''}.`

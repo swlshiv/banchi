@@ -3768,6 +3768,26 @@ async function keptAfterLandedS(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
 }
 
+/* The step sends the person back to the full section, which is where the pause brings the question. */
+test('a card set aside keeps its step in view when the pause would ask for a new section', async ({ page }) => {
+  await page.clock.install()
+  await open(page, { spans: sectionsHolding([5, 5, 12]) })
+  await motionOn(page)
+  await oneSavedOneDropped(page, capturePosts(page))
+  await page.keyboard.press('s')
+  await expect(sectionRow(page)).toContainText('Section 4 of 4')
+  await expect(sectionNoteLine(page)).toContainText('from card')
+  await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+  await expect(stageWarn(page)).toHaveCount(0)
+  await page.keyboard.press('[')
+  await expect(sectionRow(page)).toContainText('Section 3 of 4')
+  await page.clock.runFor(10_000)
+  await afterPaint(page) // the question the pause brings is drawn by now
+  await expect(page.getByText('Start a new section?'), 'the question covers the step for the card set aside').toBeHidden()
+  await expect(sectionNoteLine(page)).toBeVisible()
+  await expect(sectionNoteLine(page)).toContainText('the card from before S if you have not')
+})
+
 test('a later S leaves each set-aside card its own section, and U on that divider keeps them', async ({ page }) => {
   await keptAfterLandedS(page)
   await expect.soft(sectionNoteLine(page), 'the kept line does not hold the ask for the card after S to a card not fed').toContainText(
