@@ -2905,7 +2905,7 @@ def _take_out(writable, offer: Dict[str, int], record: dict, stamp: str) -> int:
     is the send taken back, so its own later-send copies are the ones that leave the claim."""
     moved = 0
     for sku, count in offer.items():
-        out = _bump_back(writable, {sku: count}, stamp)
+        out = _bump_back(writable, {sku: count})
         moved += out
         listing = writable.inventory.listings.get(sku)
         if listing is None or out >= count:
