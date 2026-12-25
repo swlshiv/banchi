@@ -2444,7 +2444,7 @@ def _run(args, say) -> int:
             sending=False,
             resent=[],  # places in `may_be_billed` that a batch of this send has taken since
             left_waiting=[],  # places a collect gave back with no answer
-            uncounted=[],  # places no open count holds: a failed read, or a card gone before its save
+            uncounted=[],  # places no open count holds: a failed read, a card gone before its save, a free match
             second_read_due={},
             written=[],
             # A matched run's read stays open: without it the earlier match reads as finishing this send.
@@ -2529,9 +2529,20 @@ def _run(args, say) -> int:
     def not_sent_places() -> set:
         return set(run_dir.manifest.get("not_sent") or [])
 
-    def note_sent(sent) -> None:
+    def note_sent(sent, unsaved: Sequence[Item] = ()) -> None:
+        """Record the cards a paid create is about to name, and `unsaved`, the free reader's matches
+        beside them. From here an open count holds each card of `sent`, so none of them is given back
+        any more. None holds an `unsaved` one, and `uncounted` says so: a later press that reads it
+        takes nothing off the cards still out (`server/pipeline_routes.py` `_read_since`)."""
+        places = {i.key for i in sent}
         sent_games.update({i.key: i.game for i in sent})
-        run_dir.set(sent_games=sent_games, not_sent=sorted(not_sent_places() - {i.key for i in sent}))
+        held = run_dir.manifest
+        run_dir.set(
+            sent_games=sent_games,
+            not_sent=sorted(not_sent_places() - places),
+            left_waiting=sorted(set(held.get("left_waiting") or []) - places),
+            uncounted=sorted(set(held.get("uncounted") or []) - places | {i.key for i in unsaved}),
+        )
 
     def note_not_sent(cards, custom_ids) -> List[Item]:
         """Record the cards of `cards` that no create was taken for. A definite outcome only."""
@@ -2576,9 +2587,6 @@ def _run(args, say) -> int:
             billed_again = places & set(run_dir.manifest.get("may_be_billed") or [])
             if billed_again:
                 counted["resent"] = sorted(billed_again | set(run_dir.manifest.get("resent") or []))
-            for name in ("left_waiting", "uncounted"):
-                if run_dir.manifest.get(name):
-                    counted[name] = sorted(set(run_dir.manifest[name]) - places)
             on_submit(batch_id, **counted)
             # A card sent for a second read is counted as out until that read is in.
             read, out, unsent = open_counts()
@@ -2670,7 +2678,7 @@ def _run(args, say) -> int:
         resume with answers in hand: nothing is given back here, as its save lets go of what it
         writes and holds the rest."""
         nonlocal usage_in, usage_out
-        note_sent(cards)
+        note_sent(cards, read_free)
         rounds = len(run_dir.batch_ids)
         read_before = (run_dir.manifest.get("counts") or {}).get("cards_read", 0)
         # True from here until the outcome is recorded: a process killed during the create leaves it.
