@@ -402,21 +402,41 @@ function MatchPrepare({
   const running = state.running || preparing
   const progress = state.progress
   const download = byteSize(state.model_bytes)
+  /* A Prepare that ends well can still leave sets out, for two causes. A set the catalog holds under no matching name
+     stays out however often it is asked, so its sentence names no press. A card list that could not be read may be
+     read by another press, so that sentence names it and comes last, beside the button. */
+  const absent = running ? [] : (progress?.absent ?? [])
+  const lacking =
+    absent.length === 0
+      ? ''
+      : ` ${nounCount(absent.length, 'set')} ${absent.length === 1 ? 'was' : 'were'} not found by name in the card catalog, so ${absent.length === 1 ? 'its' : 'their'} cards are not matched for free: ${absent.join(', ')}.`
+  const unresolved = running ? 0 : (progress?.unresolved ?? 0)
+  const missed =
+    unresolved === 0
+      ? ''
+      : ` The card ${unresolved === 1 ? 'list' : 'lists'} for ${nounCount(unresolved, 'set')} could not be read. Press ${state.ready ? 'Refresh stock photos' : 'Prepare matching'} to try again.`
   const line =
     progress !== null && running
       ? progress.phase === 'model'
         ? `Downloading, ${progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0}%`
         : `Reading stock photos, ${progress.done} of ${progress.total} sets`
       : null
-  if (state.ready && !running) {
+  /* A READY READER STAYS READY WHILE IT REFRESHES: the one-time setup is for a reader that cannot match yet. */
+  if (state.ready) {
     return (
       <div className="runs-match-ready">
         <p className="run-step-fine">
           Ready. {count(state.fingerprints)} stock photos read
-          {(state.no_image ?? 0) > 0 ? `, ${state.no_image} printings have none` : ''}.
+          {(state.no_image ?? 0) > 0 ? `, ${nounCount(state.no_image ?? 0, 'printing')} ${state.no_image === 1 ? 'has' : 'have'} none` : ''}.
+          {(state.unreadable ?? 0) > 0
+            ? ` ${nounCount(state.unreadable ?? 0, 'stock photo')} could not be read yet and ${state.unreadable === 1 ? 'is' : 'are'} asked again.`
+            : ''}
           {typeof state.matched === 'number' ? ` ${nounCount(state.matched, 'card')} matched for free so far.` : ''}
+          {running && progress !== null && progress.phase !== 'model' && progress.total > 0 ? ` ${line}.` : ''}
+          {lacking}
+          {missed}
         </p>
-        <Button size="sm" variant="quiet" onClick={onPrepare}>
+        <Button size="sm" variant="quiet" busy={running} disabled={running} onClick={onPrepare}>
           Refresh stock photos
         </Button>
       </div>
@@ -437,6 +457,8 @@ function MatchPrepare({
         : progress?.state === 'failed'
           ? progress.message
           : `A ${download} download, then a read of the stock photos for the sets you hold and every Riftbound set. It costs nothing and keeps going if you close this sheet.`}
+      {lacking}
+      {missed}
       {trouble !== null ? <span> {trouble}</span> : null}
     </Notice>
   )

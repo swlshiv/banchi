@@ -144,6 +144,13 @@
   min-block-size: 1lh;
   color: var(--bn-ink-3);
   font-size: var(--bn-fs-md);
+  line-height: var(--bn-lh-snug);
+}
+/* Beside the presses the line wraps in its own column and never pushes them out of the band: two of its lines fit
+   one press's height. Below this width it has a row of its own. */
+@media (min-width: 1200px) {
+  .review-band-foot { flex-wrap: nowrap; }
+  .review-band-health { flex: 1 1 0; min-inline-size: 0; }
 }
 /* THE SET-NAMED LINE IS A BUTTON (`ReviewBandSheet.tsx`). Its face is one text line, so the health row keeps its height (D313);
    the 40px thumb floor is a `::before` that grows the hit area only, as the kit's icon button does (D117). */
@@ -1241,6 +1248,25 @@
 }
 .review-recheck-safe .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-ink-4); }
 .review-recheck-safe strong { color: var(--bn-ink-2); font-weight: 700; }
+
+/* One link for each run that holds moved cards. The whole row is the press. */
+.review-recheck-runs p { margin: 0; font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
+.review-recheck-runs ul { list-style: none; margin: var(--bn-2) 0 0; padding: 0; border-block-start: 1px solid var(--bn-line); }
+.review-recheck-runs li { border-block-end: 1px solid var(--bn-line); }
+.review-recheck-runs a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bn-3);
+  min-block-size: 40px;
+  padding: var(--bn-1);
+  font-size: var(--bn-fs-md);
+  color: var(--bn-ink);
+}
+.review-recheck-runs a:hover { box-shadow: inset 0 0 0 100vmax var(--bn-hover); }
+.review-recheck-runs a:focus-visible { outline-offset: -2px; }
+.review-recheck-runs a > span:first-child { text-decoration: underline; }
+.review-recheck-runs-count { flex: none; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 
 .review-recheck-status {
   display: flex;
