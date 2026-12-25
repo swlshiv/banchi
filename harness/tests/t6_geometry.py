@@ -799,4 +799,100 @@ def _model_cases(c, Image, ImageDraw) -> Result:
         c.ok(prev_rect == want_rect,
              "the preview's cut equals the run's cut when the model box is refused and detect_card finds the card",
              f"preview {prev_rect} against run {want_rect}")
+
+        # 8g. A MODEL BOX THAT STOPS SHORT OF THE COLLECTOR NUMBER. A landscape card whose box is
+        # thinner than any card: too large to refuse, so the bytes a paid read sends lose the number.
+        number_rgb, side_rgb = (20, 200, 60), (200, 30, 200)
+        cx, cy, cw8, ch8 = 20, 292, 860, 616
+        battle = Image.new("RGB", (900, 1200), BACKGROUND_RGB)
+        pen = ImageDraw.Draw(battle)
+        pen.rectangle([cx, cy, cx + cw8 - 1, cy + ch8 - 1], fill=CARD_RGB)
+
+        def _mark(x0, y0, x1, y1, fill):
+            pen.rectangle([cx + int(cw8 * x0), cy + int(ch8 * y0), cx + int(cw8 * x1), cy + int(ch8 * y1)], fill=fill)
+
+        _mark(0.06, 0.88, 0.30, 0.95, number_rgb)
+        _mark(0.02, 0.30, 0.09, 0.55, side_rgb)
+        _mark(0.45, 0.15, 0.92, 0.60, TITLE_RGB)
+        # A second number mark, in the card's black border below the printed frame, where the outline
+        # finder stops: past the model's 4% margin and inside the outline finder's own 8%.
+        border_rgb = (20, 90, 200)
+        pen.rectangle([cx + int(cw8 * 0.06), cy + ch8 + 30, cx + int(cw8 * 0.50), cy + ch8 + 45], fill=border_rgb)
+        battlefield = work / "battlefield.jpg"
+        battle.save(battlefield, quality=95)
+
+        def _box(left, top, right, bottom, method):
+            return geometry.CardBox(
+                angle=0.0, left=left / 900, top=top / 1200, right=right / 900, bottom=bottom / 1200,
+                fill=0.9, aspect=min(right - left, bottom - top) / max(right - left, bottom - top), method=method,
+            )
+
+        def _sent(prepared):
+            return Image.open(io.BytesIO(prepared.data))
+
+        short_box = _box(cx, cy, cx + cw8, cy + int(ch8 * 0.8), "dfine")
+        outline = geometry.detect_card(battlefield)
+        c.ok(
+            outline is not None and outline.bottom * 1200 >= cy + ch8 * 0.95 and outline.top * 1200 <= cy + 8,
+            "fixture: the outline finder boxes the whole landscape card, number strip included",
+            str(outline),
+        )
+        c.ok(images_mod.crop_refusal(battlefield, short_box) is None,
+             "fixture: crop_refusal lets the short model box through")
+        with mock.patch.object(card_box, "model_card", lambda *_a, **_k: short_box):
+            sent = _sent(images_mod.prepare_located(battlefield)[1])
+            preview_jpeg = images_mod._preview_compute(battlefield)[1]
+        share = _share(np, sent, number_rgb)
+        c.ok(share > 0.005, "the bytes a paid read sends hold the collector number when the model box is short",
+             f"{share:.4f} of the sent image is the number mark, at {sent.size}")
+        shown = _share(np, Image.open(io.BytesIO(preview_jpeg)), number_rgb) if preview_jpeg else None
+        c.ok(shown is None or shown > 0.005,
+             "the card preview holds the collector number when the model box is short",
+             f"{shown} of the preview is the number mark")
+        c.ok(outline is not None and outline.bottom * 1200 <= cy + ch8 + 8,
+             "fixture: the outline finder stops at the printed frame, above the number in the border",
+             str(outline))
+        share = _share(np, sent, border_rgb)
+        c.ok(share > 0.005, "a paid read sends the number that sits in the border past the outline finder's box",
+             f"{share:.4f} of the sent image is the border mark, at {sent.size}")
+        shown = _share(np, Image.open(io.BytesIO(preview_jpeg)), border_rgb) if preview_jpeg else 0.0
+        c.ok(shown > 0.005, "the card preview holds the number in the border past the outline finder's box",
+             f"{shown:.4f} of the preview is the border mark")
+
+        # A box can be thin because it runs long into the empty tray: the outline finder's box, which
+        # reaches further along that long side only, adds nothing there.
+        long_box = _box(200, 250, 700, 1150, "dfine")
+        further = _box(300, 50, 600, 1150, "mask")
+        c.ok(images_mod.crop_refusal(battlefield, long_box) is None,
+             "fixture: crop_refusal lets the thin upright model box through")
+        with mock.patch.object(card_box, "model_card", lambda *_a, **_k: long_box), \
+                mock.patch.object(card_box, "detect_card", lambda *_a, **_k: further), \
+                mock.patch.object(geometry, "detect_card", lambda *_a, **_k: further):
+            got_box = images_mod.card_box_for(battlefield)
+        got_rect = images_mod.crop_rect((900, 1200), got_box)
+        want_rect = images_mod.crop_rect((900, 1200), long_box)
+        c.ok(got_rect == want_rect, "a model box that is thin because it runs long is not widened along that side",
+             f"{got_rect} against {want_rect}")
+
+        # The outline can be the narrower one: what only the model box holds stays in.
+        narrow = _box(cx + int(cw8 * 0.4), cy, cx + cw8, cy + ch8, "mask")
+        with mock.patch.object(card_box, "model_card", lambda *_a, **_k: short_box), \
+                mock.patch.object(card_box, "detect_card", lambda *_a, **_k: narrow), \
+                mock.patch.object(geometry, "detect_card", lambda *_a, **_k: narrow):
+            sent = _sent(images_mod.prepare_located(battlefield)[1])
+        share = _share(np, sent, side_rgb)
+        c.ok(share > 0.005, "a narrower outline box does not cut off what the model box holds",
+             f"{share:.4f} of the sent image is the side mark, at {sent.size}")
+
+        # The allowed case: a model box with a card's shape is cut to as it is.
+        whole = _box(cx, cy, cx + cw8, cy + ch8, "dfine")
+        wider = _box(0, 0, 900, 1200, "mask")
+        with mock.patch.object(card_box, "model_card", lambda *_a, **_k: whole), \
+                mock.patch.object(card_box, "detect_card", lambda *_a, **_k: wider), \
+                mock.patch.object(geometry, "detect_card", lambda *_a, **_k: wider):
+            got_box = images_mod.card_box_for(battlefield)
+        got_rect = images_mod.crop_rect((900, 1200), got_box)
+        want_rect = images_mod.crop_rect((900, 1200), whole)
+        c.ok(got_rect == want_rect, "a card-shaped model box is not widened by the outline finder",
+             f"{got_rect} against {want_rect}")
     return c.result()

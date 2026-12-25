@@ -1,17 +1,17 @@
 /* app/src/OrdersMissing.tsx — the walked orders' cards that no box holds, each with its picture
  * (`docs/specs/order-walk-plan.md` §13). `Orders.tsx` picks where it stands. */
-import { Component, useEffect, useState, type RefObject } from 'react'
-import { lineReason, walkableOf, type BuyerGroup } from './orderBuyers'
+import { Component, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { lineReason, liveLinesOf, type BuyerGroup, type CopyCounts } from './orderBuyers'
 import { missingReason } from './orderReasons'
 import { WalkGroupHead } from './OrdersWalkPane'
 import { buyerLabel } from './orderView'
 import { CardThumb, CardLine } from './kit'
 import { getSkuPhotosSettled, photoUrl } from './server'
-import type { ResolvedOrder } from './types'
+import type { OrderRow, ResolvedLine, ResolvedOrder } from './types'
 
-/** One missing order line. `count` is the line's `outstanding`, so the rows add up to "not in boxes". */
+/** One card (SKU) the boxes cannot fill. A shortage several orders share belongs to none of their lines, so there is
+ *  one row per SKU, and `count` is `copiesBySku`'s `notInBoxes`: the rows add up to "not in boxes". */
 export type MissingCard = {
-  readonly key: string
   readonly sku: string
   readonly name: string | null
   readonly set: string | null
@@ -22,7 +22,7 @@ export type MissingCard = {
   readonly pending: boolean
   readonly count: number
   readonly reason: string
-  /** "For Ada Lovelace", only where the walk holds more than one buyer. */
+  /** "Wanted by Ada Lovelace", only where the walk holds more than one buyer. */
   readonly buyer: string | null
 }
 
@@ -44,46 +44,65 @@ function readTitle(name: string, set: string | null) {
   return { set: body.slice(0, cut), product: tail[1]!, number: tail[2] || null, condition: tail[3] ?? null }
 }
 
+/** `counts` is `copiesBySku` over the walked orders, with the walk plan's shortage (`withShorts`). A card's picture, facts
+ *  and reason are read off the first open line that the resolver could not fill, or the first open line where the
+ *  shortage is only the shared one. `onHandNow` names the cards the plan knows are shorter than the orders read says, with
+ *  the copies still on hand: that line's own counts are older, so its reason is said from these alone. */
 export function missingCards(
+  counts: ReadonlyMap<string, CopyCounts>,
   keys: ReadonlySet<string>,
   groups: readonly BuyerGroup[],
   answers: ReadonlyMap<string, ResolvedOrder>,
   manyBuyers: boolean,
+  onHandNow: ReadonlyMap<string, number>,
 ): MissingCard[] {
-  const out: MissingCard[] = []
+  const wanting = new Map<string, { group: BuyerGroup; order: OrderRow; line: ResolvedLine }[]>()
   for (const group of groups) {
     for (const order of group.orders) {
-      if (!keys.has(order.key)) continue
-      for (const line of answers.get(order.key)?.lines ?? []) {
-        if (line.outstanding <= 0) continue
-        const row = order.lines.find((one) => one.sku === line.sku)
-        const name = row?.name ?? line.line.name
-        const set = row?.set_name ?? row?.matched_set ?? null
-        const title = name === null ? null : readTitle(name, set)
-        const condition = row?.condition ?? line.line.condition ?? title?.condition ?? null
-        const reason = lineReason(order, line)
-        const many = walkableOf(group).length > 1
-        out.push({
-          key: `${order.key}/${line.sku}`,
-          sku: line.sku,
-          name: title?.product ?? name,
-          set: set ?? title?.set ?? null,
-          number: row?.number ?? line.line.number ?? title?.number ?? null,
-          condition,
-          imageUrl: row?.image_url ?? null,
-          pending: row?.image_pending === true,
-          count: line.outstanding,
-          reason: missingReason(reason, {
-            sealed: condition === 'Unopened',
-            onHand: line.on_hand,
-            sold: line.sold,
-            retired: line.retired,
-            recorded: order.progress.find((one) => one.sku === line.sku)?.recorded ?? 0,
-          }),
-          buyer: manyBuyers ? `For ${buyerLabel(group)}${many ? `, order ${order.number}` : ''}` : null,
-        })
+      /* Open orders alone are ever called missing (D63). */
+      if (!order.open || !keys.has(order.key)) continue
+      for (const line of liveLinesOf(order, answers)) {
+        if (line.owed <= 0) continue
+        const held = wanting.get(line.sku)
+        if (held === undefined) wanting.set(line.sku, [{ group, order, line }])
+        else held.push({ group, order, line })
       }
     }
+  }
+  const out: MissingCard[] = []
+  for (const [sku, wants] of wanting) {
+    const count = counts.get(sku)?.notInBoxes ?? 0
+    if (count <= 0) continue
+    const { order, line } = wants.find((one) => one.line.outstanding > 0) ?? wants[0]!
+    const row = order.lines.find((one) => one.sku === sku)
+    const name = row?.name ?? line.line.name
+    const set = row?.set_name ?? row?.matched_set ?? null
+    const title = name === null ? null : readTitle(name, set)
+    const condition = row?.condition ?? line.line.condition ?? title?.condition ?? null
+    const buyers = [...new Set(wants.map((one) => buyerLabel(one.group)))]
+    const newer = onHandNow.get(sku)
+    out.push({
+      sku,
+      name: title?.product ?? name,
+      set: set ?? title?.set ?? null,
+      number: row?.number ?? line.line.number ?? title?.number ?? null,
+      condition,
+      imageUrl: row?.image_url ?? null,
+      pending: row?.image_pending === true,
+      count,
+      reason:
+        newer !== undefined
+          ? missingReason('short', { sealed: false, onHand: newer, sold: 0, retired: 0, recorded: 0 })
+          : missingReason(lineReason(order, line), {
+              sealed: condition === 'Unopened',
+              onHand: line.on_hand,
+              sold: line.sold,
+              retired: line.retired,
+              /* "Already sold to this buyer" is one buyer's fact, so it is said only where one buyer wants the card. */
+              recorded: buyers.length > 1 ? 0 : wants.reduce((sum, one) => sum + (one.order.progress.find((p) => p.sku === sku)?.recorded ?? 0), 0),
+            }),
+      buyer: manyBuyers ? `Wanted by ${buyers.join(', ')}` : null,
+    })
   }
   return out
 }
@@ -124,8 +143,16 @@ export function MissingCards({
   readonly className?: string
 }) {
   const [open, setOpen] = useState(true)
+  const section = useRef<HTMLElement>(null)
+  /* A group folded when a read failed had no card to measure then. It is measured as it opens, before the paint, so its
+     first card is never cut (`HoldWalkHeight`). */
+  useLayoutEffect(() => {
+    const column = section.current?.closest<HTMLElement>('.orders-walk')
+    if (open && column?.dataset.held === 'failed') floorFirstCard(column)
+  }, [open])
   return (
     <section
+      ref={section}
       className={['orders-missing', place === 'pane' ? 'bn-panel' : '', className ?? ''].filter(Boolean).join(' ')}
       aria-label="Missing cards"
       data-place={place}
@@ -144,7 +171,7 @@ export function MissingCards({
       )}
       <ul className="orders-missing-list" hidden={place === 'walk' && !open}>
         {cards.map((card) => (
-          <li className="orders-missing-card" key={card.key}>
+          <li className="orders-missing-card" key={card.sku}>
             <CardThumb
               src={card.imageUrl ?? late.get(card.sku) ?? null}
               pending={card.pending && !late.has(card.sku)}
@@ -166,7 +193,7 @@ export function MissingCards({
 
 type HoldProps = {
   readonly column: RefObject<HTMLElement | null>
-  /** The missing cards' keys. */
+  /** The missing cards, told apart by SKU. */
   readonly cards: readonly MissingCard[]
   /** A copy has been sold in this walk, so a card that arrives now arrived by a write. */
   readonly sold: boolean
@@ -243,12 +270,12 @@ export class HoldWalkHeight extends Component<HoldProps> {
       /* A sale starts a hold. Only its card leaving ends it: an undo forgets the sale before the card goes.
          `before.sold` too: a sale that closes an order changes the walked set, and the walk forgets the
          sale in the same update that brings the card. */
-      const known = new Set(before.cards.map((card) => card.key))
+      const known = new Set(before.cards.map((card) => card.sku))
       if (this.props.sold || before.sold || this.arrived.size > 0) {
-        for (const card of this.props.cards) if (!known.has(card.key)) this.arrived.add(card.key)
+        for (const card of this.props.cards) if (!known.has(card.sku)) this.arrived.add(card.sku)
       }
     }
-    if (!this.props.cards.some((card) => this.arrived.has(card.key))) {
+    if (!this.props.cards.some((card) => this.arrived.has(card.sku))) {
       this.arrived.clear()
       delete column.dataset.held
     } else if (column.dataset.held === undefined) {

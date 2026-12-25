@@ -31,8 +31,8 @@ from types import SimpleNamespace
 from typing import Dict, List, Tuple
 from unittest import mock
 from harness.tests import Checks
-from cli import cmd_emit, cmd_reconcile, cmd_reprice, runs
-from identify import cost
+from cli import cmd_emit, cmd_reconcile, cmd_reprice, resolve, runs
+from identify import cost, prompt
 from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import files, master
@@ -2179,6 +2179,43 @@ def check_merged_emit_uncapped(checks: Checks) -> None:
         )
 
 
+def check_worklist_reads_each_box_once_and_sends_run_names(checks: Checks) -> None:
+    """Two runs over one box: the pricing read walks that box once, and each row's `in` legs carry the run
+    name alone, which is all the screen reads. The counts stay the two runs' own."""
+    checks.note("")
+    checks.note("PRICING READ — each box once per request, and only what the screen reads")
+    with isolated_home():
+        first, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in range(1, 4)])
+        second, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in range(4, 7)])
+        walked: list = []
+        real = resolve.box_views
+
+        def counting(inventory, boxes=None):
+            boxes = None if boxes is None else list(boxes)
+            walked.append(boxes)
+            return real(inventory, boxes=boxes)
+
+        resolve.box_views = counting
+        try:
+            work = pipeline_routes.do_pipeline_worklist([])
+        finally:
+            resolve.box_views = real
+        reads = sum(1 for boxes in walked if boxes is None or 3 in boxes)
+        checks.ok(reads <= 1, "one request reads box 3 once, however many runs hold it", f"{reads} reads")
+        row = next(r for r in work["skus"] if r["sku"] == ARTICUNO_SKU)
+        names = [first.directory.name, second.directory.name]
+        checks.equal(
+            sorted(row["in"], key=lambda leg: str(leg.get("run")))
+            if all(set(leg) == {"run"} for leg in row["in"]) else [sorted(leg) for leg in row["in"]],
+            [{"run": name} for name in sorted(names)],
+            "each leg is its run's name and nothing else",
+        )
+        checks.equal(
+            (row["add_to_quantity"], row["copies"]), (6, 6),
+            "control: the row still counts every unsent copy of both runs",
+        )
+
+
 def check_unsent_copies_worklist(checks: Checks) -> None:
     """`GET /pipeline/pricing` counts every copy TCGplayer does not hold, against the live
     store, and keeps a run open for as long as it holds one (D156).
@@ -3624,6 +3661,38 @@ def check_pipeline_routes(checks: Checks) -> None:
                 "case, including the one the defect was reported against",
             )
             shutil.rmtree(priced.directory)
+
+            # The same tokens under a model the run names. The older model cost ten times more
+            # ($0.50 in, $2.50 out a million), so today's rates are not its figure. No figure passes.
+            older = (290470 * 0.50 + 3761 * 2.50) / 1_000_000
+            for model in ("claude-haiku-4-5", "claude-haiku-4-5-20251001"):
+                aged = runs.create("box3")
+                aged.set(collected=True, model=model, usage={"input_tokens": 290470, "output_tokens": 3761})
+                status, body, _ = request(port, "GET", f"/pipeline/runs/{aged.directory.name}")
+                got = json.loads(body)
+                figure = got["usage"].get("cost_usd")
+                checks.ok(
+                    figure is None or abs(figure - older) < 0.001,
+                    f"a run read by {model} is priced at that model's rates or not at all",
+                    f"{figure} against {older:.4f}",
+                )
+                checks.equal(
+                    got.get("current_model"), False,
+                    f"and its row says a paid press would not read with {model}, so no estimate averages it",
+                )
+                shutil.rmtree(aged.directory)
+
+            current = runs.create("box3")
+            current.set(collected=True, model=prompt.MODEL,
+                        usage={"input_tokens": 290470, "output_tokens": 3761})
+            status, body, _ = request(port, "GET", f"/pipeline/runs/{current.directory.name}")
+            got = json.loads(body)
+            checks.equal(
+                got["usage"].get("cost_usd"), cost.recorded(290470, 3761),
+                "a run read by the model in use is priced at today's rates (control)",
+            )
+            checks.equal(got.get("current_model"), True, "and its row says so")
+            shutil.rmtree(current.directory)
 
             kept = runs.create("box3")
             kept.set(collected=True,
@@ -6360,6 +6429,7 @@ CHECKS = (
     check_merged_emit_cap,
     check_merged_emit_uncapped,
     check_unsent_copies_worklist,
+    check_worklist_reads_each_box_once_and_sends_run_names,
     check_worklist_on_hand,
     check_worklist_on_hand_unstamped,
     check_cap_flag_refusals,

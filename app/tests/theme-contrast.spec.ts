@@ -6,11 +6,10 @@ import { fileURLToPath } from 'node:url'
 import { THEMES } from '../src/deviceMemory'
 import { addAxe, runAxe } from './axe'
 import { settleFonts } from './fontsReady'
-import { afterPaint, settleMotion } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import { ROUTE_TABLE } from './routeTable'
 import { sealEveryTest } from './shell'
-import { attrsFor } from './themeAttrs'
+import { wear } from './themeAttrs'
 
 /* EVERY SCREEN, IN EVERY THEME. `ROUTES` and `THEMES` are read from their homes, so a new screen or theme
  * joins with no edit here. Each screen loads once, with the replies `scaffold.spec.ts` draws it with, and is
@@ -37,19 +36,6 @@ async function ready(page: Page, path: string): Promise<void> {
   await settleFonts(page)
   await expect(page.locator('main').first(), `${path} drew no <main>`).toBeVisible()
   await expect(page.locator('[aria-busy="true"]:not([data-specimen] *)'), `${path} is still loading`).toHaveCount(0)
-}
-
-async function wear(page: Page, theme: string): Promise<void> {
-  const want = attrsFor(theme)
-  await page.evaluate((attrs) => {
-    const root = document.documentElement
-    for (const [name, value] of [['data-theme', attrs.theme], ['data-palette', attrs.palette]] as const) {
-      if (value === null) root.removeAttribute(name)
-      else root.setAttribute(name, value)
-    }
-  }, want)
-  await settleMotion(page)
-  await afterPaint(page)
 }
 
 for (const route of ROUTE_TABLE) {

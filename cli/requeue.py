@@ -239,6 +239,8 @@ class RefreshPlan:
     #: question is rebuilt from the card that is THERE (D36's rule, one register down)
     photo_moved: int = 0
     games_seen: Dict[str, int] = field(default_factory=dict)
+    #: open entries no ladder raised, which only a person's answer closes (`cmd_join.standing_audit`)
+    standing: frozenset = frozenset()
     #: per game, what the ladder matched, so `write` can give each settled card its product
     joins: Dict[str, run_resolve.GameJoin] = field(default_factory=dict)
     join_reads: Dict[str, run_resolve.JoinRead] = field(default_factory=dict)
@@ -280,7 +282,7 @@ class RefreshPlan:
         applied by the same unit for the same reason — the two queues must never be released
         in ignorance of each other.
         """
-        return queues.apply_run(review, parked, self.main, self.parked, self.freed)
+        return queues.apply_run(review, parked, self.main, self.parked, self.freed, self.standing)
 
     def write(self, writable) -> Tuple[int, int, List[str]]:
         """`apply`, with each settled card given its product in the same write. A card leaves a queue
@@ -303,7 +305,9 @@ class RefreshPlan:
             card = writable.inventory.cards.get(key)
             if card is not None and card.sku:
                 freed.add(key)
-        return queues.apply_run(writable.review, writable.parked, self.main + disputed, self.parked, freed)
+        return queues.apply_run(
+            writable.review, writable.parked, self.main + disputed, self.parked, freed, self.standing
+        )
 
 
 class NoEvidenceRecorded(Exception):
@@ -439,8 +443,13 @@ def plan(
     rule: pricing.Rule = pricing.MATCH,
     basis: str = pricing.BASIS_MARKET,
     review_below: str = routing.CONFIDENCE_LOW,
+    cache=None,
+    standing: frozenset = frozenset(),
 ) -> RefreshPlan:
     """Re-resolve every open entry against `catalogs`, and say what that would change.
+
+    `cache` is the store's saved answers: it says who read a card (`run_resolve.one_signal`).
+    `standing` is the join's own set of warnings it may not release (`cmd_join.standing_audit`).
 
     WRITES NOTHING. `RefreshPlan.apply` is the only writer and it takes the queues.
 
@@ -448,7 +457,7 @@ def plan(
     `catalogs` is keyed by game rather than being one merged file. A game with no catalog
     supplied is SKIPPED BY NAME rather than resolved against somebody else's rows.
     """
-    out = RefreshPlan()
+    out = RefreshPlan(standing=standing)
     out.cleared = sum(
         1
         for queue in (review, parked)
@@ -505,6 +514,8 @@ def plan(
         pick = run_resolve._second_look({**said, "code": said.get("reason")}) if isinstance(said, dict) else None
         if pick is not None:
             built = replace(built, second_look=pick)
+        saved = cache.get(position) if cache is not None else None
+        built = replace(built, one_signal=run_resolve.one_signal(saved.engine if saved is not None else None, card))
         # THE QUESTION IS RE-BOUND TO THE CARD THAT IS THERE, and this counts the times that
         # is a different card than the entry was written about. A mid-box delete slides every
         # higher card down one (D10 ruling 1) and the entry left behind goes on describing its
@@ -569,7 +580,8 @@ def plan(
         before = stored[position]
         after = fresh_by_position.get(position)
         change = Change(position=position, before=before, after=after)
-        if change.changed:
+        # A standing warning the ladder raises nothing for stays as it is: nothing about it changes.
+        if change.changed and not (after is None and position in standing):
             out.changes.append(change)
         else:
             out.unchanged += 1

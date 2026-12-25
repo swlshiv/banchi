@@ -39,11 +39,11 @@ async function pricedShelf(page: Page): Promise<void> {
       contentType: 'application/json',
       body: JSON.stringify({
         range: 'month',
-        width_days: 30,
+        width_days: 1,
         history_begins: '2026-08-01',
         at: '2026-09-19T00:00:00+00:00',
         on_hand_names: 10,
-        series: [],
+        headline: { value: '120.00', priced_names: 9, oldest: '2026-08-01' },
         totals: [
           { start: '2026-08-01', value: '100.00', priced_names: 8, unpriced_names: 2, gap_before: false },
           { start: '2026-09-01', value: '120.00', priced_names: 9, unpriced_names: 1, gap_before: false },
@@ -594,7 +594,7 @@ for (const width of [1440, 820]) {
 
 /* WHAT A FAILED READ KEEPS (D313). Ada is walked, then the read for Ben fails. Each has one line: `onHand` puts a card
    in the plan, and without it the one copy is not in boxes, so the walk draws no card. Every read answers from one world. */
-async function failedWalk(page: Page, width: number, adaOnHand: boolean, benOnHand = false): Promise<{ fail: () => Promise<void> }> {
+async function failedWalk(page: Page, width: number, adaOnHand: boolean, benOnHand = false, adaAlsoMissing = false): Promise<{ fail: () => Promise<void> }> {
   const base = severalOrders()
   const stop = severalOrdersWalkPlan().stops[0]!
   const buyers = [
@@ -605,6 +605,8 @@ async function failedWalk(page: Page, width: number, adaOnHand: boolean, benOnHa
     const number = key.split(':')[1]!
     const have = onHand ? 1 : 0
     const lines = [line({ order: number, order_key: key, reason: onHand ? 'resolved' : 'no_copies_on_hand', wanted: 1, owed: 1, fulfilled: have, outstanding: 1 - have, on_hand: have, ...(onHand ? {} : { picks: [] }) })]
+    /* A second line with no copy in a box, so a walk with a card to pick also draws its "Not in Boxes" group. */
+    if (adaAlsoMissing && key === 'TCGplayer:ORD-A') lines.push(line({ order: number, order_key: key, sku: '9999999', reason: 'no_copies_on_hand', wanted: 1, owed: 1, fulfilled: 0, outstanding: 1, on_hand: 0, picks: [] }))
     return { key, number, complete: false, outstanding: 1 - have, lines }
   })
   const rows = buyers.map(({ key, buyer }) => order({ key, number: key.split(':')[1]!, buyer }))
@@ -680,6 +682,37 @@ test('held frame: the walk column never cuts its failure notice, at 1440 and the
   expect.soft(await cut(), 'pixels of the notice cut off at 1440').toBe(0)
   await setViewport(page, { width: 820, height: 1000 })
   expect(await cut(), 'pixels of the notice cut off at 820').toBe(0)
+})
+
+/** Pixels of the walk's first missing card that its group or the column hides. */
+const firstMissingCut = (page: Page) =>
+  page.evaluate(() => {
+    const column = document.querySelector('.orders-walk')!.getBoundingClientRect()
+    const group = document.querySelector('.orders-walk > .orders-missing')!
+    const card = group.querySelector('.orders-missing-card')!.getBoundingClientRect()
+    return Math.max(0, Math.round(card.bottom - Math.min(column.bottom, group.getBoundingClientRect().bottom)))
+  })
+
+test('held frame: the first missing card is whole after a failed read, at 1440', async ({ page }) => {
+  const { fail } = await failedWalk(page, 1440, false)
+  await fail()
+  await expect(page.locator('.orders-walk > .orders-missing .orders-missing-card').first(), 'control: the walk lists the missing card').toBeVisible()
+  expect(await firstMissingCut(page), 'pixels of the first missing card cut off').toBe(0)
+})
+
+test('held frame: a "Not in Boxes" group folded before a failed read opens with its first card whole', async ({ page }) => {
+  const { fail } = await failedWalk(page, 1440, true, false, true)
+  const head = page.locator('.orders-walk > .orders-missing .orders-missing-grouphead button')
+  const card = page.locator('.orders-walk > .orders-missing .orders-missing-card').first()
+  await expect(card, 'control: the walk draws the group').toBeVisible()
+  await head.click()
+  await expect(card, 'control: the group is folded').toBeHidden()
+  await fail()
+  await head.click()
+  await expect(card, 'control: the group is open again').toBeVisible()
+  await settleMotion(page)
+  await afterPaint(page)
+  expect(await firstMissingCut(page), 'pixels of the first missing card cut off').toBe(0)
 })
 
 test('held frame: after a failed read, pressing the same buyer reads the plan again', async ({ page }) => {
@@ -789,8 +822,8 @@ for (const width of [1440, 820]) {
 }
 
 /* The seeded walk is a Riftbound Epic card: the row holds the parts, the finish, the rarity, then the For and pick chips. The plan has
-   two takes of the same card, so the REAL set text stays and only the pick chip changes: "Pick 1", then "Pick 1" and "2 short".
-   "Pick N" counts only the copies the store can supply, so the second take's two missing copies show only in "2 short".
+   two takes of the same card, so the REAL set text stays and only the pick chip changes: "Pick 1", then "Pick 1" and "2 Short".
+   "Pick N" counts only the copies the store can supply, so the second take's two missing copies show only in "2 Short".
    `wide` is Verdana with the web fonts blocked, the face that wraps on Linux. */
 for (const width of [1440, 820]) for (const wide of [false, true]) {
   test(`L3 S13: stepping to a bigger pick moves no chip left of the pick chip, real set text${wide ? ', wide face' : ''}, at ${width}`, async ({ page }) => {
@@ -812,7 +845,13 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
     const plan = severalOrdersWalkPlan()
     const first = plan.stops[0]!.takes[0]!
     plan.stops[0]!.takes.push({ ...first, sku: '9191487', wanted: 3, copies: [{ ...first.copies[0]!, key: '3/22', place: { ...first.copies[0]!.place, index: 22 } }] })
+    plan.shortfall.push({ sku: '9191487', name: first.name, wanted: 3, on_hand: 1, short: 2, for: first.for })
     await page.route(/\/orders\/walk-plan$/, (route) => json(route, plan))
+    /* The second take's card: three owed and one in the boxes, so two are not in boxes. */
+    const ledger = severalOrders()
+    ledger.resolution.orders[0]!.lines.push(line({ sku: '9191487', wanted: 3, owed: 3, fulfilled: 0, outstanding: 2, on_hand: 1 }))
+    await page.route(/\/orders$/, (route) => json(route, ledger))
+    await page.route(/\/orders\/picks$/, (route) => json(route, { orders: ledger.resolution.orders }))
     await page.goto(screen('orders'))
     await expect(page.locator('.orders-pick-chip')).toBeVisible()
     await settleFonts(page)
@@ -837,12 +876,12 @@ for (const width of [1440, 820]) for (const wide of [false, true]) {
       })
     const a = await read()
     await page.keyboard.press('ArrowRight')
-    await expect(page.locator('.orders-pick-chip')).toContainText('2 short')
+    await expect(page.locator('.orders-pick-chip')).toContainText('2 Short')
     await settleMotion(page)
     const b = await read()
     expect(a.text.replace(/\s+/g, ' ').trim(), 'the first pick says Pick 1, with no copy waiting at another stop').toBe('Pick 1')
     expect(b.text, 'the bigger take still says Pick 1, and its two missing copies show only in the short count').toContain('Pick 1')
-    expect(b.text).toContain('2 short')
+    expect(b.text).toContain('2 Short')
     expect(a.last && b.last, 'the pick chip is the last thing in the facts row').toBe(true)
     expect(a.kinds.some((k) => k.includes('bn-pill-outline')), 'the card has a finish and a rarity chip').toBe(true)
     expect(b.lefts, 'the parts, finish, rarity or For chip moved when the pick chip grew').toEqual(a.lefts)

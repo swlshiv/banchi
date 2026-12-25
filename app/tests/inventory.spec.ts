@@ -1,9 +1,10 @@
 // Protects: Every Inventory capability (walk, search, copies, box operations, claims, sold) is reachable from a screen and sends the right request.
 // Governs: D10
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
-import type { GameRegistry, ResolvedOrder } from '../src/types'
+import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, settleAnimations } from './shell'
+import { ordersBody, owedByTwo, TWO_BUYERS_SAID, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
 import { heldFocus } from './focusHeld'
@@ -666,7 +667,7 @@ function searchAnswer(query: string, cards: Cards = CARDS) {
  *  — a search answer that described cards the walk does not hold would be a store contradicting
  *  itself, which is the shape of the bug the jump tests are about rather than a fixture to
  *  build. Defaulted, so every case written before this stays a one-argument `open(page)`. */
-type Store = { cards: Cards; search: (query: string) => unknown }
+type Store = { cards: Cards; search: (query: string) => unknown; listings?: Record<string, unknown> }
 const STORE: Store = { cards: CARDS, search: (query) => searchAnswer(query) }
 
 /** What the pricing route answers, called per request. A THUNK rather than a value, because the
@@ -752,6 +753,9 @@ function movesOnSale(move: (undo: boolean, key: string) => void, answers: SaleSt
  *  and a retired card in section 1 and forty cases in this file walk past them on purpose.
  *  `true` hides them; `null` writes nothing to storage, which is the one way a case reaches
  *  the product's own default and asserts it. */
+/** Both on-hand copies of this SKU are owed, so which copies carry the mark is not a question the case answers. */
+const OWES_BOTH: readonly OwedOrder[] = [{ number: '90201', lines: [{ sku: '8937370', outstanding: 2 }] }]
+
 type OpenOptions = {
   route?: string
   boxesDelayMs?: number
@@ -762,10 +766,10 @@ type OpenOptions = {
   hideSold?: boolean | null
   /** Holds every `GET /search` answer until this settles — the pending state, made certain. */
   searchGate?: Promise<void>
-  /** Overrides `GET /orders`'s `resolution.orders` — the default fixture answers "no orders"
-   *  (see the comment beside the route below), which is honest but means no case here ever
-   *  drew the Wanted pill against a real claim. Passing this is how a test does. */
-  ordersResolution?: readonly ResolvedOrder[]
+  /** The open orders `GET /orders` answers with (`ordersBody`). Absent is "no orders". */
+  owed?: readonly OwedOrder[]
+  /** Fails every `GET /search` with this answer. */
+  searchFault?: { status: number; code: string; message: string }
   /** Answers every `/photo` GET with this body, and reports each URL asked (the crop query). */
   photoBody?: string
   onPhoto?: (url: string) => void
@@ -1048,10 +1052,11 @@ async function open(
   await page.route(/\/search\?/, async (route) => {
     const asked = new URL(route.request().url()).searchParams.get('q') ?? ''
     await options.searchGate
+    const fault = options.searchFault
     await route.fulfill({
-      status: 200,
+      status: fault?.status ?? 200,
       contentType: 'application/json',
-      body: JSON.stringify(store.search(asked)),
+      body: JSON.stringify(fault === undefined ? store.search(asked) : { error: { code: fault.code, message: fault.message } }),
     })
   })
 
@@ -1082,27 +1087,12 @@ async function open(
   })
 
   /* THE WALK'S CLAIMS READ, WHICH IS THIS SCREEN'S AND NOT THE SHELL'S. `Inventory.tsx` asks
-     `GET /orders` on mount for the open orders' claims on copies and swallows its own failure,
-     which is exactly how it escaped a file that stubs everything its screen asks for: nothing
-     went red when it went to the capture port instead. Answered by the owner's real server —
-     what `:8000` is in the main checkout — the walk drew THEIR open orders over this fixture's
-     seven cards. The shell's own `/status` is `sealEveryTest`'s now; this one stays here,
-     because it belongs to the screen.
+     `GET /orders` on mount for what the open orders are owed. The shell's own `/status` is
+     `sealEveryTest`'s; this one stays here, because it belongs to the screen.
 
-     EMPTY IS THE HONEST ANSWER. D63's ledger is `orders.spec.ts`'s subject; what this file
-     needs from it is that no card in the walk carries a claim it would have to draw. */
-  await page.route(/\/orders$/, async (route) => {
-    const resolutionOrders = options.ordersResolution ?? []
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        summary: resolutionOrders.length === 0 ? 'no orders' : `${resolutionOrders.length} order`,
-        orders: [],
-        resolution: { orders: resolutionOrders, counts: {} },
-      }),
-    })
-  })
+     EMPTY IS THE DEFAULT. D63's ledger is `orders.spec.ts`'s subject; most cases here need
+     no card in the walk to carry a claim. */
+  await page.route(/\/orders$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ordersBody(options.owed ?? [])) }))
 
   /* THE BOX ROW IS OVERRIDABLE, and D34's release is why. That control draws only when the
      row reports `listed > 0`, which is a state the default fixture is deliberately not in —
@@ -1127,7 +1117,7 @@ async function open(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ version: 2, cards: store.cards, boxes: {}, listings: {} }),
+      body: JSON.stringify({ version: 2, cards: store.cards, boxes: {}, listings: store.listings ?? {} }),
     })
   })
 
@@ -1148,7 +1138,7 @@ async function open(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ version: 2, cards, listings: {} }),
+      body: JSON.stringify({ version: 2, cards, listings: store.listings ?? {} }),
     })
   })
 
@@ -1353,7 +1343,7 @@ function censusValue(page: Page, label: string) {
 sealEveryTest()
 
 /** The reads the screen fires with no shelf resolved, over a `GET /boxes` the case answers itself. */
-async function openBare(page: Page, boxes: (route: Route) => Promise<void>) {
+async function openBare(page: Page, boxes: (route: Route) => Promise<void>, at: { route: string; view: string } = { route: VIEW_ROUTE, view: VIEW }) {
   await page.route(/\/graveyard(\?.*)?$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ departed: [] }) }),
   )
@@ -1372,9 +1362,9 @@ async function openBare(page: Page, boxes: (route: Route) => Promise<void>) {
       body: JSON.stringify({ summary: 'no orders', orders: [], resolution: { orders: [], counts: {} } }),
     }),
   )
-  await page.goto(VIEW_ROUTE)
+  await page.goto(at.route)
   await settleFonts(page)
-  await expect(page.locator(VIEW)).toBeVisible()
+  await expect(page.locator(at.view)).toBeVisible()
 }
 
 /* THE ZERO-BOX STORE NEVER LEAVES "Reading the inventory…" (D192, this item). `shelf` is set
@@ -1411,34 +1401,50 @@ test('a zero-box store renders "No boxes yet" instead of loading forever', async
   await expect(page.locator('.browse-body-loading')).toHaveCount(0)
 })
 
-test('a failed first read of the boxes says so with Try again, and never says there are no boxes', async ({ page }) => {
-  /* A flag and not "the first call": a read can run twice on mount. */
-  let down = true
-  let reads = 0
-  await openBare(page, (route) => {
-    reads += 1
-    return route.fulfill(
-      down
-        ? { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
-        : { status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) },
-    )
-  })
-  /* Either end state, so the checks below never pass on a screen still loading. */
-  await expect(page.locator('.bn-empty-title, .bn-notice').first()).toBeVisible()
+/* A FULL DISK AND A DAMAGED STORE SAY WHAT TO DO, so their sentence is drawn as plain text. Any other failure keeps the
+ * server's words behind "What the server said" (D196). `plain` is the count of visible copies of the sentence. */
+const BOX_READ_FAULTS = [
+  { code: 'store_unavailable', status: 500, message: 'The store did not answer.', plain: 0 },
+  { code: 'disk_full', status: 507, message: "The Mac's disk is full. Free some space, then check what was saved and try again.", plain: 1 },
+  { code: 'store_damaged', status: 500, message: "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup.", plain: 1 },
+]
 
-  await expect(page.getByText('No boxes yet'), 'a failed read says there are no boxes').toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Capture a card' }), 'a failed read offers the empty-store button').toHaveCount(0)
-  const notice = page.locator('.bn-notice').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
-  await expect(notice, 'no failure notice with Try Again').toHaveCount(1)
-  await expect(notice).toContainText(/box/i)
+for (const [face, at] of [
+  ['the walk', { route: VIEW_ROUTE, view: VIEW }],
+  ['the map', { route: `${VIEW_ROUTE}?view=shelf`, view: '.bn-view' }],
+] as const) {
+  for (const fault of BOX_READ_FAULTS) {
+    test(`a failed first read of the boxes says so with Try again, and never says there are no boxes: ${face}, ${fault.code}`, async ({ page }) => {
+      /* A flag and not "the first call": a read can run twice on mount. */
+      let down = true
+      let reads = 0
+      await openBare(page, (route) => {
+        reads += 1
+        return route.fulfill(
+          down
+            ? { status: fault.status, contentType: 'application/json', body: JSON.stringify({ error: { code: fault.code, message: fault.message } }) }
+            : { status: 200, contentType: 'application/json', body: JSON.stringify({ boxes: [] }) },
+        )
+      }, at)
+      /* Either end state, so the checks below never pass on a screen still loading. */
+      await expect(page.locator('.bn-empty-title, .bn-notice').first()).toBeVisible()
 
-  down = false
-  const before = reads
-  await notice.getByRole('button', { name: /^try again$/i }).click()
-  await expect.poll(() => reads, { message: 'Try Again read nothing' }).toBeGreaterThan(before)
-  await expect(page.locator('.bn-empty-title', { hasText: 'No boxes yet' })).toBeVisible()
-  await expect(notice).toHaveCount(0)
-})
+      await expect(page.getByText('No boxes yet'), 'a failed read says there are no boxes').toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Capture a card' }), 'a failed read offers the empty-store button').toHaveCount(0)
+      const notice = page.locator('.bn-notice').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
+      await expect(notice, 'no failure notice with Try Again').toHaveCount(1)
+      await expect(notice).toContainText(/box/i)
+      await expect(notice.getByText(fault.message).filter({ visible: true }), 'what stands as plain text outside "What the server said"').toHaveCount(fault.plain)
+
+      down = false
+      const before = reads
+      await notice.getByRole('button', { name: /^try again$/i }).click()
+      await expect.poll(() => reads, { message: 'Try Again read nothing' }).toBeGreaterThan(before)
+      if (face === 'the walk') await expect(page.locator('.bn-empty-title', { hasText: 'No boxes yet' })).toBeVisible()
+      await expect(notice).toHaveCount(0)
+    })
+  }
+}
 
 /* THE ORDINARY CASE, GUARDED BESIDE IT. `BOXES` (the fixture every other test in this file
  * shares) holds exactly one box, so this is the regression the fix above must not cause: a
@@ -1516,53 +1522,76 @@ test('the Wanted pill links to the order that named this copy, not the hub\'s de
      `?order=<order_key>` (the `source:number` composite, `ResolvedLine.order_key` — never the
      bare buyer-facing number `ResolvedLine.order`, which is a different string) and resolves it
      to whichever buyer group holds it; this is the read half of that link's other end. */
-  await open(page, BOXES, STORE, () => PRICING, SALE, {
-    ordersResolution: [
-      {
-        key: 'tcgplayer:90201',
-        number: '90201',
-        complete: false,
-        outstanding: 1,
-        lines: [
-          {
-            order: '90201',
-            order_key: 'tcgplayer:90201',
-            sku: '8937370',
-            reason: 'resolved',
-            wanted: 1,
-            owed: 1,
-            fulfilled: 0,
-            outstanding: 1,
-            on_hand: 1,
-            sold: 0,
-            retired: 0,
-            pooled: 0,
-            line: {} as never,
-            picks: [
-              {
-                box: 2,
-                index: 1,
-                capture_id: null,
-                source: 'card',
-                run: null,
-                card_name: 'Thievul',
-                card_number: null,
-                condition: null,
-                state: 'identified',
-                held_by: null,
-                place: {} as never,
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  })
+  await open(page, BOXES, STORE, () => PRICING, SALE, { owed: owedByTwo('8937370') })
 
   await expect(page.locator('.card-locations-owner')).toBeVisible()
-  const claimed = page.locator('.card-locations-owner .card-locations-claim').first()
-  await expect(claimed).toBeVisible()
-  await expect(claimed).toHaveAttribute('href', '#/orders?order=tcgplayer%3A90201')
+  await expect(page.locator('.card-locations-owner .card-locations-claim'), 'an owed copy draws no Wanted mark').toHaveCount(2)
+  const pill = page.locator('.card-locations-owner .card-locations-claim').first()
+  await expect(pill, 'the mark does not link to the oldest order').toHaveAttribute('href', '#/orders?order=tcgplayer%3A90201')
+  await expect(pill, 'the mark does not name the buyer of the oldest order').toContainText('Older Buyer')
+  await expect(pill.locator('.wanted-more'), 'the mark does not count the second buyer').toHaveText('+1')
+  await expect(pill, 'the title does not name every buyer').toHaveAttribute('title', `${TWO_BUYERS_SAID} You can still sell it here.`)
+  await expect(page.locator('.bn-notice', { hasText: /order/i }), 'a good orders read says it failed').toHaveCount(0)
+})
+
+test('a walk row for an owed card names who waits', async ({ page }) => {
+  await open(page, BOXES, STORE, () => PRICING, SALE, { owed: owedByTwo('8937370') })
+  await expandAll(page)
+
+  const mark = page.locator('.browse-row-wanted').first()
+  await expect(mark, 'the walk row of an owed card does not name the buyer of the oldest order').toContainText('Wanted by Older Buyer')
+  await expect(mark.locator('.wanted-more'), 'the row mark does not count the second buyer').toHaveText('+1')
+  await expect(mark, 'the title of the row mark does not name every buyer').toHaveAttribute('title', TWO_BUYERS_SAID)
+
+  /* The buyer's name is drawn in the wide rail. Under 1280 the mark draws the cart and the count, and the card name stays whole. */
+  const drawnName = async () => (await mark.locator(':scope > span:not(.bn-sr, .wanted-more)').boundingBox())?.width ?? 0
+  expect(await drawnName(), 'the wide rail draws no buyer name').toBeGreaterThan(20)
+  await setViewport(page, { width: 820, height: 900 })
+  await expect(mark, 'the walk row mark is not on screen at 820').toBeVisible()
+  expect(await drawnName(), 'the walk row at 820 still draws the buyer name').toBeLessThanOrEqual(1)
+  const cardName = page.locator('.browse-rowline', { has: page.locator('.browse-row-wanted') }).first().locator('.browse-row-name')
+  expect(await cardName.evaluate((el) => el.scrollWidth - el.clientWidth), 'the mark cuts the card name at 820').toBeLessThanOrEqual(0)
+})
+
+for (const [what, owed] of [
+  ['a canceled order', [{ number: '90201', open: false, lines: [{ sku: '8937370', outstanding: 1 }] }]],
+  ['a line that needs nothing more', [{ number: '90201', lines: [{ sku: '8937370', outstanding: 0 }, { sku: '8937300', outstanding: 1 }] }]],
+  ['a line stood down', [{ number: '90201', lines: [{ sku: '8937370', outstanding: 1, stoodDown: true }, { sku: '8937300', outstanding: 1 }] }]],
+  ['an order for another card', [{ number: '90201', lines: [{ sku: '8937300', outstanding: 1 }] }]],
+] as const) {
+  test(`no Wanted mark for ${what}`, async ({ page }) => {
+    const read = page.waitForResponse(/\/orders$/)
+    await open(page, BOXES, STORE, () => PRICING, SALE, { owed })
+    await read
+    await expect(page.locator('.card-locations-owner .card-locations-row')).toHaveCount(2)
+    await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+    await expect(page.locator('.card-locations-owner .card-locations-claim')).toHaveCount(0)
+  })
+}
+
+test('a failed orders read says so with Try Again, and the press brings the Wanted mark back', async ({ page }) => {
+  await open(page)
+  let down = true
+  await page.route(/\/orders$/, (route) =>
+    route.fulfill(
+      down
+        ? { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
+        : { status: 200, contentType: 'application/json', body: JSON.stringify(ordersBody(OWES_BOTH)) },
+    ),
+  )
+  const read = page.waitForResponse(/\/orders$/)
+  await page.reload()
+  await read
+  await expect(page.locator('.card-locations-owner .card-locations-row')).toHaveCount(2)
+
+  const again = page.getByRole('button', { name: /^try again$/i })
+  await expect(again, 'a failed orders read says nothing and offers no Try Again').toHaveCount(1)
+  await expect(page.locator('.bn-notice').filter({ has: again })).toContainText(/order/i)
+
+  down = false
+  await again.click()
+  await expect(page.locator('.card-locations-owner .card-locations-claim')).toHaveCount(2)
+  await expect(again).toHaveCount(0)
 })
 
 test('a copy sold here since the reading is drawn beside it, and headroom follows', async ({
@@ -1663,6 +1692,26 @@ test('a card with no name and no SKU is a one-copy list, not a special case', as
      while the others do — needs a group with more than one copy in it, and it is asserted where
      such a group exists: `a copy in another box is reached by pressing its position, and the walk goes there` below. */
 })
+
+/* A SEARCH THAT FAILED SAYS SO ITSELF, whatever failed it, so the warning below is never drawn beside it. */
+for (const fault of [
+  { code: 'server_error', status: 500, message: 'Something went wrong inside the server.', plain: 0 },
+  BOX_READ_FAULTS[1]!,
+  BOX_READ_FAULTS[2]!,
+]) {
+  test(`a card search that fails says why, and never that the search left the card out: ${fault.code}`, async ({ page }) => {
+    await open(page, BOXES, STORE, () => PRICING, SALE, { searchFault: fault })
+
+    const notice = page.locator('.bn-notice', { hasText: fault.message })
+    await expect(notice, 'the failed search says nothing').toBeVisible()
+    await expect(notice.getByText(fault.message).filter({ visible: true }), 'what stands as plain text on the failed search').toHaveCount(fault.plain)
+    await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+    await expect(
+      page.locator('.bn-notice', { hasText: 'did not return' }),
+      `the did-not-return warning beside a ${fault.code} search`,
+    ).toHaveCount(0)
+  })
+}
 
 test('a search that never returns this card gives a sentence, not an endless loader (B1)', async ({
   page,
@@ -1936,6 +1985,28 @@ test('a row that loads already sold draws no bills and does not move focus', asy
   /* Nothing here took focus from wherever it was (the walk row just clicked), least of all an Undo. */
   await expect(page.locator('.card-locations-undo:focus, .card-locations-row :focus')).toHaveCount(0)
 })
+
+/* D313: the sale takes the copy's Wanted mark away, and the line that held the mark keeps its height. */
+for (const width of [1440, 820]) {
+  test(`selling a wanted copy at ${width} keeps its row's height`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const { store, sell } = sellableStore()
+    await open(page, BOXES, store, () => PRICING, SALE, { owed: OWES_BOTH })
+    const row = copyRow(page, CARD_1)
+    await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+    await expect(row.locator('.card-locations-claim'), 'the copy to sell carries no Wanted mark').toHaveCount(1)
+    await settleAnimations(page)
+    const height = () => row.evaluate((el) => el.getBoundingClientRect().height)
+    const before = await height()
+
+    await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    sell('2/1')
+    await expect(row.locator('.card-locations-claim'), 'the sold copy still carries the mark').toHaveCount(0)
+    await expect(page.locator('.inventory-receipt').getByRole('button', { name: 'Undo' })).toBeVisible()
+    await settleAnimations(page)
+    expect(await height(), 'the sold row changed height when its Wanted mark went').toBeCloseTo(before, 0)
+  })
+}
 
 test('one press marks a copy sold, with no panel in between', async ({ page }) => {
   const { store, sell } = sellableStore()
@@ -5948,10 +6019,10 @@ test('UX-244 — a stale section on Move re-opens the pick with one plain senten
   await dialog.locator('.bn-section-pick-item').click()
   await dialog.getByRole('button', { name: 'Move', exact: true }).click()
 
-  /* THE DIALOG STAYS OPEN, on the same box, with the server's own sentence and a fresh
+  /* THE DIALOG STAYS OPEN, on the same box, with one plain sentence and a fresh
      section list rather than a toast the owner has to reopen the whole flow to answer. */
   await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText('Read the box again and choose a section.')
+  await expect(dialog.locator('.bn-notice-title')).toHaveText('Section 1 is gone. Choose another, then press Move.')
   const move = dialog.getByRole('button', { name: 'Move', exact: true })
   await expect(move).toBeDisabled()
 
@@ -6323,6 +6394,20 @@ test('UN-14 back — a lost reply to a move back says so, and Try Again finds th
   await expect(already, 'the second press does not say the card is already back').toContainText('This press moved nothing.')
   await expect(currentIdentity(page), 'the walk did not follow the card back').toHaveAttribute('aria-label', 'Box 2, Section 2, Card 3')
   await expect(tryAgain(page), 'a Try Again is still offered for a move that is undone').toHaveCount(0)
+})
+
+test('UN-14 back — a move back the full disk fails names the disk, and keeps Try Again', async ({ page }) => {
+  const message = "The Mac's disk is full. Free some space, then check what was saved and try again."
+  const { cards } = await openAimed(page)
+  await builtOnMoves(page, cards, null)
+  await answerMoves(page, (_path, body) => (body.undo === true ? refusedMove(507, 'disk_full', message) : null))
+  const moved = await moveFromSectionTwo(page)
+  await moved.getByRole('button', { name: 'Undo' }).click()
+
+  const body = toastSaying(page, 'The store did not confirm the undo').locator('.bn-toast-body')
+  await expect(body).toHaveText(/^Inteleon, .+\. The change may or may not be saved\. The Mac's disk is full\./)
+  await expect(body, 'a press is offered as the cure in the words').not.toContainText('Press Try Again')
+  await expect(tryAgain(page), 'the receipt lost its Try Again').toBeVisible()
 })
 
 test('UN-14 back — a refused move back keeps Try Again, and a card that left says it is no longer there', async ({ page }) => {
@@ -7265,36 +7350,39 @@ for (const walked of [false, true]) {
   })
 }
 
-test('a later failed read of the boxes keeps the old list and says it is the old list', async ({ page }) => {
-  await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
-  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
-  let down = false
-  let failed = 0
-  await page.route(/\/boxes(\?.*)?$/, async (route) => {
-    if (!down) return route.fallback()
-    failed += 1
-    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+for (const fault of BOX_READ_FAULTS) {
+  test(`a later failed read of the boxes keeps the old list and says it is the old list: ${fault.code}`, async ({ page }) => {
+    await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    await expect(page.locator('.browse-boxcell')).toHaveCount(2)
+    let down = false
+    let failed = 0
+    await page.route(/\/boxes(\?.*)?$/, async (route) => {
+      if (!down) return route.fallback()
+      failed += 1
+      await route.fulfill({ status: fault.status, contentType: 'application/json', body: JSON.stringify({ error: { code: fault.code, message: fault.message } }) })
+    })
+    await page.route(/\/inventory\/\d+\/\d+\/move$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41, card: { capture_id: 'cap-1' } }) }),
+    )
+    down = true
+    await moveToSpares(page)
+    await expect.poll(() => failed, { message: 'the move did not read the boxes again' }).toBeGreaterThan(0)
+
+    /* A notice or a toast: either may carry it. */
+    const notice = page.locator('.bn-notice, .bn-toast').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
+    await expect(notice, 'the failed re-read says nothing').toHaveCount(1)
+    await expect(notice).toContainText(/box/i)
+    await expect(notice, 'the notice does not say the list is the old one').toContainText(/\bold\b|earlier|before|last read|out of date|behind|not current/i)
+    await expect(page.locator('.browse-boxcell')).toHaveCount(2)
+    await expect(page.getByText('No boxes yet')).toHaveCount(0)
+    await expect(notice.getByText(fault.message).filter({ visible: true }), 'what stands as plain text on the old-list notice').toHaveCount(fault.plain)
+
+    down = false
+    await notice.getByRole('button', { name: /^try again$/i }).click()
+    await expect(notice).toHaveCount(0)
+    await expect(page.locator('.browse-boxcell')).toHaveCount(2)
   })
-  await page.route(/\/inventory\/\d+\/\d+\/move$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41, card: { capture_id: 'cap-1' } }) }),
-  )
-  down = true
-  await moveToSpares(page)
-  await expect.poll(() => failed, { message: 'the move did not read the boxes again' }).toBeGreaterThan(0)
-
-  /* A notice or a toast: either may carry it. */
-  const notice = page.locator('.bn-notice, .bn-toast').filter({ has: page.getByRole('button', { name: /^try again$/i }) })
-  await expect(notice, 'the failed re-read says nothing').toHaveCount(1)
-  await expect(notice).toContainText(/box/i)
-  await expect(notice, 'the notice does not say the list is the old one').toContainText(/\bold\b|earlier|before|last read|out of date|behind|not current/i)
-  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
-  await expect(page.getByText('No boxes yet')).toHaveCount(0)
-
-  down = false
-  await notice.getByRole('button', { name: /^try again$/i }).click()
-  await expect(notice).toHaveCount(0)
-  await expect(page.locator('.browse-boxcell')).toHaveCount(2)
-})
+}
 
 test('the header holds one worded primary and the filter bar one line, at 390 and 720', async ({
   page,
@@ -7593,7 +7681,7 @@ test('F2 — the visible sentence names the section, and a divider key sits behi
   /* THE VISIBLE SENTENCE NAMES WHAT THE OWNER SAW, and a divider key never reaches it
    * (D196): the row read "Section 1", so the sentence says "Section 1", never "divider 33". */
   const notice = page.locator('.boxops-sheet .bn-notice-warn')
-  await expect(notice.locator('.bn-notice-title')).toHaveText('Section 1 is gone. Read the box again and choose a section.')
+  await expect(notice.locator('.bn-notice-title')).toHaveText('Section 1 is gone. Choose another, then press Move.')
   await expect(notice.locator('.bn-notice-title')).not.toContainText('divider')
 
   /* THE SERVER'S OWN WORDS SIT BEHIND THE FOLD, closed by default. */
@@ -8830,6 +8918,28 @@ test('a card with no catalogue rarity draws no rarity pill in the header, though
   /* Scope first: the card is open and its claim is read, so the absence below is the header's, not a missing card. */
   await expect(page.locator('.browse-fact', { hasText: 'Rarity' }).locator('dd')).toHaveText('Common, Uncommon')
   await expect(page.locator('.browse-hero-sub .bn-pill').filter({ hasText: /^(Common|Uncommon|Rare)$/ })).toHaveCount(0)
+})
+
+/* A BOX RELEASE LOWERS THE LIVE FIGURE and is no reading, so the age beside the figure is the
+   release's and not the last reading's. */
+test('the Listed figure’s age counts a box release after the last reading', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-13T18:00:00Z'))
+  const listing = {
+    sku: '8937370',
+    condition: 'Near Mint',
+    pushed: 0,
+    staged: 0,
+    live: 3,
+    sold_here: 0,
+    at: '2026-12-11T18:00:00+00:00',
+    live_as_of: '2026-12-01T18:00:00+00:00',
+    released_at: '2026-12-11T18:00:00+00:00',
+  }
+  await open(page, BOXES, { ...STORE, listings: { [listing.sku]: listing } })
+
+  const listed = page.locator('.browse-fact', { hasText: 'Listed' }).locator('dd')
+  await expect(listed.locator('.bn-tnum'), 'the card draws its listing').toHaveText('3')
+  await expect(listed, 'the age is the release’s, two days, not the reading’s, twelve').toContainText('read 2 days ago')
 })
 
 test('the card carries what its run said the market was, and how old that reading is', async ({
@@ -10736,30 +10846,67 @@ test('a Mark sold the server fails with a 5xx is followed by a store re-read', a
   await expectReadAfter(wire, (entry) => entry.path.endsWith('/sold'), 'the 5xx sale')
 })
 
-test('a Mark sold the server fails with a 5xx says the sale is unconfirmed, with no Try again and no raw server text', async ({ page }) => {
-  /* THE WORDS AFTER A SALE THAT MAY HAVE COMMITTED. `Inventory.tsx`'s `report` shows the server's own sentence, and that
-     sentence is the store's ("Try again"), not the one this screen owes the person (D196). The screen says the sale is not
-     confirmed and tells the person what to press next. */
-  const { store, sell } = sellableStore()
-  await open(
-    page,
-    BOXES,
-    store,
-    () => PRICING,
-    movesOnSale(
-      (undo, key) => {
-        if (!undo) sell(key)
-      },
-      () => didNotAnswer(),
-    ),
-  )
+/** A FULL DISK AND A DAMAGED STORE (`BOX_READ_FAULTS`), as a write's answer. A second press cures neither. */
+const DISK_FULL = BOX_READ_FAULTS[1]!
+const STORE_DAMAGED = BOX_READ_FAULTS[2]!
+type Fault = { status: number; code: string; message: string }
+const fails = (fault: Fault) => () => ({ status: fault.status, body: { error: { code: fault.code, message: fault.message } } })
+
+/** The body that names a cause: the card and its place (a pattern), that the write may have saved, and the server's sentence. */
+function causeNamed(whose: string, fault: Fault): RegExp {
+  return new RegExp(`^${whose}\\. The change may or may not be saved\\. ${fault.message.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+}
+
+const SALE_TODAY =
+  /^.+, Box 2, Section 1, Card 1\. If the \$ button is still on its row, press it again\. If the sale went through, the second press says so\.$/
+
+for (const failed of [
+  { how: 'the store does not answer (503)', answer: didNotAnswer, body: SALE_TODAY },
+  {
+    how: 'the server breaks on (500)',
+    answer: fails({ status: 500, code: 'server_error', message: 'Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.' }),
+    body: SALE_TODAY,
+  },
+  { how: 'gets no reply', answer: null, body: SALE_TODAY },
+  { how: 'a full disk fails', answer: fails(DISK_FULL), body: causeNamed('.+, Box 2, Section 1, Card 1', DISK_FULL) },
+  { how: 'a damaged store fails', answer: fails(STORE_DAMAGED), body: causeNamed('.+, Box 2, Section 1, Card 1', STORE_DAMAGED) },
+]) {
+  test(`a Mark sold ${failed.how} says the sale is unconfirmed, with no Try again and no raw server text`, async ({ page }) => {
+    /* THE WORDS AFTER A SALE THAT MAY HAVE COMMITTED. `Inventory.tsx`'s `report` shows the server's own sentence, and that
+       sentence is the store's ("Try again"), not the one this screen owes the person (D196). The screen says the sale is not
+       confirmed and tells the person what to press next, except where a press cures nothing: then it names the cause. */
+    const { store, sell } = sellableStore()
+    await open(
+      page,
+      BOXES,
+      store,
+      () => PRICING,
+      movesOnSale(
+        (undo, key) => {
+          if (!undo) sell(key)
+        },
+        failed.answer ?? didNotAnswer,
+      ),
+    )
+    if (failed.answer === null) await page.route(/\/inventory\/\d+\/\d+\/sold$/, (route) => route.abort('failed'))
+
+    await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
+    await expectUnconfirmedToast(page, 'The store did not confirm the sale', failed.body)
+  })
+}
+
+test('after a Mark sold on a full disk, the notice of the failed re-read offers Try Again', async ({ page }) => {
+  const { store } = sellableStore()
+  await open(page, BOXES, store, () => PRICING, movesOnSale(() => {}, fails(DISK_FULL)))
+  await page.route(/\/inventory\/\d+(\?.*)?$/, (route) => {
+    const { status, body } = fails(DISK_FULL)()
+    return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  })
 
   await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
-  await expectUnconfirmedToast(
-    page,
-    'The store did not confirm the sale',
-    /^.+, Box 2, Section 1, Card 1\. If the \$ button is still on its row, press it again\. If the sale went through, the second press says so\.$/,
-  )
+  const notice = page.locator('.browse > .bn-notice', { hasText: DISK_FULL.message })
+  await expect(notice, 'the failed re-read draws no notice').toBeVisible()
+  await expect(notice.getByRole('button', { name: 'Try Again', exact: true })).toBeVisible()
 })
 
 test('a 5xx sale that committed keeps its row in place under a search', async ({ page }) => {
@@ -10938,14 +11085,14 @@ async function expectHeldUnderSearch(page: Page, before: string[], place: string
 
 /** THE RETIRE THE STACKED 5XX CASES START FROM: Box 7's copy is retired and the server fails after the commit. Returns the wire
  *  and the order the search took before the press. */
-async function openStackedRetire(page: Page): Promise<{ wire: Wire[]; before: string[] }> {
+async function openStackedRetire(page: Page, failure = didNotAnswer): Promise<{ wire: Wire[]; before: string[] }> {
   const { store, retire } = stackedStore()
   const wire = await open(page, STACKED_BOXES, store, () => PRICING, SALE, {
     route: '/#/inventory?box=2',
     hideSold: true,
     retire: (box, index) => {
       retire(`${box}/${index}`)
-      return didNotAnswer()
+      return failure()
     },
   })
   const before = await searchStacked(page)
@@ -10981,6 +11128,13 @@ test('a retire the server fails with a 5xx says the retirement is unconfirmed, w
   )
 })
 
+test('a retire a damaged store fails names the store, says it may have saved, and offers no second press', async ({ page }) => {
+  await openStackedRetire(page, fails(STORE_DAMAGED))
+  await pressStackedRetire(page)
+
+  await expectUnconfirmedToast(page, 'The store did not confirm the retirement', causeNamed('.+, Box 7, Section 1, Card 39', STORE_DAMAGED))
+})
+
 /** THE MOCK'S ANSWER TO A SECOND MOVE OF A COMMITTED COPY, worded as the aim refusal words its `card_changed` answer. The place
  *  is a sample: the real one is `pipeline/join.py`'s `said_place`, and `harness/tests/t7/undo_built_on.py` pins the whole sentence. */
 const MOVED_AIM_REFUSAL =
@@ -10990,7 +11144,7 @@ const STACKED_39_CID = 'e7'.repeat(32)
 
 /** THE MOVE THE STACKED 5XX CASES START FROM: a copy leaves Box 7 for Box 2, and the server fails after the commit. Returns the
  *  wire and the order the search took before the press. */
-async function openStackedMove(page: Page): Promise<{ wire: Wire[]; before: string[] }> {
+async function openStackedMove(page: Page, failure = didNotAnswer): Promise<{ wire: Wire[]; before: string[] }> {
   const { store, moveOut } = stackedStore()
   const copy39 = store.cards['7/39']
   if (copy39 !== undefined) store.cards['7/39'] = { ...copy39, cid: STACKED_39_CID }
@@ -11022,7 +11176,7 @@ async function openStackedMove(page: Page): Promise<{ wire: Wire[]; before: stri
         index: 41, at: 41, state: 'identified', name: 'Thievul', sku: '8937370',
         section: 1, sectionStart: 1, sectionEnd: 60, box: 2, boxName: 'ME01 commons', boxTotal: 60,
       })
-      return didNotAnswer()
+      return failure()
     },
   })
   const before = await searchStacked(page)
@@ -11088,10 +11242,17 @@ test('a move the server fails with a 5xx says the move is unconfirmed, with no T
   )
 })
 
+test('a move the full disk fails names the disk, says it may have saved, and offers no second press', async ({ page }) => {
+  await openStackedMove(page, fails(DISK_FULL))
+  await pressStackedMove(page)
 
-test('a move the server fails with a 5xx, pressed again in the dialog, is refused on its aim and the refusal reaches the person', async ({ page }) => {
+  await expectUnconfirmedToast(page, 'The store did not confirm the move', causeNamed('.+, Box 7, Section 1, Card 39', DISK_FULL))
+})
+
+
+test('a move the server fails with a 5xx, pressed again in the dialog, is refused on its aim and the dialog says why', async ({ page }) => {
   /* THE DIALOG STAYS OPEN AFTER A 5XX, so its own Move is the second press. That press goes out with the copy's own cid, which the
-     committed move cleared from the tombstone, so the server refuses on the aim. The toast carries the server's sentence as it words it. */
+     committed move cleared from the tombstone, so the server refuses on the aim. */
   const { wire } = await openStackedMove(page)
   await pressStackedMove(page)
   const dialog = page.getByRole('dialog', { name: /^Move/ })
@@ -11100,10 +11261,7 @@ test('a move the server fails with a 5xx, pressed again in the dialog, is refuse
   await expect(move, 'Move is still enabled for the second press').toBeEnabled()
   await move.click()
 
-  await expect(
-    page.locator('.bn-toast-refusal .bn-toast-title', { hasText: 'holds a different card than the one on your screen' }),
-    'the refusal reaches the person, as the server words it',
-  ).toHaveText(MOVED_AIM_REFUSAL)
+  await expect(dialog.locator('.bn-notice-text').filter({ hasText: /different card/i }), 'the refusal is not said inside the Move dialog').toHaveCount(1)
   const moves = wire.filter((entry) => entry.path.endsWith('/move'))
   expect(moves, 'the first press and the second both reach the move route').toHaveLength(2)
   expect(moves[1], 'the second press is aimed at the copy, with the cid the first one sent').toMatchObject({
@@ -12047,44 +12205,23 @@ for (const width of [1440, 820]) {
   })
 }
 
-test('selling the claimed copy moves the held-for-order mark to its replacement without a reload', async ({ page }) => {
-  /* A sale no longer re-reads `/orders`, yet the server re-picks: the open order that held copy 1 now holds copy 3. */
+test('selling a marked copy takes its Wanted mark and leaves it on the copy still on hand', async ({ page }) => {
+  /* A walk-in sale records no pull, so the order still owes what it owed. */
   const { store, sell } = sellableStore()
-  let sold = false
-  const pick = (index: number) => ({
-    box: 2, index, capture_id: null, source: 'card', run: null, card_name: 'Thievul', card_number: null,
-    condition: null, state: 'identified', held_by: null, place: {} as never,
-  })
-  await open(page, BOXES, store)
-  await page.route(/\/orders$/, async (route) => {
-    const orders = [{
-      key: 'tcgplayer:90201', number: '90201', complete: false, outstanding: 1,
-      lines: [{
-        order: '90201', order_key: 'tcgplayer:90201', sku: '8937370', reason: 'resolved', wanted: 1, owed: 1, fulfilled: 0,
-        outstanding: 1, on_hand: 2, sold: 0, retired: 0, pooled: 0, line: {} as never, picks: [pick(sold ? 3 : 1)],
-      }],
-    }]
-    await route.fulfill({
-      status: 200, contentType: 'application/json',
-      body: JSON.stringify({ summary: '1 order', orders: [], resolution: { orders, counts: {} } }),
-    })
-  })
-  await page.reload()
+  await open(page, BOXES, store, () => PRICING, SALE, { owed: OWES_BOTH })
   const claims = page.locator('.card-locations-owner .card-locations-claim')
-  await expect(copyRow(page, CARD_1).locator('.card-locations-claim'), 'the fixture does not hold copy 1').toHaveCount(1)
-  await expect(claims).toHaveCount(1)
+  await expect(claims, 'the fixture marks neither copy').toHaveCount(2)
   /* THE SEARCH HAS ANSWERED, NOT JUST THE ROW IS DRAWN: while `/search` is out the card's own copy stands in
      the list as a real row (inert, `aria-busy`) and the figures column is a ghost, so a row that exists no
      longer means the answer landed. */
   await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
   await expect(page.locator('.browse-hero-side[data-pending]')).toHaveCount(0)
 
-  sold = true
   sell('2/1')
   await copyRow(page, CARD_1).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.locator('.inventory-receipt').getByRole('button', { name: 'Undo' })).toBeVisible()
 
-  await expect(copyRow(page, 'Box 2, Section 1, Card 3').locator('.card-locations-claim'), 'the mark did not reach the replacement').toHaveCount(1)
+  await expect(copyRow(page, CARD_3).locator('.card-locations-claim'), 'the copy still on hand lost its mark').toHaveCount(1)
   await expect(copyRow(page, CARD_1).locator('.card-locations-claim'), 'the sold copy is still held for the order').toHaveCount(0)
 })
 
@@ -12164,6 +12301,268 @@ test('a sold card loses its review badge and its pane question without a reload'
 
 /* ux-wave1 A17. The Inventory box search writes its query into the address, so a reload restores
    what was typed. The case types a query, reads the hash, reloads, and reads the field again. */
+/* A REFUSED MOVE IS ANSWERED WHERE IT WAS PRESSED. The messages are `do_move_card`'s own refusals (`_aim_refusal`, `_move_one`,
+   `_refuse_being_read`, `_refuse_unmoved_photos`, and the demo's `demo_read_only`). A final one is refused on every further press, so Move goes off. A
+   paid run's hold ends by itself or, once its read has stopped, by a release on Runs, and one sentence is true of both. */
+const PLACE = 'ME01 commons, Section 1, Card 1'
+for (const [code, status, message, said, final] of [
+  ['card_changed', 409, `${PLACE} holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.`, /different card/i, true],
+  ['card_moved', 409, `${PLACE} was already moved to 7/41. Use the card at 7/41 instead.`, /moved/i, true],
+  ['card_not_found', 404, 'No card at that place in ME01 commons. Nothing was changed. Reload the page and pick the card again.', /no card|not found|gone/i, true],
+  ['card_sold', 409, `${PLACE} is sold, so it cannot be moved. If the sale was a mistake, undo it first, then try again.`, /Undo the sale only if it was a mistake\./, true],
+  ['card_retired', 409, `${PLACE} is retired, so it cannot be moved. If it is back in the box, undo the retirement first, then try again.`, /Undo that only if it is in the box\./, true],
+  ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, release the claim on Runs, then move it. Nothing was moved.`, /^A paid run holds this card\. Press Move once it ends or you release it on Runs\.$/, false],
+  ['photos_not_moved', 409, 'Some photographs are still filed by box and card number, so removing or moving a card would give cards the wrong photograph. Run ./banchi cards photos --write in Terminal, in the app\'s folder, and follow what it says, then try again. Nothing was changed.', /^No card can move until the photos are moved once on the Mac\. .*Run it in Terminal on the Mac, then press Cancel and try again\.$/, true],
+  ['demo_read_only', 409, 'Not in this demo.', /^Not in this demo\.$/, true],
+] as const) {
+  test(`a Move refused as ${code} says why in the dialog, and Move is ${final ? 'off' : 'still there to press'}`, async ({ page }) => {
+    await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    await page.route(/\/inventory\/\d+\/\d+\/move$/, (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) }))
+    const refused = page.waitForResponse(/\/move$/)
+    await moveToSpares(page)
+    await refused
+
+    const dialog = page.getByRole('dialog', { name: /^Move/ })
+    await expect(dialog.locator('.bn-notice-text').filter({ hasText: said }), 'the refusal is not said inside the Move dialog').toHaveCount(1)
+    /* A refusal may clear the pick, which alone turns Move off. Pick again, where the dialog still offers one. */
+    const pick = dialog.locator('.bn-section-pick-item')
+    if ((await pick.count()) > 0 && (await pick.first().isEnabled())) await pick.first().click()
+    const move = dialog.getByRole('button', { name: 'Move', exact: true })
+    if (final) await expect(move, 'Move can still be pressed on a refusal that every press gets').toBeDisabled()
+    else await expect(move, 'Move went off on a refusal that ends').toBeEnabled()
+  })
+}
+
+/* A FAILED READ SAYS IT FAILED, WITH TRY AGAIN, AND IS NEVER DRAWN AS AN EMPTY ANSWER. */
+const readFailed = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
+
+/** In the 300px rail a failed read's sentence has a row of its own, over "What the server said". */
+async function sentenceOverDisclosure(notice: Locator) {
+  const sentence = await notice.locator('.bn-notice-text').boundingBox()
+  const said = await notice.locator('.bn-notice-said').boundingBox()
+  if (sentence === null || said === null) throw new Error('the notice draws no sentence or no disclosure')
+  expect(said.y, '"What the server said" shares a row with the sentence').toBeGreaterThanOrEqual(sentence.y + sentence.height - 0.5)
+}
+
+test('a failed box search offers Try Again, and the press asks again', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page)
+  let down = true
+  let asked = 0
+  await page.route(/\/search(\?|$)/, async (route) => {
+    asked += 1
+    if (down) return route.fulfill(readFailed)
+    return route.fallback()
+  })
+  await page.getByRole('searchbox').first().fill('Inteleon')
+  const rail = page.locator('.browse-filterbar')
+  await expect(rail.locator('.bn-notice'), 'the failed search says nothing').toContainText('The search did not answer')
+  await sentenceOverDisclosure(rail.locator('.bn-notice'))
+  const again = rail.getByRole('button', { name: 'Try Again', exact: true })
+  await expect(again, 'a failed search offers no press named Try Again').toHaveCount(1)
+  down = false
+  const before = asked
+  await again.click()
+  await expect.poll(() => asked, { message: 'Try Again searched nothing' }).toBeGreaterThan(before)
+  await expect(rail.locator('.bn-notice')).toHaveCount(0)
+})
+
+/** A search that fails, on the card the walk lands on. */
+async function failedCopies(page: Page): Promise<{ recover: () => void }> {
+  await open(page)
+  let down = true
+  await page.route(/\/search(\?|$)/, (route) => (down ? route.fulfill(readFailed) : route.fallback()))
+  await page.reload()
+  await expect(page.locator('.inventory-copies .bn-notice'), 'the failed search says nothing beside the copies').toBeVisible()
+  return { recover: () => { down = false } }
+}
+
+test('a failed copies search offers Try Again, and the press brings the copies', async ({ page }) => {
+  const { recover } = await failedCopies(page)
+  const again = page.locator('.inventory-copies').getByRole('button', { name: /^try again$/i })
+  await expect(again, 'the copies panel offers no Try Again').toHaveCount(1)
+  recover()
+  await again.click()
+  await expect(page.locator('.card-locations-owner .card-locations-row')).toHaveCount(2)
+  await expect(page.locator('.inventory-copies .bn-notice')).toHaveCount(0)
+})
+
+test('with the copies search and the orders read both failed, the orders Try Again can still be pressed', async ({ page }) => {
+  await failedCopies(page)
+  await page.route(/\/orders$/, (route) => route.fulfill(readFailed))
+  await page.reload()
+  const panel = page.locator('.inventory-copies')
+  const said = { hasText: 'Could not read your orders.' }
+  await expect(panel.locator('.bn-notice', { hasText: 'The search did not answer.' }), 'the copies search has not failed').toHaveCount(1)
+  await expect(panel.locator('.bn-notice', said), 'the failed orders read is not said once').toHaveCount(1)
+  await expect(panel.locator('[inert] .bn-notice', said), 'the orders Try Again stands inside the list that is off').toHaveCount(0)
+
+  const sent = page.waitForRequest(/\/orders$/)
+  await panel.locator('.bn-notice', said).locator('button', { hasText: 'Try Again' }).click()
+  await sent
+})
+
+test('a failed copies search does not also say the search left the card out', async ({ page }) => {
+  await failedCopies(page)
+  await expect(page.getByText("did not return this card's own row")).toHaveCount(0)
+  await expect(page.getByText('That should not happen')).toHaveCount(0)
+})
+
+test('a search that answers without this card still says so', async ({ page }) => {
+  await open(page, BOXES, { cards: CARDS, search: (query) => ({ ...(searchAnswer(query, CARDS) as object), groups: [] }) })
+  await expect(page.getByText("did not return this card's own row")).toBeVisible()
+})
+
+test('a box value read that is out or failed never says "no reading", and failed it offers Try Again', async ({ page }) => {
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route(/\/pipeline\/value\?/, async (route) => {
+    await held
+    await route.fulfill(readFailed)
+  })
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, TWO_BOXES, STORE)
+  await page.locator('.browse-filterbar .bn-filterbar-trigger:visible').click()
+  await page.locator('.bn-filterbar-popover .bn-pick', { hasText: /^Sort/ }).click()
+  const asked = page.waitForRequest(/\/pipeline\/value\?/)
+  await page.locator('.bn-pick-opt', { hasText: 'Value' }).click()
+  await asked
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.browse-boxcell'), 'the rail is gone').toHaveCount(2)
+  await expect(page.locator('.browse-boxes'), 'a read still out says the box has no price').not.toContainText('no reading')
+
+  const answered = page.waitForResponse(/\/pipeline\/value\?/)
+  release()
+  await answered
+  const again = page.getByRole('button', { name: /^try again$/i })
+  await expect(again, 'a failed value read offers no Try Again').toHaveCount(1)
+  await sentenceOverDisclosure(page.locator('.bn-notice').filter({ has: again }))
+  await expect(page.locator('.browse-boxes'), 'a failed read says the box has no price').not.toContainText('no reading')
+})
+
+test('a box the value read holds no figure for still reads "no reading"', async ({ page }) => {
+  await page.route(/\/pipeline\/value\?/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        at: '2026-09-24T00:00:00+00:00', basis: 'market', threshold: '0.49', sources: [], boxes: [],
+        unrankable: { total: 0, never_identified: 0, read_nothing: 0, no_reading: 0, by_box: {} },
+        totals: { cards: 0, valued: 0, value: '0.00', under_cutoff: 0, at_or_over: 0 },
+      }),
+    }),
+  )
+  await open(page, TWO_BOXES, STORE)
+  await page.locator('.browse-filterbar .bn-filterbar-trigger:visible').click()
+  await page.locator('.bn-filterbar-popover .bn-pick', { hasText: /^Sort/ }).click()
+  await page.locator('.bn-pick-opt', { hasText: 'Value' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.browse-boxcell', { hasText: 'ME01 spares' })).toContainText('no reading')
+  await expect(page.getByRole('button', { name: /^try again$/i })).toHaveCount(0)
+})
+
+test('a card with no usable address is not told it has left inventory', async ({ page }) => {
+  const cards: Cards = { ...CARDS, '2/1': { ...CARDS['2/1'], index: undefined } as unknown as Cards[string] }
+  /* With no index the pane's photograph address ends in `undefined`, which no shared stub matches. */
+  await page.route(/\/photo\/2\/undefined/, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
+  await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
+  await page.getByRole('button', { name: 'Actions' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Reread' })).toBeVisible()
+  await expect(page.getByText('has left inventory'), 'a card that never left is told it left').toHaveCount(0)
+})
+
+test('a sold card is told it has left inventory', async ({ page }) => {
+  await open(page)
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
+  await page.getByRole('button', { name: 'Actions' }).click()
+  await expect(page.getByText('has left inventory')).toBeVisible()
+})
+
+/* `_sell` and `_retire` refuse a reversal whose earlier state the history cannot give, and no control sets that state by hand. */
+for (const [door, row, path, code, message] of [
+  ['sale', 'Eiscue', /\/inventory\/2\/4\/sold$/, 'sold_origin_unknown', 'ME01 commons, Section 1, Card 4 is sold, but the history holds no earlier state, so there is no state to put back. Set it by hand rather than letting this guess.'],
+  ['retirement', 'Mantine', /\/inventory\/2\/5\/retire$/, 'retired_origin_unknown', 'ME01 commons, Section 1, Card 5 is retired, but the history holds no earlier state, so there is no state to put back. Set it by hand rather than letting this guess.'],
+] as const) {
+  test(`a ${door} the store cannot reverse does not send the person to set it by hand`, async ({ page }) => {
+    await open(page)
+    await page.route(path, (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) }))
+    await expandAll(page)
+    await page.locator('.browse-row', { hasText: row }).click()
+    await page.getByRole('button', { name: 'Actions' }).click()
+    const refused = page.waitForResponse(path)
+    await page.getByRole('menuitem', { name: 'Bring this card back' }).click()
+    await refused
+    /* The departed card's own "cannot be removed" note stands in this menu too, so it is left out. */
+    const note = page.locator('.browse-menu-note').filter({ hasText: /earlier state|cannot|can't/i, hasNotText: /left inventory/i }).first()
+    await expect(note).toBeVisible()
+    await expect(page.locator('.browse-menu .bn-notice'), 'the refused press draws a warning with no sentence').toContainText('Nothing was changed.')
+    await expect(page.locator('.browse-menu-note', { hasText: /by hand/i }), 'the menu names a remedy the app has no control for').toHaveCount(0)
+  })
+}
+
+test('a failed game list read in Claims says so with Try Again, and the press reads it again', async ({ page }) => {
+  await open(page)
+  let down = true
+  let reads = 0
+  await page.route(/\/games$/, async (route) => {
+    reads += 1
+    if (down) return route.fulfill(readFailed)
+    return route.fallback()
+  })
+  await openBoxOps(page)
+  const answered = page.waitForResponse(/\/games$/)
+  await page.getByRole('button', { name: /^Claims/ }).click()
+  await answered
+  const sheet = page.getByRole('dialog')
+  const again = sheet.getByRole('button', { name: /^try again$/i })
+  await expect(again, 'a failed game list offers no Try Again').toHaveCount(1)
+  await expect(sheet.locator('.bn-notice').filter({ has: page.getByRole('button', { name: /^try again$/i }) })).toContainText(/game/i)
+  down = false
+  const before = reads
+  await again.click()
+  await expect.poll(() => reads, { message: 'Try Again read nothing' }).toBeGreaterThan(before)
+  await expect(again).toHaveCount(0)
+})
+
+test('a refused claim is said inside the viewport after the Apply press', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 600 })
+  const message = 'ME01 commons, Section 1, Card 1 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
+  await open(page, BOXES, STORE, () => PRICING, SALE, { boxClaims: () => ({ status: 409, body: { error: { code: 'card_changed', message } } }) })
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Claims/ }).click()
+  await page.locator('.boxops-claim-row', { hasText: 'NOTE' }).getByRole('switch').check()
+  await page.getByRole('textbox', { name: 'Note' }).fill('all')
+  const refused = page.waitForResponse((response) => response.request().method() === 'PUT')
+  await page.getByRole('button', { name: /^Apply to/ }).click()
+  await refused
+  const said = page.getByRole('dialog').locator('.bn-notice', { hasText: /different card/i })
+  await expect(said).toHaveCount(1)
+  await expect(said, 'the refusal stands below the fold').toBeInViewport({ ratio: 1 })
+})
+
+test('a Move dialog whose box draws no section says where to fix it, with no read the dialog cannot make', async ({ page }) => {
+  const boxes = { boxes: TWO_BOXES.boxes.map((record) => (record.box === 7 ? { ...record, sections_detail: [] } : record)) }
+  await open(page, boxes, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  await page.locator('.card-locations-row.is-current').getByRole('button', { name: 'Move', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: /^Move/ })
+  await dialog.locator('.bn-pick').click()
+  await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
+  await expect(dialog.locator('.bn-notice')).toBeVisible()
+  await expect(dialog).not.toContainText(/read the box again/i)
+  await expect(dialog, 'the dialog names no place to fix the sections').toContainText(/manage/i)
+})
+
+test('with no other box, Move to box asks for no box number', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Move,/ }).click()
+  const sheet = page.getByRole('dialog')
+  await expect(sheet).toContainText(/no other box/i)
+  await expect(sheet.getByRole('textbox'), 'a number box where no number can work').toHaveCount(0)
+  await expect(sheet).not.toContainText(/type its number/i)
+})
+
 test('ux-wave1: the Inventory search query is in the hash and survives a reload', async ({ page }) => {
   await open(page)
   const search = page.getByRole('searchbox').first()

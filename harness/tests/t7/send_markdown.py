@@ -41,6 +41,8 @@ from server import capture_server, pipeline_routes, send_routes, tcg_export, tcg
 from store import clock, db, files, master, sendclaims
 from store import orders as order_store
 from store.session import Store
+from harness.tests.t7.orders import order_portal, portal_window
+from harness.tests.t7.read_budget import _Meter
 from harness.tests.t7.common import (
     cid_at,
     ARTICUNO_SKU,
@@ -3044,17 +3046,29 @@ def _press_and_age(checks: Checks, portal, cards, live: Dict[str, int]) -> str:
     return stamp
 
 
-def _open_order(sku: str, quantity: int, number: str, placed_at: str = "2026-10-06T23:00:00+00:00") -> None:
-    """An open order for `sku`, written through the ledger's own `ingest`, as a sync writes it."""
+def _from_press(stamp: str, seconds: int) -> str:
+    """A stamp `seconds` after the receipt's own press (before it when negative), so an order's
+    `placed_at` is set against the press and never against the real date."""
+    pressed = clock.parse(send_routes._read(send_routes.sends_dir() / stamp)["at"])
+    return clock.iso(pressed + timedelta(seconds=seconds))
+
+
+def _open_order(
+    sku: str, quantity: int, number: str, placed_at: str = "2026-10-06T23:00:00+00:00", status: str = "Pending",
+    buyer: Optional[str] = None, name: Optional[str] = None,
+) -> None:
+    """An order for `sku`, open unless `status` says otherwise, written through the ledger's own
+    `ingest`, as a sync writes it."""
     with Store().write() as snapshot:
         snapshot.ledger.ingest(
             [
                 order_store.OrderRecord(
                     source="TCGplayer",
                     number=number,
-                    status="Pending",
+                    status=status,
                     placed_at=placed_at,
-                    lines=[order_store.OrderLine(sku=sku, quantity=quantity)],
+                    buyer=buyer,
+                    lines=[order_store.OrderLine(sku=sku, quantity=quantity, name=name)],
                 )
             ]
         )
@@ -3110,6 +3124,267 @@ def check_send_snapshot_open_order(checks: Checks) -> None:
             "AN OPEN ORDER HAS TAKEN THE COPY: it is sold, so nothing is missing and nothing "
             "goes back",
         )
+    _check_snapshot_shipped_order(checks)
+
+
+def _check_snapshot_shipped_order(checks: Checks) -> None:
+    """A copy that sold and was shipped, with no pull recorded here, is sold too.
+
+    Four copies are sent and one shows live, or all four in the row for a card that is not short.
+    Each row says what order stands for copies, and what the check may then offer back. Only an order that is shipped, not canceled, not stood
+    down and placed since the press takes a copy off.
+    """
+    checks.note("")
+    checks.note("SEND SNAPSHOT 2 — shipped orders with no pull recorded here")
+    cards = _articuno_cards(range(1, 5))
+    shipped = "Shipped - In Transit"
+    #        label, status, copies ordered, seconds from the press, stood down, live, takeable, sold unpulled
+    rows = (
+        ("three shipped and never pulled here", shipped, 3, 1, False, 1, 0, 3),
+        ("one shipped, two never landed", shipped, 1, 1, False, 1, 2, 1),
+        ("one shipped, every sent copy still live", shipped, 1, 1, False, 4, 0, 1),
+        ("control: a canceled order", "Canceled", 3, 1, False, 1, 3, 0),
+        ("control: a line stood down", shipped, 3, 1, True, 1, 3, 0),
+        ("control: an order placed before the oldest press", shipped, 3, -86400, False, 1, 3, 0),
+    )
+    for label, status, ordered, offset, stood_down, live, takeable, sold in rows:
+        with _case(checks, f"shipped orders: {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            _open_order(ARTICUNO_SKU, ordered, "O-SHIPPED", _from_press(stamp, offset), status)
+            if stood_down:
+                with Store().write() as snapshot:
+                    snapshot.ledger.close_line(
+                        order_store.order_key("TCGplayer", "O-SHIPPED"), ARTICUNO_SKU, order_store.CLOSE_NOT_SHIPPING
+                    )
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+            send_routes.do_live_check({})
+            summary = _banner_send(stamp)
+            checks.equal(summary["takeable"], takeable, f"SOLD COPIES NEVER GO BACK ({label}): copies offered back")
+            checks.equal(summary.get("sold_unpulled") or 0, sold, f"({label}) copies the send names as sold and not pulled")
+            checks.equal(
+                [row["key"] for row in summary.get("sold_unpulled_orders") or ()],
+                [order_store.order_key("TCGplayer", "O-SHIPPED")] if sold else [],
+                f"({label}) the orders the send names",
+            )
+            if takeable:
+                continue
+            checks.equal(summary["state"], "checked", f"({label}) the send is all accounted for, never short")
+            before = _listing_counts()
+            _, refused = attempt(lambda stamp=stamp: send_routes.do_take_back(stamp, {"confirm": True}))
+            checks.ok(refused is not None, f"({label}) THE TAKE BACK PRESS ITSELF is refused")
+            checks.equal(_listing_counts(), before, f"({label}) and no copy goes back on the list")
+
+    with _case(checks, "shipped orders: a pulled copy is taken off once"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+        _open_order(ARTICUNO_SKU, 1, "O-PULLED", _from_press(stamp, 1), shipped)
+        with Store().write() as snapshot:  # a pull is recorded against the card's capture id
+            snapshot.inventory.cards[master.position_key(3, 1)].capture_id = "pulled-1"
+        capture_server.do_order_pull(
+            {
+                "source": "TCGplayer", "number": "O-PULLED", "sku": ARTICUNO_SKU,
+                "targets": [{"box": 3, "index": 1, "cid": cid_at(3, 1)}],
+            }
+        )
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["takeable"], summary.get("sold_unpulled") or 0),
+            (2, 0),
+            "control: A PULLED COPY IS COUNTED SOLD ONCE: two of four are missing, and none is named as unpulled",
+        )
+
+    # A CARD MARKED SOLD BY HAND IS ONE OF THE SHIPPED COPIES, so one sale is taken off once. Each
+    # shipped order takes one copy. A line filled by hand is the same sale as one mark.
+    # Each order is placed at the press: a mark made before its order was placed cannot stand for it,
+    # and these marks are made as soon as the case runs.
+    #        label, shipped orders, marked, undone, filled by hand, live, takeable, sold unpulled
+    rows = (
+        ("control: nothing marked", 1, 0, False, False, 2, 1, 1),
+        ("marked sold", 1, 1, False, False, 2, 1, 0),
+        ("marked sold, then Undo", 1, 1, True, False, 2, 1, 1),
+        ("two shipped, one marked", 2, 1, False, False, 1, 1, 1),
+        ("two shipped, both marked", 2, 2, False, False, 1, 1, 0),
+        ("two shipped, one marked and filled by hand", 2, 1, False, True, 1, 1, 1),
+    )
+    for label, orders, marked, undone, filled, live, takeable, sold in rows:
+        with _case(checks, f"marked and shipped: {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            for number in range(1, orders + 1):
+                _open_order(ARTICUNO_SKU, 1, f"O-MARK-{number}", _from_press(stamp, 0), shipped)
+            if filled:
+                with Store().write() as snapshot:
+                    snapshot.ledger.record_fill(order_store.order_key("TCGplayer", "O-MARK-1"), ARTICUNO_SKU, 1, "marked sold on Inventory")
+            for index in range(1, marked + 1):
+                capture_server.do_mark_sold(3, index, {"cid": cid_at(3, index)})
+                if undone:
+                    capture_server.do_mark_sold(3, index, {"undo": True, "cid": cid_at(3, index)})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+            send_routes.do_live_check({})
+            summary = _banner_send(stamp)
+            checks.equal(
+                (summary["state"], summary["takeable"], summary["check"]["found"]),
+                ("short", takeable, 4 - takeable),
+                f"ONE SALE IS TAKEN OFF ONCE ({label}): the copy that never landed is offered back",
+            )
+            checks.equal(summary.get("sold_unpulled") or 0, sold, f"({label}) copies the send names as sold and not pulled")
+
+    _check_shipped_order_rows(checks, cards)
+    _check_shipped_order_dates(checks)
+    _check_shipped_order_statements(checks)
+    _check_shipped_order_old_send(checks, cards)
+    _check_shipped_order_taken_back(checks, cards)
+
+
+def _check_shipped_order_taken_back(checks: Checks, cards) -> None:
+    """A take back marks no order, so the send still names the copies sold and shipped.
+
+    Four copies are sent. In the first row one shows live and one is in a shipped order, so two
+    come back. In the second none shows live, all four come back, and the shipped order is synced
+    after that.
+    """
+    #        label, live, copies ordered, order synced after the take back, copies taken back
+    rows = (
+        ("part taken back", 1, 1, False, 2),
+        ("every copy taken back", 0, 2, True, 4),
+    )
+    for label, live, ordered, late, back in rows:
+        with _case(checks, f"shipped orders, {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+
+            def order(stamp=stamp, ordered=ordered) -> None:
+                _open_order(ARTICUNO_SKU, ordered, "O-KEPT", _from_press(stamp, 1), "Shipped - In Transit")
+
+            if not late:
+                order()
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+            send_routes.do_live_check({})
+            checks.equal(_banner_send(stamp)["takeable"], back, f"control: ({label}) copies offered back")
+            send_routes.do_take_back(stamp, {"confirm": True})
+            if late:
+                order()
+            summary = _banner_send(stamp)
+            checks.equal(summary["state"], "taken_back", f"control: ({label}) the receipt is taken back")
+            checks.equal(
+                (summary.get("sold_unpulled"), [row["key"] for row in summary.get("sold_unpulled_orders") or ()]),
+                (ordered, [order_store.order_key("TCGplayer", "O-KEPT")]),
+                f"A TAKE BACK KEEPS THE SHIPPED COPIES NAMED ({label}): the copies and their order",
+            )
+
+
+def _check_shipped_order_rows(checks: Checks, cards) -> None:
+    """The screen's way to the orders: one row per shipped order, with what names it."""
+    shipped = "Shipped - In Transit"
+    for label, orders in (("one order", 1), ("two orders", 2)):
+        with _case(checks, f"shipped order rows: {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            _open_order(ARTICUNO_SKU, 2, "O-NAMED", _from_press(stamp, 1), shipped, "Ada Birch", "Articuno, as ordered")
+            # A row reads the receipt's name for the SKU, whether or not the order line has its own.
+            if orders == 2:
+                _open_order(ARTICUNO_SKU, 1, "O-BARE-LINE", _from_press(stamp, 2), shipped)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            send_routes.do_live_check({})
+            sent_as = send_routes._read(send_routes.sends_dir() / stamp)["names"][ARTICUNO_SKU]
+            wanted = [
+                {"key": order_store.order_key("TCGplayer", "O-NAMED"), "buyer": "Ada Birch",
+                 "names": [sent_as], "copies": 2},
+                {"key": order_store.order_key("TCGplayer", "O-BARE-LINE"), "buyer": None,
+                 "names": [sent_as], "copies": 1},
+            ][:orders]
+            checks.equal(
+                _banner_send(stamp).get("sold_unpulled_orders"), wanted,
+                f"THE SEND NAMES THE ORDERS ({label}): key, buyer, card names and copies of each",
+            )
+
+
+def _check_shipped_order_dates(checks: Checks) -> None:
+    """A shipped order stored with a date and no time may have been placed after a press that day.
+
+    The press is 1 PM Central on December 18, fixed, so no case depends on when it runs.
+    """
+    since = clock.parse("2026-12-18T19:00:00+00:00")
+    #        number, placed_at, counted as placed since the press
+    rows = (
+        ("O-DATE-BARE", "2026-12-18", True),
+        ("O-DATE-NOON", clock.utc_stamp("2026-12-18"), True),
+        ("O-DAY-BEFORE-BARE", "2026-12-17", False),
+        ("O-DAY-BEFORE-NOON", clock.utc_stamp("2026-12-17"), False),
+        ("O-TIMED-BEFORE", "2026-12-18T18:30:00+00:00", False),
+    )
+    with _case(checks, "shipped orders: a date and no time"), isolated_home():
+        for number, placed_at, _ in rows:
+            _open_order(ARTICUNO_SKU, 1, number, placed_at, "Shipped - In Transit")
+        counted = {order.number for order, _ in Store().read().ledger.shipped_unpulled(ARTICUNO_SKU, since)}
+        for number, placed_at, wanted in rows:
+            checks.equal(number in counted, wanted, f"A DATE WITH NO TIME ({number}, {placed_at}): counted since the press")
+
+
+def _check_shipped_order_statements(checks: Checks) -> None:
+    """The ledger walks behind the check cost the same statements however many orders hold the SKU."""
+    since = clock.parse("2026-12-18T19:00:00+00:00")
+
+    def cost(orders: int) -> Tuple[int, int]:
+        with isolated_home():
+            for index in range(orders):
+                _open_order(ARTICUNO_SKU, 1, f"O-COST-{index}", "2026-12-19T12:00:00+00:00", "Shipped - In Transit")
+                _open_order(ARTICUNO_SKU, 1, f"O-OPEN-{index}", "2026-12-19T12:00:00+00:00")
+            with _Meter() as shipped:
+                named = Store().read().ledger.shipped_unpulled(ARTICUNO_SKU, since)
+            with _Meter() as still_open:
+                owed = Store().read().ledger.open_quantity(ARTICUNO_SKU)
+            checks.equal((len(named), owed), (orders, orders), f"control: each walk reads all {orders} orders")
+            return shipped.counts["sql"], still_open.counts["sql"]
+
+    with _case(checks, "shipped orders: statement count"):
+        few, many = cost(2), cost(40)
+        checks.ok(min(few) > 0, "control: the meter sees each walk's statements")
+        checks.equal(many[0], few[0], "SHIPPED_UNPULLED costs the same statements with 2 orders and with 40")
+        checks.equal(many[1], few[1], "OPEN_QUANTITY costs the same statements with 2 orders and with 40")
+
+
+def _newer_sends(count: int) -> None:
+    """`count` receipts stamped far ahead, so none can sort before a real press."""
+    for index in range(count):
+        stamp = f"29990101-{index:06d}-aaaaaa"
+        send_routes._write(
+            send_routes.sends_dir() / stamp,
+            {"stamp": stamp, "kind": "send", "phase": "done", "failure": {"code": "x", "message": "x"},
+             "taken_back_at": "2026-09-24T12:00:00+00:00"},
+        )
+
+
+def _check_shipped_order_old_send(checks: Checks, cards) -> None:
+    """A send older than the newest `SENDS_SHOWN` stays listed while it names unpulled copies."""
+    shipped = "Shipped - In Transit"
+    with _case(checks, "shipped orders: an old send"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        send_routes.do_live_check({})
+        _newer_sends(send_routes.SENDS_SHOWN)
+        # Shipped and owing the SKU, but placed before the press: the send names nothing.
+        _open_order(ARTICUNO_SKU, 1, "O-EARLIER", _from_press(stamp, -86400), shipped)
+        checks.ok(
+            stamp not in [row["stamp"] for row in send_routes.do_sends()["sends"]],
+            "control: an old send that names no unpulled copy ages off the list",
+        )
+        _open_order(ARTICUNO_SKU, 2, "O-LATE", _from_press(stamp, 1), shipped)
+        listed = {row["stamp"]: row.get("sold_unpulled") for row in send_routes.do_sends()["sends"]}
+        checks.equal(
+            listed.get(stamp), 2,
+            "AN OLD SEND THAT NAMES UNPULLED COPIES IS STILL LISTED, however many newer sends there are",
+        )
+
+        # Past the newest shown, the read walks the ledger: its statements may not follow the shipped orders.
+        def statements() -> int:
+            with _Meter() as meter:
+                send_routes.do_sends()
+            return meter.counts["sql"]
+
+        before = statements()
+        for number in range(5):
+            _open_order(DUNSPARCE_SKU, 1, f"O-MORE-{number}", _from_press(stamp, 1), shipped)
+        checks.ok(before > 0, "control: the meter sees the read's statements")
+        checks.equal(statements(), before, "FIVE MORE SHIPPED ORDERS ADD NO STATEMENT to the sends read")
 
 
 def check_send_snapshot_reading_before_wait(checks: Checks) -> None:
@@ -3208,20 +3483,84 @@ def check_send_snapshot_shared_sku(checks: Checks) -> None:
             f"{newer['takeable']}, older {older['takeable']}",
         )
 
+    # A SHIPPED ORDER PLACED BETWEEN THE TWO PRESSES. It sold after the oldest press, so it counts,
+    # once, though the newest receipt was pressed after it.
+    with send_portal() as portal, synced_home():
+        first = _press_and_age(checks, portal, [(3, 1, "Articuno", "161", None)], {ARTICUNO_SKU: 0})
+        second = _press_and_age(
+            checks,
+            portal,
+            [(4, 1, "Articuno", "161", None), (4, 2, "Articuno", "161", None)],
+            {ARTICUNO_SKU: 0},
+        )
+        directory = send_routes.sends_dir() / first
+        record = send_routes._read(directory)
+        record["at"] = _from_press(second, -2 * 86400)
+        send_routes._write(directory, record)
+        _open_order(ARTICUNO_SKU, 2, "O-BETWEEN", _from_press(second, -86400), "Shipped - In Transit")
+        send_routes.do_live_check({})
+        send_routes.do_live_check({"force": True})
+        older, newer = _banner_send(first), _banner_send(second)
+        checks.equal(
+            older["takeable"] + newer["takeable"],
+            1,
+            "SOLD SINCE THE OLDEST PRESS: of three sent, two sold and shipped, so one can come back",
+        )
+        checks.equal(
+            (older.get("sold_unpulled") or 0) + (newer.get("sold_unpulled") or 0),
+            2,
+            "and the two sold copies are named once across the two sends",
+        )
+
+    # A SHIPPED ORDER WITH NO PULL STAYS NAMED WHILE A NEWER SEND OF THE CARD IS IN ITS WAIT, when the
+    # card cannot be judged, and after that send's check.
+    with _case(checks, "shipped orders: a newer send in its wait"), send_portal() as portal, synced_home():
+        first = _press_and_age(
+            checks, portal, [(3, 1, "Articuno", "161", None), (3, 2, "Articuno", "161", None)], {ARTICUNO_SKU: 0}
+        )
+        send_routes.do_live_check({})
+        _open_order(ARTICUNO_SKU, 1, "O-WAITING", _from_press(first, 1), "Shipped - In Transit")
+
+        def named() -> tuple:
+            sends = send_routes.do_sends()["sends"]
+            return (
+                sum(row.get("sold_unpulled") or 0 for row in sends),
+                [order["key"] for row in sends for order in row.get("sold_unpulled_orders") or ()],
+            )
+
+        wanted = (1, [order_store.order_key("TCGplayer", "O-WAITING")])
+        checks.equal(named(), wanted, "PRECONDITION: the checked send names the shipped copy")
+        run_dir, _ = seam_run(checks, [(4, 1, "Articuno", "161", None)])
+        second = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]["stamp"]
+        checks.equal(
+            (_banner_send(second)["state"], _banner_send(second)["copies"]),
+            ("waiting", 1),
+            "PRECONDITION: the second send of the card is in its wait",
+        )
+        checks.equal(named(), wanted, "INSIDE THE WAIT of a newer send the shipped copy and its order stay named, once")
+        _age_receipt(second)
+        send_routes.do_live_check({})
+        checks.equal(named(), wanted, "AFTER ITS CHECK the shipped copy and its order are named, once")
+
 
 def check_send_snapshot_order_sync_older(checks: Checks) -> None:
     """Snapshot case 6: the order sync is older than the live reading, so the check holds.
 
     The last order sync ran before the reading. TCGplayer may have sold the copy on an order
     the store has not yet synced, so the copy is not offered back until a sync is newer than
-    the reading. The sync here is an order for another SKU, dated before the reading.
+    the reading, and the send says that orders must be read. A sync that brings nothing new is
+    such a sync.
+
+    The hold stands too while an order could not be read: the good orders are stored, so the
+    newest order is newer than the reading, and the sale may be on the one that is missing.
     """
     checks.note("")
     checks.note("SEND SNAPSHOT 6 — the order sync is older than the live reading")
     with send_portal() as portal, isolated_home():
         stamp = _press_and_age(checks, portal, [(3, 1, "Articuno", "161", None)], {ARTICUNO_SKU: 0})
-        with _patched(order_store, "now", lambda: "2026-10-06T23:00:00.000+00:00"):
+        with _patched(order_store, "now", lambda: "2000-01-01T00:00:00.000+00:00"):
             _open_order("9999999", 1, "O-SNAPSHOT-6-OTHER")
+            _complete_sync()
         send_routes.do_live_check({})
         summary = _banner_send(stamp)
         checks.equal(
@@ -3229,6 +3568,47 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
             0,
             "ORDER SYNC OLDER THAN THE READING: the check holds, and no Take Back is offered",
         )
+        checks.ok(
+            summary.get("awaiting_order_read") is True,
+            "A HELD SHORTFALL SAYS WHY: the send tells the screen that orders must be read",
+        )
+        _, refused = attempt(lambda: send_routes.do_take_back(stamp, {"confirm": True}))
+        checks.equal(getattr(refused, "code", None), "take_back_held", "control: the press says held and moves nothing")
+        with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
+            _complete_sync()
+        summary = _banner_send(stamp)
+        checks.equal(summary["takeable"], 1, "A SYNC THAT BROUGHT NOTHING NEW RELEASES THE HOLD")
+        checks.ok(not summary.get("awaiting_order_read"), "and the send no longer asks for an order read")
+
+    checks.note("SEND SNAPSHOT 6 — one order unread, the good ones stored after the reading")
+    pending = {"source": "TCGplayer", "status": "Ready to Ship", "placed_at": "2026-10-06T23:00:00.000+00:00"}
+    good = dict(pending, number="O-GOOD", lines=[{"sku": DUNSPARCE_SKU, "quantity": 1}])
+    twice = {"sku": DUNSPARCE_REVERSE_SKU, "quantity": 1}
+    bad = dict(pending, number="O-BAD", lines=[twice, dict(twice)])
+    with send_portal() as portal, isolated_home():
+        stamp = _press_and_age(checks, portal, [(3, 1, "Articuno", "161", None)], {ARTICUNO_SKU: 0})
+        with _patched(order_store, "now", lambda: "2000-01-01T00:00:00.000+00:00"):
+            _complete_sync()
+        send_routes.do_live_check({})
+        with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
+            answer = capture_server.do_order_ingest({"orders": [good, bad]})
+        checks.equal(
+            ([row["number"] for row in answer["unread"]], len(answer["keys"])),
+            (["O-BAD"], 1),
+            "PRECONDITION: the good order is stored and the other is unread",
+        )
+        summary = _banner_send(stamp)
+        checks.equal(summary["takeable"], 0, "AN UNREAD ORDER HOLDS THE COPY: its sale may be the missing one")
+        checks.ok(
+            summary.get("awaiting_order_read") is True,
+            "and the send says that orders must be read, so the hold is never silent",
+        )
+        with _patched(order_store, "now", lambda: "2099-01-02T00:00:00.000+00:00"):
+            capture_server.do_order_ingest({"orders": [dict(bad, lines=[dict(twice, quantity=2)])]})
+            with order_portal(portal_window(["Ready to Ship"])):
+                found = capture_server.do_order_fetch({"all_statuses": True, "skip_known": True})
+                capture_server.do_order_ingest({"orders": found["orders"]})
+        checks.equal(_banner_send(stamp)["takeable"], 1, "control: once every order is read, the copy is offered back")
 
 
 def check_send_snapshot_short_rechecked(checks: Checks) -> None:
@@ -3297,13 +3677,20 @@ def check_send_one_rise(checks: Checks) -> None:
 def _seed_sync() -> None:
     """A synced order ledger whose sync is later than every reading in the snapshot cases.
 
-    The snapshot holds a shortfall while the newest sync is older than the reading
-    (`Ledger.latest_ingest`), and while no sync is known at all. These cases are about the
-    copies, not the sync, so the seed is an order for an unrelated SKU stamped after the reading.
-    It changes no copy. Only the empty-ledger case leaves the ledger empty.
+    The snapshot holds a shortfall while the last complete order sync (`Ledger.last_sync`) is
+    older than the reading, and while none is on record. These cases are about the copies, not
+    the sync, so the seed records a sync stamped after the reading, with an order for an
+    unrelated SKU. It changes no copy. Only the empty-ledger case leaves the ledger empty.
     """
     with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
         _open_order("9999999", 1, "O-SEED-SYNC")
+        _complete_sync()
+
+
+def _complete_sync() -> None:
+    """A complete order sync on record, at whatever `order_store.now` reads."""
+    with Store().write() as snapshot:
+        snapshot.ledger.record_sync()
 
 
 @contextmanager
@@ -3458,14 +3845,19 @@ def check_send_snapshot_empty_ledger(checks: Checks) -> None:
 
 
 def check_send_snapshot_release_not_reading(checks: Checks) -> None:
-    """F3-iii: `Listing.release` (a D34 correction) is not a reading.
+    """F3-iii: `Listing.release` (a D34 correction) is not a reading, and it dates the figure's age.
 
     The check read one of two copies live, so one is missing and offered back. A D34 release
-    then gives up a live copy and stamps `live_as_of` now, with no reading behind it. The gate
-    must not take that stamp as a read: the offer stays what the check read.
+    then gives up a live copy and stamps `released_at`, with no reading behind it. The gate
+    must not take the release as a read: the offer stays what the check read.
+
+    Then the stored export is older than the send's wait: one copy was live at a reading before
+    the send, and the check reads it unchanged. The check still dates that figure after a release
+    lowers it, so the copy is still offered. The age the screens draw beside the figure is the
+    release's.
     """
     checks.note("")
-    checks.note("SEND SNAPSHOT F3-iii — a D34 release stamps live_as_of, and is not a reading")
+    checks.note("SEND SNAPSHOT F3-iii — a D34 release is not a reading")
     with send_portal() as portal, synced_home():
         stamp = _press_and_age(
             checks,
@@ -3491,6 +3883,50 @@ def check_send_snapshot_release_not_reading(checks: Checks) -> None:
             summary["takeable"],
             1,
             "F3-iii: the release is not a reading, so the offer stays the one the check read",
+        )
+
+    real_now = clock.now
+    with send_portal() as portal, synced_home():
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        _name, path = send_routes._fetch_live("read")
+        send_routes._reconcile(path, "read")
+        run_dir, _ = seam_run(checks, [(3, 1, "Articuno", "161", None), (3, 2, "Articuno", "161", None)])
+        stamp = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]["stamp"]
+        # The publish guard only: the wait stays real, twenty minutes ahead of the send's clock.
+        directory = send_routes.sends_dir() / stamp
+        record = send_routes._read(directory)
+        record["published_at"] = "2000-01-01T00:00:00+00:00"
+        send_routes._write(directory, record)
+        with _patched(clock, "now", lambda: real_now() + timedelta(minutes=20)):
+            send_routes.do_live_check({})
+            checks.equal(
+                _banner_send(stamp)["takeable"],
+                1,
+                "PRECONDITION: one was live before the send and still reads one, so one is offered back",
+            )
+            read_at = Store().read().inventory.listings[ARTICUNO_SKU].live_as_of
+            checks.ok(
+                clock.parse(read_at) < clock.parse(send_routes._read(directory)["check_after"]),
+                "PRECONDITION: the stored export is older than the send's wait",
+            )
+            with Store().write() as snapshot:
+                listing = snapshot.inventory.listings[ARTICUNO_SKU]
+                listing.pushed = 0
+                listing.staged = 0
+                gave = listing.release(1)
+            checks.equal(gave, {"live": 1}, "PRECONDITION: the release gave up the live copy")
+            summary = _banner_send(stamp)
+        checks.equal(
+            (summary["state"], summary["takeable"]),
+            ("short", 1),
+            "F1: the check dates the figure after the release, so the shortfall is still judged "
+            "and the copy is still offered",
+        )
+        listing = Store().read().inventory.listings[ARTICUNO_SKU]
+        checks.equal(
+            capture_server._listing_reading(listing)["live_as_of"],
+            listing.released_at,
+            "H3: the age beside the live figure is the release's",
         )
 
 
@@ -3793,6 +4229,7 @@ def check_send_auto_hold_order_sync_older(checks: Checks) -> None:
     with _case(checks, "(e) auto-hold: an order sync older than the reading"), send_portal() as portal, isolated_home():
         with _patched(order_store, "now", lambda: "2000-01-01T00:00:00.000+00:00"):
             _open_order("9999999", 1, "O-AUTOHOLD-E-OLD")
+            _complete_sync()
         stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 6)), {ARTICUNO_SKU: 0})
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 5})
         send_routes.do_live_check({})
@@ -3807,6 +4244,7 @@ def check_send_auto_hold_order_sync_older(checks: Checks) -> None:
         )
         with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
             _open_order("9999999", 1, "O-AUTOHOLD-E-NEW")
+            _complete_sync()
         send_routes.do_live_check({"force": True})
         checks.equal(_held(ARTICUNO_SKU), 5, "(e) ONCE A NEWER SYNC LANDS, THE SAME DROP IS HELD")
 
@@ -3835,6 +4273,22 @@ def check_send_auto_hold_open_order_covers(checks: Checks) -> None:
                 f"(f) THE DROP {label.upper()} IS HELD: {'nothing' if with_order else 'one copy'}",
             )
             checks.equal(summary["takeable"], 0, f"(f) NOTHING OFFERED BACK {label.upper()}")
+
+    # THE SAME DROP ON A SHIPPED ORDER WITH NO PULL: copies a check saw live, then sold and shipped.
+    with _case(checks, "(f) auto-hold: a drop a shipped order covers"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 6)), {ARTICUNO_SKU: 0})
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 5})
+        send_routes.do_live_check({})
+        _open_order(ARTICUNO_SKU, 3, "O-AUTOHOLD-F-SHIPPED", _from_press(stamp, 1), "Shipped - Delivered")
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        send_routes.do_live_check({"force": True})
+        summary = _banner_send(stamp)
+        checks.equal(_held(ARTICUNO_SKU), 0, "(f) SOLD AND SHIPPED IS NOT A HAND REMOVAL: nothing is held")
+        checks.equal(
+            (summary["takeable"], summary.get("sold_unpulled") or 0),
+            (0, 3),
+            "(f) nothing is offered back, and three are named as sold and not pulled",
+        )
 
 
 def check_send_auto_hold_unhold(checks: Checks) -> None:
@@ -5849,13 +6303,7 @@ def check_send_review_r4(checks: Checks) -> None:
             "it now would list the copies twice",
         )
         # TWENTY NEWER SENDS, stamped a day later so none can sort before it.
-        for index in range(send_routes.SENDS_SHOWN):
-            stamp = f"29990101-{index:06d}-aaaaaa"
-            send_routes._write(
-                send_routes.sends_dir() / stamp,
-                {"stamp": stamp, "kind": "send", "phase": "done", "failure": {"code": "x", "message": "x"},
-                 "taken_back_at": "2026-09-24T12:00:00+00:00"},
-            )
+        _newer_sends(send_routes.SENDS_SHOWN)
         listed = [s["stamp"] for s in send_routes.do_sends()["sends"]]
         checks.ok(
             staged in listed and len(listed) == send_routes.SENDS_SHOWN + 1,
@@ -10018,7 +10466,7 @@ def check_send_live_check_keeps_a_sale_made_meanwhile(checks: Checks) -> None:
 
 
 def _sends_read_cost(checks: Checks, names: int) -> Tuple[int, int, int]:
-    """(order lines looked up, newest-sync reads, copies offered back) by ONE `do_sends` over
+    """(order lines looked up, last-sync reads, copies offered back) by ONE `do_sends` over
     three open orders, with `names` card names sent and none live."""
     with send_portal() as portal, synced_home():
         for number in ("O-1", "O-2"):
@@ -10031,18 +10479,18 @@ def _sends_read_cost(checks: Checks, names: int) -> Tuple[int, int, int]:
         send_routes.do_live_check({})
         lines: list = []
         syncs: list = []
-        real_line, real_sync = order_store.OrderRecord.line_for, order_store.Ledger.latest_ingest
+        real_line, real_sync = order_store.OrderRecord.line_for, order_store.Ledger.last_sync
 
         def line_for(self, sku):
             lines.append(1)
             return real_line(self, sku)
 
-        def latest_ingest(self):
+        def last_sync(self):
             syncs.append(1)
             return real_sync(self)
 
         with mock.patch.object(order_store.OrderRecord, "line_for", line_for), \
-                mock.patch.object(order_store.Ledger, "latest_ingest", latest_ingest):
+                mock.patch.object(order_store.Ledger, "last_sync", last_sync):
             answer = send_routes.do_sends()
         offered = next(row for row in answer["sends"] if row["stamp"] == stamp)["takeable"]
         return len(lines), len(syncs), offered
@@ -10060,7 +10508,7 @@ def check_send_sends_read_reads_orders_once(checks: Checks) -> None:
             one_lines,
             "A SECOND CARD NAME WALKS NO ORDER AGAIN: the order lines looked up do not grow with the names sent",
         )
-        checks.ok(two_syncs <= 1, "THE NEWEST SYNC IS READ ONCE per request", f"read {two_syncs} times")
+        checks.equal(two_syncs, 1, "THE LAST SYNC IS READ ONCE per request")
         checks.equal(
             (one_offered, two_offered),
             (2, 4),

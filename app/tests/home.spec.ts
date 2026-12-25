@@ -2,7 +2,7 @@
 // Governs: D63, D91, D121, D218
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
-import { runRow } from './routeFixtures'
+import { pick, runRow } from './routeFixtures'
 
 import type { OrderRow, OrdersPayload, ResolvedLine, ResolvedOrder } from '../src/types'
 
@@ -456,20 +456,23 @@ function mixedSku(sku: string, bucket: string, add: number) {
   }
 }
 
+/** One run: two priced copies, and one card with no market price. */
+function mixedWorklist() {
+  return {
+    runs: [],
+    roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['1 card with no market price needs a price', 'never emitted'], owed: [{ code: 'needs_price', count: 1 }, { code: 'never_emitted', count: null }], open: true, unsent: 3 }],
+    skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1)],
+    written_at: {},
+    skipped: [],
+    asked: [],
+    threshold: '0.49',
+    floor: '0.49',
+  }
+}
+
 test('a mixed run: Home sends the priced copies and names the unpriced card apart', async ({ page }) => {
   await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
-  await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
-    json(route, {
-      runs: [],
-      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['1 card with no market price needs a price', 'never emitted'], owed: [{ code: 'needs_price', count: 1 }, { code: 'never_emitted', count: null }], open: true, unsent: 3 }],
-      skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1)],
-      written_at: {},
-      skipped: [],
-      asked: [],
-      threshold: '0.49',
-      floor: '0.49',
-    }),
-  )
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) => json(route, mixedWorklist()))
   await page.goto('/#/')
   await expect(page.locator('main.home')).toBeVisible()
   const say = page.locator('.home-standing .home-standing-say')
@@ -697,6 +700,130 @@ test('ux-wave1: an unjoined whole-box run row shows how many cards it photograph
   expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+(cards?|photographed)\b/)
 })
 
+/* ONE COPY THAT SEVERAL ORDERS WANT. The resolver offers it to each of them, so no line is short: the shortage is the
+ * card's. Ada holds two orders over one copy and a third over a card with no copy. Ben and Cy share another card with
+ * one copy. The open orders owe 3 copies that no box holds, and 5 orders want one of those cards. */
+function sharedLedger(): OrdersPayload {
+  const wants = [
+    { number: 'ADA-1', buyer: 'Ada Lovelace', sku: '9192001', onHand: 1 },
+    { number: 'ADA-2', buyer: 'Ada Lovelace', sku: '9192001', onHand: 1 },
+    { number: 'ADA-3', buyer: 'Ada Lovelace', sku: '9192002', onHand: 0 },
+    { number: 'BEN-1', buyer: 'Ben Franklin', sku: '9192003', onHand: 1 },
+    { number: 'CY-1', buyer: 'Cy Hopper', sku: '9192003', onHand: 1 },
+  ]
+  const rows = wants.map(({ number, buyer }) => orderRow({ key: `TCGplayer:${number}`, number, buyer, wanted: 1 }))
+  const resolved: ResolvedOrder[] = wants.map(({ number, sku, onHand }) => {
+    const outstanding = onHand === 0 ? 1 : 0
+    const one: ResolvedLine = { ...resolvedLine(sku, outstanding), wanted: 1, owed: 1, on_hand: onHand, picks: onHand === 0 ? [] : [pick()] }
+    return { key: `TCGplayer:${number}`, number, complete: outstanding === 0, outstanding, lines: [one] }
+  })
+  return {
+    summary: '5 orders',
+    orders: rows,
+    resolution: {
+      orders: resolved,
+      counts: { resolved: 4, short: 0, no_copies_on_hand: 1, sku_unknown: 0, sku_unseen: 0, not_a_single: 0 },
+    },
+  }
+}
+
+test('a copy that several orders want is unfilled on Home, and its list holds every buyer who wants it', async ({ page }) => {
+  await page.route(/\/orders$/, (route) => json(route, sharedLedger()))
+  await page.route(/\/orders\/walk-plan$/, (route) => json(route, EMPTY_PLAN))
+  await page.goto('/#/')
+  await expect(page.locator('main.home')).toBeVisible()
+
+  const standing = page.locator('a.home-standing-row')
+  const tile = page.locator('a.home-stage[href="#/orders"]')
+  await expect(standing, 'control: the standing line is drawn').toBeVisible()
+  await expect(tile, 'control: the Orders tile has read the orders').toContainText('5 owed')
+  await expect.soft(standing, 'the standing line counts the shared copies').toContainText('3 unfilled across 5 orders', { timeout: 2000 })
+  await expect.soft(tile, 'the Orders tile counts them too').toContainText('3 unfilled', { timeout: 2000 })
+  await page.goto('/#/orders?show=flagged&show=noneleft&show=short')
+
+  const rows = page.locator('main.orders .orders-index-row')
+  await expect(rows.first(), 'control: the list is drawn').toBeVisible()
+  /* By name, not by position: a ready buyer leads, and Ben and Cy stay ready. */
+  await expect.soft(rows, 'the list holds as many buyers as Home counted').toHaveCount(3, { timeout: 2000 })
+  for (const buyer of ['Ben Franklin', 'Cy Hopper']) {
+    await expect.soft(rows.filter({ hasText: buyer }), `${buyer}, who shares a copy, is listed`).toHaveCount(1, { timeout: 2000 })
+    await expect.soft(rows.filter({ hasText: buyer }).locator('.orders-index-figure'), `${buyer}'s row says why it is listed`).toHaveText('shares a short card', { timeout: 2000 })
+  }
+  const ada = rows.filter({ hasText: 'Ada Lovelace' })
+  await expect.soft(ada.locator('.orders-index-figure'), 'her row counts the copy her own two orders share').toHaveText('2 unfilled in 3 orders', { timeout: 2000 })
+  await ada.click()
+  await expect(page.locator('.orders-panel-name'), 'control: the panel is Ada\u2019s').toHaveText('Ada Lovelace')
+  await expect(page.locator('.orders-panel-facts .bn-pill'), 'her pill counts the shared copy with the one no box holds').toHaveText('2 short', { timeout: 2000 })
+})
+
+test('the Capture tile names the newest box by its id, not by the highest number', async ({ page }) => {
+  // A freed box number is handed out again, so box 1 here is newer than box 9. Box 3 is newest and empty.
+  const box = (number: number, bid: number, name: string, cards: number) => ({
+    box: number, bid, name, sections: [], state: 'open', capacity: 100, fill: cards, next_index: cards + 1,
+    cards, on_hand: cards, sold: 0, retired: 0, moved: 0, listed: 0, sections_detail: [],
+  })
+  await page.route(/\/boxes$/, (route) =>
+    json(route, { boxes: [box(9, 20, 'Older drawer', 5), box(1, 31, 'Newer drawer', 2), box(3, 40, 'Empty drawer', 0)] }),
+  )
+  await page.goto('/#/')
+  await expect(page.locator('a.home-stage[href="#/capture"] .home-stage-note')).toContainText('Newer drawer')
+})
+
+/* A RESTART CUTS OFF WHATEVER WAS BEING READ. The new server's id arrives on the next status poll, which the
+ * window's focus asks for at once, and an open Home then reads the worklist and the typed prices again. */
+test('after a server restart, an open Home reads a cut-off pricing read again', async ({ page }) => {
+  let down = true
+  let boot = 'boot-1'
+  let pricingReads = 0
+  const cutOff = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }
+  await page.route(/\/status$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      /* Cross-origin, so the browser hides the id without the second header. */
+      headers: { 'X-Banchi-Boot': boot, 'Access-Control-Expose-Headers': 'X-Banchi-Boot' },
+      body: JSON.stringify({ captures_root: 'captures', store: 'inventory/store.sqlite', store_exists: true, cards: 4, states: {}, queues: { review: 0, parked: 0 }, next_index: {} }),
+    }),
+  )
+  await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) => {
+    pricingReads += 1
+    return down ? route.fulfill(cutOff) : json(route, mixedWorklist())
+  })
+  await page.route(
+    (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+    (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      return down
+        ? route.fulfill(cutOff)
+        : json(route, { corpus: { version: 1, policy: { rule: 'match', basis: 'market', sub_threshold: { flat: '0.49' } }, skus: {} }, path: '/tmp/prices.json', revision: 'rev-1' })
+    },
+  )
+  const pollStatus = async () => {
+    const answered = page.waitForResponse(/\/status$/)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await answered
+  }
+
+  await page.goto('/#/')
+  const tile = page.locator('a.home-stage[href="#/pricing"]')
+  const say = page.locator('.home-standing .home-standing-say')
+  await expect(tile).toContainText('worklist not read')
+  await expect(say).toBeVisible()
+
+  /* The same server answering again is no restart, so nothing is read again. */
+  down = false
+  const before = pricingReads
+  await pollStatus()
+  await expect(tile).toContainText('worklist not read')
+  expect(pricingReads, 'a poll of the same server read the worklist again').toBe(before)
+
+  boot = 'boot-2'
+  await pollStatus()
+  await expect(tile, 'the pricing figure stayed cut off after the restart').toContainText('to price, 2 ready')
+  await expect(say, 'the standing line stayed cut off after the restart').toContainText('send 2 copies to TCGplayer')
+})
+
 /* `running` TOOK NOTHING: another tab or a price refresh holds the run's match, so it is still out. */
 test('a match someone else holds stays out on Home, is asked again, and the counts are read when it ends', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
@@ -900,9 +1027,13 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
     await page.goto('/#/', { waitUntil: 'networkidle' })
     await page.clock.pauseAt(new Date('2026-09-10T12:01:00Z'))
     down = true
-    await page.clock.runFor(16_000)
     const banner = page.locator('.bn-banner')
-    await expect(banner, 'the server went away and the shell does not say so').toBeVisible()
+    /* The next status read is timed from when the last reply lands. A reply that lands after a single step sets its
+     * timer past the stopped clock, so the clock steps until the banner stands. */
+    await expect(async () => {
+      await page.clock.runFor(16_000)
+      await expect(banner).toBeVisible({ timeout: 1_000 })
+    }, 'the server went away and the shell does not say so').toPass({ timeout: 15_000 })
     down = false
     expect(asked, 'the first read of the boxes is not the one the case holds').toBe(0)
     await page.evaluate((body) => {

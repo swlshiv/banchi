@@ -442,9 +442,16 @@ def check_stock_images(checks: Checks) -> None:
                 # this into "Classic Collection". The unstripped name must hit HERE, on the
                 # first try, before any stripping is ever considered.
                 {"id": "cel", "name": "Celebrations: Classic Collection"},
+                {"id": "sm12", "name": "Cosmic Eclipse"},
+                {"id": "xy12", "name": "Evolutions"},
             ]),
             "utf-8",
         )
+        for series_set in ("sm12", "xy12"):
+            (cards_dir / f"{series_set}.json").write_text(
+                json.dumps([{"number": "1", "images": {"small": f"https://images.pokemontcg.io/{series_set}/1.png"}}]),
+                "utf-8",
+            )
         (cards_dir / "me1.json").write_text(
             json.dumps([
                 {"number": "1", "images": {"small": "https://images.pokemontcg.io/me1/1.png"}},
@@ -488,6 +495,16 @@ def check_stock_images(checks: Checks) -> None:
             None,
             "an unknown set, prefix stripped or not, is a miss and never raises",
         )
+        for written, set_id in (("SM - Cosmic Eclipse", "sm12"), ("XY - Evolutions", "xy12")):
+            checks.equal(
+                pokemon.url_for(written, "1"), f"https://images.pokemontcg.io/{set_id}/1.png",
+                f"TCGplayer's series dash resolves: {written!r}",
+            )
+        lacks = getattr(pokemon, "lacks", lambda _name: None)
+        checks.equal((lacks("ME99: No Such Set"), lacks("SM - Cosmic Eclipse")), (True, False),
+                     "a set the read set list does not name is lacked, a named one is not")
+        unread = getattr(stockimages._PokemonImages(root=Path(tmp) / "no-tree"), "lacks", lambda _name: None)
+        checks.equal(unread("Mega Evolution"), False, "a set list that could not be read lacks nothing")
 
         # `display_name` — THE REVIEW ROUND'S FIX: `do_pipeline_sets` sends this, not the
         # store's raw `set_name`, so the client carries no regex of its own to keep in step
@@ -914,6 +931,38 @@ def check_sales_stock_photo_fallback(checks: Checks) -> None:
             )
 
 
+def check_start_survives_an_unreadable_store(checks: Checks) -> None:
+    """A full disk or a damaged page at start: the two courtesy reads `serve` makes never stop the server."""
+    import sqlite3
+
+    checks.note("")
+    checks.note("START OVER A BAD STORE — the picture warm-up and the reader restart never stop the server")
+
+    def survives(label, call):
+        try:
+            call()
+        except Exception as exc:  # noqa: BLE001 - the raise is the failure
+            checks.ok(False, label, f"raised {type(exc).__name__}: {exc}")
+        else:
+            checks.ok(True, label)
+
+    for error in (
+        sqlite3.OperationalError("unable to open database file"),
+        sqlite3.DatabaseError("database disk image is malformed"),
+    ):
+        def broken(*_args, error=error, **_kwargs):
+            raise error
+
+        class Unreadable:
+            read = broken
+
+        with isolated_home():
+            with mock.patch.object(pipeline_routes, "Store", Unreadable):
+                survives(f"the picture warm-up survives `{error}`", pipeline_routes.warm_stock_images)
+            with mock.patch.object(pipeline_routes.store_db, "open_read_only", broken):
+                survives(f"the background reader's restart survives `{error}`", pipeline_routes.ensure_sweep)
+
+
 def check_stock_images_pokemon_warm_refusal(checks: Checks) -> None:
     """Finding 2, review round 2026-09-27: `warm_stock_images`'s startup pairs are every
     distinct `(game, set_name)` among IDENTIFIED CARDS, Pokemon singles included — `url_for`
@@ -1235,6 +1284,8 @@ def check_stock_images_stale_groups_list_is_a_failure(checks: Checks) -> None:
                     images.group_pending(*_PAIR),
                     f"{label}: and the group is still pending, never a stored final 'no photo'",
                 )
+                lacks = getattr(images, "catalog_lacks", lambda *_a: None)
+                checks.equal(lacks(*_PAIR), False, f"{label}: a miss on a stale list is a failed read, not an absent set")
 
                 catalog.failure = None
                 clock.now += _AFTER_WAIT
@@ -1246,6 +1297,10 @@ def check_stock_images_stale_groups_list_is_a_failure(checks: Checks) -> None:
                 checks.equal(
                     images.url_for(*_PAIR, _NUMBER), _PHOTO,
                     f"{label}: once the wait has passed and the catalogue is back, the new set resolves",
+                )
+                checks.equal(
+                    lacks("riftbound", "No Such Set"), True,
+                    f"{label}: a set the catalogue answered without is absent",
                 )
 
     story(pricehistory.Offline)
@@ -1434,7 +1489,7 @@ def check_stock_images_blocked_pair_is_retried_not_final(checks: Checks) -> None
 
 # STOCK MIX, `GET /stock/mix` (docs/specs/sales-screen.md, Mix, checks 1 to 7). One home, `pipeline/stockmix.py`.
 # BUILDER CONTRACT, wire names read here: top level `asOf`, `cards`; per card `game set rarity finish state box
-# capturedWeek soldWeek sku price soldRecent`; `state` is `Sold`, `On hand` or `Not listed yet`; `price` is the
+# capturedWeek soldWeek sku price soldRecent`; `state` is `Sold`, `On hand`, or a label that says the card is not matched; `price` is the
 # SKU's market reading (number or numeric string, null if none); `soldRecent` is 1 under 14 days after `state_at`.
 # Each check goes red on a server with no such route, by a failed status assertion first.
 
@@ -1527,10 +1582,11 @@ def check_mix_leaves_out_retired_and_moved(checks: Checks) -> None:
         return
     cards = payload["cards"]
     checks.equal(len(cards), 5, "five of seven cards count: retired and moved are left out")
+    states = [card["state"] for card in cards]
     checks.equal(
-        sorted(card["state"] for card in cards),
-        ["Not listed yet", "Not listed yet", "On hand", "Sold", "Sold"],
-        "states: one on hand, two sold, two not listed yet",
+        [states.count("On hand"), states.count("Sold"), len(states) - states.count("On hand") - states.count("Sold")],
+        [1, 2, 2],
+        "states: one on hand, two sold, two with no SKU",
     )
 
 
@@ -1569,20 +1625,25 @@ def check_mix_unlisted_card_reads_its_claim(checks: Checks) -> None:
 
 def check_mix_state_labels(checks: Checks) -> None:
     checks.note("")
-    checks.note("STOCK MIX 4 — no SKU is 'Not listed yet', sold is 'Sold', the rest 'On hand'")
+    checks.note("STOCK MIX 4 — a card with no SKU reads as not matched, sold is 'Sold', the rest 'On hand'")
     payload = _mix_payload(checks)
     if payload is None:
         return
     cards = payload["cards"]
     unsold = [card for card in cards if card["state"] != "Sold"]
     checks.equal(sum(card["state"] == "Sold" for card in cards), 2, "state sold reads Sold")
+    unmatched = [card["state"] for card in unsold if card["sku"] is None]
     checks.ok(
-        bool(unsold) and all((card["state"] == "Not listed yet") == (card["sku"] is None) for card in unsold),
-        "a card with no SKU is Not listed yet",
+        bool(unmatched) and len(set(unmatched)) == 1 and unmatched[0] != "On hand",
+        "the cards with no SKU share one label of their own",
+    )
+    checks.ok(
+        all("match" in state.lower() and "listed" not in state.lower() for state in unmatched),
+        f"a card with no SKU says it is not matched, and nothing about listing: {unmatched}",
     )
     checks.ok(
         any(card["state"] == "On hand" and card["sku"] == "S1" for card in cards),
-        "a listed unsold card is On hand",
+        "an unsold card with a SKU is On hand",
     )
 
 
@@ -1677,6 +1738,37 @@ def check_mix_listed_card_with_no_rarity_reads_unread(checks: Checks) -> None:
     checks.equal([c.get("set") for c in cards], ["No set yet"], "a listed card with no SKU set reads No set yet, not its hint")
 
 
+# Two products on one number, and three SKUs holding it: each printing, and one the `skus` table
+# does not hold, so no product name is known for it.
+_SHARED_NUMBER_PRODUCTS = tuple(
+    {"productId": product_id, "name": name, "imageUrl": f"https://tcgplayer-cdn.tcgplayer.com/product/{product_id}.jpg",
+     "extendedData": [{"name": "Number", "value": "SP4/006"}]}
+    for product_id, name in ((800001, "Ahri Twin"), (800002, "Ahri Twin (Alternate Art)"))
+)
+_SHARED_NUMBER_PICTURES = {
+    "9300001": _SHARED_NUMBER_PRODUCTS[0]["imageUrl"],
+    "9300002": _SHARED_NUMBER_PRODUCTS[1]["imageUrl"],
+    "9300003": None,
+}
+
+
+def _put_shared_number(snapshot, seed: str, *, reclaimed: bool = False) -> None:
+    names = {"9300001": _SHARED_NUMBER_PRODUCTS[0]["name"], "9300002": _SHARED_NUMBER_PRODUCTS[1]["name"]}
+    for sku in _SHARED_NUMBER_PICTURES:
+        card, _ = snapshot.inventory.allocate_capture(1, cid=fake_cid(f"{seed}-shared-{sku}"))
+        card.sku, card.name, card.number, card.printed_total = sku, "Ahri Twin", "SP4/006", "166"
+        card.set_name, card.game, card.state = "Vendetta", "riftbound", master.IDENTIFIED
+        if reclaimed:
+            card.photo_reclaimed_at = "2026-09-01T21:00:00+00:00"
+        if sku in names:
+            snapshot.skus.entries[sku] = SkuRow(
+                product_line="Riftbound League of Legends Trading Card Game",
+                set_name="Vendetta", product_name=names[sku], number="SP4/006",
+                rarity="Rare", condition="Near Mint", grade=None, printing=None,
+                first_seen=1_700_000_000, last_seen=1_700_000_000, source="t7-fixture", raw={},
+            )
+
+
 def check_search_group_stock_image(checks: Checks) -> None:
     """`GET /search` groups carry `image_url` off the one resolver, so `#/inventory` can draw a
     stock photo where a sold card's own photograph was reclaimed (D89, D301). Same posture as
@@ -1703,7 +1795,7 @@ def check_search_group_stock_image(checks: Checks) -> None:
             return {"results": [{
                 "imageUrl": "https://tcgplayer-cdn.tcgplayer.com/product/705996_200w.jpg",
                 "extendedData": [{"name": "Number", "value": "SP3/006"}],
-            }]}
+            }, *_SHARED_NUMBER_PRODUCTS]}
         raise AssertionError(f"unexpected fetch: {url}")
 
     images = stockimages.StockImages(market=pricehistory.Market(cache_dir=None, fetcher=fetcher))
@@ -1734,6 +1826,7 @@ def check_search_group_stock_image(checks: Checks) -> None:
                     rarity="Rare", condition="Near Mint", grade=None, printing=None,
                     first_seen=1_700_000_000, last_seen=1_700_000_000, source="t7-fixture", raw={},
                 )
+            _put_shared_number(snapshot, "search", reclaimed=True)
 
         bare = answers(checks, lambda: capture_server.do_search("ahri"), "no resolver, search answers")
         threaded = answers(
@@ -1746,7 +1839,7 @@ def check_search_group_stock_image(checks: Checks) -> None:
     if bare is not None:
         checks.equal(
             {g["sku"]: g.get("image_url", absent) for g in bare["groups"]},
-            {"9100001": None, "9100002": None},
+            {"9100001": None, "9100002": None, **{sku: None for sku in _SHARED_NUMBER_PICTURES}},
             "no resolver handed in: every group carries image_url None, no socket",
         )
     if threaded is not None:
@@ -1755,8 +1848,10 @@ def check_search_group_stock_image(checks: Checks) -> None:
             {
                 "9100001": "https://tcgplayer-cdn.tcgplayer.com/product/705996_200w.jpg",
                 "9100002": None,
+                **_SHARED_NUMBER_PICTURES,
             },
-            "a resolver handed in: the hit group carries the URL, the join miss carries None",
+            "a resolver handed in: a hit carries its URL, a join miss None, and a number two products "
+            "share draws the SKU's own product, or None with no name known",
         )
         checks.equal(
             len(calls), warmed_calls,
@@ -1875,7 +1970,7 @@ def check_inventory_copies_stock_image(checks: Checks) -> None:
             return {"results": [{
                 "imageUrl": URL,
                 "extendedData": [{"name": "Number", "value": "SP3/006"}],
-            }]}
+            }, *_SHARED_NUMBER_PRODUCTS]}
         raise AssertionError(f"unexpected fetch: {url}")
 
     images = stockimages.StockImages(market=pricehistory.Market(cache_dir=None, fetcher=fetcher))
@@ -1899,7 +1994,9 @@ def check_inventory_copies_stock_image(checks: Checks) -> None:
                 card.game = "riftbound"
                 card.state = master.IDENTIFIED
 
-        wanted = {"skus": ["8925700", "8925701"]}
+            _put_shared_number(snapshot, "copies")
+
+        wanted = {"skus": ["8925700", "8925701", *_SHARED_NUMBER_PICTURES]}
         threaded = answers(
             checks,
             lambda: capture_server.do_inventory_copies(wanted, images=images),
@@ -1923,6 +2020,11 @@ def check_inventory_copies_stock_image(checks: Checks) -> None:
             None,
             "a JOIN MISS is None, never a guess and never an absent key",
         )
+        checks.equal(
+            {sku: by_sku.get(sku, {}).get("image_url", "<absent>") for sku in _SHARED_NUMBER_PICTURES},
+            _SHARED_NUMBER_PICTURES,
+            "a number two products share draws the SKU's own product, or None with no name known",
+        )
     if bare is not None:
         checks.equal(
             sorted(card.get("image_url", "<absent>") for card in bare["cards"].values() if card["sku"] == "8925700"),
@@ -1942,6 +2044,7 @@ CHECKS = (
     check_stock_images_pokemon_warm_refusal,
     check_skus_photos_pending,
     check_stock_images_retry_after_failed_fetch,
+    check_start_survives_an_unreadable_store,
     check_stock_images_stale_groups_list_is_a_failure,
     check_stock_images_failed_pair_is_not_refetched_inside_the_wait,
     check_stock_images_failed_refresh_keeps_the_good_index,
