@@ -809,6 +809,8 @@ export type QueueEntryWire = {
   filed?: { name: string | null; number: string | null; printed_total: string | null } | null
   /** DECORATED BY THE ROUTE where a corrected claim took the card's listing off: that listing. */
   listing_off?: { name: string; number: string; set: string; rarity: string; condition: string }
+  /** With `listing_off`: a set hint, finish or rarity claim changed, not the game alone. */
+  claim_beside_game?: boolean
 }
 
 /** `GET /queues`. Both queues, each already in `store/queues.py:sort_key` order. */

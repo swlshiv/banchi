@@ -339,11 +339,10 @@ function JoinFirst({
       title={title}
       action={
         state === 'joined' ? (
-          rematch ? undefined : (
-            <a className="bn-btn bn-btn-sm" href="#/review">
-              Open Review
-            </a>
-          )
+          /* Kept for a rematch too: the join answer does not say which named card got a listing and which waits. */
+          <a className="bn-btn bn-btn-sm" href="#/review">
+            Open Review
+          </a>
         ) : state === 'refused' ? (
           <a className="bn-btn bn-btn-sm" href={`#/runs?run=${encodeURIComponent(join.run)}`}>
             Open the Batch

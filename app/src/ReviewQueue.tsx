@@ -204,6 +204,16 @@ function shownReason(entry: QueueEntryWire): string {
   return same ? 'second_look_unsure' : 'readers_disagree'
 }
 
+/* The listing a claim took off, after its colon. Rarity too: a search can offer the same one again. */
+function listingNamed(off: NonNullable<QueueEntryWire['listing_off']>): Segment[] {
+  return [
+    say(': '),
+    cardName(off.name),
+    ...(off.number === '' ? [] : [say(' '), value(off.number)]),
+    say(`, ${[off.set, off.rarity, off.condition].filter((part) => part !== '').join(', ')}. `),
+  ]
+}
+
 /* One sentence per reason. A claim is drawn as a word; its pipeline spelling is kept on the
  * segment so the title still greps against the run report. */
 function sentence(entry: QueueEntryWire): Segment[] {
@@ -327,21 +337,20 @@ function sentence(entry: QueueEntryWire): Segment[] {
       return [say('This card has no box or index recorded — this screen can\'t say where it is.')]
 
     case 'claim_changed': {
-      /* The listing is named, rarity too: a search can offer the same one again. */
       const off = entry.listing_off
       const head = say('A claim on this card changed, so its listing came off')
       if (off === undefined) return [head, say('. Pick the listing here.')]
-      return [
-        head,
-        say(': '),
-        cardName(off.name),
-        ...(off.number === '' ? [] : [say(' '), value(off.number)]),
-        say(`, ${[off.set, off.rarity, off.condition].filter((part) => part !== '').join(', ')}. Pick the listing here.`),
-      ]
+      return [head, ...listingNamed(off), say('Pick the listing here.')]
     }
 
-    case 'game_changed':
-      return [say('The game on this card changed after it was read, so that answer is not used. Search for its listing here.')]
+    case 'game_changed': {
+      const off = entry.listing_off
+      const head = say('The game on this card changed after it was read, so that answer is not used')
+      if (off === undefined) return [head, say('. Search for its listing here.')]
+      /* The game is this card's own question, so only another claim is said to have changed too. */
+      const also = entry.claim_beside_game === true ? 'A claim on this card also changed. ' : ''
+      return [head, say(' and its listing came off'), ...listingNamed(off), say(`${also}Search for its listing here.`)]
+    }
 
     case 'identification_failed':
       return [say('Identification returned nothing at all for this photograph.')]
@@ -2426,9 +2435,10 @@ function Card({
   tray,
 }: CardProps) {
   const { entry } = row
-  /* A claim can take the listing off a card that already waits for another reason, and that question stays. */
+  /* A claim can take the listing off a card that already waits for another reason, and that question stays.
+     The two questions a claim raises say it in their own sentence. */
   const parts =
-    entry.listing_off !== undefined && entry.reason !== 'claim_changed'
+    entry.listing_off !== undefined && entry.reason !== 'claim_changed' && entry.reason !== 'game_changed'
       ? [...sentence(entry), say(' A claim on this card also changed, so its listing came off.')]
       : sentence(entry)
   const busy = activity !== null
@@ -2861,7 +2871,8 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
         </div>
       ) : rows.length === 0 ? (
         <p className="review-catalog-empty">
-          Nothing in that export matches {lookup.query ? `“${lookup.query}”` : 'this card'}. Search by name, collector number or SKU, or close the card.
+          {/* "That export" only under the head line that speaks of its rows, which a press of Search draws. */}
+          Nothing in {overruling ? 'that' : 'the'} export matches {lookup.query ? `“${lookup.query}”` : 'this card'}. Search by name, collector number or SKU, or close the card.
         </p>
       ) : (
         <ul className="review-candidates">

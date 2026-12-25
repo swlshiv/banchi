@@ -2660,7 +2660,7 @@ export function Pricing() {
         setNote(
           missing.length === 0
             ? null
-            : { sku: '', text: `${missing.length} of ${copyRows.length} rows have no price in that column and were left alone.` },
+            : { sku: '', text: `${missing.length} of ${copyRows.length} rows ${missing.length === 1 ? 'has no price in that column and was' : 'have no price in that column and were'} left alone.` },
         )
         return
       }
@@ -3128,7 +3128,7 @@ export function Pricing() {
         toast({
           kind: 'receipt',
           title: `Unheld ${done.unheld} ${done.unheld === 1 ? 'copy' : 'copies'} of ${sku.name}`,
-          body: 'They go out with the next send.',
+          body: done.unheld === 1 ? 'It goes out with the next send.' : 'They go out with the next send.',
           ttlMs: 8000,
           action: {
             label: 'Undo',
@@ -3145,7 +3145,7 @@ export function Pricing() {
                           kind: 'refusal',
                           tone: failureTone(describeFailure(err)),
                           title: `The store did not confirm the Undo for ${sku.name}`,
-                          body: `If ${sku.name} shows ${done.unheld} removed by you, the copies stay off TCGplayer. If not, they go out with the next send.`,
+                          body: `If ${sku.name} shows ${done.unheld} removed by you, the ${done.unheld === 1 ? 'copy stays' : 'copies stay'} off TCGplayer. If not, ${done.unheld === 1 ? 'it goes' : 'they go'} out with the next send.`,
                         }
                       : { ...refusalToast(err, `Could not hold ${sku.name} again`) },
                   ),
@@ -4085,7 +4085,7 @@ export function Pricing() {
         <Notice tone="warn" compact title={`${(work?.skipped ?? []).length} ${(work?.skipped ?? []).length === 1 ? 'batch' : 'batches'} could not be read, and ${(work?.skipped ?? []).length === 1 ? 'is' : 'are'} left out of this list.`} />
       )}
       {queued === 0 ? null : (
-        <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card waits' : 'cards wait'} in Review, and a send now leaves them out.`} />
+        <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card waits' : 'cards wait'} in Review, and a send now leaves ${queued === 1 ? 'it' : 'them'} out.`} />
       )}
       {liveFailure === null ? null : liveExpired !== null ? (
         <SignInNotice

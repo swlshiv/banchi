@@ -7936,13 +7936,16 @@ def _queue_row(
     """
     row = asdict(entry)
     del row["stood_down"]  # the store's own mark: a waiting entry is never stood down
-    # Of the store's claim mark the screen reads one thing: the listing that came off. A question of another
-    # kind outlives a join, so it names that listing only while the card has none.
+    # Of the store's claim mark the screen reads the listing that came off, and whether a claim other than
+    # the game changed. A question of another kind outlives a join, so it names that listing only while the
+    # card has none.
     mark = row.pop("claim_off")
     if mark and mark.get("listing") and (
         entry.reason == routing.CLAIM_CHANGED or (places is not None and not places.listed(entry.box, entry.index))
     ):
         row["listing_off"] = mark["listing"]
+        if set(mark.get("fields") or ()) - {"game"}:
+            row["claim_beside_game"] = True
     # A `match audit` warning says the photograph is another card, so the screen names the filed one.
     # Joined at read time: the card's filing can be corrected after the warning was written.
     if places is not None and entry.reason == routing.FREE_READER_DISAGREES:
