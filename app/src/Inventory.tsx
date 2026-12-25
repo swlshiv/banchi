@@ -769,8 +769,8 @@ function InventoryWalk({
   standingView.current = view
   /* `asks` picks the card whose row is wanted. `standing` is the card the walk stood on at the press. It is null for a
      press on By Set, where there is no walk yet: the card the new walk lands on first then takes that place. */
-  /* `ifCut`: the row is brought only where it cannot all be seen, so a walk press moves nothing already in view. */
-  const showRow = useRef<{ readonly asks: (copy: SearchCopy) => boolean; standing: string | null; readonly ifCut?: boolean } | null>(null)
+  /* `walkPress`: the row is brought only where it cannot all be seen, and only the panel's own scrollers move. */
+  const showRow = useRef<{ readonly asks: (copy: SearchCopy) => boolean; standing: string | null; readonly walkPress?: boolean } | null>(null)
   const showCard = useCallback(
     (key: string, box: number) => {
       const fromSets = standingView.current === 'sets'
@@ -791,7 +791,7 @@ function InventoryWalk({
   }, [])
   /* A press on another row of the walk list asks for that card's own copy row, where Mark Sold and Move are. */
   const pressRow = useCallback((key: string) => {
-    showRow.current = key === standingCopy.current ? null : { asks: (copy) => copy.key === key, standing: standingCopy.current, ifCut: true }
+    showRow.current = key === standingCopy.current ? null : { asks: (copy) => copy.key === key, standing: standingCopy.current, walkPress: true }
   }, [])
   useEffect(() => {
     const asked = showRow.current
@@ -800,12 +800,14 @@ function InventoryWalk({
       const row = document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')
       if (!(row instanceof HTMLElement)) return
       showRow.current = null
-      if (asked.ifCut === true && whollyInView(row)) return
+      if (asked.walkPress === true && whollyInView(row)) return
       /* The panel's own list scrolls first, with the row at its head: a list that scrolls snaps to row heads, so any other
          place is pulled to a neighbor's head and can cut this row. Then the page moves only for a row that is still cut by
          more than a quarter. Where the list has no scroll of its own, as at 820 wide, the page holds the rows, and any cut
          may hide the row's Move button. */
       scrollWithin(row, row.closest<HTMLElement>('.inventory-detail'), 'start')
+      /* A walk press never moves the page: a page scroll takes the card's name and photo off the screen. */
+      if (asked.walkPress === true) return
       const list = row.closest<HTMLElement>('.card-locations-rows')
       const listScrolls = list !== null && list.scrollHeight > list.clientHeight + 1
       const at = row.getBoundingClientRect()
