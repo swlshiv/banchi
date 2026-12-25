@@ -5339,6 +5339,7 @@ export function CaptureScreen() {
       setNoteBusy(true)
       setNoteSaved(null)
       const trimmed = text.trim()
+      const at = target.unread === true || target.card.label === '' ? '' : ` on ${target.card.label}`
       try {
         await updateCard(cardAim(target.card), {
           note: trimmed === '' ? null : trimmed,
@@ -5346,10 +5347,7 @@ export function CaptureScreen() {
         setNoteSaved({
           done: true,
           code: null,
-          text:
-            trimmed === ''
-              ? `Note cleared${target.unread ? '' : ` on ${target.card.label}`}.`
-              : `Note saved${target.unread ? '' : ` on ${target.card.label}`}.`,
+          text: trimmed === '' ? `Note cleared${at}.` : `Note saved${at}.`,
         })
       } catch (err) {
         // NOT A HALT. A failed note leaves a card that is photographed, positioned and
@@ -8022,7 +8020,7 @@ export function CaptureScreen() {
                 sections keep their card numbers, and the sitting still holds everything after it.
               </p>
               <p className="bn-muted">
-                Refused if a card after it, anywhere in this box, was sold, retired or moved.
+                Refused if a later card of this box was sold, retired or moved.
               </p>
             </div>
             <div className="inv-dialog-foot">
