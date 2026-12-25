@@ -56,10 +56,14 @@ class SessionProblem(Exception):
     """A refusal with a fixed sentence. `code` names it; `exit_code` is the command's exit status
     (2 when the owner must choose, 1 otherwise). The message never carries a value."""
 
-    def __init__(self, code: str, message: str, exit_code: int = 1, choices: Sequence[Profile] = ()):
+    def __init__(
+        self, code: str, message: str, exit_code: int = 1, choices: Sequence[Profile] = (), unread: bool = False
+    ):
         super().__init__(message)
         self.code = code
         self.exit_code = exit_code
+        #: A cookie file the refusal did not read may hold the sign-in, so it cannot say Chrome holds none.
+        self.unread = unread
         #: The profiles the owner is asked to choose between, each as `(label, folder)`. The label is
         #: what he reads; the folder is what picks it, since two profiles may share a name.
         self.choices = tuple((_label(profile), profile.folder) for profile in choices)
@@ -248,12 +252,11 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
             )
         profile = picked[0]
         if not has_login(profile, now):
-            others, _unreadable = _signed_in([p for p in everything if p != profile], now)
-            raise SessionProblem(
-                "no_chrome_login",
-                f"Chrome profile {profile.names()[-1]!r} holds no TCGplayer sign-in.",
-                choices=others,
-            )
+            others, unreadable = _signed_in([p for p in everything if p != profile], now)
+            why = f"Chrome profile {profile.names()[-1]!r} holds no TCGplayer sign-in."
+            if unreadable is not None:
+                why += " Another profile's cookie file could not be read, and it may hold one."
+            raise SessionProblem("no_chrome_login", why, choices=others, unread=unreadable is not None)
         return profile
     signed_in, unreadable = _signed_in(everything, now)
     if not signed_in:

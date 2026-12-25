@@ -315,7 +315,9 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   only why it asks, since the screens show it. The command adds its ways: `--profile NAME`, or the
   store's copied header with `--clipboard` (`cli/cmd_session.py`).
 - **A named profile that holds no sign-in is refused with the others that do** (`no_chrome_login`).
-  The screen says that profile is signed out and offers them as a choice.
+  The screen says that profile is signed out and offers them as a choice. With none to offer and
+  another profile's cookie file unread, it says the same and offers Use a Copied Header
+  (`state: unreadable`). With none to offer and every file read, it says Chrome holds no sign-in.
 - **The press also asks before it takes a profile it did not expect.** The folder of the last save
   that both hosts confirmed, by the press or the command, is on record. A press with no profile
   named that would take a different one writes nothing and offers the signed-in ones as a choice,

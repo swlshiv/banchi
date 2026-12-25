@@ -83,6 +83,7 @@ def _one_press() -> Iterator[None]:
 
 # A `SessionProblem` code, as the state the screen draws. A code not here is `unreadable`, or
 # `clipboard_refused` on the clipboard press. A refusal that offers choices is `profiles`, whatever its code.
+# One that offers none and left a cookie file unread is `unreadable`, whatever its code.
 _STATES = {
     "needs_profile": "profiles",
     "unknown_profile": "profiles",
@@ -269,7 +270,12 @@ def do_save(server, peer: str, headers, payload: dict, origins: Sequence[str]) -
         raise
     except tcg_session.SessionProblem as problem:
         fallback = "clipboard_refused" if source == "clipboard" else "unreadable"
-        state = "profiles" if problem.choices else _STATES.get(problem.code, fallback)
+        if problem.choices:
+            state = "profiles"
+        elif problem.unread:
+            state = "unreadable"
+        else:
+            state = _STATES.get(problem.code, fallback)
         data = {}
         if state == "profiles":
             data["profiles"] = [{"label": label, "folder": folder} for label, folder in problem.choices]

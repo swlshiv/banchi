@@ -220,6 +220,10 @@ function savedSays(answer: SessionSaved, from: string): string {
   return sellerKeySays(key, 'check') ?? 'If the next read is refused, sign in to TCGplayer in Chrome again.'
 }
 
+const SIGNED_OUT = 'That Chrome profile is signed out of TCGplayer. Nothing was saved.'
+/* The ways to the store's sign-in where no offered profile may be the store's. It ends a sentence. */
+const ELSEWHERE = `sign in to TCGplayer in Chrome as the store, then press ${ACT}. If the store is already signed in there, copy its header and press ${COPIED}.`
+
 /* What each refusal of a save says, in the app's words. The server's sentence stays behind the disclosure. */
 function refused(failure: Failure, source: Source): Refused {
   const state = (failure.data as { state?: string } | undefined)?.state
@@ -238,21 +242,20 @@ function refused(failure: Failure, source: Source): Refused {
       return { title: 'Chrome holds no TCGplayer sign-in. Nothing was saved.', body: 'Sign in to TCGplayer in Chrome on the Mac, then press this again.', presses: 'signed-out' }
     case 'profiles': {
       /* The store's profile may not be offered: signed out, or its cookie file unread. */
-      const elsewhere = `sign in to TCGplayer in Chrome as the store, then press ${ACT}. If the store is already signed in there, copy its header and press ${COPIED}.`
       const one = offered(failure).length === 1
-      const many = `Press a profile only if it is the store’s. If none is, ${elsewhere}`
+      const many = `Press a profile only if it is the store’s. If none is, ${ELSEWHERE}`
       /* The pressed profile signed out after the choice was drawn. */
       if (failure.code === 'no_chrome_login') {
         return {
-          title: 'That Chrome profile is signed out of TCGplayer. Nothing was saved.',
-          body: one ? `Press the other profile only if it is the store’s. If it is not, ${elsewhere}` : many,
+          title: SIGNED_OUT,
+          body: one ? `Press the other profile only if it is the store’s. If it is not, ${ELSEWHERE}` : many,
           presses: 'profiles',
         }
       }
       return one
         ? {
             title: 'Is this Chrome profile the store’s? Nothing was saved.',
-            body: `Press the profile only if it is. If it is not, ${elsewhere}`,
+            body: `Press the profile only if it is. If it is not, ${ELSEWHERE}`,
             presses: 'profiles',
           }
         : {
@@ -271,6 +274,14 @@ function refused(failure: Failure, source: Source): Refused {
       }
     case 'busy':
       return { title: 'The sign-in is already being read. Wait for that press to finish.', presses: 'none' }
+  }
+  /* The pressed profile is signed out and none is offered, yet not `no_login`: another went unread. */
+  if (failure.code === 'no_chrome_login') {
+    return {
+      title: SIGNED_OUT,
+      body: `Another Chrome profile could not be read, and it may hold the store’s sign-in. To get it, ${ELSEWHERE}`,
+      presses: 'copied',
+    }
   }
   if (failure.code === 'chrome_unreadable' || failure.code === 'chrome_db_unreadable' || failure.code === 'no_chrome') {
     return {
