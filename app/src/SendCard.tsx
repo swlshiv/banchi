@@ -11,7 +11,8 @@
  *    menu ruling: nothing sits beside Send);
  *  - copies written to a file and not yet found at TCGplayer, with "Take them back" (Q8);
  *  - copies sold and shipped with no pull here, counted as sold, in one line with the way to their
- *    orders; and a missing copy that waits on the orders, with "Fetch Orders" (R-S2);
+ *    orders and one press that stands them all down; and a missing copy that waits on the orders,
+ *    with "Fetch Orders" (R-S2);
  *  - the live check after the lag, and a manual "Check what is live" (Q3, Q7);
  *  - a press still running, which a dropped connection reads instead of offering a second press;
  *  - a send TCGplayer did not confirm, whose cards are held and which is never offered again;
@@ -40,11 +41,12 @@ import { Button, Count, Icon, IconButton, Money, MONEY_CLASS, Notice, Pill, Refu
 import { fetchStoppedSays, isSignInExpired, LIVE_EXPIRED, noSavedSignIn, SignInNotice, useSignIn } from './SignIn'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
-import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedPriceSaveAtSend } from './server'
+import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
 import { fetchOrderBatch } from './orderBatch'
-import { UnreadOrders } from './Orders'
+import { reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
+import { toast } from './kit/toast'
 import type { Failure } from './server'
-import type { EmptySend, HeldTakeOff, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
+import type { ClosedLine, EmptySend, HeldTakeOff, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
 import { emptySendTitle } from './standing'
 import { goneSentence } from './goneCards'
@@ -1348,7 +1350,17 @@ function OlderSends({ open, setOpen, what, children }: { readonly open: boolean;
  *  the worklist, each with why, and the way to let one go: paste it, then fetch again. A failed
  *  fetch keeps the server's words in this line, so the actions beside the receipt keep their width.
  *  The line holds its press's box from the first paint, so the answer to a fetch moves nothing (D313). */
-function WaitLine({ says, unread, failed }: { readonly says: string | null; readonly unread: readonly UnreadOrder[]; readonly failed: Failure | undefined }) {
+function WaitLine({
+  says,
+  unread,
+  failed,
+  way,
+}: {
+  readonly says: string | null
+  readonly unread: readonly UnreadOrder[]
+  readonly failed: Failure | undefined
+  readonly way: boolean
+}) {
   const [open, setOpen] = useState(false)
   return (
     <div className="send-line">
@@ -1360,7 +1372,7 @@ function WaitLine({ says, unread, failed }: { readonly says: string | null; read
         <div className="send-orders send-moves">
           <span>{says}</span>
           {/* The sign-in press is in the Add Orders sheet, which has no address of its own. */}
-          {failed !== undefined && noSavedSignIn(failed.code) ? (
+          {way && failed !== undefined && noSavedSignIn(failed.code) ? (
             <a className="bn-btn bn-btn-quiet bn-btn-sm" href="#/orders">
               Open Orders
             </a>
@@ -1400,18 +1412,62 @@ function unpulledOrders(sends: readonly SendSummary[]): UnpulledOrder[] {
 
 /** COPIES SOLD AND SHIPPED WITH NO PULL HERE, and the way to their orders. The check counts them as
  *  sold. ONE LINE FOR THE WHOLE CARD, under its receipts: the server names each card's copies on one
- *  receipt, so the total counts no copy twice. The line keeps its box when there is nothing to say (D313). */
+ *  receipt, so the total counts no copy twice. The line keeps its box when there is nothing to say (D313).
+ *  One press stands every order it names down as already shipped: that marks nothing sold, the check
+ *  still counts the copies as sold, and the line stops naming them. */
 function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
   const [open, setOpen] = useState(false)
+  const [closing, setClosing] = useState(false)
   const copies = sends.reduce((sum, send) => sum + (send.sold_unpulled ?? 0), 0)
   const orders = unpulledOrders(sends)
   const one = orders.length === 1 ? orders[0] : undefined
   const many = count(orders.length, 'Order')
+  const standLabel = `Stand Down ${many}`
+
+  const reopen = async (lines: readonly ClosedLine[], receipt: string) => {
+    try {
+      await reopenAndSay(lines, new Map())
+    } catch (err) {
+      toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, standLabel)), icon: 'alert' })
+    } finally {
+      await refreshLive()
+    }
+  }
+  const standDown = async () => {
+    setClosing(true)
+    try {
+      /* The key is `source:number`, and the number may hold the separator. */
+      const aim = orders.map((order) => {
+        const [source, ...number] = order.key.split(':')
+        return { source: source ?? '', number: number.join(':') }
+      })
+      const done = await afterWrite(() => closeOrders(aim, 'shipped_elsewhere'))
+      if (done.moved === 0) {
+        sayNothingToStandDown('Those orders are already closed.')
+      } else {
+        const receipt = `Stood down ${count(done.moved, 'order')}`
+        toast({
+          kind: 'receipt',
+          icon: 'check',
+          title: receipt,
+          body: 'Nothing was marked sold.',
+          ttlMs: UNDO_WINDOW_MS,
+          action: { label: 'Undo', onPress: () => void reopen(done.closed ?? [], receipt) },
+        })
+      }
+    } catch (err) {
+      toast({ ...noAnswerToast(err, () => unconfirmedStandDown(count(orders.length, 'shipped order'), standLabel)), icon: 'alert' })
+    } finally {
+      await refreshLive()
+      setClosing(false)
+    }
+  }
   return (
     <div className="send-line">
       <div className="send-orders" data-off="" aria-hidden="true">
         <Held words={shippedSays(3)} />
         <Held words="Show 2 Orders" className="bn-btn bn-btn-quiet bn-btn-sm" />
+        <Held words="Stand Down 2 Orders" className="bn-btn bn-btn-quiet bn-btn-sm" />
       </div>
       {copies === 0 ? null : (
         <div className="send-orders send-moves">
@@ -1445,6 +1501,11 @@ function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
                 ))}
               </ul>
             </>
+          )}
+          {orders.length === 0 ? null : (
+            <Button variant="quiet" size="sm" busy={closing} disabled={closing} onClick={() => void standDown()}>
+              {standLabel}
+            </Button>
           )}
         </div>
       )}
@@ -1613,7 +1674,10 @@ function SendStanding({
   fetched,
   fetching,
   fetchOrders,
+  way,
 }: {
+  /** This receipt is the one that gives the card's way to Orders after a failed fetch. */
+  readonly way: boolean
   readonly send: SendSummary
   readonly takeBack: (stamp: string) => void
   readonly takingBack: boolean
@@ -1770,7 +1834,7 @@ function SendStanding({
           {fetched === undefined ? null : (
             <>
               <MissingList send={send} kept={fetched.rows} />
-              <WaitLine says={says} unread={unread} failed={failed} />
+              <WaitLine says={says} unread={unread} failed={failed} way={way} />
             </>
           )}
         </Notice>
@@ -1807,7 +1871,7 @@ function SendStanding({
           <MissingList send={send} kept={fetched?.rows} />
           <OtherSendShort send={send} />
           <PriceMisses send={send} />
-          {orderStep ? <WaitLine says={says} unread={unread} failed={failed} /> : null}
+          {orderStep ? <WaitLine says={says} unread={unread} failed={failed} way={way} /> : null}
         </Notice>
       )
     default:
@@ -1815,22 +1879,28 @@ function SendStanding({
   }
 }
 
-/** Receipts the owner still has to know about: a press running, one not confirmed, a file not
- *  found, copies a check says can come back, or a shortfall that waits on the orders. One this
- *  visit fetched orders for (`fetched`) stays until the screen is left. Newest first: at most
- *  three, and past them every one that still offers copies, so no Take Back is out of reach. */
+/** A receipt that is running, not confirmed, or offers copies back. */
+const toSettle = (send: SendSummary): boolean =>
+  send.takeable > 0 || send.state === 'sending' || send.state === 'unknown' || send.state === 'written'
+
+/** Receipts the owner still has to know about: one to settle, or a shortfall that waits on the
+ *  orders. One this visit fetched orders for (`fetched`) stays until the screen is left. Newest
+ *  first: at most three, and past them every one to settle, so none is out of reach. */
 function openReceipts(sends: readonly SendSummary[], fetched: Readonly<Record<string, OrderFetch>>): SendSummary[] {
   return sends
     .filter(
       (send) =>
-        send.takeable > 0 ||
-        send.state === 'sending' ||
-        send.state === 'unknown' ||
-        send.state === 'written' ||
-        (send.state === 'short' && send.awaiting_order_read === true) ||
-        fetched[send.stamp] !== undefined,
+        toSettle(send) || (send.state === 'short' && send.awaiting_order_read === true) || fetched[send.stamp] !== undefined,
     )
-    .filter((send, index) => index < 3 || send.takeable > 0)
+    .filter((send, index) => index < 3 || toSettle(send))
+}
+
+/** The three receipts the bar draws, in the list's own order: those to settle first, then those
+ *  fetched this visit, then those that only wait, so a waiting one never takes another's place. */
+function drawnReceipts(open: readonly SendSummary[], fetched: Readonly<Record<string, OrderFetch>>): SendSummary[] {
+  const rank = (send: SendSummary) => (toSettle(send) ? 0 : fetched[send.stamp] !== undefined ? 1 : 2)
+  const three = new Set([...open].sort((a, b) => rank(a) - rank(b)).slice(0, 3))
+  return open.filter((send) => three.has(send))
 }
 
 /** A receipt with copies taken back, all of them or some, or a failed one whose upload was rolled back, keeps its warning until it
@@ -2195,9 +2265,10 @@ export function SendCard({
   const lastSend = (live.status?.sends ?? []).find((send) => send.kind === 'send') ?? null
   const blocking = lastSend !== null && lastSend.state === 'short' && !passed.includes(lastSend.stamp) ? lastSend : null
   const incomplete = blocking !== null
-  /* THE BAR STAYS SHORT ENOUGH TO SEE PAST: it draws the newest three receipts, and the one that
-     holds Send. The rest open over the screen behind one press. */
-  const drawn = open.filter((send, index) => index < 3 || send.stamp === blocking?.stamp)
+  /* THE BAR STAYS SHORT ENOUGH TO SEE PAST: it draws three receipts (`drawnReceipts`), and the one
+     that holds Send. The rest open over the screen behind one press. */
+  const three = drawnReceipts(open, fetches)
+  const drawn = open.filter((send) => three.includes(send) || send.stamp === blocking?.stamp)
   const behind = open.filter((send) => !drawn.includes(send))
   /* EVERY RECEIPT'S COPIES SOLD AND SHIPPED WITH NO PULL, whatever its age or state, said in one line.
      It stays until those orders are marked. The line's box is held while a Fetch Orders press can
@@ -2311,10 +2382,16 @@ export function SendCard({
   const fetching = Object.values(fetches).some((one) => one.phase === 'busy')
   /* A SEND PRESSED BEFORE THE LAST ONE. The list is newest press first. */
   const position = (stamp: string) => (live.status?.sends ?? []).findIndex((send) => send.stamp === stamp)
+  /* ONE WAY TO ORDERS FOR THE WHOLE CARD: the first receipt the saved sign-in stopped, drawn ones first, gives it. */
+  const signInWay = [...drawn, blocking, standing, ...behind].find((send) => {
+    const failed = send === null ? undefined : fetchFailure(fetches[send.stamp])
+    return failed !== undefined && noSavedSignIn(failed.code)
+  })?.stamp
   const receipt = (send: SendSummary) => {
     const older = lastSend !== null && position(send.stamp) > position(lastSend.stamp)
     return (
       <SendStanding
+        way={send.stamp === signInWay}
         send={send}
         takeBack={(stamp) => void takeBack(stamp)}
         takingBack={takingBack}
