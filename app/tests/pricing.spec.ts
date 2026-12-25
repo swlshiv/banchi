@@ -7220,11 +7220,21 @@ test('every pricing row waits min(i, cap) * the one shared stagger', async ({ pa
   await expectOneStagger(page, '.pricing-row', 15)
 })
 
-/* THE OWNER'S RULING: the first number is copies ON HAND (in a box: not sold, not departed), the
- * second is how many MORE can be sent (on hand and not at TCGplayer). Both show on every row
- * with a copy on hand, a single copy included, and nothing sendable says "0 can be sent".
- * The server's `copies` still counts every position drawn (5 here); the screen reads `on_hand`. */
-test('a row reads copies on hand and copies that can be sent, on every row', async ({ page }) => {
+/** The count, the bought part and its pieces whose box shares a pixel with the box of the row's Market price. */
+const printedOverMarket = (row: Locator): Promise<string[]> =>
+  row.evaluate((el) => {
+    const market = el.querySelector('.pricing-col-market')!.getBoundingClientRect()
+    return [...el.querySelectorAll('.pricing-copies, .pricing-bought, .pricing-bought > *')]
+      .filter((fact) => {
+        const box = fact.getBoundingClientRect()
+        return Math.min(box.right, market.right) - Math.max(box.left, market.left) > 0.5 && Math.min(box.bottom, market.bottom) - Math.max(box.top, market.top) > 0.5
+      })
+      .map((fact) => fact.textContent ?? '')
+  })
+
+/* SIX ROWS OF COPIES, three of them with a copy an order has bought. `Partly` also has two copies the owner
+ * took down by hand, so its row says "removed by you" beside the bought part. */
+async function openBoughtRows(page: Page, size: { width: number; height: number }): Promise<{ longBuyer: string }> {
   const row = (name: string, skuId: string, over: Partial<PricingSku>, onHand: number) => ({
     ...sku({ sku: skuId, name, ...over }),
     on_hand: onHand,
@@ -7248,7 +7258,7 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
     { key: 'TCGplayer:ORDER-2', buyer: 'Bo Li', names: ['Some'], copies: 1 },
     { key: 'TCGplayer:ORDER-3', buyer: longBuyer, names: ['Some'], copies: 12 },
   ]
-  await setViewport(page, { width: 1440, height: 900 })
+  await setViewport(page, size)
   await open(page, {
     worklist: {
       runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 6 }],
@@ -7256,13 +7266,22 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
         /* five drawn, two sold, one live: three on hand, two can go */
         row('Mixed', '1001', { copies: 5, add_to_quantity: 2, committed: 1 }, 3),
         row('Single', '1002', { copies: 1, add_to_quantity: 1, positions: [{ box: 7, index: 9, label: 'Box 7, Section 1, Card 9' }] }, 1),
-        row('Allout', '1003', { copies: 2, add_to_quantity: 0, committed: 2, at_cap: true, nothing_to_add: 'every copy is already at TCGplayer or has left the box' }, 2),
-        row('Partly', '1004', { ...held, copies: 7, add_to_quantity: 1, committed: 6 }, 7),
+        row('Allout', '1003', { copies: 2, add_to_quantity: 0, committed: 2, at_cap: true, nothing_to_add: 'Every copy is already at TCGplayer or has left the box' }, 2),
+        row('Partly', '1004', { ...held, listing: { ...listing, held_copies: 2 }, copies: 7, add_to_quantity: 1, committed: 6 }, 7),
         row('Gone', '1005', { ...held, copies: 6, add_to_quantity: 0, committed: 6, at_cap: true, nothing_to_add: 'every copy not at TCGplayer is bought by an open order' }, 6),
         row('Twice', '1006', { ...held, bought: 13, bought_orders: twice, copies: 19, add_to_quantity: 1, committed: 5 }, 19),
       ],
     },
   })
+  return { longBuyer }
+}
+
+/* THE OWNER'S RULING: the first number is copies ON HAND (in a box: not sold, not departed), the
+ * second is how many MORE can be sent (on hand and not at TCGplayer). Both show on every row
+ * with a copy on hand, a single copy included, and nothing sendable says "0 can be sent".
+ * The server's `copies` still counts every position drawn (5 here); the screen reads `on_hand`. */
+test('a row reads copies on hand and copies that can be sent, on every row', async ({ page }) => {
+  const { longBuyer } = await openBoughtRows(page, { width: 1440, height: 900 })
   const copies = (name: string) => page.locator('.pricing-row', { hasText: name }).locator('.pricing-copies')
   await expect(copies('Mixed')).toHaveText('3 on hand, 2 can be sent')
   await expect(copies('Single')).toHaveText('1 on hand, 1 can be sent')
@@ -7282,6 +7301,18 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
   await expect(gone).not.toContainText('has left the box')
   await expect(gone.locator('.pricing-input')).toBeEditable()
 
+  /* THE BOUGHT PART STANDS LEVEL WITH THE COUNT on a row that also says "removed by you", and clear of the Market figure. */
+  await expect(where('Partly'), 'the row has both parts').toContainText('2 removed by you')
+  await expect(where('Partly').getByRole('button', { name: 'Unhold' })).toBeVisible()
+  await settleFonts(page)
+  const partly = page.locator('.pricing-row', { hasText: 'Partly' })
+  const count = (await copies('Partly').boundingBox())!
+  const bought = (await partly.locator('.pricing-bought > span').first().boundingBox())!
+  const probe = await page.evaluate(() => { const l = document.querySelector(".pricing-list")!; const r = [...l.querySelectorAll(".pricing-row")].find((e) => e.textContent!.includes("Partly"))!; const b = (s: string) => { const x = r.querySelector(s)!.getBoundingClientRect(); return [Math.round(x.x), Math.round(x.y), Math.round(x.width), Math.round(x.height)].join(",") }; return `list=${l.clientWidth} range=${l.getAttribute("data-range")} send=${l.getAttribute("data-send")} where=${b(".pricing-where")} copies=${b(".pricing-copies")} bought=${b(".pricing-bought")} rm=${b(".pricing-removed")} mkt=${b(".pricing-col-market")}` })
+  expect(1, probe).toBe(0)
+  expect(Math.abs(bought.y - count.y), `the bought part's top is ${bought.y}px and the count's top is ${count.y}px`).toBeLessThanOrEqual(2)
+  expect(await printedOverMarket(partly), 'nothing of the facts prints over the Market figure').toEqual([])
+
   /* THE LIST OF ORDERS SAYS EACH NAME WHOLE, and its copies stand in one column. */
   await page.getByRole('button', { name: 'Show 2 Orders for Twice' }).click()
   const list = page.getByRole('dialog', { name: 'Orders for Twice' })
@@ -7291,6 +7322,17 @@ test('a row reads copies on hand and copies that can be sent, on every row', asy
   expect(cut, 'no buyer name is cut short').toEqual([])
   const starts = await list.locator('.send-figure').evaluateAll((figures) => figures.map((figure) => Math.round(figure.getBoundingClientRect().x)))
   expect(starts[1], 'the copy figures stand in one column').toBe(starts[0])
+})
+
+test('at 390 the count and the bought part of a row share no pixel with the Market price', async ({ page }) => {
+  await openBoughtRows(page, { width: 390, height: 844 })
+  await settleFonts(page)
+  for (const name of ['Partly', 'Gone', 'Twice']) {
+    const row = page.locator('.pricing-row', { hasText: name })
+    await expect(row.locator('.pricing-bought'), `${name}: the row has a bought part`).toBeVisible()
+    await expect(row.locator('.pricing-col-market'), `${name}: the row draws its Market price`).toBeVisible()
+    expect(await printedOverMarket(row), `${name}: these facts print over the Market price`).toEqual([])
+  }
 })
 
 // ------------------------------------------------------------------ 7b: pricing opens on fresh prices
