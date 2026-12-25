@@ -137,7 +137,7 @@ const GUTTER_R = 52
 const DAY_MS = 86_400_000
 /** The font size of an end figure (`.producthistory-tick`, `--bn-fs-2xs`), and one line of it. */
 const END_FONT = 10
-const END_LINE = END_FONT + 2
+const END_LINE = END_FONT + 3
 /** Half the width of a sale's mark. */
 const MARK_R = 5
 
@@ -158,7 +158,7 @@ function endFigures(asking: number | null, suggested: number | null, y: (price: 
   if (money(asking) === money(suggested)) return { asking: null, suggested: s }
   const missing = END_LINE - Math.abs(a - s)
   if (missing <= 0) return { asking: a, suggested: s }
-  const upper = Math.max(END_FONT, Math.min(Math.min(a, s) - missing / 2, foot - END_LINE))
+  const upper = Math.min(a, s) - missing / 2
   return a < s ? { asking: upper, suggested: upper + END_LINE } : { asking: upper + END_LINE, suggested: upper }
 }
 
