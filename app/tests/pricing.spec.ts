@@ -382,6 +382,8 @@ async function open(
     held?: {
       unhold?: { status: number; code: string; committed?: boolean }
       hold?: { status: number; code: string; committed?: boolean }
+      /** The copies an answered unhold reports, 2 by default. */
+      copies?: number
     }
   } = {},
 ): Promise<Wire[]> {
@@ -473,7 +475,7 @@ async function open(
       await route.fulfill({ status: failure.status, contentType: 'application/json', body: JSON.stringify({ error: { code: failure.code, message: 'The server said no.' } }) })
       return
     }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unhold ? { sku, moved: 2, unheld: 2, pushed: 0 } : { sku, held: 2 }) })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unhold ? { sku, moved: options.held?.copies ?? 2, unheld: options.held?.copies ?? 2, pushed: 0 } : { sku, held: 2 }) })
   })
   await page.route(/\/inventory\/\d+\/\d+\/take-off$/, async (route) => {
     const request = route.request()
@@ -1521,12 +1523,12 @@ const OWED_CARDS = 'Box 7, section 1, card 2; Box 7, section 1, card 5; and 3 mo
 /** Refuses the send with `join_first`, and answers each join press in turn: 'lost' drops the request. A join the
  *  server answers prints three lines: the cause stands above the closing line. A join that works puts the named
  *  card in Review, so the worklist read after it holds one SKU of the two. -> the joins posted. */
-async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}) {
+async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0) {
   let joined = false
   const wire = await open(page, {
     send: () => ({ status: 409, code: 'join_first', data: { join: { ...JOIN_OWED, ...owed } } }),
     skus: () => (joined ? [sku()] : [sku(), sku({ sku: '8608860', name: 'Mew ex' })]),
-    queued: () => (joined ? 2 : 0),
+    queued: () => (joined ? 2 : queuedBefore),
   })
   const posted: string[] = []
   await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
@@ -1578,12 +1580,14 @@ for (const [waiting, offered] of [
     await expect(refusal.getByText(offered, { exact: true })).toBeVisible()
     await refusal.getByRole('button', { name: 'Join Again', exact: true }).click()
     await expect(refusal.getByText(`Joined the batch from Aug 30, 2026 again for ${OWED_CARDS}. Press Send. A card that has no listing yet waits in Review.`, { exact: true })).toBeVisible()
-    await expect(refusal.getByRole('link', { name: 'Open Review', exact: true })).toHaveCount(0)
+    /* The join answer does not say which named card got a listing, so the way to Review stays. */
+    await expect(refusal.getByRole('link', { name: 'Open Review', exact: true })).toHaveAttribute('href', '#/review')
   })
 }
 
 test('a send whose cards already wait in Review says so, and still offers the join', async ({ page }) => {
-  await openJoinOwed(page, [], { waiting: true })
+  await openJoinOwed(page, [], { waiting: true }, 1)
+  await expect(page.getByText('1 card waits in Review, and a send now leaves it out.', { exact: true }), 'one waiting card is it, not them').toBeVisible()
   const refusal = page.locator('.send-failure')
   await expect(refusal.getByText(`Nothing was sent. ${OWED_CARDS} wait in Review. Answer them there, or join the batch from Aug 30, 2026 again so a send leaves them out.`, { exact: true })).toBeVisible()
   await expect(refusal.getByRole('button', { name: 'Join Again', exact: true })).toBeVisible()
@@ -11635,18 +11639,24 @@ test('refusal copy control: Unhold', async ({ page }) => {
   await expect(toast, 'the server said no').toContainText('The server said no.')
 })
 
-test('5xx copy: Undo of Unhold names its row', async ({ page }) => {
-  await open(page, { skus: [UNHOLD_ROW], held: { hold: { status: 503, code: 'store_unavailable' } } })
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
-  const receipt = page.locator('.bn-toast', { hasText: 'Unheld 2 copies of Articuno' })
-  await expect(receipt.getByRole('button', { name: 'Undo' }), 'precondition: the Unhold answered and offers Undo').toBeVisible()
-  await receipt.getByRole('button', { name: 'Undo' }).click()
-  const toast = page.locator('.bn-toast', { hasText: 'The store did not confirm the Undo for Articuno' })
-  await expect(toast, 'the toast names the Undo the store did not confirm').toBeVisible()
-  await expect(toast, 'the body says what the row shows and where the copies go, true whether or not the write committed').toContainText(
-    'If Articuno shows 2 removed by you, the copies stay off TCGplayer. If not, they go out with the next send.',
-  )
-})
+for (const [copies, unheld, goes, stays] of [
+  [2, 'Unheld 2 copies of Articuno', 'They go out with the next send.', 'the copies stay off TCGplayer. If not, they go out with the next send.'],
+  [1, 'Unheld 1 copy of Articuno', 'It goes out with the next send.', 'the copy stays off TCGplayer. If not, it goes out with the next send.'],
+] as const) {
+  test(`5xx copy: Undo of Unhold names its row${copies === 1 ? ', and speaks of one copy as one' : ''}`, async ({ page }) => {
+    await open(page, { skus: [UNHOLD_ROW], held: { hold: { status: 503, code: 'store_unavailable' }, copies } })
+    await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+    const receipt = page.locator('.bn-toast', { hasText: unheld })
+    await expect.soft(receipt, 'the receipt says what the next send does').toContainText(goes)
+    await expect(receipt.getByRole('button', { name: 'Undo' }), 'precondition: the Unhold answered and offers Undo').toBeVisible()
+    await receipt.getByRole('button', { name: 'Undo' }).click()
+    const toast = page.locator('.bn-toast', { hasText: 'The store did not confirm the Undo for Articuno' })
+    await expect(toast, 'the toast names the Undo the store did not confirm').toBeVisible()
+    await expect(toast, 'the body says what the row shows and where the copies go, true whether or not the write committed').toContainText(
+      `If Articuno shows ${copies} removed by you, ${stays}`,
+    )
+  })
+}
 
 test('refusal copy control: Undo of Unhold', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { hold: { status: 409, code: 'held_after_send' } } })
