@@ -84,7 +84,7 @@ The recorder's `gate` step answers `record` from a push, a green matrix, the bro
 - The queue's run runs every lint and heavy job on the merge group and waits for `all-jobs-passed` there. `queue-deferred`, `ci-done` and `nightly-alarm` skip there. `mutation-report` runs the known-defect replay only, so with a queue the catch share runs by hand.
 - A push to main, a dispatch and the nightly carry no pull request, so no heavy job skips for the stage.
 
-GitHub counts a skipped check as passing. `all-jobs-passed` is the one check protection requires (claude-settings decision same-check-kinds). The queue's run stops a head that only skipped it from landing untested. The merge tool holds a head whose `all-jobs-passed` only skipped. With no queue, it refuses a direct merge of a head when any of its runs passed `queue-deferred`. `dropped-start-alarm` flags a dropped run. Converting back to draft starts nothing. A pull request stays a draft until its review has passed.
+GitHub counts a skipped check as passing. `all-jobs-passed` is the one check protection requires (claude-settings decision same-check-kinds). The queue's run stops a head that only skipped it from landing untested. The merge tool holds a head whose `all-jobs-passed` only skipped. With no queue, it refuses a direct merge of a head when any of its runs passed `queue-deferred`. `dropped-start-alarm` flags a dropped run. On a return to draft, `cancel-on-close.yml` cancels the unfinished `checks` runs, and `lane-touched-tests.yml` runs again. On a close, `cancel-on-close.yml` cancels every unfinished pull request run of the branch. A pull request stays a draft until its review has passed.
 
 **To switch the merge queue off:**
 

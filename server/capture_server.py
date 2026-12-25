@@ -122,7 +122,8 @@
     GET    /pipeline/sends                 every send's receipt, what is written and not
                                            confirmed, and whether the live check is due
     GET    /pipeline/sends/owed            the master_set take-offs still owed (not pressed or
-                                           failed), for the send card. Opens no socket
+                                           failed), and the held cards still for sale that the
+                                           next send takes off, for the send card. Opens no socket
     POST   /pipeline/sends/<stamp>/take-back   a written file's copies back on the list
     POST   /pipeline/held/<sku>/unhold     copies the owner removed by hand go back on the list
     POST   /pipeline/held/<sku>/hold       the way back from unhold: hold those copies again

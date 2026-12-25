@@ -27,6 +27,7 @@ import type {
   PlaceNeighbor,
   QueueSnapshot,
   MasterTakeOffAnswer,
+  HeldTakeOff,
   OwedTakeOff,
   RetireReason,
   RetireResult,
@@ -87,7 +88,7 @@ import type {
   RunStepResult,
   TcgSets,
   RunSummary,
-  MovedRun,
+  RefreshAnswer,
   IngestResult,
   OrderIngestOrder,
   OrderName,
@@ -364,7 +365,7 @@ export function serverDidNotAnswer(failure: { readonly status?: number; readonly
  *  body that says what to look at or press. The server's own sentence ("Try again") would send the person to press a second time on a
  *  write that may already be done, and its raw text stays off the screen, save for a full disk or a damaged store (`unconfirmedSaid`).
  *  Every pair below is built here, and a screen only places it. */
-export type Unconfirmed = { readonly title: string; readonly body: string; readonly whose?: string }
+export type Unconfirmed = { readonly title: string; readonly body: string; readonly whose?: string; readonly look?: string }
 
 /** "The store did not confirm the <thing>", and then what to do about it. */
 export function unconfirmedWrite(thing: string, body: string): Unconfirmed {
@@ -406,11 +407,13 @@ export function unconfirmedCopyMove(name: string, place: string | null): Unconfi
 
 /** A MOVE'S UNDO OF A NAMED CARD THAT GOT NO ANSWER. The receipt stays, and the toast that says this carries the Try Again
  *  press, so a touch screen has one. `place` is where the move put the card. `canPress` is false once the screen that
- *  holds the receipt is gone: the toast then has no press, so it says where to look. */
+ *  holds the receipt is gone: the toast then has no press, so it says where to look (`look`), on a full disk or a
+ *  damaged store too. */
 export function unconfirmedMoveUndo(name: string, place: string, canPress = true): Unconfirmed {
   const whose = `${name}, ${place}`
-  const next = canPress ? 'Press Try Again. A card that already went back is not moved twice.' : 'Search for the card to see where it is.'
-  return { ...unconfirmedWrite('undo', `${whose}. ${next}`), whose }
+  const look = canPress ? undefined : 'Search for the card to see where it is.'
+  const next = look ?? 'Press Try Again. A card that already went back is not moved twice.'
+  return { ...unconfirmedWrite('undo', `${whose}. ${next}`), whose, look }
 }
 
 /** THE SALE OF A NAMED CARD: the one pair that Orders (the walk's toast and the pick row's line) and Inventory all say. */
@@ -517,14 +520,16 @@ export function unconfirmedRestore(count: number): Unconfirmed {
 
 /** WHAT A WRITE THAT GOT NO ANSWER SAYS OF THIS FAILURE: the pair it already carries (`noAnswerFailure`), else the pair `said`
  *  builds. A full disk and a damaged store name their cause, and a second press cures neither: the server's sentence stands where
- *  the pair says what to press. The write may still have committed, so the body says that too, after the card the pair names. */
+ *  the pair says what to press. The write may still have committed, so the body says that too, after the card the pair names, and
+ *  ends with where to look when the pair has no press (`look`). */
 export function unconfirmedSaid(failure: Failure, said: () => Unconfirmed): Unconfirmed {
   if (failure.title !== undefined) return { title: failure.title, body: failure.message }
   const pair = said()
   const fault = storeFaultSentence(failure)
   if (fault === null) return pair
   const whose = pair.whose === undefined ? '' : `${pair.whose}. `
-  return { title: pair.title, body: `${whose}The change may or may not be saved. ${fault}` }
+  const look = pair.look === undefined ? '' : ` ${pair.look}`
+  return { title: pair.title, body: `${whose}The change may or may not be saved. ${fault}${look}` }
 }
 
 /** A failure a screen holds, with the pair of a write that got no answer in place of the server's own. `said` is a function so a
@@ -2035,11 +2040,13 @@ export async function masterTakeOff(at: CardAim): Promise<MasterTakeOffAnswer> {
   return (await cardWrite('inventory', at, '/take-off', { confirm: true })) as MasterTakeOffAnswer
 }
 
-/** Every master_set take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`).
- *  Opens no socket on the server. An entry leaves once it is sent and settled, the listing
- *  matches, or the retirement is undone. */
-export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[] }> {
-  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[] }
+/** Every take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`). Opens no
+ *  socket on the server. `owed` is the master_set pulls, each with its own press; an entry leaves
+ *  once it is sent and settled, the listing matches, or the retirement is undone.
+ *  `held_take_offs` is the held cards still for sale, which the next send takes off, and
+ *  `held_unfiled` the ones no send can, their game having no list; the demo answers neither. */
+export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }> {
+  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }
 }
 
 // ------------------------------------------------------------------ search, and the boxes
@@ -2966,16 +2973,14 @@ export async function reconcileLive(
  * and `release` refuses to drop one, so D28's undo stays the only door back out of an answer.
  *
  * A write also answers `left`, how many cards left Review, and `runs`, the runs that hold them,
- * each with its own `left`.
+ * each with its own `left`. `RefreshAnswer` says what a pass could not do.
  */
-export async function refreshQueues(
-  options: { write?: boolean } = {},
-): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: MovedRun[] }> {
+export async function refreshQueues(options: { write?: boolean } = {}): Promise<RefreshAnswer> {
   return (await request('/queues/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ write: Boolean(options.write) }),
-  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: MovedRun[] }
+  })) as RefreshAnswer
 }
 
 /* ------------------------------------------------- the stale-listing markdown (D100) */
