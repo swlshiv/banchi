@@ -56,8 +56,10 @@ In a real cloud session, `create` made and set up a worktree, and `start` on the
 the git hooks in 1 s and had `.venv` and `app/node_modules` complete after 21 s, with exit 0 and a
 clean tree; the command was there before the SessionStart hook ran. At that start a
 claude-settings hook printed `repo setup check: unknown, it did not finish (exit 143)`, cause unread.
-The `venv` step runs only while `.venv/.deps-stamp` is absent, so a changed `requirements.txt` is
-not installed again.
+The `venv` step's `done` file is `.venv/.requirements-digest`, the digest of `requirements.txt`,
+so a changed file is installed again at the next start. `scripts/venv-files.py` writes it after a
+full success only. A `.venv` with no such file that `.venv/.deps-stamp` calls current gets the file
+and no install. `make venv` itself writes the stamp alone.
 
 **`NPM_GUARD` stays.** A `make` target that needs `app/node_modules` still refuses with a
 one-line fix. A background install that is logged and announced is not a hidden one.
