@@ -10294,22 +10294,21 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
     # A FORCED SEND OVER A MATCHED OPEN RUN THAT GETS NO ANSWER leaves a batch to collect.
     with isolated_home(), _stand_in_portal():
         _capture_cards(2, set_hint="SV09")
-        client = _StubClient(weak_then_better)
+        client = _StubClient(_one_errored_then("3/2"))  # one answer saved, one card with none
 
         def unanswered() -> None:
             raise batch.BatchError("msgbatch_stub_3 still in_progress after 3600s")
 
         client.messages.batches.during[2] = unanswered
         client.messages.batches.during[3] = unanswered
-        crops = lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")]  # noqa: E731
-        _press_box(client, crops=crops)
+        _press_box(client)
         run_dir = Path(runs.latest().directory)
         label = "a forced send with no answer"
         checks.equal(
             (runs.latest().manifest.get("read_open"), runs.latest().manifest.get("joined")), (True, True),
             f"{label}: the run is open and what is saved is matched (control)",
         )
-        _press_box(client, crops=crops, extra=("--run-dir", str(run_dir), "--force-resubmit"))
+        _press_box(client, extra=("--run-dir", str(run_dir), "--force-resubmit"))
         checks.equal(len(client.messages.batches.sent), 3, f"{label}: the service took the forced batch (control)")
         summary = pipeline_routes._summary(run_dir)
         checks.equal(
