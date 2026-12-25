@@ -2453,7 +2453,6 @@ def _run(args, say) -> int:
         run_dir.set(
             submitted=sorted(item.key for item in to_send + unsure_items),
             sent_cards={item.key: _send_record(item) for item in to_send + unsure_items},
-            held_for_review=len(held_cleared),  # queued unread, so no screen says every card was cached
             unconfirmed=sorted(unconfirmed),
             may_be_billed=sorted(billed_before),
             retried={},

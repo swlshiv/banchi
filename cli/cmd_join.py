@@ -291,23 +291,6 @@ def standing_audit(held) -> frozenset:
     )
 
 
-def _answer_claims(writable, resolved) -> None:
-    """A join that has read a card has answered the claim that took its listing off, whatever it found:
-    the card's open question says so (`joined` on its mark), so a send no longer waits for a join of it
-    (`cli/cmd_emit.py` `_recorded`, `cli/resolve.py` `emptied_waiting`). A card whose claims changed after
-    this join read them still waits."""
-    processed = resolved.processed_positions
-    for queue in (writable.review, writable.parked):
-        for entry in queue.entries.where(cleared_by_human=0):
-            if not entry.claim_off or entry.claim_off.get("joined") or entry.position not in processed:
-                continue
-            card = writable.inventory.cards.get(entry.position)
-            if card is None or resolve.claims_of(card) != resolved.claims_read.get(entry.position):
-                continue
-            entry.claim_off = {**entry.claim_off, "joined": True}
-            queue.entries[entry.position] = entry
-
-
 def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dict[Path, dict]):
     """THE ONE HOME of what a join writes into the store: the SKU table fold, the queues, each
     matched card's SKU, and the live counters. `run` below and the background reader's adoption (`cli/cmd_match.py`) both call
@@ -332,7 +315,6 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
         freed - {entry.position for entry in disputed},
         standing_audit(writable),
     )
-    _answer_claims(writable, resolved)  # after the queues hold what this join asks
 
     # `live` is refreshed here and costs nothing new: the export's `Total Quantity` is
     # already read for D7's refill math (`SkuMatch.live_before`). A SKU that now shows

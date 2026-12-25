@@ -290,15 +290,6 @@ function maybeBilled(detail: RunDetail): boolean {
   return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || batchOut
 }
 
-/** The money line of a run that sent no card and took saved answers. "Every card" only where no slot of
- *  the run was empty or held: `answered` counts each card the run saved, an empty slot among them, and
- *  `held_for_review` the cards it queued unread. */
-function cachedSaid(detail: RunDetail): string {
-  const cached = detail.already_answered ?? 0
-  const every = (detail.answered ?? cached) <= cached && !detail.manifest.held_for_review
-  return `Nothing spent — ${every ? 'every card was already cached' : `${cardsOf(cached)} ${cached === 1 ? 'was' : 'were'} already cached`}`
-}
-
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
  *  pill says are drawn here only where the pill is hidden (`.runs-money-narrow`). */
 function moneyLine(detail: RunDetail, state: StepState, loading: boolean): ReactNode {
@@ -318,7 +309,7 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
         ) : freeRun(detail) ? (
           'Free'
         ) : (detail.already_answered ?? 0) > 0 && detail.photographed === 0 && detail.batch_ids.length === 0 ? (
-          cachedSaid(detail)
+          'Nothing spent — every card was already cached'
         ) : (
           'Nothing spent'
         )
@@ -526,20 +517,16 @@ function freeMatched(detail: RunDetail): number {
  *  record carried these counts says nothing about where. A clause at 0 is left out. A match of an open read names
  *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest.
  *
- *  THE SECOND LOOK IS ONLY WHAT WAS SENT AND ANSWERED. `manifest.second_look` is written before the send, so it can
- *  name a card that no batch took (`not_sent`), that a collect gave back (`left_waiting`), or whose read came back
- *  with no answer (`no_answer`). Those got no second look, and are counted apart. The join counts a card with no
- *  answer in the main queue, so it leaves "to review" too. */
+ *  THE SECOND LOOK IS ONLY WHAT WAS SENT. `manifest.second_look` is written before the send, so it can name a card
+ *  that no batch took (`not_sent`) or that a collect gave back (`left_waiting`). Those got no second look, and are
+ *  counted apart. */
 function matchReceipt(detail: RunDetail): string {
   const matched = freeMatched(detail)
   const places = (value: unknown) => new Set(Array.isArray(value) ? (value as string[]) : [])
   const notSent = places(detail.manifest.not_sent)
   const givenBack = places(detail.manifest.left_waiting)
   const passed = Array.isArray(detail.manifest.second_look) ? (detail.manifest.second_look as { key: string }[]) : []
-  const noAnswer = places(detail.no_answer)
-  const sent = passed.filter(({ key }) => !notSent.has(key) && !givenBack.has(key))
-  const failed = sent.filter(({ key }) => noAnswer.has(key)).length
-  const second = sent.length - failed
+  const second = passed.filter(({ key }) => !notSent.has(key) && !givenBack.has(key)).length
   const without = passed.length - second
   /* The join's `paid_read_out` counts a card never sent, and not one a collect gave back. */
   const neverSent = passed.filter(({ key }) => notSent.has(key) && !givenBack.has(key)).length
@@ -551,7 +538,7 @@ function matchReceipt(detail: RunDetail): string {
   if (!detail.joined) return `${base}, waiting to be matched.${rest}`
   const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: unread = 0 } = detail.counts
   if (held === undefined || main === undefined) return `${base}.${rest}`
-  const review = held + Math.max(0, main - failed)
+  const review = held + main
   const out = Math.max(0, unread - neverSent)
   const said = (
     [

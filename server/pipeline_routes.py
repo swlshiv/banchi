@@ -2764,26 +2764,8 @@ def _answered_count(directory: Path) -> Optional[int]:
         return None
 
 
-# WHICH OF A RUN'S CARDS TOOK A SAVED ANSWER, AND WHICH HOLD NONE, read once per version of its
-# `identifications.json`.
-_SAVED_KEYS = files.FileMemo()
-
-
-def _saved_keys(directory: Path) -> Optional[Tuple[FrozenSet[str], FrozenSet[str]]]:
-    """`(cached, unanswered)`: the places of this run's records that took a saved answer, and of those
-    that hold none. None where the run has no answers file it can read."""
-
-    def read(path: Path) -> Tuple[FrozenSet[str], FrozenSet[str]]:
-        cards = json.loads(path.read_text("utf-8")).get("cards") or {}
-        return (
-            frozenset(key for key, record in cards.items() if record.get("cached")),
-            frozenset(key for key, record in cards.items() if not record.get("identification")),
-        )
-
-    try:
-        return _SAVED_KEYS.get(directory / run_files.IDENTIFICATIONS, read)
-    except (OSError, ValueError, AttributeError, TypeError):
-        return None
+# WHICH OF A RUN'S CARDS TOOK A SAVED ANSWER, read once per version of its `identifications.json`.
+_CACHED_KEYS = files.FileMemo()
 
 
 def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
@@ -2794,8 +2776,17 @@ def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
     sent = manifest.get("submitted")
     if not isinstance(sent, list):
         return None
-    saved = _saved_keys(directory)
-    return None if saved is None else len(saved[0].difference(sent))
+    try:
+        cached = _CACHED_KEYS.get(
+            directory / run_files.IDENTIFICATIONS,
+            lambda path: frozenset(
+                key for key, record in (json.loads(path.read_text("utf-8")).get("cards") or {}).items()
+                if record.get("cached")
+            ),
+        )
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+    return len(cached.difference(sent))
 
 
 def _own_entry(entry):
@@ -3041,7 +3032,39 @@ def _run_card_ids(directory: Path, manifest: dict) -> FrozenSet[str]:
     return frozenset(ids)
 
 
-def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
+def _held_by_review() -> Optional[Tuple[Set[str], Set[str]]]:
+    """The names of the cards Review holds off a send: an open question on a card with no listing, or on one a
+    send withholds by its name (a warning on a listed card does not stop its send). The second set is those
+    whose claim changed to another value and that no join has answered, so a send may still find them a listing.
+    None where the store cannot be read."""
+    try:
+        snapshot = Store().read()
+        cards = snapshot.inventory.cards
+        emptied = run_resolve.emptied_waiting(snapshot)
+        held: Set[str] = set()
+        unjoined: Set[str] = set()
+        for entry in snapshot.review.owed_entries(cards):
+            card = cards.get(entry.position)
+            if card is None or not card.cid or (card.sku and entry.reason != routing.NAME_DISPUTED):
+                continue
+            held.add(card.cid)
+            if entry.claim_off and not entry.claim_off.get("joined") and entry.position not in emptied:
+                unjoined.add(card.cid)
+        return held, unjoined
+    except Exception as exc:  # noqa: BLE001 — a count is never worth an unanswered poll
+        files.log_cause("cards in review", exc)
+        return None
+
+
+def _review_counts(directory: Path, manifest: dict, held: Tuple[Set[str], Set[str]]) -> dict:
+    """A run's own cards among `_held_by_review`, as its row's two counts."""
+    ids = _run_card_ids(directory, manifest) if held[0] else frozenset()
+    return {"in_review": len(held[0] & ids), "in_review_unjoined": len(held[1] & ids)}
+
+
+def _summary(
+    directory: Path, names: Optional[Dict[int, str]] = None, held: Optional[Tuple[Set[str], Set[str]]] = None
+) -> dict:
     """One run, as every route that mentions one answers with it.
 
     `box` AND `box_name` ARE THE SERVER'S ANSWER TO WHICH DRAWER THIS WAS, AND THE CLIENT NO
@@ -3055,6 +3078,8 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     `names` IS PASSED IN BY THE LIST AND READ HERE BY THE SINGLE-RUN ROUTES. The registry is
     one read whatever the answer, so a list of twenty runs must not take twenty of them; a
     route answering about one run has nothing to share it with and reads its own.
+
+    `held` is `_held_by_review`, read once by the list. The row then counts how many of its cards are in it.
     """
     manifest = _manifest(directory)
     pid = _live_pid(directory)
@@ -3180,6 +3205,9 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
         "to_identify": to_identify,
+        # THE CARDS OF THIS RUN THAT REVIEW HOLDS NOW. `counts.queued_main` is what the last join queued, and a
+        # claim change or an answer since moves these and not that. Sent by the list alone.
+        **({} if held is None else _review_counts(directory, manifest, held)),
         "counts": manifest.get("counts") or {},
         # THE CARDS THIS RUN WAS SUBMITTED OVER, before any join gives `counts.cards_in`. None
         # on a run written before `identify` recorded `submitted`: unknown, never zero.
@@ -3257,8 +3285,9 @@ def do_pipeline_runs() -> dict:
     # ONE REGISTRY READ FOR THE WHOLE LIST. This is the polled route — 4s while anything is
     # live — and the names are the same map for every row in it.
     names = _box_names()
+    held = _held_by_review()
     rows = [
-        _summary(entry, names)
+        _summary(entry, names, held)
         for entry in root.iterdir()
         if entry.is_dir() and (entry / run_files.MANIFEST).is_file()
     ]
@@ -3278,8 +3307,6 @@ def do_pipeline_run(name: str) -> dict:
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
     body["already_answered"] = _already_answered(directory, body["manifest"])
-    saved = _saved_keys(directory)
-    body["no_answer"] = [] if saved is None else sorted(saved[1], key=claims.by_position)
     return body
 
 
@@ -4133,22 +4160,6 @@ def _on_hand_by_run(inventory: master.Inventory, runs: Iterable[str]) -> Dict[st
     return counts
 
 
-def _held_by_review(inventory: master.Inventory, owed: list) -> Set[str]:
-    """The names of the cards among Review's `owed` entries that Review holds off a send: a card with no
-    listing, or one a send withholds by its name (a warning on a listed card does not stop its send).
-
-    It takes the columns `_on_hand_by_run` took, so on the worklist it costs no read of its own."""
-    asked = {str(entry.position): entry.reason for entry in owed}
-    held: Set[str] = set()
-    for state in master.STATES:
-        if state in master.TERMINAL_STATES:
-            continue
-        for key, (sku, cid) in inventory.cards.select(("sku", "cid"), state=state):
-            if key in asked and cid and (not sku or asked[key] == routing.NAME_DISPUTED):
-                held.add(cid)
-    return held
-
-
 def _follows_its_cards(directory: Path, snapshot: Optional[Snapshot]) -> bool:
     """True when a run over a disowned drawer still finds its cards by photograph (D262).
 
@@ -4866,21 +4877,16 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             row["nothing_to_add"] = None
             row["at_cap"] = False
 
-    owed = [] if snapshot is None else snapshot.review.owed_entries(snapshot.inventory.cards)
     unreachable = (
-        _unreachable(snapshot.inventory, len(owed), root)
+        _unreachable(
+            snapshot.inventory,
+            len(snapshot.review.owed_entries(snapshot.inventory.cards)),
+            root,
+        )
         if snapshot is not None
         else {"captured": 0, "in_review": 0, "unjoined": []}
     )
     unreachable["reallocated"] = reallocated
-
-    # EACH LOADED BATCH SAYS HOW MANY OF ITS CARDS REVIEW HOLDS NOW. `counts.queued_main` is what its last
-    # join queued, and a claim change or an answer since moves this and not that. Unknown with no store.
-    if snapshot is not None:
-        waiting = _held_by_review(snapshot.inventory, owed)
-        for row in summaries:
-            directory = Path(row["path"])
-            row["in_review"] = len(waiting & _run_card_ids(directory, _manifest(directory))) if waiting else 0
 
     # EACH NEW COPY'S GROUP, THE ENGINE'S OWN: `suggest.review` for a listing that is not live.
     groups = worklist.new_copy_groups(
