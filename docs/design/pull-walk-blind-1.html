@@ -858,7 +858,7 @@ function render(){
   const r=app.querySelector('.rail');if(r)r.scrollTop=sc;
   if(P.concept==='unrolled')fit();
   /* a long card name shrinks to its line, so nothing under it moves */
-  const nm=app.querySelector('.cname');if(nm){let z=26;while(z>16&&nm.scrollWidth>nm.clientWidth)nm.style.fontSize=(--z)+'px'}
+  const nm=app.querySelector('.cname');if(nm){let z=26;while(z>16&&nm.scrollWidth>nm.clientWidth)nm.style.fontSize=(--z)+'px';if(nm.scrollWidth>nm.clientWidth){nm.style.whiteSpace='normal';nm.style.height='auto'}}
 }
 
 /* ---------- acts ---------- */

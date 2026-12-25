@@ -96,8 +96,8 @@ the section's cards and the envelopes move under the large card.
     its short items by name, and everything short in one list. Arrows choose, P packs.
     **The end, Unrolled:** the 28 envelopes in even rows, each with every card and its short items by name.
     Gain: Spotlight checks one envelope card by card, Unrolled shows all at once.
-    Loss: Spotlight's small envelopes show how many cards, not which. Unrolled needs a scroll, about one
-    screen more. Pick: Spotlight's open envelope, for either option.
+    Loss: Spotlight's small envelopes show how many cards, not which. Unrolled needs a scroll, since the
+    five rows are taller than the screen. Pick: Spotlight's open envelope, for either option.
 
 17. **A card with no picture** is a dashed face with its name in large type. Gain: still findable.
     Loss: none found. Pick: keep.
