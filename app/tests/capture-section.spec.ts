@@ -1995,10 +1995,25 @@ test('Background Match: a failed first read shows Unavailable, a press re-reads,
     if (failing) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"boom","message":"no"}}' })
     return route.fallback()
   })
+  /* The narrow rig card, where the word has the least room. */
+  await setViewport(page, { width: 820, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/#/capture')
   const row = page.getByRole('switch', { name: /Background Match/ })
   await expect(row).toContainText('Unavailable')
   await expect(row).toBeEnabled()
+  /* A desk browser that draws its scrollbars takes about 15px from the row, and this headless one draws none. */
+  await page.addStyleTag({ content: '.capture-row-switch { width: 280px !important; }' })
+  await settleFonts(page)
+  /* The word is end-aligned, so a clip takes its START, which no scroll width counts. */
+  const cut = await row.locator('.capture-val').evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const word = range.getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    return Math.max(box.left - word.left, word.right - box.right)
+  })
+  expect(cut, 'pixels of "Unavailable" cut off').toBeLessThanOrEqual(0.5)
   failing = false
   const before = reads
   await row.click()
@@ -2041,5 +2056,107 @@ for (const dialog of ['Remove', 'Clear'] as const) {
     await expect(up).toBeHidden()
     await page.keyboard.press('s')
     await expect.poll(() => wire.opens.length).toBe(1)
+  })
+}
+
+/* A PRESS THAT FAILS SAYS SO. The switch writes one store row, so a refused write changed nothing and a lost
+   reply may have changed it: the row then shows what the store holds. */
+const toldAt = (page: Page) => page.locator('.bn-toast:visible, .bn-notice:visible, [role="alert"]:visible')
+
+test('Background Match: a refused press says so, and the switch keeps the stored state', async ({ page }) => {
+  await open(page, { boxes: [], bare: true })
+  await expect(bgSwitch(page)).toContainText('Off')
+  await page.route(/\/pipeline\/match\/sweep$/, async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'store_busy', message: 'The inventory is being used by another job. Wait for it to finish, then try again.' } }),
+    })
+  })
+  const before = await toldAt(page).count()
+  await bgSwitch(page).click()
+
+  await expect.poll(() => toldAt(page).count(), { message: 'the press failed and nothing on screen says so' }).toBeGreaterThan(before)
+  await expect(bgSwitch(page)).toContainText('Off')
+  await expect(bgSwitch(page)).toBeEnabled()
+})
+
+test('Background Match: a press whose reply is lost shows the stored state and says it is unconfirmed', async ({ page }) => {
+  await open(page, { boxes: [], bare: true })
+  await expect(bgSwitch(page)).toContainText('Off')
+  let stored = false
+  await page.route(/\/pipeline\/match\/sweep$/, async (route) => {
+    const request = route.request()
+    if (request.method() === 'PUT') {
+      stored = (request.postDataJSON() as { on: boolean }).on
+      return route.abort('connectionreset')
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on: stored, running: stored, matched: 0 }) })
+  })
+  const before = await toldAt(page).count()
+  await bgSwitch(page).click()
+
+  await expect(bgSwitch(page), 'the store switched on and the row still reads Off').toContainText('On')
+  await expect.poll(() => toldAt(page).count(), { message: 'the reply was lost and nothing on screen says so' }).toBeGreaterThan(before)
+  await expect(page.locator('body')).not.toContainText(/nothing was (saved|changed|written)|was not (saved|changed)/i)
+})
+
+/* THE CAMERA'S OWN INSTRUCTION. A preview with no frame yet refuses the photo in the camera's words, which say
+   what to do. No request reaches the server, so no word of the halt may blame the app. */
+test('a capture with no camera frame shows the camera\'s own instruction', async ({ page }) => {
+  await open(page)
+  await expect(sectionRow(page)).toContainText('Section 3 of 3')
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await page.locator('video').evaluate((video) => {
+    Object.defineProperty(video, 'videoWidth', { configurable: true, get: () => 0 })
+  })
+  await page.getByRole('button', { name: 'Capture', exact: true }).click()
+
+  const halt = page.locator('.capture-halt')
+  await expect(halt).toContainText('no frame came from the camera')
+  await expect(halt).toContainText('Wait for the preview, then capture.')
+  await expect(halt).not.toContainText(/hit a problem|client_bug|Reload the page/)
+})
+
+/* ONLY THE CAMERA'S OWN REFUSALS ARE WRITTEN FOR THE PERSON. What the encode worker or the browser throws is
+   for the console, and the halt says its own sentence. */
+const RAW = 'rotation must be a quarter turn in degrees, not 45.'
+
+for (const from of ['the encode worker', 'the browser'] as const) {
+  test(`a capture that ${from} fails shows a sentence for the person, and logs the raw text`, async ({ page }) => {
+    const logged: string[] = []
+    page.on('console', (message) => logged.push(message.text()))
+    await open(page)
+    await expect(sectionRow(page)).toContainText('Section 3 of 3')
+    await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+    await page.evaluate(
+      ({ from, raw }) => {
+        if (from === 'the browser') {
+          window.createImageBitmap = () => Promise.reject(new DOMException(raw, 'InvalidStateError'))
+          return
+        }
+        /* The answer `encode-worker.ts` posts when its own code threw. */
+        window.Worker = class {
+          onmessage: ((event: { data: unknown }) => void) | null = null
+          onerror: (() => void) | null = null
+          postMessage() {
+            queueMicrotask(() => this.onmessage?.({ data: { ok: false, message: raw } }))
+          }
+          terminate() {}
+        } as unknown as typeof Worker
+      },
+      { from, raw: RAW },
+    )
+    await page.getByRole('button', { name: 'Capture', exact: true }).click()
+
+    const halt = page.locator('.capture-halt')
+    await expect(halt).toContainText(
+      from === 'the browser'
+        ? 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.'
+        : 'The frame could not be encoded. Reload the page, then capture again.',
+    )
+    await expect(halt).not.toContainText(RAW)
+    expect(logged.join('\n')).toContain(RAW)
   })
 }
