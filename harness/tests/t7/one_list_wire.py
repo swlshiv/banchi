@@ -2266,25 +2266,23 @@ def check_send_long_refusals_give_a_count(checks: Checks) -> None:
 
 
 def check_send_gone_cards_are_counted(checks: Checks) -> None:
-    """The cards a send skips because the store no longer has them: the count and a few names, never one comma list
-    (a card's name can hold a comma)."""
+    """The cards a send skips because the store no longer has them, beside a refusal: set apart from its cause, each
+    name once with its copies, never one comma list, and past three names a count and three of them."""
     checks.note("")
-    checks.note("SEND, CARDS NO LONGER IN THE STORE — counted, and their names told apart")
+    checks.note("SEND, CARDS NO LONGER IN THE STORE — set apart from the cause, and counted past three names")
 
     def said(names):
         return send_routes._beside_words(json.dumps({"send_gone": {"names": names, "cids": list(range(len(names)))}}))
 
     with _case(checks, "send: three gone cards, two of one name"):
-        line = said(["Spinning Axe", "Spinning Axe", "Neeko, Bleeding In"])
-        checks.ok("Neeko, Bleeding In" in line and "in the store" in line, "control: the cards are named as not in the store", line)
-        checks.ok(re.search(r"\b3\b", line) is not None, "the count is said", line)
-        checks.equal([bad for bad in ("Spinning Axe, Spinning Axe", "Spinning Axe, Neeko") if bad in line], [],
-                     f"the names are not one comma list. Said: {line}")
-    with _case(checks, "send: twelve gone cards"):
-        line = said([f"Card{i:03d}" for i in range(12)])
-        named = set(re.findall(r"Card\d{3}", line))
-        checks.ok(re.search(r"\b12\b", line) is not None, "the count of twelve is said", line)
-        checks.ok(1 <= len(named) <= 6, "a few are named, not all twelve", f"{len(named)} named: {line}")
+        checks.equal(said(["Spinning Axe", "Spinning Axe", "Neeko, Bleeding In"]),
+                     " Separately, Spinning Axe, 2 copies; Neeko, Bleeding In are no longer in the store.",
+                     "up to three names: each once with its copies, apart from the cause")
+    with _case(checks, "send: six gone cards under four names"):
+        checks.equal(said(["Neeko, Bleeding In", "Neeko, Bleeding In", "Spinning Axe", "Articuno", "Dunsparce", "Dunsparce"]),
+                     " Separately, 6 cards (Neeko, Bleeding In, 2 copies; Spinning Axe; Articuno; and 2 more)"
+                     " are no longer in the store.",
+                     "past three names: the count of cards, three names with their copies, and the cards left over")
 
 
 CHECKS = (

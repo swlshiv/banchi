@@ -368,14 +368,14 @@ def _disagreement_sentence(setting: str, book, resolved_by_run, inventory) -> st
         figures = f" ({figure(own[0])} against your {pricing.money(book.policy_for()[setting])})" if setting == "threshold" else ""
         return (
             f"The {word} for {where(own)} differs from the rest of this send{figures}. {end} "
-            f"Make them match, or send {where(own)} on its own."
+            f"Make them match, or do {where(own)} on its own."
         )
     if setting == "threshold":
         each = _listed([f"{figure(names[0])} for {where(names)}" for names in groups.values()])
         said = f"The floors on this list differ: {each}."
     else:
         said = f"The {word} is not the same for {where(list(resolved_by_run))}."
-    return f"{said} {end} Make them match, or send one batch at a time."
+    return f"{said} {end} Make them match, or do one batch at a time."
 
 
 def _say_disputed(withheld: List[dict], book, say) -> None:
@@ -1248,8 +1248,8 @@ def _take_off_unpriced(cards) -> PriceRefused:
         )
     return PriceRefused(
         console,
-        f"{len(cards)} held cards are on TCGplayer with no price, so their copies cannot be taken off and nothing "
-        "was sent. Take their copies off at TCGplayer, then try again.",
+        f"{len(cards)} cards you keep off TCGplayer are still for sale there with no price, so their copies cannot "
+        "be taken off and nothing was sent. Take their copies off at TCGplayer, then try again.",
         "; ".join(name for _sku, name in cards),
     )
 
@@ -1268,8 +1268,9 @@ def _take_off_unfiled(cards) -> PriceRefused:
         who, detail = _card_said(name, sku)
         return PriceRefused(
             console,
-            f"{who} is on TCGplayer with different columns ({columns}) from the file Banchi writes "
-            f"{games.get(game)['display']} cards with, so its copies cannot be taken off and nothing was sent. "
+            f"{who}, which you keep off TCGplayer, is still for sale there with different columns ({columns}) from "
+            f"the file Banchi writes {games.get(game)['display']} cards with, so its copies cannot be taken off and "
+            "nothing was sent. "
             "Take its copies off at TCGplayer, then try again.",
             detail,
         )
@@ -1277,8 +1278,8 @@ def _take_off_unfiled(cards) -> PriceRefused:
     shown = "; ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
     return PriceRefused(
         console,
-        f"{len(cards)} held cards are on TCGplayer with different columns ({columns}) from the file Banchi writes, "
-        f"so their copies cannot be taken off and nothing was sent ({shown}). "
+        f"{len(cards)} cards you keep off TCGplayer are still for sale there, with different columns ({columns}) "
+        f"from the file Banchi writes, so their copies cannot be taken off and nothing was sent ({shown}). "
         "Take their copies off at TCGplayer, then try again.",
         "; ".join(names),
     )
@@ -1310,9 +1311,9 @@ def _refuse_no_read(blocked, say) -> int:
     if len(blocked) == 1:
         sku, name = blocked[0]
         who, detail = _card_said(name, sku)
-        held = f"{who} is held and has copies sent"
+        held = f"{who} is kept off TCGplayer and has copies sent"
     else:
-        held = f"{len(blocked)} held cards have copies sent"
+        held = f"{len(blocked)} cards you keep off TCGplayer have copies sent"
         detail = "; ".join(name for _sku, name in blocked)
     _screen_says(
         say,

@@ -2543,7 +2543,7 @@ for (const [what, group] of [
 /* THE PRICING STEP'S SENTENCE names the cause and what to do, so it stands in the open, not behind "What the server said". */
 test('a send the pricing step refused shows its cause and what to do in the open', async ({ page }) => {
   const said =
-    'The floors on this list differ: $1.00 for Box 3 and $3.00 for Box 4. One send takes one floor, so nothing was sent. Make them match, or send one batch at a time.'
+    'The floors on this list differ: $1.00 for Box 3 and $3.00 for Box 4. One send takes one floor, so nothing was sent. Make them match, or do one batch at a time.'
   const detail = 'Run 2026-09-01-box3'
   await open(page, { send: () => ({ status: 409, code: 'not_sendable', message: said, data: { detail } }) })
   await sendPress(page).click()
@@ -2730,6 +2730,84 @@ for (const [code, says] of [
     await expect(refusal).not.toContainText(/already at TCGplayer/i)
   })
 }
+
+/* A PRICE-ONLY REFUSAL NAMES EVERY CARD BEHIND ITS FOLD, and the bar sticks, so page scroll never brings the fold's end
+   into view: the fold takes a height that ends inside the window and scrolls by itself. */
+for (const [width, height] of [
+  [1440, 900],
+  [820, 1180],
+] as const) {
+  test(`a price-only send refused at ${width} with 366 names: the last name is reached while the page stands still`, async ({ page }) => {
+    await setViewport(page, { width, height })
+    const names = Array.from({ length: 366 }, (_, at) => `Card number ${at + 1}`)
+    const said = 'Nothing was sent. 366 new prices cannot go. Change them at TCGplayer.'
+    await open(page, {
+      skus: [liveSku('8608459', 'Dunsparce')],
+      send: () => ({ status: 409, code: 'not_sendable', message: said, data: { detail: names.join('; ') } }),
+    })
+    const price = page.getByLabel('Price for Dunsparce')
+    await price.fill('30.00')
+    await price.press('Tab')
+    await page.locator('.send-press').click()
+    const refusal = page.locator('.send-failure')
+    await expect(refusal).toContainText(said)
+    const outside = [page.locator('.pricing-bar'), page.locator('.pricing-row').first()]
+    const stood = []
+    for (const part of outside) stood.push(await settledBox(part))
+    await refusal.getByText('What the server said', { exact: true }).click()
+    const fold = refusal.locator('.bn-notice-said-body')
+    await expect(fold).toBeVisible()
+    const box = (await settledBox(fold))!
+    expect(box.y + box.height, 'the fold ends inside the window').toBeLessThanOrEqual(height)
+    for (const [at, part] of outside.entries()) expect(await settledBox(part), 'nothing outside the fold moves when it opens').toEqual(stood[at])
+
+    const scrolled = await page.evaluate(() => window.scrollY)
+    await refusal.getByRole('region', { name: 'What the server said' }).focus()
+    await page.keyboard.press('End')
+    /* Where the last name is drawn: inside the fold's own box, and so inside the window. */
+    const lastNameSeen = () =>
+      fold.evaluate((el, name) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = (node.textContent ?? '').indexOf(name)
+          if (at < 0) continue
+          const range = document.createRange()
+          range.setStart(node, at)
+          range.setEnd(node, at + name.length)
+          const word = range.getBoundingClientRect()
+          const frame = el.getBoundingClientRect()
+          return word.top >= frame.top - 1 && word.bottom <= Math.min(frame.bottom, window.innerHeight) + 1
+        }
+        return false
+      }, names[names.length - 1]!)
+    await expect.poll(lastNameSeen, { message: 'the last name is scrolled into view' }).toBe(true)
+    expect(await page.evaluate(() => window.scrollY), 'the page stood still').toBe(scrolled)
+  })
+}
+
+test('a send the pricing step refused with no detail draws no fold', async ({ page }) => {
+  const said = 'Banchi could not read the prices file, so nothing was sent. Try again.'
+  await open(page, { send: () => ({ status: 409, code: 'not_sendable', message: said }) })
+  await sendPress(page).click()
+  const refusal = page.locator('.send-failure')
+  await expect(refusal).toContainText(said)
+  await expect(refusal.getByText('What the server said'), 'a bare code is no fold').toHaveCount(0)
+})
+
+/* THE SERVER PUTS THE CARDS THE STORE NO LONGER HAS ON A LINE OF THE DETAIL, apart from the refusal's own words. */
+test('a refusal beside cards no longer in the store says only its own cause and step in the open', async ({ page }) => {
+  const said = 'One send takes one floor, so nothing was sent. Make them match, or do one batch at a time.'
+  const gone = 'Not sent: Neeko, Bleeding In. It is no longer in the store.'
+  await open(page, { send: () => ({ status: 409, code: 'not_sendable', message: said, data: { detail: `Run 2026-09-01-box3\n${gone}` } }) })
+  await sendPress(page).click()
+  const refusal = page.locator('.send-failure')
+  await expect(refusal.getByText(said), 'the cause and the next step are on screen').toBeVisible()
+  await expect(refusal.getByText(gone), 'the gone card is closed away').toBeHidden()
+  await refusal.getByText('What the server said', { exact: true }).click()
+  /* READ RAW: the text matchers fold a line break into a space, and the line break is the claim. */
+  const drawn = await refusal.locator('.bn-notice-said-body').innerText()
+  expect(drawn, 'and stands on its own line in the fold').toContain(`box3\n${gone}`)
+})
 
 /* A SEND OF PRICE CHANGES ALONE HOLDS NO COPY, so no state of it speaks of copies or of taking any back. */
 for (const [code, status] of [
@@ -3847,13 +3925,15 @@ test('a file of copies and take-offs says on a later visit that it takes copies 
   await expect(page.locator('.send-unconfirmed')).toContainText('This file also takes 2 copies off TCGplayer.')
 })
 
-/* THE COUNT AND A FEW NAMES, never one comma list: a card's name can hold a comma, and two cards can share one. */
-test('a send that skipped cards no longer in the store counts them and names a few, and says nothing when none', async ({ page }) => {
-  const twelve = Array.from({ length: 12 }, (_, at) => `Card${String(at).padStart(3, '0')}`)
-  for (const [gone, total] of [
-    [['Articuno'], null],
-    [['Spinning Axe', 'Spinning Axe', 'Neeko, Bleeding In'], 3],
-    [twelve, 12],
+test('a send that skipped cards no longer in the store says so in one sentence, and says nothing when none', async ({ page }) => {
+  for (const [gone, sentence] of [
+    [['Articuno'], 'Not sent: Articuno. It is no longer in the store.'],
+    [['Neeko, Bleeding In', 'Spinning Axe', 'Spinning Axe'], 'Not sent: Neeko, Bleeding In; Spinning Axe, 2 copies. They are no longer in the store.'],
+    /* Past three names: the count of cards, three names with their copies, and how many cards more. */
+    [
+      ['Neeko, Bleeding In', 'Neeko, Bleeding In', 'Spinning Axe', 'Articuno', 'Dunsparce', 'Dunsparce'],
+      'Not sent: 6 cards (Neeko, Bleeding In, 2 copies; Spinning Axe; Articuno; and 2 more). They are no longer in the store.',
+    ],
     [[], null],
   ] as const) {
     const sent = sendSummary({ gone: [...gone] })
@@ -3862,22 +3942,9 @@ test('a send that skipped cards no longer in the store counts them and names a f
       sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sent] } : SENDS_NONE),
     })
     await sendPress(page).click()
-    const card = page.locator('.send-card')
-    await expect(card).toContainText('TCGplayer')
-    if (gone.length === 0) {
-      await expect(card).not.toContainText(/not sent|in the store/i)
-      continue
-    }
-    const note = card.locator('.send-not-sent')
-    await expect(note, 'control: the cards are said to be gone from the store').toContainText('in the store')
-    if (total === null) {
-      await expect(note, 'control: one card is named').toContainText('Articuno')
-      continue
-    }
-    const words = await note.innerText()
-    expect.soft(words, 'the count is said').toMatch(new RegExp(`\\b${total}\\b`))
-    expect.soft(words, 'the names are not one comma list').not.toMatch(/Spinning Axe, (Spinning Axe|Neeko)/)
-    expect.soft(words.match(/Card\d{3}/g)?.length ?? 0, 'a few are named, not all').toBeLessThanOrEqual(6)
+    await expect(page.locator('.send-card')).toContainText('TCGplayer')
+    if (sentence) await expect(page.locator('.send-card')).toContainText(sentence)
+    else await expect(page.locator('.send-card')).not.toContainText('Not sent')
   }
 })
 
