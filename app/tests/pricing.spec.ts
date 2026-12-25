@@ -17,7 +17,8 @@ import type {
   TrendsPayload,
 } from '../src/types'
 import { setViewport } from './phoneSwitch'
-import { sendSummary, stubHistoryCard } from './routeFixtures'
+import { order, payloadOf, sendSummary, stubHistoryCard } from './routeFixtures'
+import { showDoneOnly } from './ordersFilterSheet'
 import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 
 /* THE PRICING SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
@@ -2654,6 +2655,52 @@ for (const [state, takeable, orders] of [
     await expect(page).toHaveURL(/#\/orders/)
   })
 }
+
+/* A STAND-DOWN'S UNDO PRESSED ON PRICING. The order goes back to holding its copies, so the row's figures and the send
+ * card's line of shipped orders are read again with no reload. */
+test('an order Undo pressed on Pricing reads the row’s copies and the shipped orders line again', async ({ page }) => {
+  let stoodDown = false
+  const row = () => ({
+    ...sku({ add_to_quantity: stoodDown ? 3 : 1, copies: 3 }),
+    on_hand: 3,
+    bought: stoodDown ? 0 : 2,
+    bought_orders: stoodDown ? [] : [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 2)],
+  })
+  const send = () =>
+    sendSummary({
+      state: 'checked',
+      checked_at: new Date().toISOString(),
+      check: { export: 'live.csv', found: 3, expected: 3, missing: [] },
+      ...(stoodDown ? {} : { sold_unpulled: 2, sold_unpulled_orders: [unpulledOrder('ORDER-1', 'Ada Birch', ['Articuno'], 2)] }),
+    })
+  await open(page, { skus: () => [row()], sends: () => ({ ...SENDS_NONE, sends: [send()] }) })
+  const shipped = order({ status: 'Shipped - In Transit', open: false, terminal: true })
+  await page.route(/\/orders$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadOf([shipped], [])) }),
+  )
+  await page.route(/\/orders\/close$/, async (route) => {
+    stoodDown = (route.request().postDataJSON() as { undo?: boolean }).undo !== true
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ closed: 1, still_open: 0, moved: 1 }) })
+  })
+  const facts = page.locator('.pricing-row .pricing-where')
+  await expect(facts, 'precondition: the order holds two copies').toContainText('2 bought, not pulled')
+
+  await page.evaluate(() => void (window.location.hash = '#/orders'))
+  await showDoneOnly(page)
+  await page.locator('.orders-index-row').first().click()
+  await page.locator('main.orders .orders-manage').first().click()
+  await page.locator('.orders-manage-sheet .bn-set-op').first().click()
+  await page.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+  await expect(page.locator('.bn-toast-receipt')).toBeVisible()
+  await page.evaluate((run) => void (window.location.hash = `#/pricing?run=${run}`), RUN)
+  await expect(facts, 'precondition: Pricing loaded after the stand-down').toContainText('3 can be sent')
+  await expect(unpulledLine(page, 2), 'precondition: no shipped orders line after the stand-down').toHaveCount(0)
+
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+  await expect.soft(facts, 'the row reads the copies to send again').toContainText('1 can be sent')
+  await expect.soft(facts, 'the row reads the bought copies again').toContainText('2 bought, not pulled')
+  await expect.soft(unpulledLine(page, 2), 'the shipped orders line is read again').toBeVisible()
+})
 
 /* A RECEIPT THAT NAMES UNPULLED COPIES IS DRAWN WHEREVER IT SITS: the server names each card's
    copies on one receipt, so a receipt that is not drawn loses them. */
@@ -9279,9 +9326,15 @@ const sentPrices = (wire: Wire[]) => (sendPosts(wire)[0]?.body as { prices?: Nam
 test('one list: three groups in order, live listings are rows of them, and there is no tab bar', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   /* TWO RUN ROWS WITH NOTHING LEFT TO ADD: Smite is still listed and has a suggestion, Nunu is not listed. */
+  /* AHRI IS LISTED AT THE RULE AND ORDERS HAVE BOUGHT EVERY OTHER COPY: one at TCGplayer, two more on hand. */
+  const allBought = 'Every copy that could be sent is bought by an order'
+  const ahri = {
+    ...atCap('9000006', 'Ahri', '3.40', { nothing_to_add: allBought, bought: 2, listing: { pushed: 0, staged: 0, live: 1, sold_here: 0 } }),
+    on_hand: 3,
+  }
   await open(page, {
-    skus: [sku(), atCap('9000004', 'Smite', '3.40', { listing: { pushed: 0, staged: 0, live: 3, sold_here: 0, held_copies: 1 } }), atCap('9000005', 'Nunu')],
-    live: [...ONE_LIST_LIVE, listing('9000004', 'Smite', 'suggested', '3.40', '3.05')],
+    skus: [sku(), atCap('9000004', 'Smite', '3.40', { listing: { pushed: 0, staged: 0, live: 3, sold_here: 0, held_copies: 1 } }), atCap('9000005', 'Nunu'), ahri],
+    live: [...ONE_LIST_LIVE, listing('9000004', 'Smite', 'suggested', '3.40', '3.05'), listing('9000006', 'Ahri', 'at_rule', '3.40', '3.40')],
   })
   /* NO TABS: neither the bar nor either of its two buttons exists on the screen. */
   await expect(page.locator('.pricing-tabs'), 'no tab bar').toHaveCount(0)
@@ -9316,6 +9369,9 @@ test('one list: three groups in order, live listings are rows of them, and there
   const closed = page.locator('main.pricing section', { has: page.getByRole('heading', { name: new RegExp(NOTHING_LEFT, 'i') }) })
   await expect(closed.locator('.pricing-name'), 'only the unlisted card is under the nothing-to-add heading').toHaveText(['Nunu'])
   await expect(closed.getByRole('checkbox')).toHaveCount(0)
+  const bought = page.locator('main.pricing section', { has: page.getByRole('heading', { name: new RegExp(allBought, 'i') }) })
+  await expect(bought.locator('.pricing-name'), 'a listed card with every copy bought stands under that reason').toHaveText(['Ahri'])
+  await expect(bought.getByRole('textbox', { name: 'Price for Ahri' }), 'its price can still change').toBeEditable()
 })
 
 test('one list: a suggested change shows its reason and the suggested price, ticked; a row that needs you starts unticked', async ({ page }) => {

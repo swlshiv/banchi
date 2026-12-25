@@ -3785,6 +3785,27 @@ def check_bought_money_points(checks: Checks) -> None:
             f"A SECOND DOWNLOAD WRITES NO COPY THE FIRST ONE WROTE ({refused})",
         )
 
+    # Copies listed outside this Mac, then the first send, then orders that buy the listed ones. The
+    # reading still shows a listed one, and the sent ones are on their way: none of them is free.
+    for label, on_hand, beside, cap, ordered, reading, wanted in (
+        ("two listed, two sent, one sold", 5, 2, 4, 1, 1, (1, 1)),
+        ("two listed, three sent, one sold", 6, 2, 5, 1, 1, (1, 1)),
+        ("three listed, two sent, two sold", 7, 3, 5, 2, 1, (2, 2)),
+        ("control: one listed and sold, the reading shows nothing", 5, 1, 4, 1, 0, (1, 1)),
+    ):
+        with _case(checks, f"bought, the first send: {label}"), synced_home():
+            run_dir, _ = _bought_seam(checks, _articuno_cards(range(1, on_hand + 1)), live={ARTICUNO_SKU: beside})
+            _emit_said(run_dir, flags=("--cap", str(cap)))
+            checks.equal(_pushed_count(ARTICUNO_SKU), cap - beside, f"control: the send goes out ({label})")
+            for number in range(1, ordered + 1):
+                _open_order(ARTICUNO_SKU, 1, f"O-FIRST-{number}", _pushed_at())
+            with Store().write() as snapshot:
+                snapshot.inventory.listing(ARTICUNO_SKU).observe_live(reading, clock.iso(datetime.now(timezone.utc)))
+            checks.equal(
+                _figures(), wanted,
+                f"THE FIRST SEND COUNTS WHAT WAS LIVE BESIDE IT ({label}): copies offered and held",
+            )
+
     # A later send that is taken back gives up its own record, and an older order takes from the
     # claim again.
     with _case(checks, "bought: a later send taken back"), synced_home():
@@ -3804,8 +3825,8 @@ def check_bought_money_points(checks: Checks) -> None:
 
 
 def check_bought_rows_and_capture(checks: Checks) -> None:
-    """A card with every free copy bought keeps a row under the bought heading, and a hold ends with
-    the capture time: an order cannot have bought a card captured after it."""
+    """A card with every free copy bought keeps a row under the bought heading. A shipped order's hold
+    ends with the capture time: it cannot have sent a card captured after it."""
     checks.note("")
     checks.note("BOUGHT COPIES, ITS ROW AND THE CAPTURE TIME")
     for label, on_hand, live in (("two on hand, none listed", 2, 0), ("three on hand, one listed", 3, 1)):
@@ -3828,18 +3849,22 @@ def check_bought_rows_and_capture(checks: Checks) -> None:
                 )
 
     october, december = "2026-10-06T23:00:00+00:00", "2026-12-05T12:00:00+00:00"
-    # label, the order's time, its copies, (copies, capture time) changed from before the order, wanted
-    for label, placed, copies, changed, wanted in (
-        ("every copy captured after the order", october, 1, (range(1, 5), december), (4, 0)),
-        ("one of three captured before the order", october, 3, (range(2, 5), december), (3, 1)),
-        ("control: a copy with no capture time", october, 1, (range(1, 5), None), (3, 1)),
-        ("control: a date-only order, captured that day", "2026-10-06", 1,
+    # label, the order's status, its time, its copies, (copies, capture time) changed from before the order, wanted.
+    # A shipped order cannot have sent a card captured after it. An open one still owes every copy.
+    shipped, open_ = _IN_TRANSIT, "Pending"
+    for label, status, placed, copies, changed, wanted in (
+        ("shipped, every copy captured after the order", shipped, october, 1, (range(1, 5), december), (4, 0)),
+        ("shipped, one of three captured before the order", shipped, october, 3, (range(2, 5), december), (3, 1)),
+        ("open, every copy captured after the order", open_, october, 1, (range(1, 5), december), (3, 1)),
+        ("open, one of three captured before the order", open_, october, 3, (range(2, 5), december), (1, 3)),
+        ("control: a copy with no capture time", shipped, october, 1, (range(1, 5), None), (3, 1)),
+        ("control: a date-only order, captured that day", shipped, "2026-10-06", 1,
          (range(1, 5), "2026-10-06T15:00:00+00:00"), (3, 1)),
     ):
         with _case(checks, f"bought, capture time: {label}"), synced_home():
             _bought_seam(checks, _articuno_cards(range(1, 5)), live={ARTICUNO_SKU: 0})
             _captured_at(changed[1], changed[0])
-            _open_order(ARTICUNO_SKU, copies, "O-CAPTURE", placed)
+            _open_order(ARTICUNO_SKU, copies, "O-CAPTURE", placed, status)
             checks.equal(_figures(), wanted, f"THE HOLD ENDS WITH THE CAPTURE TIME ({label}): offered and held")
 
 
@@ -3849,7 +3874,9 @@ _MODEL_SKU = "1001"
 _MODEL_STEPS = 5
 _MODEL_COPIES = 3
 _MODEL_OPEN, _MODEL_SHIPPED = "Pending", "Shipped - In Transit"
-_MODEL_EVENTS = ("capture", "send", "send one", "read", "order", "order, no time", "ship", "pull", "mark", "close")
+_MODEL_EVENTS = (
+    "capture", "list outside", "send", "send one", "read", "order", "order, no time", "ship", "pull", "mark", "close",
+)
 #: Past every date a store holds, and never the real clock.
 _MODEL_START = datetime(2030, 1, 1, 0, 17, tzinfo=timezone.utc)
 
@@ -3874,17 +3901,20 @@ class _ModelOrder:
         return not (self.closed or self.pulled)
 
 
-def _model_record_send(entry, copies: int, send: str) -> None:
+def _model_record_send(entry, copies: int, send: str, live: int) -> None:
     """The store's record of a send, by the writer the code under test has: a red run against older
     code must fail on the model's asserts and not on the call."""
     push = getattr(entry, "push", None)
     if push is None:
         entry.bump(master.PUSHED, copies)
         return
-    try:
-        push(copies, send)
-    except TypeError:
-        push(copies)
+    for args in ((copies, send, live), (copies, send)):
+        try:
+            push(*args)
+            return
+        except TypeError:
+            continue
+    push(copies)
 
 
 class _ModelShelf:
@@ -3919,24 +3949,24 @@ class _ModelShelf:
     def holds(self) -> int:
         return sum(
             1 for order in self.orders
-            if order.owes and (order.placed_at is None or (order.marked and order.status == _MODEL_OPEN))
+            if (order.placed_at is None and not order.pulled)
+            or (order.owes and order.marked and order.status == _MODEL_OPEN)
         )
 
     def zero_reading(self) -> bool:
         entry = self.listings.get(_MODEL_SKU)
         return entry is not None and entry.live == 0
 
-    def zero_reading_holds(self) -> int:
-        if not self.zero_reading():
-            return 0
-        return sum(1 for order in self.orders if order.owes and not (order.marked and order.status == _MODEL_OPEN))
-
     # ------------------------------------------------------------------ the code
 
     def offer(self) -> int:
         bought = resolve.bought_copies(self, self.ledger, resolve.read_times(self, {})).get(_MODEL_SKU)
         rows = [
-            resolve._SkuCardRow(key, *(row.get(name) for name in ("state", "box", "idx", "captured_at", "state_at", "run")))
+            resolve._SkuCardRow(
+                key,
+                *(row.get(name) for name in ("state", "box", "idx", "captured_at", "state_at", "run")),
+                *([row.get("capture_id")] if "capture_id" in resolve._SkuCardRow._fields else []),
+            )
             for key, row in self.cards.rows.items()
         ]
         out, _live = resolve._out_for(self.listings.get(_MODEL_SKU), None, rows, bought)
@@ -3971,13 +4001,21 @@ class _ModelShelf:
             if len(self.cards.rows) >= _MODEL_COPIES:
                 return False
             self._capture()
+        elif event == "list outside":
+            # A copy put up for sale by hand, before this Mac sends any, and read by the store.
+            if (entry is not None and entry.pushed) or self.sent or self.truth() < 1:
+                return False
+            entry = self.listings.setdefault(_MODEL_SKU, master.Listing(sku=_MODEL_SKU))
+            self.listed += 1
+            entry.observe_live(self.listed, self.now())
+            entry.sight(self.now())
         elif event in ("send", "send one"):
             offered = self.offer()
             if offered < (1 if event == "send" else 2):
                 return False
             copies = offered if event == "send" else 1
             entry = self.listings.setdefault(_MODEL_SKU, master.Listing(sku=_MODEL_SKU))
-            _model_record_send(entry, copies, f"send-{self.step}")
+            _model_record_send(entry, copies, f"send-{self.step}", self.listed)
             self.sent += copies
         elif event == "read":
             if entry is None:
@@ -4060,15 +4098,14 @@ to five events. After each event the offer of the code, as the worklist asks it 
 
 WHAT THE MODEL TAKES AS TRUE:
   - A send is in a file until the next live read, which shows it live. An order can buy a live copy only.
+  - Before this Mac sends any copy, one can be listed by hand, and the store reads it. A send records what is live.
   - An order buys one listed copy. The copy stays in the box until a pull or a hand mark.
   - A hand mark beside an order that still owes a card is that order's card. With no such order it
     is a listed copy that sold (D7), or a copy from the box when nothing is listed.
 
 THE HOLDS, where the offer may stay under the truth by one copy for each:
   - a hand mark beside an OPEN order: nothing says that the mark is the order's card;
-  - an order with NO READABLE TIME, which counts as older than every reading and newer than no send;
-  - an order that still owes its card while the reading is NOTHING: a reading of nothing does not show
-    that a send has landed, so it keeps the claim (`check_bought_money_points` has the sale it stops).
+  - an order with NO READABLE TIME, until a card is pulled for it, its line closed or not.
 
 THREE MORE DIFFERENCES ARE NOT HOLDS. Each has an assert of its own, so the two asserts that judge every
 other order of events stay readable while one of them is red.
@@ -4082,7 +4119,7 @@ other order of events stay readable while one of them is red.
         offered, truth = shelf.offer(), shelf.truth()
         if offered > truth:
             kind = "unlisted" if shelf.unlisted_sale else "over"
-        elif after_read and offered < truth - shelf.holds() - shelf.zero_reading_holds():
+        elif after_read and offered < truth - shelf.holds():
             pulled_on_nothing = any(order.pulled for order in shelf.orders) and shelf.zero_reading()
             kind = "closed" if shelf.closed_line else "pulled" if pulled_on_nothing else "short"
         else:
