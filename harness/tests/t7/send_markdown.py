@@ -3087,6 +3087,20 @@ def check_send_sold_since(checks: Checks) -> None:
         )
         judged("A SALE COUNTS AFTER ITS BOX IS DELETED", stamp, 2)
 
+    with _case(checks, "a sold card with no listing, then its box deleted"), isolated_home():
+        capture_server.do_capture(capture_payload(3))
+        with Store().write() as snapshot:
+            snapshot.inventory.cards[master.position_key(3, 1)].sku = ARTICUNO_SKU
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        checks.ok(ARTICUNO_SKU not in Store().read().inventory.listings, "PRECONDITION: the product has no listing")
+        capture_server.do_delete_box(3)
+        inventory = Store().read().inventory
+        checks.equal(inventory.positions_for_sku(ARTICUNO_SKU), [], "PRECONDITION: the sold card went with its box")
+        checks.equal(
+            len(inventory.sales(ARTICUNO_SKU)), 1,
+            "A SALE WITH NO LISTING STILL COUNTS AFTER ITS BOX IS DELETED",
+        )
+
     # A SHIPPED ORDER'S COPY MARKED SOLD BY HAND, THEN ITS BOX DELETED: one sale, taken off once. Two
     # copies sent, one sold this way, and the other never landed.
     with _case(checks, "a hand-marked shipped copy, then its box deleted"), send_portal() as portal, synced_home():
