@@ -1295,7 +1295,7 @@ function BoxRow({
 }
 
 /** A REFUSAL ANSWERS THE PRESS WHERE IT WAS MADE (D313). Under a receipt's presses it lies over the
- *  page and moves nothing; under the toolbar it takes a row of its own, so it covers no box. It
+ *  page and moves nothing; in the toolbar it stands beside the presses, so it covers no box. It
  *  scrolls itself into view so it cannot land off screen. `onRoom` hears its height, for a caller
  *  that keeps room under it inside the page. */
 function Answer({ children, onRoom }: { readonly children: ReactNode; readonly onRoom?: (height: number) => void }) {
