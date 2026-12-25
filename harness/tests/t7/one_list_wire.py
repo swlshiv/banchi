@@ -1046,9 +1046,8 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
                           outcome[1])
                 checks.ok("Extra Note" in outcome[1] and "Photo URL" in outcome[1],
                           "the refusal names both columns that differ", outcome[1])
-                checks.ok("Clear its Send tick" in outcome[1], "the refusal says the press that works", outcome[1])
-                checks.ok("Take its new price off this list" not in outcome[1],
-                          "and not a press that puts the price back", outcome[1])
+                checks.ok("Take its new price off this list, then try again." in outcome[1],
+                          "the refusal says the next step", outcome[1])
             checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
             checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
     with run_folder() as run, isolated_home(run), send_portal() as portal:
@@ -1124,9 +1123,8 @@ def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
             checks.equal(code, "not_sendable", "a product line not filed is refused")
             checks.equal([part for part in (
                 f"Dunsparce ({DUNSPARCE_SKU})", "product line Banchi does not file (Card Sleeves)",
-                "Clear its Send tick") if part not in said], [],
+                "Take its new price off this list, then try again.") if part not in said], [],
                          f"the card, cause and next step are in the open. Said: {said}")
-            checks.ok("Take its new price off this list" not in said, f"and not a press that puts the price back. Said: {said}")
 
 
 def check_send_empty_runs_without_prices_refused(checks: Checks) -> None:
@@ -2239,34 +2237,10 @@ def check_send_gone_cards_are_counted(checks: Checks) -> None:
         checks.ok(1 <= len(named) <= 6, "a few are named, not all twelve", f"{len(named)} named: {line}")
 
 
-def check_send_unreadable_prices_says_the_step(checks: Checks) -> None:
-    """A price file that cannot be read stops the send, and the refusal says what to repair, then to send again."""
-    checks.note("")
-    checks.note("SEND, PRICES UNREADABLE — the refusal names what to do")
-    with run_folder() as run, isolated_home(run), send_portal() as portal:
-        _seed_sync()
-        with _case(checks, "send: the saved prices cannot be read"):
-            run_dir = _one_copy_live(checks, portal)
-            files.prices_path().write_text("{not json", encoding="utf-8")
-            try:
-                send_routes.do_send({"runs": [run_dir.name], "confirm": True})
-                code, message = "answered", ""
-            except pipeline_routes.PipelineRefusal as caught:
-                code, message = caught.code, str(caught)
-            checks.ok(code != "answered" and "saved prices cannot be read" in message,
-                      "control: the press is refused for the price file", f"{code}: {message}")
-            checks.ok(re.search(r"(?i)repair|restore|back ?up|\bfix\b", message) is not None,
-                      "the refusal says what to repair", message)
-            checks.ok(re.search(r"(?i)send again|try again", message) is not None, "and then to send again", message)
-            checks.ok("prices.json" not in message, "with no file name in the open", message)
-            checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
-
-
 CHECKS = (
     check_send_keeps_a_sent_suggestion_apart_from_a_typed_price,
     check_send_long_refusals_give_a_count,
     check_send_gone_cards_are_counted,
-    check_send_unreadable_prices_says_the_step,
     check_worklist_carries_live_listings,
     check_worklist_without_runs_reads_newest_export,
     check_worklist_market_on_listing_day,

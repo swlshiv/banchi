@@ -2528,7 +2528,7 @@ test('a send the pricing step refused shows its cause and what to do in the open
 
 /* `_empty_refusal` answers `not_sendable` with no `data` where the pricing step gave no detail. A fold that opens on the code alone says nothing. */
 test('a send the pricing step refused with no detail draws no fold', async ({ page }) => {
-  const said = 'Your saved prices cannot be read, so nothing was sent.'
+  const said = 'The games on this list come in files with different columns, so they cannot go in one send. Nothing was sent. Try one game at a time.'
   await open(page, { send: () => ({ status: 409, code: 'not_sendable', message: said }) })
   await sendPress(page).click()
   const refusal = page.locator('.send-failure')
