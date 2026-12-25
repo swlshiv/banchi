@@ -3200,6 +3200,7 @@ test('send card: after Take Back the card says how many copies moved, and names 
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
 for (const [width, height] of [
   [1440, 900],
+  [1280, 900],
   [820, 1180],
 ] as const) {
   test(`send card at ${width}: six old receipts with unpulled copies leave the worklist's first row in view`, async ({ page }) => {
@@ -3214,6 +3215,8 @@ for (const [width, height] of [
     expect(bar.height, 'the sticky bar takes less than half the screen').toBeLessThan(height / 2)
     const field = (await page.locator('.pricing-row').first().getByRole('textbox', { name: /^Price for / }).boundingBox())!
     expect(field.y + field.height, "the worklist's first price box is on the first screen").toBeLessThanOrEqual(height)
+    const parts = page.locator('.pricing-figures-parts')
+    expect(field.y + field.height, `MEASURE ${await parts.count()} ${(await parts.count()) ? (await parts.boundingBox())!.height : 0}`).toBeLessThanOrEqual(0)
   })
 }
 
