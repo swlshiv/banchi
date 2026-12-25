@@ -239,7 +239,17 @@ function refused(failure: Failure, source: Source): Refused {
     case 'profiles': {
       /* The store's profile may not be offered: signed out, or its cookie file unread. */
       const elsewhere = `sign in to TCGplayer in Chrome as the store, then press ${ACT}. If the store is already signed in there, copy its header and press ${COPIED}.`
-      return offered(failure).length === 1
+      const one = offered(failure).length === 1
+      const many = `Press a profile only if it is the store’s. If none is, ${elsewhere}`
+      /* The pressed profile signed out after the choice was drawn. */
+      if (failure.code === 'no_chrome_login') {
+        return {
+          title: 'That Chrome profile is signed out of TCGplayer. Nothing was saved.',
+          body: one ? `Press the other profile only if it is the store’s. If it is not, ${elsewhere}` : many,
+          presses: 'profiles',
+        }
+      }
+      return one
         ? {
             title: 'Is this Chrome profile the store’s? Nothing was saved.',
             body: `Press the profile only if it is. If it is not, ${elsewhere}`,
@@ -247,7 +257,7 @@ function refused(failure: Failure, source: Source): Refused {
           }
         : {
             title: 'More than one Chrome profile is signed in to TCGplayer. Which one is the store?',
-            body: `Press a profile only if it is the store’s. If none is, ${elsewhere}`,
+            body: many,
             presses: 'profiles',
           }
     }
@@ -389,6 +399,8 @@ export function SignInNotice({
         code={phase.failure.code}
         detail={phase.failure.message}
         action={presses === null ? undefined : presses}
+        /* A choice is several presses: beside the sentence they would squeeze it. */
+        actionUnder={said.presses === 'profiles' && !shared.compact}
       >
         {said.body}
       </Notice>

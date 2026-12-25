@@ -82,7 +82,7 @@ def _one_press() -> Iterator[None]:
         _press.release()
 
 # A `SessionProblem` code, as the state the screen draws. A code not here is `unreadable`, or
-# `clipboard_refused` on the clipboard press.
+# `clipboard_refused` on the clipboard press. A refusal that offers choices is `profiles`, whatever its code.
 _STATES = {
     "needs_profile": "profiles",
     "unknown_profile": "profiles",
@@ -269,10 +269,11 @@ def do_save(server, peer: str, headers, payload: dict, origins: Sequence[str]) -
         raise
     except tcg_session.SessionProblem as problem:
         fallback = "clipboard_refused" if source == "clipboard" else "unreadable"
+        state = "profiles" if problem.choices else _STATES.get(problem.code, fallback)
         data = {}
-        if _STATES.get(problem.code) == "profiles":
+        if state == "profiles":
             data["profiles"] = [{"label": label, "folder": folder} for label, folder in problem.choices]
-        raise _refused(problem.code, str(problem), _STATES.get(problem.code, fallback), **data) from None
+        raise _refused(problem.code, str(problem), state, **data) from None
     except envfile.WriteRefused as problem:
         raise _refused(
             "env_write_refused", f"The settings file was not written: {problem}.", "write_refused"
@@ -295,7 +296,8 @@ def _save(server, source: str, wanted: str) -> dict:
     else:
         profile = tcg_session.choose_profile(tcg_session.CHROME_DIR, wanted, usual=tcg_session.saved_profile())
         cookies, _notes = tcg_session.read_chrome(profile, tcg_session.keychain_password)
-        name, folder = profile.names()[-1], profile.folder
+        name = tcg_session.shown_name(profile, tcg_session.profiles(tcg_session.CHROME_DIR))
+        folder = profile.folder
     header = tcg_session.build_header(cookies)
 
     verdicts = tcg_session.verify(header)

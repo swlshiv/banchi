@@ -1235,6 +1235,8 @@ span.bn-slot { display: inline-block; }
 .bn-notice { flex-wrap: wrap; }
 .bn-notice-text { display: flex; flex-direction: column; gap: var(--bn-0-5); flex: 1 1 16rem; min-width: 0; }
 .bn-notice-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); flex: none; align-self: center; max-width: 100%; }
+/* PRESSES ON A ROW OF THEIR OWN, under the sentence and from the text's edge (`Notice`'s `actionUnder`). */
+.bn-notice-under > .bn-notice-action { flex: 1 0 100%; padding-left: calc(var(--bn-4) + var(--bn-3)); }
 .bn-notice-code { font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow-wrap: anywhere; }
 
 /* "WHAT THE SERVER SAID" (D269): the machine's own words, one press away and never in

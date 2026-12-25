@@ -33,6 +33,13 @@ from typing import Callable, List, Sequence, Tuple
 import envfile
 from server import portal_http, tcg_session
 
+#: What the terminal can do about a refusal that asks for a profile. The refusal itself names no flag.
+_WAYS = {
+    "needs_profile": "Run again with --profile NAME, or copy the store's header and run with --clipboard.",
+    "ambiguous_profile": "Run again with --profile and a folder name.",
+}
+
+
 class _Quiet:
     """`say`, with every cookie value that reaches it replaced. A second line of defence: no code
     path here prints a value."""
@@ -138,7 +145,8 @@ def run(args, say) -> int:
     try:
         return _run(args, quiet)
     except tcg_session.SessionProblem as problem:
-        quiet(f"  Stopped: {problem}")
+        ways = _WAYS.get(problem.code)
+        quiet(f"  Stopped: {problem}" + (f" {ways}" if ways else ""))
         return problem.exit_code
     except envfile.WriteRefused as problem:
         quiet(f"  Stopped: .env was not written: {problem}.")

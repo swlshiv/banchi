@@ -309,10 +309,13 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   locks its cookie file, so the file is copied to a private folder, read there and removed.
   A space at either end of a value is removed.
 - **It never picks between profiles** (`server/tcg_session.py` `choose_profile`). With no profile
-  named, two that both hold a ticket stop the command, which lists their names and asks for
-  `--profile NAME`, or for the store's copied header with `--clipboard`. So does a profile whose
+  named, two that both hold a ticket are refused with their names. So is a profile whose
   cookie file cannot be read (`chrome_db_unreadable`) while another holds a ticket: the unread one
-  may be the store's, and the message says so however many others are signed in.
+  may be the store's, and the message says so however many others are signed in. The message says
+  only why it asks, since the screens show it. The command adds its ways: `--profile NAME`, or the
+  store's copied header with `--clipboard` (`cli/cmd_session.py`).
+- **A named profile that holds no sign-in is refused with the others that do** (`no_chrome_login`).
+  The screen says that profile is signed out and offers them as a choice.
 - **The press also asks before it takes a profile it did not expect.** The folder of the last save
   that both hosts confirmed, by the press or the command, is on record. A press with no profile
   named that would take a different one writes nothing and offers the signed-in ones as a choice,
@@ -320,7 +323,9 @@ Orders sheet, which shows how many days ago the sign-in was saved.
 - **A choice is a label and a folder.** A `profiles` refusal carries `error.data.profiles` as
   `[{label, folder}]`. The screen draws the label and sends the folder. A sent name picks a folder
   first, then a display name. The store's profile may not be among the choices, so the screen
-  keeps Use a Copied Header beside them and, outside the sheet, Use Chrome's Sign-In.
+  keeps Use a Copied Header beside them and, outside the sheet, Use Chrome's Sign-In. A save answers
+  the taken profile by its name, or by the choice's label where another profile has that name
+  (`server/tcg_session.py` `shown_name`).
 - **A Chrome folder or cookie file the terminal cannot read is `chrome_unreadable`, not `no_chrome`.** The message says to allow the terminal under System Settings, Privacy & Security, Full Disk Access, or to run from a terminal that can read the folder.
 - **The decryption is Chrome's on macOS.** A `v10` value is AES-128-CBC with a 16-space IV. The
   key is PBKDF2-HMAC-SHA1 of the Keychain's "Chrome Safe Storage" password, salt `saltysalt`, 1003
