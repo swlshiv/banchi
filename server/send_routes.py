@@ -503,7 +503,7 @@ class Reading:
         return self.store.ledger.pulled_copies()
 
     def order_sales(self, sku: str, since: datetime) -> List[Any]:
-        """`Ledger.order_sales` with the cards marked sold by hand and the cards retired."""
+        """`Ledger.order_sales` with the cards marked sold by hand."""
         lines = self.order_lines.get(sku)
         if not lines:
             return []
@@ -514,7 +514,6 @@ class Reading:
             since,
             self.pulled,
             _sold_cards(inventory, self.buried, sku, since),
-            _retired_cards(inventory, self.buried, sku),
         )
 
     def shipped_unpulled(self, sku: str, since: datetime) -> List[Tuple[Any, int]]:
@@ -581,15 +580,15 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     `_hold_removed` writes `removed` to the listing. None when it cannot judge, and the stored
     figures stand. The shipped copies are still named then (`_shipped_unjudged`).
 
-    outstanding = min(sent and still on the shelf - copies sold with no pull, shelf unsold - those
-    of them whose card is still counted on the shelf) - open-order copies, and
-    gap = max(0, outstanding - live now), per SKU across every
+    outstanding = min(sent and still on the shelf, shelf unsold) - copies sold with no pull -
+    open-order copies, and gap = max(0, outstanding - live now), per SKU across every
     receipt that still counts copies out (`_kept`: a failed one counts none, and a taken-back one
     counts the copies it kept). AN ORDER PLACED SINCE THE OLDEST PRESS IS A SALE TOO
-    (`Ledger.order_sales`), though no card was marked. A card marked sold by hand, or retired, can be
-    one of those copies, so one sale is taken off once. ONLY A SALE THAT CAN HAVE BEEN MADE BEFORE
-    THE READING LOWERS THE GAP: the gap is judged with the later orders' cards back on the shelf,
-    and is never more than the copies still there now. THE GAP SPLITS (R-S4):
+    (`Ledger.order_sales`), though no card was marked. A card marked sold by hand can be one of
+    those copies, so one sale is taken off once. A retired card never is: nothing proves which card
+    an order took, and a copy wrongly held is safer than a sold copy offered back. ONLY A SALE THAT
+    CAN HAVE BEEN MADE BEFORE THE READING LOWERS THE GAP: the gap is judged with the later orders'
+    cards back on the shelf, and is never more than the copies still there now. THE GAP SPLITS (R-S4):
     `missing = min(gap, never_seen)`, where never_seen is the copies no check credited
     (`_credited`), and the rest is `removed`: copies seen live that left with no sale and no
     order, the owner's hand removal. Only `missing` is offered back; `removed` counts as found and
@@ -677,16 +676,10 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     )
 
     def outstanding(counted, sold_of: int, here: int, open_of: int) -> int:
-        unpulled = sum(sale.unpulled for sale in counted)
-        here_still = here - max(0, unpulled - sum(sale.gone for sale in counted))
-        return min(max(0, carried - sold_of) - unpulled, here_still) - open_of
+        # A COPY WITH NO PULL STILL READS AS ON THE SHELF, so it comes off both figures.
+        return min(max(0, carried - sold_of), here) - sum(sale.unpulled for sale in counted) - open_of
 
-    then = outstanding(
-        early,
-        sold - later_sold,
-        on_hand + later_sold + sum(sale.gone for sale in later),
-        owed - sum(sale.owed for sale in later),
-    )
+    then = outstanding(early, sold - later_sold, on_hand + later_sold, owed - sum(sale.owed for sale in later))
     # EVERY SUCH COPY, SHORT OR NOT: the card says how many were sold and shipped, and that count must
     # not turn on whether this card can be judged (`_shipped_unjudged`) or on what TCGplayer shows.
     shipped = [(sale.order, sale.named) for sale in sales if sale.named]
@@ -2779,25 +2772,6 @@ def _sold_cards(
 ) -> List[Tuple[Optional[str], datetime]]:
     """(capture id, when) for each copy of `sku` marked sold since `since`, pulled or by hand."""
     return [(capture_id, at) for capture_id, at in _sales(inventory, buried, sku) if at is not None and at >= since]
-
-
-def _retired_cards(inventory, buried: Callable[[], List[dict]], sku: str) -> List[Tuple[Optional[str], datetime]]:
-    """(capture id, when) for each copy of `sku` that left the shelf with no sale: retired, cards and
-    `buried` records as `_sales`. One retired into a master set is kept here, so it went to no buyer."""
-    retired = [
-        (card.capture_id, card.state_at)
-        for card in inventory.positions_for_sku(sku)
-        if card.state == master.RETIRED and card.retire_reason != master.MASTER_SET
-    ]
-    retired += [
-        (event.get("capture_id"), event.get("state_at"))
-        for event in buried()
-        if event.get("state") == master.RETIRED
-        and event.get("retire_reason") != master.MASTER_SET
-        and event.get("sku") == sku
-    ]
-    parsed = [(capture_id, store_clock.parse(at)) for capture_id, at in retired]
-    return [(capture_id, at) for capture_id, at in parsed if at is not None]
 
 
 def do_live_check(payload: dict) -> dict:

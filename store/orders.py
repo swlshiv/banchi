@@ -730,7 +730,6 @@ class OrderSale(NamedTuple):
     owed: int  # copies an open order still owes, whose cards are on the shelf
     unpulled: int  # copies that sold with no card pulled or marked sold
     named: int  # of `unpulled`, those of a shipped order that nobody has answered
-    gone: int  # of `unpulled`, those whose card left the shelf with no sale
     marked: int  # cards marked sold by hand that this order accounts for
     pulled: Tuple[str, ...]  # the capture ids pulled for its line
 
@@ -1631,7 +1630,6 @@ class Ledger:
         since: datetime,
         held: Set[str],
         sold: Sequence[Tuple[Optional[str], datetime]] = (),
-        gone: Sequence[Tuple[Optional[str], datetime]] = (),
     ) -> List[OrderSale]:
         """Each order placed at or after `since` that carries this SKU (`lines`, off `lines_by_sku`),
         oldest first, with what it says of the copies sold. An order that cannot be shown to be older
@@ -1649,16 +1647,14 @@ class Ledger:
         line holds was marked by hand: marked after an order was placed, it stands for one of that
         order's copies, and that copy is not `unpulled`. A line filled by hand takes a mark first.
 
-        `gone` IS (CAPTURE ID, WHEN) FOR EACH CARD OF THIS SKU RETIRED, at any time. One retired
-        after an order was placed may be the copy that order took, so the shelf is not lowered a
-        second time (`OrderSale.gone`). One retired before `since` was in no send counted from then,
-        so its copy is not counted at all."""
+        A RETIRED CARD STANDS FOR NO ORDER'S COPY: nothing here tells the card an order took from one
+        that was damaged, lost or given away, so the order's copy stays `unpulled`."""
         wanted = str(sku).strip()
         # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each order costs a statement.
         list(self.fulfilment)
-        rows: List[dict] = []
+        rows: List[Dict[str, Any]] = []
         for key, quantity in lines.items():
-            record = self.orders.get(key)
+            record = self.orders[key]
             latest = clock.latest_moment(record.placed_at)
             if latest is not None and latest < since:
                 continue
@@ -1674,7 +1670,6 @@ class Ledger:
                     "hand": 0 if row.reason == FILL_SEALED else int(row.by_hand),
                     "away": outstanding if row.closed and row.closed_reason == CLOSE_SHIPPED_ELSEWHERE else 0,
                     "marked": 0,
-                    "gone": 0,
                     "pulled": tuple(row.copies),
                 }
             )
@@ -1686,8 +1681,6 @@ class Ledger:
             del marks[:taken]
             item["hand"] -= taken
             item["marked"] += taken
-        # A RETIREMENT SINCE `since` IS TAKEN FIRST: it keeps the copy counted as sold.
-        retired = sorted((at < since, at) for capture_id, at in gone if not capture_id or str(capture_id) not in held)
         for part in ("named", "away", "hand"):
             for item in rows:
                 placed = item["earliest"]
@@ -1696,16 +1689,6 @@ class Ledger:
                     marks.remove(at)
                 item[part] -= len(used)
                 item["marked"] += len(used)
-        for part in ("named", "away", "hand"):
-            for item in rows:
-                placed = item["earliest"]
-                used = [one for one in retired if placed is None or one[1] >= placed][: item[part]]
-                for one in used:
-                    retired.remove(one)
-                    if one[0]:
-                        item[part] -= 1
-                    else:
-                        item["gone"] += 1
 
         return [
             OrderSale(
@@ -1713,7 +1696,6 @@ class Ledger:
                 owed=item["owed"],
                 unpulled=item["named"] + item["away"] + item["hand"],
                 named=item["named"],
-                gone=item["gone"],
                 marked=item["marked"],
                 pulled=item["pulled"],
             )
