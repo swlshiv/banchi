@@ -57,7 +57,7 @@ import {
   correctAnswer,
   describeFailure,
   type Failure,
-  getPriceFacts,
+  getHeldPrice,
   getPricing,
   previewUrl,
   type PhotoWidth,
@@ -378,8 +378,8 @@ export type HeroFigures = {
  *  `#/inventory` and the `#/orders` walk draw the same figure from the same read. Null while it
  *  loads, on a failed read, and where neither a reading nor a run row exists for this card: the
  *  band draws a quiet dash and never a made-up figure. */
-export function useMarketPrice(card: InventoryCard): number | null {
-  const table = useMarketTable(card)
+export function useMarketPrice(card: InventoryCard, boxRows: readonly Row[] = []): number | null {
+  const table = useMarketTable(card, boxRows)
   if (table === null) return null
   const latest = card.sku ? table.readings[card.sku] : undefined
   // A reading that is not a positive number (a fixture's 0, a blank) is no reading: the snapshot is drawn instead.
@@ -392,10 +392,10 @@ export function useMarketPrice(card: InventoryCard): number | null {
  *  store's top-tenth cutoff (`held_market_cutoff`, `pipeline/holdings.py`). Like with like: the
  *  cutoff ranks this table, so the glint compares this table's figure and never a run's snapshot.
  *  `useMarketPrice` draws the same reading, and falls back to the snapshot where this has none; this
- *  has no fallback, so a card with no SKU or no reading has a null price. Null while loading and on
- *  a failed read. */
+ *  has no fallback, so a card with no SKU or no reading has a null price. A card with no run has no
+ *  cutoff to rank against, so this reads nothing for it. Null while loading and on a failed read. */
 export function useMarketRead(card: InventoryCard): { price: number | null; cutoff: number | null } {
-  const table = useMarketTable(card)
+  const table = useMarketTable(card, null)
   if (table === null) return { price: null, cutoff: null }
   const raw = card.sku ? table.readings[card.sku] : undefined
   const price = raw === undefined ? NaN : Number(raw)
@@ -405,24 +405,31 @@ export function useMarketRead(card: InventoryCard): { price: number | null; cuto
 
 /** The run's pricing read for one card, once per run; null until it lands and on a failed read. A card
  *  with a SKU and no run has no run table, so the store's held reading for that SKU is read alone:
- *  no snapshot and no cutoff. */
-function useMarketTable(card: InventoryCard): Extract<MarketRead, { kind: 'table' }> | null {
+ *  no snapshot and no cutoff. That read asks at once for every such card of the same box in `boxRows`,
+ *  so a walk through the box sends one. `boxRows` is null for a caller that draws nothing without a run. */
+function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null): Extract<MarketRead, { kind: 'table' }> | null {
   const run = card.run ?? null
-  const sku = run === null && card.sku ? card.sku : null
+  const sku = boxRows !== null && run === null && card.sku ? card.sku : null
   const key = run ?? (sku === null ? null : `sku:${sku}`)
   const [read, setRead] = useState<{ key: string; table: MarketRead } | null>(null)
+  const rows = useRef(boxRows)
+  rows.current = boxRows
+  const box = card.box
   useEffect(() => {
     if (key === null) return
     let live = true
     const table: Promise<MarketRead> =
       run !== null
         ? getPricing(run).then(marketTable)
-        : getPriceFacts(sku!).then((facts): MarketRead => ({
+        : getHeldPrice(
+            sku!,
+            (rows.current ?? []).flatMap(({ card: one }) => (one.box === box && !one.run && one.sku ? [one.sku] : [])),
+          ).then((price): MarketRead => ({
             kind: 'table',
-            at: facts.at,
+            at: null,
             rows: {},
             cutoff: null,
-            readings: facts.prices?.market ? { [sku!]: facts.prices.market } : {},
+            readings: price ? { [sku!]: price } : {},
           }))
     table
       .then((answer) => {
@@ -434,7 +441,7 @@ function useMarketTable(card: InventoryCard): Extract<MarketRead, { kind: 'table
     return () => {
       live = false
     }
-  }, [key, run, sku])
+  }, [key, run, sku, box])
   if (key === null || read === null || read.key !== key || read.table.kind !== 'table') return null
   return read.table
 }
@@ -724,6 +731,8 @@ export function CardHeroHead({
  *  this component (see this file's own header) — a caller renders it separately, or not. */
 export type CardPaneProps = {
   readonly row: Row
+  /** The rows the screen holds beside this one, so the cards of the box with no run are priced in one read. */
+  readonly boxRows?: readonly Row[]
   readonly game: string | null
   /** `dimPanel` in `BoxBrowse.tsx`: a stale row held on screen while the next one loads. */
   readonly dimmed?: boolean
@@ -748,8 +757,8 @@ export type CardPaneProps = {
   readonly printing?: string | null
 }
 
-export function CardPane({ row, game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, printing }: CardPaneProps) {
-  const market = useMarketPrice(row.card)
+export function CardPane({ row, boxRows, game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, printing }: CardPaneProps) {
+  const market = useMarketPrice(row.card, boxRows)
   return (
     <section
       className="bn-panel browse-card"
@@ -824,13 +833,17 @@ export function noPhotoSentence(
   where?: MovedWhere,
 ): string {
   if (where === undefined && !isMovedCid(cid)) return 'This card was never photographed.'
-  if (where?.at === 'reading') return 'This card moved.'
-  if (where?.at === 'unread') return 'This card moved. Where it is now could not be read.'
   if (where?.at === 'deleted' || (where === undefined && movedTo === null)) return 'This card moved, and was deleted afterwards.'
   if (where?.at === 'lost') return CANNOT_FOLLOW
-  const boxN = Number((where === undefined ? movedTo : where.key)?.split('/')[0])
+  const boxN = Number((where !== undefined && 'key' in where ? where.key : movedTo)?.split('/')[0])
   const name = Number.isFinite(boxN) ? boxes.find((b) => b.box === boxN)?.name : undefined
-  const to = typeof name === 'string' && name.trim() !== '' ? name : 'another box'
+  const named = typeof name === 'string' && name.trim() !== ''
+  const to = named ? name : 'another box'
+  /* `movedTo` already names the box while the card there is being read, or could not be. */
+  if (where?.at === 'reading' || where?.at === 'unread') {
+    const went = named ? `This card moved to ${name}.` : 'This card moved.'
+    return where.at === 'reading' ? went : `${went} The card there could not be read.`
+  }
   if (where?.at === 'sold' || where?.at === 'retired') return `This card moved to ${to}. It was ${where.at} there.`
   /* The photo is named only where the card at the destination is known to have one. */
   return `This card${where !== undefined && where.card.photo !== null ? ' and its photo' : ''} moved to ${to}.`
