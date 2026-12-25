@@ -111,7 +111,7 @@
   font-variant-numeric: tabular-nums;
 }
 /* On a warn notice's ground the quieter ink is under the contrast floor in dark. */
-.send-unfiled .send-figure {
+.send-unfiled :is(.send-figure, .send-more) {
   color: var(--bn-ink-2);
 }
 
@@ -119,9 +119,10 @@
   color: var(--bn-ink-3);
 }
 
-/* ON A RECEIPT'S TINT the muted ink falls under 4.5:1 in dark, so both take the notice's own color.
+/* ON A NOTICE'S TINT the muted ink falls under 4.5:1 in dark, so a list drawn on the tint takes the notice's own color.
    The owed line's rows are in a list that floats on the surface, where the muted ink reads. */
-.send-standing:not(.send-owed) :is(.send-figure, .send-more) {
+.send-standing:not(.send-owed) :is(.send-figure, .send-more),
+:is(.send-prices-left, .send-trimmed) :is(.send-figure, .send-more) {
   color: inherit;
 }
 
