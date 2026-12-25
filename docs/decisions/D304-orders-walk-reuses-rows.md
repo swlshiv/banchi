@@ -22,7 +22,7 @@ ready groups, and the Walk press sits on its own row above it (the owner's rulin
 Flagged is a product the store has never seen or a sealed product (the store does not hold sealed).
 Short is a known product with no copy left.
 Partly picked is a buyer with some copies already pulled.
-A buyer who is short with none pulled is never "Partly picked": his pill reads "N short".
+A buyer who is short with none pulled has no "Partly picked" pill: it reads "N short". The Show filter still lists him under "Partly picked".
 Home's Cannot be filled press opens all three.
 
 **Q3, the row detail.** Full detail on every pick row: box, section and card, the section

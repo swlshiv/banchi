@@ -395,8 +395,8 @@ write refuses a full line.
   or a hand fill. The pane's chip reads the same figure, beside "Picked" on a filled line. "Not in boxes" in the buyer's panel, its Manage
   sheet, the strip and the missing cards takes the larger of this figure and the orders read's own, and
   "to pick" loses those copies (`withShorts`). Where the orders read's figure for a card has not
-  moved since the newest plan read, the plan's is the newer one, and they take it even where
-  it is lower: a copy that came back is missing nowhere. A buyer with a missing copy reads no "Ready"
+  moved since the plan first said its shortage, or since the last return to the window, the plan's is the newer
+  one, and they take it even where it is lower: a copy that came back is missing nowhere. A buyer with a missing copy reads no "Ready"
   (section 14).
 - **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold for
   it, less what was waived. A sold copy counts for one line and no more (`askedNow`): the line it was
@@ -632,7 +632,8 @@ buyer's pill over the walk holds the width of "Partly picked" whatever it says, 
 box (D313). An order's row in Manage reads "Short" where its unfilled lines are only short of copies or have none
 left, and "Partly picked" once a copy of it is sold.
 An order that wants a card its buyer is short of does not read "Ready" there, and a card the newer plan finds every
-copy of leaves no order "Short" for it, and no line of it. A stood-down line of an opened order says "Stood down", with
+copy of leaves no order "Short" for it. Nor does a line of it that has a copy to press read short. A line with no copy
+keeps its reason and its presses. A stood-down line of an opened order says "Stood down", with
 no remaining figure and no press. The narrow chip over the walk says no "0 cards to pick" before the next place.
 
 Orders chips keep their form and have a hover text box that explains each one (B16, built).

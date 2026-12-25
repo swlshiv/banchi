@@ -240,13 +240,19 @@ export function sayPlace(label: string): string {
   return label.replace(/ · /g, ', ')
 }
 
-/** What a screen says where a copy has no label to say. */
-export const PLACE_UNKNOWN = 'place unknown'
+const PLACE_UNKNOWN = 'place unknown'
+const POOLED = 'pooled, '
 
-/** `sayPlace` over a label that may be absent: a copy's key or index is no place, so neither is ever said as one. */
-export function placeSaid(label: string | null | undefined): string {
-  return label == null ? PLACE_UNKNOWN : sayPlace(label)
+/** A COPY'S PLACE AS A SENTENCE SAYS IT. A pooled copy (`located: false`, D24) is pooled, which is known, and its key
+ *  tells it from the card's other pooled copies. Any other copy with no label has a place that cannot be read, and its
+ *  key is no place, so it is not said. */
+export function placeSaid(place: Place | null | undefined, key: string): string {
+  if (place?.label != null) return sayPlace(place.label)
+  return place?.located === false ? `${POOLED}${key}` : PLACE_UNKNOWN
 }
+
+/** `placeSaid` named no box and section, so it cannot be the subject of a sentence. */
+export const saysNoSpot = (said: string): boolean => said === PLACE_UNKNOWN || said.startsWith(POOLED)
 
 /** A server place label read back into its three facts, or null for a label of no place shape
  *  (a pooled card's line, an empty string).

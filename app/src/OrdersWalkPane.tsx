@@ -1270,23 +1270,24 @@ function closedInWalk(
 /** EACH CARD THE PLAN NAMES, AND HOW MANY COPIES OF IT THE STORE CANNOT GIVE, by SKU, 0 included. It is the plan's own
  *  (`plan.shortfall`), because a return reads the plan and not the orders, less what only shipped orders want (D63: the
  *  open orders take the copies first). A sale in the walk keeps the plan's list, and so the figure. The orders read can
- *  only lower it: where its own figure has dropped since the newest plan read (a stand-down, a hand fill), or
+ *  only lower it: where its own figure has dropped since this shortage was taken (a stand-down, a hand fill), or
  *  the open orders owe fewer copies than the plan lists short. `newer` names the cards whose orders figure has not moved
  *  since: the plan's is the newer one there, so the head, the strip, the buyer's panel and the missing cards take it even
- *  where it is lower (`withShorts`). `reads` counts the plan reads the walk has taken. */
+ *  where it is lower (`withShorts`). `returns` counts the plan reads a return to the window made. */
 export function useWalkShorts(
   plan: WalkPlan | null,
   counts: ReadonlyMap<string, CopyCounts>,
   ordersByKey: ReadonlyMap<string, OrderRow>,
-  reads: number,
+  returns: number,
 ): { readonly shorts: ReadonlyMap<string, number>; readonly newer: ReadonlySet<string> } {
   const takes = plan === null ? [] : takesOf(plan)
   const listed = plan?.shortfall ?? []
   const named = [...new Set([...takes.map((take) => take.sku), ...listed.map((one) => one.sku)])].sort()
   const orderKeys = [...new Set([...takes, ...listed].flatMap((one) => one.for.map((ref) => ref.key)))].sort()
-  /* Taken once for each plan read, also one that says the same as the last: it is the newest word on the store. A sale
-     patches the plan and is no read. */
-  const said = JSON.stringify([reads, orderKeys, named.map((sku) => [sku, plan === null ? 0 : shortOf(plan, sku)])])
+  /* Taken once for each shortage read, told by what it says, and again on each return read: that one reads the plan and
+     not the orders, so it is the newest word even where it says the same as the last. A sale patches the plan and keeps
+     it, and the plan read after a write is no newer than the orders read beside it. */
+  const said = JSON.stringify([returns, orderKeys, named.map((sku) => [sku, plan === null ? 0 : shortOf(plan, sku)])])
   const read = useRef<{ readonly of: string; readonly cards: readonly { readonly sku: string; readonly short: number; readonly orders: number }[] }>({ of: '', cards: [] })
   if (read.current.of !== said) {
     read.current = {
@@ -1410,8 +1411,8 @@ export function useOrderWalk({
   const currentSig = useRef(keysSig)
   currentSig.current = keysSig
   const [read, setRead] = useState<ReadPlan | null>(null)
-  /* THE PLAN READS TAKEN, also one that changed nothing on screen (`useWalkShorts`). */
-  const [reads, setReads] = useState(0)
+  /* THE RETURN READS TAKEN, also one that changed nothing on screen (`useWalkShorts`). */
+  const [returns, setReturns] = useState(0)
   /* A WALK MOUNTED AFTER A PRESS (the router remounts the screen on every route change) STARTS FROM WHAT THE
      PAGE'S LINE STILL HOLDS: its rows draw those sales as sold and their Undo works. */
   const [receipts, setReceipts] = useState<ReadonlyMap<string, Receipt>>(lineReceipts)
@@ -1482,14 +1483,14 @@ export function useOrderWalk({
   keysNow.current = walkedKeys
   /* The held walk's closed orders over the key set walked now, or null where that set is another walk's. */
   const closedNow = (held: ReadPlan) => closedInWalk(held, keysNow.current, pressedFor.current, ordersNow.current)
-  const readWalk = async (sig: string) => {
+  const readWalk = async (sig: string, returned = false) => {
     const issued = { owed: writes.current, answered: writesAnswered(WALK_LINE) }
     const answer = await walkPlan([...keysNow.current])
     /* A card no order owes any more is in no take, so the store is asked whether its copies are still there. */
     const held = planNow.current
     const unnamed = held === null || closedNow(held) === null ? [] : unnamedSkus(held.plan, answer)
     const onHand = unnamed.length === 0 ? null : await readOnHand(unnamed).catch(() => null)
-    if (live.current && currentSig.current === sig) land(sig, answer, issued, onHand)
+    if (live.current && currentSig.current === sig) land(sig, answer, issued, onHand, returned)
   }
 
   /* A READ A WRITE OVERTOOK is asked once more when the line is empty: it may show the store from before that write. */
@@ -1507,7 +1508,7 @@ export function useOrderWalk({
   }
 
   /** A read that answered. The plan is for `sig`, and `sig` is the key set walked now. */
-  const land = (sig: string, answer: WalkPlan, issued: { readonly owed: number; readonly answered: number }, onHand: OnHand | null) => {
+  const land = (sig: string, answer: WalkPlan, issued: { readonly owed: number; readonly answered: number }, onHand: OnHand | null, returned: boolean) => {
     const held = planNow.current
     const closedOrders = held === null ? null : closedNow(held)
     const same = held !== null && closedOrders !== null
@@ -1516,7 +1517,7 @@ export function useOrderWalk({
     const walked = { sig, keys: keysNow.current, closed: closedOrders ?? new Set<string>(), walk: same ? held.walk : sig }
     /* An overtaken read of the walk already held changes none of its rows: the walk holds what the write answered. */
     if (!same || !overtaken) {
-      setReads((n) => n + 1)
+      if (returned) setReturns((n) => n + 1)
       const back = same ? reversedSales(receiptsRef.current, answer, onHand) : []
       const standing = new Map([...receiptsRef.current].filter(([key]) => !back.includes(key)))
       const drawnAnew = (): HeldPlan => {
@@ -1611,22 +1612,29 @@ export function useOrderWalk({
   useEffect(() => {
     if (walkedKeys.size === 0) return
     let timer: ReturnType<typeof setTimeout> | undefined
+    let returned = false
     const reread = () => {
       if (document.visibilityState === 'hidden') return
       clearTimeout(timer)
       timer = setTimeout(() => {
-        readWalk(keysSig).catch(() => {
+        const onReturn = returned
+        returned = false
+        readWalk(keysSig, onReturn).catch(() => {
           /* A failed return read leaves the plan held: the walk is stale, not dark. */
         })
       }, 300)
     }
-    window.addEventListener('focus', reread)
-    document.addEventListener('visibilitychange', reread)
+    const comeBack = () => {
+      if (document.visibilityState !== 'hidden') returned = true
+      reread()
+    }
+    window.addEventListener('focus', comeBack)
+    document.addEventListener('visibilitychange', comeBack)
     walkRereaders.add(reread)
     return () => {
       clearTimeout(timer)
-      window.removeEventListener('focus', reread)
-      document.removeEventListener('visibilitychange', reread)
+      window.removeEventListener('focus', comeBack)
+      document.removeEventListener('visibilitychange', comeBack)
       walkRereaders.delete(reread)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `walkedKeys` is `keysSig`'s set.
@@ -1991,7 +1999,7 @@ export function useOrderWalk({
       copyKey: copy.key,
       at,
       target,
-      place: placeSaid(copy.place.label),
+      place: placeSaid(copy.place, copy.key),
       orderKey: order.key,
       sku: take.sku,
       takeKey: pick.takeKey,
@@ -2079,7 +2087,7 @@ export function useOrderWalk({
     retry: () => setAttempt((n) => n + 1),
     retrying: loading && failure !== null && keysSig === settledSig,
     plan,
-    reads,
+    returns,
     shippedShares: read?.shares ?? NO_SHARES,
     rows,
     sections,
@@ -2251,20 +2259,22 @@ function askedSinceRead(walk: Tally & Pick<OrderWalk, 'sections' | 'soldKeys'>):
 }
 
 /** THE COPIES THE ORDERS READ STILL COUNTS TO PICK AND THE WALK NO LONGER ASKS FOR (`behind`), by the read's `counts`, and
- *  how many of those this walk sold itself (`sold`). A copy a line waived left on another screen, and is no sale here. */
+ *  how many of those this walk sold itself (`sold`): its sales of a copy that no progress row of `orders` lists yet. A
+ *  copy that left on another screen is no sale here, whether or not the read counts it. */
 export function aheadOfRead(
   walk: Tally & Pick<OrderWalk, 'sections' | 'soldKeys' | 'receipts'>,
   counts: ReadonlyMap<string, CopyCounts>,
+  orders: ReadonlyMap<string, OrderRow>,
 ): { readonly behind: number; readonly sold: number } {
-  const lines = allTakeLinesOf(walk.sections)
-  const sales = [...walk.receipts.values()].filter(isSale)
+  const listed = new Set([...orders.values()].flatMap((order) => order.progress.flatMap((row) => row.copies)))
+  const captureOf = new Map(allTakeLinesOf(walk.sections).flatMap((line) => line.take.copies.map((copy) => [copy.key, copy.capture_id] as const)))
+  const unread = [...walk.receipts].filter(([key, receipt]) => isSale(receipt) && !listed.has(captureOf.get(key) ?? ''))
   let behind = 0
   let sold = 0
   for (const [sku, asked] of askedSinceRead(walk)) {
     const copies = Math.max(0, (counts.get(sku)?.toPick ?? 0) - asked)
-    const waived = lines.filter((line) => line.take.sku === sku).reduce((sum, line) => sum + (walk.waived.get(line.takeKey) ?? 0), 0)
     behind += copies
-    sold += Math.max(0, Math.min(sales.filter((sale) => sale.sku === sku).length, copies - waived))
+    sold += Math.min(unread.filter(([, receipt]) => receipt.sku === sku).length, copies)
   }
   return { behind, sold }
 }
@@ -2620,7 +2630,7 @@ export function RowAction({ walk, copy, pick, hint }: { readonly walk: OrderWalk
   const noteId = `queued-note-${copy.key}`
   /* A copy no longer there is named without the card number it stood at, which is the next card's now. */
   const sold = walk.soldKeys.has(copy.key)
-  const where = sold && copy.place.label !== null ? placeWithoutCardOf(copy.place.label) : placeSaid(copy.place.label)
+  const where = sold && copy.place.label !== null ? placeWithoutCardOf(copy.place.label) : placeSaid(copy.place, copy.key)
   /* A copy that left on another screen may have been sold, retired or removed, and the answer does not say which. */
   if (sold && receipt === undefined) return <Pill icon="box">Gone</Pill>
   /* Sold with no button: an older sale of this walk. */
