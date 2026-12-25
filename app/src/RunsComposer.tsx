@@ -1664,7 +1664,7 @@ export function RunsComposer({
                 >
                   {/* The title already counts a starting read's cards. */}
                   {quote.claimed.receipts.length > 0
-                    ? `${quote.claimed.sentence}. Watch that run, or release its claim if its holder is gone.`
+                    ? `${quote.claimed.sentence}. Watch that run, or unlock its cards if its holder is gone.`
                     : 'Watch that run.'}
                 </Notice>
               ) : quote.total.to_send === 0 ? (

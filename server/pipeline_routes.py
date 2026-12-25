@@ -849,8 +849,12 @@ def _live_pid(run_dir: Path) -> Optional[int]:
         pid = int(marker.read_text().strip())
     except (OSError, ValueError):
         return None
-    # The floor is read first: a finished run costs no `ps`.
-    if pid <= 0 or _record_written(run_dir) or not claims.process_alive(pid):
+    # A dead pid is read first: a finished run costs no `ps`.
+    if pid <= 0 or not claims.process_alive(pid):
+        return None
+    # An open read saves part of its answers while it is still out, so only a run with no open read is
+    # finished by its record.
+    if _record_written(run_dir) and not _manifest(run_dir).get("read_open"):
         return None
     # A PID IS REUSED, so signal 0 alone takes another program for this run. A run's child names its own
     # directory on its command line (`--run-dir`). A `ps` that says nothing reads as this run's.
@@ -2562,8 +2566,8 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
     with _PRESS_LOCK:
         conflict = _claim_conflict(captures)
         if conflict is not None:
-            # A read that is only starting holds no claim yet, so there is none to release.
-            way = ", or release its claim on this screen if its holder is gone" if conflict["receipts"] else ""
+            # A read that is only starting holds no claim yet, so there is none to unlock.
+            way = ", or unlock its cards on this screen if its holder is gone" if conflict["receipts"] else ""
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "cards_already_claimed",
@@ -2712,7 +2716,7 @@ def _phase(manifest: dict, live: bool) -> str:
     # then a match made over part of the read is made again.
     if manifest.get("read_open"):
         if not manifest.get("collected"):
-            return "identify" if manifest.get("batch_ids") else "ready"
+            return "identify" if run_files.out_ids(manifest.get("batch_ids") or [], manifest) else "ready"
         return "join"
     # `joined=True` IS STRICTLY STRONGER EVIDENCE THAT IDENTIFICATION HAPPENED THAN `collected`
     # WAS EVER MEANT TO GATE ON (D188). `collected` is written only by the ordinary
@@ -2821,10 +2825,44 @@ def _read_elsewhere(name: str) -> bool:
         return False  # unknown: the child refuses a run it cannot claim
 
 
-def _billed_waiting(manifest: dict) -> int:
-    """How many cards had a send with no reply, are no longer held for it, and are in no later batch."""
+def _billed_places(manifest: dict) -> set:
+    """The places that had a send with no reply, are no longer held for it, and are in no later batch."""
     released = set(manifest.get("may_be_billed") or []) & set(manifest.get("submitted") or [])
-    return len(released - set(manifest.get("resent") or []) - _maybe_out(manifest))
+    return released - set(manifest.get("resent") or []) - _maybe_out(manifest)
+
+
+def _billed_waiting(manifest: dict) -> int:
+    return len(_billed_places(manifest))
+
+
+def _still_waiting(manifest: dict, places: set, names: Dict[int, "BoxFacts"]) -> set:
+    """Of the run's `places`, those whose card is not known to wait no longer. A card that a later press
+    read has left the captured state. A card the store cannot name is counted."""
+    known = {cid for facts in names.values() for cid in facts.cids}
+    captured = {cid for facts in names.values() for cid, _place in facts.captured}
+    sent = manifest.get("sent_cards") or {}
+    done = set()
+    for place in places:
+        record = sent.get(place) or {}
+        cid = record.get("cid") or record.get("digest")
+        if cid in known and cid not in captured:
+            done.add(place)
+    return places - done
+
+
+def _open_counts(manifest: dict) -> dict:
+    """The run's counts, with a card that may be billed left out of the ones never sent. A send that is
+    refused after one that got no reply records that card as not sent."""
+    counts = dict(manifest.get("counts") or {})
+    never = counts.get("cards_unsent")
+    if never:
+        billed = set(manifest.get("may_be_billed") or []) & set(manifest.get("not_sent") or [])
+        left = max(never - len(billed), 0)
+        if left:
+            counts["cards_unsent"] = left
+        else:
+            del counts["cards_unsent"]
+    return counts
 
 
 def _unsent(manifest: dict) -> Optional[int]:
@@ -3006,7 +3044,9 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "batched": manifest.get("batched") if isinstance(manifest.get("batched"), int) else None,
         "unsent": _unsent(manifest) if _cut_off(manifest) else None,
         # A card released since and not yet taken up by a resume waits the same way.
-        "billed_waiting": _billed_waiting(manifest) + len(released) if _cut_off(manifest) else 0,
+        "billed_waiting": (
+            len(_still_waiting(manifest, _billed_places(manifest) | released, names)) if _cut_off(manifest) else 0
+        ),
         "left_waiting": len(manifest.get("left_waiting") or []),
         "saved_answers": len(manifest["written"]) if isinstance(manifest.get("written"), list) else None,
         # Whether a paid press now would read with the model that read this run.
@@ -3030,7 +3070,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
         "to_identify": to_identify,
-        "counts": manifest.get("counts") or {},
+        "counts": _open_counts(manifest),
         # THE CARDS THIS RUN WAS SUBMITTED OVER, before any join gives `counts.cards_in`. None
         # on a run written before `identify` recorded `submitted`: unknown, never zero.
         "photographed": (

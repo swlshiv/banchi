@@ -1363,9 +1363,24 @@ function PlainInput({
   )
 }
 
+/** What a claim correction's receipt says of the cards that lost their listing, and where they are matched
+ *  again. Nothing where none did. */
+export function joinAgainSaid(n: number): string | null {
+  if (n === 0) return null
+  return `${count(n, 'card waits', 'cards wait')} for Join Again. Open ${n === 1 ? 'its run' : 'each run'} on Runs and press it.`
+}
+
 /** The receipt a box-wide apply leaves: what the scope reached, what actually changed, and
  *  which sold or retired cards the route stepped over. */
 function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: string }) {
+  const stepped =
+    result.skipped.length === 0
+      ? null
+      : /* A bulk write's receipt names the RECORDS it stepped over, by the key it aimed by.
+           These cards were not touched, so none has a slot in the result to count to, and an
+           operator matching this line against the store needs the key it was aimed by. */
+        // sigil-ok: a bulk write's receipt names the records it skipped, by the key it aimed by
+        `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}`
   return (
     <div className="boxops-receipt">
       <Notice
@@ -1377,13 +1392,7 @@ function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: 
         }
         code={`${boxLabel}: eligible ${result.eligible}, applied ${result.applied}, unchanged ${result.unchanged}, sidecars ${result.sidecars_rewritten}, skipped ${result.skipped_terminal}`}
       >
-        {result.skipped.length === 0
-          ? null
-          : /* A bulk write's receipt names the RECORDS it stepped over, by the key it aimed by.
-               These cards were not touched, so none has a slot in the result to count to, and an
-               operator matching this line against the store needs the key it was aimed by. */
-            // sigil-ok: a bulk write's receipt names the records it skipped, by the key it aimed by
-            `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}`}
+        {[joinAgainSaid(result.join_again ?? 0), stepped].filter(Boolean).join(' ') || null}
       </Notice>
     </div>
   )

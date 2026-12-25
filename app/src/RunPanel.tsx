@@ -37,8 +37,8 @@ import {
   minutesSince,
   openCounts,
   runningFor,
+  runWhen,
   stageOf,
-  whenLabel,
   type Command,
 } from './RunsStage'
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
@@ -176,7 +176,10 @@ const NO_BOX_SAID = 'This run has no box on record.'
 function scopeOf(row: RunSummary): string {
   const label = runPlaceLabel(row)
   if (label === null) return NO_BOX_SAID
-  if (row.scope != null) return row.scope.whole_box ? label : `${label} (${row.scope.cards ?? '?'} cards)`
+  if (row.scope != null) {
+    const ticked = row.scope.cards == null ? '? cards' : cardsOf(row.scope.cards)
+    return row.scope.whole_box ? label : `${label} (${ticked})`
+  }
   /* With no scope box the run is named by where its cards stand now, and by how many it was sent over. */
   return row.photographed == null ? label : `${label} (${cardsOf(row.photographed)})`
 }
@@ -184,7 +187,10 @@ function scopeOf(row: RunSummary): string {
 /** The head's first words: the ticked cards, the whole box, or for a run over no single box its card count.
  *  Never "Whole box" for a run that names no scope. */
 function reachSaid(detail: RunDetail): string | null {
-  if (detail.scope != null) return detail.scope.whole_box ? 'Whole box' : `${count(detail.scope.cards)} ticked cards`
+  if (detail.scope != null) {
+    if (detail.scope.whole_box) return 'Whole box'
+    return `${count(detail.scope.cards)} ticked card${detail.scope.cards === 1 ? '' : 's'}`
+  }
   return detail.photographed == null ? null : cardsOf(detail.photographed)
 }
 
@@ -240,7 +246,7 @@ function StepCard({
   readonly n: number
   readonly title: string
   readonly state: StepState
-  readonly summary: string
+  readonly summary: ReactNode
   readonly cost: ReactNode
   readonly open: boolean
   readonly onToggle: () => void
@@ -286,6 +292,14 @@ function maybeBilled(detail: RunDetail): boolean {
   const { out, unsent } = openCounts(detail)
   const batchOut = detail.phase === 'identify' && (out > 0 || unsent === 0)
   return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || batchOut
+}
+
+/** A run that is not live whose send was refused with no reason recorded: its cards were never sent, none is
+ *  read or out, and none may be billed. */
+function refusedSend(detail: RunDetail): boolean {
+  const { read, out, unsent } = openCounts(detail)
+  const idle = detail.phase === 'ready' && !detail.live && !detail.usage.cost_usd
+  return idle && unsent > 0 && read === 0 && out === 0 && !maybeBilled(detail)
 }
 
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
@@ -348,7 +362,7 @@ function openSaid(detail: RunDetail): string | null {
   if (unconfirmed > 0) return counted ? `${counted}. The send was not confirmed` : 'The send was not confirmed'
   const released = detail.released ?? 0
   if (released > 0) {
-    const freed = `${released} card${released === 1 ? '' : 's'} released with no answer`
+    const freed = `${released} card${released === 1 ? '' : 's'} unlocked with no answer`
     return counted ? `${counted}. ${freed}` : freed
   }
   /* A batch of an open run can be uncollected with every card answered. */
@@ -419,10 +433,11 @@ function identifyCost(detail: RunDetail, state: StepState): ReactNode {
     )
   }
   /* A RUN THAT SENT NOTHING SPENT NOTHING, and a collect spends nothing more than the send did. */
-  if (detail.phase === 'failed' || (state === 'live' && detail.collecting_since != null)) {
+  const nothing = detail.phase === 'failed' || refusedSend(detail)
+  if (nothing || (state === 'live' && detail.collecting_since != null)) {
     return (
       <Pill icon="dollar" className="run-step-money">
-        {detail.phase === 'failed' ? 'Nothing spent' : 'Already paid'}
+        {nothing ? 'Nothing spent' : 'Already paid'}
       </Pill>
     )
   }
@@ -544,8 +559,20 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
         ? 'This card was sent more than 29 days ago, and its answer is no longer kept.'
         : 'These cards were sent more than 29 days ago, and the answers are no longer kept.'
     const them = one ? 'it' : 'them'
+    const held = `Unlock ${them} above, then identify ${them} again.`
+    const free = `Identify ${them} again.`
+    /* A card that was never sent has no answer to lose and nothing to do "again", so the two are counted apart. */
+    const never = detail.unsent ?? 0
+    const taken = detail.batched ?? null
+    if (expired && never > 0 && taken !== null) {
+      const lapsed = `${cardsOf(taken)} ${taken === 1 ? 'was' : 'were'} sent more than 29 days ago, and ${
+        taken === 1 ? 'its answer is' : 'their answers are'
+      } no longer kept. ${cardsOf(never)} ${never === 1 ? 'was' : 'were'} never sent.`
+      if (noneWaits(detail)) return { held: `${lapsed} ${NONE_WAITS}`, free: `${lapsed} ${NONE_WAITS}`, again: false }
+      return { held: `${lapsed} Unlock them above, then identify these cards.`, free: `${lapsed} Identify these cards.`, again: true }
+    }
     if (noneWaits(detail)) return { held: `${why} ${NONE_WAITS}`, free: `${why} ${NONE_WAITS}`, again: false }
-    return { held: `${why} Release ${them} above, then identify ${them} again.`, free: `${why} Identify ${them} again.`, again: true }
+    return { held: `${why} ${held}`, free: `${why} ${free}`, again: true }
   }
   /* In a batch with no answer saved; no reply to the send, held or released since; never sent. */
   const { out } = openCounts(detail)
@@ -574,7 +601,9 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
     .join(' ')
   /* PAST THE KEEPING TIME, the server offers a finish: it fetches nothing and gives the other cards back. */
   if (expired && detail.collectable === true) {
-    const back = left === 0 ? '' : ` ${left === 1 ? 'The other card goes' : `The other ${count(left)} go`} back to waiting.`
+    const goBack = ` ${left === 1 ? 'The other card goes' : `The other ${count(left)} go`} back to waiting.`
+    /* Cards that a later press read have nothing to go back to. */
+    const back = left === 0 ? '' : noneWaits(detail) ? ` ${NONE_WAITS}` : goBack
     const close = `${said} Finish This Run keeps the saved answers. It sends nothing new and costs nothing.${back}`
     return { held: close, free: close, again: false, finish: true }
   }
@@ -583,19 +612,19 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
   const those = left === 1 ? 'that card' : `those ${count(left)}`
   const again = unsent === 0 ? ' again' : ''
   return {
-    held: `${said} Release ${left === 1 ? 'it' : 'them'} above, then identify ${those}${again}.`,
+    held: `${said} Unlock ${left === 1 ? 'it' : 'them'} above, then identify ${those}${again}.`,
     free: `${said} Identify ${those}${again}.`,
     again: true,
   }
 }
 
-/* What to do about a send that got no reply, while the run's claim holds its cards and after its release.
+/* What to do about a send that got no reply, while the run's claim locks its cards and after an unlock.
  * It does not say "May be billed": the step's own money words say that at every width (`identifyCost`,
  * `moneyLine`). */
 function unsureSaid(n: number, held: boolean, readSince: boolean): string {
   if (readSince) return `The send was not confirmed. ${NONE_WAITS} The Anthropic console shows whether that send was billed.`
-  const release = held ? `release ${theseCards(n)} above, then ` : ''
-  return `The send was not confirmed. Check the Anthropic console for the batch. If it is not there, ${release}press Identify Again. If it is there, do not identify ${theseCards(n)} again.`
+  const unlock = held ? `unlock ${theseCards(n)} above, then ` : ''
+  return `The send was not confirmed. Check the Anthropic console for the batch. If it is not there, ${unlock}press Identify Again. If it is there, do not identify ${theseCards(n)} again.`
 }
 
 const ELSEWHERE_SAID = 'A read started on the Mac itself is still going on this run. This step updates when it ends.'
@@ -660,7 +689,8 @@ function RunBecame({
     const billed = detail.billed_waiting ?? 0
     const back = unsent + billed
     const left = detail.left_waiting ?? 0
-    const sent = detail.batched ?? (detail.photographed == null ? null : detail.photographed - back - unsure)
+    /* A run that counted no batch does not know which of its cards were sent, so it names no count. */
+    const sent = detail.batched ?? null
     const saved = detail.saved_answers ?? null
     /* An unconfirmed card that no claim holds is waiting again: any press may read it, and pay twice. */
     const freed =
@@ -682,8 +712,8 @@ function RunBecame({
     const sentences: Record<string, string> = {
       offer:
         /* A first answer is saved while its second read is out, so a count of cards read says some are saved. */
-        `${sent === null ? 'These cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and ${
-          openCounts(detail).read > 0 ? 'not every answer is' : 'their answers are not'
+        `${sent === null ? 'Cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and ${
+          openCounts(detail).read > 0 || (saved ?? 0) > 0 ? 'not every answer is' : 'their answers are not'
         } saved yet. ` +
         (unsent > 0 ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. ` : '') +
         (billed > 0
@@ -693,7 +723,7 @@ function RunBecame({
         (back > 0 ? `, so ${back === 1 ? 'that one goes' : `those ${count(back)} go`} back to waiting.` : '.') +
         (freed ||
           (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : '')),
-      held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
+      held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then unlock ${theseCards(unsure)} above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
       elsewhere: ELSEWHERE_SAID,
       finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
       stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
@@ -732,6 +762,22 @@ function RunBecame({
   if (!failed && !detail.live) {
     if (detail.collected && (detail.left_waiting ?? 0) > 0) {
       return <p className="runs-step-lede">{leftSaid(detail.left_waiting ?? 0)}</p>
+    }
+    /* A REFUSED SEND WITH NO REASON RECORDED says that nothing was spent, and keeps the way on. */
+    if (refusedSend(detail)) {
+      return (
+        <div className="runs-became-block">
+          <p className="runs-step-lede">
+            Nothing was sent, so nothing was spent.{' '}
+            {noneWaits(detail) ? NONE_WAITS : 'Press Identify Again.'}
+          </p>
+          {noneWaits(detail) ? null : (
+            <Button icon="zap" onClick={identify}>
+              Identify Again
+            </Button>
+          )}
+        </div>
+      )
     }
     /* AN UNCONFIRMED SEND WITH NO BATCH says so here: the pill that says it is hidden on a narrow screen.
        A release does not settle what the service took, so a released send keeps the same words and press. */
@@ -1273,7 +1319,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           </span>
         </span>
         <span className="run-row-side">
-          <span className="run-row-when">{whenLabel(row.created_at ?? row.updated_at)}</span>
+          <span className="run-row-when">{runWhen(row.run, row.created_at ?? row.updated_at)}</span>
           <StagePill stage={stage} />
         </span>
         <StageBar stage={stage} className="run-row-bar" />
@@ -1291,7 +1337,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     return 'todo'
   }
 
-  const summaryOf = (cmd: Command): string => {
+  const summaryOf = (cmd: Command): ReactNode => {
     if (detail === null) return ''
     const st = stepState(cmd)
     switch (cmd) {
@@ -1301,11 +1347,18 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           return maybeBilled(detail) ? 'Stopped. An earlier send may be billed' : 'Stopped before anything was sent'
         if (st === 'live') return `${runningFor(detail)} — identification takes minutes to hours`
         {
-          /* A send that no card is held for any more may still be billed. A batch still out says so in its own words. */
+          /* A send that no card is locked for any more may still be billed. A batch still out says so in its own words.
+             The head's pill says it too, so these words draw only where the pill is hidden. */
           const more =
-            !detail.unconfirmed && (detail.may_be_billed ?? 0) > 0
-              ? `. ${detail.usage.cost_usd ? 'More may' : 'May'} be billed`
-              : ''
+            !detail.unconfirmed && (detail.may_be_billed ?? 0) > 0 ? (
+              <span className="runs-money-narrow">{`. ${detail.usage.cost_usd ? 'More may' : 'May'} be billed`}</span>
+            ) : null
+          const withMore = (words: string) => (
+            <>
+              {words}
+              {more}
+            </>
+          )
           if (detail.phase === 'ready' || detail.phase === 'identify') {
             const uncollected = detail.answers_expired
               ? 'Submitted, never collected'
@@ -1313,12 +1366,12 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 ? 'Submitted, not collected'
                 : 'Submitted, not yet collected'
             const said = openSaid(detail) ?? (detail.phase === 'identify' ? uncollected : null)
-            if (said !== null) return `${said}${more}`
+            if (said !== null) return withMore(said)
           }
           if (st === 'done') {
             const collected =
               detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
-            return `${collected}${more}`
+            return withMore(collected)
           }
         }
         return 'Reads each card from its photo'
@@ -1508,7 +1561,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               <div className="runs-detail-title">
                 <span className="bn-eyebrow">
                   {reachSaid(detail) === null ? null : <span>{reachSaid(detail)}</span>}
-                  <span>{whenLabel(detail.created_at ?? detail.updated_at)}</span>
+                  <span>{runWhen(detail.run, detail.created_at ?? detail.updated_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
                   ) : null}
@@ -1645,13 +1698,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 open={shownStep === 'join'}
                 onToggle={() => toggleStep('join')}
               >
-                {/* TRUE ONLY ONCE THE ANSWERS ARE SAVED AND BEFORE A FILE IS MADE: a claim correction drops
-                    the SKU a join bound, never the SKU of a copy that is out (`server/capture_server.py`
-                    `_unbind_join_match`). */}
-                {detail.phase !== 'join' && detail.phase !== 'emit' ? null : (
+                {/* TRUE ONCE THE ANSWERS ARE SAVED: a claim correction drops the SKU a join bound, never the SKU of
+                    a copy that is out (`server/capture_server.py` `_unbind_join_match`), and a join reads only the
+                    cards that have none. */}
+                {!['join', 'emit', 'reconcile', 'done'].includes(detail.phase) ? null : (
                   <p className="runs-step-lede">
-                    Fixed a rarity or a finish on Inventory? Press Join again. It is free. A listing you chose yourself, or
-                    one whose copy may be at TCGplayer, does not change.
+                    Changed a set, game, rarity or finish on Inventory? Press Join again to match the cards that have no
+                    listing. It is free. A listing you chose yourself, or one whose copy may be at TCGplayer, does not
+                    change.
                   </p>
                 )}
                 {scopeInfo !== null && scopeSentence !== null ? (

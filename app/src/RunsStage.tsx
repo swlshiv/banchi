@@ -1,5 +1,5 @@
 import { Icon, Pill, type PillTone } from './kit'
-import { relativeDate, toDate } from './dates'
+import { absoluteDate, dayDate, monthDay, relativeDate, toDate } from './dates'
 import { matchFailure } from './autoMatch'
 import type { RunSummary } from './types'
 import './Runs.css'
@@ -167,6 +167,17 @@ export const STAGE_WORDS = `${STAGE_NAMES.slice(0, -1).join(', ')} and ${STAGE_N
 export function whenLabel(iso: string | null | undefined): string {
   const at = toDate(iso)
   return at === null ? '' : relativeDate(at)
+}
+
+/** A run's age beside the day its own name holds, which is the day a refused answer in Review names. Past a
+ *  week the age is a date already, so the day stands alone. */
+export function runWhen(run: string, iso: string | null | undefined): string {
+  const age = whenLabel(iso)
+  const day = /^(\d{4}-\d{2}-\d{2})-/.exec(run)?.[1]
+  if (day === undefined) return age
+  if (age !== '' && age === absoluteDate(iso)) return dayDate(day)
+  const said = monthDay(`${day}T12:00:00`)
+  return age === '' ? said : `${said}, ${age}`
 }
 
 /** The six-segment stage bar. */

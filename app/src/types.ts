@@ -241,6 +241,9 @@ export type CardSummary = {
    *  reads this field instead so that one shape answers the question. */
   created: boolean
 
+  /** On a claim correction alone: the cards that lost their listing and wait for Join Again. */
+  join_again?: number
+
   /** A FILESYSTEM PATH ON THE MAC, not a URL. A browser cannot load it. Use
    *  `server.photoUrl(box, index, cid)` to display the photo — that is D6's route and the
    *  reason it exists. */
@@ -851,6 +854,8 @@ export type BoxClaimResult = {
   skipped_terminal: number
   skipped: { index: number; state: string }[]
   sidecars_rewritten: number
+  /** Cards that lost their listing and wait for Join Again. */
+  join_again?: number
 }
 
 /** What `POST /inventory/<box>/<index>/remove` answers — D10 ruling 1's mid-box delete with

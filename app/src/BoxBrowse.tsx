@@ -47,7 +47,7 @@ import {
   SALE_BUILT_ON,
   cardAim,
 } from './server'
-import { BoxIdentity, BoxOps, ClaimEditor, type ClaimPatch } from './BoxOps'
+import { BoxIdentity, BoxOps, ClaimEditor, joinAgainSaid, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
@@ -3458,8 +3458,16 @@ function CardOps({
     setBusy(true)
     setTrouble(null)
     try {
-      await afterWrite(() => updateCard(cardAim(row.card), patch))
-      toast({ kind: 'ok', icon: 'wand', title: 'Claims written', body: `${row.key}: ${Object.keys(patch).join(', ')}` })
+      const written = await afterWrite(() => updateCard(cardAim(row.card), patch))
+      const waits = joinAgainSaid(written.join_again ?? 0)
+      const body = `${row.key}: ${Object.keys(patch).join(', ')}`
+      toast({
+        kind: 'ok',
+        icon: 'wand',
+        title: 'Claims written',
+        body: waits === null ? body : `${body}. ${waits}`,
+        ...(waits === null ? {} : { ttlMs: 12000 }),
+      })
       setOpen(null)
     } catch (err) {
       setTrouble(describeFailure(err))

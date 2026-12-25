@@ -43,6 +43,22 @@
   margin: 0;
 }
 
+/* THE NOTICE KEEPS ITS SIZE WHEN ITS WORDS CHANGE (D313): the earlier words share its cell, drawn unseen. They
+   are generated content, so they are in no text a person or a screen reader meets. */
+.claims-says {
+  display: grid;
+}
+
+.claims-says > span {
+  grid-area: 1 / 1;
+}
+
+.claims-says::after {
+  content: attr(data-floor);
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+
 /* THE ROW RESERVES THE TALLEST OF ITS STATES (D313). The action slot holds either one Pill or
    a Pill AND a Button, and a claim's holder dying under a poll swaps the first for the second
    — so an unreserved row would grow and shove every row below it down at the moment the

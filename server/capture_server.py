@@ -4061,16 +4061,17 @@ def do_inventory_copies(
 JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
 
 
-def _unbind_join_match(snapshot, key: str, changed) -> None:
+def _unbind_join_match(snapshot, key: str, changed) -> bool:
     """A claim a join reads was corrected on a card a join bound: the binding goes, so the next join
     reads the card again. A SKU a person chose stays. So does the SKU of a copy that may be out at
     TCGplayer, which Correct Answer moves and releases. Copies of one SKU are interchangeable (D7), so
-    the SKU goes while the other copies on hand cover every one that is out."""
+    the SKU goes while the other copies on hand cover every one that is out. True where it went: the
+    card then waits for a join."""
     card = snapshot.inventory.cards.get(key)
     if card is None or card.bound_by != "join" or not card.sku or not master.is_on_hand(card):
-        return
+        return False
     if not set(changed) & set(JOIN_CLAIM_FIELDS):
-        return
+        return False
     listing = snapshot.inventory.listings.get(card.sku)
     out = run_resolve._out_for(listing, None, run_resolve._rows_for(snapshot.inventory, [card.sku])[card.sku])[0] or 0
     others = [
@@ -4078,9 +4079,10 @@ def _unbind_join_match(snapshot, key: str, changed) -> None:
         if master.is_on_hand(other) and master.position_key(other.box, other.index) != key
     ]
     if out > len(others):
-        return
+        return False
     snapshot.inventory.keep_identity_as_read(key)
     snapshot.inventory.unbind_sku(key, skus=snapshot.skus, sku=None, bound_by=None)
+    return True
 
 
 def do_put_card(box: int, index: int, payload: dict) -> dict:
@@ -4239,11 +4241,13 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         # a card that had never carried one, would leave a line indistinguishable from one
         # where that field was never touched. Inside a mapping the filter cannot see it. The
         # shape also carries both fields from one PUT without a second event.
+        join_again = 0
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
-            _unbind_join_match(snapshot, key, changed)
+            join_again = int(_unbind_join_match(snapshot, key, changed))
 
         body = _card_summary(snapshot.inventory, card, created=False)
+        body["join_again"] = join_again
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
 
     if changed:
@@ -4457,9 +4461,10 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
                 )
                 sidecars += 1
 
+        join_again = 0
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
-            _unbind_join_match(snapshot, key, changed)
+            join_again += _unbind_join_match(snapshot, key, changed)
 
     _requeue_free_read([key for _at, key, _changed in applied])
 
@@ -4476,6 +4481,8 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
             {"index": at, "state": state} for at, state in skipped[:8]
         ],
         "sidecars_rewritten": sidecars,
+        # Cards that lost their listing and wait for Join Again.
+        "join_again": join_again,
     }
 
 
@@ -5267,20 +5274,20 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
     held = snapshot.submissions.overlap(keys)
     if not held:
         return
-    # Runs draws no Release control while a claim's process is alive, so the way out names it only after.
+    # Runs draws no Unlock control while a claim's process is alive, so the way out names it only after.
     live = [sub for sub, _ in held if submission_store.holder_alive(sub)]
     runs_named = ", ".join(sub.run or sub.receipt for sub in live or [sub for sub, _ in held])
     if live:
         why = f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands."
     else:
-        claim = "claim" if len(held) == 1 else "claims"
-        # A release opens the card to another paid read, so the console is looked at first where
+        them = "it" if sum(len(shared) for _, shared in held) == 1 else "them"
+        # An unlock opens the card to another paid read, so the console is looked at first where
         # this one may be billed.
         billed = any(not pipeline_routes._nothing_bought(sub) for sub, _ in held)
         console = "That read may be billed, so look in the Anthropic console first. " if billed else ""
         why = (
-            f"{subject} is held by a paid run ({runs_named}) whose read stopped before it finished. "
-            f"{console}To go on, release the {claim} on Runs, then {then[0].lower()}{then[1:]}."
+            f"{subject} is locked by a paid run ({runs_named}) whose read stopped before it finished. "
+            f"{console}To go on, unlock {them} on Runs, then {then[0].lower()}{then[1:]}."
         )
     raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
 
