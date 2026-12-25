@@ -18,7 +18,7 @@ from unittest import mock
 from harness.tests import Checks
 from cli import resolve
 from pipeline import join, setnames
-from server import capture_server
+from server import capture_server, pipeline_routes
 from store import db, files, master
 from store.session import Store
 from harness.tests.t7.common import (
@@ -27,6 +27,7 @@ from harness.tests.t7.common import (
     answers,
     back_of,
     cid_at,
+    entry as queued_entry,
     QuietHandler,
     _spawn_server,
     capture_payload,
@@ -1664,6 +1665,14 @@ def check_box_claims(checks: Checks) -> None:
                 snapshot.inventory.cards[key].sku = sku
                 snapshot.inventory.cards[key].bound_by = "join"
                 snapshot.inventory.cards[key].run = run
+                snapshot.inventory.cards[key].state = master.IDENTIFIED
+                snapshot.inventory.cards[key].identity_source = master.IDENTITY_READ
+
+        def rows_wait() -> list:
+            names = pipeline_routes._box_names()
+            return [pipeline_routes._summary(files.runs_dir() / run, names).get("join_again") for run in (late, early)]
+
+        checks.equal(rows_wait(), [0, 0], "a card that still has its product does not wait on its run's row (control)")
         body = capture_server.do_put_box_claims(
             7, {"indices": [1, 2, 3], "set_hint": "sv8", "cid": [cid_at(7, 1), cid_at(7, 2), cid_at(7, 3)]}
         )
@@ -1672,6 +1681,12 @@ def check_box_claims(checks: Checks) -> None:
             [{"run": late, "created_at": stamps[late], "cards": 2}, {"run": early, "created_at": stamps[early], "cards": 1}],
             "two runs are listed made last first, each with its waiting cards",
         )
+        checks.equal(rows_wait(), [2, 1], "each run's row counts its own cards that wait for Join Again")
+        with Store().write() as snapshot:
+            snapshot.review.upsert(queued_entry(7, 1, photo="one.jpg"))
+            snapshot.parked.upsert(queued_entry(7, 2, photo="two.jpg"))
+            snapshot.review.upsert(queued_entry(7, 3, photo="three.jpg", cleared_by_human=True))
+        checks.equal(rows_wait(), [1, 0], "a card with an open question in either queue is not counted, an answered one is")
 
     # --- `indices`: the owner's mass-select, 2026-08-23 ------------------------------------
     # ITS OWN HOME, deliberately. The block above counts history lines over a box it built
