@@ -76,7 +76,8 @@
                                            in the box since that divider was added
     POST   /pipeline/preflight             what a run would cost. FREE, creates no run
     POST   /pipeline/waiting               the photographed, unclaimed cards a spend over a
-                                           selection would buy. FREE, decodes nothing
+                                           selection would buy, and apart from them the ones a
+                                           claim holds. FREE, decodes nothing
     POST   /pipeline/crop-preview          what the reading sends: the cut, and the digits
     POST   /pipeline/identify              START A RUN. THE ONE THAT SPENDS MONEY (with the free
                                            engine it spends nothing, and still asks)
@@ -88,6 +89,8 @@
                                            paying to read. FREE, and the count that comes
                                            before the release control
     POST   /pipeline/submissions/<receipt>/release   give up a claim, on the operator's word
+    POST   /pipeline/submissions/unreadable/<key>/release   free a live claim the store cannot
+                                           read, and `.../restore` puts it back
     GET    /pipeline/runs                  every run, newest first, with its phase
     GET    /pipeline/runs/<name>           one run: manifest, console tail, artefacts
     GET    /pipeline/runs/<name>/file      one artefact's bytes — the import CSVs, the report
@@ -122,7 +125,8 @@
     GET    /pipeline/sends                 every send's receipt, what is written and not
                                            confirmed, and whether the live check is due
     GET    /pipeline/sends/owed            the master_set take-offs still owed (not pressed or
-                                           failed), for the send card. Opens no socket
+                                           failed), and the held cards still for sale that the
+                                           next send takes off, for the send card. Opens no socket
     POST   /pipeline/sends/<stamp>/take-back   a written file's copies back on the list
     POST   /pipeline/held/<sku>/unhold     copies the owner removed by hand go back on the list
     POST   /pipeline/held/<sku>/hold       the way back from unhold: hold those copies again
@@ -359,6 +363,7 @@ from store.photos import SIDECAR_SUFFIX  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import orders as order_store  # noqa: E402
 from store import submissions as submission_store  # noqa: E402
+from store.skus import split_condition  # noqa: E402
 
 # The pipeline seam, in its own module because it is the one part of this server that can
 # cause money to be spent — see its header for what replaced the promise this file's own
@@ -733,6 +738,7 @@ _BOX_PHOTOS_RECLAIM_RE = re.compile(r"^/boxes/(\d+)/photos/reclaim$")
 # in one place (`store/submissions.py:new_receipt`) and nothing else ever should, so anything
 # carrying a separator or a dot-dot is not a receipt and never reaches the store.
 _SUBMISSION_RELEASE_RE = re.compile(r"^/pipeline/submissions/([A-Za-z0-9._-]+)/release$")
+_SUBMISSION_UNREADABLE_RE = re.compile(r"^/pipeline/submissions/unreadable/([A-Za-z0-9._-]+)/(release|restore)$")
 _RUN_ITEM_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)$")
 _RUN_FILE_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/file$")
 # The pricing table and this run's answers, in one read (D86). Matched before the
@@ -3114,6 +3120,18 @@ def do_capture(payload: dict) -> Tuple[HTTPStatus, dict]:
 
     with Store().write() as snapshot:
         _phase("lock")
+        # THE SAME BYTES AS A STORED PHOTOGRAPH ARE REFUSED BEFORE ANY FILE IS WRITTEN: writing
+        # them would rewrite that card's sidecar, and `cards.cid` would then refuse the commit.
+        # A replay of the same `capture_id` carries the same bytes and still answers its card.
+        inventory = snapshot.inventory
+        if capture_id is None or inventory.card_by_capture_id(capture_id) is None:
+            for holder in inventory.cards.where(cid=cid):
+                raise BadRequest(
+                    HTTPStatus.CONFLICT,
+                    "photo_already_stored",
+                    f"That photograph is already stored as "
+                    f"{join.said_place(inventory, holder.box, holder.index)}. Nothing was saved.",
+                )
         card, created = snapshot.inventory.allocate_capture(
             box, capture_id=capture_id, cid=cid, section=section,
             layout_token=layout_token, **claims
@@ -3256,6 +3274,11 @@ def _decorate_card(
     if skus is not None and record.get("sku"):
         record.update(_listing_decoration(SimpleNamespace(**record), skus))
     try:
+        # A CARD MOVES MORE THAN ONCE, and `moved_to` names only the next place. `stands_at` is the
+        # end of the links, which is where to look for it, or None where they lead to no card.
+        if record.get("state") == master.MOVED and record.get("moved_to"):
+            here = f"{record['box'] if box is None else box}/{record['index'] if index is None else index}"
+            record["stands_at"] = run_resolve.follow_moved(places.inventory, here)[0]
         place = places.of(record["box"] if box is None else box, record["index"] if index is None else index)
     except (KeyError, TypeError, ValueError, master.BadSections):
         return record
@@ -4308,8 +4331,10 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
 
 
 def _requeue_free_read(keys: List[str], filed: Sequence[str] = ()) -> None:
-    """After a correction commits: the free background reader reads these cards again. `filed` are the ones that keep a
-    product. A set-aside mark on one of those only says that it left a run, so the correction drops it."""
+    """After a correction commits: the free background reader's tried mark on these cards is dropped, so a card still
+    `captured` is read again. A card whose product the correction has just dropped stays `identified`, which the reader
+    does not take: it gets a product when its run is next joined. `filed` are the ones that keep a product. A set-aside
+    mark on one of those only says that it left a run, so the correction drops it."""
     if keys:
         from identify import sweep
 
@@ -4394,6 +4419,17 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
         incoming["product"] = _optional_product(payload)
     if "note" in payload:
         incoming["note"] = _optional_text(payload, "note")
+
+    # THE SET HINT IS LOOKED UP ONCE FOR EACH GAME, BEFORE THE LOCK: `known_sets` reads the game's
+    # exports off disk. A game that only appears after this read keeps the hint as typed (D213).
+    hints: Dict[str, str] = {}
+    if incoming.get("set_hint"):
+        in_box = [incoming["game"]] if "game" in incoming else [
+            card.game for _at, _key, card in Store().read().inventory.records_in(box)
+            if master.is_on_hand(card)
+        ]
+        for game in {name or games.DEFAULT_GAME for name in in_box}:
+            hints[game] = _resolve_set_hint(incoming["set_hint"], game)
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
@@ -4486,8 +4522,8 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
             # (D213,
             # "the two `set_hint` patch paths".)
             if fields.get("set_hint"):
-                fields["set_hint"] = _resolve_set_hint(
-                    fields["set_hint"], incoming.get("game", card.game)
+                fields["set_hint"] = hints.get(
+                    incoming.get("game", card.game) or games.DEFAULT_GAME, fields["set_hint"]
                 )
             changed = {}
             for field, value in fields.items():
@@ -4766,9 +4802,180 @@ def _clear_move_links(pointing: Dict[str, List[master.Card]], key: str) -> None:
     """A MOVE LINK TO A DELETED CARD IS CLEARED (the R4 and R5 reviews). It names nothing now,
     and after a capture-undo the same key can hold a new card. The join already refuses a
     link whose card has another name (`cli/resolve.py:follow_moved`), and the record says so
-    too. Both deletes, `do_delete_card` and `do_remove_card`, call this."""
-    for tomb in pointing.pop(key, ()):
-        tomb.moved_to = None
+    too. Both deletes, `do_delete_card` and `do_remove_card`, call this.
+
+    A link to a tombstone that loses its own link leads to the same deleted card, so it is
+    cleared with it, however many moves back."""
+    dead = [key]
+    while dead:
+        for tomb in pointing.pop(dead.pop(), ()):
+            tomb.moved_to = None
+            dead.append(tomb.key)
+
+
+def _unlink_moves_into(inventory: master.Inventory, gone: Mapping[str, master.Card]) -> None:
+    """A box delete's half of `_clear_move_links`: `gone` is every record it takes, by key.
+
+    A link into `gone` follows that record's own link onward, when it was itself a tombstone,
+    to a card that still stands. It is cleared when the card it named is deleted. Either way no
+    link is left naming a position that another card can take."""
+    pointing = _move_links(inventory)
+    dead: List[str] = []
+    for key, tombs in pointing.items():
+        onward: Optional[str] = key
+        seen: Set[str] = set()
+        while onward in gone and onward not in seen:
+            seen.add(onward)
+            through = gone[onward]
+            onward = through.moved_to if through.state == master.MOVED else None
+        if onward == key:
+            continue
+        for tomb in tombs:
+            if tomb.key not in gone:
+                tomb.moved_to = onward
+                if onward is None:
+                    dead.append(tomb.key)
+    for key in dead:
+        _clear_move_links(pointing, key)
+
+
+def _moved_marker_words(inventory: master.Inventory, box: int, index: int, card: master.Card, then: str) -> str:
+    """What a refusal says about a card's old place after a move. `then` is what to press on the
+    card where it stands now, `{at}` in it being that place, however many moves on. A link that
+    leads to no card leaves no place to name and nothing to press. Only a cleared link means the
+    card was deleted (`_clear_move_links`). A link that is there and does not hold says nothing
+    about the card, which may be on hand, so the words claim nothing about it."""
+    where = join.said_place(inventory, box, index)
+    end = _moved_card_stands_at(inventory, box, index)
+    if end is None:
+        if card.moved_to is None:
+            lost = "was moved, and the card was deleted afterwards"
+        else:
+            lost = "was moved. Banchi cannot follow this card's moves from here"
+        return f"{where} {lost}. This place keeps only the record of the move."
+    at = join.said_place(inventory, *(int(part) for part in end.split("/")))
+    # `replace`, because `then` may carry a box name, and a name may hold a brace.
+    return f"{where} was moved to {at}. {then.replace('{at}', at)}"
+
+
+def _moved_card_stands_at(inventory: master.Inventory, box: int, index: int) -> Optional[str]:
+    """The key of the card a move's tombstone leads to now (`cli/resolve.py:follow_moved`), or
+    None where it leads to no card."""
+    return run_resolve.follow_moved(inventory, master.position_key(box, index))[0]
+
+
+def _move_undo_aim(tomb: master.Card) -> dict:
+    """The aim of the move undo, sent beside a capture undo's refusal so the screen can offer that press."""
+    return {"undo_move": {"box": int(tomb.box), "index": int(tomb.index), "cid": tomb.cid}}
+
+
+def _departed_places(inventory: master.Inventory, box: int, cards: Sequence[master.Card]) -> Dict[str, str]:
+    """`{key: "Section n, Card m"}` for each of `cards` (in the box's order) that has left, by
+    where it stood (`join.places_as_they_stood`)."""
+    gone = [card for card in cards if card.state in master.TERMINAL_STATES]
+    _, view = join.box_view(inventory, box)
+    places = join.places_as_they_stood(view, box, [int(card.index) for card in gone])
+    return {card.key: place for card, place in zip(gone, places)}
+
+
+def _above_a_capture(
+    snapshot, store: Store, box: int, index: int, moved: bool = False
+) -> Tuple[Optional[Tuple[str, str, str]], List[master.Card]]:
+    """What stands above a card the capture undo was refused on. Answers `(stays, moves)`.
+
+    `stays` describes a card that Undo Move alone does not take out of the way, or is None:
+    `(why, fact, way)`. `why` is "stuck" (a move that cannot be undone), "departed" (a sale or
+    a retirement) or "past" (a card Undo does not delete), and `way` is what may still be done
+    about it. `moves` is the moved card Undo Move takes back, if there is one. `moved` says the
+    refused card was itself moved, so its own move is in the way too."""
+    inventory = snapshot.inventory
+    above = [card for at, _key, card in inventory.records_in(box) if at > int(index)]
+    moves, stuck = _moves_that_unwind(store, inventory, above)
+    departed = [card for card in above if card.state in (master.SOLD, master.RETIRED)]
+    sitting = set(_open_sitting(inventory))
+    on_hand = [card for card in above if master.is_on_hand(card)]
+    # Undo takes these one after another, so the listing hold is read over all of them at once.
+    listed = _would_go_short(snapshot, on_hand)
+    past = [
+        card for card in on_hand
+        if card.moved_from or card.key not in sitting or card.state not in UNDOABLE_STATES or card.sku in listed
+    ]
+    if not (stuck or departed or past):
+        return None, moves
+    blocker = min(stuck or departed or past, key=lambda card: int(card.index))
+    who = _said_above(inventory, box, blocker, index)
+    if stuck:
+        return ("stuck", f"{who} was moved, and that move cannot be undone from here.", ""), moves
+    if departed:
+        act = "retirement" if blocker.state == master.RETIRED else "sale"
+        # A card Undo does not delete stands there too, so the way ends on the other route.
+        # Undo deletes the newest capture first, the card whose sale he has just undone too.
+        last = (
+            "delete this card on Inventory" if past
+            else "press Undo again. Each press deletes one card, the newest first and this one last"
+        )
+        if moved or moves:
+            # Undoing a sale or a retirement changes the box, so the move is undone first or never.
+            way = (
+                f"If the {act} was a mistake, press Undo Move first, then undo the {act} on that card, "
+                f"then {last}. Undo the {act} first and the move can never be undone."
+            )
+        else:
+            way = f"If the {act} was a mistake, undo it on that card, then {last}."
+        return ("departed", f"{who} is {blocker.state}, and Undo cannot reach past its place.", way), moves
+    fact = (
+        f"{who} was moved here after this card, and Undo does not delete a moved card."
+        if blocker.moved_from else f"{who} can no longer be undone as a capture."
+    )
+    return ("past", fact, "Delete this card on Inventory instead."), moves
+
+
+def _said_above(inventory: master.Inventory, box: int, card: master.Card, index: int) -> str:
+    """How a capture undo's refusal names a card above the refused one at `index`: as the one
+    right after it, or as a later one, and by where it stood when it has left. The refused card
+    is counted with them, so one that was moved does not share its place with a later card."""
+    from_here = [other for at, _key, other in inventory.records_in(box) if at >= int(index)]
+    stood = _departed_places(inventory, box, from_here).get(card.key)
+    place = (
+        join.said_place(inventory, box, card.index) if stood is None
+        else f"{inventory.box_title(box)}, {stood}"
+    )
+    first = int(card.index) == min(int(other.index) for other in from_here if int(other.index) > int(index))
+    return f"The card after it, {place}," if first else f"A later card, {place},"
+
+
+def _not_newest(snapshot, store: Store, box: int, index: int, newest: int) -> BadRequest:
+    """The capture undo's refusal for a card below the newest. A sale, a retirement or a move
+    can stand above it, and a card moved in is not a capture. Where one of them stays, the
+    refusal names it. Undo Move is offered only where it is the first press on a way that
+    reaches this card: the move alone, or the move and then a mistaken sale or retirement."""
+    inventory = snapshot.inventory
+    here = join.said_place(inventory, box, index)
+    stays, moves = _above_a_capture(snapshot, store, box, index)
+    code = "undo_not_newest"
+    data = None
+    if stays is not None:
+        why, fact, way = stays
+        if why == "past":
+            code, said = "capture_built_on", f"{fact} {way}"
+        elif why == "departed":
+            said = f"{fact} {way} If it was no mistake, this capture stays: retire this card if it is leaving the box."
+            data = _move_undo_aim(moves[0]) if moves else None
+        else:
+            said = f"{fact} This capture stays: retire this card if it is leaving the box."
+    elif moves:
+        who = _said_above(inventory, box, moves[0], index)
+        said = f"{who} was moved, and Undo cannot reach past its old place. Press Undo Move to undo that move first."
+        data = _move_undo_aim(moves[0])
+    else:
+        there = join.said_place(inventory, box, newest)
+        said = f"Undo removes {there}; press it again to walk back one card at a time."
+    return BadRequest(
+        HTTPStatus.CONFLICT,
+        code,
+        f"{here} is not the newest capture, and a position is never reused once it is passed. {said}",
+        data=data,
+    )
 
 
 def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
@@ -4858,9 +5065,11 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
     """
     key = master.position_key(box, index)
 
-    with Store().write() as snapshot:
+    store = Store()
+    with store.write() as snapshot:
         inventory = snapshot.inventory
-        card = inventory.aimed_card(box, index, cid)
+        # `or_left`: a screen that drew the card before it moved is told of the move, below.
+        card = inventory.aimed_card(box, index, cid, or_left=True)
         # The high-water mark minus one: the newest card in this box. Read inside the lock,
         # because a value read before it would be a stale claim about what is undoable.
         newest = inventory.next_index(box) - 1
@@ -4870,6 +5079,21 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
         # request to undo a listed card in the middle of a box with "card 12 is the newest,
         # undo that instead" — which invites the operator to delete good captures one at a
         # time on the way to one that could never have been removed at all.
+        if card.state == master.MOVED:
+            # Undoing the move is offered only where it starts a way back to this capture.
+            stays, _moves = _above_a_capture(snapshot, store, box, index, moved=True)
+            departed = stays is not None and stays[0] == "departed"
+            undoable = (stays is None or departed) and _move_still_undoable(store, inventory, card)
+            if undoable:
+                then = f"{stays[1]} {stays[2]}" if departed else "Press Undo Move to undo that move first."
+            else:
+                then = f"{'' if stays is None else stays[1] + ' '}There is no capture here for Undo to remove."
+            raise BadRequest(
+                HTTPStatus.CONFLICT,
+                "card_moved",
+                _moved_marker_words(inventory, box, index, card, then),
+                data=_move_undo_aim(card) if undoable else None,
+            )
         if card.state not in UNDOABLE_STATES:
             # ONE CODE, AND THE MESSAGE NAMES THE REMEDY THE STATE ACTUALLY HAS. For the two
             # terminal states the departure this record holds is reversed on its own route —
@@ -4906,30 +5130,24 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
 
         # BUILT ON ONCE ITS SITTING ENDS (UN-2, `docs/specs/undo.md` 11.1). The server
         # decides it, with the same rule `GET /capture/sitting` answers by, so the strip and
-        # this refusal cannot disagree. After it, Manage box removes the card (D10 ruling 1).
+        # this refusal cannot disagree. After it, Inventory deletes the card (D10 ruling 1).
         if card.moved_from:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "capture_built_on",
                 f"{join.said_place(inventory, box, index)} was moved here, so it is not a "
-                f"capture to undo. Undo the move, or move it back.",
+                f"capture to undo. Move it back, or delete it on Inventory.",
             )
         if key not in _open_sitting(inventory):
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "capture_built_on",
                 f"The sitting that took {join.said_place(inventory, box, index)} has ended, so "
-                f"the capture can no longer be undone. Remove it from Manage box instead.",
+                f"the capture can no longer be undone. Delete it on Inventory instead.",
             )
 
         if int(index) != newest:
-            raise BadRequest(
-                HTTPStatus.CONFLICT,
-                "undo_not_newest",
-                f"{join.said_place(inventory, box, index)} is not the newest capture, and a position is "
-                f"never reused once it is passed. Undo removes {join.said_place(inventory, box, newest)}; "
-                f"press it again to walk back one card at a time.",
-            )
+            raise _not_newest(snapshot, store, box, index, newest)
 
         # DERIVED FROM THE CARD'S NAME, AND `card.photo` IS STILL NOT CONSULTED. The
         # argument that stood here was that the layout is derived from the POSITION, "the
@@ -5016,6 +5234,51 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
     }
 
 
+def _blocked_remedy(
+    store: Store, inventory: master.Inventory, above: List[master.Card], stood: Mapping[str, str]
+) -> Tuple[str, Optional[dict]]:
+    """What to do about the cards that stop a mid-box remove, and the refusal's data. The data
+    aims a move undo, so the screen that pressed can offer it, only where it is the first press
+    on a way that lets the remove through. `stood` names each card that has left."""
+    moves, stuck = _moves_that_unwind(store, inventory, above)
+    if stuck:
+        return (
+            f"A moved card above it keeps its old place on record. The move of {stood[stuck[0].key]} "
+            "cannot be undone from here, so this card stays. Retire this card if it is leaving the box."
+        ), None
+    departed = any(other.state in (master.SOLD, master.RETIRED) for other in above)
+    if departed and moves:
+        # Undoing a sale or a retirement changes the box, so the move is undone first or never.
+        return (
+            "A sold or retired card above it keeps its place on record, so this card stays unless "
+            "every such sale or retirement was a mistake. If so, press Undo Move first, because a "
+            "moved card above it keeps its old place too. Then undo each sale or retirement on "
+            "Inventory, and try this again. Undo a sale or retirement first and the move can never be undone."
+        ), _move_undo_aim(moves[0])
+    if departed:
+        return (
+            "A sold or retired card above it keeps its place on record. Undo a mistaken sale or "
+            "retirement, or leave the gap."
+        ), None
+    said = "A moved card above it keeps its old place on record. Press Undo Move to undo that move first."
+    return said, _move_undo_aim(moves[0])
+
+
+def _undo_then_delete(
+    store: Store, inventory: master.Inventory, box: int, index: int, act: str
+) -> Tuple[str, Optional[dict]]:
+    """How the remove refusal of a sold or retired card ends, and its data. A move above that can
+    still be taken back goes first, because undoing the sale or retirement would keep it."""
+    above = [card for at, _key, card in inventory.records_in(box) if at > int(index)]
+    moves, stuck = _moves_that_unwind(store, inventory, above)
+    if moves and not stuck:
+        return (
+            "press Undo Move first, because a moved card above it keeps its old place. Then undo "
+            f"the {act} and delete the card. Undo the {act} first and the move can never be undone."
+        ), _move_undo_aim(moves[0])
+    return f"undo the {act} first, then delete the card.", None
+
+
 def do_remove_card(box: int, index: int, payload: dict) -> dict:
     """Delete one capture mid-box and slide every higher card down one index. D10, ruling 1.
 
@@ -5061,29 +5324,36 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
     _reject_unknown(payload, REMOVE_FIELDS)
     key = master.position_key(box, index)
 
-    with Store().write() as snapshot:
+    store = Store()
+    with store.write() as snapshot:
         inventory = snapshot.inventory
         card = inventory.aimed_card(box, index, payload.get("cid"))
         if card.state == master.SOLD:
+            way, data = _undo_then_delete(store, inventory, box, index, "sale")
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_sold",
                 f"{join.said_place(inventory, box, index)} is sold, and its place keeps the record of that sale, so it cannot be deleted. "
-                "If the sale was a mistake, undo the sale first, then delete the card.",
+                f"If the sale was a mistake, {way}",
+                data=data,
             )
         if card.state == master.RETIRED:
+            way, data = _undo_then_delete(store, inventory, box, index, "retirement")
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_retired",
                 f"{join.said_place(inventory, box, index)} is retired ({card.retire_reason}), and its place keeps the record of that. "
-                "If it is back in the box, undo the retirement first, then delete the card.",
+                f"If it is back in the box, {way}",
+                data=data,
             )
         if card.state == master.MOVED:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                f"{join.said_place(inventory, box, index)} was moved to {card.moved_to}, and its place stays reserved. "
-                f"Delete the card at {card.moved_to} instead.",
+                _moved_marker_words(
+                    inventory, box, index, card,
+                    "Its place stays reserved. Delete the card at {at} instead.",
+                ),
             )
         held = _listing_hold(snapshot, card)
         if held:
@@ -5119,38 +5389,33 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
         # (`BadPosition` escapes as `inventory_conflict`). Skipping one would renumber
         # around a record that may well be in this box, and the collision lands later, on
         # the allocator, against a printed label.
-        movers: List[Tuple[int, str, master.Card]] = []
-        blockers: List[Tuple[int, str]] = []
-        # ONE SCAN OF THE BOX FOR EVERY BLOCKER'S LABEL, never one scan per blocker
-        # (`join.box_view`). Each listed card reads "Section n, Card m", never the store
-        # index — the box name is already said once, in the sentence this list sits inside
-        # (D259).
-        _, _view = join.box_view(inventory, box)
-        for at, other_key, other in inventory.records_in(box):
-            if at <= int(index):
-                continue
-            movers.append((at, other_key, other))
-            # A LISTED COPY ABOVE IS NO BLOCKER: no file and no record names its position, so
-            # the shift moves its record and leaves the listing where it was (D10 ruling 1).
-            if other.state in master.TERMINAL_STATES:
-                where = join.place_within_box(_view, box, at)
-                gone = (
-                    f"retired: {other.retire_reason}"
-                    if other.state == master.RETIRED
+        movers: List[Tuple[int, str, master.Card]] = [
+            (at, other_key, other) for at, other_key, other in inventory.records_in(box) if at > int(index)
+        ]
+        # A LISTED COPY ABOVE IS NO BLOCKER: no file and no record names its position, so
+        # the shift moves its record and leaves the listing where it was (D10 ruling 1).
+        blockers = [other for _at, _key, other in movers if other.state in master.TERMINAL_STATES]
+        if blockers:
+            # Each reads "Section n, Card m", never the store index — the box name is already
+            # said once, in the sentence this list sits inside (D259).
+            stood = _departed_places(inventory, box, blockers)
+            gone = [
+                f"{stood[other.key]} is " + (
+                    f"retired: {other.retire_reason}" if other.state == master.RETIRED
                     else "moved" if other.state == master.MOVED
                     else "sold"
                 )
-                blockers.append((at, f"{where} is {gone}"))
-        if blockers:
-            blockers.sort()
-            named = "; ".join(text for _, text in blockers[:8])
+                for other in blockers[:8]
+            ]
+            named = "; ".join(gone)
             more = f"; and {len(blockers) - 8} more" if len(blockers) > 8 else ""
+            remedy, data = _blocked_remedy(store, inventory, [other for _at, _key, other in movers], stood)
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "renumber_blocked",
                 f"Deleting {join.said_place(inventory, box, index)} would renumber every higher card in the box, and that is blocked: {named}{more}. "
-                "A sold or retired card above it keeps its place on record. Undo a mistaken sale or "
-                "retirement, or leave the gap.",
+                f"{remedy}",
+                data=data,
             )
         movers.sort()
         # The removed card and every card that would slide must be out of every paid read.
@@ -5344,6 +5609,47 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
     raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
 
 
+def _left_data(how: str, card: master.Card) -> dict:
+    """The refusal data that names the card a move was refused over, at the place where its record stands."""
+    return {"left": {"how": how, "box": int(card.box), "index": int(card.index), "cid": card.cid, "name": card.name}}
+
+
+def _refuse_move_of_departed(inventory: master.Inventory, key: str, box: int, index: int) -> None:
+    """A card that left (sold, retired or moved) does not move.
+
+    A move route asks this BEFORE it reads the section it aims at: "that section is gone" reads as a card
+    that stays where it is, and a card that left is not there. The card is named in the refusal's data,
+    so the box sheet, which moves many cards, can name it and lead to it. A moved card is named where
+    it stands now, and not at all where its links lead to no card.
+    """
+    card = inventory.cards[key]
+    if card.state == master.SOLD:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_sold",
+            f"{join.said_place(inventory, box, index)} is sold, so it cannot be changed here. "
+            "If the sale was a mistake, undo it first, then try again.",
+            data=_left_data(card.state, card),
+        )
+    if card.state == master.RETIRED:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_retired",
+            f"{join.said_place(inventory, box, index)} is retired ({card.retire_reason}), so it already left the inventory. "
+            "If it is back in the box, undo the retirement first, then try again.",
+            data=_left_data(card.state, card),
+        )
+    if card.state == master.MOVED:
+        end = _moved_card_stands_at(inventory, box, index)
+        there = None if end is None else inventory.cards[end]
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_moved",
+            _moved_marker_words(inventory, box, index, card, "Use the card at {at} instead."),
+            data=None if there is None else _left_data("moved" if master.is_on_hand(there) else there.state, there),
+        )
+
+
 def _move_one(
     snapshot,
     inventory: master.Inventory,
@@ -5352,12 +5658,13 @@ def _move_one(
     index: int,
     to_box: int,
     slot: Optional[Tuple[int, float]] = None,
+    one_card: bool = False,
 ) -> dict:
     """One card's whole move, against an ALREADY-OPEN snapshot. `do_move_card`'s body,
     lifted out so `do_move_cards` can call it in a loop inside ONE `Store.write()` — the
     same reason `_sell` is snapshot-only rather than opening its own session.
 
-    THE STATE CHECKS ARE ROUTE-LEVEL, NOT `Inventory.move_card`'s, mirroring
+    THE STATE CHECKS (`_refuse_move_of_departed`) ARE ROUTE-LEVEL, NOT `Inventory.move_card`'s, mirroring
     `do_remove_card`'s three-way check rather than leaning on the generic `CardDeparted`
     that method itself raises as a backstop. The reason is the same one every other
     terminal-state refusal in this file gives: a person reading `card_sold` knows to send
@@ -5383,32 +5690,12 @@ def _move_one(
     remainder: this takes the box out of the photograph's address and leaves it in the
     queues' key, which `docs/specs/stable-card-id.md` §4 says is not this PR's to move.
     """
-    card = inventory.cards[key]
-    if card.state == master.SOLD:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_sold",
-            f"{join.said_place(inventory, box, index)} is sold, so it cannot be changed here. "
-            "If the sale was a mistake, undo it first, then try again.",
-        )
-    if card.state == master.RETIRED:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_retired",
-            f"{join.said_place(inventory, box, index)} is retired ({card.retire_reason}), so it already left the inventory. "
-            "If it is back in the box, undo the retirement first, then try again.",
-        )
-    if card.state == master.MOVED:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_moved",
-            f"{join.said_place(inventory, box, index)} was already moved to {card.moved_to}. Use the card at {card.moved_to} instead.",
-        )
+    _refuse_move_of_departed(inventory, key, box, index)
     # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
     _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
 
     _refuse_unmoved_photos(inventory)
-    tombstone, transplant = inventory.move_card(key, to_box, slot=slot)
+    tombstone, transplant = inventory.move_card(key, to_box, slot=slot, one_card=one_card)
     new_key = transplant.key
 
     # THE TRANSPLANT KEEPS THE NAME AND THEREFORE THE PATH. `move_card` hands it this card's
@@ -5509,18 +5796,52 @@ def _move_built_on(store: Store, key: str, new_key: str) -> Optional[str]:
     return None
 
 
-def _arrival_layout(store: Store, key: str, new_key: str):
-    """The layout `to_box` had when the card arrived, off the move's own arrival line, or None
-    for a move recorded before that line carried one (or an unreadable history)."""
+def _move_still_undoable(store: Store, inventory: master.Inventory, tomb: master.Card) -> bool:
+    """Would the move's undo still go through, and put all of the move back? Read by a refusal
+    before it says to undo one, so it never points at a press that cannot work or does part of
+    the job. That press takes back one card, so only a one-card move passes: it would leave the
+    other cards of a larger move where they went, and a Map move's dividers and names with them.
+    The rest are the three tests `_unmove_one` makes."""
+    new_key = str(tomb.moved_to)
+    if not tomb.moved_to or new_key not in inventory.cards or _move_built_on(store, tomb.key, new_key):
+        return False
+    if not _arrival_line(store, tomb.key, new_key).get("one_card"):
+        return False
+    transplant = inventory.cards[new_key]
+    newest = inventory.next_index(transplant.box) - 1
+    return int(transplant.index) == newest and not inventory.divider_put_behind(
+        transplant, _arrival_layout(store, tomb.key, new_key)
+    )
+
+
+def _moves_that_unwind(
+    store: Store, inventory: master.Inventory, above: Sequence[master.Card]
+) -> Tuple[List[master.Card], List[master.Card]]:
+    """The moved cards in `above`, split into those Undo Move takes back and those it never
+    can. At most one can be taken back, because a later move out of a box builds on every
+    earlier one (`_move_built_on`)."""
+    moved = [card for card in above if card.state == master.MOVED]
+    undoable = [card for card in moved if _move_still_undoable(store, inventory, card)]
+    return undoable, [card for card in moved if card not in undoable]
+
+
+def _arrival_line(store: Store, key: str, new_key: str) -> dict:
+    """The line the move of `key` wrote where the card arrived, or {} for an unreadable history."""
     try:
         events = store.history_at(new_key)
     except (files.StoreError, OSError, ValueError):
-        return None
+        return {}
     for event in reversed(events):
         if event.get("position") == new_key and event.get("moved_from") == key:
-            sections = event.get("sections")
-            return sections if isinstance(sections, list) else None
-    return None
+            return event
+    return {}
+
+
+def _arrival_layout(store: Store, key: str, new_key: str):
+    """The layout `to_box` had when the card arrived, off the move's own arrival line, or None
+    for a move recorded before that line carried one (or an unreadable history)."""
+    sections = _arrival_line(store, key, new_key).get("sections")
+    return sections if isinstance(sections, list) else None
 
 
 def _unmove_one(snapshot, store: Store, box: int, index: int) -> dict:
@@ -5533,7 +5854,9 @@ def _unmove_one(snapshot, store: Store, box: int, index: int) -> dict:
     inventory = snapshot.inventory
     key = master.position_key(box, index)
     card = inventory.cards[key]
-    if card.state != master.MOVED or not card.moved_to:
+    if card.state == master.MOVED and _moved_card_stands_at(inventory, box, index) is None:
+        raise BadRequest(HTTPStatus.CONFLICT, "move_built_on", _moved_marker_words(inventory, box, index, card, ""))
+    if card.state != master.MOVED:
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "not_moved",
@@ -5629,9 +5952,10 @@ def do_move_card(box: int, index: int, payload: dict) -> dict:
     with Store().write() as snapshot:
         inventory = snapshot.inventory
         inventory.aimed_card(box, index, payload.get("cid"))
+        _refuse_move_of_departed(inventory, key, box, index)
         result = _move_one(
             snapshot, inventory, key, box, index, to_box,
-            slot=_section_slots(inventory, to_box, aim, 1)[0],
+            slot=_section_slots(inventory, to_box, aim, 1)[0], one_card=True,
         )
         result["card"] = _card_row(
             inventory, result["new_box"], result["new_index"],
@@ -5688,9 +6012,10 @@ def do_move_cards(box: int, payload: dict) -> dict:
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
-        # A ticked list is aimed card by card. `null` names the box, not a card.
+        # A ticked list is aimed card by card. `null` names the box, not a card. `or_left`: a card that moved since
+        # it was ticked passes the aim and is refused below as moved, so the sheet can say where it is now.
         if raw_indices is not None:
-            inventory.aimed_cards(box, [int(v) for v in raw_indices], payload.get("cid"))
+            inventory.aimed_cards(box, [int(v) for v in raw_indices], payload.get("cid"), or_left=True)
         if raw_indices is None:
             wanted = sorted(
                 at
@@ -5711,13 +6036,19 @@ def do_move_cards(box: int, payload: dict) -> dict:
             )
         # IN THE BOX'S ORDER (D294), so the cards land at the destination as they stood.
         wanted = sorted(wanted, key=inventory.box_order(box).of)
+        for at in wanted:
+            _refuse_move_of_departed(inventory, master.position_key(box, at), box, at)
         # THE TAIL IS READ ONCE, and each card takes the next slot, so they land in the
         # order sent and the lock is held for one read of the box, not one per card.
         slots = _section_slots(inventory, to_box, aim, len(wanted))
         results = []
         for at, slot in zip(wanted, slots):
             key = master.position_key(box, at)
-            results.append(_move_one(snapshot, inventory, key, box, at, to_box, slot=slot))
+            results.append(
+                _move_one(
+                    snapshot, inventory, key, box, at, to_box, slot=slot, one_card=len(wanted) == 1
+                )
+            )
 
     return {
         "box": int(box),
@@ -6045,9 +6376,7 @@ def _record_move(
         SECTIONS_MOVED, None, move=move_id, kind=kind, box=int(box), to_box=int(to_box),
         created=created, moved=moved, undo=undo, after=after,
     )
-    rows = [_box_row(snapshot, box)]
-    if int(to_box) != int(box):
-        rows.append(_box_row(snapshot, to_box))
+    rows = _box_rows(snapshot, [box] if int(to_box) == int(box) else [box, to_box])
     return {
         "move": move_id,
         "box": int(box),
@@ -6116,6 +6445,7 @@ def _move_sections_core(
     chosen = list(range(first, last + 1))
     slots = [at for j in chosen for at in sections[j - 1]["slots"]]
     on_hand = [at for at in slots if inventory._on_hand(box, at)]
+    present = set(on_hand)
     if not on_hand:
         raise BadRequest(
             HTTPStatus.CONFLICT, "section_empty",
@@ -6189,7 +6519,7 @@ def _move_sections_core(
             items += [
                 ("card", next(arrived))
                 for at in sections[j - 1]["slots"]
-                if at in set(on_hand)
+                if at in present
             ]
         inventory.drop_sections(box, chosen)
         landed = inventory.place(
@@ -6247,8 +6577,10 @@ def do_move_sections_batch(payload: dict) -> dict:
     2026-09-26). One drag saves nothing; a whole edit-mode draft applies as ONE store
     transaction, or none of it does (D88).
 
-    `digests` is `{box: content_digest}` for every box the draft touched, read (with
-    `?with_digest=1`) when the owner pressed `Edit layout`. `content_digest` is
+    `digests` is `{box: content_digest}` for the boxes the map drew, read (with
+    `?with_digest=1`) when the owner pressed `Edit layout`. ONLY THE BOXES THE MOVES NAME are
+    compared, put into the undo and answered (D264): a change in any other box blocks neither
+    this press nor its undo. `content_digest` is
     `_layout_digest` — ONLY what a layout move depends on (the owner's ruling, 2026-09-27:
     "Only layout changes"): the box's own dividers, and each card's identity, order key,
     section and state. `layout_token` alone is BLIND TO A CARD (the strict review's first
@@ -6256,8 +6588,8 @@ def do_move_sections_batch(payload: dict) -> dict:
     nothing about the section's own divider list. `_box_digest` — every field of every
     record — went too far the other way (the re-review's finding, 2026-09-28): a note,
     photo, SKU or price edit changes it too, refusing a draft over a fact no layout move
-    reads. `_layout_digest` sits between the two on purpose. Every digest is checked against
-    the box's CURRENT one before a single write happens — a card captured, sold, retired,
+    reads. `_layout_digest` sits between the two on purpose. Each named box's digest is checked
+    against its CURRENT one before a single write happens — a card captured, sold, retired,
     removed or moved still refuses the WHOLE draft with `draft_stale`; a note, photo, SKU or
     price edit does not. `moves` is the ordered list of section moves the draft recorded,
     each the same shape `first`..`last`, `to_box`/`new_box`, `before` that a single move
@@ -6279,11 +6611,21 @@ def do_move_sections_batch(payload: dict) -> dict:
         )
     with Store().write() as snapshot:
         inventory = snapshot.inventory
+        named = {
+            number
+            for move in moves if isinstance(move, dict)
+            for field in ("box", "to_box")
+            if (number := master.int_or_none(move.get(field))) is not None
+        }
+        drawn: Set[int] = set()
         for box_text, digest in digests.items():
             try:
                 box_number = int(box_text)
             except (TypeError, ValueError):
                 raise BadRequest(HTTPStatus.BAD_REQUEST, "draft_invalid", "A box in the draft is not a number.") from None
+            drawn.add(box_number)
+            if box_number not in named:
+                continue
             if inventory.box(box_number) is None:
                 raise BadRequest(
                     HTTPStatus.CONFLICT, "draft_stale",
@@ -6301,8 +6643,8 @@ def do_move_sections_batch(payload: dict) -> dict:
                     f"{inventory.box_title(box_number)}'s cards changed since the map was "
                     f"drawn, so nothing was moved. The map shows it as it is now.",
                 )
-        pre_state = {int(k): _box_state(inventory, int(k)) for k in digests}
-        touched: set = set(pre_state)
+        pre_state: Dict[int, Optional[dict]] = {}
+        touched: Set[int] = set()
         pairs: List[List[object]] = []
         created_boxes: List[int] = []
         receipt_steps: List[str] = []
@@ -6323,10 +6665,18 @@ def do_move_sections_batch(payload: dict) -> dict:
                 move_box = int(move.get("box"))
             except (TypeError, ValueError):
                 raise BadRequest(HTTPStatus.BAD_REQUEST, "draft_invalid", "Each move needs the box it starts from.") from None
+            # EACH BOX'S STATE FROM BEFORE THE FIRST MOVE THAT REACHES IT, which is what undo
+            # puts back. A box this draft made has none.
+            for number in (move_box, master.int_or_none(move.get("to_box"))):
+                if (
+                    number is not None and number not in pre_state and number not in created_boxes
+                    and inventory.box(number) is not None
+                ):
+                    pre_state[number] = _box_state(inventory, number)
             if move_kind == "section":
                 _reject_unknown(move, MOVE_BATCH_SECTION_STEP_FIELDS)
                 # THE DIGESTS ARE A SECTION STEP'S AIM, so a box the draft never drew has none.
-                if inventory.box(move_box) is not None and move_box not in pre_state and move_box not in created_boxes:
+                if inventory.box(move_box) is not None and move_box not in drawn and move_box not in created_boxes:
                     raise BadRequest(
                         HTTPStatus.CONFLICT, "draft_stale",
                         f"{inventory.box_title(move_box)} was not on the map as drawn, so nothing was moved. "
@@ -6359,19 +6709,30 @@ def do_move_sections_batch(payload: dict) -> dict:
         heading = (
             "1 change to make." if len(moves) == 1 else f"{len(moves)} changes to make."
         )
-        rows = [_box_row(snapshot, n) for n in sorted(touched) if inventory.box(n) is not None]
-        return {
-            "move": move_id, "box": None, "to_box": None,
-            "created": created_boxes[0] if len(created_boxes) == 1 else (created_boxes or None),
-            "moved": moved_total, "landed": [], "boxes": rows,
-            "receipt": {
-                "heading": heading, "steps": receipt_steps, "renumbered": renumbered_all,
-                "owed": _owed_line(snapshot, moved_all),
-                "next_capture": [
-                    line for n in last_boxes if (line := _next_capture_line(inventory, n))
-                ],
-            },
+        receipt = {
+            "heading": heading, "steps": receipt_steps, "renumbered": renumbered_all,
+            "owed": _owed_line(snapshot, moved_all),
+            "next_capture": [
+                line for n in last_boxes if (line := _next_capture_line(inventory, n))
+            ],
         }
+    return {
+        "move": move_id, "box": None, "to_box": None,
+        "created": created_boxes[0] if len(created_boxes) == 1 else (created_boxes or None),
+        "moved": moved_total, "landed": [], "boxes": _rows_after_commit(sorted(touched)),
+        "receipt": receipt,
+    }
+
+
+def _rows_after_commit(boxes: Sequence[int]) -> List[dict]:
+    """The touched boxes' rows for a write that is already committed, built off a fresh read so
+    the store's lock is not held meanwhile. A read that fails here must not answer the write as
+    failed: the rows go back empty, and the screen reads the boxes itself."""
+    try:
+        return _box_rows(Store().read(), boxes)
+    except Exception as exc:  # noqa: BLE001 — the write stands whatever the read raised
+        files.log_cause("rows after a committed move", exc)
+        return []
 
 
 def _parse_range_move(
@@ -6613,7 +6974,10 @@ def do_undo_section_move(payload: dict) -> dict:
         # its answer land on the wrong record, so the undo refuses, as the move itself does.
         touched_keys = [key for pair in undo.get("pairs") or [] for key in pair[:2]]
         _refuse_being_read(snapshot, touched_keys, "A card this undo would move back", "Undo it", "put back")
-        for tomb_key, new_key, state, state_at, photo in undo.get("pairs") or []:
+        # LAST HOP FIRST. One draft can carry a card across boxes twice, and the second hop's
+        # key is where the first hop's card stands only once the second is put back.
+        pairs = undo.get("pairs") or []
+        for tomb_key, new_key, state, state_at, photo in reversed(pairs):
             arrived = inventory.cards[new_key]
             tomb = inventory.cards[tomb_key]
             tomb.state = state
@@ -6636,6 +7000,13 @@ def do_undo_section_move(payload: dict) -> dict:
             cached = snapshot.cache.entries.pop(new_key, None)
             if cached is not None:
                 snapshot.cache.entries[tomb_key] = cached
+        # A STATE LINE AT EACH OLD KEY THAT SURVIVES, as `Inventory.unmove_card` writes. The
+        # last line there was `moved`, and a later sale or retirement could not be undone.
+        hopped_through = {pair[1] for pair in pairs}
+        for tomb_key, new_key, *_ in pairs:
+            if tomb_key not in hopped_through:
+                card = inventory.cards[tomb_key]
+                inventory._log(str(card.state), tomb_key, moved_back_from=new_key, run=card.run)
         for number_text, saved in restores.items():
             if not saved:
                 continue
@@ -6653,8 +7024,7 @@ def do_undo_section_move(payload: dict) -> dict:
                 del inventory.boxes[str(int(created))]
         touched_boxes = sorted({int(n) for n in restores} | ({box} if box is not None else set()) | ({to_box} if to_box is not None else set()))
         inventory._log(SECTIONS_MOVE_UNDONE, None, move=move_id, box=box, to_box=to_box, touched=touched_boxes)
-        rows = [_box_row(snapshot, n) for n in touched_boxes if inventory.box(n) is not None]
-    return {"move": move_id, "undone": True, "boxes": rows}
+    return {"move": move_id, "undone": True, "boxes": _rows_after_commit(touched_boxes)}
 
 
 def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
@@ -6944,16 +7314,16 @@ def _reclaimable(inventory: master.Inventory, box: int) -> Tuple[list, list]:
     for at, key, card in inventory.records_in(box):
         if card.state != master.SOLD:
             continue
-        if card.photo_reclaimed_at:
-            reclaimed.append((at, key, card))
-            continue
         path = own_photo_for(inventory, card)
-        if path is None:
-            continue
         try:
-            size = path.stat().st_size
+            size = None if path is None else path.stat().st_size
         except OSError:
+            size = None
+        if size is None:
+            if card.photo_reclaimed_at:
+                reclaimed.append((at, key, card))
             continue
+        # A marked card whose file is still there is a reclaim that stopped partway.
         reclaimable.append((at, key, card, path, size))
     return reclaimable, reclaimed
 
@@ -7010,12 +7380,13 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
     box. The digest on the record is what keeps the history able to say what was there, and
     what a dispute about which copy sold can still be answered with.
 
-    FILES GO INSIDE THE LOCK, AFTER THE RECORDS ARE MARKED, PHOTO ONLY. The sidecar stays: it
-    is a few hundred bytes of the operator's own claims and `identify.sidecar.scan` keys on
-    the photograph, so a sidecar with no photograph beside it is inert. A crash after some
-    unlinks leaves records marked for photographs that are gone — which is exactly what the
-    records say — and records unmarked for photographs still there, which the next press
-    finishes; `_unlink` treats absence as no failure, so a retry is safe.
+    THE RECORDS COMMIT FIRST, THEN THE FILES GO, PHOTO ONLY. The sidecar stays: it is a few
+    hundred bytes of the operator's own claims and `identify.sidecar.scan` keys on the
+    photograph, so a sidecar with no photograph beside it is inert. A stop partway through the
+    unlinks leaves records marked for photographs still on disk, which `_reclaimable` counts
+    again and the next press finishes. No photograph is ever gone without its record saying so.
+    A photograph that cannot be read has no digest to keep, so it is kept, named in
+    `unreadable`, and the rest are reclaimed.
 
     NO UNDO, AND IT GATES. The bytes are gone and the card is not in your hand, so this sits
     with the whole-box delete under docs/DESIGN.md's "genuinely destructive actions may still
@@ -7049,14 +7420,24 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
                 "and cards on hand need theirs for the pull preview.",
             )
 
-        freed = 0
-        keys = []
-        for _at, key, _card, path, size in reclaimable:
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            inventory.record_photo_reclaimed(key, sha256=digest, size=size)
-            if _unlink(path):
-                freed += size
-            keys.append(key)
+        going = []
+        unreadable = []
+        for _at, key, card, path, size in reclaimable:
+            if not card.photo_reclaimed_at:
+                try:
+                    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                except OSError as exc:
+                    files.log_cause("photo reclaim", exc)
+                    unreadable.append(key)
+                    continue
+                inventory.record_photo_reclaimed(key, sha256=digest, size=size)
+            going.append((key, path, size))
+
+    freed = 0
+    for _key, path, size in going:
+        if _unlink(path):
+            freed += size
+    keys = [key for key, _path, _size in going]
 
     return {
         "box": int(box),
@@ -7064,6 +7445,7 @@ def do_reclaim_box_photos(box: int, payload: dict) -> dict:
         "bytes": freed,
         "keys": keys,
         "already_reclaimed": len(already),
+        "unreadable": unreadable,
     }
 
 
@@ -7202,7 +7584,13 @@ def do_delete_box(box: int) -> dict:
         buried = 0
         box_name = registered.name if registered is not None else None
         holders = _holder_map(snapshot.ledger)  # once, not one ledger walk per card (D88)
+        _unlink_moves_into(inventory, {card_key: card for _at, card_key, card in holds})
         for at, card_key, card in holds:
+            # A SALE OUTLIVES ITS CARD RECORD (`Listing.buried_sales`): it still counts against
+            # what was sent, so no copy is offered or held back because its drawer went.
+            listing = inventory.listings.get(card.sku) if card.sku and card.state == master.SOLD else None
+            if listing is not None:
+                listing.buried_sales = [*listing.buried_sales, card.state_at]
             photo = own_photo_for(inventory, card)
             if card.state in master.TERMINAL_STATES:
                 # THE CARD'S NAME IS THE DIGEST, SO THIS RARELY READS A FILE ANY MORE. The
@@ -7324,6 +7712,7 @@ def _departed_row(
     left_at,
     how,
     box,
+    bid,
     index,
     box_name,
     name,
@@ -7351,6 +7740,8 @@ def _departed_row(
         "left_at": left_at,
         "how": how,
         "box": box,
+        # THE DRAWER'S OWN ID (D145): the number beside it is handed to a later drawer.
+        "bid": bid,
         "index": index,
         "box_name": box_name,
         "name": name,
@@ -7437,6 +7828,7 @@ def do_graveyard(buried_only: bool = False) -> dict:
                     left_at=card.state_at,
                     how=card.state,
                     box=int(card.box),
+                    bid=registered.bid if registered is not None else None,
                     index=int(card.index),
                     box_name=registered.name if registered is not None else None,
                     name=card.name,
@@ -7467,6 +7859,7 @@ def do_graveyard(buried_only: bool = False) -> dict:
                 left_at=event.get("state_at"),
                 how=event.get("state"),
                 box=event.get("box"),
+                bid=event.get("bid"),
                 index=event.get("index"),
                 box_name=event.get("box_name"),
                 name=event.get("name"),
@@ -8508,6 +8901,8 @@ def _listing_decoration(card, skus: "Skus") -> Dict[str, object]:  # noqa: F821 
     listing = {
         "name": listing_name, "number": listing_number, "printed_total": listing_printed_total,
     }
+    if row.printing:  # omitted for a plain SKU: the screen draws no finish for one
+        listing["printing"] = row.printing
 
     shown_key = _read_number_key(strategy, card.number, card.printed_total)
     listing_key = _read_number_key(strategy, listing_number, listing_printed_total)
@@ -11181,7 +11576,7 @@ def _sell(
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                f"{join.said_place(snapshot.inventory, box, index)} was moved to {card.moved_to}. Mark the card at {card.moved_to} sold instead.",
+                _moved_marker_words(snapshot.inventory, box, index, card, "Mark the card at {at} sold instead."),
             )
         restored = master.SOLD
 
@@ -11534,7 +11929,7 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
                 raise BadRequest(
                     HTTPStatus.CONFLICT,
                     "card_moved",
-                    f"{join.said_place(snapshot.inventory, box, index)} was moved to {card.moved_to}. Retire the card at {card.moved_to} instead.",
+                    _moved_marker_words(snapshot.inventory, box, index, card, "Retire the card at {at} instead."),
                 )
             # `Inventory.retire` is the state write, the reason write and the history line
             # in one method — see its docstring for why the three must not come apart. The
@@ -11582,7 +11977,8 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
 
 
 def do_reshoot(box: int, index: int, payload: dict) -> dict:
-    """Replace the photo and sidecar at an existing position. The record is untouched.
+    """Replace the photo and sidecar at an existing position. The record is untouched, with one exception:
+    a set-aside card with no product that only the free reader had named goes back to `captured`.
 
     D26's SECOND HALF, AND NOT A DELETE, NOT A CAPTURE: a bad photograph discovered later
     than D10's undo can reach — undo walks back only the newest capture — previously had no
@@ -11655,7 +12051,7 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                f"{join.said_place(inventory, box, index)} was moved to {card.moved_to}. Re-shoot the card at {card.moved_to} instead.",
+                _moved_marker_words(inventory, box, index, card, "Re-shoot the card at {at} instead."),
             )
 
         holder = inventory.card_by_capture_id(capture_id)
@@ -11692,6 +12088,13 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
         held = snapshot.cache.get(key)
         if held is not None and held.engine == cache_mod.ENGINE_MATCHER and not held.cleared_by_human:
             del snapshot.cache.entries[key]
+            # A SET-ASIDE CARD WITH NO PRODUCT IS SHOT AGAIN BECAUSE ITS SHEET SAYS SO. The free reader takes
+            # a `captured` card only, so it goes back to that state: identified, it would be in no count.
+            from identify import sweep
+
+            if (capture_id != previous_capture_id and card.state == master.IDENTIFIED and not card.sku
+                    and sweep.aside().get(key) == (previous_capture_id or "")):
+                inventory.set_state(key, master.CAPTURED)
 
         # A MATCH AUDIT WARNING IS ABOUT THE OLD PHOTOGRAPH, and no join releases it
         # (`cmd_join.standing_audit`), so it goes with the bytes. An answered one stays.
@@ -13465,6 +13868,25 @@ def _box_row(
     }
 
 
+def _box_rows(
+    snapshot,
+    numbers: Iterable[int],
+    filters: Optional[Dict[str, Optional[str]]] = None,
+    hide_sold: bool = False,
+) -> List[dict]:
+    """Several boxes, off one `_Places` walk and one `_shelf_and_backing` count, so every row
+    counts its stood-down copies. `_box_row` on its own counts every held SKU again for each
+    box, and each count scans the cards."""
+    inventory = snapshot.inventory
+    places = _Places(inventory)
+    held = _shelf_and_backing(snapshot, None, by_sku=run_resolve._cards_by_sku(inventory))
+    return [
+        _box_row(snapshot, box, places, filters=filters, hide_sold=hide_sold, held=held)
+        for box in numbers
+        if inventory.box(box) is not None or _box_holds_cards(inventory, box)
+    ]
+
+
 def _boxes_named(inventory: master.Inventory) -> List[int]:
     """Every box number a card names, ascending — refusing on a record whose box is not one.
 
@@ -13555,14 +13977,8 @@ def do_boxes(
     if active:
         filters = active
 
-    places = _Places(inventory)
     cells = _facet_cells(inventory)
-    by_sku = run_resolve._cards_by_sku(inventory)
-    held = _shelf_and_backing(snapshot, None, by_sku=by_sku)
-    rows = [
-        _box_row(snapshot, box, places, filters=filters, hide_sold=hide_sold, held=held)
-        for box in sorted(numbers)
-    ]
+    rows = _box_rows(snapshot, sorted(numbers), filters=filters, hide_sold=hide_sold)
     if with_digest:
         for row in rows:
             row["content_digest"] = _layout_digest(inventory, int(row["box"]))
@@ -13714,14 +14130,20 @@ def do_put_box(box: int, payload: dict) -> dict:
             # THE FRONT OF THE BOX IS INDEX 1 WHATEVER HAS SOLD OUT OF IT, which is what
             # keeps `check_sections`' own rule — a layout starts at 1, because there is no
             # card before the front of a box — true when card 1 itself has left.
-            # AN UNCHANGED START KEEPS ITS STORED DIVIDER (the R5 review). The editor sends
-            # every start it was seeded with, and an EMPTY section shares the start of the
-            # section after it, so mapping both back through the cards gave one key twice and
-            # the save was refused. A start the operator did not touch is the divider that is
-            # already there; only an edited start is mapped through the cards.
+            # AN UNCHANGED START KEEPS ITS STORED DIVIDER (the R5 review), whatever place it now
+            # takes in the list: one divider added or removed moves every later one along. An
+            # EMPTY section shares the start of the section after it, so where fewer of one
+            # start are sent than are stored, the LAST ones stay: they hold the cards. Only an
+            # edited start is mapped through the cards.
             stored = list(inventory.sections_for(box))
             seeded = [int(d["start"]) for d in _box_row(snapshot, box)["sections_detail"]]
-            keep = stored if len(stored) == len(seeded) else []
+            unchanged: Dict[int, List[float]] = {}
+            if len(stored) == len(seeded):
+                for start, divider in zip(seeded, stored):
+                    unchanged.setdefault(start, []).append(divider)
+            for start, dividers in unchanged.items():
+                sent = sum(1 for k in sections if k == start)
+                unchanged[start] = dividers[max(0, len(dividers) - sent):]
             occupied = _Places(inventory).occupied(box)
             if occupied is not None:
                 # IN ORDER SPACE (D294): the dividers are stored as orders.
@@ -13730,9 +14152,9 @@ def do_put_box(box: int, payload: dict) -> dict:
                 in_order = tuple(order.of(i) for i in occupied)
                 sections = master.check_sections(
                     [
-                        keep[at] if keep and at < len(seeded) and seeded[at] == k
+                        unchanged[k].pop(0) if unchanged.get(k)
                         else join.divider_index(k, in_order, gone)
-                        for at, k in enumerate(sections)
+                        for k in sections
                     ]
                 )
             inventory.set_sections(box, sections)
@@ -14738,14 +15160,16 @@ def _walk_plan_take(
     # shelf. `condition` falls back to the listing's own recorded condition the same way.
     positions = inventory.positions_for_sku(take.sku)
     listing = inventory.listings.get(take.sku)
+    condition = _agreed(record.condition for record in positions) or (listing.condition if listing is not None else None)
     return {
         "sku": take.sku,
         "name": name,
         "number_display": number_display,
         "set": _agreed(record.set_name for record in positions),
         "rarity": _agreed(record.rarity for record in positions),
-        "condition": _agreed(record.condition for record in positions)
-        or (listing.condition if listing is not None else None),
+        "condition": condition,
+        # The walk's copies come from a route with no listing facts, so the take says the printing its head draws.
+        "printing": split_condition(condition or "")[1],
         "wanted": take.wanted,
         "for": _walk_plan_refs(ledger, take.orders, take.sku),
         "copies": rows,
@@ -18302,6 +18726,15 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return self._json(
                     HTTPStatus.OK, pipeline_routes.do_pricing_ticks(self._body())
                 )
+            match = _SUBMISSION_UNREADABLE_RE.match(path)
+            if match:
+                # Free a live claim the store cannot read, and the way back.
+                handler = (
+                    pipeline_routes.do_release_unreadable_submission
+                    if match.group(2) == "release"
+                    else pipeline_routes.do_restore_unreadable_submission
+                )
+                return self._json(HTTPStatus.OK, handler(match.group(1), self._body()))
             match = _SUBMISSION_RELEASE_RE.match(path)
             if match:
                 # THE NAMED WAY OUT OF A STUCK CLAIM (D174). It spends

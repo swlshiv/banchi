@@ -64,6 +64,19 @@
   gap: var(--bn-1);
 }
 
+/* The press's two resting labels share one cell (the `.send-toggle` pattern), so the press keeps
+   one width when a take-off becomes owed or is sent, and the doors beside it hold still. */
+.send-press .send-toggle { justify-items: center; }
+
+/* A receipt with ONE file link keeps the link beside its sentence where the kit would move a
+   compact notice's action to a second row (the `.send-suggestions` rule), so the receipt does not
+   grow for the link. Two links take their own line, so the receipt's presses stay side by side. */
+@media (min-width: 640px) and (max-width: 1023px), (min-width: 640px) and (hover: none) and (pointer: coarse) {
+  .send-one-file.bn-notice-compact .bn-notice-text { grid-column: 2; }
+  .send-one-file.bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 1; }
+  .send-standing .bn-notice-action .send-files:has(a + a) { flex-basis: 100%; }
+}
+
 /* The Staged warning under a checked receipt's sentence (F3): the notice's own body text. */
 .send-staged {
   margin: var(--bn-1) 0 0;
@@ -97,10 +110,33 @@
   color: var(--bn-ink-3);
   font-variant-numeric: tabular-nums;
 }
+/* On a warn notice's ground the quieter ink is under the contrast floor in dark. */
+.send-unfiled .send-figure {
+  color: var(--bn-ink-2);
+}
 
 .send-more {
   color: var(--bn-ink-3);
 }
+
+/* ON A RECEIPT'S TINT the muted ink falls under 4.5:1 in dark, so both take the notice's own color.
+   The owed line's rows are in a list that floats on the surface, where the muted ink reads. */
+.send-standing:not(.send-owed) :is(.send-figure, .send-more) {
+  color: inherit;
+}
+
+/* EVERY CARD OF A LIST IS NAMED, in a box that scrolls, so the sticky bar stays short. ITS EDGE IS DRAWN: a name cut
+   by it reads as more to scroll to. */
+.send-names-all {
+  max-height: min(24vh, 12rem);
+  margin-top: var(--bn-1);
+  padding: var(--bn-1) var(--bn-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--bn-line-strong);
+  border-radius: var(--bn-r);
+}
+.send-names-all > .send-names { margin: 0; }
 
 /* ON A PHONE ONLY THE PRESS STAYS ON THE FIRST LINE (UX-007). The two quiet doors take the
    whole width beneath it, so the send is never pushed off the line by its siblings. */
@@ -223,10 +259,12 @@
 /* A LIST UNDER A NOTICE FOLDS AWAY (D313): closed it is one button and the panel holds that size. Open,
    the list floats over the worklist in its own scroll box under half a viewport, so nothing
    below it moves. */
-.send-moves {
+.send-moves,
+.send-older {
   position: relative;
 }
-.send-moves .send-names {
+.send-moves .send-names,
+.send-older-list {
   position: absolute;
   inset: 100% 0 auto 0;
   z-index: 5;
@@ -240,8 +278,28 @@
   border-radius: var(--bn-r-lg);
   box-shadow: var(--bn-shadow-2);
 }
-.send-moves .send-names[hidden] {
+.send-moves .send-names[hidden],
+.send-older-list[hidden] {
   display: none;
+}
+
+/* THE OLDER RECEIPTS OPEN BELOW THEIR PRESS, over the worklist: above it they would cover the drawn
+   receipts' presses. The bar is sticky, so the list is no taller than a stuck bar leaves of the window,
+   and a bar too tall to leave 8rem takes the list up by the shortfall, where it can still be reached. */
+.send-older-list {
+  display: grid;
+  align-content: start;
+  gap: var(--bn-2);
+  top: calc(100% - max(0px, var(--pricing-bar-h, 0px) + 8rem - 100vh));
+  max-height: min(40vh, 360px, max(8rem, 100vh - var(--pricing-bar-h, 0px)));
+}
+/* A PHONE'S BAR IS PINNED TO THE BOTTOM (`Pricing.css`), so there the list opens upward. */
+@media (max-width: 639px) {
+  .send-older-list {
+    inset: auto 0 100% 0;
+    margin: 0 0 var(--bn-1);
+    max-height: min(40vh, 360px);
+  }
 }
 
 /* The toggle's two labels share one box, so the wider sets the width in both states. */

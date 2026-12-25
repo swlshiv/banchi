@@ -1,0 +1,1 @@
+- ci-draft-runs-unit-tests: The strict compliance check reads a gap: the `checks` job runs `make unit` on a draft. It stays because `merge --ready` reads that step from the draft run (`merge.readyChecks` in `.github/stamp.json`, decision D136), so no Mac runs it again. Seen: 2026-12-25 x1

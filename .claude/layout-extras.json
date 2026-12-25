@@ -1,4 +1,5 @@
 {
+  "kind": "web",
   "kinds": {
     "app": {"path": "app"},
     "cli": {"path": "cli"},

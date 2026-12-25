@@ -56,14 +56,14 @@ A reuse and a fetch produce the same file, the same rows, the same SKUs, the sam
 
 **D76's unanimity rule is untouched.** This entry changes where the file lives, not how the scope is decided. The denominator widening, from *the cards in this box* to *the cards being joined*, belongs to the selection and arrives with it.
 
-**The cost of a widening was never priced. It is much closer to the wall than `MAX_BYTES`'s own comment believed.** One deliberate fetch of the whole Pokemon category:
+**The cost of a widening was never priced.** One deliberate fetch of the whole Pokemon category:
 
-| scope | bytes | rows | of `MAX_BYTES` |
-|---|---|---|---|
-| `ME01` alone, what 543 cards name | 238,482 | — | 0.7% |
-| the whole Pokemon category | **32,629,598** | 222,849 | **97.24%** |
+| scope | bytes | rows |
+|---|---|---|
+| `ME01` alone, what 543 cards name | 238,482 | — |
+| the whole Pokemon category | **32,629,598** | 222,849 |
 
-**903 KB of headroom, and a widening is 137x.** At the category's average of 148 KB per set, about six Pokemon set releases would make `tcg_export.fetch` refuse outright. The `MAX_BYTES` comment says the widest export read is about 1.5 MB. That is true of what has been read. It misleads about what can be asked for.
+**A widening is 137x.** `tcg_export.MAX_BYTES` is 128 MB. It is a backstop against a body that never ends, and it stands well past the widest whole category. A game's whole list is what the free reader files from, so a limit a real list can reach leaves its cards with no way in. The category grows about 148 KB per set.
 
 **This is a live hazard on the current tree, not only a future one.** A pokemon run with partial hints widens to `category` today, under D76's correct rule. It fetches 31.12 MB.
 

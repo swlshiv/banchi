@@ -9,6 +9,7 @@ import { readAfterWrite, recordSent } from './wireOrder'
 
 import type { MarkdownSku } from '../src/types'
 import { setViewport } from './phoneSwitch'
+import { expectPressesReach, expectPressesUnder } from './noticePresses'
 
 /* `#/pricing` AS A LENS OVER LIVE TCGPLAYER LISTINGS (D103): live listings are rows of the one list, with no tab (pricing-suggest spec, section 2; D277, Q6).
  *
@@ -139,12 +140,33 @@ async function open(
     answers?: Record<string, { value: string; at?: string }>
     /** What `GET /pipeline/trends-saved` answers: the strips the daily job saved (spec 7b, check 19). */
     saved?: { skus: Record<string, unknown>; note: unknown }
+    /** One batch behind the list, with this many of its cards waiting in Review. Default: no batch. */
+    queued?: number
   } = {},
 ): Promise<Wire[]> {
   const wire: Wire[] = []
   const skus = options.skus ?? [live()]
   const at = options.at ?? new Date(Date.now() - 60_000).toISOString()
   const asked = options.asked ?? { days: 7, rule: 'undercut:10' }
+  const batches =
+    options.queued === undefined
+      ? []
+      : [
+          {
+            run: '2026-08-30-box7-01',
+            path: '/tmp/runs/2026-08-30-box7-01',
+            box: 7,
+            box_name: 'Riftbound epics',
+            created_at: null,
+            live: false,
+            phase: 'emit',
+            joined: true,
+            collected: true,
+            counts: { skus: 1, cards_in: 3, queued_main: options.queued, queued_parked: 0 },
+            batch_ids: [],
+            usage: {},
+          },
+        ]
 
   await page.route(/\/pipeline\/markdowns\/[^/]+\/send$/, async (route) => {
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
@@ -311,7 +333,7 @@ async function open(
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          runs: [],
+          runs: batches,
           roster: [],
           skus: [],
           written_at: {},
@@ -336,7 +358,11 @@ async function open(
   )
 
   await page.route(/\/pipeline\/runs$/, async (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [] }) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: batches }) }),
+  )
+  /* One batch on the list has the screen read its detail, which no case here draws. */
+  await page.route(/\/pipeline\/runs\/2026-08-30-box7-01$/, async (route) =>
+    route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'not_found', message: 'No such batch.' } }) }),
   )
 
   /* THE PRICE-HISTORY CARD'S TWO READS: a price field in focus opens the card, which reads them. Not recorded in `wire`. */
@@ -1281,6 +1307,60 @@ for (const late of [
   })
 }
 
+/* BETWEEN A READ CHANGE AND THE LANDING OF ITS TABLE the other read's rows stand under the new stamp, so no press is on until it lands. */
+test('no press is on while the table of the read just opened has not landed', async ({ page }) => {
+  /* Dunsparce is under the floor and nobody answered it, so Mark down and the floor press each have a row. */
+  const skus = [live(), live({ sku: '8608464', name: 'Dunsparce', market: '0.20' })]
+  const wire = await open(page, { skus, answers: RIDES, applyFailure: { status: 503, code: 'store_unavailable' }, applyFailures: 1 })
+  const download = page.getByRole('button', { name: 'Download File' })
+  const send = sendCard(page).locator('.send-press')
+  const tryAgain = sendCard(page).getByRole('button', { name: 'Try again' })
+  const markDown = page.getByRole('button', { name: /^Mark down \d+$/ })
+  const cheap = page.getByRole('textbox', { name: 'Price for Dunsparce' })
+  const sheet = page.getByRole('dialog', { name: 'What to mark down' })
+  const bulk = sheet.locator('.pricing-sheet-presets button')
+  const change = page.getByRole('button', { name: 'Change', exact: true })
+  await download.click()
+  await expect(tryAgain, 'precondition: the first read holds a failed download').toBeVisible()
+  await goToLoadedRead(page, OTHER)
+
+  const held = gate()
+  let asked = false
+  await page.route(new RegExp(`/pipeline/markdowns/${STAMP}/table$`), async (route) => {
+    asked = true
+    await held.wait
+    await route.fallback()
+  })
+  await page.evaluate((hash) => (window.location.hash = hash), `#/pricing?markdown=${STAMP}`)
+  await expect.poll(() => asked, { message: 'the table of the first read is asked for' }).toBe(true)
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  const on = (name: string | RegExp) => sendCard(page).getByRole('button', { name, disabled: false })
+  await expect.soft(page.getByRole('button', { name: 'Download File', disabled: false }), 'Download File is held').toHaveCount(0)
+  await expect.soft(on(/^Send /), 'Send is held').toHaveCount(0)
+  await expect.soft(on('Try again'), 'Try again is held').toHaveCount(0)
+  /* The other read's rows are on screen: a bulk press would write their prices. */
+  await expect.soft(markDown, 'Mark down is held').toBeDisabled()
+  await change.click()
+  await expect(bulk.filter({ hasText: 'at the floor' }), 'precondition: the sheet has its floor press').toHaveCount(1)
+  for (const press of await bulk.all()) await expect.soft(press, `${await press.innerText()} is held`).toBeDisabled()
+  for (const press of await bulk.all()) await press.click({ force: true })
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await markDown.click({ force: true })
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect.soft(cheap, 'no held press wrote a price').toHaveValue('')
+  expect.soft(wire.filter((row) => row.method === 'PUT'), 'and none saved one').toHaveLength(0)
+
+  held.end()
+  await expect(download, 'control: once the table lands, the presses are on').toBeEnabled()
+  await expect(send).toBeEnabled()
+  await expect(tryAgain).toBeEnabled()
+  await change.click()
+  for (const press of await bulk.all()) await expect(press, 'control: each sheet press is on again').toBeEnabled()
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await markDown.click()
+  await expect(cheap, "control: Mark down writes once the table is the read's own").toHaveValue('18.00')
+})
+
 test('Reload on a read drops the failed press and file link of that read, and keeps those of the other', async ({ page }) => {
   /* Each read writes its file once, then fails: both reads hold a file link and a failed press. */
   await open(page, { answers: RIDES, applyFailure: { status: 503, code: 'store_unavailable' }, applyFailuresFrom: 3 })
@@ -1899,6 +1979,46 @@ for (const code of ['tcg_cookie_missing', 'tcg_session_expired']) {
   })
 }
 
+/* The status slot draws a notice as one line, save one whose presses take a row of their own. */
+test('a live read, a profile that signed out before its press: the status slot draws the choice under the sentence', async ({ page }) => {
+  const stillSignedIn = [
+    { label: 'Personal (Default)', folder: 'Default' },
+    { label: 'Work (Profile 4)', folder: 'Profile 4' },
+  ]
+  await page.route(/\/pipeline\/live-export$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message: 'No session.' } }) }),
+  )
+  await page.route(/\/session\/save$/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'no_chrome_login', message: "Chrome profile 'Shop' holds no TCGplayer sign-in.", data: { state: 'profiles', profiles: stillSignedIn } } }),
+    }),
+  )
+  await open(page, { queued: 19 })
+  await page.getByRole('button', { name: 'Read Again' }).click()
+  const notice = page.locator('.bn-status-slot > .bn-notice').filter({ has: page.locator('.bn-notice-code') })
+  await notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
+  await expect(notice.locator('.bn-notice-code'), 'control: the signed-out answer is in the status slot').toHaveText('no_chrome_login')
+  const presses = [...stillSignedIn.map((one) => one.label), 'Use Chrome’s Sign-in', 'Use a Copied Header']
+  for (const width of [1440, 820]) {
+    await setViewport(page, { width, height: 900 })
+    await expectPressesReach(page, notice, presses, `the status slot at ${width}`)
+    await expectPressesUnder(page, notice, `the status slot at ${width}`)
+    const stacked = await page.locator('.bn-status-slot > .bn-notice').evaluateAll((all) =>
+      all.map((one) => ({
+        says: one.textContent ?? '',
+        top: one.getBoundingClientRect().top,
+        bottom: one.getBoundingClientRect().bottom,
+        margin: getComputedStyle(one).marginTop,
+      })),
+    )
+    expect(stacked.map((one) => one.says.includes('cards wait in Review')), `control at ${width}: the Review notice stands over the sign-in notice`).toEqual([true, false])
+    expect.soft(stacked[1]!.top - stacked[0]!.bottom, `a gap parts the two notices at ${width} (px)`).toBeGreaterThan(0)
+    expect.soft(stacked[0]!.margin, `the notice with none over it has no top margin at ${width}`).toBe('0px')
+  }
+})
+
 /* The live read makes up this sentence itself, so neither the page's notice nor the sheet's calls it the
    server's words. */
 test('a read turned away by another refresh is said plainly, on the page and in the sheet', async ({ page }) => {
@@ -2027,6 +2147,24 @@ test('Mark down fills the rule price to the cent, and Send counts and sends exac
     { sku: '8608464', price: '4.50' },
   ])
   expect(sent.kind).toBeUndefined()
+})
+
+test('U after a mark-down takes the mark-down back, and leaves the price typed before it', async ({ page }) => {
+  await open(page, {
+    skus: [live({ sku: '8608859', name: 'Articuno', proposed: '18.00' }), live({ sku: '8608000', name: 'Kled', standing: 'refused', skip: 'too_young', proposed: null })],
+    counts: { considered: 2, offered: 1, deferred: 0, refused: 1 },
+  })
+  const articuno = page.getByRole('textbox', { name: 'Price for Articuno' })
+  const kled = page.getByRole('textbox', { name: 'Price for Kled' })
+  await kled.fill('3.00')
+  await kled.press('Tab')
+  /* The price history card of the field focus landed on can lie over the button, so the press is dispatched to it. */
+  await page.getByRole('button', { name: 'Mark down 1' }).dispatchEvent('click')
+  await expect(articuno, 'precondition: the mark-down filled the price').toHaveValue('18.00')
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()) // a key press in a field types
+  await page.keyboard.press('u')
+  await expect.soft(articuno, 'the newest change was the mark-down, so it is taken back').toHaveValue('')
+  await expect(kled, 'the older typed price stays').toHaveValue('3.00')
 })
 
 test('a card with no market price is never marked down, and leads the list for the owner to price', async ({ page }) => {

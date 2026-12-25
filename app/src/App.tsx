@@ -125,7 +125,7 @@ const CAPTURE_KEYS: ScreenKeys = {
 const REVIEW_KEYS: ScreenKeys = {
   rows: [
     { keys: ['1', '2', '3', '4', '5', '6', '7', '8', '9'], seq: true, does: 'Answer with that candidate, or that row of the lookup' },
-    { keys: ['G'], does: 'Answer the whole group at once', when: 'when every card left asks the same question' },
+    { keys: ['G'], does: 'Answer the whole group at once', when: 'when another waiting card asks the same question as this one' },
     { keys: ['↵'], does: 'Confirm the group', when: 'while the group offer is up' },
     { keys: ['Esc'], does: 'Go back to one card at a time', when: 'while the group offer is up' },
     { keys: ['S'], does: 'Skip this card and come back to it' },
@@ -150,7 +150,7 @@ const PRICING_KEYS: ScreenKeys = {
     { keys: ['M'], does: 'Put the market price in this card' },
     { keys: ['L'], does: 'Put the lowest price in this card' },
     { keys: ['N'], does: 'Put the current listing price in this card' },
-    { keys: ['H'], does: 'Hold this card out of every file, or release it' },
+    { keys: ['H'], does: 'Hold this card so no send lists it, or release it' },
     { keys: ['P'], does: 'Show or hide the photograph of this card' },
     { keys: ['U'], does: 'Undo the newest change' },
     { keys: ['↵'], does: 'Save this price and go to the next card', when: 'in the hold panel it sets the hold' },

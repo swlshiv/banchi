@@ -49,7 +49,7 @@ The heads and the notes now always draw. The controls stay behind a picked run, 
 
 The run list is also re-read on a timer: every 4s while anything is live, and every 20s otherwise. A run started in a terminal begins live. A poll gated on live runs could never find the case this route exists for. A live run shows how long it has been running, from its own `created_at`. `identify/batch.py` logs only on a status change. So a console tail written forty minutes ago looks the same as a hang. Elapsed time is measured, not estimated. There is no per-card signal on the wire, so no progress bar is invented.
 
-**Every command's stdout is shown verbatim, and nothing summarizes it.** That is `docs/DESIGN.md`'s copy rule for the owner's screens. The one thing the panel adds is the download link for a file the console can only name. That is the gap `docs/GATES.md` records as what Gate B did not close. Emit's import files existed only as filenames. The owner never sees that output, because someone else drives the commands.
+**Every command's stdout is kept verbatim, behind the closed "What the server said" disclosure (D210).** Plain view holds the screen's own sentence about the step, worded from typed answers and never from the command's prose. The one thing the panel adds beside it is the download link for a file the console can only name. That is the gap `docs/GATES.md` records as what Gate B did not close. Emit's import files existed only as filenames. The owner never sees that output, because someone else drives the commands.
 
 **Pricing is edited on `#/pricing`, not as a run file (D86).** The per-run `decisions.json` is retired; `join` and `emit` refuse a run that still carries one.
 

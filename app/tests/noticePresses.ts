@@ -45,3 +45,20 @@ export async function buttonOnTop(page: Page, button: Locator): Promise<string> 
   const box = (await button.boundingBox())!
   return page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.textContent ?? '', [box.x + box.width / 2, box.y + box.height / 2])
 }
+
+/* PRESSES ON A ROW OF THEIR OWN. Every press starts below the sentence, the sentence keeps most of the notice's width, and
+ * no press lies over "What the server said". */
+export async function expectPressesUnder(page: Page, notice: Locator, where: string): Promise<void> {
+  await settleMotion(page)
+  const outer = (await notice.boundingBox())!
+  const text = (await notice.locator('.bn-notice-text').boundingBox())!
+  const said = (await notice.locator('.bn-notice-said > summary').boundingBox())!
+  const presses = await notice.getByRole('button').evaluateAll((buttons) => buttons.map((one) => one.getBoundingClientRect().toJSON() as DOMRect))
+  const under = Math.round(Math.min(...presses.map((one) => one.top)) - (text.y + text.height))
+  expect.soft(under, `${where}: every press starts below the text (px below it)`).toBeGreaterThanOrEqual(0)
+  expect.soft(text.width / outer.width, `${where}: the text keeps most of the notice's width`).toBeGreaterThan(0.75)
+  const over = presses.filter(
+    (one) => one.left < said.x + said.width && one.right > said.x && one.top < said.y + said.height && one.bottom > said.y,
+  )
+  expect.soft(over.length, `${where}: no press lies over "What the server said"`).toBe(0)
+}

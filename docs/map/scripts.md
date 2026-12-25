@@ -238,6 +238,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D119`, `D18`, `D42`, `D133`
 - `scripts/rosterholdings-selftest.py` — Proves pipeline/rosterholdings.py against a roster CSV string, a SKU list and a PriceArchive built in the file (`D324`) — no store on disk, no network.
   - Decisions: `D247`, `D324`
+- `scripts/run-hook.sh` — Runs a hook script of the checkout the session stands in. `.claude/settings.json` names it through `$CLAUDE_PROJECT_DIR`, so a subfolder or a worktree runs its own copy.
 - `scripts/score-detect.py` — `scripts/score-detect.py scan|sweep [<captures dir>]` — re-scores geometry.detect_card over real capture directories, which is D75's one-off measurement made repeatable.
   - Decisions: `D43`, `D18`, `D21`, `D22`, `D75`
 - `scripts/score-trace.py` — `scripts/score-trace.py summary|presence|sweep|stalls|camera|gain|contact` — re-scores a saved motion trace offline, which is docs/specs/motion-trigger.md §`4`'s "Scoring a trace offline" written down.
@@ -308,7 +309,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/sync-selftest.py` — The self-sync, PROVED BY VIOLATING IT in throwaway clones with real bare origins and real linked worktrees.
   - Decisions: `D158`, `D43`, `D42`, `D127`, `D18`, `D176`
 - `scripts/tests-for-selftest.py` — `make tests-for-selftest` — proves tests-for.py on the real tree and on fixture trees (a direct import, a package import, a subprocess run, `importlib`, the T7 group rules, `--root`), plus one planted break per language: the selected suite goes red and an unselected one stays green.
-- `scripts/tests-for.py` — `make tests-for ARGS=<path>` — prints the harness modules and unit tests that reach one product file by an import, a literal path, a subprocess argument or a text read, one per line, so a mutation run need not run every suite (D247's reach reader, reused from guard-scope.py and browser-scope.py).
+- `scripts/tests-for.py` — `make tests-for ARGS=<path>` — prints the harness modules, unit tests, browser specs and script self-tests that reach one file, one per line, so a mutation run need not run every suite. An `app/` path the spec map does not hold names every spec. A T7 group is reached only by itself, the aggregator and a suite that names it. It reuses the readers of guard-scope.py and browser-scope.py (D247).
 - `scripts/tests_page.py` — `make tests-page` — writes `docs/TESTS.md`, one page of what each test file protects.
   - Decisions: `D18`, `D173`
 - `scripts/text-density/density.mjs` — `make text-density` — the third piece of `D284`, a REPEATABLE, ON-DEMAND density pass that prints a CUT TABLE, never a gate (D18: it writes one receipt, `.serve/text-density.json`, gitignored).
@@ -337,11 +338,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D18`
 - `scripts/harness-files.sh` — The `harness files` step of `.session-setup.json`: copies the main checkout's T1 replay cache into a worktree and links its image mirror.
   - Decisions: `D47`
-- `scripts/venv-files.py` — The `venv` step of `.session-setup.json`: gives a worktree a copy-on-write copy of the main checkout's `.venv`, pointed at the tree, and runs `make venv` where it cannot.
+- `scripts/venv-files.py` — The `venv` step of `.session-setup.json`: gives a worktree a copy-on-write copy of the main checkout's `.venv`, pointed at the tree, runs `make venv` where it cannot or where `requirements.txt` changed, and records the digest it installed.
   - Decisions: `D257`
-- `scripts/worktree-guard.sh` — The SessionStart hook: writes the launch config, syncs or reports on the main checkout, starts a worktree's shared setup, and prints its ports.
+- `scripts/worktree-guard.sh` — The SessionStart hook: writes the launch config, syncs or reports on the main checkout, starts the shared setup of a worktree or a cloud clone, and prints a worktree's ports.
   - Decisions: `D47`, `D43`, `D18`, `D261`, `D176`, `D158`, `D16`, `D42`, `D138`, `D257`
-- `scripts/worktree-provision-selftest.sh` — `make worktree-provision-selftest` — worktree-provision.sh's app/node_modules clone/install/staleness logic, proved against a throwaway two-tree fixture with a stubbed `npm` rather than a real network install.
-  - Decisions: `D257`, `D18`
-- `scripts/worktree-provision.sh` — The setup of a cloud session, called by worktree-guard.sh (above): the clone's app packages, and a worktree's cache, image link and app packages where the shared command is absent.
-  - Decisions: `D47`, `D18`, `D257`

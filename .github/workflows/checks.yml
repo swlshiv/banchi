@@ -163,6 +163,14 @@ defaults:
   run:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 
+# A checkout has no hang stop of its own. Git ends a download that brings under 1000 bytes a second for the 600 seconds of
+# `bin/hang-shell`, and the checkout then tries again, three times in all. NEVER A LIMIT OF 1: a server that is stuck still sends
+# a 5-byte keepalive every 5 seconds, which is 1 byte a second and not less, so that limit never ends the fetch. This is no cap
+# on the time: a download goes on for as long as it brings 1000 bytes a second.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+  GIT_HTTP_LOW_SPEED_TIME: '600'
+
 jobs:
   # WHICH STAGE IS THIS RUN? The shared action answers (claude-settings decision child-ci-split), and every
   # job's `if:` reads its outputs. It has no `if:` of its own: it runs on every event. `pr_full` is false on a
@@ -525,6 +533,25 @@ jobs:
           fi
           python3 "$checker" "${added[@]}"
 
+      # THE DOCS AUDIT, A READY CHECK (`records:Docs audit` in `merge.readyChecks`), IN THIS JOB SO THAT `checks` ENDS
+      # SOONER: that job ends last on a draft, and this one has room. It needs what `checks` gave it: Python 3.12, the
+      # full history above, and app/node_modules, whose TypeScript reads the screen strings.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install
+        run: npm ci --prefix app
+
+      - name: Docs audit
+        run: make docs-audit
+
   # THE SHARED CODE CHECK (claude-settings' `actions/code-check`). One type check and one bug lint
   # per language, read from that action's own table: ruff and mypy --strict for Python, tsc for
   # each tracked tsconfig.json, ShellCheck for shell. It fails on a tracked file whose language
@@ -558,7 +585,7 @@ jobs:
       - name: Install
         run: npm ci --prefix app
 
-      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
+      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job (job `records` holds two more). No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
       - name: Unit tests
         run: make unit
 
@@ -580,9 +607,6 @@ jobs:
       - name: Token literal check
         run: make token-literal-check
 
-      - name: Docs audit
-        run: make docs-audit
-
       # `make lint`'s Python half, at the ruff version requirements.txt pins (one home), through pipx so the job installs no venv. `ruff.toml` holds the rules.
       - name: Python lint
         run: pipx run "$(grep -m1 '^ruff==' requirements.txt)" check .
@@ -594,18 +618,10 @@ jobs:
         with:
           base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
 
-  # zizmor stays its own job: ci-job cannot read its step `if: steps.changed.outputs.run == 'true'`, so folding it into `checks` would make the lint unknown.
-  # THE WORKFLOWS' OWN LINT. zizmor reads `.github/workflows/` and `.github/dependabot.yml` for unpinned actions, persisted
-  # checkout tokens, template injection and over-broad permissions. Pinned to one version so a
-  # release cannot turn this red on its own. It is a needed job of `all-jobs-passed`, so a red
-  # zizmor blocks a merge; on a pull request it passes when no workflow file changed.
-  #
-  # ON A PULL REQUEST IT LINTS ONLY WHEN A WORKFLOW FILE OR ITS CONFIG CHANGED. The first step diffs the
-  # landed commit against its first parent (a PR checkout is GitHub's merge of the branch into
-  # its base, so that diff is what the PR lands) and the lint step runs only on a difference.
-  # Every other event lints: a push, a queue run or a by-hand run can land more than one commit, and the
-  # last commit's diff would miss the rest.
-  # A parent the shallow clone cannot read answers "changed", so the job fails toward linting.
+  # THE WORKFLOWS' OWN LINT, claude-settings' `actions/zizmor`. It reads `.github/` for unpinned actions, persisted
+  # checkout tokens, template injection and over-broad permissions, at the version its `run.sh` pins. It is a needed
+  # job of `all-jobs-passed`, so a red zizmor blocks a merge. It lints on every event, a pull request that changed no
+  # workflow file too: no step `if:`, so no run of this job can pass without the lint.
   zizmor:
     needs: [scope]
     if: ${{ !cancelled() && (github.event.action != 'ready_for_review' || needs.scope.outputs.draft_proven != 'true') }}
@@ -614,26 +630,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 2
 
-      - name: Download claude-settings stable for the hang stop
-        if: false
-        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
-
-      - name: Did a workflow file change
-        id: changed
-        run: |
-          run=true
-          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] &&
-             git diff --quiet HEAD^1 HEAD -- .github/workflows .github/dependabot.yml .github/zizmor.yml; then
-            echo "no workflow file changed — skipping zizmor"
-            run=false
-          fi
-          echo "run=${run}" >> "$GITHUB_OUTPUT"
-
-      - name: zizmor
-        if: steps.changed.outputs.run == 'true'
-        run: pipx run zizmor==1.30.1 .github/workflows .github/dependabot.yml
+      - uses: swlshiv/claude-settings/actions/zizmor@stable # tracks claude-settings stable
 
   # THE MUTATION REPORT. The action plants wrong edits in the lines a change adds and reports how many the suites catch. A low
   # share never fails the job. A known defect of `.github/known-defects.json` that reads MISS, UNKNOWN, MISSING or CHANGED
@@ -794,15 +792,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false' && '[1,2,3,4,5,6,7,8,9,10,11,12]' || '[1]') }}
+        shard: ${{ fromJSON((github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false')) && '[1,2,3,4,5,6,7,8,9,10,11,12]' || '[1]') }}
     steps:
       # The first step. Fail-open: only an explicit answer skips (`already-passed` says `true`,
       # or `browser-scope` says `false`). An empty output, a failed gate job and a missing job all
       # RUN the matrix.
+      # A MERGE QUEUE RUN READS NEITHER ANSWER. It proves what lands on main, so a wrong answer from
+      # either job must not skip it. The matrix above and `SPECS` below say the same.
       - name: Does the browser matrix run?
         id: gate
         env:
-          RUN: ${{ needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false' }}
+          RUN: ${{ github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false') }}
         run: |
           echo "browser matrix runs: ${RUN}"
           echo "run=${RUN}" >> "$GITHUB_OUTPUT"
@@ -811,10 +811,17 @@ jobs:
         if: false
         uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
+      # NO `demo-assets/` HERE. It is most of the repository's bytes and the suite reads none of it, so a shard fetches a
+      # quarter of the data. A slow server once made one full checkout last 16 minutes. The `browser scope` row of
+      # `make docs-audit` refuses a folder in this list that the suite reads or names.
       - if: steps.gate.outputs.run == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/demo-assets/
 
       - if: steps.gate.outputs.run == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -918,7 +925,7 @@ jobs:
       - name: make design-check
         if: steps.gate.outputs.run == 'true'
         env:
-          SPECS: ${{ needs.browser-scope.outputs.specs != 'all' && needs.browser-scope.outputs.specs || '' }}
+          SPECS: ${{ github.event_name != 'merge_group' && needs.browser-scope.outputs.specs != 'all' && needs.browser-scope.outputs.specs || '' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
           # the monthly schedule and a dispatch that asks; nothing else sets it
@@ -944,7 +951,7 @@ jobs:
 
       # Every full-suite run keeps each shard's per-file seconds, for `browser-scope.py shard-refresh` (a narrowed run times only some specs, so it keeps none).
       - name: Keep the shard's timings
-        if: ${{ always() && steps.gate.outputs.run == 'true' && needs.browser-scope.outputs.specs == 'all' }}
+        if: ${{ always() && steps.gate.outputs.run == 'true' && (github.event_name == 'merge_group' || needs.browser-scope.outputs.specs == 'all') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: design-check-times-${{ matrix.shard }}

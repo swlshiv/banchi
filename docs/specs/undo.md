@@ -60,7 +60,11 @@ Inventory follows the same receipt rule: a newer receipt with an Undo, whether a
 pressed while a write is out on its screen queues behind that write and shows the queued state (D329, the press
 queued state, one write line per screen in `app/src/writeLine.ts`). Inventory, Review and Fulfillment queue this
 way, as the walk does (§10). One exception: a newer receipt does not spend the Try Again on a move's Undo that did not
-go through, which still reaches its own move (`keepUndo` in `app/src/Inventory.tsx`).
+go through, which still reaches its own move (`keepUndo` in `app/src/Inventory.tsx`). On Cards to pull, a sale of
+another card waits in the same line and shows the same
+state. A second press on a card whose sale is out or waiting sends nothing. Leaving the screen stops no sale: the
+screen he comes back to shows what waits and says what each sale came to. A sale with no order that waited behind an
+Undo also sends nothing when the orders cannot be read (`doSell` in `app/src/Fulfillment.tsx`).
 
 On Inventory a press acts on the receipt it names and on no other (`doUndo`). A `U` takes the newest receipt standing
 when it is pressed. When a newer write has taken that card by the time the press runs, the press undoes nothing and
@@ -197,7 +201,7 @@ an ordinary action.
 
 | Action | Built on when | The fix after that |
 |---|---|---|
-| Capture | Its sitting ends, or its SKU has a listing and no copy unsent (D10 ruling 2, D147). A sitting ends at a 30-minute gap (`SITTING_GAP_MINUTES`, D121, D164). "Undo just N" is permanent and asks first (Q2). | Sitting ended: Manage box removes the card (D10 ruling 1). Listing hold: pull the listing on TCGplayer, or mark the copy sold. |
+| Capture | Its sitting ends, or its SKU has a listing and no copy unsent (D10 ruling 2, D147). A sitting ends at a 30-minute gap (`SITTING_GAP_MINUTES`, D121, D164). "Undo just N" is permanent and asks first (Q2). | Sitting ended: Delete this card on Inventory (D10 ruling 1). Listing hold: pull the listing on TCGplayer, or mark the copy sold. |
 | Sale on Inventory | Its photograph is reclaimed (D89), or its box is buried (D134). | "This card is still here" puts the card back. A shipped order re-points (§11.8). |
 | Sale on Orders | Its order ships or closes after the sale (`is_terminal_status` in `store/orders.py`, and the order's `changed_at` not earlier than the sale), or as for Inventory. An order whose shipment Banchi observed before the sale does not build on the sale. A cancel alone does not build on it. A canceled order's sale undoes when the store knows the order never shipped (`Ledger.never_shipped`), and builds on it otherwise. The store knows that when `OrderRecord.seen_shipped` is false (`Ledger.ingest` sets it false only on a known pre-ship status (`PRE_SHIP_STATUSES`, `Ready to Ship`), and true on any other status except a cancel; true is never cleared; an order held before the flag existed, or first seen at a cancel, stays unknown until a pre-ship read, and one held before the flag at a status that reads as shipped is true at the next read), the order's number, in any case, has no label row (a claim with no answer counts), no line is hand-filled, and no line is closed as shipped elsewhere. | The same "still here" press. The order keeps its count, and its line becomes a hand-fill (§11.8). Orders lists the pulled copies of a canceled order, and of a whole order stood down as not shipping (`order_not_shipping`), under "Put Back" (§11.10). A line closed on its own as not shipping (`not_shipping`) lists none: its pulled copies still ship. |
 | Sale on Cards to pull | The same as Orders. The Fulfiller keeps the fast path only (D5, D31). | The owner's press on Inventory. |
@@ -219,7 +223,8 @@ an ordinary action.
 - `do_retire` touches no queue entry. Every open-entry read skips a departed card (`Queue.owed_entries`, UN-8).
   A card retired from Review therefore stays out of Review. The retire undo brings it back with no second write.
 - An undo, like every write that names a card by its position, carries that card's `cid` and writes nothing when
-  another card sits there (D332). For the move undo, a move's tombstone counts as naming the card that left it.
+  another card sits there (D332). For the move undo and the capture undo, a move's tombstone counts as naming
+  the card that left it.
 
 ### 11.3 The rules, by id
 
@@ -249,11 +254,23 @@ Capture is 50% of the pain, a wrong sale 30%, a wrong Review answer 20%. "Q" nam
 box's sections changed, it uses the section that holds the card's old place now. When the store names no section, the
 screen says that the card stays, offers Show Card to reach it and use Move there, and the receipt goes. A move's Undo
 that did not go through and can still be pressed keeps the receipt, and its toast carries Try Again: no answer, a boxes
-read that failed, or a card that is sold, retired or being read (`moveUndoFailed`). When the card has already left where
-the move put it, the screen follows the store's `moved_to` records and says where the card is now, or that it could not
-find it (`followMoves`). After a move back the walk follows the card, if it still stood on a place the card left
-(`WalkTo`'s `from`). A moved record's row offers no write. `BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo.
-It spends every receipt of a card that it takes (`sheetMoved` in `app/src/Inventory.tsx`), so no Undo, Try Again or `U` takes that move back.
+read that failed, a card being read, or a card sold from this screen, whose row holds that Undo
+(`moveUndoFailed`). A card sold elsewhere also keeps the receipt. Its toast names Bring this card back under
+Actions (`leftSentence`) and carries Try Again, which works once that is pressed, and Show Card, whose press leaves the
+toast standing. A retired row holds no Undo: only the retirement's 20 s toast, `U`, or Bring this card back takes it
+back. So a retired card gets the same toast, wherever it was retired. A refused Move says the same words with Show Card
+alone, and so do a refused Mark Sold of a retired card and a refused Retire of a sold card. The box sheet's refused Move
+does the same, and its toast names the card (`sheetRefused`). For a ticked card that moved since it was ticked, and that
+the move links still lead to, the toast's Show Card goes to where the card is now. Mark Sold of a card sold elsewhere
+says Already sold, and
+Retire of a card retired elsewhere says Already retired, each with no Undo. When the card has already left where the
+move put it, the screen follows the store's `moved_to` records (`followMoves`) and says where the card is now, or that it
+was sold or retired there. It says the card was deleted only where the store cleared the link. Where the links lead to no
+card, it says that Banchi cannot follow this card's moves from here, and offers a search for the card's name. After a move
+back the walk follows the card, if it still stood on a place the card left (`WalkTo`'s `from`). A moved record's row
+offers no write: the row and the photo pane say where the card is now and lead there (`useMovedWhere`, off `stands_at`).
+`BoxOps.tsx`'s batched move (cards picked in its sheet or the whole box, D83) has no undo. It spends every receipt of a
+card that it takes (`sheetMoved` in `app/src/Inventory.tsx`), so no Undo, Try Again or `U` takes that move back.
 
 When a delete of a lower card took the card's number down, the move back aims at the new number (`slidTo`). It follows
 only a lower number in the same box. A Try Again, and a toast that says where the card is, go when the screen goes
@@ -261,7 +278,8 @@ and when that card is moved again on this screen, from its row or from the box s
 screen has gone has no press. It says what to do next, or where the card is now. It stays until it is dismissed, or until that card is moved on
 the screen drawn next. While a move's Undo is out or waiting, the page asks before a reload (`holdUnload`), and a
 reload confirmed there loses the receipt. One failed read of the boxes is said once, in the Undo's toast
-(`SAYS_BOXES_UNREAD`). That toast also says that the box list is old, for as long as it is. Closing it, or an Undo of
+(`SAYS_BOXES_UNREAD`). That toast names a full disk or a damaged store (`storeFaultSentence` in `app/src/server.ts`).
+It also says that the box list is old, for as long as it is. Closing it, or an Undo of
 its receipt that is pressed while it stands and sends nothing, brings back the screen's own old-list toast, once it
 has faded, if the list is still old.
 
@@ -284,7 +302,8 @@ T7's `check_undo_until_built_on` proves each one.
   ruling: the card goes back, and the order re-points. The SKU's `sold_here` falls by one.
 - **UN-2, the server decides when the sitting ended.** `GET /capture/sitting` answers `open: false` and no
   cards once the newest capture is more than 30 minutes old. The capture undo route reads the same rule. It
-  refuses `capture_built_on` for a card outside the open sitting. The fix after that is Manage box.
+  refuses `capture_built_on` for a card outside the open sitting. The fix after that is Delete this card on
+  Inventory.
   `SITTING_GAP_MINUTES` copies `app/src/storeHistory.ts`'s `GAP_MINUTES`. T7 reads the TypeScript constant and
   fails when they differ.
 - **UN-14.** A transplant carries `moved_from`. The sitting read leaves out tombstones and transplants. The
@@ -293,6 +312,18 @@ T7's `check_undo_until_built_on` proves each one.
   tombstones, and the UNIQUE index holds. The card's own name does not change (D172). The move undo reads the
   older bare form too. A divider put in behind the transplant builds on the move. A batch move is undone one
   card at a time, and only its last card is the newest.
+  A move's tombstone above a card blocks that card's capture undo and its mid-box remove. Each refusal names
+  the move. Inventory keeps a move's Undo only while it stays open, so a refusal carries a move undo's aim, and
+  Capture and Inventory's delete dialog draw Undo Move under it. A later move out of a box builds on every
+  earlier one, so at most one move above a card can be undone. The refusal carries the aim only where that is
+  every move above the card. A move that cannot be undone stays. For the capture undo, a card that Undo does
+  not delete stays too. The refusal then names what stays, says what can still be done, and offers no press.
+  A sold or retired card above stays unless the sale or retirement was a mistake. Undoing it changes the box,
+  so where a move can also be undone, the refusal offers Undo Move and says to press it first. The remove of a
+  sold or retired card does the same. A capture undo aimed at a card that has since moved follows the same
+  rules. That press takes back one card, so only a one-card move is offered it: a move of several cards, or a
+  Map move, counts as one that cannot be undone from the refusal. After a reload Capture offers no tile for a
+  moved card's old place.
 - **A chain of moves undoes one link.** Move a card from A to B, then from B to C. Undo the second move, and the
   card is back at B. The first move is then built on, because box B changed. Its fix is an ordinary move back to A.
 - **The move undo restores the order key too (D294).** The card comes home at its own index and at its own place
@@ -306,7 +337,8 @@ T7's `check_undo_until_built_on` proves each one.
 - **UN-15.** `doSection` remembers the box it opened the divider in (`pendingDivider`). `U` takes that divider
   back out through `closeSection`, with the key that `S`'s answer gave it. The store removes only that divider,
   and only while it is the last and empty. It refuses a stale `U` as `divider_built_on`. A refusal clears
-  `pendingDivider`, so the next `U` reaches the captures. The route removes a divider by key, not by
+  `pendingDivider`, so the next `U` reaches the captures. A press with no answer keeps it while the divider may
+  still stand, so the next `U` tries the divider again. The route removes a divider by key, not by
   `updateBox({ sections })`. That route reads card counts, but the box's `sections` are order keys, so other
   dividers would move (D294). `U` fires only while `pendingDivider` is the newer of the two reversible writes,
   compared by `at` against the sitting's newest shot. A capture into the same box clears it, because the divider

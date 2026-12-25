@@ -38,3 +38,10 @@ export async function connectCanvasCamera(page: Page): Promise<void> {
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
 }
+
+/** How many lines of the page's text match `words`. A case counts before and after a press, so a line that was
+ *  there already (a screen reader's reason, a standing label) is never read as the answer to the press. */
+export async function linesSaying(page: Page, words: RegExp): Promise<number> {
+  const text = await page.evaluate(() => document.body.innerText)
+  return text.split('\n').filter((line) => words.test(line)).length
+}

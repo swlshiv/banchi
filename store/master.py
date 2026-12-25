@@ -1307,6 +1307,10 @@ class Listing:
     # counts them as out. The live check (`server/send_routes._live_check`) writes it; the
     # absent key of a row written before this field reads as zero.
     held_copies: int = 0
+    # WHEN EACH SOLD COPY WHOSE CARD RECORD A BOX DELETE REMOVED HAD SOLD (D134). The sale
+    # still happened, so it counts against what was sent exactly as while the card stood.
+    # `Inventory.sale_stamps` reads these beside the sold cards.
+    buried_sales: List[Optional[str]] = field(default_factory=list)
 
     @classmethod
     def from_record(cls, record: dict) -> "Listing":
@@ -2109,9 +2113,10 @@ class Inventory:
         come to hold another card (a mid-box delete, an undo then a capture, a reused box
         number), and `cid` is the one id that follows the card (D172). Call it inside the
         write's own lock, before the state refusals, so a stale screen is told the card
-        changed. `or_left` is the move undo's alone: there a move's tombstone (`moved:<cid>`)
-        also names the card that left it. Every other write wants the `cid` on record, so a
-        screen that drew the card before it moved is told the card changed.
+        changed. `or_left` is for the two undos, the move's and the capture's, and for the move of
+        ticked cards: there a move's tombstone (`moved:<cid>`) also names the card that left it,
+        and all but the move's undo refuse it as moved. Every other write wants the `cid` on
+        record, so a screen that drew the card before it moved is told the card changed.
 
         Raises `CidRequired`, `NoCardThere`, `CardUnnamed` or `CardChanged`.
         """
@@ -2130,12 +2135,12 @@ class Inventory:
             raise CardChanged(box, index)
         return card
 
-    def aimed_cards(self, box, indices: Sequence[int], cids) -> List[Card]:
+    def aimed_cards(self, box, indices: Sequence[int], cids, *, or_left: bool = False) -> List[Card]:
         """`aimed_card` for a list of positions: `cids` holds one `cid` per index, in the
         same order. Every one must hold, so a refusal writes nothing."""
         if not isinstance(cids, list) or len(cids) != len(indices):
             raise CidRequired(box)
-        return [self.aimed_card(box, index, cid) for index, cid in zip(indices, cids)]
+        return [self.aimed_card(box, index, cid, or_left=or_left) for index, cid in zip(indices, cids)]
 
     # ------------------------------------------------------------ the order key (D294)
 
@@ -3223,7 +3228,7 @@ class Inventory:
         return True
 
     def move_card(
-        self, key: str, to_box, *, slot: Optional[Tuple[int, float]] = None
+        self, key: str, to_box, *, slot: Optional[Tuple[int, float]] = None, one_card: bool = False
     ) -> Tuple[Card, Card]:
         """Move one card to a fresh index in another box. Returns `(tombstone, transplant)`.
 
@@ -3266,6 +3271,9 @@ class Inventory:
         THE UNDO IS `unmove_card` (UN-14), until either box changes. After that, the fix is
         an ordinary move back: this method again, in the other direction. That lands at a
         NEW index in the original box, and the tombstoned key is never reclaimed.
+
+        `one_card` says the press moved this card and no other, so undoing this card undoes the
+        whole press. The arrival line records it, and a press that moved more leaves it unset.
 
         Refuses `CardNotFound` if `key` holds no record, `CardDeparted` if it is already
         sold, retired, or moved (a card that left through one door cannot leave again
@@ -3339,8 +3347,30 @@ class Inventory:
         self._log(
             str(transplant.state), new_key, moved_from=key, run=transplant.run,
             sections=[as_order(v) for v in self.sections_for(to_box)],
+            one_card=one_card or None,
         )
         return card, transplant
+
+    def divider_put_behind(self, transplant: Card, sections_at_move) -> bool:
+        """Was a divider put in behind a moved card after it arrived?
+
+        Deleting the transplant would then leave a section that starts past the box's next
+        index, so the next capture would land in the wrong section. KEYS AGAINST KEYS (D294):
+        a divider is an order key, so it is compared with the transplant's order key, never its
+        stored index. `sections_at_move`, the layout the move's own arrival line recorded, says
+        which dividers were already there (the next section's, or an empty last section's).
+        None has no answer, so any divider behind the card counts: the undo is lost, never
+        guessed.
+        """
+        registered = self.boxes.get(str(transplant.box))
+        behind = [
+            float(start) for start in (registered.sections if registered is not None else [])
+            if float(start) > float(transplant.order_key)
+        ]
+        if sections_at_move is not None:
+            had = {float(v) for v in sections_at_move}
+            behind = [start for start in behind if start not in had]
+        return bool(behind)
 
     def unmove_card(self, key: str, sections_at_move=None) -> Tuple[Card, str]:
         """Undo `move_card`: the card goes back to `key`, and the transplant is deleted.
@@ -3376,27 +3406,7 @@ class Inventory:
             raise CardNotFound(f"The card at {new_key} is not the one moved from {key}")
         if int(transplant.index) != self.next_index(transplant.box) - 1:
             raise CardDeparted(f"{new_key} is no longer the newest card in its box")
-        # A DIVIDER PUT IN BEHIND THE TRANSPLANT builds on the move too. Deleting the
-        # transplant would leave a section that starts past the box's next index, so the
-        # next capture would land in the wrong section. KEYS AGAINST KEYS (D294): a divider
-        # is an order key, so it is compared with the transplant's order key, never its
-        # stored index (the divider proof's F3).
-        registered = self.boxes.get(str(transplant.box))
-        # A DIVIDER PUT IN BEHIND THE TRANSPLANT AFTER THE MOVE builds on the move. The question
-        # is when it went in, so `sections_at_move` (the layout the move's own arrival line
-        # recorded) answers it: a divider behind the card that the box did not have then.
-        # A divider that was already there (the next section's, or an empty last section's,
-        # as boxes 4 and 6 have) does not refuse. A move recorded before the arrival line
-        # carried a layout has no answer, so any divider behind the card refuses: the undo
-        # is lost, never guessed.
-        behind = [
-            float(start) for start in (registered.sections if registered is not None else [])
-            if float(start) > float(transplant.order_key)
-        ]
-        if sections_at_move is not None:
-            had = {float(v) for v in sections_at_move}
-            behind = [start for start in behind if start not in had]
-        if behind:
+        if self.divider_put_behind(transplant, sections_at_move):
             raise CardDeparted(f"A divider was put in after {new_key}")
 
         # THE ORDER KEY COMES BACK FROM THE TOMBSTONE TOO (D294). The transplant holds the
@@ -3820,28 +3830,34 @@ class Inventory:
         before = list(entry.sections)
         layout = check_sections(sections)
         # THE NAMES RIDE THE DIVIDERS (D132). `section_names` is keyed by the index a divider
-        # sits at, so a divider nudged one card later would otherwise leave its name behind on
-        # an index no section starts at. A layout with the SAME NUMBER of dividers is read as
-        # the same dividers moved — the i-th old one is the i-th new one — and every name goes
-        # with its divider. A layout that adds or drops a divider keeps names by exact index
-        # only: nothing here can say which of the new dividers is "the same" one, and guessing
-        # would put a name on the wrong plastic. An index that vanished loses its name, and
-        # the `resectioned` line below carries both layouts so the loss is on the record.
-        old_layout = list(check_sections(before)) if before else [1]
-        new_layout = list(layout) if layout else [1]
+        # sits at. A divider that stayed keeps its name. With the SAME NUMBER of dividers, one
+        # that is gone and one that is new between the same two that stayed are one divider
+        # nudged, and its name goes with it. Nothing else is paired: guessing would put a name
+        # on the wrong plastic. A dropped name is on the record, because the `resectioned` line
+        # below carries both layouts.
+        old_keys = [divider_key(at) for at in (check_sections(before) if before else [1])]
+        new_keys = [divider_key(at) for at in (layout or [1])]
+        stayed = set(old_keys) & set(new_keys)
         held = dict(entry.section_names)
-        if len(old_layout) == len(new_layout):
-            moved: Dict[str, str] = {}
-            for was, now in zip(old_layout, new_layout):
-                name = held.get(divider_key(was))
-                if name:
-                    moved[divider_key(now)] = name
-            entry.section_names = moved
-        else:
-            entry.section_names = {
-                key: name for key, name in held.items()
-                if name and any(divider_key(at) == key for at in new_layout)
-            }
+        names = {key: held[key] for key in new_keys if held.get(key)}
+
+        def between(keys: List[str]) -> Dict[int, List[str]]:
+            gaps: Dict[int, List[str]] = {}
+            passed = 0
+            for key in keys:
+                if key in stayed:
+                    passed += 1
+                else:
+                    gaps.setdefault(passed, []).append(key)
+            return gaps
+
+        if len(old_keys) == len(new_keys):
+            nudged = between(new_keys)
+            for gap, gone in between(old_keys).items():
+                for was, now_at in zip(gone, nudged.get(gap, [])):
+                    if held.get(was):
+                        names[now_at] = held[was]
+        entry.section_names = names
         entry.sections = list(layout)
         self._log(
             "resectioned", None, box=entry.box, sections_from=before, sections_to=list(layout)
@@ -4170,11 +4186,15 @@ class Inventory:
         """
         if not as_of:
             return 0
-        return sum(
-            1
-            for card in self.positions_for_sku(sku)
-            if card.state == SOLD and newer_stamp(as_of, card.state_at) is True
-        )
+        return sum(1 for at in self.sale_stamps(sku) if newer_stamp(as_of, at) is True)
+
+    def sale_stamps(self, sku: str) -> List[Optional[str]]:
+        """When each sold copy of this SKU sold: the sold cards, and the sales a box delete
+        buried (`Listing.buried_sales`). THE ONE COUNT of what has sold, so a delete cannot
+        change a figure built on it."""
+        entry = self.listings.get(sku)
+        buried = list(entry.buried_sales) if entry is not None else []
+        return [c.state_at for c in self.positions_for_sku(sku) if c.state == SOLD] + buried
 
     def listing_counts(self) -> Dict[str, int]:
         """Copies at each TCGplayer stage, summed across every SKU."""
