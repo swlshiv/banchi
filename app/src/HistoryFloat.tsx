@@ -139,7 +139,7 @@ function spanWords(range: ProductHistoryRange, begins: string | null, fills: rea
   /* `at` is a bucket's first day. */
   if (today - (Date.parse(last) + width * DAY_MS) > ENDED_DAYS * DAY_MS) {
     /* The chart's right edge names this day too. */
-    const end = lastDrawnDay(range, fills, asking)!
+    const end = lastDrawnDay(range, [], asking)!
     return first === end ? dayDate(first) : `${monthDay(`${first}T12:00:00`)} to ${dayDate(end)}`
   }
   const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + width

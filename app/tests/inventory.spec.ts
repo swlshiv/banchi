@@ -9880,7 +9880,8 @@ test('a card with a SKU and no run draws the store\'s held market price in the b
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }),
+      /* The archive is newer here, so the server answers its figure and states the saved reading beside it. */
+      body: JSON.stringify({ prices: { '8937370': { market: '9.99', at: 1, source: 'archive', reading: '7.31' } } }),
     }),
   )
   await open(page, BOXES, { cards: noRun, search: (query) => searchAnswer(query, noRun) })

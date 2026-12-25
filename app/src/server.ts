@@ -2978,7 +2978,7 @@ const heldPrices = new Map<string, { at: number; price: string | null }>()
 /** The reading the store holds for a SKU, never an archive figure: the band draws the same figure for a card with a run.
  *  A `live` answer with no `reading` of its own is that reading. */
 const readingOf = (entry: SoldPriceEntry | undefined): string | null =>
-  entry === undefined ? null : (entry.reading ?? (entry.source === 'live' ? entry.market : null))
+  entry === undefined ? null : ((entry.source === 'live' ? entry.market : null))
 
 /** `sku`'s held market. When it is not kept yet, the one read asks for it and every SKU in `alongside` not kept either. */
 export async function getHeldPrice(sku: string, alongside: readonly string[]): Promise<string | null> {

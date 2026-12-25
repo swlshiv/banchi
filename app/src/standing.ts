@@ -602,7 +602,7 @@ function rankOf(input: StandingInput): Standing | null {
       say: [t(` — ${where} ${live.length === 1 ? 'is' : 'are'} identifying.`)],
       href: '#/runs',
       kbd: null,
-      behind: [...unread, ...(stopped ? stuck : ['Nothing is waiting on you.'])],
+      behind: [...unread, ...['Nothing is waiting on you.']],
       problem,
       running: true,
     }
@@ -639,7 +639,7 @@ function rankOf(input: StandingInput): Standing | null {
   }
 
   /* A STOPPED MATCH WITH NOTHING ELSE OWED keeps the line, which is never Clear over it. */
-  if (stopped) return unmatchedRow([...unread, unmatched.length === 1 ? 'Open the run to see why.' : 'Open Runs to see why they stopped.'])
+  if (stopped) return unmatchedRow([...unread, 'Open Runs to see why they stopped.'])
 
   /* 7 — clear, and only from a complete reading. Every branch that could not read something
          has already returned above, so arriving here means every queue answered.
