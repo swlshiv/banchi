@@ -3743,8 +3743,21 @@ test('an unreadable send record alone keeps the send bar, before and after its r
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ released: claim, status: SENDS_NONE }) })
   })
   await expect(page.locator('.send-unreadable'), 'the record names the time of the send').toContainText(/A send saved at \d/)
-  await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
-  await page.getByRole('button', { name: 'Release It Anyway', exact: true }).click()
+  const press = page.getByRole('button', { name: 'Release This Record', exact: true })
+  const armed = page.getByRole('button', { name: 'Release It Anyway', exact: true })
+  /* Arming the button keeps its left edge. */
+  const left = (await press.boundingBox())!.x
+  await press.click()
+  await expect.soft(armed).toBeVisible()
+  expect.soft((await armed.boundingBox())?.x, 'arming moved the button’s left edge').toBe(left)
+  /* A double click arms it and releases nothing: the second press is no answer to the warning. */
+  await page.reload()
+  const sent = recordSent(page)
+  await press.dblclick()
+  await afterPaint(page)
+  expect.soft(sent.filter((request) => request.method === 'POST'), 'a double click released the record').toEqual([])
+  await expect(armed, 'a double click did not leave the button armed').toBeVisible()
+  await armed.click()
   await expect(page.locator('.send-released').getByRole('button', { name: /put the record back|undo/i }), 'the Undo stays on the bar').toBeVisible()
 })
 
