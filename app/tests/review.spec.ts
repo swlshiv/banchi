@@ -2640,13 +2640,13 @@ test('a stopped run’s locked cards lead to the release, and the press comes ba
 })
 
 /* THE HEALTH LINE IS ONE LIST IN READING ORDER, joined by one comma. A press stands right behind its own words, so
- * "Why It Paused" follows the pause and never the count of cards being read. */
+ * "Why It Stopped" follows the stop and never the count of cards being read. */
 for (const line of [
   {
     name: 'a paused reader, a run’s cards, a stopped run’s locks and cards set aside',
     held: ['9/1', '9/2', '9/3'],
     over: { on: true, fault: 'it was busy for too long', aside: 2 },
-    says: 'Paused, trying again, Why It Paused, 2 being read now, 1 locked by a stopped run, 2 Set Aside',
+    says: 'Stopped, trying again, Why It Stopped, 2 being read now, 1 locked by a stopped run, 2 Set Aside',
   },
   {
     name: 'no health words, a stopped run’s lock and cards set aside',
@@ -3044,6 +3044,8 @@ test.describe('the Review summary band', () => {
     alsoReview: string[]
     /** what stopped the last read, when it was not a photograph */
     fault?: string
+    /** the games whose cards alone the fault stops; absent where it stops the reader */
+    fault_games?: string
     /** matched cards that are not identified yet */
     unadopted?: number
     /** runs when a spend lands, so a case can move the cards the way the server would */
@@ -3102,7 +3104,7 @@ test.describe('the Review summary band', () => {
       if (wire.hold !== null) await wire.hold
       const count = (fate: Fate) => keys.filter((key) => wire.fates[key] === fate).length
       return route.fulfill(
-        json({ on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: wire.aside, matched_here: count('matched'), paid: count('paid'), matched_keys: keys.filter((key) => wire.fates[key] === 'matched'), unhinted: wire.unhinted, paid_keys: keys.filter((key) => wire.fates[key] === 'paid'), unread: count('unread'), fault: wire.fault, unadopted: wire.unadopted }),
+        json({ on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: wire.aside, matched_here: count('matched'), paid: count('paid'), matched_keys: keys.filter((key) => wire.fates[key] === 'matched'), unhinted: wire.unhinted, paid_keys: keys.filter((key) => wire.fates[key] === 'paid'), unread: count('unread'), fault: wire.fault, fault_games: wire.fault_games, unadopted: wire.unadopted }),
       )
     })
     await page.route(/\/queues$/, (route) =>
@@ -3206,18 +3208,37 @@ test.describe('the Review summary band', () => {
         expect(sent, 'only the paid cards in the sitting, never 3/13').not.toContain('3/13')
       })
 
-      test('a long health line keeps the presses inside the band, clear of the photo, and the band the same height', async ({ page }) => {
-        /* the longest line the band can say: a pause, cards not filed, cards set aside and cards with no set */
-        const wire = await seed(page, { running: true, aside: 2, unhinted: 2, fault: 'it was busy for too long', unadopted: 128 })
+      test('a stop that is not the store’s fault does not blame the store', async ({ page }) => {
+        /* the server's words for an error it cannot name (`store/files.py` `plain_cause`) */
+        await seed(page, { fault: 'something unexpected went wrong' })
         await setViewport(page, size)
         await openReview(page)
-        await expect(health(page)).toHaveText(/paused, trying again/i)
+        /* a fault says stopped; only a pause the owner asks for says paused */
+        await expect(health(page)).toHaveText(/stopped, trying again/i)
+        await expect(health(page)).not.toHaveText(/paused/i)
+        await health(page).getByRole('button', { name: 'Why It Stopped' }).click()
+        await expect(page.getByRole('dialog')).toContainText('something unexpected went wrong')
+        await expect(page.getByRole('dialog')).toContainText('tries again by itself')
+        await expect(page.getByRole('dialog')).not.toContainText(/store could not be used/i)
+      })
+
+      const longLine = async (page: Page, thumb: boolean): Promise<void> => {
+        /* the longest line the band can say: one game's fault beside the run, cards not filed, set aside and with no set */
+        const wire = await seed(page, { running: true, aside: 2, unhinted: 2, fault: 'the Pokémon price list on this Mac could not be read', fault_games: 'Pokémon', unadopted: 128 })
+        await setViewport(page, size)
+        await openReview(page)
+        /* the band's height follows the press's, which the POINTER sets and not the width (`tokens.css`) */
+        expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the pointer this case measures under').toBe(thumb)
+        /* one game's fault does not say the reader stopped: it goes on with the other games */
+        await expect(health(page)).toHaveText(/matching now, Pokémon matching stopped, trying again/i)
+        await expect(health(page)).not.toHaveText(/paused/i)
         await expect(health(page)).toHaveText(/128 matched but not filed/i)
         await expect(health(page)).toHaveText(/2 set aside/i)
         await expect(health(page)).toHaveText(/2 need a set named/i)
         await expect(press(page)).toBeVisible()
-        await health(page).getByRole('button', { name: 'Why It Paused' }).click()
-        await expect(page.getByRole('dialog')).toContainText('The store could not be used because it was busy for too long. The free reader tries again by itself.')
+        await health(page).getByRole('button', { name: 'Why It Stopped' }).click()
+        await expect(page.getByRole('dialog')).toContainText('stopped matching Pokémon cards because the Pokémon price list on this Mac could not be read')
+        await expect(page.getByRole('dialog')).toContainText('matches the other cards')
         await page.keyboard.press('Escape')
         await expect(page.getByRole('dialog')).toHaveCount(0)
         await settleMotion(page)
@@ -3237,6 +3258,13 @@ test.describe('the Review summary band', () => {
         expect(inside(long.press), 'the press sits inside the band').toBe(true)
         expect(inside(long.back), 'Back to Capture sits inside the band').toBe(true)
         expect(inside(long.health), 'the health line sits inside the band').toBe(true)
+        /* inside the edge is not enough: a band too short for its press lets the press run into the band's own padding */
+        const under = await page.locator('.review-band').evaluate((el) => {
+          const style = getComputedStyle(el)
+          const floor = el.getBoundingClientRect().bottom - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom)
+          return floor - el.querySelector('.review-band-read')!.getBoundingClientRect().bottom
+        })
+        expect(under, 'the press runs into the padding under it: the band is too short').toBeGreaterThanOrEqual(-0.5)
         expect(long.clipped, 'no part of the health line is clipped or ellipsised').toBe(false)
         if (long.band !== null && long.photo !== null) {
           expect(long.band.bottom, 'nothing in the band reaches the photo').toBeLessThanOrEqual(long.photo.y + 0.5)
@@ -3247,12 +3275,27 @@ test.describe('the Review summary band', () => {
         wire.aside = 0
         wire.unhinted = 0
         wire.fault = undefined
+        wire.fault_games = undefined
         wire.unadopted = 0
         await expect(health(page)).not.toHaveText(/set aside/i, { timeout: 8_000 }) // keep: waits one 3s poll tick
         await settleMotion(page)
         const short = await boxes()
         expect(short.band!.height, 'the band changed height with a shorter health line').toBe(long.band!.height)
+      }
+
+      test('a long health line keeps the presses inside the band, clear of the photo, and the band the same height', async ({ page }) => {
+        await longLine(page, false)
       })
+
+      /* an iPad in portrait is 820 wide and all thumb: the press is taller there, so the band has to be too */
+      if (size.width === 820) {
+        test.describe('under a thumb', () => {
+          test.use({ hasTouch: true })
+          test('a long health line keeps the presses inside the band under a thumb', async ({ page }) => {
+            await longLine(page, true)
+          })
+        })
+      }
 
       test('the band holds its loaded size from first paint, and a count change moves nothing below it', async ({ page }) => {
         let release: () => void = () => undefined
@@ -3673,6 +3716,8 @@ test.describe('the Review band sheets', () => {
     blocked: null | 'runtime_missing'
     /** the game of a not-filed card, as `[id, name on screen]`; Pokemon where none is given */
     games: Record<string, [string, string]>
+    /** the games whose whole list was downloaded today: `list_here` on each of their not-filed rows */
+    listsHere: string[]
   }
 
   function reviewEntry(key: string) {
@@ -3697,7 +3742,7 @@ test.describe('the Review band sheets', () => {
   const cidOf = (box: number, index: number) => `${box}${String(index).padStart(3, '0')}`.padStart(64, 'a')
 
   async function seed(page: Page, over: Partial<Wire> = {}): Promise<Wire> {
-    const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, games: {}, ...over }
+    const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, games: {}, listsHere: [], ...over }
     const keysOf = (fate: Fate, keys: string[]) => keys.filter((key) => wire.fates[key] === fate)
     const rowOf = (key: string, fate: Fate) => {
       const [box, index] = key.split('/').map(Number) as [number, number]
@@ -3707,7 +3752,7 @@ test.describe('the Review band sheets', () => {
       if (fate === 'matched' || fate === 'unadopted') {
         const said = { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
         const [game_id, game] = wire.games[key] ?? ['pokemon', 'Pokémon']
-        return fate === 'unadopted' ? { ...said, game, game_id } : said
+        return fate === 'unadopted' ? { ...said, game, game_id, list_here: wire.listsHere.includes(game_id) } : said
       }
       /* the first card has no product and a kept cause; any other keeps its product */
       if (fate === 'aside') return index === 1
@@ -4044,6 +4089,16 @@ test.describe('the Review band sheets', () => {
         await expect(sheet(page)).toContainText('The Riftbound price list was not fetched.')
       })
 
+      test('a price list that was fetched before a reload is not offered again', async ({ page }) => {
+        await seed(page, { ...waitingForLists(), listsHere: ['pokemon'] })
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        await expect(sheet(page).getByRole('button', { name: 'Fetch Riftbound Price List', exact: true }), 'control: a list that is not here').toBeEnabled()
+        await expect(sheet(page)).toContainText('The Pokémon price list is here.')
+        await expect(sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })).toHaveCount(0)
+      })
+
       test('a whole-game list over the download limit is not offered another press', async ({ page }) => {
         await seed(page, waitingForLists())
         await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) =>
@@ -4055,6 +4110,10 @@ test.describe('the Review band sheets', () => {
         await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
         await expect(sheet(page)).toContainText('It is larger than this app downloads, so pressing again will not help.')
         await expect(sheet(page)).not.toContainText('to try again')
+        /* and the sheet names a next step: something to do beyond the press that will not help */
+        const said = await sheet(page).locator('.rbs-lists .bn-notice-body').innerText()
+        const rest = said.replace('It is larger than this app downloads, so pressing again will not help.', '')
+        expect(rest, `no next step is named: ${said}`).toMatch(/\b(press|open|download|add|upload|fetch|go|choose|turn|join|name|set)\b/i)
       })
 
       test('the set-aside count opens a sheet with each card, by whether it keeps a product, and the cause behind a press', async ({ page }) => {
@@ -4071,7 +4130,9 @@ test.describe('the Review band sheets', () => {
         await expect(held).toContainText('The free reader leaves it until then.')
         await expect(kept.getByRole('listitem')).toHaveCount(1)
         await expect(kept).toContainText('Snorlax')
-        await expect(kept).toContainText('Correct what is wrong on the card. It then leaves this list.')
+        /* a corrected card whose product only a join gave stays set aside, and no row says which card that is */
+        await expect(kept.locator('.rbs-pointer')).toContainText(/\S/)
+        await expect(kept).not.toContainText(/It then leaves this list/i)
         const said = held.locator('summary', { hasText: 'What the server said' })
         await expect(said, 'the summary reads as a press').toHaveCSS('text-decoration-line', 'underline')
         await expect(said).toHaveCSS('text-decoration-style', 'dotted')

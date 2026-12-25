@@ -458,12 +458,9 @@ EXPORTS_DIR = files.EXPORTS_DIRNAME
 REFRESH_DEBOUNCE_S = 900
 
 # WHEN A WIDENED FETCH IS REPORTED WITH BOTH FIGURES ON IT (D65/D76). `tcg_export.MAX_BYTES`
-# is 32 MB and refuses past it; a scope that widens to the whole category is the only way to
-# approach that, and it is much closer than the constant's own comment believed. MEASURED
-# 2026-09-12, one fetch of the whole Pokemon category: 32,629,598 B — 222,849 rows, 31.12 MB,
-# 97.24% of the cap, 903 KB of headroom, against 238,482 B for the one set the owner's 543
-# Pokemon cards actually name. A widening is 137x here and it lands two per cent short of a
-# hard refusal, so it may not be silent.
+# refuses past its limit, and a scope that widens to the whole category is the widest there is.
+# Measured (D166), the whole Pokemon category is 32,629,598 B over 222,849 rows, against
+# 238,482 B for one set. A widening is 137x here, so it may not be silent.
 EXPORT_NEAR_CAP = 0.80
 
 # The two numbers a screen must show before it may ask to spend. Parsed out of the
@@ -1385,12 +1382,19 @@ def _sweep_state() -> dict:
 _SHEETS = ("paid", "unread", "matched", "unhinted", "unadopted", "aside")
 
 
+def _list_here(game: str) -> bool:
+    """Today's whole price list of this game is on this Mac, so a press would open no socket."""
+    category = (game_registry.get(game) or {}).get("tcgplayer_category_id")
+    return category is not None and _reuse_note({"game": game, "category_id": category, "set_ids": []}) is not None
+
+
 def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> list:
     """The rows of ONE band count, for its sheet (`docs/specs/identify-engine-pick.md`, 10.2): one `cards` select per 500 keys,
     one `boxes` select, and for matched and unadopted one `identifications` select per 500. Position order (box, then slot). The box name and
     the slot only: no layout walk. A paid card's code is its stored reason, `game_not_served` for a game the reader does not
     serve, and None for a mark made before reasons were kept. A set-aside card carries the cause kept
-    for it ("" where none was), whether it has a product, and its name where it has one. A not-filed card names its game."""
+    for it ("" where none was), whether it has a product, and its name where it has one. A not-filed card names its game, and
+    says whether today's list of that game is here."""
     found: dict = {}
     said: dict = {}
     for at in range(0, len(keys), 500):
@@ -1423,6 +1427,7 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
         {int(b): str(n or "") for b, n in conn.execute(f"select box, name from boxes where box in ({','.join('?' * len(boxes))})", boxes)}
         if boxes else {}
     )
+    lists = {game: _list_here(game) for *_, game in found.values()} if detail == "unadopted" else {}
     rows = []
     for key, (box, idx, cid, hint, claim, game) in sorted(found.items(), key=lambda kv: (kv[1][0], kv[1][1])):
         row = {"key": key, "box": box, "box_name": names.get(box) or f"Box {box}", "index": idx, "cid": cid, "set_hint": hint,
@@ -1438,6 +1443,7 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
             if detail == "unadopted":
                 row["game"] = str((game_registry.get(game) or {}).get("display") or game)
                 row["game_id"] = game  # what the sheet's price list press names (`do_game_export`)
+                row["list_here"] = lists[game]
         elif detail == "aside":
             row.update(said.get(key, {}), cause=causes.get(key, ""))
         rows.append(row)
@@ -1560,6 +1566,7 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
         # Switched on with no live watcher; and what stopped the last read, when it was not a photograph.
         "down": on and not alive,
         **({"fault": fault} if (fault := sweep.fault()) else {}),
+        **({"fault_games": stopped} if (stopped := sweep.fault_games()) else {}),
         "unadopted": len(unadopted_keys),
         "aside": len(set_aside),
         "matched_here": len(matched_keys),
@@ -9816,10 +9823,9 @@ def _scope_for_run(
     # THE CLIFF IS MADE UNREACHABLE HERE, AND ONLY FOR A WIDENING THE CARDS CAUSED.
     #
     # `games.export_needs_hint` marks a game whose whole category has been WEIGHED and found
-    # too close to the transport's own ceiling to widen into on a guess — Pokemon, measured
-    # 2026-09-12 at 97.24% of `MAX_BYTES` with 903 KB of headroom. D76 held that a widening
-    # is always safe; for this category it is 903 KB from a refusal, and one unhinted card
-    # reaches it, because the unanimity rule widens the moment the box stops agreeing.
+    # too wide to widen into on a guess — Pokemon (D166, D170). D76 held that a widening is
+    # always safe; for this category it is 137x the download, and one unhinted card reaches
+    # it, because the unanimity rule widens the moment the box stops agreeing.
     #
     # `chosen_by == "cards"` IS THE WHOLE PREDICATE, and it is exactly right rather than
     # merely convenient. It is set by the four branches above that widen because the CARDS
@@ -10151,13 +10157,12 @@ def _width_note(game: str, asked: Optional[dict]) -> Optional[dict]:
     export directory is what makes this answerable at all: per-run copies gave every drawer
     its own unrelated sample, and no one of them was the game's.
 
-    WHY IT EXISTS (D65/D76). `tcg_export.MAX_BYTES` is 32 MB and the fetch refuses past it.
-    A widening to the whole category is the only scope that approaches it, and MEASURED
-    2026-09-12 the whole Pokemon category is 32,629,598 B — 97.24% of the cap, 903 KB of
-    headroom — against 238,482 B for the one set the owner's 543 Pokemon cards name. So the
-    widening is not a detail of how the request is spelt: it is a 137x change in what comes
-    back, two per cent short of a refusal. `GET /pipeline/runs/<name>/scope` draws this
-    BEFORE the press, which is the whole reason that route is a preview.
+    WHY IT EXISTS (D65/D76). The fetch refuses past `tcg_export.MAX_BYTES`, and a widening to
+    the whole category is the widest scope there is: the whole Pokemon category measured
+    32,629,598 B against 238,482 B for one set (D166). So the widening is not a detail of how
+    the request is spelt: it is a 137x change in what comes back.
+    `GET /pipeline/runs/<name>/scope` draws this BEFORE the press, which is the whole reason
+    that route is a preview.
     """
     if not asked:
         return None
@@ -10270,11 +10275,9 @@ def _widening_said(game: str, display: str) -> str:
 def _too_large_sentence(asked: Optional[dict]) -> str:
     """What to add to `tcg_export_too_large` when the scope is what made it large (D65/D76).
 
-    THE TRANSPORT'S OWN SENTENCE BLAMES THE DOWNLOAD AND HANDS THE OPERATOR NOTHING. It says
-    the widest export this project has read is under 2 MB — measured 2026-09-12, the widest
-    it can ask for is 31.12 MB and the owner's own catalogue is one of the two that can. The
-    actionable half is never "the file was big": it is that the scope went wide, and why, and
-    that hinting the cards or naming the sets is what narrows it.
+    THE TRANSPORT'S OWN SENTENCE HANDS THE OPERATOR NOTHING: it names a limit. The actionable
+    half is never "the file was big": it is that the scope went wide, and why, and that hinting
+    the cards or naming the sets is what narrows it.
 
     A game's own list (`do_game_export`) is whole on purpose and no narrower one serves it, so it
     gets no advice.

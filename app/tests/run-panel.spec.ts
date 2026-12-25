@@ -1011,6 +1011,29 @@ test('a run that predates the recorded figure does not warn about money already 
   await expect(page.locator('.run-step-money')).not.toHaveClass(/bn-pill-warn/)
 })
 
+test('the free reader’s own background run does not say it was paid for', async ({ page }) => {
+  /* A RUN THE BACKGROUND READER MADE (`cli/cmd_match.py` `_write_chunk`): joined, no batch, never
+     `collected`, no usage, and a manifest that names no engine. */
+  await open(page, { detail: { phase: 'emit', collected: false, joined: true, batch_ids: [], usage: {}, manifest: { joined: true } } })
+  await openRun(page)
+  await expect(page.locator('.run-step-money')).toHaveText(/free|nothing spent/i)
+  await expect(page.locator('.run-step-money')).not.toHaveText(/already paid/i)
+})
+
+/* A RESCUE RUN holds its source's answers and none of its batches, so what was spent is the source's. */
+for (const [title, engine, secondLook, says] of [
+  ['a rescue run of a paid read does not say nothing was spent', 'claude-haiku', [], 'Already paid'],
+  ['a rescue run of a free read with a paid second look does not say nothing was spent', 'marqo-b', ['3/1'], 'Already paid'],
+  ['a rescue run of a free read alone says nothing was spent', 'marqo-b', [], 'Nothing spent'],
+] as const) {
+  test(title, async ({ page }) => {
+    const manifest = { rescued_from: '2026-08-23-box3', flags: { engine }, second_look: secondLook }
+    await open(page, { detail: { phase: 'join', collected: false, joined: false, batch_ids: [], usage: {}, manifest } })
+    await openRun(page)
+    await expect(page.locator('.run-step-money')).toHaveText(says)
+  })
+}
+
 test('the warning survives for the one state that has not spent anything', async ({ page }) => {
   /* A CHILD THAT DIED BEFORE IT SUBMITTED — `phase: 'ready'` is a manifest with no batch ids
      (server/pipeline_routes.py:_phase) — is the only state this card can be drawn in where

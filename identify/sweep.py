@@ -30,7 +30,9 @@ IT CANNOT CRASH-LOOP. A worker that exits non-zero is waited out for longer each
 to 30 minutes) and its stderr goes to `.serve/match-sweep.log`. The cards it was reading stay queued
 (a crash never moves a card to the paid pile). The next chunk is half the size. A card's own failures
 are one met while its photograph is read, and one in its own data as its answer is put on it. Any
-other (the store, the disk, a shared file) is named for the screen (`set_fault`) and retried. A card
+other (the store, the disk, a shared file) is named for the screen (`set_fault`) and retried. A price
+list that cannot be read holds its own game's cards only: the worker reads the other games, the fault
+names the game it stops, and a newer capture ends the wait, because it may be another game's. A card
 that crashes a chunk of one is SET ASIDE: out of the free queue, never tried, never paid, and counted
 in `.serve/match-sweep` state as `aside` until it is re-shot or the model changes. So is a card of a
 run whose own data stops a later join of that run; one that keeps a product is let go when it is corrected.
@@ -78,6 +80,9 @@ WATCH_WORKER_SECONDS = 0.5
 # leaves the queue alone after it. The press that prepares the reader is the owner's.
 EXIT_NOT_READY = 3
 NOT_READY_BACKOFF_SECONDS = 300.0
+# One game's price list cannot be read, and the other games' cards were read. It backs off as a failure
+# does, but a capture newer than that read ends the wait.
+EXIT_PRICE_LIST = 4
 # `db.MATCH_SWEEP` and `db.DB_NAME`, spelled here because `store.db` cannot be imported (see above).
 # `cli/selftest` cases keep the copies equal.
 META_KEY = "match_sweep"
@@ -244,11 +249,17 @@ def fault() -> Optional[str]:
     return record.get("cause") if isinstance(record, dict) else None
 
 
-def set_fault(cause: Optional[str]) -> None:
+def fault_games() -> Optional[str]:
+    """The games whose cards alone the fault stops, as the screen names them, or None where it stops the reader."""
+    record = _read_json(fault_path())
+    return record.get("games") if isinstance(record, dict) else None
+
+
+def set_fault(cause: Optional[str], games: Optional[str] = None) -> None:
     if cause is None:
         fault_path().unlink(missing_ok=True)
-    elif fault() != cause:
-        _write_json(fault_path(), {"cause": cause})
+    elif (fault(), fault_games()) != (cause, games):
+        _write_json(fault_path(), {"cause": cause, **({"games": games} if games else {})})
 
 
 def held_path() -> Path:
@@ -707,6 +718,7 @@ def watch(
         polls = 0
         backoff_until = 0.0
         failures = 0
+        newer_ends_wait = None  # when a read ended on one game's price list: a capture after it is read at once
         while max_polls is None or polls < max_polls:
             polls += 1
             if _gone():
@@ -724,7 +736,8 @@ def watch(
                 conn.close()
             if not waiting:
                 set_fault(None)  # nothing is left for the fault to hold up
-            if waiting and now() >= backoff_until and now() - last >= quiet and files_present():
+            waited = now() >= backoff_until or (newer_ends_wait is not None and last > newer_ends_wait)
+            if waiting and waited and now() - last >= quiet and files_present():
                 started = now()
                 worker = spawn()
                 current[:] = [worker]
@@ -749,6 +762,7 @@ def watch(
                         break
                 current[:] = []
                 code = worker.returncode
+                newer_ends_wait = started if code == EXIT_PRICE_LIST else None
                 if code == EXIT_NOT_READY:
                     backoff_until = now() + NOT_READY_BACKOFF_SECONDS
                 elif code != 0 and not stopped_by_us:

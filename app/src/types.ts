@@ -134,8 +134,8 @@ export type GameEntry = {
 
   /** MUST EVERY CARD OF THIS GAME NAME ITS SET BEFORE ITS EXPORT MAY BE FETCHED?
    *
-   *  `true` on a game whose whole TCGplayer category has been weighed and found too close
-   *  to the transport's own ceiling to widen into on a guess. D76 scopes an export to the
+   *  `true` on a game whose whole TCGplayer category has been weighed and found too wide
+   *  to widen into on a guess. D76 scopes an export to the
    *  sets the run's cards name and widens the moment they stop agreeing, so on such a game
    *  ONE unhinted card is the whole difference between a narrow fetch and a refused one.
    *  `server/pipeline_routes.py:_scope_for_run` refuses that run; this flag is why.
@@ -153,7 +153,7 @@ export type GameEntry = {
   /** What this game's whole category weighs, where anyone has measured it. Bytes, or absent.
    *
    *  The evidence for the flag above, carried so a sentence can quote a figure instead of
-   *  an adjective: Pokemon is 32,629,598 B, 97% of the 32 MB the download is refused past,
+   *  an adjective: Pokemon measured 32,629,598 B
    *  against 238,482 B for one set. Absent means nobody has weighed it — never zero. */
   export_category_bytes?: number
 
@@ -3159,6 +3159,8 @@ export type MatchSweep = {
   down?: boolean
   /** Only on the keys-scoped read: what stopped the last read, in words that read after "because". */
   fault?: string
+  /** Only on the keys-scoped read: the games whose cards alone `fault` stops. Absent, it stops the reader. */
+  fault_games?: string
   /** Only on the keys-scoped read: named cards the reader matched that are not identified yet. */
   unadopted?: number
   /** Only on the keys-scoped read: the watcher's state file names a worker. */
@@ -3193,6 +3195,8 @@ export type MatchSweepCard = {
   accept?: string
   game?: string
   game_id?: string
+  /** `unadopted` only: today's whole price list of the card's game is on this Mac, so no fetch is offered. */
+  list_here?: boolean
   cause?: string
   has_product?: boolean
 }
@@ -3582,12 +3586,9 @@ export type ExportFetched = {
  *  MEASURED, NEVER ESTIMATED — the only thing that can size an export is an export, so this is
  *  null until the game has been fetched once at a scope that covers what is being asked for.
  *
- *  WHY IT IS ON THE WIRE AT ALL. `server/tcg_export.py:MAX_BYTES` is 32 MB and the fetch
- *  refuses past it. Measured 2026-09-12, the whole Pokemon category is 32,629,598 B —
- *  **97.24% of that cap**, 903 KB of headroom — against 238,482 B for the one set the owner's
- *  543 Pokemon cards all name. So a D76 widening is a 137x change in what comes back and lands
- *  two per cent short of a hard refusal, which is not a thing an operator should discover by
- *  pressing. `widened` says whether the figure is the WIDE one: a narrow reading drawn beside a
+ *  WHY IT IS ON THE WIRE AT ALL. `server/tcg_export.py:MAX_BYTES` is the size the fetch is
+ *  refused past. A D76 widening on Pokemon is a 137x change in what comes back (D166), which is
+ *  not a thing an operator should discover by pressing. `widened` says whether the figure is the WIDE one: a narrow reading drawn beside a
  *  widened scope is a measurement of a different request, and saying so is the difference
  *  between a preview and a reassurance. */
 export type ExportWidth = {

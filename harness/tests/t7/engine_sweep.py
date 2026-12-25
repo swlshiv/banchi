@@ -718,15 +718,16 @@ def _bad_claim(key: str) -> None:
         snap.inventory.cards[key].metadata_finish = "no-such-finish"
 
 
-def _worker_until_done(cards: dict, *, runs: int = 6) -> list:
+def _worker_until_done(cards: dict, *, runs: int = 6, read=None) -> list:
     """The worker as the watcher restarts it: again after each non-zero exit, at most `runs` times.
-    `cards` maps a key to the answer the fake reader accepts for it. Returns the exit codes."""
+    `cards` maps a key to the answer the fake reader accepts for it; `read` stands in for that reader.
+    Returns the exit codes."""
     from cli import cmd_match
     from harness.tests.t7 import free_adopt as fa  # lazy: it imports this module
 
     codes: list = []
     _switch(True)
-    with fa._fake_matcher(fa._results(None, cards)), quiet():
+    with fa._fake_matcher(read or fa._results(None, cards)), quiet():
         while len(codes) < runs and (not codes or codes[-1] != 0):
             codes.append(cmd_match.sweep_worker(lambda _line: None))
     return codes
@@ -1122,6 +1123,24 @@ def check_claims_correction_requeues(checks: Checks) -> None:
         checks.ok(f in sweep.aside(), "9. a corrected card with no product stays set aside")
         box5({"set_hint": "sv9"})
         checks.equal((a in sweep.aside(), b in sweep.aside()), (False, True), "10. box claims route: the same, per card")
+
+        g, h = _capture(box=7, game="pokemon", set_hint="sv9"), _capture(box=7, game="pokemon", set_hint="sv9")
+        with Store().write() as snap:  # a product only a join gave: a corrected claim drops it
+            for key, sku in ((g, "7000003"), (h, "7000004")):
+                card = snap.inventory.cards[key]
+                card.state, card.sku, card.bound_by = master.IDENTIFIED, sku, "join"
+        mark_aside(g, h)
+        at = int(g.split("/")[1])
+        capture_server.do_put_card(7, at, {"set_hint": "sv8", "cid": cid_at(7, at)})
+        checks.equal((Store().read().inventory.cards[g].sku, g in sweep.aside()), (None, True),
+                     "11. card route: the correction drops the join's product, and the card stays set aside")
+        said_again = "reads these cards again" in (capture_server._requeue_free_read.__doc__ or "")
+        checks.ok(g in _queue() or not said_again,
+                  "12. a card whose product was just dropped is read again, or nothing says the free reader reads it again",
+                  f"queued: {g in _queue()}")
+        capture_server.do_put_box_claims(7, {"set_hint": "sv7"})
+        checks.equal((Store().read().inventory.cards[h].sku, h in sweep.aside()), (None, True),
+                     "13. box claims route: the same")
 
 
 # ------------------------------------------------------------- the band's sheets (identify-engine-pick.md, 10.5)

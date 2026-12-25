@@ -170,22 +170,27 @@ export function ReviewBand({
   /* WHY THE FIGURE AND THE PRESS DIFFER, or why there is no press at all: a locked card is being read now, or its run
      stopped and its lock waits for a release. The second is its own press, to where the release is. */
   const stuck = loaded ? (sweep.stuck_keys?.length ?? 0) : 0
-  /* THE CAUSE OF A PAUSE IS BEHIND A PRESS: written out, it wraps the line past the room the band holds. */
-  const paused = loaded && sweep.blocked == null && !needsSetup && sweep.on && sweep.down !== true ? sweep.fault : undefined
-  let reader: string | null = null
+  /* THE CAUSE OF A STOP IS BEHIND A PRESS: written out, it wraps the line past the room the band holds. */
+  const stopped = loaded && sweep.blocked == null && !needsSetup && sweep.on && sweep.down !== true ? sweep.fault : undefined
+  /* A fault that names games stops their cards only: the reader goes on with the other games. */
+  const stoppedGames = stopped === undefined ? undefined : sweep?.fault_games
+  const reader: string[] = []
   if (loaded) {
-    if (sweep.blocked != null || needsSetup) reader = 'Needs setup'
-    /* Both clear by themselves: the server starts a reader that is not running, and a paused one tries again. */
-    else if (sweep.on && sweep.down === true) reader = 'Free reader not running, starting again'
-    else if (paused !== undefined) reader = 'Paused, trying again'
-    else if (sweep.running) reader = 'Matching now'
+    if (sweep.blocked != null || needsSetup) reader.push('Needs setup')
+    /* Both clear by themselves: the server starts a reader that is not running, and a stopped one tries again. */
+    else if (sweep.on && sweep.down === true) reader.push('Free reader not running, starting again')
+    else if (stopped !== undefined && stoppedGames === undefined) reader.push('Stopped, trying again')
+    else {
+      if (sweep.running) reader.push('Matching now')
+      if (stoppedGames !== undefined) reader.push(`${stoppedGames} matching stopped, trying again`)
+    }
   }
   const reading = loaded ? (sweep.paid_keys?.length ?? 0) - left - stuck : 0
   const aside = loaded ? sweep.aside : 0
   const unhinted = loaded ? (sweep.unhinted ?? 0) : 0
   const unadopted = loaded ? (sweep.unadopted ?? 0) : 0
-  /* The pause cause as it stood when pressed (D313); it outlives the close for the leave beat. */
-  const [why, setWhy] = useState({ open: false, cause: '' })
+  /* The cause as it stood when pressed (D313); it outlives the close for the leave beat. */
+  const [why, setWhy] = useState<{ open: boolean; cause: string; games?: string }>({ open: false, cause: '' })
   /* THE PARTS OF THE LINE THAT ARE PRESSES: each names cards, so each opens its sheet. */
   const presses = (
     [
@@ -238,8 +243,8 @@ export function ReviewBand({
 
   /* THE HEALTH LINE, in reading order, joined by one comma. A press stands right behind the words it belongs to. */
   const line: (readonly [string, ReactNode])[] = []
-  if (reader !== null) line.push(['reader', reader])
-  if (paused !== undefined) {
+  if (reader.length > 0) line.push(['reader', reader.join(', ')])
+  if (stopped !== undefined) {
     line.push([
       'why',
       <button
@@ -247,9 +252,9 @@ export function ReviewBand({
         className="review-band-named"
         aria-haspopup="dialog"
         aria-expanded={why.open}
-        onClick={() => setWhy({ open: true, cause: paused })}
+        onClick={() => setWhy({ open: true, cause: stopped, games: stoppedGames })}
       >
-        Why It Paused
+        Why It Stopped
       </button>,
     ])
   }
@@ -338,8 +343,12 @@ export function ReviewBand({
         readerOn={sheet?.on === true}
         onAgain={() => sheet !== null && void readSheet(sheet.kind)}
       />
-      <Sheet open={why.open} onClose={() => setWhy((now) => ({ ...now, open: false }))} title="Why It Paused" icon="alert" className="review-band-sheet">
-        <p className="rbs-pointer">The store could not be used because {why.cause}. The free reader tries again by itself.</p>
+      <Sheet open={why.open} onClose={() => setWhy((now) => ({ ...now, open: false }))} title="Why It Stopped" icon="alert" className="review-band-sheet">
+        <p className="rbs-pointer">
+          {why.games === undefined
+            ? `The free reader stopped because ${why.cause}. The free reader tries again by itself.`
+            : `The free reader stopped matching ${why.games} cards because ${why.cause}. The free reader matches the other cards and tries these again by itself.`}
+        </p>
       </Sheet>
     </section>
   )
