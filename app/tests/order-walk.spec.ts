@@ -393,6 +393,8 @@ async function open(
 
   await page.route(/\/orders$/, async (route) => {
     wire.push({ method: route.request().method(), path: new URL(route.request().url()).pathname, body: null })
+    const hold = options.holdReads?.()
+    if (hold) await hold
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ordersAt()) })
   })
 
@@ -1099,9 +1101,15 @@ test('two sales from a fold where the stop wants one count one for it and one fo
   /* Another screen sold `a` for this order, so the first stop wants one less. */
   const less = groupedPlan({ first: { wanted: 1, here: ['b'] }, last: { wanted: 1, here: ['e'] }, spare: true, other })
   let elsewhere = false
+  let holding = false
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
   const sold = new Set<string>()
   const targetsOf = (body: unknown) => ((body as { targets?: PullTarget[] }).targets ?? []).map((one) => `${one.box}/${one.index}`)
   await open(page, {
+    holdReads: () => (holding ? gate : null),
     plan: () => (elsewhere ? less : full),
     orders: () => twoWanted((elsewhere ? 2 : 3) - sold.size, 3),
     cards: groupedCards(full),
@@ -1115,10 +1123,23 @@ test('two sales from a fold where the stop wants one count one for it and one fo
   await returnRead(page)
   await agree('after the return read', /^Pick 1/, /^Pick 1/, ['2', '1'], 3)
 
+  const reread = page.waitForResponse(/\/orders$/)
   await sellInPane(page, 'b')
+  await (await reread).finished()
+  await expect(panelFigure(page, 'sold'), 'control: the orders read counts his sale beside the copy sold elsewhere').toHaveText('2')
   await walkLine(page, 0).click()
   await page.getByRole('button', { name: /more elsewhere$/ }).click()
-  await sellInPane(page, 'e')
+  holding = true
+  try {
+    await sellInPane(page, 'e')
+    /* Four are wanted: one still to pick, none missing, three sold, before the orders are read again. */
+    await expect.soft(panelFigure(page, 'to pick'), 'before the orders are read: to pick').toHaveText('1', { timeout: 2000 })
+    await expect.soft(panelFigure(page, 'not in boxes'), 'before the orders are read: not in boxes').toHaveText('0', { timeout: 2000 })
+    await expect.soft(panelFigure(page, 'sold'), 'before the orders are read: sold counts his second sale').toHaveText('3', { timeout: 2000 })
+  } finally {
+    holding = false
+    release()
+  }
   await agree('after two sales from the first stop', /Picked/, /Picked/, ['', '1'], 1)
 
   await page.keyboard.press('u')
@@ -2206,35 +2227,66 @@ test('a renamed box renames the head of the stop kept for a sold row', async ({ 
   await expect.poll(async () => (await walkHeads(page).allTextContents()).join(' | '), { message: 'the kept stop carries the name the store gives the box now', timeout: 2000 }).toMatch(/Vintage\W*Section 2/)
 })
 
-/* A copy whose place cannot be read: a key or an index is no place, so nothing says it as one. */
-test('a walk copy whose place cannot be read is named "place unknown", never by its key or index', async ({ page }) => {
-  const unread = walkPlanCopy({ label: null, card: null, slot: null, place: { located: false, section: null, section_start: null as unknown as number, fraction: null, box_total: 0 } })
-  await open(page, { plan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ copies: [unread] })] })]), orders: oneOpenOrder(0, 1), cards: { '3/21': { ...WALK_CARD, place: unread.place } } })
-  const asPlace = /\b\d+\/\d+\b|\bindex \d+/i
-  const row = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
-  const sale = row.getByRole('button', { name: /^Mark Sold/ })
-  await expect.soft(sale, 'the sale press says the place is unknown').toHaveAccessibleName(/place unknown/i, { timeout: 2000 })
-  await expect.soft(sale, 'the sale press names no key').not.toHaveAccessibleName(asPlace, { timeout: 2000 })
+/* A copy with no label is one of two things, as the server sends them. Pooled (`located: false`) is known, and its key
+   tells it from the card's other pooled copies. In a box that cannot be counted (`located: true`) the place cannot be
+   read, and a key or an index is no place. */
+const NO_LABEL = [
+  {
+    title: 'a walk copy whose place cannot be read is named "place unknown", never by its key or index',
+    place: { located: true },
+    pooled: false,
+    says: /place unknown/i,
+    back: /is back, place unknown\./,
+  },
+  {
+    title: 'a pooled walk copy is named pooled with its key on the presses, the photograph and both toasts, never "place unknown"',
+    place: { located: false, game: 'pokemon_code', game_display: 'Pokémon code cards' },
+    pooled: true,
+    says: /pooled, 3\/21/,
+    back: /is back, pooled, 3\/21\./,
+  },
+]
 
-  await page.getByRole('button', { name: 'Open the photograph full size' }).click()
-  const full = page.getByRole('dialog', { name: 'The photograph, full size' })
-  await expect(full, 'control: the full photograph is open').toBeVisible()
-  await expect.soft(full.locator('img'), 'the full photograph is named without a key').not.toHaveAttribute('alt', asPlace, { timeout: 2000 })
-  await expect.soft(full.locator('img'), 'and says the place is unknown').toHaveAttribute('alt', /place unknown/i, { timeout: 2000 })
-  await page.keyboard.press('Escape')
-  await expect(full).toHaveCount(0)
+for (const shape of NO_LABEL) {
+  test(shape.title, async ({ page }) => {
+    const copy = walkPlanCopy({ label: null, card: null, slot: null, place: { ...shape.place, section: null, section_start: null as unknown as number, fraction: null, box_total: 0 } })
+    const stop = walkPlanStop({ takes: [walkPlanTake({ copies: [copy] })], ...(shape.pooled ? { pooled: true, box: null, section: null } : {}) })
+    await open(page, { plan: walkPlanOf([stop]), orders: oneOpenOrder(0, 1), cards: { '3/21': { ...WALK_CARD, place: copy.place } } })
+    const asPlace = /\b\d+\/\d+\b|\bindex \d+/i
+    const row = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
+    const sale = row.getByRole('button', { name: /^Mark Sold/ })
+    await expect.soft(sale, 'the sale press names the place').toHaveAccessibleName(shape.says, { timeout: 2000 })
+    /* A pooled copy's key tells it apart, so only an unread place must name none. */
+    if (!shape.pooled) await expect.soft(sale, 'the sale press names no key').not.toHaveAccessibleName(asPlace, { timeout: 2000 })
 
-  await sale.click()
-  const undo = row.getByRole('button', { name: /^Undo/ })
-  await expect(undo, 'control: the sale has landed').toBeEnabled()
-  await expect.soft(undo, 'the Undo says the place is unknown').toHaveAccessibleName(/place unknown/i, { timeout: 2000 })
-  await expect.soft(undo, 'the Undo names no key').not.toHaveAccessibleName(asPlace, { timeout: 2000 })
-  const receipt = page.locator('.bn-toast-receipt')
-  await expect(receipt, 'control: the sale is receipted').toBeVisible()
-  const said = await receipt.innerText() // read once: the toast leaves on its own clock
-  expect.soft(said, 'the toast says the place is unknown').toMatch(/place unknown/i)
-  expect.soft(said, 'the toast gives no key or index as a place').not.toMatch(asPlace)
-})
+    const photo = page.locator(`${CURRENT_PICK} img.browse-photo`)
+    await expect(photo, 'control: the pane draws the photograph').toBeVisible()
+    await expect.soft(photo, 'the pane photograph is named by the place').toHaveAttribute('alt', shape.says, { timeout: 2000 })
+    await page.getByRole('button', { name: 'Open the photograph full size' }).click()
+    const full = page.getByRole('dialog', { name: 'The photograph, full size' })
+    await expect(full, 'control: the full photograph is open').toBeVisible()
+    if (!shape.pooled) await expect.soft(full.locator('img'), 'the full photograph is named without a key').not.toHaveAttribute('alt', asPlace, { timeout: 2000 })
+    await expect.soft(full.locator('img'), 'the full photograph is named by the place').toHaveAttribute('alt', shape.says, { timeout: 2000 })
+    await page.keyboard.press('Escape')
+    await expect(full).toHaveCount(0)
+
+    await sale.click()
+    const undo = row.getByRole('button', { name: /^Undo/ })
+    await expect(undo, 'control: the sale has landed').toBeEnabled()
+    await expect.soft(undo, 'the Undo names the place').toHaveAccessibleName(shape.says, { timeout: 2000 })
+    if (!shape.pooled) await expect.soft(undo, 'the Undo names no key').not.toHaveAccessibleName(asPlace, { timeout: 2000 })
+    const receipt = page.locator('.bn-toast-receipt')
+    await expect(receipt, 'control: the sale is receipted').toBeVisible()
+    const said = await receipt.innerText() // read once: the toast leaves on its own clock
+    expect.soft(said, 'the sale toast names the place').toMatch(shape.says)
+    if (!shape.pooled) expect.soft(said, 'the toast gives no key or index as a place').not.toMatch(asPlace)
+
+    await undo.click()
+    const undone = page.locator('.bn-toast', { hasText: 'Pull undone' })
+    await expect(undone, 'control: the undo is said').toBeVisible()
+    expect.soft(await undone.innerText(), 'the undo toast says the card is back, and where').toMatch(shape.back)
+  })
+}
 
 test('a copy whose place comes back with no section has not moved', async ({ page }) => {
   // The answer offers another section first, and says A with no section, as it does for a box it cannot count.
