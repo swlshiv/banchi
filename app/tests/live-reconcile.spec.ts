@@ -472,7 +472,9 @@ test('a fetch that fails with no words from the server still says the read faile
     }),
   )
   await panel(page).getByRole('button', { name: 'Fetch your live listings', exact: true }).click()
-  await expect(panel(page).locator('.bn-notice', { hasText: 'live_read_failed' })).toContainText('The live listings could not be read.')
+  const notice = panel(page).locator('.bn-notice', { hasText: 'The live listings could not be read.' })
+  await expect(notice).toBeVisible()
+  await expect(notice, 'a code the app made up is not drawn as the server\u2019s').not.toContainText('live_read_failed')
 })
 
 /* THE FETCH PRESS KEEPS ITS WORDS AND ITS BOX WHILE IT RUNS (D313, the busy-press list from

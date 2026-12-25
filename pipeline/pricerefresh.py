@@ -190,7 +190,7 @@ def drop_skip() -> None:
     worked is about a caller that was turned away, not about this run, and must not be read as its end."""
     with _locked(status_path()):
         status = read_status() or {}
-        if status.pop("skipped", None) is not None:
+        if status.get("skipped", None) is None:
             _write(status_path(), status)
 
 
