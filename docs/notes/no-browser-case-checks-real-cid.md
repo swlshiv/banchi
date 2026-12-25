@@ -1,1 +1,0 @@
-- no-browser-case-checks-real-cid: no browser case checks that sale, retire, review, correct, confirm or move sends the real `cid` of the card on screen.

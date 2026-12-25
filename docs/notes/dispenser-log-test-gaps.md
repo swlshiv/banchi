@@ -1,1 +1,0 @@
-- dispenser-log-test-gaps: `app/tests/unit/dispenser.unit.ts` has no case for a canceled chooser (the test title claims one), the stop reasons dropped, halted, not-ready, motion-off and hidden, or the no-link `send-failed` in `write`. The panel case in `app/tests/dispenser.spec.ts` checks horizontal fit against `.capture-stage-foot` only. Seen: 2026-12-19 x1

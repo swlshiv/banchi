@@ -1,8 +1,0 @@
-{
-  "ci-check-guards-1": "a CI shard of `ci-check` (D161); the workflow calls it, and a session runs `make ci-check` instead",
-  "ci-check-guards-2": "a CI shard of `ci-check` (D161); the workflow calls it, and a session runs `make ci-check` instead",
-  "ci-check-product-2": "a CI shard of `ci-check` (D161); the workflow calls it, and a session runs `make ci-check` instead",
-  "ci-check-product-3": "a CI shard of `ci-check` (D161); the workflow calls it, and a session runs `make ci-check` instead",
-  "ci-check-static": "a CI shard of `ci-check` (D161); the workflow calls it, and a session runs `make ci-check` instead",
-  "venv": ".venv + requirements.txt; cited by name throughout CLAUDE.md's guards (VENV_GUARD) rather than reached for directly"
-}

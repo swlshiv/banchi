@@ -1,1 +1,0 @@
-- spec-shell-default-box-is-empty: `app/tests/shell.ts` answers `GET /inventory/<box>` with an empty box by default, so a browser case that lacks a box fixture reads no card instead of failing.
