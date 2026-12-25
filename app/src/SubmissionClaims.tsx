@@ -135,7 +135,7 @@ function UnreadableClaims({
             /* A running send is offered no release, the same as a readable claim with a live holder (D174). */
             row.holder_alive === true ? undefined : (
               <Button size="sm" icon="unlock" words="irreversible" busy={busy} disabled={busy} onClick={() => onRelease(row)}>
-                Release this record
+                Release This Record
               </Button>
             )
           }
@@ -408,7 +408,7 @@ export function SubmissionClaims() {
           void writeRecord(askingRecord.row, false)
         }}
         title="Release this record?"
-        confirmLabel="Release the Record"
+        confirmLabel="Release This Record"
       >
         <p>If that send is still running, or it already sent its cards, another send may buy them again. Look in the Anthropic console first.</p>
       </ConfirmSheet>

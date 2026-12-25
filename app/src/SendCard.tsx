@@ -2506,7 +2506,7 @@ export function SendCard({
           title="Sending stopped"
           action={
             <Button size="sm" busy={releasing} disabled={releasing} onClick={() => void release(row.key)}>
-              {armed === row.key ? 'Release it anyway' : 'Release this record'}
+              Release This Record
             </Button>
           }
         >

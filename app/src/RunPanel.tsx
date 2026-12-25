@@ -306,12 +306,15 @@ function refusedSend(detail: RunDetail): boolean {
 }
 
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
- *  pill says are drawn here only where the pill is hidden (`.runs-money-narrow`). */
+ *  pill says are drawn here only where the pill is hidden (`.runs-money-narrow`). A failed run's
+ *  notice stands in the same body and says them, so this line then leaves them out (`RunBecame`). */
 function moneyLine(detail: RunDetail, state: StepState, loading: boolean): ReactNode {
   const usd = detail.usage.cost_usd
   const unsure = maybeBilled(detail)
+  const saidByNotice = detail.phase === 'failed'
   const saidByPill = state !== 'live' ? 'runs-money-narrow' : undefined
   if (unsure && !usd) {
+    if (saidByNotice) return null
     return <span className={saidByPill ? `bn-muted ${saidByPill}` : 'bn-muted'}>May be billed</span>
   }
   if (usd == null) return null
@@ -329,7 +332,7 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
       ) : (
         <>
           Cost <Spent usd={usd} />
-          {unsure ? <span className={saidByPill}>, and more may be billed</span> : null}
+          {unsure && !saidByNotice ? <span className={saidByPill}>, and more may be billed</span> : null}
         </>
       )}
     </span>
@@ -870,9 +873,14 @@ function RunBecame({
         <Notice
           tone="warn"
           title={
-            maybeBilled(detail)
-              ? 'Nothing new was sent. An earlier send may be billed.'
-              : 'Nothing was sent, so nothing was spent.'
+            maybeBilled(detail) ? (
+              /* The head's pill says the second sentence too, so it draws only where the pill is hidden. */
+              <>
+                Nothing new was sent.<span className="runs-money-narrow"> An earlier send may be billed.</span>
+              </>
+            ) : (
+              'Nothing was sent, so nothing was spent.'
+            )
           }
           detail={why ?? undefined}
         >
@@ -1427,17 +1435,26 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const summaryOf = (cmd: Command): ReactNode => {
     if (detail === null) return ''
     const st = stepState(cmd)
+    /* THE STEP SAYS ONCE THAT IT MAY BE BILLED. The head's pill says it where the pill is drawn. Where the pill is
+       hidden, the open step's body says it, and this line says it only while the step is closed. */
+    const lineSays = shownStep !== cmd
     switch (cmd) {
       case 'identify':
         if (st === 'live' && detail.collecting_since != null) return 'Waiting for the answers'
-        if (detail.phase === 'failed')
-          return maybeBilled(detail) ? 'Stopped. An earlier send may be billed' : 'Stopped before anything was sent'
+        if (detail.phase === 'failed') {
+          if (!maybeBilled(detail)) return 'Stopped before anything was sent'
+          return (
+            <>
+              Stopped
+              {lineSays ? <span className="runs-money-narrow">. An earlier send may be billed</span> : null}
+            </>
+          )
+        }
         if (st === 'live') return `${runningFor(detail)} — identification takes minutes to hours`
         {
-          /* A send that no card is locked for any more may still be billed. A batch still out says so in its own words.
-             The head's pill says it too, so these words draw only where the pill is hidden. */
+          /* A send that no card is locked for any more may still be billed. A batch still out says so in its own words. */
           const more =
-            !detail.unconfirmed && (detail.may_be_billed ?? 0) > 0 ? (
+            lineSays && !detail.unconfirmed && (detail.may_be_billed ?? 0) > 0 ? (
               <span className="runs-money-narrow">{`. ${detail.usage.cost_usd ? 'More may' : 'May'} be billed`}</span>
             ) : null
           const withMore = (words: string) => (
@@ -1798,7 +1815,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     cards that have none. */}
                 {!['join', 'emit', 'reconcile', 'done'].includes(detail.phase) ? null : (
                   <p className="runs-step-lede">
-                    Changed a set, game, rarity or finish on Inventory? Press Join again to match the cards that have no
+                    Changed a set, game, rarity or finish on Inventory? Press Join Again to match the cards that have no
                     listing. It is free. A listing you chose yourself, or one whose copy may be at TCGplayer, does not
                     change.
                   </p>
@@ -1907,7 +1924,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     disabled={busy !== null}
                     onClick={() => void doStep('join', { reviewBelowConfidence: reviewBelow })}
                   >
-                    Join again
+                    Join Again
                   </Button>
                   <FileButton
                     label="Join with an export…"
