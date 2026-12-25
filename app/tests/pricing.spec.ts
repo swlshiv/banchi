@@ -5369,7 +5369,7 @@ test('a refresh that ends after another writer moved the file takes the digest i
   await expect.poll(() => overwrites, { message: 'the autosave was accepted' }).toBe(1)
   expect(refusals, 'the autosave was refused as moved, though the run ended on the file the screen had read').toBe(0)
   await expect(page.getByText('changed since this screen read it')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Read the file again, losing what is unsaved here' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Read Prices Again, Losing What Is Unsaved Here' })).toHaveCount(0)
 })
 
 test('a corpus that moved under the screen refuses the write rather than reverting it', async ({
@@ -5400,7 +5400,7 @@ test('a corpus that moved under the screen refuses the write rather than reverti
   /* THE SCREEN'S OWN SENTENCE, on the status line and in the toast. The server's stays behind "What the server said". */
   const notice = page.locator('.bn-status-slot')
   const toasted = page.locator('.bn-toast-refusal')
-  const says = 'The file with your typed prices changed since this screen read it. Press Reload, losing what is unsaved here.'
+  const says = 'The file with your typed prices changed since this screen read it. Read the prices again, then try once more.'
   for (const [where, said] of [['the status line', notice], ['the toast', toasted]] as const) {
     await expect.soft(said, `${where} draws the screen sentence`).toContainText(says, { useInnerText: true })
     await expect.soft(said, `${where} does not draw the server sentence open`).not.toContainText('another tab', { useInnerText: true })
@@ -5408,7 +5408,7 @@ test('a corpus that moved under the screen refuses the write rather than reverti
 
   /* AND A CONFLICT IS THE ONE REFUSAL ON THIS SCREEN WITH SOMEWHERE TO GO. The button says what
      it costs rather than presenting a re-read as free: whatever is typed and unsaved goes. */
-  const again = notice.getByRole('button', { name: /Read the file again, losing what is unsaved/ })
+  const again = notice.getByRole('button', { name: /Read Prices Again, Losing What Is Unsaved/ })
   await expect(again).toBeVisible()
 
   /* A SEND OVER THE FAILED SAVE SPEAKS OF AN UNSAVED PRICE, so the read that drops the price drops that line too. */
@@ -5759,6 +5759,21 @@ test('a Clear the server answers with a 5xx after it committed says the store di
     'the body says where to see what the store holds now',
   ).toBeVisible()
   await expect(sheet.getByText(SERVER_500, { exact: false }), 'the generic server sentence is not an answer about the clear').toHaveCount(0)
+})
+
+test('a Clear over prices that another device changed says that nothing was cleared, and how to go on', async ({ page }) => {
+  await open(page, { skus: CLEAR_ROWS, clearable: CLEARABLE })
+  await page.route(/\/pricing\/clear$/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'corpus_moved', message: 'The pricing file changed since this screen read it.' } }),
+    }),
+  )
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+  await sheet.getByRole('button', { name: /^(Clear \d+|Nothing to clear)/ }).click()
+  await expect(sheet.getByText('Nothing was cleared. Close this, press Reload, then clear again.')).toBeVisible()
 })
 
 test('a Clear the server refuses keeps the server sentence in the sheet', async ({ page }) => {
@@ -12878,7 +12893,7 @@ const twoFrames = (page: Page) => page.evaluate(() => new Promise((done) => requ
 /** The saved price of the one default row, in the shape `open` projects into the pricing document. */
 const savedAt = (value: string) => ({ rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608859': value } })
 
-test('after a refused save and Read the file again, a price box shows the price the book holds', async ({ page }) => {
+test('after a refused save and Read Prices Again, a price box shows the price the book holds', async ({ page }) => {
   let saved = '19.99'
   await open(page, { decisions: () => savedAt(saved) })
   await expect(field(page), 'precondition: the box shows the saved price').toHaveValue('19.99')
@@ -12893,7 +12908,7 @@ test('after a refused save and Read the file again, a price box shows the price 
   saved = '25.00' /* another device saves */
   await field(page).fill('21.00')
   await field(page).press('Tab')
-  await page.getByRole('button', { name: /Read the file again, losing what is unsaved/ }).click()
+  await page.getByRole('button', { name: /Read Prices Again, Losing What Is Unsaved/ }).click()
   await expect(field(page), 'the box shows what the book holds, which is what Send would use').toHaveValue('25.00')
 })
 
@@ -13062,7 +13077,7 @@ test('a send refused because the prices moved offers to read them again', async 
   const says = 'The file with your typed prices changed since this screen read it, so nothing was sent.'
   await sendPress(page).click()
   await expect.soft(title, 'a refused send has the one title of this refusal').toContainText(says)
-  await expect.soft(title, 'the card says before the press that an unsaved price is dropped').toContainText('Reading the prices again drops any price that is not saved.')
+  await expect.soft(title, 'the card says before the press that an unsaved price is dropped').toContainText('Reading the prices again drops each price that could not be saved.')
   const again = page.locator('.send-card').getByRole('button', { name: /read .*again|reload/i })
   await expect(again, 'the send card offers to read the prices again').toBeVisible()
   const sent = recordSent(page)

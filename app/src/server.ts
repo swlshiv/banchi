@@ -489,7 +489,7 @@ const PRICES_UNREADABLE_LINE =
   'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
 const SCREEN_LINES: Readonly<Record<string, string>> = {
   [PRICES_LOST_CODE]: PRICES_LOST_LINE,
-  corpus_moved: 'The file with your typed prices changed since this screen read it. Press Reload, losing what is unsaved here.',
+  corpus_moved: 'The file with your typed prices changed since this screen read it. Read the prices again, then try once more.',
   corpus_unreadable: PRICES_UNREADABLE_LINE,
   order_seller_key_missing: SELLER_KEY_LINE,
   setting_unusable:
