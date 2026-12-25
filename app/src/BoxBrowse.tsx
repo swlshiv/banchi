@@ -3400,7 +3400,7 @@ export function BoxBrowse({
                       />
                     }
                     photo={{
-                      label: selectedLabel,
+                      label: panelRow.card.place?.label == null ? null : selectedLabel,
                       boxes: boxRecords,
                       moved: panelWhere,
                       absent: photoAbsent === panelRow.key,
