@@ -1047,7 +1047,7 @@ export function Pricing() {
   const leftOutHere = useRef(new Set<string>())
   const spendAsked = useCallback((leftOut: readonly string[]) => {
     for (const sku of leftOut) leftOutHere.current.add(sku)
-    const keeps = ([sku, text]: [string, string]) => leftOut.includes(sku) || (Number(text) === 0 && leftOutHere.current.has(sku))
+    const keeps = ([sku, text]: [string, string]) => leftOut.includes(sku)
     setSendQty((held) => Object.fromEntries(Object.entries(held).filter(keeps)))
   }, [])
   const latestRows = useRef<readonly PricingSku[]>([])
