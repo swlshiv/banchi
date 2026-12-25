@@ -360,7 +360,7 @@ span.pricing-thumb { cursor: default; }
 .pricing-price { display: flex; flex-direction: column; align-items: stretch; gap: var(--bn-0-5); min-width: 0; }
 /* ONE HEIGHT FOR THE PRICE CELL IN EVERY STATE (D313): a held row, a typed one and one carrying
    a note stand exactly as tall, so no state moves the rows under it. */
-.pricing-list .pricing-price { height: calc(var(--bn-8) + var(--bn-4)); justify-content: flex-start; }
+.pricing-list .pricing-price { justify-content: flex-start; }
 .pricing-field {
   position: relative;
   display: flex;
