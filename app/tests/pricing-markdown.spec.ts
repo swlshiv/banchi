@@ -140,12 +140,33 @@ async function open(
     answers?: Record<string, { value: string; at?: string }>
     /** What `GET /pipeline/trends-saved` answers: the strips the daily job saved (spec 7b, check 19). */
     saved?: { skus: Record<string, unknown>; note: unknown }
+    /** One batch behind the list, with this many of its cards waiting in Review. Default: no batch. */
+    queued?: number
   } = {},
 ): Promise<Wire[]> {
   const wire: Wire[] = []
   const skus = options.skus ?? [live()]
   const at = options.at ?? new Date(Date.now() - 60_000).toISOString()
   const asked = options.asked ?? { days: 7, rule: 'undercut:10' }
+  const batches =
+    options.queued === undefined
+      ? []
+      : [
+          {
+            run: '2026-08-30-box7-01',
+            path: '/tmp/runs/2026-08-30-box7-01',
+            box: 7,
+            box_name: 'Riftbound epics',
+            created_at: null,
+            live: false,
+            phase: 'emit',
+            joined: true,
+            collected: true,
+            counts: { skus: 1, cards_in: 3, queued_main: options.queued, queued_parked: 0 },
+            batch_ids: [],
+            usage: {},
+          },
+        ]
 
   await page.route(/\/pipeline\/markdowns\/[^/]+\/send$/, async (route) => {
     wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() })
@@ -312,7 +333,7 @@ async function open(
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          runs: [],
+          runs: batches,
           roster: [],
           skus: [],
           written_at: {},
@@ -337,7 +358,7 @@ async function open(
   )
 
   await page.route(/\/pipeline\/runs$/, async (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [] }) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: batches }) }),
   )
 
   /* THE PRICE-HISTORY CARD'S TWO READS: a price field in focus opens the card, which reads them. Not recorded in `wire`. */
@@ -1970,7 +1991,7 @@ test('a live read, a profile that signed out before its press: the status slot d
       body: JSON.stringify({ error: { code: 'no_chrome_login', message: "Chrome profile 'Shop' holds no TCGplayer sign-in.", data: { state: 'profiles', profiles: stillSignedIn } } }),
     }),
   )
-  await open(page)
+  await open(page, { queued: 19 })
   await page.getByRole('button', { name: 'Read Again' }).click()
   const notice = page.locator('.bn-status-slot > .bn-notice').filter({ has: page.locator('.bn-notice-code') })
   await notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
@@ -1980,6 +2001,17 @@ test('a live read, a profile that signed out before its press: the status slot d
     await setViewport(page, { width, height: 900 })
     await expectPressesReach(page, notice, presses, `the status slot at ${width}`)
     await expectPressesUnder(page, notice, `the status slot at ${width}`)
+    const stacked = await page.locator('.bn-status-slot > .bn-notice').evaluateAll((all) =>
+      all.map((one) => ({
+        says: one.textContent ?? '',
+        top: one.getBoundingClientRect().top,
+        bottom: one.getBoundingClientRect().bottom,
+        margin: getComputedStyle(one).marginTop,
+      })),
+    )
+    expect(stacked.map((one) => one.says.includes('cards wait in Review')), `control at ${width}: the Review notice stands over the sign-in notice`).toEqual([true, false])
+    expect.soft(stacked[1]!.top - stacked[0]!.bottom, `a gap parts the two notices at ${width} (px)`).toBeGreaterThan(0)
+    expect.soft(stacked[0]!.margin, `the notice with none over it has no top margin at ${width}`).toBe('0px')
   }
 })
 
