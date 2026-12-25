@@ -1,0 +1,1 @@
+- venv-digest-hand-install: A hand `make venv` after a change of `requirements.txt`, or the install that `scripts/serve.py` runs, does not write `.venv/.requirements-digest`. So the next session start in a worktree or a cloud clone installs the packages once more. It costs one install. The cure is that the `venv` recipe writes the digest. Seen: 2026-12-25 x1
