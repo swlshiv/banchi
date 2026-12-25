@@ -4939,6 +4939,179 @@ for (const second of ['saved', 'refused too'] as const) {
   }
 }
 
+/* One read of the cards, held inside the page: the server's answer is in hand and the screen has not had it.
+ *
+ * The release is tied to what the page does, never to a timer or a count of turns. With `onAnswerOf`, that sale is not
+ * sent until the read is held, and the read is let go at the screen's first write of its sitting after it has read the
+ * sale's reply: the answer is taken then, and the draw is a later task. `gap` is what stood when the screen got the read. */
+type ReadGap = { taken: boolean; drawn: boolean; laterReads: number }
+type HeldRead = { arm: boolean; held: boolean; gap: ReadGap | null; release: () => void }
+type WithHeldRead = { heldRead: HeldRead }
+
+async function holdOneRead(page: Page, onAnswerOf: string | null = null): Promise<void> {
+  await page.addInitScript((sale: string | null) => {
+    const state: HeldRead = { arm: false, held: false, gap: null, release: () => {} }
+    ;(window as unknown as WithHeldRead).heldRead = state
+    let isHeld: () => void = () => {}
+    const whenHeld = new Promise<void>((done) => {
+      isHeld = done
+    })
+    let replyRead = false
+    let taken = false
+    let laterReads = 0
+    const readAs = (res: Response, text: string, onRead: () => void): Response => {
+      const out = new Response(text, { status: res.status, headers: res.headers })
+      out.text = () => {
+        onRead()
+        return Promise.resolve(text)
+      }
+      return out
+    }
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (this: Storage, key: string, value: string): void {
+      setItem.call(this, key, value)
+      if (this !== window.sessionStorage || key !== 'banchi.session.fulfiller' || !replyRead || taken) return
+      taken = true
+      state.release()
+    }
+    const real = window.fetch.bind(window)
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = String(input)
+      const method = (init?.method ?? 'GET').toUpperCase()
+      if (method === 'GET' && url.endsWith('/inventory')) {
+        if (state.held) laterReads += 1
+        if (state.arm) {
+          state.arm = false
+          const res = await real(input, init)
+          const text = await res.text()
+          await new Promise<void>((go) => {
+            state.release = go
+            state.held = true
+            isHeld()
+          })
+          return readAs(res, text, () => {
+            const name = document.querySelector('.ff-receipt .ff-receipt-name')?.textContent
+            state.gap = { taken, drawn: name === 'Iono', laterReads }
+          })
+        }
+      }
+      if (sale !== null && method === 'POST' && url.endsWith(sale)) {
+        await whenHeld
+        const res = await real(input, init)
+        return readAs(res, await res.text(), () => {
+          replyRead = true
+        })
+      }
+      return real(input, init)
+    }
+  }, onAnswerOf)
+}
+
+/** The next read of the cards is the one held. */
+const armHeldRead = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    ;(window as unknown as WithHeldRead).heldRead.arm = true
+  })
+
+const releaseHeldRead = (page: Page): Promise<void> =>
+  page.evaluate(() => (window as unknown as WithHeldRead).heldRead.release())
+
+/** What stood when the screen got the held read. */
+async function heldReadGap(page: Page): Promise<ReadGap> {
+  await page.waitForFunction(() => (window as unknown as WithHeldRead).heldRead.gap !== null)
+  return page.evaluate(() => (window as unknown as WithHeldRead).heldRead.gap!)
+}
+
+/* The read the first sale's answer starts was answered before the second sale, so it shows the second card on hand. It
+ * can reach the screen after that sale's answer and before the draw. */
+for (const [where, lands] of [
+  ['after he left and came back', 'before the draw'],
+  ['on screen', 'before the draw'],
+  ['after he left and came back', 'after the draw'],
+] as const) {
+  test(`the newer sale keeps its receipt and its Undo when an older read lands ${lands}, ${where}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const first = gate()
+    const early = lands === 'before the draw'
+    await holdOneRead(page, '/inventory/1/3/sold')
+    await openList(page, wire, { holdSold: (undo, key) => (!undo && key === '3/7' ? first.promise : null) })
+    if (where === 'on screen') {
+      await openCard(page, 'Charizard ex')
+      await sellOpenCard(page)
+      await page.getByRole('button', { name: 'Back to the cards' }).click()
+      await openCard(page, 'Iono')
+      await sellOpenCard(page)
+      await expect(view(page), 'the second sale does not wait').toContainText(/waits for the .*sale to save/i)
+    } else {
+      await sellTwoAndLeave(page, wire)
+      await comeBack(page)
+    }
+    await armHeldRead(page)
+    first.release()
+
+    const receipt = view(page).locator('.ff-receipt')
+    if (!early) {
+      await expect(receipt.locator('.ff-receipt-name')).toHaveText('Iono')
+      await releaseHeldRead(page)
+    }
+    const gap = await heldReadGap(page)
+    expect(
+      { taken: gap.taken, drawn: gap.drawn },
+      'the held read did not land where this case puts it, so the case proves nothing',
+    ).toEqual({ taken: true, drawn: !early })
+    if (early) expect(gap.laterReads, 'a newer read was already out, so the held one was dead anyway').toBe(0)
+    await settleLayout(page)
+
+    await expect(receipt.locator('.ff-receipt-name'), 'the newer sale lost its receipt').toHaveText('Iono')
+    await expect(receipt).toContainText('Marked sold.')
+    await expect(receipt.getByRole('button', { name: 'Undo' }), 'the newer sale lost its Undo').toBeVisible()
+    await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
+    const row = view(page).locator('.ff-done-row', { hasText: 'Iono' })
+    await expect(row.getByRole('button', { name: 'Undo' }), 'the newer sale is not under Pulled today').toBeVisible()
+    await page.keyboard.press('u')
+    await expect.poll(() => reversals(wire).length, 'U sends no reversal').toBe(1)
+    expect(reversals(wire)[0]!.url, 'U took back the older sale').toContain('/inventory/1/3/sold')
+  })
+}
+
+/* A press that waited and then sent nothing still counts as answered on the line. A read that was out across it must not
+ * be the last word unless it is taken: here it is the only one that knows the other device sold Pidgeot ex. */
+test('a waiting sale that sends nothing leaves no card on the list that the read behind it shows sold', async ({ page }) => {
+  const wire: Wire[] = []
+  const held = gate()
+  const mood: Mood = { holdSold: (undo) => (undo ? held.promise : null) }
+  mood.sold = (undo, key, states) => {
+    if (undo) mood.ordersFail = 'orders'
+    return soldModel(undo, key, states)
+  }
+  await holdOneRead(page)
+  const states = await openList(page, wire, mood)
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await page.locator('.ff-undo').click()
+  await expect.poll(() => reversals(wire).length, 'the undo is out and held').toBe(1)
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await expect(view(page), 'the second sale does not wait for the undo').toContainText(/waits for the .*undo to save/i)
+
+  states['3/26'] = 'sold'
+  await armHeldRead(page)
+  const before = wire.length
+  held.release()
+  await expect(
+    view(page).locator('.ff-trouble, .ff-receipt', { hasText: 'Nothing was saved' }).first(),
+    'the waiting sale did not end unsent',
+  ).toBeVisible()
+  expect(wire.length, 'the waiting sale was sent').toBe(before)
+  await releaseHeldRead(page)
+  expect((await heldReadGap(page)).laterReads, 'another read was out, so this case proves nothing').toBe(0)
+  await settleLayout(page)
+
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await expect(page.getByRole('button', { name: 'Charizard ex' }), 'the list is not on screen').toBeVisible()
+  await expect(page.getByRole('button', { name: 'Pidgeot ex' }), 'a card sold elsewhere stayed on the list').toHaveCount(0)
+})
+
 test('a press that may have saved the sale stays said under a newer receipt, also after leave and return', async ({
   page,
 }) => {
