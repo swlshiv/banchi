@@ -3165,6 +3165,50 @@ test('send card: after Take Back the card says how many copies moved, and names 
   await expect(elsewhere, 'control: the card another send takes first stays').toHaveText([offered.name])
 })
 
+/* ONE PRESS STANDS DOWN EVERY ORDER THE LINE NAMES, as already shipped, and its Undo reopens the lines it closed. */
+test('send card: Stand Down 2 Orders closes both orders as already shipped, and Undo reopens their lines', async ({ page }) => {
+  /* The second number holds the key's own separator. */
+  const orders = [unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 1), unpulledOrder('ORDER:2', 'Cy Dale', ['Eevee'], 1)]
+  const closed = ['ORDER-1', 'ORDER:2'].map((number) => ({ source: 'TCGplayer', number, sku: '8608459' }))
+  const send = checkedReceipt({ sold_unpulled: 2, sold_unpulled_orders: orders })
+  const wire = await open(page, { sends: () => ({ ...SENDS_NONE, sends: [send] }) })
+  await page.route(/\/orders\/close$/, async (route) => {
+    const body = route.request().postDataJSON() as { undo?: boolean }
+    wire.push({ method: 'POST', path: '/orders/close', body })
+    const undone = body.undo === true
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        undone,
+        scope: undone ? 'lines' : 'orders',
+        orders: 2,
+        moved: 2,
+        lines: 2,
+        closed: undone ? [] : closed,
+        not_reopened: [],
+        reason: undone ? null : 'shipped_elsewhere',
+        still_open: 0,
+      }),
+    })
+  })
+  const bodies = () => wire.filter((r) => r.path === '/orders/close').map((r) => r.body)
+  await unpulledLine(page, 2).getByRole('button', { name: 'Stand Down 2 Orders', exact: true }).click()
+  await expect.poll(() => bodies().length, { message: 'the stand-down reached the server' }).toBe(1)
+  expect(bodies()[0], 'one press names both orders, each by its whole number').toEqual({
+    orders: [
+      { source: 'TCGplayer', number: 'ORDER-1' },
+      { source: 'TCGplayer', number: 'ORDER:2' },
+    ],
+    reason: 'shipped_elsewhere',
+  })
+  const toast = page.locator('.bn-toast', { hasText: 'Stood down 2 orders' })
+  await expect(toast, 'the receipt says that nothing was sold').toContainText('Nothing was marked sold.')
+  await toast.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => bodies().length, { message: 'the Undo reached the server' }).toBe(2)
+  expect(bodies()[1], 'the Undo sends back the lines the press closed').toEqual({ lines: closed, undo: true })
+})
+
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
 for (const [width, height] of [
   [1440, 900],
@@ -3238,6 +3282,43 @@ const heldForOrders = (over: Parameters<typeof sendSummary>[0] = {}) =>
     check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
     ...over,
   })
+
+/* RECEIPTS THAT WAIT ON THE ORDERS DO NOT CROWD OUT one that is written or not confirmed. */
+for (const [state, shown] of [
+  ['written', '.send-unconfirmed'],
+  ['unknown', '.send-unknown'],
+] as const) {
+  for (const place of ['newest', 'oldest'] as const) {
+    test(`send card, a ${state} receipt, the ${place} beside three that wait on the orders: it is drawn`, async ({ page }) => {
+      const waiting = ['150000', '140000', '130000'].map((time) => heldForOrders({ stamp: `20260924-${time}` }))
+      const own = sendSummary({ stamp: place === 'newest' ? '20260924-160000' : '20260924-120000', state })
+      await open(page, { sends: () => ({ ...SENDS_NONE, sends: place === 'newest' ? [own, ...waiting] : [...waiting, own] }) })
+      await expect(page.locator('.send-short-check').first(), 'a waiting receipt is drawn').toBeVisible()
+      await expect(page.locator(shown), `the ${state} receipt is drawn`).toBeVisible()
+    })
+  }
+}
+
+test('send card, two receipts whose Fetch Orders needs a sign-in: one Open Orders link', async ({ page }) => {
+  const sends = ['150000', '140000'].map((time) => heldForOrders({ stamp: `20260924-${time}` }))
+  const wire = await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await page.route(/\/orders\/fetch$/, async (route) => {
+    wire.push({ method: 'POST', path: '/orders/fetch', body: route.request().postDataJSON() })
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'order_cookie_missing', message: 'The server said no.' } }),
+    })
+  })
+  const cards = page.locator('.send-short-check')
+  const way = page.getByRole('link', { name: 'Open Orders', exact: true })
+  await cards.nth(0).getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+  await expect(way, 'the first failed press gives the way to Orders').toHaveCount(1)
+  await cards.nth(1).getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+  await expect.poll(() => wire.filter((r) => r.path === '/orders/fetch').length, { message: 'both presses fetch' }).toBe(2)
+  await expect(cards.nth(1), 'the second press has its answer').toContainText('sign-in')
+  await expect(way, 'the card gives the way to Orders once').toHaveCount(1)
+})
 
 /* A SHORTFALL HELD UNTIL THE ORDERS ARE READ (`awaiting_order_read`) offers no Take Back, so the
    card says why and offers that step. An older send keeps its card for it, behind a newer one. A later

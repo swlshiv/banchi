@@ -178,7 +178,7 @@ import './Orders.css'
  * open. */
 
 /** How long a receipt's undo stays — `Inventory.tsx`'s number and `Fulfillment.tsx`'s. */
-const UNDO_WINDOW_MS = 20_000
+export const UNDO_WINDOW_MS = 20_000
 
 /** No box registry read yet — `Inventory.tsx`'s own `NO_LAYOUTS`, restated: the walk's own
  *  card pane is honest with no `sections` at all (`PositionBar` draws without a layout), so
@@ -1221,8 +1221,9 @@ function lineNames(orders: readonly OrderRow[], cards: ReadonlyMap<string, Inven
   return new Map(orders.flatMap((order) => order.lines.map((line) => [`${order.source}:${order.number}/${line.sku}`, cardName(line, cards) ?? 'One card'] as const)))
 }
 
-/** Every Undo of a stand-down: reopen the lines, and name any that left its order since the press. */
-async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<string, string>): Promise<OrderCloseResult> {
+/** Every Undo of a stand-down: reopen the lines, and name any that left its order since the press. The send card's
+ *  stand-down reverses through it too. */
+export async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<string, string>): Promise<OrderCloseResult> {
   const done = await afterWrite(() => reopenLines(lines)).finally(rereadWalk)
   const left = done.not_reopened ?? []
   if (left.length > 0) {
@@ -1238,7 +1239,7 @@ async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<str
 }
 
 /** A stand-down that moved nothing: there is nothing to say was done, and nothing to undo. */
-function sayNothingToStandDown(body: string): void {
+export function sayNothingToStandDown(body: string): void {
   toast({ kind: 'ok', icon: 'info', title: 'Nothing to stand down', body })
 }
 

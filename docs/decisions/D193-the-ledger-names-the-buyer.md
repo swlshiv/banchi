@@ -55,8 +55,8 @@ must not erase a name a fetch already wrote. D63 names the same five, and `seen_
 **A new route, chosen for what it does NOT cost.** `POST /orders/names` writes names for
 orders the ledger already knows, from search SUMMARIES alone. It makes zero detail calls, because
 `fetch_open_orders` already parses a `buyerName` off every summary before it drops the known
-ones. `/orders/fetch` stores no order; it may write only the time of a sync that brought no
-order (`_note_order_sync`). Its answer carries the names a names-only pass would still need to
+ones. `/orders/fetch` stores no order; it may write only a complete sync that brought no order: its
+time, and the keys of the held orders it could not read (`_note_order_sync`). Its answer carries the names a names-only pass would still need to
 write, filtered against what the ledger already holds. So the steady-state press (everything
 already named) writes zero of them. Widening `/orders/fetch` to write names as a side effect was
 rejected, because it puts a name write behind a route that has none. So was overloading
