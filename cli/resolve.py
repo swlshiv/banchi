@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
@@ -2430,9 +2430,15 @@ def record_cards(run: runs.Run, keys: Sequence[str], inventory: master.Inventory
     run.manifest["cards"] = cards
 
 
+def card_names_said(names: Sequence[str]) -> str:
+    """One name per card in, each name out once, with its number of copies past one. Semicolons set the names apart,
+    since a card's name may hold a comma."""
+    return "; ".join(name if copies == 1 else f"{name}, {copies} copies" for name, copies in Counter(names).items())
+
+
 def gone_sentence(names: Sequence[str]) -> str:
     """The one sentence for cards a store-backed run held that the store no longer has."""
-    return (f"Not sent: {', '.join(names)}. "
+    return (f"Not sent: {card_names_said(names)}. "
             + ("It is" if len(names) == 1 else "They are") + " no longer in the store.")
 
 
@@ -2461,7 +2467,7 @@ def store_backed_payload(run: runs.Run, inventory: master.Inventory) -> Dict[str
     if gone and not held:
         raise runs.RunError(
             f"Run {run.name} held no card that is still in the store: "
-            f"{', '.join(g['name'] for g in gone)}. "
+            f"{card_names_said([g['name'] for g in gone])}. "
             "Nothing was sent."
         )
     held.sort(key=lambda c: (c.box, c.index))
