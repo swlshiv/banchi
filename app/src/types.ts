@@ -2873,9 +2873,12 @@ export type LiveListing = {
    *  still holds against today's suggested and asking prices, `null` (or absent, on a bundle that predates it) when none
    *  does and the group's own start applies. */
   ticked?: boolean | null
-  /** The saved price a send took to TCGplayer since the asking price above was read, off the send's receipt. Absent
-   *  where no send has, or where its check did not find the price live. */
+  /** The saved price a send took to TCGplayer that the asking price above does not show yet, off the send's receipt.
+   *  Absent where no send has, where its check did not find the price live, or where `sent_read` is set. */
   sent_price?: string
+  /** The stamp of the newest press that priced this card, where TCGplayer was read after its publish wait and the
+   *  saved price still differs from the asking price. */
+  sent_read?: string
 }
 
 /** What `POST /pricing/ticks` keeps, per SKU: the suggested and asking prices the press was made against, the press,

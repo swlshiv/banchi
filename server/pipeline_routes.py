@@ -4410,15 +4410,15 @@ def _live_wire(
     `first_seen_live` (`_market_on`). A SKU with no such bucket leaves the market-moved trigger off.
     `do_send` rebuilds every kept suggestion through this same function.
 
-    A row gains `sent_price` where its saved price went to TCGplayer since that asking price was read
-    (`send_routes.sent_prices`).
+    A row gains `sent_price` where its saved price went to TCGplayer and that asking price does not show it yet, or
+    `sent_read` where TCGplayer was read after that press's publish wait (`send_routes.sent_prices`).
     """
     if snapshot is None:
         try:
             snapshot = Store().read()
         except (files.StoreError, OSError, ValueError, TypeError):
             return []
-    _, live_now = _newest_live_listing()
+    live_name, live_now = _newest_live_listing()
     cells = _NEWEST_LIVE.get("cells") or {}
     last_sold = cmd_reprice.last_sales(snapshot.inventory)
     today = clock.central_day(clock.now()).isoformat()
@@ -4475,10 +4475,13 @@ def _live_wire(
     }
     from server import send_routes
 
-    sent = send_routes.sent_prices(asked)
+    read_at = None if live_name is None else readings_walk.live_export_at(live_name)
+    sent, past = send_routes.sent_prices(asked, read_at)
     for row in rows:
         if row["sku"] in sent:
             row["sent_price"] = sent[row["sku"]]
+        if row["sku"] in past:
+            row["sent_read"] = past[row["sku"]]
     return rows
 
 

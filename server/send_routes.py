@@ -3753,21 +3753,27 @@ def _parse_markdown_prices(sent: Path) -> Dict[str, tuple]:
     return {sku: (price, was.get(sku)) for sku, price in _price_rows(sent).items()}
 
 
-def sent_prices(asked: Dict[str, Optional[str]]) -> Dict[str, str]:
-    """SKU -> the price the newest published send or mark-down took to TCGplayer, for a card whose live export still
-    asks what that press replaced. `asked` is SKU -> the price the export asks. A SKU the press's check did not find
-    at its new price is left out."""
+def sent_prices(asked: Dict[str, Optional[str]], read_at: Optional[int]) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """What the newest published send or mark-down of each card says about a saved price the export does not ask.
+
+    `asked` is SKU -> the price the export asks, and `read_at` is when that export was read (UNIX seconds, None where
+    unknown). The first answer is SKU -> the price the press took to TCGplayer, for a card whose export still asks what
+    the press replaced. A SKU the press's check did not find at its new price is left out of it. The second is SKU ->
+    the press's stamp, where the export was read after TCGplayer's publish wait (`_lag`): that read answers for the
+    card, so the press no longer does. A read inside the wait may still ask the old price."""
+    sent: Dict[str, str] = {}
+    past: Dict[str, str] = {}
     if not asked:
-        return {}
-    # Each published press: when, SKU -> (the price sent, the price it replaced), and the SKUs its check did not find.
-    presses: List[Tuple[str, Dict[str, tuple], set]] = []
-    for _stamp, record in _receipts():
+        return sent, past
+    # Each published press: when, its stamp, SKU -> (the price sent, the price it replaced), and the SKUs its check did not find.
+    presses: List[Tuple[str, str, Dict[str, tuple], set]] = []
+    for stamp, record in _receipts():
         if not record.get("published_at"):
             continue
         went = {sku: (row.get("price"), row.get("was")) for sku, row in (record.get("prices") or {}).items()}
         went.update({str(row.get("sku")): (row.get("price"), row.get("was")) for row in record.get("moves") or []})
         missing = {str(row.get("sku")) for row in (record.get("price_check") or {}).get("missing") or []}
-        presses.append((str(record["published_at"]), went, missing))
+        presses.append((str(record["published_at"]), stamp, went, missing))
     for stamp in pipeline_routes._stamps():
         directory = pipeline_routes._markdowns_dir() / stamp
         record = pipeline_routes._read_push(directory) or {}
@@ -3778,18 +3784,21 @@ def sent_prices(asked: Dict[str, Optional[str]]) -> Dict[str, str]:
         except (OSError, ValueError, tcgcsv.MalformedCsv) as exc:
             files.log_cause("reading a mark-down's sent prices", exc)
             continue
-        presses.append((str(record["published_at"]), went, set()))
+        presses.append((str(record["published_at"]), stamp, went, set()))
 
-    out: Dict[str, str] = {}
     settled: set = set()
-    for _at, went, missing in sorted(presses, key=lambda press: press[0], reverse=True):
+    for at, stamp, went, missing in sorted(presses, key=lambda press: press[0], reverse=True):
+        published = store_clock.parse(at)
+        read_since = read_at is not None and published is not None and read_at >= (published + _lag()).timestamp()
         # THE NEWEST PRESS THAT NAMED A CARD ANSWERS FOR IT.
         for sku in (went.keys() & asked.keys()) - settled:
             settled.add(sku)
             price, was_price = went[sku]
-            if sku not in missing and _price(str(was_price or "")) == _price(str(asked[sku] or "")):
-                out[sku] = str(price)
-    return out
+            if read_since:
+                past[sku] = stamp
+            elif sku not in missing and _price(str(was_price or "")) == _price(str(asked[sku] or "")):
+                sent[sku] = str(price)
+    return sent, past
 
 
 def do_markdown_send(stamp: str, payload: dict) -> dict:
