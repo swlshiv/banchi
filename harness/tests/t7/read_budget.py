@@ -351,7 +351,7 @@ BUDGET = {
     '_PHOTO_BY_CARD_RE': {"status": 200},
     '_PHOTO_RE': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
     '/pricing': {"status": 200},
-    '/pipeline/pricing': {"status": 200, 'sql': 42, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
+    '/pipeline/pricing': {"status": 200, 'sql': 43, 'json_loads': 13, 'store_read': 2, 'read_export': 3},
     '/pipeline/value': {"status": 200, 'sql': 218, 'json_loads': 170, 'store_read': 3},
     # sql 13: the retired-cards read and the buried-lines read behind `collected` (the master-set spec, section 3).
     '/pipeline/sets': {"status": 200, 'sql': 13, 'store_read': 1},
@@ -382,10 +382,10 @@ BUDGET = {
     # growth rule. `json_loads` is one parse per slab row (15 slabs at S).
     '/slabs': {"status": 200, 'sql': 12, 'json_loads': 15, 'store_read': 1},
     '_SLABS_ITEM_RE': {"status": 200, 'sql': 16, 'json_loads': 8, 'store_read': 1},
-    # sql 12: the store open (11) and the one `SELECT key, payload FROM cards WHERE state = 'sold'` that `_live_wire` makes
-    # through `cmd_reprice.last_sales` (`inventory.in_state`). This fixture holds no live export, so the wire's per-listing
-    # work is not here: `check_live_wire_flat` holds that.
-    '_MARKDOWN_TABLE_RE': {"status": 200, 'sql': 12, 'json_loads': 0, 'store_read': 1},
+    # sql 13: the store open (11), then the two reads `_live_wire` makes through `cmd_reprice.last_sales`: the sold cards
+    # (`inventory.in_state`) and the `buried` lines (`inventory.buried_sales`). This fixture holds no live export, so the
+    # wire's per-listing work is not here: `check_live_wire_flat` holds that.
+    '_MARKDOWN_TABLE_RE': {"status": 200, 'sql': 13, 'json_loads': 0, 'store_read': 1},
     '_MARKDOWN_HISTORY_RE': {"status": 404},
     '_MARKDOWN_TRENDS_RE': {"status": 404},
     '_SEND_FILE_RE': {"status": 404},
@@ -435,7 +435,7 @@ KNOWN_OVER = {
     ('/orders', 'sql'): (186, 336),
     ('/search', 'sql'): (175, 325),
     # Two statements more at S and at 2S: the route reads the stood-down cards (D37). The growth stays 3.
-    ('/pipeline/pricing', 'sql'): (42, 45),
+    ('/pipeline/pricing', 'sql'): (43, 46),
     ('/pipeline/pricing', 'read_export'): (3, 6),
     # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
     # The growth stays 153.

@@ -6292,13 +6292,12 @@ test('a clear empties the fields it cleared, and offers the way back', async ({ 
      undo a re-type, and one that let the server stamp a fresh date would read as a store-wide
      re-pricing on the next markdown survey (D103's ratchet).
 
-     THE REVISION IS THE ONE THE RE-READ LEFT, not the clear's: the screen refreshed between the
-     two presses, which is the whole reason `clearable` is not stale by the time the sheet can
-     be opened again. */
+     THE REVISION IS THE CLEAR'S OWN, never the re-read's. The re-read takes no digest: its prices
+     are not on screen, so a write must not name a file the person has not seen. */
   expect((back?.body as { answers: unknown }).answers).toEqual({
     '8608859': { value: '4.50', at: '2026-09-07T06:50:31.891+00:00' },
   })
-  expect((back?.body as { revision: string }).revision).toBe('rev-live')
+  expect((back?.body as { revision: string }).revision).toBe('rev-cleared')
 
   /* AND THE SHEET AGREES WITH THE STORE AFTERWARDS. Reopened, it counts the restored answer
      again rather than the four it opened on. */
