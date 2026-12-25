@@ -2678,6 +2678,12 @@ test('an order Undo pressed on Pricing reads the row’s copies and the shipped 
   await page.route(/\/orders$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadOf([shipped], [])) }),
   )
+  /* The buyer's walk, which the Orders screen asks for before it draws that buyer's panel. */
+  const counts = { stops: 0, boxes: 0, copies: 0, sections_considered: 0, sections_candidate: 0, exact: true, solve_ms: 0 }
+  await page.route(/\/orders\/walk-plan$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ cost: 'default', stops: [], shortfall: [], counts }) }),
+  )
+  await page.route(/\/inventory\/copies$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"cards": {}, "listings": {}}' }))
   await page.route(/\/orders\/close$/, async (route) => {
     stoodDown = (route.request().postDataJSON() as { undo?: boolean }).undo !== true
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ closed: 1, still_open: 0, moved: 1 }) })
