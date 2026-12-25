@@ -6117,12 +6117,9 @@ def _markdown_summary(stamp: str) -> dict:
         "files": [
             row["name"] for row in _artifacts(directory)
         ],
-        # WHAT TCGPLAYER IS HOLDING FOR THIS MARKDOWN, so a reload has a way back to it. The
-        # push receipt is a server write, and CLAUDE.md's rule is that every server write has
-        # a way back — without this, an operator who pushed and then reloaded would have rows
-        # staged at TCGplayer and no control in this app that could publish them. Read off
-        # disk on every list, never cached: `published_at` is what the publish route latches
-        # on, and a stale copy of it would offer a second move of rows already moved.
+        # THE SEND'S RECEIPT (`push.json`): what TCGplayer took for this markdown, with
+        # `published_at` once it is live. Read off disk on every list, never cached: a send and a
+        # rollback both refuse over a published upload.
         "pushed": _read_push(directory),
     }
 
@@ -6884,91 +6881,7 @@ def do_markdown_file(stamp: str, filename: str) -> Tuple[bytes, str]:
     return target.read_bytes(), kind
 
 
-# ------------------------------------------------------------- the push to TCGplayer
-
-
-def do_markdown_push(stamp: str, payload: dict) -> dict:
-    """`POST /pipeline/markdowns/<stamp>/push` — the import file, into TCGplayer's STAGED.
-
-    THIS IS THE SECOND ROUTE IN THIS SERVER THAT REACHES THE OUTSIDE WORLD AND CHANGES
-    SOMETHING THERE, and the first one that is not a download. `POST /pipeline/identify` can
-    spend money (D33) and is named for it; this one can change what the operator's storefront
-    holds, so it is named for that and lives here beside its sibling rather than being folded
-    into `apply`.
-
-    NOTHING A BUYER CAN SEE CHANGES. Staged is the operator's own working copy — measured
-    2026-09-06, a 100-row push moved 0 of 759 live prices and 0 live quantities. Publishing is
-    `do_markdown_publish` below, and it is a separate press on purpose: the whole reason that
-    day's accidental upload was survivable is that these two are not one button.
-
-    IT PUSHES THE FILE, NOT THE STORE. `import.csv` is what the operator can open, download and
-    diff, so it is what goes; re-deriving the rows from the corpus here would mean the thing
-    uploaded is not the thing on screen.
-    """
-    directory = _open_markdown(stamp)
-    target = directory / cmd_reprice.IMPORT
-    if not target.exists():
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "no_import_file",
-            f"Markdown {stamp} has nothing to push yet. Answer its price step first.",
-        )
-    if not bool(payload.get("confirm")):
-        raise PipelineRefusal(
-            HTTPStatus.BAD_REQUEST,
-            "confirm_required",
-            "A push to TCGplayer needs your confirmation. Nothing was sent.",
-        )
-    rows = tcg_import.rows_from_csv(target.read_text(encoding="utf-8"))
-    try:
-        pushed = tcg_import.push_to_staged(rows, filename=cmd_reprice.IMPORT)
-    except tcg_import.FetchRefusal as refusal:
-        raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, refusal.code, refusal.message) from None
-    _record_push(directory, pushed)
-    return {"pushed": pushed.as_dict(), "stamp": stamp}
-
-
-def do_markdown_publish(stamp: str, payload: dict) -> dict:
-    """`POST /pipeline/markdowns/<stamp>/publish` — move THIS upload's staged prices to live.
-
-    **THIS CHANGES WHAT BUYERS PAY.** It is the only route in this server that does, and the
-    refusals below are shaped by that rather than by symmetry with its neighbours.
-
-    THE UPLOAD ID COMES OFF DISK AND NEVER OFF THE REQUEST. A client-supplied id would let a
-    mistyped or replayed body publish an upload this markdown never made — and `scope` is
-    fixed at "this upload" in `server/tcg_import.py` for the same reason, so the id IS the
-    scope. `push.json` is written by the push above and is the only place this is read from.
-    """
-    directory = _open_markdown(stamp)
-    record = _read_push(directory)
-    if record is None:
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "nothing_staged",
-            f"Markdown {stamp} has not been sent to TCGplayer yet, so there is no upload to publish. "
-            "Send it first. Nothing was sent.",
-        )
-    if record.get("published_at"):
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "already_published",
-            f"That upload already went live at {record['published_at']}. Publishing it again would move rows "
-            "TCGplayer no longer holds as waiting. Nothing was sent.",
-        )
-    if not bool(payload.get("confirm")):
-        raise PipelineRefusal(
-            HTTPStatus.BAD_REQUEST,
-            "confirm_required",
-            "Moving prices live needs your confirmation. Nothing was sent.",
-        )
-    try:
-        answer = tcg_import.move_to_live(str(record["upload_id"]))
-    except tcg_import.FetchRefusal as refusal:
-        raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, refusal.code, refusal.message) from None
-    record["published_at"] = clock.now_iso()
-    record["result"] = answer
-    _write_push(directory, record)
-    return {"published": record, "stamp": stamp}
+# ------------------------------------------------------------- the staged upload at TCGplayer
 
 
 def do_markdown_rollback(stamp: str, payload: dict) -> dict:
@@ -7009,8 +6922,8 @@ def do_markdown_rollback(stamp: str, payload: dict) -> dict:
         tcg_import.rollback(str(record["upload_id"]))
     except tcg_import.FetchRefusal as refusal:
         raise PipelineRefusal(HTTPStatus.BAD_GATEWAY, refusal.code, refusal.message) from None
-    # THE RECEIPT GOES WITH THE UPLOAD IT DESCRIBED. Leaving it would leave the screen
-    # offering to publish rows TCGplayer has been told to forget.
+    # THE RECEIPT GOES WITH THE UPLOAD IT DESCRIBED. Leaving it would read as an upload still
+    # waiting for rows TCGplayer has been told to forget.
     (directory / PUSH_RECORD).unlink(missing_ok=True)
     # AND THE ROLLBACK IS NAMED FOR WHAT IT IS (round 6, B3 and S4): not live, and not yet
     # proved gone from Staged. `send_routes.markdown_rolled_back_note` writes its receipt.
@@ -7029,7 +6942,7 @@ def _record_push(directory: Path, pushed: "tcg_import.StagedUpload") -> None:
     """The receipt for a push, beside the file that was pushed.
 
     IT LIVES IN THE MARKDOWN DIRECTORY because that is what the run directory already is: the
-    immutable record of one operation. The upload id is what `publish` scopes to and what a
+    immutable record of one operation. The upload id is what the move to live scopes to and what a
     rollback would need, so losing it would leave a staged upload nothing here can name.
     """
     record = pushed.as_dict()
@@ -8845,7 +8758,10 @@ def do_prices_refresh(
     with pricerefresh.refresh_lock() as held:
         if not held:
             return {"ok": False, "running": True, "steps": (pricerefresh.read_status() or {}).get("steps") or {}, "live": {}}
-        return _prices_refresh_steps(progress, history, also)
+        try:
+            return _prices_refresh_steps(progress, history, also)
+        finally:
+            pricerefresh.drop_skip()
 
 
 def _prices_refresh_steps(
@@ -9002,20 +8918,25 @@ def _refresh_worker(history: Optional[str]) -> None:
         files.mark_activity()  # a running refresh is a change: the supervisor holds a restart over it
 
     state = "failed"
-    skipped = False
+    skip: Optional[dict] = None
     try:
         answer = do_prices_refresh(progress, history=history)
-        skipped = bool(answer.get("running"))
         if answer.get("running"):
-            pricerefresh.note_skip(SKIPPED_SENTENCE, busy=True)
+            skip = pricerefresh.note_skip(SKIPPED_SENTENCE, busy=True)
         state = "failed" if answer.get("running") or not answer["ok"] else "done"
     except Exception as caught:  # noqa: BLE001 - named in the note, never silent
         files.log_cause("prices refresh", caught)
-        pricerefresh.note_step("refresh", False, message=files.plain_cause(caught))
+        # A whole sentence, as every step's message is, since a screen draws it alone. It names the store
+        # before `plain_cause` says "it".
+        pricerefresh.note_step(
+            "refresh", False,
+            message=f"The store could not finish the refresh because {files.plain_cause(caught)}. "
+            "Try again, and if it repeats, restart the app on the Mac.",
+        )
     finally:
         with _REFRESH_LOCK:
             # ONLY A "Refresh now" THAT RAN ARMS THE DOUBLE-PRESS GUARD; the Live tab's press is its own, and a skip fetched nothing.
-            _REFRESH.update(state=state, step=None, **({"finished_at": time.time()} if history is not None and not skipped else {}))
+            _REFRESH.update(state=state, step=None, skip=skip, **({"finished_at": time.time()} if history is not None and skip is None else {}))
 
 
 def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> Tuple[HTTPStatus, dict]:
@@ -9035,16 +8956,19 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
                 "refresh_too_soon",
                 "Prices were refreshed a moment ago. Wait a few minutes before pressing again.",
             )
-        _REFRESH.update(state="running", step="listings", done=0, total=0)
+        _REFRESH.update(state="running", step="listings", done=0, total=0, skip=None)
     threading.Thread(target=_refresh_worker, args=(history,), name="prices-refresh", daemon=True).start()
     return HTTPStatus.ACCEPTED, {"state": "running", "started": True}
 
 
 def do_prices_refresh_state() -> dict:
-    """`GET /pipeline/prices/refresh` — `{state, step, done, total, note}`. A local read."""
+    """`GET /pipeline/prices/refresh` — `{state, step, done, total, note, skipped?}`. A local read.
+    `skipped` is there where this server's last press was turned away. The note carries a skip too, but
+    the lock holder drops that copy as its run ends, which may be before the press has read it."""
     with _REFRESH_LOCK:
         state = {key: _REFRESH[key] for key in ("state", "step", "done", "total")}
-    return {**state, "note": pricerefresh.read_status()}
+        skip = _REFRESH.get("skip")
+    return {**state, "note": pricerefresh.read_status(), **({"skipped": skip} if skip else {})}
 
 
 def _export_words(moment) -> str:

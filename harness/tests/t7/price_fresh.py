@@ -430,6 +430,8 @@ def check_refresh_order_and_failure(checks: Checks) -> None:
                     return real[__name](*args, **kw)
                 order.append(__name)
                 if __name == "do_price_trends_preload":
+                    # another press is turned away while this run works
+                    pricerefresh.note_skip(pipeline_routes.SKIPPED_SENTENCE)
                     raise RuntimeError("the market host is down")
                 return real[__name](*args, **kw)
 
@@ -453,6 +455,11 @@ def check_refresh_order_and_failure(checks: Checks) -> None:
             len(done) >= 4 and all(s.get("ok") is True and s.get("at") for s in done[:3]) and done[3].get("ok") is False,
             "5. steps 1 to 3 are recorded ok with their time, and the history step is recorded failed",
             json.dumps(note)[:400],
+        )
+        checks.ok(
+            "skipped" not in note,
+            "5. a skip note written while the run worked is dropped when it ends, so it is not read as this run's end",
+            json.dumps(note.get("skipped")),
         )
         checks.equal(
             table_row(w.runs[0], DUNSPARCE_SKU)["snap"]["market"], NOW,
@@ -478,6 +485,48 @@ def check_refresh_order_and_failure(checks: Checks) -> None:
             "6. and records its own sentence in `price-refresh.json`",
             json.dumps(pricerefresh.read_status())[:400],
         )
+
+    with world(checks) as w:
+        real_steps = pipeline_routes._prices_refresh_steps
+
+        def dies(*_args):
+            pricerefresh.note_skip(pipeline_routes.SKIPPED_SENTENCE)
+            raise OSError("errno 5 under the store")
+
+        pipeline_routes._prices_refresh_steps = dies
+        try:
+            attempt(checks, "6. a refresh that dies does not raise out of its worker", lambda: pipeline_routes._refresh_worker(None))
+        finally:
+            pipeline_routes._prices_refresh_steps = real_steps
+        note = pricerefresh.read_status() or {}
+        said = str(((note.get("steps") or {}).get("refresh") or {}).get("message"))
+        checks.ok(
+            said.startswith("The store could not finish the refresh because ")
+            and said.endswith(". Try again, and if it repeats, restart the app on the Mac.")
+            and "errno" not in said,
+            "6. a refresh that died says a whole sentence that names the store, without the raw text",
+            said,
+        )
+        checks.ok("skipped" not in note, "6. and it drops the skip note too", json.dumps(note.get("skipped")))
+
+    with world(checks) as w:
+        # a press turned away while another holds the lock, and that holder ends before the press reads
+        with pricerefresh.refresh_lock():
+            attempt(checks, "7. a turned-away press does not raise out of its worker", lambda: pipeline_routes._refresh_worker(None))
+            pricerefresh.drop_skip()
+        state = pipeline_routes.do_prices_refresh_state()
+        checks.equal(
+            (state.get("skipped") or {}).get("message"), pipeline_routes.SKIPPED_SENTENCE,
+            "7. a turned-away press reads its skip after the lock holder dropped the note",
+        )
+        real_steps = pipeline_routes._prices_refresh_steps
+        pipeline_routes._prices_refresh_steps = lambda *_args: {"ok": True}
+        try:
+            attempt(checks, "7. the next press runs", lambda: pipeline_routes._refresh_worker(None))
+        finally:
+            pipeline_routes._prices_refresh_steps = real_steps
+        state = pipeline_routes.do_prices_refresh_state()
+        checks.ok("skipped" not in state, "7. a press that ran answers no skip", json.dumps(state.get("skipped")))
 
 
 # ------------------------------------------------------------- the reading, and the daily job
