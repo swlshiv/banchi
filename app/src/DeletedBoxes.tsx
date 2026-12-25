@@ -6,7 +6,7 @@ import type { DepartedCard, InventoryCard } from './types'
 import { Icon } from './kit'
 import { CardPane, gameWord, type Row } from './CardHero'
 import { SectionTitle } from './SectionTitle'
-import { relativeDate } from './dates'
+import { absoluteDate, clockTime, relativeDate } from './dates'
 import { reasonWord, stateLabel } from './cardState'
 
 /* THE DELETED BOXES SHELF (D134 point 5, as the owner's ruling "delete the tab" amended it).
@@ -97,6 +97,25 @@ function rowsOf(buried: readonly DepartedCard[]): { box: string; name: string; r
   )
 }
 
+/** Each group's head: its box's name, and the day of the delete where two groups share one name,
+ *  with the time too where they share the day. */
+function headsOf(rows: ReturnType<typeof rowsOf>): Map<string, string> {
+  const groups = [
+    ...new Map(
+      rows.map((entry) => [entry.box, { name: entry.name === '' ? 'A box with no name' : entry.name, at: entry.record.buried_at }]),
+    ),
+  ]
+  return new Map(
+    groups.map(([box, { name, at }]) => {
+      const shared = groups.filter(([, other]) => other.name === name)
+      if (shared.length < 2) return [box, name]
+      const day = absoluteDate(at)
+      const sameDay = shared.filter(([, other]) => absoluteDate(other.at) === day).length > 1
+      return [box, `${name}, Deleted ${day}${sameDay ? ` at ${clockTime(at)}` : ''}`]
+    }),
+  )
+}
+
 /** The keys of the records in the walk's own order, so the walk, the pane and the arrow keys agree
  *  on which record is first and which is next. */
 export function buriedKeys(buried: readonly DepartedCard[]): string[] {
@@ -152,7 +171,7 @@ export function DeletedWalk({
 }) {
   const rows = useMemo(() => rowsOf(buried), [buried])
   const [closed, setClosed] = useState<readonly string[]>([])
-  const groups = [...new Map(rows.map((entry) => [entry.box, entry.name]))]
+  const groups = [...headsOf(rows)]
   return (
     <div className="browse-walk bn-panel">
       <div className="browse-box-head">
@@ -172,7 +191,7 @@ export function DeletedWalk({
         aria-busy={dimmed ? 'true' : undefined}
         data-dimmed={dimmed ? 'true' : undefined}
       >
-        {groups.map(([box, name]) => {
+        {groups.map(([box, head]) => {
           const key = `deleted @ ${box}`
           const open = !closed.includes(key)
           return (
@@ -185,7 +204,7 @@ export function DeletedWalk({
                   onClick={() => setClosed((held) => (open ? [...held, key] : held.filter((k) => k !== key)))}
                 >
                   <Icon name="chevronRight" size={14} className="browse-sectmark" />
-                  <SectionTitle parts={{ head: name === '' ? 'A box with no name' : name, count: null }} />
+                  <SectionTitle parts={{ head, count: null }} />
                 </button>
               </div>
               {!open ? null : (
