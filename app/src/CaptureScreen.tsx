@@ -3993,7 +3993,7 @@ export function CaptureScreen() {
           // surviving a re-space) — omitted along with it.
           layoutToken: aim.div === null ? undefined : aim.token,
         }).catch((err: unknown) => {
-          throw err instanceof ServerError && err.code === 'same_picture' ? new PhotoRefused(err.data) : err
+          throw err
         })
       /* The store holds this picture already, so nothing was written and nothing is held: the count stays,
        * the next card goes on, and the screen says that the camera may have stopped. */
