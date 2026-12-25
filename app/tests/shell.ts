@@ -840,6 +840,57 @@ export async function stubStore(page: Page): Promise<void> {
   )
 }
 
+/* ---------------------------------------------------------------- a build with a name */
+
+/* The page's own build name is what its document carries, in `<meta name="banchi-build">`; a dev page
+ * carries none. The server's is `X-Banchi-Build`, beside `X-Banchi-Boot`, on every answer. Both are
+ * cross-origin headers, so both must be exposed. */
+
+/** The document as a build named `name()` wrote it; `name()` answering null leaves the dev page. */
+export async function pageBuiltFrom(page: Page, name: () => string | null): Promise<void> {
+  await page.route(
+    (url) => url.port === String(DEV_PORT) && url.pathname === '/',
+    async (route) => {
+      const response = await route.fetch()
+      const body = await response.text()
+      expect(body, 'the served document has no `<head>` for the build name to go in').toContain('<head>')
+      const built = name()
+      await route.fulfill({ response, body: built === null ? body : body.replace('<head>', `<head><meta name="banchi-build" content="${built}">`) })
+    },
+  )
+}
+
+/** `GET /status` from a server whose boot id and build name are what `says` holds now. Returns a poll: the
+ *  window's focus asks for the status at once, and the poll ends when that answer is in. */
+export async function serverNames(page: Page, says: { boot: string; build?: string }, body: unknown): Promise<() => Promise<void>> {
+  await page.route(/\/status$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'X-Banchi-Boot': says.boot,
+        ...(says.build === undefined ? {} : { 'X-Banchi-Build': says.build }),
+        'Access-Control-Expose-Headers': 'X-Banchi-Boot, X-Banchi-Build',
+      },
+      body: JSON.stringify(body),
+    }),
+  )
+  return async () => {
+    const answered = page.waitForResponse(/\/status$/)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await answered
+  }
+}
+
+/** How many times the page has asked for a document: one for the first load, one more for each reload. */
+export function pageLoads(page: Page): { count: number } {
+  const loads = { count: 0 }
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) loads.count += 1
+  })
+  return loads
+}
+
 /* ------------------------------------------------------------------------ the entry point */
 
 /** Seal the capture port for every test in the calling spec, and answer the shell.

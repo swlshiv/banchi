@@ -2,7 +2,7 @@
 // Governs: D316, D19, D313
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { sealEveryTest } from './shell'
+import { pageBuiltFrom, pageLoads, sealEveryTest, serverNames } from './shell'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
 import { CARD, armMotion, cardLanded, control, crossLens, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
@@ -287,6 +287,24 @@ test('R1: Retry saving sends card 1 then card 2, in order, each once, and the no
   expect(bodies[2]).toBe(bodies[0]) // card 1's own frame goes first
   expect(bodies[3]).not.toBe(bodies[2]) // card 2's own, different frame second
   await expect(unsaved(page)).toHaveCount(0)
+})
+
+test('Reload of a newer build, pressed while a photo is held unsaved, does not drop the photo', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  const loads = pageLoads(page)
+  await held(page, (n) => n <= 2)
+  const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, { cards: 0, next_index: { '5': 1 } })
+  const reload = page.getByRole('button', { name: 'Reload', exact: true })
+  await expect(async () => {
+    await poll()
+    await expect(reload, 'the server serves a newer build and the page never says so').toBeVisible({ timeout: 500 })
+  }).toPass({ timeout: 10_000 })
+
+  page.on('dialog', (dialog) => void dialog.dismiss())
+  await reload.click()
+  await poll() // an answered read after the press: a reload would have asked for the document by now
+  expect(loads.count, 'Reload dropped the photo that is not saved').toBe(1)
+  await expect(unsaved(page)).toBeVisible()
 })
 
 test('R2: on retry card 1 saves and card 2 fails: card 2 stays held, the dealer stays stopped, the notice names card 2', async ({ page }) => {
