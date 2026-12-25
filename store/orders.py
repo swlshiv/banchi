@@ -130,7 +130,7 @@ from __future__ import annotations
 import secrets
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, ClassVar, Container, Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, ClassVar, Container, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from store import clock
 from store.rows import Rows, TableSpec
@@ -1608,15 +1608,15 @@ class Ledger:
                     owed[sku] = owed.get(sku, 0) + self.outstanding(key, sku)
         return owed
 
-    def keys_by_sku(self) -> Dict[str, List[str]]:
-        """SKU -> the keys of the orders that carry it and are not canceled. ONE PASS OVER THE
-        ORDERS FOR EVERY SKU, as `open_quantities`."""
-        out: Dict[str, List[str]] = {}
+    def lines_by_sku(self) -> Dict[str, Dict[str, int]]:
+        """SKU -> {key: the quantity ordered} for the orders that carry it and are not canceled. ONE
+        PASS OVER THE ORDERS FOR EVERY SKU, as `open_quantities`."""
+        out: Dict[str, Dict[str, int]] = {}
         for key, record in self.orders.items():
             if is_canceled_status(record.status):
                 continue
-            for sku in {str(line.sku).strip() for line in record.lines}:
-                out.setdefault(sku, []).append(key)
+            for line in record.lines:
+                out.setdefault(str(line.sku).strip(), {}).setdefault(key, int(line.quantity))
         return out
 
     def pulled_copies(self) -> Set[str]:
@@ -1627,13 +1627,13 @@ class Ledger:
     def order_sales(
         self,
         sku: Any,
-        keys: Sequence[str],
+        lines: Mapping[str, int],
         since: datetime,
         held: Set[str],
         sold: Sequence[Tuple[Optional[str], datetime]] = (),
         gone: Sequence[Tuple[Optional[str], datetime]] = (),
     ) -> List[OrderSale]:
-        """Each order placed at or after `since` that carries this SKU (`keys`, off `keys_by_sku`),
+        """Each order placed at or after `since` that carries this SKU (`lines`, off `lines_by_sku`),
         oldest first, with what it says of the copies sold. An order that cannot be shown to be older
         than `since` counts: one whose `placed_at` cannot be read, and one with a date and no time on
         the day of `since` (`clock.latest_moment`).
@@ -1657,14 +1657,14 @@ class Ledger:
         # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each order costs a statement.
         list(self.fulfilment)
         rows: List[dict] = []
-        for key in keys:
+        for key, quantity in lines.items():
             record = self.orders.get(key)
             latest = clock.latest_moment(record.placed_at)
             if latest is not None and latest < since:
                 continue
             row = self.recorded(key, wanted)
             live = not is_terminal_status(record.status)
-            outstanding = max(0, self.outstanding(key, wanted))
+            outstanding = max(0, quantity - int(row.fulfilled))
             rows.append(
                 {
                     "record": record,
@@ -1729,8 +1729,8 @@ class Ledger:
 
         SHIPPED IS A TERMINAL STATUS THAT IS NOT A CANCEL, the part `open_quantity` leaves out, so no
         order is in both."""
-        keys = self.keys_by_sku().get(str(sku).strip(), [])
-        sales = self.order_sales(sku, keys, since, self.pulled_copies(), sold)
+        lines = self.lines_by_sku().get(str(sku).strip(), {})
+        sales = self.order_sales(sku, lines, since, self.pulled_copies(), sold)
         return [(sale.order, sale.named) for sale in sales if sale.named]
 
     def shipped_owing_skus(self) -> Set[str]:

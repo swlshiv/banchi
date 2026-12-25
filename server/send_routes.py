@@ -493,9 +493,9 @@ class Reading:
         return self.store.ledger.unread_skus()
 
     @functools.cached_property
-    def order_keys(self) -> Dict[str, List[str]]:
-        """SKU -> the orders that carry it (`Ledger.keys_by_sku`)."""
-        return self.store.ledger.keys_by_sku()
+    def order_lines(self) -> Dict[str, Dict[str, int]]:
+        """SKU -> the orders that carry it, with the quantity of each (`Ledger.lines_by_sku`)."""
+        return self.store.ledger.lines_by_sku()
 
     @functools.cached_property
     def pulled(self) -> Set[str]:
@@ -504,13 +504,13 @@ class Reading:
 
     def order_sales(self, sku: str, since: datetime) -> List[Any]:
         """`Ledger.order_sales` with the cards marked sold by hand and the cards retired."""
-        keys = self.order_keys.get(sku)
-        if not keys:
+        lines = self.order_lines.get(sku)
+        if not lines:
             return []
         inventory = self.store.inventory
         return self.store.ledger.order_sales(
             sku,
-            keys,
+            lines,
             since,
             self.pulled,
             _sold_cards(inventory, self.buried, sku, since),
