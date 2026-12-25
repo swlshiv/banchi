@@ -792,8 +792,10 @@ export type MovedWhere = { readonly of: string } & (
 /** THE ONE SENTENCE FOR A CARD WHOSE NAME IS NO PHOTOGRAPH'S (`photoUrl` gives it no address).
  *  A moved card lives on elsewhere with its photograph, so it says where it went, by box name
  *  (D259) and never the digits, and never "never photographed". Every view that draws a photo
- *  calls this, so no view words the case itself. `movedTo` is the tombstone's `"box/index"`.
- *  `where` is a moved record's own trail, from a screen that read it: it outranks `movedTo`. */
+ *  calls this, so no view words the case itself. `movedTo` is the `"box/index"` the card stands at
+ *  now, null where the server cleared the move link because the moved card was deleted, and
+ *  undefined where the caller does not know the place. `where` is a moved record's own trail, from
+ *  a screen that read it: it outranks `movedTo`. */
 export function noPhotoSentence(
   cid: string | null | undefined,
   movedTo: string | null | undefined,
@@ -803,7 +805,7 @@ export function noPhotoSentence(
   if (where === undefined && !isMovedCid(cid)) return 'This card was never photographed.'
   if (where?.at === 'reading') return 'This card moved.'
   if (where?.at === 'unread') return 'This card moved. Where it is now could not be read.'
-  if (where?.at === 'gone') return 'This card moved, and no box holds it now.'
+  if (where?.at === 'gone' || (where === undefined && movedTo === null)) return 'This card moved, and was deleted afterwards.'
   const boxN = Number((where === undefined ? movedTo : where.key)?.split('/')[0])
   const name = Number.isFinite(boxN) ? boxes.find((b) => b.box === boxN)?.name : undefined
   const to = typeof name === 'string' && name.trim() !== '' ? name : 'another box'
@@ -938,13 +940,19 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
     )
   }
 
-  /* A move's own record holds no photograph: the card and its photo are where it went, and no photo goes on the record. */
-  if (row.card.state === 'moved') {
+  /* A moved card's old place: its photograph left with the card and the server takes no new one
+     here, so the panel says where the card went and offers no re-shoot. Ahead of the empty-`photo`
+     test, which such a record also meets. */
+  if (row.card.state === 'moved' || isMovedCid(row.card.cid)) {
+    /* The end of the move links where the server sends it, never the first hop. Links that lead
+       to no card name no box. */
+    const { moved_to: next, stands_at: end } = row.card
+    const at = next === null || end === undefined ? next : (end ?? undefined)
     return (
       <div className="bn-photo browse-absent">
         <AbsentPhotoNote
           className="is-moved"
-          sentence={noPhotoSentence(row.card.cid, row.card.moved_to, boxes, moved)}
+          sentence={noPhotoSentence(row.card.cid, at, boxes, moved)}
           icon={moved?.at === 'unread' ? 'alert' : 'arrowRight'}
           reshoot={moved === undefined ? null : <MovedPress where={moved} />}
         />
@@ -971,12 +979,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
   if (src === null) {
     return (
       <div className="bn-photo browse-absent">
-        <AbsentPhotoNote
-          sentence={noPhotoSentence(row.card.cid, row.card.moved_to, boxes)}
-          icon={isMovedCid(row.card.cid) ? 'arrowRight' : 'image'}
-          reshoot={reshoot}
-          at={isMovedCid(row.card.cid) ? null : { box: row.card.box, cid: row.card.cid }}
-        />
+        <AbsentPhotoNote sentence={noPhotoSentence(row.card.cid, row.card.moved_to, boxes)} reshoot={reshoot} at={{ box: row.card.box, cid: row.card.cid }} />
       </div>
     )
   }

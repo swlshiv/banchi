@@ -158,7 +158,10 @@ multipart parser worth using on the path that allocates positions. The body carr
 `image`. It can carry `capture_id`, `section`, `layout_token` and the claims. The server holds
 no current box. Box, hint and finish are client state, resent on every capture. That is how two
 devices share one truth without a session. The response is 201 with the card, its position
-label and section key. A replayed `capture_id` returns the original card with 200.
+label and section key. A replayed `capture_id` returns the original card with 200. A photograph
+byte for byte equal to a stored one, under another `capture_id`, is refused with 409
+`photo_already_stored` before any file is written. The refusal names the card that has it, and the
+capture screen lets the frame go.
 
 The server checks the claims before it decodes the image, because the claims are cheap and a
 refusal should burn nothing. It computes the card's name from the decoded bytes before it takes

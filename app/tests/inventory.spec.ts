@@ -294,7 +294,7 @@ function card(input: {
 /** Whatever `GET /inventory` is answering with for one test — the default five, or a map a
  *  jump test hands in. Loose in its keys so a second box can be added without the default map's
  *  key union closing the door on it. */
-type Cards = Record<string, ReturnType<typeof card>>
+type Cards = Record<string, ReturnType<typeof card> & { moved_to?: string | null; stands_at?: string | null }>
 
 /* The fixture's cards carry no `cid` (`card()` leaves the key off), and `cardAim` sends the empty
    string for a card with none, so a position write in this file names such a card as ''. The
@@ -4318,6 +4318,27 @@ test('a ticked card keeps the cid it was ticked on: a card that changed under th
   await expect(page.locator('.boxops-receipt'), 'nothing was written, so no receipt').toHaveCount(0)
 })
 
+for (const [stepped, more] of [[239, 231], [8, 0]] as const) {
+  test(`a box claim that stepped over ${stepped} cards and names 8 says how many more`, async ({ page }) => {
+    const skipped = Array.from({ length: 8 }, (_, at) => ({ index: at + 1, state: 'sold' }))
+    await open(page, BOXES, STORE, () => PRICING, SALE, {
+      boxClaims: (box) => ({
+        status: 200,
+        body: { box, eligible: 2, applied: 2, unchanged: 0, skipped_terminal: stepped, skipped, sidecars_rewritten: 2 },
+      }),
+    })
+    await openBoxOps(page)
+    await page.getByRole('button', { name: /^Claims/ }).click()
+    await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
+    await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
+    await page.getByRole('button', { name: /^Apply to/ }).click()
+    const receipt = page.locator('.boxops-receipt')
+    await expect(receipt).toContainText('Stepped over: #1 sold')
+    if (more === 0) await expect(receipt).not.toContainText(/\bmore\b/)
+    else await expect(receipt).toContainText(new RegExp(`\\b${more} more\\b`))
+  })
+}
+
 test('Claims can fix one departed card alone, and Move never lists it', async ({ page }) => {
   const wire = await open(page)
   await openBoxOps(page)
@@ -4877,7 +4898,7 @@ test('a name that names no photograph draws no photo address at all', async ({ p
   const NOPHOTO = 'nophoto:2/2@2026-08-22T12:34:00+00:00'
   const SHAPED: Cards = {
     ...CARDS,
-    '2/1': card({
+    '2/1': { ...card({
       index: 1,
       state: 'identified',
       name: 'Thievul',
@@ -4886,7 +4907,7 @@ test('a name that names no photograph draws no photo address at all', async ({ p
       sectionStart: 1,
       sectionEnd: 3,
       cid: TOMBSTONE,
-    }),
+    }), moved_to: null },
     '2/2': card({
       index: 2,
       state: 'identified',
@@ -4905,8 +4926,10 @@ test('a name that names no photograph draws no photo address at all', async ({ p
   await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
   await expect(page.locator('.browse-photo')).toHaveCount(0)
   /* A tombstone is a card that MOVED, with its photograph, so it may not read as never
-     photographed. The fixture's tombstone carries no `moved_to`, hence the fallback words. */
-  await expect(page.locator('.browse-absent')).toContainText('This card moved to another box')
+     photographed. A null `moved_to` is a link the server cleared because the moved card was
+     deleted, so it may not read as a card that is in another box. */
+  await expect(page.locator('.browse-absent')).toContainText(/\b(deleted|removed)\b/i)
+  await expect(page.locator('.browse-absent')).not.toContainText('moved to another box')
   await expect(page.locator('.browse-absent')).not.toContainText('never photographed')
 
   await page.locator('.browse-row', { hasText: 'Nickit' }).first().click()
@@ -5142,6 +5165,21 @@ test('the reclaim names the count and the bytes, sends confirm, and both presses
   await expect(page.locator('.boxops-receipt')).toContainText('2/3, 2/7')
 })
 
+test('a reclaim that had to keep a photograph it could not read says so', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  await page.route(/\/boxes\/\d+\/photos\/reclaim$/, (route) =>
+    route.fulfill({
+      json: { box: 2, reclaimed: 1, bytes: 1_800_000, keys: ['2/3'], already_reclaimed: 0, unreadable: ['2/7'] },
+    }),
+  )
+  await page.getByRole('button', { name: /Reclaim the photographs of 1 sold card in ME01 commons/ }).click()
+  await page.getByRole('button', { name: /^Delete 2 photographs/ }).click()
+  const receipt = page.locator('.boxops-receipt')
+  await expect(receipt).toContainText('Reclaimed 1 photograph from ME01 commons')
+  await expect(receipt).toContainText(/\b(1|one) (photograph|photo)\b[^.]*(could not be read|not be read|unreadable)/i)
+})
+
 test('a reclaimed photograph is drawn as reclaimed, not as a photo the store lost', async ({
   page,
 }) => {
@@ -5338,6 +5376,81 @@ test('a moved record’s row says where the card went and leads there', async ({
   await expect(row, 'the row does not say where the card went').toContainText('ME01 spares')
   await wayThere(row).first().click()
   await expect(currentIdentity(page), 'the press on the row did not lead to the card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
+})
+
+test('a card moved twice names the box it stands in now, not the first one it went to', async ({ page }) => {
+  const twice = {
+    ...CARDS,
+    '2/4': {
+      ...card({
+        index: 4, state: 'identified', name: 'Eiscue', sku: '8937371', section: 1, sectionStart: 1,
+        sectionEnd: 3, cid: `moved:${'ab'.repeat(32)}`,
+      }),
+      moved_to: '7/1',
+      stands_at: '9/1',
+    },
+  } as Cards
+  const [only] = BOXES.boxes
+  const boxes = {
+    boxes: [only, { ...only, box: 7, name: 'Staging shelf' }, { ...only, box: 9, name: 'Vault shelf' }],
+  }
+  await open(page, boxes, { ...STORE, cards: twice })
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
+  await expect(page.locator('.browse-absent')).toContainText('This card moved to Vault shelf.')
+})
+
+test('a moved card’s old place draws no On Hand figure', async ({ page }) => {
+  const gone = `moved:${'ab'.repeat(32)}`
+  const cards: Cards = {
+    ...CARDS,
+    '2/4': {
+      ...card({ index: 4, state: 'moved', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 3, cid: gone }),
+      moved_to: null,
+    },
+  }
+  const store: Store = { cards, search: (query) => searchAnswer(query, cards) }
+  await open(page, BOXES, store, () => PRICING, SALE, {
+    settle: '.browse-absent',
+    route: `/#/inventory?box=2&card=${gone}`,
+  })
+  await expect(page.locator('.browse-absent'), 'the old place is the one drawn').toContainText('deleted afterwards')
+  await expect(page.locator('.browse-hero-name')).toContainText('Thievul')
+  await expect(page.locator('.browse-hero-lead'), 'the header has its figure column').toHaveCount(1)
+  await expect(page.locator('.browse-hero-lead[data-pending]'), 'the copies search has answered').toHaveCount(0)
+  await expect(page.locator('.browse-hero-lead .browse-hero-fig:visible').filter({ hasText: 'On Hand' })).toHaveCount(0)
+})
+
+test('a delete refused over a move offers Undo Move, which sends that move’s undo', async ({ page }) => {
+  await open(page)
+  await page.route(/\/inventory\/2\/3\/remove$/, (route) =>
+    route.fulfill({
+      status: 409,
+      json: {
+        error: {
+          code: 'renumber_blocked',
+          message: 'A moved card above it keeps its old place on record. Press Undo Move to undo that move first.',
+          data: { undo_move: { box: 2, index: 6, cid: 'moved:six' } },
+        },
+      },
+    }),
+  )
+  const moveUndos: unknown[] = []
+  await page.route(/\/inventory\/2\/6\/move$/, (route) => {
+    moveUndos.push(route.request().postDataJSON())
+    return route.fulfill({ json: {} })
+  })
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
+  await openCardOps(page)
+  await page.getByRole('menuitem', { name: 'Remove' }).click()
+  await page.getByRole('button', { name: 'Delete this card' }).click()
+
+  const undoMove = page.getByRole('button', { name: 'Undo Move' })
+  await expect(undoMove, 'the refusal offers the press it names').toBeVisible()
+  await undoMove.click()
+  await expect.poll(() => moveUndos).toEqual([{ undo: true, cid: 'moved:six' }])
+  await expect(page.locator('.bn-toast')).toContainText('Move undone')
 })
 
 test('a listing hold is named on the delete panel rather than discovered by pressing it', async ({
