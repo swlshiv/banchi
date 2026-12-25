@@ -953,6 +953,7 @@ test('a copy that left by the sale door can be recorded, and a line that will no
      close lines nobody answered for. */
   await stand.getByRole('button', { name: /isn.t shipping/i }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
+  await expect(page.locator('.bn-toast-receipt'), 'the receipt of one closed line says its hold ended').toContainText('Its copies are no longer held for this order.')
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
     lines: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }],
     reason: 'not_shipping',
@@ -1045,11 +1046,11 @@ test('an order the marketplace already shipped is proposed for stand-down, and t
      never published, so a screen that said "shipped orders" while matching something else would
      be the guess `order_transport.py` refuses to make, one layer up. */
   await expect(prompt).toContainText('Shipped - In Transit')
-  await expect.soft(prompt, 'the panel says what the press frees').toContainText('Their copies can be sent again.')
+  await expect.soft(prompt, 'the panel says what the press frees').toContainText('Its copies are no longer held for this order.')
 
   await prompt.getByRole('button', { name: /Stand down/ }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
-  await expect.soft(page.locator('.bn-toast-receipt'), 'the receipt says what the press freed').toContainText('Their copies can be sent again.')
+  await expect.soft(page.locator('.bn-toast-receipt'), 'the receipt says what the press freed').toContainText('Its copies are no longer held for this order.')
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
     orders: [{ source: 'TCGplayer', number: ORDER_NUMBER }],
     reason: 'shipped_elsewhere',
@@ -4850,7 +4851,7 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
   await openStore(page)
 
   const panel = page.locator('.orders-reconcile')
-  await expect.soft(panel, 'the panel says what the press frees').toContainText('Their copies can be sent again.')
+  await expect.soft(panel, 'the panel says what the press frees').toContainText('Their copies are no longer held for these orders.')
   await panel.getByRole('button', { name: /Stand down 2 orders/ }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/reconcile-backlog').length).toBe(1)
@@ -4864,7 +4865,7 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
      back. */
   const receipt = page.locator('.bn-toast-receipt')
   await expect(receipt).toContainText('Stood down 2 orders')
-  await expect.soft(receipt, 'the receipt says what the press freed').toContainText('Their copies can be sent again.')
+  await expect.soft(receipt, 'the receipt says what the press freed').toContainText('Their copies are no longer held for these orders.')
   await expect(receipt.locator('button.bn-toast-action')).toHaveText('Undo')
   await receipt.locator('button.bn-toast-action').click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
@@ -5332,7 +5333,7 @@ test('Stand down this order stands down only that order, with a receipt and an U
   const group = sheet.locator('.bn-set-group-danger')
   await expect(group).toContainText('Stand down this order')
   await expect(group).toContainText('Can be undone')
-  await expect(group, 'an open order that owes a copy says that the press frees it').toContainText('Its copies can be sent again.')
+  await expect(group, 'an open order that owes a copy says that the press frees it').toContainText('Its copies are no longer held for this order.')
   await group.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
@@ -5345,7 +5346,7 @@ test('Stand down this order stands down only that order, with a receipt and an U
   const receipt = page.locator('.bn-toast-receipt')
   await expect(receipt).toContainText('Stood down 1 order')
   await expect(receipt).toContainText('Nothing was marked sold')
-  await expect(receipt, 'the receipt of an open order that owed a copy says what the press freed').toContainText('Its copies can be sent again.')
+  await expect(receipt, 'the receipt of an open order that owed a copy says what the press freed').toContainText('Its copies are no longer held for this order.')
   await receipt.locator('button.bn-toast-action').click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(2)
   expect(wire.filter((one) => one.path === '/orders/close')[1]?.body).toEqual({
@@ -5354,18 +5355,18 @@ test('Stand down this order stands down only that order, with a receipt and an U
   })
 })
 
-test('an open order with every copy pulled says nothing about copies that can be sent', async ({ page }) => {
+test('an open order with every copy pulled says nothing about copies held', async ({ page }) => {
   const base = order()
   const pulled = { ...base.progress[0]!, recorded: 1, outstanding: 0, copies: ['cap-pulled'] }
   await open(page, { orders: payloadOf([order({ recorded: 1, progress: [pulled] })], []) })
   await openManage(page)
   const group = page.locator('.orders-manage-sheet .bn-set-group-danger')
   await expect(group, 'precondition: the stand-down is offered').toContainText('Marks nothing sold')
-  await expect(group, 'the note frees no copy').not.toContainText('can be sent again')
+  await expect(group, 'the note ends no hold').not.toContainText('no longer held')
   await group.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
   const receipt = page.locator('.bn-toast-receipt')
   await expect(receipt).toContainText('Nothing was marked sold')
-  await expect(receipt, 'the receipt frees no copy').not.toContainText('can be sent again')
+  await expect(receipt, 'the receipt ends no hold').not.toContainText('no longer held')
 })
 
 /* UNDO IS EXACT. A line closed earlier is not the stand-down's to reopen: `reopen_line` reopens every
@@ -5420,10 +5421,10 @@ test('a shipped order that still owes a copy takes Already Shipped under This Or
   await expect(sheet.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }), 'a shipped order is not cancelled from here').toHaveCount(0)
   const press = sheet.getByRole('button', { name: 'Stand down this order: already shipped' })
   await expect(press, 'a shipped order that owes a copy takes Already Shipped').toBeVisible()
-  await expect.soft(sheet.locator('.bn-set-group-danger'), 'the note says what the press frees').toContainText('Its copies can be sent again.')
+  await expect.soft(sheet.locator('.bn-set-group-danger'), 'the note says what the press frees').toContainText('Its copies are no longer held for this order.')
   await press.click()
   await expect.poll(() => closes().length).toBe(1)
-  await expect.soft(page.locator('.bn-toast-receipt'), 'the receipt says what the press freed').toContainText('Its copies can be sent again.')
+  await expect.soft(page.locator('.bn-toast-receipt'), 'the receipt says what the press freed').toContainText('Its copies are no longer held for this order.')
   const owed = [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }]
   expect(closes()[0]?.body).toEqual({ lines: owed, reason: 'shipped_elsewhere' })
   await page.locator('.bn-toast-receipt button.bn-toast-action').click()
