@@ -1,1 +1,0 @@
-- walk-undo-sale-place-untested: No case in `app/tests/order-walk.spec.ts` pins the walk undo's fallback to the sale-time place once the copy is gone from the walk. The fallback is `sale.rowPlace() ?? sale.place`, where `rowPlaceOf` in `app/src/OrdersWalkPane.tsx` returns null for a copy that is no longer in the plan. A change to that fallback would not fail the suite.

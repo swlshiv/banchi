@@ -1,1 +1,0 @@
-- next-press-still-unchecked: No check yet proves that the next button of a repeated task stays still when a press opens content (D313). Section 5 of `docs/specs/stability.md` designs a press registry for it, not built.

@@ -1,1 +1,0 @@
-- capture-freeze-frames-flake: `app/tests/capture-freeze.spec.ts`, "10 captures in one sitting fetch no /photo", fails its `the stub camera gave ten distinct frames` check when run alone with `-g` (3 of 3 runs on `30a12f329`), and passed beside `dispenser.spec.ts`. Likely the captures outrun the stub canvas, unconfirmed. Seen: 2026-12-19 x1
