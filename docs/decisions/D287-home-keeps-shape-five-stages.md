@@ -24,8 +24,8 @@ The second build filed each buyer under `worstStatus` and opened the "Show" face
 
 The owner chose option c: a "missing a copy" filter. The build now does this:
 
-- One rule, `orderBuyers.ts`'s `groupMissing`. A buyer's missing copies are the `outstanding` copies on its open orders (D121). Its missing orders are the open orders with any.
-- Home's sentence sums that rule over every buyer (`missingCopies`). It counts every missing copy, and only the open orders that miss one.
+- One rule, `orderBuyers.ts`'s `copiesBySku`. The missing copies are what the open orders (D121) owe that no box holds, per card, over all of them at once. Every order is offered every copy (D212), so a shortage two orders share is no single order's. The missing orders are the open orders that want a card with a shortage.
+- Home's sentence says that rule (`missingCopies`). A shortage two buyers share is listed under "Partly picked", on no row's own figure. A row listed for it alone says "shares a short card".
 - Orders' "Show" facet gains a value, `missing`, labelled "Missing a copy". It lists every buyer the same rule counts, whatever that buyer's state. Its count is the rows it shows. It is offered only while it has any. Under it, each row says its own missing copies and orders.
 - The press opens `#/orders?show=missing&show=noneleft&show=short` (D285's URL view state; D304 Q2b words each).
 

@@ -63,7 +63,7 @@ function trendsLine(note: TrendsPreloadNote | null, loading: boolean, failed: bo
     return { text: "Press T on a card to see its trend strip.", failed: false }
   }
   if (note === null) return { text: 'No overnight trends read has run yet. Press Refresh now to read them.', failed: false }
-  const when = relativeDate(note.at * 1000)
+  const when = relativeDate((note.read_at ?? note.at) * 1000)
   const partial = !note.ok || note.unreadable > 0
   const counts = [
     note.unreadable > 0 ? `${note.unreadable} could not be read.` : '',

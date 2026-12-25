@@ -96,7 +96,7 @@ export type PricingSource = {
   history: ((sku: string) => Promise<PriceHistoryPayload>) | null
   trends: ((skus: string[]) => Promise<TrendsPayload>) | null
 
-  /** When the figures on a row were read, as epoch millis, or null. */
+  /** When the figures on a row were read, as epoch seconds, or null. */
   readAtOf: (sku: MergedSku) => number | null
 }
 
@@ -281,7 +281,7 @@ export function markdownSource(
     // unlike a run merge, where each leg has its own write time.
     readAtOf: () => {
       const at = table?.at ? Date.parse(table.at) : NaN
-      return Number.isNaN(at) ? null : at
+      return Number.isNaN(at) ? null : Math.floor(at / 1000)
     },
   }
 }
@@ -334,9 +334,23 @@ function listedRow(listing: LiveListing): MergedSku {
   } as unknown as MergedSku
 }
 
+/** A run row with no copy left to add, whose card is still listed. It stays the run's row, so it keeps its
+ *  photograph, places, held copies and legs, and takes the listing's group, price now, market and lowest.
+ *  The age of the run's own figures goes, since these figures are the listing's. */
+function atCapListed(row: MergedSku, listing: LiveListing): MergedSku {
+  return {
+    ...row,
+    group: listing.group,
+    image_url: row.image_url ?? listing.image_url,
+    snap_at: undefined,
+    snap: { ...row.snap, now: listing.asking, market: pricedOrNull(listing.market), low: pricedOrNull(listing.low) },
+  }
+}
+
 /** The one list's source: the worklist's new copies, then its live listings, one row per SKU.
  *
- *  A SKU that is both a new copy and a live listing is drawn once, as the new copy: its row already
+ *  `listed` is the rows that price as live listings: a listing with no run row, and a run row that can add
+ *  no copy (`atCapListed`). A run row that can still add copies is drawn as the new copy: its row already
  *  carries what is live (`live_now`) and the price change a send names. Which group a row sits in is the
  *  server's word (`group` on a new copy, `LiveListing.group` on a listing) and is never worked out here. */
 export function oneListSource(
@@ -349,11 +363,20 @@ export function oneListSource(
   },
 ): { source: PricingSource; listed: ReadonlyMap<string, LiveListing> } {
   const base = runSource(work, run, sections, fetchers)
+  const live = new Map<string, LiveListing>()
+  for (const listing of work?.live ?? []) {
+    if (!live.has(listing.sku)) live.set(listing.sku, listing)
+  }
   const copies = new Set(base.rows.map((row) => row.sku))
   const listed = new Map<string, LiveListing>()
-  const rows: MergedSku[] = [...base.rows]
-  for (const listing of work?.live ?? []) {
-    if (copies.has(listing.sku) || listed.has(listing.sku)) continue
+  const rows: MergedSku[] = base.rows.map((row) => {
+    const listing = live.get(row.sku)
+    if (!row.at_cap || listing === undefined) return row
+    listed.set(row.sku, listing)
+    return atCapListed(row, listing)
+  })
+  for (const listing of live.values()) {
+    if (copies.has(listing.sku)) continue
     listed.set(listing.sku, listing)
     rows.push(listedRow(listing))
   }
