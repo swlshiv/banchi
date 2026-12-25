@@ -1198,6 +1198,9 @@ export type RetireResult = {
   /** What an undo of THIS call would put the card back to, or null when there is none. */
   restores_to: string | null
 
+  /** The name Inventory holds for the card, or null where it holds none. Optional: an older server sends none. */
+  name?: string | null
+
   /** Only on a `master_set` retirement: whether its live copy can come off TCGplayer. Null when
    *  the server could not read the state (the card's own GET says it again). */
   take_off?: MasterTakeOff | null
@@ -1339,6 +1342,9 @@ export type StandDownResult = {
    *  `undone` under the same name, so one client shape reads either route. */
   undone: boolean
 
+  /** The name Inventory holds for the card, or null where it holds none. Sent on the recording direction only. */
+  name?: string | null
+
   /** The reason recorded, echoed back — on the reversal it is the reason being withdrawn. */
   reason: StandDownReason | null
 
@@ -1362,6 +1368,10 @@ export type AnswerResult = {
 
   /** What an undo of THIS call would put back, or null when it would be refused. */
   restores_to: AnswerOrigin | null
+
+  /** The name Inventory holds for the card after this call, or null where it holds none. Optional: an older
+   *  server sends none. */
+  name?: string | null
 }
 
 /** `POST /inventory/<box>/<index>/correct`, both directions (D252).
@@ -1470,6 +1480,8 @@ export type GroupAnswerRow = {
   restores_to: AnswerOrigin | null
   review_cleared: boolean
   parked_cleared: boolean
+  /** The name Inventory holds for the card after the answer, or null where it holds none. */
+  name?: string | null
 }
 
 /** What `POST /review/group-answer` answers. One direction only — the reversal is the
