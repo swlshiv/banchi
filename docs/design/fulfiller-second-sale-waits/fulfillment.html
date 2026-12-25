@@ -4410,8 +4410,9 @@ function prove() {
 /* ---------------------------------------------------------------- the page */
 function render() {
   const p = new URLSearchParams(location.hash.slice(1))
-  const s = STATES.some(([id]) => id === p.get('s')) ? p.get('s') : 'count'
-  const t = THEMES.some(([id]) => id === p.get('t')) ? p.get('t') : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  /* Only a value from this page's own lists is used, never the text of the address. */
+  const [s] = STATES.find(([id]) => id === p.get('s')) ?? STATES[0]
+  const [t] = THEMES.find(([id]) => id === p.get('t')) ?? [matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light']
   const root = document.documentElement
   root.dataset.theme = t === 'light' ? 'light' : 'dark'
   if (t === 'abyssal-bloom' || t === 'carnival-midway') root.dataset.palette = t
@@ -4434,8 +4435,7 @@ function render() {
     else out.innerHTML = frame(list([owed(N, { wanted: 1, here: 2, copies: [copy(N, 1, saleCell('pull'))] })], 3), { sheet: savedSheet(true) })
     const sheet = out.querySelector('.ff-sheet')
     if (sheet) sheet.parentElement.style.setProperty('--ff-sheet-h', `${sheet.offsetHeight}px`)
-    const aim = p.get('to')
-    if (aim === 'action') requestAnimationFrame(() => out.querySelector('[data-m="action"]')?.scrollIntoView({ block: 'center' }))
+    if (p.get('to') === 'action') requestAnimationFrame(() => out.querySelector('[data-m="action"]')?.scrollIntoView({ block: 'center' }))
     return
   }
   out.innerHTML = build(s)
