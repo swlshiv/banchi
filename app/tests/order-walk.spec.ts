@@ -1008,6 +1008,16 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
       sold -= 1
     },
   })
+  /* The server's plan lists no sold copy. A read that answers after the second sale must not list it either: the
+     walk takes a listed copy as put back and drops its sale. */
+  const left = (): WalkPlan => {
+    if (sold === 0) return plan
+    const [first] = plan.stops
+    return walkPlanOf([{ ...first!, takes: first!.takes.map((take) => ({ ...take, copies: take.copies.filter((copy) => copy.key !== '5/40') })) }])
+  }
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(withShortfall(await new Promise<WalkPlan>((done) => { const wait = () => { if (sold === 1) done(left()); else setTimeout(wait, 50) }; wait() }), orders())) })
+  })
   const pickOf = (at: number) => walkLines(page).nth(at).locator('.orders-walk-pick')
   const shortOnLastOnly = async (when: string) => {
     await expect.soft(pickOf(0), `${when}: the first row says no shortage`).not.toContainText('Short', { timeout: 2000, ignoreCase: true })
@@ -1030,7 +1040,7 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
   /* The picked last line folds with Hide Picked: the shortage it carried is still said on the list. */
   await walkLine(page, 1).click()
   await sellInPane(page, 'e')
-  await expect(pickOf(1), 'control: the last row is picked again').toContainText('Picked')
+  await page.waitForTimeout(3000); await expect(pickOf(1), 'control: the last row is picked again').toContainText('Picked')
   /* The toggle is on from the start, and folds the lines picked at the press that turns it on. */
   const hide = page.locator('.orders-walk-tools').getByRole('button', { name: /^Picked/ })
   await hide.click()
