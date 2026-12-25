@@ -17,7 +17,7 @@ import type {
   TrendsPayload,
 } from '../src/types'
 import { setViewport } from './phoneSwitch'
-import { expectPressesReach, expectPressesUnder } from './noticePresses'
+import { buttonOnTop, expectPressesReach, expectPressesUnder } from './noticePresses'
 import { sendSummary, stubHistoryCard } from './routeFixtures'
 import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTER_PX, KEPT_LEFT_PX, KEPT_RIGHT_ZERO } from './shell'
 
@@ -13180,6 +13180,21 @@ for (const width of [1440, 820]) {
     await expect(offerReload(page), 'the offer did not close').toHaveCount(0)
     await expect(panel, 'the press on the X closed the hold panel').toBeVisible()
     await expect(panel.getByLabel('Note'), 'the press on the X dropped the typed note').toHaveValue('waiting on rotation')
+  })
+
+  test(`at ${width}, the standing offer covers neither Cancel nor Keep it off in the hold panel`, async ({ page }) => {
+    const panel = await openHoldPanel(page, width)
+    await offerNewerBuild(page)
+    await settleMotion(page)
+    /* The window ends just under the panel's foot, which is where the toast stack stands by itself. */
+    const actions = panel.locator('.pricing-holdpanel-actions')
+    const foot = (await actions.boundingBox())!
+    await setViewport(page, { width, height: Math.ceil(foot.y + foot.height) + 40 })
+    await settleMotion(page)
+    for (const name of ['Cancel', 'Keep it off']) {
+      const press = actions.getByRole('button', { name, exact: true })
+      expect.soft(await buttonOnTop(page, press), `something covers ${name}`).toBe(await press.textContent())
+    }
   })
 }
 
