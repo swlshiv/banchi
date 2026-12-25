@@ -46,7 +46,7 @@ import { boxOf, isFreeReaderRun, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
 import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
-import { relativeDate } from './dates'
+import { absoluteDate, clockTime, relativeDate } from './dates'
 import './RunPanel.css'
 
 export { runningFor }
@@ -1117,10 +1117,17 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const gameDisplay = (game: string): string => scopeInfo?.games.find((row) => row.game === game)?.display ?? game
 
   /* ------------------------------------------------------------------ the commands */
-  /** Which run a press was on, for a toast about one that is not open now. */
+  /** Which run a press was on, for a toast about one that is not open now. Many runs share a box, or are the free
+   *  reader's own, so it says when that run started too. */
   const ranElsewhere = useCallback((run: string | null) => {
     const row = runsNow.current.find((other) => other.run === run)
-    return `It ran on ${(row && runPlaceLabel(row)) ?? 'another run'}, which is not open now.`
+    const place = row === undefined ? null : runPlaceLabel(row)
+    let name = place ?? 'another run'
+    if (row !== undefined && isFreeReaderRun(row)) name = 'a free reader run'
+    else if (row !== undefined && place !== null && boxOf(row) === null) name = `a run over ${place}`
+    const at = row?.created_at
+    const started = at ? ` That run started ${absoluteDate(at)} at ${clockTime(at)}.` : ''
+    return `It ran on ${name}, which is not open now.${started}`
   }, [])
 
   /* A PRESS THAT FAILED AFTER THE PERSON MOVED ON draws nothing on the run now open, so a toast says it. */
