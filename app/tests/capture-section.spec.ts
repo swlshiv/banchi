@@ -2569,6 +2569,7 @@ test('under a section stop a held photo waits for the section, and the words and
   await page.getByRole('button', { name: 'Keep Rares' }).click()
   await expect(halted(page)).toHaveCount(0)
   await expect(notice).toContainText('Press Retry saving.')
+  await expect(page.getByText('Choose a section first.', { exact: true }), 'a chosen section is still asked for').toHaveCount(0)
   await retry.click()
   await expect(notice, 'the held photo is refused for good').toHaveCount(0)
   expect(posts.at(-1)).toMatchObject({ section: '6', layout_token: 'tok2' })
@@ -2929,6 +2930,9 @@ test('a refusal that lands after a box change leaves that box\'s pick, counts th
   await useLast(page).click()
   await expect(halted(page)).toHaveCount(0)
   await expect(sectionRow(page)).toContainText('Section 1 of 2')
+  await expect(stageWarn(page), 'the refused card is filed under the box on screen').toContainText(
+    'It passed in Sub-box test, so pick that box before you feed it.',
+  )
   await afterPaint(page)
   expect(posts).toHaveLength(1)
 })
@@ -3340,7 +3344,7 @@ for (const act of [
 }
 
 test('a card behind a refused S is told to wait for S, and lands in the new section after it', async ({ page }) => {
-  const wire = await open(page, { spans: sectionsHolding([5, 5, 3]) })
+  const wire = await open(page, { spans: sectionsHolding([5, 5, 3]), six: 'undeclared' })
   const posts = capturePosts(page) as Posted[]
   const release = await failS(page, 'refused')
   await page.keyboard.press('c')
@@ -3353,6 +3357,12 @@ test('a card behind a refused S is told to wait for S, and lands in the new sect
   await expect(stageWarn(page), 'a card fed again already is told to be fed again').toContainText('Feed it again if you have not, then press Set aside.')
   await captureLands(page, posts)
   expect(posts[0]?.section, 'the card went in front of the divider').toBe('14')
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  await expect.soft(stageWarn(page), 'the warning names no box').toContainText('passed in Sub-box test')
+  await expect.soft(stageWarn(page), 'the box sentence took the place of the steps, so a saved card is fed twice').toContainText(
+    'Feed it again if you have not, then press Set aside.',
+  )
   await page.getByRole('button', { name: 'Set aside', exact: true }).click()
   await expect(stageWarn(page)).toHaveCount(0)
 })
@@ -3762,7 +3772,7 @@ test('a card that stalled before the S is counted in front of its divider', asyn
 })
 
 test('a card counted in one box is not asked for in another without naming its box', async ({ page }) => {
-  await open(page, { six: 'undeclared' })
+  const wire = await open(page, { six: 'undeclared' })
   await pickRares(page)
   await motionOn(page)
   await stallOne(page)
@@ -3774,6 +3784,16 @@ test('a card counted in one box is not asked for in another without naming its b
   await pickBox(page, 5)
   await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
   await expect(stageWarn(page), 'back on its box the warning still asks for a box').not.toContainText(/pick/i)
+  // A stop's banner covers that warning and counts the same cards, so it names their box too.
+  wire.bumpToken()
+  await feed(page, CARD)
+  await expect(halted(page)).toContainText('Nothing was written')
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  await expect(passedLine(page)).toContainText('2 cards')
+  await expect(passedLine(page), 'the banner does not name the box of the counted cards').toContainText(
+    'They passed in Sub-box test, so pick that box before you feed them.',
+  )
 })
 
 /* An S with no answer may have written its divider, and a reload drops the screen's lines. So each line gives
