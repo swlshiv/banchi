@@ -3874,7 +3874,8 @@ for (const how of ['gets no answer', 'lands'] as const) {
  * box 6 counted ahead of that S. */
 for (const before of [0, 1] as const) {
   test(`a card behind a refused S is asked for by its box beside another box's card, ${before} counted before the S`, async ({ page }) => {
-    const wire = await open(page, { six: 'undeclared' })
+    const failGrab = await breakableGrab(page)
+    await open(page, { six: 'undeclared' })
     await pickRares(page)
     await motionOn(page)
     await stallOne(page)
@@ -3890,7 +3891,7 @@ for (const before of [0, 1] as const) {
     await release()
     await expect(sectionNoteLine(page)).toContainText('The store is busy')
     await stallOne(page, 2 + before, 1)
-    await expect(stageWarn(page).locator('.capture-refused'), 'the card of box 5 is to be fed after the S on box 6').toHaveText(
+    await expect.soft(stageWarn(page).locator('.capture-refused'), 'the card of box 5 is to be fed after the S on box 6').toHaveText(
       `${2 + before} cards never settled at the lens and were not photographed. ` +
         '1 of them passed in Sub-box test, so pick that box before you feed that one. ' +
         (before === 0
@@ -3898,12 +3899,12 @@ for (const before of [0, 1] as const) {
           : 'Set them aside. 1 of them passed before S. Feed that one first, then press S again in Second drawer and feed the rest that passed there.'),
     )
     // A stop's banner covers that warning and counts the same cards.
-    wire.bumpToken()
+    await failGrab(true)
     await feed(page, CARD - 40)
-    await expect(halted(page)).toContainText('Nothing was written')
+    await expect(halted(page)).toContainText('no frame came from the camera')
     await expect(passedLine(page), 'the banner gives the card of box 5 the steps of the S on box 6').toContainText(
       before === 0
-        ? 'then feed the cards that passed in Second drawer again.'
+        ? /then feed the cards? that passed in Second drawer again\./
         : 'press S again in Second drawer and feed the rest that passed there.',
     )
   })
