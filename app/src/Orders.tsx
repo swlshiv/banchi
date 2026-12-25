@@ -1004,7 +1004,7 @@ function orderPill(order: OrderRow, answer: ResolvedOrder | null, wantsShort = f
   if (isCanceled(order.status)) return CANCELED_PILL
   const own = statusOf(order, answer && {
     ...answer,
-    lines: answer.lines.map((line) => (back.has(line.sku) && (line.reason === 'short' || line.reason === 'no_copies_on_hand') ? { ...line, reason: 'resolved' as const } : line)),
+    lines: answer.lines.map((line) => (back.has(line.sku) && back.size < 0 && (line.reason === 'short' || line.reason === 'no_copies_on_hand') ? { ...line, reason: 'resolved' as const } : line)),
   })
   const status = own === 'ready' && wantsShort ? 'short' : own
   if (!order.open && status !== 'done') return SHIPPED_PILL
@@ -1223,7 +1223,7 @@ function lineNames(orders: readonly OrderRow[], cards: ReadonlyMap<string, Inven
 
 /** Every Undo of a stand-down: reopen the lines, and name any that left its order since the press. */
 async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<string, string>): Promise<OrderCloseResult> {
-  const done = await afterWrite(() => reopenLines(lines)).finally(rereadWalk)
+  const done = await afterWrite(() => reopenLines(lines))
   const left = done.not_reopened ?? []
   if (left.length > 0) {
     const named = left.map((line) => `${names.get(`${line.source}:${line.number}/${line.sku}`) ?? 'One card'}, order ${line.number}`)
@@ -2554,7 +2554,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const names = lineNames(rows, rawCards)
       try {
         const aim = rows.map((row) => ({ source: row.source, number: row.number }))
-        const done = await afterWrite(() => closeOrders(aim, reason)).finally(rereadWalk)
+        const done = await afterWrite(() => closeOrders(aim, reason))
         if (!live.current) return
         if (done.moved === 0) {
           sayNothingToStandDown('Those orders are already closed.')
@@ -2640,7 +2640,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           .filter((row) => row.closed_at == null && (reason === 'order_not_shipping' || row.outstanding > 0))
           .map((row) => ({ source: order.source, number: order.number, sku: row.sku }))
         const names = lineNames([order], rawCards)
-        const done = aim.length === 0 ? null : await afterWrite(() => closeLines(aim, reason)).finally(rereadWalk)
+        const done = aim.length === 0 ? null : await afterWrite(() => closeLines(aim, reason))
         if (!live.current) return
         if (done === null || done.moved === 0) {
           sayNothingToStandDown('Every line of this order is already closed.')
@@ -2689,7 +2689,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const label = standDownLabel(candidates, 'order')
       const names = lineNames(payload?.orders ?? [], rawCards)
       try {
-        const done = await afterWrite(() => reconcileBacklog(cutoff)).finally(rereadWalk)
+        const done = await afterWrite(() => reconcileBacklog(cutoff))
         if (!live.current) return
         if (done.moved === 0) {
           sayNothingToStandDown('Those orders are already closed.')
@@ -2738,7 +2738,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const names = lineNames([order], rawCards)
       try {
         const aim = [{ source: order.source, number: order.number, sku: line.sku }]
-        await afterWrite(() => closeLines(aim, reason)).finally(rereadWalk)
+        await afterWrite(() => closeLines(aim, reason))
         if (!live.current) return
         const receipt = `Closed ${name}`
         toast({
@@ -2801,7 +2801,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
                   onPress: () => {
                     void (async () => {
                       try {
-                        await afterWrite(() => closeLines(aim, reason)).finally(rereadWalk)
+                        await afterWrite(() => closeLines(aim, reason))
                       } catch (err) {
                         toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
                       }
