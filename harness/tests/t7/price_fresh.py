@@ -1076,6 +1076,16 @@ def check_held_lock_is_a_recorded_skip(checks: Checks) -> None:
                 checks.ok(held, f"{press}: the probe holds the lock")
                 status, _raw, _ = request(w.port, "POST", path, payload=payload)
                 ended = _wait_idle(w.port)
+                again = pipeline_routes.do_prices_refresh_state()
+                checks.ok(
+                    "another refresh is running" in str(again.get("skipped")),
+                    f"{press}: while the holder runs, a later read still says the press was turned away", str(again)[:300],
+                )
+            after = pipeline_routes.do_prices_refresh_state()
+            checks.equal(
+                (after.get("state"), after.get("skipped")), ("idle", None),
+                f"{press}: once the holder has ended, a read says no refresh is running",
+            )
             noted = json.dumps(pricerefresh.read_status() or {})
             checks.ok(status in (200, 202, 409), f"{press}: the press is answered", str(status))
             checks.ok(
@@ -1094,6 +1104,20 @@ def check_held_lock_is_a_recorded_skip(checks: Checks) -> None:
                 or "skipped" in noted.lower(),
                 f"{press}: no listings file is offered as this press's own",
             )
+
+        # THE HOLDER MAY END BEFORE THE PRESS HAS READ ITS ANSWER, so the first read still says it was turned away.
+        with pricerefresh.refresh_lock():
+            pipeline_routes._refresh_worker(None)
+        first = pipeline_routes.do_prices_refresh_state()
+        checks.ok(
+            "another refresh is running" in str(first.get("skipped")),
+            "a press whose holder ended before any read is still told once", str(first)[:300],
+        )
+        second = pipeline_routes.do_prices_refresh_state()
+        checks.equal(
+            (second.get("state"), second.get("skipped")), ("idle", None),
+            "and the read after that says no refresh is running",
+        )
 
 
 def check_single_game_wrong_rows_keep_no_file(checks: Checks) -> None:
