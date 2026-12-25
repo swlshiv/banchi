@@ -10291,33 +10291,60 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
         )
         checks.equal(joined_as(), (1, 1), f"{label}: and the match is made again, over the second answer")
 
-    # A MATCH REFUSED WHILE THE READ IS OPEN is the run's to say, and its door's press matches what is saved.
-    with isolated_home():
-        _capture_cards(2, set_hint="SV09")
-        client = _StubClient(weak_then_better)
+    # A MATCH REFUSED WHILE THE READ IS OPEN is the run's to say, until a match of what is saved works:
+    # its door's press, or the person's own Fetch and join. A preview and a refused join leave it said.
+    for door in ("retry", "own join"):
+        with isolated_home():
+            _capture_cards(2, set_hint="SV09")
+            client = _StubClient(weak_then_better)
 
-        def no_answer() -> None:
-            raise batch.BatchError("msgbatch_stub_2 still in_progress after 3600s")
+            def no_answer() -> None:
+                raise batch.BatchError("msgbatch_stub_2 still in_progress after 3600s")
 
-        client.messages.batches.during[2] = no_answer
-        with _stand_in_portal(cookie=False):
-            _press_box(client, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")])
-        label = "a match refused while the read is open"
-        name = runs.latest().directory.name
-        checks.equal(
-            (runs.latest().manifest.get("read_open"), runs.latest().manifest.get("joined")), (True, None),
-            f"{label}: the run is open and not joined (control)",
-        )
-        summary = pipeline_routes._summary(Path(runs.latest().directory))
-        checks.ok(bool(summary.get("match_problem")), f"{label}: the run's summary says what stopped it",
-                  repr((summary.get("phase"), summary.get("match_problem"))))
-        with _stand_in_portal():
-            answer = pipeline_routes.do_run_match(name, {"retry": True})
-        checks.equal(
-            (answer.get("ran"), answer.get("ok"), answer.get("reason"), runs.latest().manifest.get("joined")),
-            (True, True, None, True),
-            f"{label}: a retry matches what is saved",
-        )
+            client.messages.batches.during[2] = no_answer
+            with _stand_in_portal(cookie=False):
+                _press_box(
+                    client, crops=lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")]
+                )
+            label = f"a match refused while the read is open, then the {door}"
+            name = runs.latest().directory.name
+            checks.equal(
+                (runs.latest().manifest.get("read_open"), runs.latest().manifest.get("joined")), (True, None),
+                f"{label}: the run is open and not joined (control)",
+            )
+            summary = pipeline_routes._summary(Path(runs.latest().directory))
+            checks.ok(bool(summary.get("match_problem")), f"{label}: the run's summary says what stopped it",
+                      repr((summary.get("phase"), summary.get("match_problem"))))
+            code = (summary.get("match_problem") or {}).get("code")
+
+            def said(answer: dict) -> tuple:
+                return answer["ok"], (answer["summary"].get("match_problem") or {}).get("code")
+
+            with _stand_in_portal():
+                if door == "retry":
+                    answer = pipeline_routes.do_run_match(name, {"retry": True})
+                    checks.equal(
+                        (answer.get("ran"), answer.get("ok"), answer.get("reason"),
+                         runs.latest().manifest.get("joined")),
+                        (True, True, None, True),
+                        f"{label}: a retry matches what is saved",
+                    )
+                    continue
+                fetched = [pipeline_routes.do_pipeline_export(name, {})["file"]]
+                preview = pipeline_routes.do_pipeline_step(name, "join", {"fetched": fetched, "dry_run": True})
+                checks.equal(said(preview), (True, code), f"{label}: a preview leaves the problem said")
+                no_export = {"exports": [{"name": "other.csv", "content": "a,b\n1,2\n"}]}
+                refused = pipeline_routes.do_pipeline_step(name, "join", no_export)
+                checks.equal(said(refused), (False, code), f"{label}: a refused join leaves the problem said")
+                joined = pipeline_routes.do_pipeline_step(name, "join", {"fetched": fetched})
+                checks.equal(
+                    (joined["ok"], runs.latest().manifest.get("joined")), (True, True),
+                    f"{label}: the join matches what is saved (control)",
+                )
+                checks.equal(
+                    joined["summary"].get("match_problem"), None,
+                    f"{label}: and the run no longer says the cards were not matched",
+                )
 
     # A RESUME WITH NOTHING LEFT TO CLAIM. A person's own answer is not read again, so the held card is
     # not claimed again and the run's old claim has to be let go.
