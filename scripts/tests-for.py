@@ -41,13 +41,15 @@ THE REACH RULES (each is a case of `scripts/tests-for-selftest.py`):
 A BROWSER SPEC reaches a file by `scripts/browser-scope.py`'s spec map (`build_reverse_map`, `is_shared_surface`)
 and by the text reads of the spec and its helpers. A shared surface under `app/` reaches every spec, a gated spec
 only through its own closure. A `SCOPE` path outside `app/` reaches the specs that read it, and every spec when
-none does (the recipe and the gate run them all). An unmapped `app/` path reaches no spec: the map runs every spec
-on it, but no spec is known to load it. A spec prints itself.
+none does (the recipe and the gate run them all). An `app/` path the spec map does not hold reaches every spec, as
+`classify_specs` answers for it. A spec prints itself.
 
 A SELF-TEST reaches what `scripts/guard-scope.py` `subjects_for` derives from it, what its `ROSTER` entry adds in
 `EXTRA_SUBJECTS` (a subject `NARROW` drops or reads only for existence is left out), and what its own source
-imports or names by a literal. The imports of each Python file so reached are followed, its literals are not.
-A self-test prints itself.
+imports or names by a literal. A file a Python self-test names in backticks in the first paragraph of its docstring
+is its subject, and is reached: a tool such as `eslint` loads its config with no path in the code. The imports of
+each Python file so reached are followed, its literals are not. A self-test prints itself, and so does a `ROSTER`
+test under another name (`scripts/screen-freshness.mjs`), for itself alone.
 
 THE HOMES IT REUSES, never copies: `scripts/guard-scope.py` for the Python scan (`_PathCollector`,
 `_tree_package_imports` read at any depth or at import time, `derive_subjects` for a script a suite runs) and
@@ -110,6 +112,7 @@ _WEB_SUFFIXES = (".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".css")
 _SCRIPT_SUFFIXES = (".js", ".mjs", ".cjs")  # a literal that is run, so its imports are followed
 _SUITE_NAME = re.compile(r"^t\d+_\w+\.py$")
 _MAX_PATH = 200
+_QUOTED = re.compile(r"`([^`\s]+)`")
 _DASH_M = re.compile(r"(?:^|\s)-m\s+([A-Za-z_][\w.]*)")  # `python3 -m cli`, in a shim or a command string
 
 
@@ -669,7 +672,8 @@ class Reach:
         """Each spec with the files it reaches: the spec map turned round, plus what the spec reads as text."""
         specs = self.bs.all_specs()
         found = {spec: {spec} for spec in specs}
-        for path, reachers in self.bs.build_reverse_map().items():
+        reverse = self.bs.build_reverse_map()
+        for path, reachers in reverse.items():
             for spec in reachers:
                 found[spec].add(path)
         for spec in specs:
@@ -681,6 +685,9 @@ class Reach:
                 rel = Path(folder, name).relative_to(self.root).as_posix()
                 if self.bs.is_shared_surface(rel):
                     for spec in everyone:
+                        found[spec].add(rel)
+                elif rel not in reverse:  # `classify_specs`' own answer for an unmapped path: every spec
+                    for spec in self.bs.classify_specs([rel], reverse=reverse).specs:
                         found[spec].add(rel)
         for entry in self.bs.SCOPE:
             path = entry["path"]
@@ -714,10 +721,18 @@ class Reach:
                 reach |= (py | leaf) - (set(narrow) - reach)
                 for path in web:
                     reach |= self.web_closure(path)
+                reach.update(self.docstring_subjects(test))
             reach = self.gs._follow_package_imports(reach, [test], self.packages)
             reach.add(test)
             found.append((test, reach))
+        found += [(test, {test}) for test in sorted(set(entries) - set(tests)) if self.is_file(test)]
         return found
+
+    def docstring_subjects(self, rel: str) -> List[str]:
+        """The files the first paragraph of the module's docstring names in backticks."""
+        tree = self.parse(rel)
+        text = ast.get_docstring(tree) if isinstance(tree, ast.Module) else None
+        return [name for name in _QUOTED.findall((text or "").split("\n\n")[0]) if self.is_file(name)]
 
 
 def every_reach(root: Path) -> List[Tuple[str, Set[str]]]:

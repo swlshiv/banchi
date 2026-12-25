@@ -309,7 +309,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
 - `scripts/sync-selftest.py` — The self-sync, PROVED BY VIOLATING IT in throwaway clones with real bare origins and real linked worktrees.
   - Decisions: `D158`, `D43`, `D42`, `D127`, `D18`, `D176`
 - `scripts/tests-for-selftest.py` — `make tests-for-selftest` — proves tests-for.py on the real tree and on fixture trees (a direct import, a package import, a subprocess run, `importlib`, the T7 group rules, `--root`), plus one planted break per language: the selected suite goes red and an unselected one stays green.
-- `scripts/tests-for.py` — `make tests-for ARGS=<path>` — prints the harness modules, unit tests, browser specs and script self-tests that reach one file, one per line, so a mutation run need not run every suite. A T7 group is reached only by itself, the aggregator and a suite that names it. It reuses the readers of guard-scope.py and browser-scope.py (D247).
+- `scripts/tests-for.py` — `make tests-for ARGS=<path>` — prints the harness modules, unit tests, browser specs and script self-tests that reach one file, one per line, so a mutation run need not run every suite. An `app/` path the spec map does not hold names every spec. A T7 group is reached only by itself, the aggregator and a suite that names it. It reuses the readers of guard-scope.py and browser-scope.py (D247).
 - `scripts/tests_page.py` — `make tests-page` — writes `docs/TESTS.md`, one page of what each test file protects.
   - Decisions: `D18`, `D173`
 - `scripts/text-density/density.mjs` — `make text-density` — the third piece of `D284`, a REPEATABLE, ON-DEMAND density pass that prints a CUT TABLE, never a gate (D18: it writes one receipt, `.serve/text-density.json`, gitignored).
