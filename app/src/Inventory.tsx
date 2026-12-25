@@ -807,7 +807,6 @@ function InventoryWalk({
          may hide the row's Move button. */
       scrollWithin(row, row.closest<HTMLElement>('.inventory-detail'), 'start')
       /* A walk press never moves the page: a page scroll takes the card's name and photo off the screen. */
-      if (asked.walkPress === true) return
       const list = row.closest<HTMLElement>('.card-locations-rows')
       const listScrolls = list !== null && list.scrollHeight > list.clientHeight + 1
       const at = row.getBoundingClientRect()

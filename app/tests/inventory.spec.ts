@@ -14300,7 +14300,8 @@ for (const [code, left] of [['card_retired', true], ['store_busy', false]] as co
   })
 }
 
-test('a press on another row of the walk list brings that card’s own copy row into view', async ({ page }) => {
+/* At 820 the page holds the copy rows, so a scroll to one would take the card's name and photo off the screen. */
+test('a press on another row of the walk list brings its copy row into view at 1440, and leaves the page still at 820', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 600 })
   await open(page, BOXES, MANY_STORE)
   await expandAll(page)
@@ -14310,6 +14311,22 @@ test('a press on another row of the walk list brings that card’s own copy row 
   await page.locator('.browse-row').nth(34).click()
   await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 35')
   await expect(page.locator('.card-locations-row.is-current'), 'the card’s own row, with Mark Sold and Move, is out of view').toBeInViewport({ ratio: 0.5 })
+
+  await setViewport(page, { width: 820, height: 1180 })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const pressed = page.locator('.browse-row').nth(29)
+  await pressed.scrollIntoViewIfNeeded()
+  await settled(page)
+  const scrolled = () => page.evaluate(() => window.scrollY)
+  const stood = await scrolled()
+  const rowAt = (await pressed.boundingBox())!.y
+  await pressed.click()
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 30')
+  await settled(page)
+  expect(await scrolled(), 'the walk press scrolled the page at 820').toBe(stood)
+  expect(Math.abs((await pressed.boundingBox())!.y - rowAt), 'the walk list moved under the pointer').toBeLessThanOrEqual(1)
+  await expect(page.locator('.browse-hero-name'), 'the card’s name left the screen').toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.card-locations-row.is-current'), 'the copy row is in the window, so no page scroll was at stake').not.toBeInViewport({ ratio: 1 })
 })
 
 test('a refused new photo leaves the Re-Shoot button where it was', async ({ page }) => {
