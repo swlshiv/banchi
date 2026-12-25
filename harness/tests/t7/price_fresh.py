@@ -1435,8 +1435,11 @@ def check_waiting_run_is_joined_and_send_stays_narrow(checks: Checks) -> None:
                   json.dumps([r.get("sku") for r in (worklist or {}).get("skus", [])])[:300])
         steps = (calls[0]["answer"] or {}).get("steps") or {} if calls else {}
         join_said = (steps.get("join") or {}).get("message") or ""
-        checks.ok(broken.directory.name in join_said, "4. the run that cannot join is named by the refresh's join step",
-                  repr(steps.get("join"))[:300])
+        kept = (pipeline_routes._read_match(broken.directory) or {}).get("problem") or {}
+        checks.ok(bool(kept.get("message")), "4. the run that cannot join keeps its problem in its own record",
+                  repr(kept)[:300])
+        checks.equal(join_said, kept.get("message"),
+                     "4. the refresh's join step says that problem, with no run folder in front")
         checks.ok(outcome[0] == "answer", "4. a failed join does not block the send", repr(outcome[1:])[:300])
         checks.equal(set(_uploaded(portal)), {DUNSPARCE_SKU},
                      "4. the pressed send is not widened: only its own SKU is uploaded")
