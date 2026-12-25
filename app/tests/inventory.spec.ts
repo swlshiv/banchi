@@ -12605,6 +12605,7 @@ for (const panel of ['Move', 'Retire'] as const) {
   for (const size of [
     { width: 1180, height: 820 },
     { width: 820, height: 800 },
+    { width: 820, height: 1180 },
   ]) {
     test(`refusal toasts that stay neither cover nor move the ${panel} dialog’s title and buttons, at ${size.width}x${size.height}`, async ({ page }) => {
       await setViewport(page, size)
@@ -12617,7 +12618,9 @@ for (const panel of ['Move', 'Retire'] as const) {
       ]
       const presses = await dialog.locator(panel === 'Move' ? '.bn-section-pick-item' : '.inventory-retire-reason').all()
       expect(presses.length, `the ${panel} dialog has no press in its body to read`).toBeGreaterThanOrEqual(5)
-      const before = await toastsComeAndKeepClear(page, controls)
+      /* A Retire reason is a plain button. One toast covers none of them, and on a tall window three cover none. */
+      const reasons = panel === 'Retire' ? presses.map((at, i): Control => [`reason ${i + 1}`, at]) : []
+      const before = await toastsComeAndKeepClear(page, controls, size.height === 1180 ? { 1: reasons, 3: reasons } : { 1: reasons })
       for (const [at, press] of presses.entries()) {
         expect
           .soft(await canBeScrolledClear(dialog.locator('.inv-dialog-body'), press), `no scroll of the body gets press ${at + 1} of ${presses.length} out from under a toast`)
@@ -12648,5 +12651,59 @@ for (const size of [
     for (const [name, at] of foot) await expect.soft(at, `${name} is not in the window`).toBeInViewport({ ratio: 1 })
     expect.soft(await covered(page, foot), 'standing toasts cover these foot buttons').toEqual([])
     expect.soft(await canBeScrolledClear(body, dialog.locator('.bn-section-pick-item').last()), 'no scroll of the body gets the last section row out from under a toast').toBe(true)
+
+    /* Tab brings a row into the body's view and no further, and the stack stands in that view. */
+    for (const scroller of [dialog, body]) await scroller.evaluate((el) => (el.scrollTop = 0))
+    const rows = await dialog.locator('.bn-section-pick-item').all()
+    const named = rows.map((at, i): Control => [`section row ${i + 1}`, at])
+    expect((await covered(page, named)).length, 'no section row stands under a toast, so Tab has nothing to scroll clear').toBeGreaterThan(0)
+    const reached = new Set<number>()
+    const underToast: string[] = []
+    for (let press = 0; press < 40; press += 1) {
+      await page.keyboard.press('Tab')
+      const at = await page.evaluate(() => [...document.querySelectorAll('.bn-section-pick-item')].findIndex((row) => row.contains(document.activeElement)))
+      const row = named[at]
+      if (row === undefined) continue
+      reached.add(at)
+      underToast.push(...(await covered(page, [row])))
+    }
+    expect(reached.size, 'Tab did not reach every section row').toBe(rows.length)
+    expect.soft(underToast, 'these rows took keyboard focus under a toast').toEqual([])
   })
 }
+
+/* One cell hides what stands behind its front toast, so a receipt's Undo would be out of reach until the refusal goes. */
+test('a sale receipt’s Undo stays pressable under a newer refusal over the Move dialog', async ({ page }) => {
+  await setViewport(page, { width: 1180, height: 820 })
+  await openCopyDialog(page, 'Move', 9)
+  await settleAnimations(page)
+  await page.evaluate(async () => {
+    const kit = (await import('/src/kit/toast.tsx' as string)) as {
+      toast: (input: { kind: 'receipt'; title: string; ttlMs: number; action: { label: string; run: () => void } }) => number
+    }
+    kit.toast({ kind: 'receipt', title: 'Marked sold', ttlMs: 600_000, action: { label: 'Undo', run: () => {} } })
+  })
+  const undo = page.locator('.bn-toasts .bn-toast-receipt button.bn-toast-action')
+  await expect(undo).toBeVisible()
+  await raiseRefusal(page)
+  await expect(page.locator('.bn-toasts[data-over]'), 'the stack does not stand over the Move dialog, so nothing is tested').toHaveCount(1)
+  const onTop = await undo.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  })
+  expect(onTop, 'the newer refusal stands on the sale receipt’s Undo').toBe(true)
+})
+
+/* In one cell an older toast taller than the front one would stand out above it, its text cut through. */
+test('an older, taller toast does not stand out above a newer, shorter one over the Move dialog', async ({ page }) => {
+  await setViewport(page, { width: 1180, height: 820 })
+  await openCopyDialog(page, 'Move', 9)
+  await settleAnimations(page)
+  await raiseRefusal(page)
+  await raiseRefusal(page, '')
+  await expect(page.locator('.bn-toasts'), 'the toasts do not share one cell, so nothing is tested').toHaveCSS('display', 'grid')
+  const [older, front] = await page
+    .locator('.bn-toasts .bn-toast')
+    .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top))
+  expect(older, 'the older toast reaches above the front one').toBeGreaterThanOrEqual((front ?? Number.NaN) - 1)
+})

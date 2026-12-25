@@ -1069,19 +1069,19 @@ export type Control = readonly [name: string, at: Locator]
 /* The live stack alone: the Kit sheet draws still pictures of toasts on the page itself. */
 const STANDING = '.bn-toasts .bn-toast:not([data-leaving])'
 
-/** One refusal that stays, pushed on the product's own stack: a dialog's scrim keeps a case from pressing what raises it. */
-export async function raiseRefusal(page: Page): Promise<void> {
+/** One refusal that stays, pushed on the product's own stack: a dialog's scrim keeps a case from pressing what raises it.
+ *  An empty `body` makes a shorter toast. */
+export async function raiseRefusal(
+  page: Page,
+  body = 'Run 2026-09-25-box9-01 is already paying to read 3 of these cards. Nothing in this send was started.',
+): Promise<void> {
   const before = await page.locator(STANDING).count()
-  await page.evaluate(async () => {
+  await page.evaluate(async (said) => {
     const kit = (await import('/src/kit/toast.tsx' as string)) as {
       toast: (input: { kind: 'refusal'; title: string; body: string }) => number
     }
-    kit.toast({
-      kind: 'refusal',
-      title: 'Nothing was paid for',
-      body: 'Run 2026-09-25-box9-01 is already paying to read 3 of these cards. Nothing in this send was started.',
-    })
-  })
+    kit.toast({ kind: 'refusal', title: 'Nothing was paid for', body: said })
+  }, body)
   await expect(page.locator(STANDING)).toHaveCount(before + 1)
   await settleAnimations(page)
 }
@@ -1133,13 +1133,19 @@ export async function dismissToasts(page: Page): Promise<void> {
 }
 
 /** One, two and three toasts come: none covers a control, none moves one, and the newest can be dismissed. They are left
- *  standing. Returns where the controls stood before the first. */
-export async function toastsComeAndKeepClear(page: Page, controls: readonly Control[]): Promise<Record<string, string>> {
+ *  standing. Returns where the controls stood before the first. `atRest` names, by how many toasts stand, the choices that
+ *  no toast may cover even before a scroll. */
+export async function toastsComeAndKeepClear(
+  page: Page,
+  controls: readonly Control[],
+  atRest: Readonly<Record<number, readonly Control[]>> = {},
+): Promise<Record<string, string>> {
   await settleAnimations(page)
   const before = await placesOf(controls)
   for (let standing = 1; standing <= 3; standing += 1) {
     await raiseRefusal(page)
     expect.soft(await covered(page, controls), `${standing} standing toasts cover these controls of the dialog`).toEqual([])
+    expect.soft(await covered(page, atRest[standing] ?? []), `${standing} standing toasts cover these choices at rest`).toEqual([])
     expect.soft(await placesOf(controls), `toast ${standing} arriving moved a control of the dialog`).toEqual(before)
     expect.soft(await newestPressable(page), `${standing} standing toasts, and the newest cannot be dismissed`).toBe(true)
   }
