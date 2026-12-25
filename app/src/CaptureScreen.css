@@ -251,6 +251,10 @@
 /* A switch's value is never cut ("Unavailable" would read as "available"): the label gives way first. */
 .capture-row-switch { grid-template-columns: 22px auto minmax(0, auto) minmax(max-content, 1fr) 14px; }
 .capture-row-switch .capture-lab { overflow: hidden; text-overflow: ellipsis; }
+/* A switch that could not be read draws no track: its word takes that column, one size smaller, so it is read
+   whole in the narrow rig card. */
+.capture-row-switch .capture-right.is-unread { grid-column: 4 / -1; }
+.capture-row-switch .capture-right.is-unread .capture-val { font-size: var(--bn-fs-sm); }
 .capture-row-icon { color: var(--bn-ink-3); flex: none; }
 .capture-lab { font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink-2); white-space: nowrap; }
 /* `.capture-right` is the flex row that holds the value AND its sub-line as siblings — never

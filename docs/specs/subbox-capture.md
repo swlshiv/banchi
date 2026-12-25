@@ -150,26 +150,27 @@ Which callers reach the rule:
 The drag names an exact gap: `before_card` or `section_end`. A body with no gap is refused,
 unless the destination box is empty. An empty box has one place, so a drop there is exact.
 
-**Both Map routes carry `layout_token` too.** The Map names its gap by a section NUMBER of
-`to_box` (`section_end`, `before`). An S after a middle section on the rig renumbers the later
-sections. A Map open on another device would then drop the cards into the new, empty section
-without a word. So each Map drop sends the `layout_token` of the box the Map drew. The server
-compares it with `to_box`'s token now. An empty box, and a new box, need no token, as their
-drop needs no gap.
+**Both routes carry `layout_token` too.** A gap is named by a section NUMBER of `to_box`
+(`section_end`, `before`). An S after a middle section on the rig renumbers the later sections.
+A call made from an older read of the box would then drop the cards into the new, empty section
+without a word. So each call sends the `layout_token` of `to_box` as its caller read it. The
+server compares it with `to_box`'s token now. An empty box, and a new box, need no token, as
+their drop needs no gap.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `layout_token` | string | `to_box`'s token from the `GET /boxes` the Map drew. Required when `to_box` has a section. |
+| `layout_token` | string | `to_box`'s token from the caller's `GET /boxes`. Required when `to_box` has a section. |
 
 | Status | Code | When |
 |---|---|---|
 | 400 | `section_required` | No `before_card` and no `section_end`, and `to_box` holds a record or a declared divider. Nothing moves. |
 | 400 | `layout_token_required` | `to_box` has a section, and the body has no `layout_token`. Nothing moves. |
-| 409 | `section_gone` | The token is not `to_box`'s token now. Nothing moves. The Map shows the server's sentence and reads the boxes again. |
+| 409 | `section_gone` | The token is not `to_box`'s token now. Nothing moves. |
 
-`app/src/BoxShelf.tsx` sends the token of the box it drew (`byBox`), through `moveRange` and
-`moveSections` in `app/src/server.ts`. `app/tests/boxmap.spec.ts` asserts the token in each
-sent body. It also asserts that a 409 makes the Map show the sentence and read the boxes again.
+`app/src/BoxShelf.tsx` sends its whole draft through `moveSectionsBatch` in `app/src/server.ts`,
+with the `content_digest` of each box it read for the draft, in place of one token per move.
+`app/tests/boxmap.spec.ts` asserts the digests in the sent body. It also asserts that a stale
+draft is refused whole and the Map reads the boxes again.
 
 Which callers send a gap:
 
@@ -427,7 +428,7 @@ Every path on `#/inventory` that moves a card into a box, with no exact drop spo
 owner to pick a destination section (Q3). The two Move-to-box routes (1.5) are the whole
 surface. `Inventory.tsx`'s `MovePanel` moves one copy, from its own row. `BoxOps.tsx`'s "Move
 to box" moves cards picked in its sheet, or the whole box. D83's range move and the merge are the
-same one write. The Map's own drag (`moveSections`, `moveRange`) already names an exact gap and
+same one write. The Map's own drag (`moveSectionsBatch`) already names an exact gap and
 is out of scope.
 
 - **The picker.** `kit/index.tsx:SectionPicker` is one kit primitive (`.bn-section-pick` in

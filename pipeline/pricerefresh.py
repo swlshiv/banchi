@@ -174,13 +174,24 @@ def step_ok_today(name: str) -> bool:
         datetime.fromtimestamp(step["at"], timezone.utc))
 
 
-def note_skip(message: str, busy: bool = False) -> None:
-    """Record that a refresh was skipped. The next run that finishes drops it (`run` keeps only the
-    trends and steps notes). `busy` marks a skip because another refresh holds the lock: that one is
-    doing the work, so `#/pricing` does not draw it at rest. Any other skip is drawn until a run."""
+def note_skip(message: str, busy: bool = False) -> dict:
+    """Record that a refresh was skipped, and answer the note written. `busy` marks a skip because
+    another holder has `refresh_lock`: that one is doing work, so `#/pricing` does not draw it at rest.
+    A refresh that holds the lock drops the note when it ends (`drop_skip`). Another holder, such as
+    the archive sweep, leaves it until the next refresh reads the listings (`run`)."""
     skipped = {"at": int(time.time()), "message": message, **({"busy": True} if busy else {})}
     with _locked(status_path()):
         _write(status_path(), {**(read_status() or {}), "skipped": skipped})
+    return skipped
+
+
+def drop_skip() -> None:
+    """Forget the skip note. For the holder of `refresh_lock` as its run ends: a note left while it
+    worked is about a caller that was turned away, not about this run, and must not be read as its end."""
+    with _locked(status_path()):
+        status = read_status() or {}
+        if status.pop("skipped", None) is not None:
+            _write(status_path(), status)
 
 
 def run(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:

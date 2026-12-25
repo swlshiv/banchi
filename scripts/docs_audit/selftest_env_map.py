@@ -349,10 +349,10 @@ def run(ok) -> None:
         return {"matcher": matcher, "hooks": [{"type": "command", "command": command}]}
 
     narrow = "BANCHI_SILENT_WRITE_ONLY=file,bash-c "
-    silent_c = hook("Bash", narrow + "scripts/silent-write-guard.py --hook")
-    gs = "scripts/guard-shell.py --hook"
+    run = '"${CLAUDE_PROJECT_DIR:-.}/scripts/run-hook.sh" '
+    silent_c = hook("Bash", narrow + run + "silent-write-guard.py --hook")
+    gs = run + "guard-shell.py --hook"
     c_bash, c_edit = hook("Bash", gs), hook("Write|Edit", gs)
-
     def claude_hooks_findings(entries: list) -> list:
         with tempfile.TemporaryDirectory() as tmp:
             c = Path(tmp) / "settings.json"
@@ -369,15 +369,18 @@ def run(ok) -> None:
     found = claude_hooks_findings([c_bash, c_edit, silent_c])
     ok(not found, "green: each guard-shell entry is bare and the silent-write prefix is present", str(found))
     for label, entry in (
-        ("only `file`", hook("Bash", "BANCHI_SILENT_WRITE_ONLY=file scripts/silent-write-guard.py --hook")),
-        ("no prefix", hook("Bash", "scripts/silent-write-guard.py --hook")),
+        ("only `file`", hook("Bash", "BANCHI_SILENT_WRITE_ONLY=file " + run + "silent-write-guard.py --hook")),
+        ("no prefix", hook("Bash", run + "silent-write-guard.py --hook")),
     ):
         found = claude_hooks_findings([c_bash, c_edit, entry])
         ok(any(f.where == ".claude/settings.json" for f in found),
            f"red: the silent-write entry has {label}", str(found))
-    found = claude_hooks_findings([c_bash, c_edit, silent_c, hook("Bash", "scripts/no-such-hook.py --hook")])
-    ok(len(found) == 1 and "no such file" in str(found[0]),
-       "red: a hook names a script that is not in the tree", str(found))
+    for label, command, said in (
+        ("a hook names a script that is not in the tree", run + "no-such-hook.py --hook", "no such file"),
+        ("a hook runs its script by a relative path", "scripts/guard-shell.py --hook", "relative path"),
+    ):
+        found = claude_hooks_findings([c_bash, c_edit, silent_c, hook("Bash", command)])
+        ok(len(found) == 1 and said in str(found[0]), f"red: {label}", str(found))
 
     # The staged-mode primitives, which have no loud failure mode: every one of them
     # answers plausibly against the worktree while auditing a tree the commit will not

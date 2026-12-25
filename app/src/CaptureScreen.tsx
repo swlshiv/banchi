@@ -6,6 +6,7 @@ import { PositionLabel } from './PositionLabel'
 import { usePoll } from './usePoll'
 import type {
   BoxRecord,
+  CardAim,
   CardSummary,
   CaptureSitting,
   FinishClaim,
@@ -27,11 +28,9 @@ import {
   getGames,
   getMatchSweep,
   getStatus,
-  gotNoAnswer,
   newCaptureId,
-  setMatchSweep,
   noAnswerToast,
-  unconfirmedLine,
+  setMatchSweep,
   unconfirmedWrite,
   openSection,
   photoUrl,
@@ -39,10 +38,15 @@ import {
   type PhotoWidth,
   removeCardInPlace,
   undoCapture,
+  undoMove,
+  moveInTheWay,
+  gotNoAnswer,
+  unconfirmedLine,
   closeSection,
   updateCard,
   cardAim,
   getInventoryBox,
+  PHOTO_ALREADY_STORED,
 } from './server'
 import { Dialog as Overlay } from './kit/overlay'
 import { resolveSetHint } from './setHint'
@@ -52,7 +56,7 @@ import { motionTrigger } from './motion'
 import type { MotionControls, MotionDiagnostics, MotionPhase } from './motion'
 import { MotionTrace } from './trace'
 import { DEFAULT_PARAMS } from './motion'
-import { useCamera, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
+import { useCamera, CameraRefusal, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
 import {
   forgetCaptureSetup,
   forgetSectionPick,
@@ -162,7 +166,14 @@ const NO_CLAIM_LABEL = 'None'
 /** The way out of a photo that cannot be sent: what to check first, how to get a fresh page, what to set again. */
 type WayOut = { check?: string; open?: string; fix?: string }
 
-const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: WayOut | null }> = {
+const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: WayOut | null; names?: true }> = {
+  /* `names`: the server's sentence says which card has the photograph, so it is shown. */
+  [PHOTO_ALREADY_STORED]: {
+    headline: 'Captures stopped — that photo is already stored.',
+    resume: 'Check that the camera picture is live, then resume and capture the card again.',
+    stuck: null,
+    names: true,
+  },
   server_busy: {
     headline: 'Captures stopped — the server is answering too many requests right now.',
     resume: 'Nothing was read or written. Wait a moment, then resume.',
@@ -817,9 +828,18 @@ const sectionSaid = (card: CardSummary) => ({
   next: card.place.slot == null ? null : card.place.slot + 1,
 })
 
-/** `aim` is read at each send, so the section stop's answer can re-aim a held photo. */
-/** `code` is the refusal the photo stands on, null where none came: its notice reads it. */
-type HeldSave = { id: string; label: string; aim: Aim; about: AimedAt; code: string | null; run: () => Promise<void> }
+/** `aim` is read at each send, so the section stop's answer can re-aim a held photo. `code` is the refusal the
+ *  photo stands on, null where none came: its notice reads it. `letGo` hands back the card number a held frame
+ *  took, when it is dropped and takes no card. */
+type HeldSave = {
+  id: string
+  label: string
+  aim: Aim
+  about: AimedAt
+  code: string | null
+  run: () => Promise<void>
+  letGo: () => void
+}
 
 function describe(err: unknown): Note {
   // The server's own message, unchanged. docs/DESIGN.md's copy rules already reach these
@@ -827,6 +847,15 @@ function describe(err: unknown): Note {
   // something friendlier makes them less actionable, not more.
   if (err instanceof ServerError) return { text: err.message, code: err.code }
   return { text: describeFailure(err).message, code: null }
+}
+
+/** The strip's note for a press with no answer, which may have gone through. `read` says whether
+ *  the strip was read again after it, and `press` is what to do where the press did not go through. */
+function unanswered(thing: string, read: boolean, press = ''): Note {
+  const body = read
+    ? ['The strip shows what the store holds now.', press].filter(Boolean).join(' ')
+    : 'Reload the page to see what the store holds now.'
+  return { text: unconfirmedLine(unconfirmedWrite(thing, body)), code: null }
 }
 
 /* THE ADDRESS FIRST, AND THE NONCE ONLY WHERE THE ADDRESS CANNOT ANSWER (D172).
@@ -1017,6 +1046,7 @@ function SwitchRow({
   title: string
   onToggle: () => void
 }) {
+  const unread = on === null && down
   return (
     <button
       type="button"
@@ -1024,18 +1054,19 @@ function SwitchRow({
       role="switch"
       aria-checked={on === true}
       disabled={(on === null && !down) || busy}
-      title={on === null && down ? 'Could not read the switch. Press to try again.' : title}
+      title={unread ? 'Could not read the switch. Press to try again.' : title}
       onClick={onToggle}
     >
       <span aria-hidden="true" />
       <Icon name={icon} size={15} className="capture-row-icon" />
       <span className="capture-lab">{label}</span>
-      <span className="capture-right">
+      <span className={unread ? 'capture-right is-unread' : 'capture-right'}>
         <span className={on === true ? 'capture-val is-armed' : 'capture-val'}>
           {on === null ? (down ? 'Unavailable' : '\u00a0') : on ? 'On' : 'Off'}
         </span>
       </span>
-      <span aria-hidden="true" className="capture-track" />
+      {/* A switch nothing has read has no position to draw, and the word takes its column. */}
+      {unread ? null : <span aria-hidden="true" className="capture-track" />}
     </button>
   )
 }
@@ -1596,22 +1627,18 @@ export function CaptureScreen() {
     }
     setSweepBusy(true)
     setMatchSweep(!sweepOn)
-      .then((answer) => {
-        setSweepOn(answer.on)
-        setSweepBusy(false)
+      .then((answer) => setSweepOn(answer.on))
+      /* A FAILED PRESS SAYS SO, and the row then shows what the store holds, since a lost reply may have
+         written it. When that read fails too, the row is unread and the poll above asks again. */
+      .catch(async (err: unknown) => {
+        const held = await getMatchSweep()
+          .then((answer) => answer.on)
+          .catch(() => null)
+        setSweepOn(held)
+        const shows = held === null ? 'The switch shows what the store holds once the store answers.' : 'The switch shows what the store holds now.'
+        toast(noAnswerToast(err, () => unconfirmedWrite('Background Match change', shows)))
       })
-      .catch((err) => {
-        setSweepBusy(false)
-        toast(
-          noAnswerToast(err, () =>
-            unconfirmedWrite('Background Match switch', 'Check the switch before you press it again.'),
-          ),
-        )
-        // A lost answer may have written: read the switch again, and show "Unavailable" if that fails too.
-        void getMatchSweep()
-          .then((answer) => setSweepOn(answer.on))
-          .catch(() => setSweepOn(null))
-      })
+      .finally(() => setSweepBusy(false))
   }
   useEffect(() => {
     if (rigTouched.current) return
@@ -1790,6 +1817,9 @@ export function CaptureScreen() {
        * closed it, or the card was moved) — and it names the box the fix-after link goes to.
        * Null otherwise, including for every other refusal, which keeps its plain sentence. */
       builtOnBox?: number | null
+      /** The move that stands above the card `U` or a remove reached for, while its undo still goes
+       *  through. "Undo Move" takes it back from here: Inventory keeps a move's Undo only while it stays open. */
+      moveInTheWay?: CardAim | null
     }) | null
   >(null)
   /* SECTION 6'S GRANULARITY: A SEPARATE PRESS BESIDE `U`, NOT INSTEAD OF IT. `undoBack` above
@@ -3568,6 +3598,27 @@ export function CaptureScreen() {
      person's press. A sitting that aged out was not changed by another window, so it says nothing. */
   const drawnShots = useRef({ shots, sitting })
   drawnShots.current = { shots, sitting }
+  /* THE STRIP, DRAWN FROM A FRESH SITTING READ, `held` being the shots it replaces: the return read
+     below and the move undo's re-read both draw it. */
+  const drawSitting = useCallback(
+    (cards: CaptureSitting['cards'], boxes: BoxRecord[], held: readonly Shot[], asked: number) => {
+      if (registry === null) return
+      const byId = new Map(held.map((shot) => [shot.card.capture_id, shot]))
+      setShots(
+        cards.map((card) => {
+          const known = byId.get(card.capture_id)
+          if (known === undefined || known.card.key !== card.key) stampSlot(card.box, card.index)
+          /* A kept card keeps its claims and takes the store's place words. */
+          return known === undefined
+            ? shotOf(card, registry)
+            : { ...known, cardNo: null, card: { ...known.card, ...card } }
+        }),
+      )
+      takeBoxes(boxes, asked, true)
+      setNextIndex((prev) => ({ ...prev, ...Object.fromEntries(boxes.map((row) => [String(row.box), row.next_index])) }))
+    },
+    [registry, stampSlot, takeBoxes],
+  )
   useChangedElsewhere(async () => {
     if (registry === null) return null
     const saving = () => busyRef.current || savesOut.current > 0
@@ -3589,19 +3640,7 @@ export function CaptureScreen() {
     const boxes = (await getBoxes()).boxes
     return () => {
       if (!unmoved()) return
-      const byId = new Map(held.shots.map((shot) => [shot.card.capture_id, shot]))
-      setShots(
-        cards.map((card) => {
-          const known = byId.get(card.capture_id)
-          if (known === undefined || known.card.key !== card.key) stampSlot(card.box, card.index)
-          /* A kept card keeps its claims and takes the store's place words. */
-          return known === undefined
-            ? shotOf(card, registry)
-            : { ...known, cardNo: null, card: { ...known.card, ...card } }
-        }),
-      )
-      takeBoxes(boxes, asked, true)
-      setNextIndex((prev) => ({ ...prev, ...Object.fromEntries(boxes.map((row) => [String(row.box), row.next_index])) }))
+      drawSitting(cards, boxes, held.shots, asked)
       setUndoNote(null)
       setReplayed(null)
     }
@@ -3735,6 +3774,8 @@ export function CaptureScreen() {
   /* The box whose newest card could not be read. */
   const [headFailed, setHeadFailed] = useState<number | null>(null)
   const [headAsk, setHeadAsk] = useState(0)
+  /* A move undo can change the card at the same number, so it asks for this read again. */
+  const [headRead, setHeadRead] = useState(0)
   useEffect(() => {
     if (box === null || serverNewest < 1) return
     let live = true
@@ -3742,7 +3783,8 @@ export function CaptureScreen() {
       .then((read) => {
         const card = read.cards[`${box}/${serverNewest}`]
         if (!live) return
-        setHead(card === undefined ? null : { box, card })
+        /* A moved card's old place is no capture: it has no photo, and no undo can delete it. */
+        setHead(card === undefined || card.state === 'moved' ? null : { box, card })
         setHeadFailed(null)
       })
       .catch(() => {
@@ -3753,7 +3795,7 @@ export function CaptureScreen() {
     return () => {
       live = false
     }
-  }, [box, serverNewest, headAsk])
+  }, [box, serverNewest, headAsk, headRead])
   const undoStack = useMemo<UndoTarget[]>(() => {
     if (sitting.length === 0) {
       if (box === null || head === null || head.box !== box || head.card.index !== serverNewest) return []
@@ -3995,9 +4037,16 @@ export function CaptureScreen() {
         frame = await camera.grabFrameJpeg()
       } catch (err) {
         // A capture that produced no frame is a capture that produced no record. Same halt,
-        // different remedy — the run stops either way.
+        // different remedy — the run stops either way. No request was made. Only a `CameraRefusal` is
+        // written for the person. The fallback asks only for what can be done while this halt is up.
         cardNotRecorded(press)
-        haltOnFailure({ where: 'camera', ...describe(err) })
+        const own = err instanceof CameraRefusal
+        if (!own) console.error('The camera frame could not be taken.', err)
+        haltOnFailure({
+          where: 'camera',
+          text: own ? err.message : 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.',
+          code: null,
+        })
         return
       }
 
@@ -4015,6 +4064,11 @@ export function CaptureScreen() {
       const given = assignedRef.current
       const slotNumber = given !== null && given.box === slot.box ? given.n + 1 : slot.n
       assignedRef.current = slotNumber === null ? null : { box: slot.box, n: slotNumber }
+      /* A frame that is let go takes no card, so the number it was given is the next card's again. */
+      const giveBackNumber = () => {
+        const last = assignedRef.current
+        if (last !== null && last.box === slot.box) assignedRef.current = { box: last.box, n: last.n - 1 }
+      }
       const heldLabel =
         slot.box === null
           ? 'A photo'
@@ -4216,6 +4270,7 @@ export function CaptureScreen() {
         if (err instanceof SectionDropped) {
           sent = true // nothing unsaved is left behind it
           settleCaptureId(captureId)
+          giveBackNumber()
           cardNotRecorded(press)
           setDeclined((n) => n + 1)
           if (boxNowRef.current === box) setBehindS((n) => n + 1) // another box on screen owes no S
@@ -4228,6 +4283,7 @@ export function CaptureScreen() {
         if (isSectionRefusal(err)) {
           sent = true
           settleCaptureId(captureId)
+          giveBackNumber()
           cardNotRecorded(press)
           if (sectionStopRef.current) {
             // A second card behind the same stop: its photo is dropped too, so it is counted.
@@ -4237,10 +4293,19 @@ export function CaptureScreen() {
           void handleSectionMismatch(err.code, describe(err).text, about, triggerMode !== 'manual', lens, press)
           return
         }
+        // The store already holds these bytes. The same frame can never save, so it is let go.
+        if (err instanceof ServerError && err.code === PHOTO_ALREADY_STORED) {
+          sent = true
+          settleCaptureId(captureId)
+          giveBackNumber()
+          setHalt({ where: 'server', ...describe(err) })
+          return
+        }
         // This frame stays in memory, in capture order, for Retry saving. A save held behind an
         // earlier failure raises no halt of its own: the earlier one already did.
         const code = err instanceof ServerError ? err.code : null
-        holdUnsaved({ id: captureId, label: heldLabel, aim, about, code, run: async () => applyAnswer(await sendFrame()) })
+        const run = async () => applyAnswer(await sendFrame())
+        holdUnsaved({ id: captureId, label: heldLabel, aim, about, code, run, letGo: giveBackNumber })
         if (err instanceof SaveHeld) return
         // The id stays in the ref. This is the case it exists for: the request may have
         // committed, and only resending the same id can tell the difference without costing
@@ -4324,10 +4389,19 @@ export function CaptureScreen() {
     let release!: (ok: boolean) => void
     applyTail.current = new Promise<boolean>((resolve) => (release = resolve))
     let ok = true
+    let letGo = false // a frame the store already holds: its halt stays up
     for (const held of queue) {
       try {
         await held.run()
       } catch (err) {
+        // The store already holds these bytes: this frame can never save, so it is let go.
+        if (err instanceof ServerError && err.code === PHOTO_ALREADY_STORED) {
+          haltOnFailure({ where: 'server', ...describe(err) })
+          settleCaptureId(held.id)
+          held.letGo()
+          letGo = true
+          continue
+        }
         held.code = err instanceof ServerError ? err.code : null
         showHeld()
         // The held photo stays; the section stop's answer re-aims it, and Retry saving sends it.
@@ -4342,11 +4416,28 @@ export function CaptureScreen() {
     retryingRef.current = false
     if (!busyRef.current && savesOut.current === 0) setBusy(false)
     if (ok) {
-      setHalt((prev) => (prev?.where === 'server' ? null : prev))
-      serverStopClearedRef.current()
+      if (!letGo) {
+        setHalt((prev) => (prev?.where === 'server' ? null : prev))
+        serverStopClearedRef.current()
+      }
       photosSavedRef.current()
     }
-  }, [haltOnFailure, showHeld])
+  }, [haltOnFailure, settleCaptureId, showHeld])
+
+  /** The sitting and the boxes read again after a press that may have changed the store, or null
+   *  where the read failed and the strip stays as it was drawn. */
+  const readStrip = useCallback(async (): Promise<BoxRecord[] | null> => {
+    try {
+      const asked = nextAsk()
+      const [fresh, answer] = await Promise.all([getCaptureSitting(), getBoxes()])
+      drawSitting(undoable(fresh), answer.boxes, drawnShots.current.shots, asked)
+      setHeadRead((read) => read + 1)
+      return answer.boxes
+    } catch {
+      // The strip stays as it was drawn until the next read.
+      return null
+    }
+  }, [drawSitting, nextAsk])
 
   const undoBack = useCallback(
     async (depth: number) => {
@@ -4411,6 +4502,11 @@ export function CaptureScreen() {
             did,
             want: plan.length,
           })
+        } else if (gotNoAnswer(failure)) {
+          // No count: the press that got no answer may have undone its card.
+          const read = (await readStrip()) !== null
+          const press = 'If a card you meant to undo is still in the strip, press U again.'
+          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered('undo', read, press) })
         } else {
           /* Deliberately not a halt. Spec 5.5 stops the run when a card may have gone past
            * unrecorded; a refused undo changed nothing at all, and the refusal names the
@@ -4432,6 +4528,7 @@ export function CaptureScreen() {
             // walk never reached. undo.md 11.1's own fix-after for Capture, once its sitting
             // is built on, is "Manage box removes the card" — offered below by box.
             builtOnBox: failed.code === 'capture_built_on' ? (plan[did]?.box ?? null) : null,
+            moveInTheWay: moveInTheWay(failure),
           })
         }
       } finally {
@@ -4439,7 +4536,7 @@ export function CaptureScreen() {
         setBusy(false)
       }
     },
-    [askAheadAgain, patchOnHand, patchSectionCount, refuseWhileSaving, stampSlot, undoStack],
+    [askAheadAgain, patchOnHand, patchSectionCount, readStrip, refuseWhileSaving, stampSlot, undoStack],
   )
   /* STABLE HANDLES FOR THE FILMSTRIP'S MEMOIZED TILES: the ref is re-pointed each render, the
    * callbacks never change identity, so a tile re-renders only when its own props move. */
@@ -4511,18 +4608,12 @@ export function CaptureScreen() {
       busyRef.current = true
       setBusy(true)
       setUndoNote(null)
-      try {
-        const record = await closeSection(target.box, target.div)
-        const asked = nextAsk()
-        // Taking a mid-box divider out renumbers the later sections back, as S renumbered them.
-        await refreshShotLabels()
-        takeBoxes([record], asked)
-        // RESTORE THE PICK THE OWNER HAD BEFORE THE S THIS UNDOES (finding 3) — never leave
-        // `selectedDiv` naming the divider U just removed, which would halt the very next
-        // capture on a key that no longer exists. Guarded on the CURRENT box, not `target.box`
-        // alone: a box switch between S and U means this restore is not about the box on
-        // screen any more, and touching its pick would be finding 6's same cross-box mistake.
-        // The divider that went is no longer a pick to hold on to, on screen or not.
+      /* THE DIVIDER IS GONE, SO NOTHING MAY HOLD IT: not the pick, and no card is from before it.
+       * RESTORE THE PICK THE OWNER HAD BEFORE THE S THIS UNDOES — never leave `selectedDiv` naming the
+       * divider U just removed, which would halt the very next capture on a key that no longer exists.
+       * The restore is guarded on the CURRENT box, not `target.box` alone: a box switch between S and U
+       * means it is not about the box on screen any more. */
+      const dividerGone = (record: BoxRecord) => {
         if (aheadRef.current?.box === target.box) aheadRef.current = null
         if (box === target.box) {
           const spans = record.sections_detail ?? []
@@ -4551,18 +4642,36 @@ export function CaptureScreen() {
             ? null
             : { ...prev, next: prev.next && gone(prev.next), after: prev.after.map((spot) => spot && gone(spot)) },
         )
+      }
+      try {
+        const record = await closeSection(target.box, target.div)
+        const asked = nextAsk()
+        // Taking a mid-box divider out renumbers the later sections back, as S renumbered them.
+        await refreshShotLabels()
+        takeBoxes([record], asked)
+        dividerGone(record)
         setUndoNote({ done: true, text: 'Undone', position: null, code: null, did: 1, want: 1 })
       } catch (err) {
-        // A REFUSED DIVIDER UNDO IS FINAL: the divider is built on, so `U` goes back to the
-        // captures, and the server's one sentence says why.
-        setPendingDivider(null)
-        setUndoNote({ done: false, position: null, did: 0, want: 1, ...describe(err) })
+        if (gotNoAnswer(err)) {
+          const boxes = await readStrip()
+          const record = boxes?.find((entry) => entry.box === target.box)
+          const stands = record?.sections_detail?.some((span) => span.div === target.div)
+          // THE DIVIDER STAYS PENDING WHILE IT MAY STAND, so `U` tries it again and takes no card.
+          if (record !== undefined && !stands) dividerGone(record)
+          const press = stands ? 'The divider is still there, so press U again.' : ''
+          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered('undo', boxes !== null, press) })
+        } else {
+          // A REFUSED DIVIDER UNDO IS FINAL: the divider is built on, so `U` goes back to the
+          // captures, and the server's one sentence says why.
+          setPendingDivider(null)
+          setUndoNote({ done: false, position: null, did: 0, want: 1, ...describe(err) })
+        }
       } finally {
         busyRef.current = false
         setBusy(false)
       }
     },
-    [box, boxBid, nextAsk, refreshShotLabels, refuseWhileSaving, sectionPickKey, setPendingDivider, takeBoxes],
+    [box, boxBid, nextAsk, readStrip, refreshShotLabels, refuseWhileSaving, sectionPickKey, setPendingDivider, takeBoxes],
   )
 
   /** One card, which is what `U` and the trigger seam mean by undo. Kept as its own
@@ -4588,6 +4697,38 @@ export function CaptureScreen() {
     }
     await undoBack(1)
   }, [undoBack, undoDivider, sitting])
+
+  /** The move in the way of `U` or a remove, taken back here. The card returns to its number, so the
+   *  strip, the counts and the next number are read again, whether or not the store answered the
+   *  press. The note is drawn after that read, and calls the strip current only when the read
+   *  succeeded. It counts no captures (`did` equals `want`): the press undoes a move, and one
+   *  with no answer may have undone it. */
+  const undoTheMove = useCallback(
+    async (aim: CardAim) => {
+      if (refuseWhileSaving()) return
+      busyRef.current = true
+      setBusy(true)
+      let failure: unknown = null
+      try {
+        await undoMove(aim)
+      } catch (err) {
+        failure = err
+      }
+      const read = (await readStrip()) !== null
+      if (failure === null) {
+        setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 0, want: 0 })
+      } else {
+        // NOT `U`: the strip leaves out a moved card, so `U` would take another one.
+        const said = gotNoAnswer(failure)
+          ? { ...unanswered('undo', read, 'If the card is still moved, press Undo Move again.'), moveInTheWay: aim }
+          : describe(failure)
+        setUndoNote({ done: false, position: null, did: 0, want: 0, ...said })
+      }
+      busyRef.current = false
+      setBusy(false)
+    },
+    [readStrip, refuseWhileSaving],
+  )
 
   /** Section 6's one card, at any row the strip shows — `removeCardInPlace`, D10 ruling 1's
    *  other route, aimed by the row's own card id. Shares `busyRef`/`busy` with every other
@@ -4655,13 +4796,23 @@ export function CaptureScreen() {
         // refusal left open behind its own dialog would satisfy no reader at all. The
         // paragraph is the same one `undoBack`'s refusal already uses, so a blocked press
         // reads exactly the way a blocked walk does.
-        setUndoNote({
-          done: false,
-          position: positionText(target),
-          did: 0,
-          want: 1,
-          ...describe(err),
-        })
+        /* A REMOVE IS NOT AN UNDO, so the note counts none (`did` equals `want`) and names the act. */
+        if (gotNoAnswer(err)) {
+          const read = (await readStrip()) !== null
+          const press = 'If the card is still in the strip, remove it again.'
+          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered('removal', read, press) })
+        } else {
+          const refused = describe(err)
+          setUndoNote({
+            done: false,
+            position: positionText(target),
+            did: 0,
+            want: 0,
+            ...refused,
+            text: `Not removed. ${refused.text}`,
+            moveInTheWay: moveInTheWay(err),
+          })
+        }
       } finally {
         setRemoveConfirm(null)
         busyRef.current = false
@@ -4669,7 +4820,7 @@ export function CaptureScreen() {
         setRemoveBusy(false)
       }
     },
-    [askAheadAgain, patchOnHand, patchSectionCount, refuseWhileSaving],
+    [askAheadAgain, patchOnHand, patchSectionCount, readStrip, refuseWhileSaving],
   )
 
 
@@ -6471,23 +6622,27 @@ export function CaptureScreen() {
                      than "unconfirmed" and D196 forbids printing the code itself here. */
                   : (haltCodeInfo?.headline ?? 'Captures stopped — check whether that card was recorded.')}
               </h2>
+              {/* THE CAMERA'S OWN INSTRUCTION, in the open: it says what to do, and no server said it. */}
+              {halt.where === 'camera' ? <p className="capture-halt-message">{halt.text}</p> : null}
               <p className="capture-halt-message">
                 {halt.where === 'camera'
                   ? `Set aside the card at the lens and check the camera feed${way === null ? ' before you resume' : ''}.`
-                  : heldView.length > 0
-                    ? // The photo is held, so Capture is blocked: the press that works is Retry saving.
-                      stuckLine !== null
-                      ? stuckLine
-                      : haltCodeInfo === undefined
-                      ? 'The photo is kept. Resume, then press Retry saving — if the card was already recorded, ' +
-                        'the app will say so and give it no second position.'
-                      : // A full disk's own line names the press already.
-                        haltCodeInfo.resume.includes('Retry saving')
-                        ? `${haltCodeInfo.resume} The photo is kept.`
-                        : `${haltCodeInfo.resume} The photo is kept. Press Retry saving to send it.`
-                    : (haltCodeInfo?.resume ??
-                      'Leave the card at the lens and capture it again after you resume — if it ' +
-                        'was already recorded, the app will say so and give it no second position.')}
+                  : stuckLine !== null && heldView.length > 0
+                    ? stuckLine
+                    : haltCodeInfo?.names
+                      ? `${halt.text} ${haltCodeInfo.resume}`
+                      : heldView.length > 0
+                        ? // The photo is held, so Capture is blocked: the press that works is Retry saving.
+                          haltCodeInfo === undefined
+                          ? 'The photo is kept. Resume, then press Retry saving — if the card was already recorded, ' +
+                            'the app will say so and give it no second position.'
+                          : // A full disk's own line names the press already.
+                            haltCodeInfo.resume.includes('Retry saving')
+                            ? `${haltCodeInfo.resume} The photo is kept.`
+                            : `${haltCodeInfo.resume} The photo is kept. Press Retry saving to send it.`
+                        : (haltCodeInfo?.resume ??
+                          'Leave the card at the lens and capture it again after you resume — if it ' +
+                            'was already recorded, the app will say so and give it no second position.')}
               </p>
               {passedLine}
               {triggerMode !== 'manual' && halt.where === 'server' && heldView.length === 0 ? (
@@ -6515,10 +6670,14 @@ export function CaptureScreen() {
           <details className="capture-halt-details">
             <summary>
               <Icon name="chevronRight" size={14} />
-              What the server said
+              {halt.where === 'camera' ? 'Details' : 'What the server said'}
             </summary>
-            <p className="capture-halt-message capture-halt-server">{halt.text}</p>
-            {halt.code === null ? null : <p className="capture-halt-code">{halt.code}</p>}
+            {halt.where === 'camera' ? null : (
+              <>
+                <p className="capture-halt-message capture-halt-server">{halt.text}</p>
+                {halt.code === null ? null : <p className="capture-halt-code">{halt.code}</p>}
+              </>
+            )}
             {last === undefined && !sittingRead ? null : (
               <p className="capture-halt-message capture-halt-last">
                 {last === undefined ? (
@@ -7648,6 +7807,23 @@ export function CaptureScreen() {
               words="word-only-control"
             >
               Manage box
+            </Button>
+          )}
+          {undoNote?.moveInTheWay == null ? null : (
+            /* words="word-only-control" (rule 5): the refusal above names this press by its words. */
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="undo"
+              busy={busy}
+              disabled={busy}
+              onClick={() => {
+                const aim = undoNote.moveInTheWay
+                if (aim != null) void undoTheMove(aim)
+              }}
+              words="word-only-control"
+            >
+              Undo Move
             </Button>
           )}
         </footer>

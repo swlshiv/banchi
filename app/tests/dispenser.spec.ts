@@ -417,6 +417,50 @@ test('R11: a camera halt keeps its banner and Resume', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Resume captures/ })).toBeVisible()
 })
 
+/* A photograph already stored is refused by name (409 `photo_already_stored`). Sending the same frame again
+ * can never work, so the screen keeps no frame for Retry saving and the next card can be shot. */
+const alreadyStored = json(
+  { error: { code: 'photo_already_stored', message: 'That photograph is already stored as Box 3, Card 7.' } },
+  409,
+)
+
+for (const when of ['on the first send', 'on Retry saving']) {
+  test(`a photo the store already holds is let go ${when}`, async ({ page }) => {
+    await ready(page, true, true)
+    let posts = 0
+    await page.route(/\/capture$/, (route) => {
+      posts += 1
+      if (when === 'on Retry saving' && posts === 1) {
+        return route.fulfill(json({ error: { code: 'capture_failed', message: 'The capture failed.' } }, 500))
+      }
+      if (posts > (when === 'on Retry saving' ? 2 : 1)) {
+        return route.fulfill(json({
+          box: 5, index: 1, key: '5/1', label: 'Box 5, Card 1', section: 1, card: 1, section_div: '1', new_box: false,
+          created: true, photo: '/tmp/5-1.jpg', capture_id: null, place: { box_total: 1, located: true, label: 'Box 5, Card 1' },
+        }, 201))
+      }
+      return route.fulfill(alreadyStored)
+    })
+    await captureButton(page).click()
+    await expect.poll(() => posts).toBeGreaterThan(0)
+    if (when === 'on Retry saving') {
+      await expect(unsaved(page).first()).toBeVisible()
+      await page.getByRole('button', { name: 'Retry saving' }).first().click()
+    }
+    await expect.soft(page.getByText(/Box 3, Card 7\b/).first(), 'the card that has the photograph is named').toBeVisible()
+    await expect(unsaved(page), 'the frame is let go').toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Retry saving' })).toHaveCount(0)
+
+    // and the next card is shot, after Resume where the screen stopped captures
+    const resume = page.getByRole('button', { name: /^Resume captures/ })
+    if ((await resume.count()) > 0) await resume.click()
+    const sent = posts
+    await captureButton(page).click()
+    await expect.poll(() => posts, 'the next photo is sent').toBe(sent + 1)
+    await expect(unsaved(page)).toHaveCount(0)
+  })
+}
+
 test('R4: the not-saved notice says what was sent and what to press, with no mechanism word', async ({ page }) => {
   await held(page, (n) => n <= 2)
   const notice = unsaved(page)
