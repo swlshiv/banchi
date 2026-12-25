@@ -83,7 +83,7 @@ const STANDS_MS = 24 * 60 * 60 * 1000
 const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refused', 'tcg_write_unreadable', 'tcg_session_expired', 'tcg_unreachable', 'step_timed_out', 'unreachable'])
 
 /** The refusals a new read of the list answers: each asks for that read, or speaks of an unsaved price that the read drops. */
-const ANSWERED_BY_A_READ = new Set(['corpus_moved', 'suggestion_changed', 'suggestion_unticked', 'run_name_invalid', 'no_such_run', 'answers_not_saved', UNCONFIRMED_SAVE_CODE])
+const ANSWERED_BY_A_READ = new Set(['corpus_moved', 'suggestion_changed', 'run_name_invalid', 'no_such_run', 'answers_not_saved', UNCONFIRMED_SAVE_CODE])
 
 /** The send status line's place on the act row. ALWAYS MOUNTED, empty until a read fails, so it is decided before any
  *  failure (D313): a bar still loading draws it too. The demo has no send status, and no place for one. */
