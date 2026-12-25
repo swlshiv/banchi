@@ -3384,6 +3384,7 @@ export function BoxBrowse({
                       <CardOps
                         key={panelRow.key}
                         row={panelRow}
+                        oneSection={(boxRecords.find((record) => record.box === panelRow.card.box)?.sections_detail.length ?? 2) <= 1}
                         reshoot={
                           <ReshootControl
                             row={panelRow}
@@ -3569,9 +3570,12 @@ function ReshootControl({ row, busy, failure, onPick }: ReshootControlProps) {
  * record of the move, and the server refuses every write on it. */
 function CardOps({
   row,
+  oneSection,
   reshoot,
 }: {
   row: Row
+  /** The card's box holds one section, so a delete's count of moved cards is a count of new numbers. */
+  oneSection: boolean
   reshoot?: ReactNode
 }) {
   const [menu, setMenu] = useState(false)
@@ -3626,10 +3630,13 @@ function CardOps({
         kind: 'ok',
         icon: 'trash',
         title: `${nameOf(row.card) ?? 'The card'} is deleted`,
+        /* `shifted` counts the whole box, and a card number counts inside its own section. */
         body:
           result.shifted === 0
             ? 'It was the last card in its box, so no number changed.'
-            : `${result.shifted} ${result.shifted === 1 ? 'card after it takes' : 'cards after it take'} the number before.`,
+            : oneSection
+              ? `${result.shifted} ${result.shifted === 1 ? 'card after it takes' : 'cards after it take'} the number before.`
+              : 'Any card after it in its section takes the number before. Other sections keep their card numbers.',
         ttlMs: 12000,
       })
       setOpen(null)
