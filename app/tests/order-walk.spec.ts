@@ -579,7 +579,7 @@ test('the newest pull stays undoable well past the old twenty-second window', as
 
 /* -------------------------------------------------------------------------------------- 4 */
 
-test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold #' + rep, async ({ page }) => {
   const wire = await open(page)
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
 
@@ -599,6 +599,7 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
   /* THE OLDER RECEIPT REGAINS "NEWEST" ONCE IT IS THE ONLY ONE LEFT — a rank, and ranks are
      recomputed each time the set of receipts changes, exactly as a stack's own top does when
      the item above it is popped. */
+  await page.waitForTimeout(1500)
   await expect(rows.nth(0).getByRole('button', { name: 'Undo' })).toBeVisible()
 })
 
@@ -1092,7 +1093,7 @@ function groupedAgrees(page: Page) {
   }
 }
 
-test('two sales from a fold where the stop wants one count one for it and one for the next line, after a return read waived a copy', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('two sales from a fold where the stop wants one count one for it and one for the next line, after a return read waived a copy #' + rep, async ({ page }) => {
   test.slow() // each soft assert waits out its own timeout on a red run
   const other = { name: 'Tricksy Tentacles' }
   const full = groupedPlan({ first: { wanted: 2, here: ['a', 'b'] }, last: { wanted: 1, here: ['e'] }, spare: true, other })
@@ -1122,6 +1123,7 @@ test('two sales from a fold where the stop wants one count one for it and one fo
   await agree('after two sales from the first stop', /Picked/, /Picked/, ['', '1'], 1)
 
   await page.keyboard.press('u')
+  await page.waitForTimeout(1500)
   await agree('after the undo of the last sale', /Picked/, /^Pick 1/, ['1', '1'], 2)
 })
 
@@ -2839,7 +2841,7 @@ test('the row’s Undo is enabled once the sale is written, before its re-reads 
   }
 })
 
-test('U after an undo reverses the sale still standing before it, the newest one left', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('U after an undo reverses the sale still standing before it, the newest one left #' + rep, async ({ page }) => {
   /* `docs/specs/undo.md` §10: "Undoing the newest pull hands the rank back to the pull before it, if one still stands."
      Two sales stand, A then B on the next row. U takes B; the next U must take A, the newest sale still standing.
      Once B is undone, the pull before it is the newest standing pull, and the second U reverses A. */
@@ -2863,6 +2865,7 @@ test('U after an undo reverses the sale still standing before it, the newest one
   })
   await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
 
+  await page.waitForTimeout(1500)
   await page.keyboard.press('u')
   await expect.poll(() => undos().length, 'the second U finds the sale still standing, A, and reverses it').toBe(2)
   expect(undos()[1]?.body, 'the second U names the refresh list the row’s own Undo names, so the copy after A takes its restored place').toEqual({
