@@ -996,11 +996,15 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
         },
       ],
     )
-  const plan = groupedPlan(ONE_AND_ONE)
+  const full = groupedPlan(ONE_AND_ONE)
+  /* The server's plan lists no sold copy: with `e` sold the walk goes to the first stop alone for the copy still owed. A
+     plan that still listed `e` would read, on the next re-read, as its sale taken back on another screen. */
+  const ref = { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 1 }
+  const lastSold = walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [ref], copies: [groupCopy('a', true)] })] })])
   await open(page, {
-    plan,
+    plan: () => (sold > 0 ? lastSold : full),
     orders,
-    cards: groupedCards(plan),
+    cards: groupedCards(full),
     onPull: () => {
       sold += 1
     },
@@ -1023,14 +1027,22 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
   await expect(pickOf(1), 'control: the last row is picked').toContainText('Picked')
   await shortOnLastOnly('after the sale')
 
+  /* The walk reads its plan again shortly after an undo. The second sale waits until that answer is drawn. */
+  const reread = page.waitForResponse(/\/orders\/walk-plan$/)
   await page.locator(`${CURRENT_PICK} [data-copy-key="5/40"]`).getByRole('button', { name: /^Undo/ }).click()
   await expect(pickOf(1), 'control: the last row asks again').toContainText('Pick 1')
   await shortOnLastOnly('after the undo')
+  await (await reread).finished()
+  await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))))
 
   /* The picked last line folds with Hide Picked: the shortage it carried is still said on the list. */
   await walkLine(page, 1).click()
   await sellInPane(page, 'e')
   await expect(pickOf(1), 'control: the last row is picked again').toContainText('Picked')
+  await returnRead(page)
+  await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))))
+  await expect(pickOf(1), 'the sale stands after a re-read: the last row is still picked').toContainText('Picked')
+  await shortOnLastOnly('after a re-read of the second sale')
   /* The toggle is on from the start, and folds the lines picked at the press that turns it on. */
   const hide = page.locator('.orders-walk-tools').getByRole('button', { name: /^Picked/ })
   await hide.click()
