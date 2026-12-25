@@ -80,7 +80,6 @@ const savedListeners = new Set<() => void>()
 const savesBefore = new WeakMap<object, number>()
 
 function noteSaved(answer: SessionSaved): void {
-  if (answer.shadowed) return
   saved = { count: saved.count + 1, at: (toDate(answer.saved_at)?.getTime() ?? 0) / 1000 }
   for (const listener of savedListeners) listener()
 }
@@ -94,7 +93,7 @@ const savedNow = () => saved
 
 /* A step carries the server's time of its failure. A refusal this page got carries none, so it is counted. */
 function savedSince(refusal: Failure | RefreshStep): boolean {
-  if ('at' in refusal) return saved.at > refusal.at
+  if ('at' in refusal) return saved.count > 0
   const before = savesBefore.get(refusal) ?? saved.count
   savesBefore.set(refusal, before)
   return saved.count > before
