@@ -1,6 +1,7 @@
 import { Icon, Pill, type PillTone } from './kit'
 import { relativeDate, toDate } from './dates'
 import { matchFailure } from './autoMatch'
+import { needsSignIn } from './server'
 import type { RunSummary } from './types'
 import './Runs.css'
 
@@ -138,14 +139,9 @@ export function stageOf(row: RunSummary): Stage {
   }
 }
 
-/** Did the automatic match stop because TCGplayer holds no good sign-in? */
-export function matchProblemSignedOut(code: string): boolean {
-  return code === 'tcg_session_expired' || code === 'tcg_cookie_missing' || code === 'tcg_cookie_malformed'
-}
-
 /** A match problem in two words, for the pill. The sentence is the detail panel's. */
 export function matchProblemLabel(code: string): string {
-  if (matchProblemSignedOut(code)) return 'Sign in again'
+  if (needsSignIn(code)) return 'Sign in again'
   switch (code) {
     case 'export_needs_set_hint':
       return 'Needs sets'
@@ -154,9 +150,8 @@ export function matchProblemLabel(code: string): string {
   }
 }
 
-/** The problem as one sentence and the one thing to do about it. */
+/** The problem as one sentence and the one thing to do about it. One that a sign-in fixes is `SignInNotice`'s. */
 export function matchProblemTitle(code: string): string {
-  if (matchProblemSignedOut(code)) return 'The TCGplayer sign-in has expired. Sign in again, then try again.'
   switch (code) {
     case 'export_needs_set_hint':
       return 'Some cards need a set before they can be matched. Add the sets, then try again.'

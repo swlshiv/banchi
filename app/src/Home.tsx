@@ -10,6 +10,8 @@ import {
   getRuns,
   getRecentStatus,
   getStatus,
+  isSignInExpired,
+  needsSignIn,
   onServerBoot,
   photoUrl,
   storeFaultSentence,
@@ -769,6 +771,12 @@ export function Home() {
     runs: runsNow.state === 'ready' ? runsNow.value : null,
     runsFailed: runsNow.state === 'failed',
     unconfirmed: liveCheck.status?.unconfirmed.copies ?? null,
+    signIn:
+      liveCheck.failure === null || liveCheck.answeredBySignIn || !needsSignIn(liveCheck.failure.code)
+        ? null
+        : isSignInExpired(liveCheck.failure.code)
+          ? 'expired'
+          : 'missing',
     book: bookNow.state === 'ready' ? bookNow.value : null,
     bookFailed: bookNow.state === 'failed',
     answered: {

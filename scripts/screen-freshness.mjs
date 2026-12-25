@@ -373,6 +373,8 @@ const RECORDED = {
     'sectionGoneLine',
     // The sentence for what "This card is still here" did to its order, off the server's answer. A string, no request.
     'stillHereOrderNote',
+    // Classifiers of a refusal's code: whether a TCGplayer sign-in expired, or whether a fresh one fixes it. No request.
+    'isSignInExpired', 'needsSignIn',
   ],
 }
 

@@ -34,9 +34,11 @@ export type LiveCheckState = {
   /** What the last check found, for the send card's one sentence. */
   readonly last: LiveCheckAnswer | null
   readonly failure: { code: string; message: string } | null
+  /** A sign-in was saved after `failure`, so it no longer says how things stand. */
+  readonly answeredBySignIn: boolean
 }
 
-let state: LiveCheckState = { status: null, unread: null, read: 0, checks: 0, checkedAfter: 0, checking: false, checkDue: false, last: null, failure: null }
+let state: LiveCheckState = { status: null, unread: null, read: 0, checks: 0, checkedAfter: 0, checking: false, checkDue: false, last: null, failure: null, answeredBySignIn: false }
 /** Reads asked for so far, so a slow old answer never lands over a newer one. */
 let asked = 0
 const listeners = new Set<() => void>()
@@ -143,7 +145,7 @@ export function markdownOutcome(status: SendsStatus | null, stamp: string): 'liv
 /** Run the check. `force` is the manual press, which runs with nothing due. */
 export async function run(force: boolean): Promise<LiveCheckAnswer | null> {
   if (state.checking) return null
-  publish({ checking: true, failure: null })
+  publish({ checking: true, failure: null, answeredBySignIn: false })
   let answer: LiveCheckAnswer | null = null
   try {
     answer = await liveCheck(force)
@@ -156,6 +158,11 @@ export async function run(force: boolean): Promise<LiveCheckAnswer | null> {
   }
   await refresh()
   return answer
+}
+
+/** A sign-in was saved (`SignIn.tsx`): the failure in hand is from before it. The next visit's due check asks again. */
+export function checkAnsweredBySignIn(): void {
+  if (state.failure !== null) publish({ answeredBySignIn: true })
 }
 
 /** The newest state, read outside React: the send card's failure path reads it right after

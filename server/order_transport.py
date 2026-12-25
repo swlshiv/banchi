@@ -632,7 +632,7 @@ def base_url() -> str:
 
 
 def _session() -> str:
-    """The `Cookie:` header value, or the refusal that says where to put one.
+    """The `Cookie:` header value, or the refusal that says how to save one.
 
     READ THROUGH `envfile.get_live` AND NOT `envfile.get`: the session EXPIRES, `order_session_expired`
     tells the operator to replace the value, and `get` caches per process. Under D138's supervisor,
@@ -642,12 +642,12 @@ def _session() -> str:
     if problem == "missing":
         raise FetchRefusal(
             "order_cookie_missing",
-            "TCGplayer is not signed in on this Mac. Sign in at tcgplayer.com in your browser, open the Orders page, and copy the Cookie header of any request in the browser's network tab. Paste it into the Mac's settings file (the .env file in the app's folder), keeping it private, then try again." + portal_http.SESSION_HINT,
+            "TCGplayer is not signed in on this Mac. Sign in to TCGplayer in Chrome on the Mac, then press Use Chrome's Sign-in." + portal_http.SESSION_HINT,
         )
     if problem == "malformed":
         raise FetchRefusal(
             "order_cookie_malformed",
-            "The saved TCGplayer session in the Mac's settings file (the .env file in the app's folder) is not a valid cookie. Copy the whole Cookie header value from your browser, not just part of it." + portal_http.SESSION_HINT,
+            "The saved TCGplayer sign-in on this Mac is not a whole one. Sign in to TCGplayer in Chrome on the Mac, then press Use Chrome's Sign-in." + portal_http.SESSION_HINT,
         )
     return value
 

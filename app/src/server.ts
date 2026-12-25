@@ -335,6 +335,18 @@ export function cardThatLeft(refusal: unknown): LeftCard | null {
   const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
   return (data as { readonly left?: LeftCard } | null | undefined)?.left ?? null
 }
+/** The two codes that mean the saved TCGplayer sign-in has expired. */
+export function isSignInExpired(code: string): boolean {
+  return code === 'order_session_expired' || code === 'tcg_session_expired'
+}
+
+const NO_SIGN_IN_CODES: ReadonlySet<string> = new Set(['order_cookie_missing', 'order_cookie_malformed', 'tcg_cookie_missing', 'tcg_cookie_malformed'])
+
+/** A refusal that a fresh TCGplayer sign-in fixes: the saved one has expired, or none usable is saved. A screen that
+ *  says one of these draws the press (`SignIn.tsx` `SignInNotice`). */
+export function needsSignIn(code: string): boolean {
+  return isSignInExpired(code) || NO_SIGN_IN_CODES.has(code)
+}
 /** Did the server answer an undo with a refusal (a 4xx) rather than fail or time out? The same press can clear a
  *  network failure, a 5xx, or a busy store (a `retry` failure), so those keep the pull for another try. Any other
  *  refusal drops the pull from the screen's undo list, whatever its code. */

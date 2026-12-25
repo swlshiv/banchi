@@ -38,10 +38,10 @@ import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { Button, Count, Icon, IconButton, Money, Notice, Pill, Refusal, Retry, ServerSaid, useOverlayLayer } from './kit'
-import { fetchStoppedSays, isSignInExpired, LIVE_EXPIRED, noSavedSignIn, SignInNotice, useSignIn } from './SignIn'
+import { fetchStoppedSays, LIVE_STOPPED, noSavedSignIn, SignInNotice, SignInPress, useSignIn, type SignIn } from './SignIn'
 import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
-import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
+import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, isSignInExpired, needsSignIn, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
 import { fetchOrderBatch } from './orderBatch'
 import { reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
 import { toast } from './kit/toast'
@@ -407,6 +407,8 @@ function OwedTakeOffsLine({
   taking,
   locked,
   setTaking,
+  signIn,
+  answersHere,
 }: {
   readonly owed: readonly OwedTakeOff[]
   readonly lastRead: OwedRead
@@ -416,6 +418,10 @@ function OwedTakeOffsLine({
   /** A send or a download is running, so no take-off press is offered. */
   readonly locked: boolean
   readonly setTaking: (key: string | null) => void
+  /** The card's sign-in press, drawn on a line that waits for the sign-in. */
+  readonly signIn: SignIn
+  /** The card draws no other sign-in notice, so this line draws what its own press answers. */
+  readonly answersHere: boolean
 }) {
   const [answers, setAnswers] = useState<Readonly<Record<string, TakeOffOutcome>>>({})
   const [open, setOpen] = useState(false)
@@ -464,6 +470,14 @@ function OwedTakeOffsLine({
     </span>
   )
 
+  /* A line that waits for the sign-in carries the press, and what the press answers is drawn under it. */
+  const signInPress = (
+    <span className="send-owed-press">
+      <SignInPress signIn={signIn} />
+    </span>
+  )
+  const signInAnswer = answersHere && signIn.phase.kind !== 'idle' ? <SignInNotice signIn={signIn} className="send-failure" /> : null
+
   if (shown.length === 0) return null
   if (shown.length === 1) {
     const entry = shown[0] as OwedTakeOff
@@ -475,6 +489,7 @@ function OwedTakeOffsLine({
     const failure = view === 'failed' ? (answer?.failure ?? null) : null
     const detail = view === 'failed' ? failure?.message || entry.failure || undefined : undefined
     return (
+      <>
       <Notice
         tone={NOTICE_TONE[view]}
         compact
@@ -508,12 +523,15 @@ function OwedTakeOffsLine({
               states={{
                 offer: <span className="send-owed-press">{press(entry, 'Take It Off TCGplayer')}</span>,
                 failed: <span className="send-owed-press">{press(entry, 'Try again', true)}</span>,
+                ...(view === 'nosession' ? { nosession: signInPress } : {}),
               }}
             />
             {said}
           </>
         }
       />
+      {view === 'nosession' ? signInAnswer : null}
+      </>
     )
   }
 
@@ -528,6 +546,7 @@ function OwedTakeOffsLine({
   const mode = left === 0 ? 'done' : shown.every((entry) => viewOfEntry(entry) === 'nosession') ? 'nosession' : 'several'
   const cards = count(shown.length, 'Card')
   return (
+    <>
     <Notice
       tone={left === 0 ? 'ok' : 'warn'}
       compact
@@ -556,6 +575,7 @@ function OwedTakeOffsLine({
               <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${cards}`}</span>
             </span>
           </Button>
+          {mode === 'nosession' ? signInPress : null}
           {said}
         </>
       }
@@ -581,6 +601,8 @@ function OwedTakeOffsLine({
         })}
       </ul>
     </Notice>
+    {mode === 'nosession' ? signInAnswer : null}
+    </>
   )
 }
 
@@ -1938,16 +1960,17 @@ export function SendCard({
   }
   /* The copies held cards still have for sale, which this press takes off. */
   const heldCopies = owed.held.reduce((sum, card) => sum + card.copies, 0)
-  /* An expired TCGplayer sign-in stops a send or a Refresh, and one press answers it beside Try again (`SignIn.tsx`).
-     One hook for both, so a save answers both; a live read it answered is not drawn as expired again. */
-  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
-  const liveExpired = live.failure !== null && isSignInExpired(live.failure.code) ? live.failure : null
+  /* A missing TCGplayer sign-in stops a send, a Refresh or a take-off, and one press answers it (`SignIn.tsx`).
+     One hook for all, so a save answers all; a live read it answered is not drawn as expired again. */
+  const expired = failure !== null && needsSignIn(failure.code) ? failure : null
+  const liveExpired = live.failure !== null && needsSignIn(live.failure.code) ? live.failure : null
   /* A FETCH ORDERS PRESS THE SIGN-IN STOPPED, answered by the same press beside its own. */
   const fetchExpired = Object.entries(fetches).flatMap(([stamp, one]) =>
-    one.phase === 'failed' && isSignInExpired(one.failure.code) ? [{ stamp, failure: one.failure }] : [],
+    one.phase === 'failed' && needsSignIn(one.failure.code) ? [{ stamp, failure: one.failure }] : [],
   )[0]
   const stopped = expired ?? fetchExpired?.failure ?? liveExpired
-  const signIn = useSignIn(stopped, stopped !== null)
+  const owedStopped = owed.owed.some((entry) => entry.state === 'no_session') ? 'owed' : null
+  const signIn = useSignIn(stopped ?? owedStopped, stopped !== null || owedStopped !== null)
   const [answeredLive, setAnsweredLive] = useState<object | null>(null)
   if (signIn.phase.kind === 'done' && liveExpired !== null && answeredLive !== liveExpired) setAnsweredLive(liveExpired)
   const liveAnswered = liveExpired !== null && (expired !== null || fetchExpired !== undefined || (answeredLive === liveExpired && signIn.phase.kind !== 'done'))
@@ -2436,6 +2459,8 @@ export function SendCard({
           if (key !== null) onPress()
           setTaking(key)
         }}
+        signIn={signIn}
+        answersHere={stopped === null}
       />
       <UnfiledHeld cards={owed.unfiled} />
       {owed.failure === null ? null : (
@@ -2495,13 +2520,16 @@ export function SendCard({
         <SignInNotice
           signIn={signIn}
           className="send-failure"
-          title={`The TCGplayer sign-in has expired, so nothing was ${intent === 'download' ? 'written' : 'sent'}.`}
+          stopped={`nothing was ${intent === 'download' ? 'written' : 'sent'}`}
           code={expired.code}
           detail={expired.message}
           beside={
-            <Button size="sm" icon="refresh" busy={busy} disabled={off || retryHeld} onClick={() => press(intent, only)}>
-              Try again
-            </Button>
+            /* With no saved sign-in a second press stops the same way, so it is offered once one is saved. */
+            isSignInExpired(expired.code) ? (
+              <Button size="sm" icon="refresh" busy={busy} disabled={off || retryHeld} onClick={() => press(intent, only)}>
+                Try again
+              </Button>
+            ) : undefined
           }
           again={
             <Button size="sm" icon="refresh" busy={busy} disabled={off || retryHeld} onClick={() => press(intent, only)}>
@@ -2544,10 +2572,10 @@ export function SendCard({
         <SignInNotice
           signIn={signIn}
           className="send-failure"
-          title="The TCGplayer sign-in has expired, so no orders were fetched."
+          stopped="no orders were fetched"
           code={fetchExpired.failure.code}
           detail={fetchExpired.failure.message}
-          beside={fetchPress}
+          beside={isSignInExpired(fetchExpired.failure.code) ? fetchPress : undefined}
           again={fetchPress}
         />
       )}
@@ -2641,7 +2669,7 @@ export function SendCard({
         <SignInNotice
           signIn={signIn}
           className="send-failure"
-          title={LIVE_EXPIRED}
+          stopped={LIVE_STOPPED}
           code={liveExpired.code}
           detail={liveExpired.message}
           beside={

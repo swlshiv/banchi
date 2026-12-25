@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import type { MatchSweepCard, MatchSweepDetail } from './types'
-import { describeFailure, failureTone, fetchGameExport, previewUrl, serverDidNotAnswer, type Failure } from './server'
+import { describeFailure, failureTone, fetchGameExport, needsSignIn, previewUrl, serverDidNotAnswer, type Failure } from './server'
 import { titleCase } from './CardHero'
 import { NO_REASON, NO_REASON_OFF, TURN_ON_READER, unreadGroup } from './reasons'
 import { Button, EmptyState, Loading, Notice, Sheet, Slot } from './kit'
-import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
+import { SignInNotice, useSignIn } from './SignIn'
 import './ReviewBandSheet.css'
 
 /* THE REVIEW BAND'S SHEETS (`docs/specs/identify-engine-pick.md`, section 10). One sheet per count: waiting for a paid look
@@ -251,7 +251,7 @@ function PriceLists({ cards, lists }: { readonly cards: readonly MatchSweepCard[
   /* A list fetched before a reload is here too, as the server says on each row of its game. */
   const here = new Set([...lists.here, ...cards.flatMap((card) => (card.list_here === true ? [card.game_id] : []))])
   const failure = failed?.failure ?? null
-  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
+  const expired = failure !== null && needsSignIn(failure.code) ? failure : null
   const signIn = useSignIn(expired, expired !== null)
   return (
     <div className="rbs-lists">
@@ -270,7 +270,7 @@ function PriceLists({ cards, lists }: { readonly cards: readonly MatchSweepCard[
         <SignInNotice
           signIn={signIn}
           compact={false}
-          title={`The TCGplayer sign-in has expired, so the ${failed.name} price list was not fetched.`}
+          stopped={`the ${failed.name} price list was not fetched`}
           code={expired.code}
           detail={expired.message}
         />

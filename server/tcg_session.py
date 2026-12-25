@@ -103,10 +103,11 @@ def _label(profile: Profile) -> str:
 
 
 def _chrome_unreadable() -> SessionProblem:
+    # The app shows this too, so it names no terminal. The command adds its own ways (`cli/cmd_session.py`).
     return SessionProblem(
         "chrome_unreadable",
-        "This terminal is not allowed to read Chrome's folder. Allow this terminal under System Settings, "
-        "Privacy & Security, Full Disk Access, or run this from a terminal that can read the folder.",
+        "The Mac did not let Banchi read Chrome's folder. Allow it under System Settings, Privacy & Security, "
+        "Full Disk Access.",
     )
 
 
@@ -244,16 +245,19 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
                 choices=picked,
             )
         if not picked:
+            signed_in, unreadable = _signed_in(everything, now)
+            # A CHOICE HOLDS ONLY PROFILES THAT ARE SIGNED IN. With none, and every file read, none holds a sign-in.
             raise SessionProblem(
-                "unknown_profile",
+                "unknown_profile" if signed_in or unreadable is not None else "no_chrome_login",
                 "No Chrome profile has that name. Profiles: " + ", ".join(_label(p) for p in everything) + ".",
                 exit_code=2,
-                choices=everything,
+                choices=signed_in,
+                unread=unreadable is not None,
             )
         profile = picked[0]
         if not has_login(profile, now):
             others, unreadable = _signed_in([p for p in everything if p != profile], now)
-            why = f"Chrome profile {profile.names()[-1]!r} holds no TCGplayer sign-in."
+            why = f"Chrome profile {shown_name(profile, everything)!r} holds no TCGplayer sign-in."
             if unreadable is not None:
                 why += " Another profile's cookie file could not be read, and it may hold one."
             raise SessionProblem("no_chrome_login", why, choices=others, unread=unreadable is not None)
@@ -326,7 +330,7 @@ def decrypt_value(blob: bytes, key: bytes, host_key: str) -> str:
     except ImportError:
         raise SessionProblem(
             "dependency_missing",
-            "The cipher package `cryptography` is not installed. Run `make venv`, then try again.",
+            "The cipher package `cryptography` is not installed, so Chrome's cookies cannot be read.",
         ) from None
     decryptor = Cipher(algorithms.AES(key), modes.CBC(b" " * 16)).decryptor()
     plain = decryptor.update(blob[3:]) + decryptor.finalize()
@@ -387,7 +391,8 @@ def read_chrome(
     cookies = [entry[1] for entry in best.values()]
     cookies.sort(key=lambda cookie: (-len(cookie.path), cookie.created, cookie.name))
     if not any(cookie.name == TICKET and cookie.value for cookie in cookies):
-        raise SessionProblem("no_chrome_login", "Chrome holds no usable TCGplayer sign-in.")
+        # A ticket is there and no header can carry it, so Chrome is not without a sign-in.
+        raise SessionProblem("unusable_login", "Chrome's TCGplayer sign-in cannot be used.")
     return cookies, notes
 
 

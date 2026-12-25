@@ -300,9 +300,9 @@ copies it by hand. Sign in to TCGplayer in Chrome, then run it. It writes `TCGPL
 by default and has no preview step. `--dry-run` writes nothing. The app rereads `.env` through
 `envfile.get_live`, so nothing restarts. The screens do the same act with a press, **Use Chrome's
 Sign-in** (`docs/design/session-button/`, the mockup of that press, which the owner approved): on
-the expired sign-in's refusal on Orders, on Pricing, on the send card (Send, Download and Refresh)
-and in Review's runs sheet, and before one, in the Add
-Orders sheet, which shows how many days ago the sign-in was saved.
+a sign-in refusal on Orders (the fetch and the count by status), on Pricing (the live read, Refresh Now and the mark-down send), on the send card (Send, Download, Refresh, Fetch Orders and the take-off),
+in the live listings check, at a price list fetch and in the runs sheet (fetch, match and set list), and before one, in the Add
+Orders sheet, which shows how many days ago the sign-in was saved. A refusal for an expired sign-in or for none saved opens with the same words and carries the press (`app/src/SignIn.tsx` `SignInNotice`). Home names one that stopped the live check. After a save the screens read again, and a run that a sign-in stopped is matched again.
 
 - **The source is Chrome.** `server/tcg_session.py` reads every unexpired cookie on
   `tcgplayer.com` or a subdomain from the profile that holds `TCGAuthTicket_Production`. Chrome
@@ -318,7 +318,7 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   The screen says that the pressed profile, under its button's label, is signed out, and offers the
   others as a choice. With none to offer and another profile's cookie file unread, it says the same
   and offers Use a Copied Header (`state: unreadable`). With none to offer and every file read, it
-  says Chrome holds no sign-in.
+  says Chrome holds no sign-in. A name that no profile has offers the signed-in profiles the same way. A sign-in that is there and cannot be used is `unusable_login`, not `no_chrome_login`.
 - **The press and the command also ask before they take a profile they did not expect.** The folder
   of the last save that both hosts confirmed, by either one, is on record. With no profile named, one
   that would take a different profile writes nothing, lists the signed-in ones, and says the one used
@@ -329,7 +329,7 @@ Orders sheet, which shows how many days ago the sign-in was saved.
   keeps Use a Copied Header beside them and, outside the sheet, Use Chrome's Sign-In. A save answers
   the taken profile by its name, or by the choice's label where another profile has that name
   (`server/tcg_session.py` `shown_name`).
-- **A Chrome folder or cookie file the terminal cannot read is `chrome_unreadable`, not `no_chrome`.** The message says to allow the terminal under System Settings, Privacy & Security, Full Disk Access, or to run from a terminal that can read the folder.
+- **A Chrome folder or cookie file that may not be read is `chrome_unreadable`, not `no_chrome`.** The message says to allow it under System Settings, Privacy & Security, Full Disk Access. The command adds that the terminal is what to allow, or to run from a terminal that can read the folder. A refusal names no terminal and no `make` target of its own, since the screens show it; the command adds those.
 - **The decryption is Chrome's on macOS.** A `v10` value is AES-128-CBC with a 16-space IV. The
   key is PBKDF2-HMAC-SHA1 of the Keychain's "Chrome Safe Storage" password, salt `saltysalt`, 1003
   rounds, 16 bytes. A newer Chrome puts SHA-256 of the cookie's host in front of the text, and

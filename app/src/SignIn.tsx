@@ -1,9 +1,11 @@
 /* USE CHROME'S SIGN-IN: the one press that takes the TCGplayer sign-in from Chrome on the Mac and saves it
  * (`docs/design/session-button/`, `server/session_routes.py`). One home for the press, its states and its
- * receipt: every expiry refusal and the Add Orders sheet draw these.
+ * receipt: every refusal a sign-in fixes and the Add Orders sheet draw these. The sentence that such a
+ * refusal opens with is written here alone, so no screen says it without the press.
  *
  * A screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place is
- * answered in every place on that screen. No sign-in value ever reaches this file. */
+ * answered in every place on that screen. A save reads every screen again and asks a stopped match once
+ * more. No sign-in value ever reaches this file. */
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 
@@ -13,10 +15,14 @@ import { SettingsGroup, SettingsOp } from './kit/settings'
 import { count } from './kit/dataRules'
 import { calendarDays, toDate } from './dates'
 import { clearToastAction, toast } from './kit/toast'
+import { afterWrite } from './afterWrite'
+import { askStoppedMatchesAgain } from './autoMatch'
+import { checkAnsweredBySignIn } from './liveCheck'
 import {
   describeFailure,
   failureGotNoAnswer,
   getSession,
+  isSignInExpired,
   noAnswerToast,
   saveSession,
   SELLER_KEY_LINE,
@@ -32,12 +38,12 @@ const MAC_ONLY = 'Works on the Mac only, where Chrome holds the sign-in.'
 const KEYCHAIN = 'If the Mac asks about Chrome Safe Storage, enter the Mac’s password and choose Allow.'
 const TCGPLAYER = 'https://store.tcgplayer.com/'
 
-/** What an expired sign-in stopped, where the live read is what failed. */
-export const LIVE_EXPIRED = 'The TCGplayer sign-in has expired, so Banchi could not read what is live.'
+/** What the sign-in stopped, where the live read is what failed. */
+export const LIVE_STOPPED = 'Banchi could not read what is live'
 
-/** The two codes that mean the saved TCGplayer sign-in has expired. */
-export function isSignInExpired(code: string): boolean {
-  return code === 'order_session_expired' || code === 'tcg_session_expired'
+/** What a refusal a sign-in fixes says: why, then what it stopped. */
+function signInTitle(code: string, stopped: string): string {
+  return `${isSignInExpired(code) ? 'The TCGplayer sign-in has expired' : 'No TCGplayer sign-in is saved'}, so ${stopped}.`
 }
 
 type Source = 'chrome' | 'clipboard'
@@ -120,7 +126,14 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
       setPhase({ kind: 'working' })
       void (async () => {
         try {
-          const answer = await saveSession(source, profile?.folder)
+          /* WHAT THE MISSING SIGN-IN STOPPED IS TRIED AGAIN ONCE ONE IS SAVED: the screens read again (`afterWrite`), a
+             stopped match is asked once more, and Home stops naming the old check. */
+          const answer = await afterWrite(async () => {
+            const saved = await saveSession(source, profile?.folder)
+            askStoppedMatchesAgain()
+            checkAnsweredBySignIn()
+            return saved
+          })
           setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
           setPhase({ kind: 'done', answer })
           savedToast(answer, () => void undo())
@@ -142,7 +155,8 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
   return { phase, status, off, working: phase.kind === 'working', press, reset }
 }
 
-function KeyPress({ signIn }: { readonly signIn: SignIn }) {
+/** The press alone, for a line that already says why. What it answers is drawn by a `SignInNotice` with nothing stopped. */
+export function SignInPress({ signIn }: { readonly signIn: SignIn }) {
   const why = useId()
   const tip = useTip(MAC_ONLY)
   if (signIn.off) {
@@ -299,12 +313,13 @@ function refused(failure: Failure, source: Source, pressed: string | undefined):
 }
 
 /**
- * One expiry refusal and every state of the press that answers it. `sheet` is the Add Orders sheet, where
- * the row is the press: nothing draws until a press answers, or `title` says a fetch there was refused.
+ * One refusal that a sign-in fixes and every state of the press that answers it. `stopped` is what the refusal
+ * stopped, and the title is made from it and `code`. `sheet` is the Add Orders sheet, where the row is the
+ * press: nothing draws until a press answers, or `stopped` says a fetch there was refused.
  */
 export function SignInNotice({
   signIn,
-  title,
+  stopped,
   code,
   detail,
   again,
@@ -314,8 +329,8 @@ export function SignInNotice({
   className,
 }: {
   readonly signIn: SignIn
-  /** What the expiry stopped, or undefined where nothing was refused yet. */
-  readonly title?: string
+  /** What the missing sign-in stopped, as the end of a sentence, or undefined where nothing was refused yet. */
+  readonly stopped?: string
   readonly code?: string
   readonly detail?: string
   /** The press the refusal stopped, under its own name, offered once a save lands. */
@@ -327,6 +342,7 @@ export function SignInNotice({
   readonly className?: string
 }) {
   const { phase, off } = signIn
+  const title = stopped === undefined || code === undefined ? undefined : signInTitle(code, stopped)
   /* A sheet is narrow: the compact grid would squeeze the sentence to a word a line. */
   const shared = { compact: compact && !sheet, className }
 
@@ -357,7 +373,7 @@ export function SignInNotice({
         action={
           sheet ? undefined : (
             <>
-              <KeyPress signIn={signIn} />
+              <SignInPress signIn={signIn} />
               {beside}
             </>
           )
@@ -371,7 +387,7 @@ export function SignInNotice({
   if (phase.kind === 'working') {
     if (sheet) return <Notice {...shared} tone="info" title={KEYCHAIN} />
     return (
-      <Notice {...shared} tone="warn" title={title} code={code} detail={detail} action={<KeyPress signIn={signIn} />}>
+      <Notice {...shared} tone="warn" title={title} code={code} detail={detail} action={<SignInPress signIn={signIn} />}>
         Reading Chrome on the Mac. {KEYCHAIN}
       </Notice>
     )
@@ -379,7 +395,7 @@ export function SignInNotice({
 
   if (phase.kind === 'failed') {
     const said = refused(phase.failure, phase.source, phase.pressed)
-    const key = sheet ? null : <KeyPress signIn={signIn} />
+    const key = sheet ? null : <SignInPress signIn={signIn} />
     const presses =
       said.presses === 'profiles' ? (
         <>
@@ -434,7 +450,7 @@ export function SignInNotice({
       action={
         sheet ? undefined : (
           <>
-            <KeyPress signIn={signIn} />
+            <SignInPress signIn={signIn} />
             {beside}
           </>
         )

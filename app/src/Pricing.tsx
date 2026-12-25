@@ -51,6 +51,8 @@ import {
   getRun,
   getRuns,
   photoUrl,
+  isSignInExpired,
+  needsSignIn,
   type Failure,
   failureTone,
   refusalToast,
@@ -87,7 +89,7 @@ import { WITHHOLD_KEYS, WITHHOLD_LABELS, WITHHOLD_REASONS, type WithholdReason }
 import { FLAT_KEY, subThresholdSkus } from './readiness'
 import { isWithheld, rowShare, runChip } from './standing'
 import { TrendCell, type KeptTrend, type TrendRead } from './PriceTrend'
-import { PricesAsOf, asOfOf, usePricesRefresh } from './PricesAsOf'
+import { PricesAsOf, asOfOf, signInStep, usePricesRefresh } from './PricesAsOf'
 import { afterWrite, corpusKind, sendKind, useRereadOnWrite, type WriteKind } from './afterWrite'
 import { ClearPrices } from './ClearPrices'
 import { runBoxLabel } from './runScope'
@@ -154,7 +156,7 @@ import { count } from './kit/dataRules'
 import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useLeaveWarning } from './useLeaveWarning'
-import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
+import { LIVE_STOPPED, SignInNotice, useSignIn } from './SignIn'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
 
 /* #/pricing — THE HAND-PRICING WORKLIST (D86), REBUILT TO THE OWNER'S RE-INTERVIEW (D277).
@@ -3517,9 +3519,17 @@ export function Pricing() {
   const [liveSettings, setLiveSettings] = useState(false)
   const [liveBusy, setLiveBusy] = useState(false)
   const [liveFailure, setLiveFailure] = useState<Failure | null>(null)
-  /* An expired TCGplayer sign-in stops the live read, and one press answers it (`SignIn.tsx`). */
-  const liveExpired = liveFailure !== null && isSignInExpired(liveFailure.code) ? liveFailure : null
-  const signIn = useSignIn(liveFailure, liveExpired !== null)
+  /* A missing TCGplayer sign-in stops the live read, a refresh or a mark-down send, and one press answers each
+     (`SignIn.tsx`). Each new press puts it back to idle. */
+  const liveExpired = liveFailure !== null && needsSignIn(liveFailure.code) ? liveFailure : null
+  const refreshStopped = signInStep(refresh.state)
+  const shipStopped = stamp === null ? undefined : pressTroubles.get(stamp)
+  const signIn = useSignIn(
+    liveFailure ?? (refreshStopped === null ? null : `${refreshStopped.code}/${refreshStopped.at}`),
+    liveExpired !== null || refreshStopped !== null || (shipStopped !== undefined && !('unwritten' in shipStopped) && needsSignIn(shipStopped.code)),
+  )
+  const { reset: resetSignIn } = signIn
+  const lastAsk = useRef<readonly [LiveAsk, File | null] | null>(null)
   const newest = markdowns?.find((one) => one.stamp === stamp) ?? markdowns?.[0] ?? null
 
   /** READ WHAT IS LIVE AGAIN: fetch the live export, then write a new read with these settings.
@@ -3527,6 +3537,8 @@ export function Pricing() {
    *  Mark-down sheet's two presses, as one (D277, Q6). */
   const readLive = useCallback(
     async (ask: LiveAsk, file: File | null) => {
+      lastAsk.current = [ask, file]
+      resetSignIn()
       setLiveBusy(true)
       setLiveFailure(null)
       try {
@@ -3555,7 +3567,7 @@ export function Pricing() {
         setLiveBusy(false)
       }
     },
-    [readView, reload],
+    [readView, reload, resetSignIn],
   )
 
   /* ------------------------------------------------------------------------ the chrome */
@@ -3651,6 +3663,17 @@ export function Pricing() {
       },
       null,
     )
+  /* TRY AGAIN ASKS THE READ THAT FAILED, with its own settings and file. */
+  const retryRead = () => {
+    const last = lastAsk.current
+    if (last === null) readAgain()
+    else void readLive(...last)
+  }
+  const retryReadPress = (
+    <Button size="sm" icon="refresh" busy={liveBusy} disabled={liveBusy} onClick={retryRead}>
+      Try Again
+    </Button>
+  )
   /* WITH NO NEW COPY ON THE LIST, THE READ IS THE RULE LINE: its words, and its own Change. With new
      copies the rule line is the rule's, and the read keeps a line of its own beneath it. */
   const readOnly = readView || (loaded.length === 0 && sheet !== null)
@@ -3843,6 +3866,7 @@ export function Pricing() {
   const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && !barKept))
 
   const startPress = (press: 'sending' | 'writing') => {
+    resetSignIn()
     setLinkHeld(wroteUpload)
     pushedOn.current = stamp
     setPush(press)
@@ -3886,6 +3910,28 @@ export function Pricing() {
         title="These prices could not be written, so nothing was sent."
         detail={pressTrouble.unwritten}
         compact
+      />
+    ) : pressTrouble !== null && needsSignIn(pressTrouble.code) ? (
+      <SignInNotice
+        signIn={signIn}
+        className="pricing-send-trouble"
+        stopped={pressTrouble.step === 'send' ? 'nothing was sent' : 'nothing was written'}
+        code={pressTrouble.code}
+        detail={pressTrouble.message}
+        beside={
+          pushable.length === 0 ? undefined : (
+            <Button size="sm" icon="refresh" busy={push !== 'idle'} disabled={push !== 'idle' || tableLanding} onClick={() => startPress(pressTrouble.press)}>
+              Try Again
+            </Button>
+          )
+        }
+        again={
+          pushable.length === 0 ? undefined : (
+            <Button size="sm" icon="refresh" busy={push !== 'idle'} disabled={push !== 'idle' || tableLanding} onClick={() => startPress(pressTrouble.press)}>
+              Try Again
+            </Button>
+          )
+        }
       />
     ) : pressTrouble !== null ? (
       <FailureNotice
@@ -4079,14 +4125,12 @@ export function Pricing() {
       {liveFailure === null ? null : liveExpired !== null ? (
         <SignInNotice
           signIn={signIn}
-          title={LIVE_EXPIRED}
+          stopped={LIVE_STOPPED}
           code={liveExpired.code}
           detail={liveExpired.message}
-          again={
-            <Button size="sm" icon="refresh" onClick={() => setLiveSettings(true)}>
-              Try Again
-            </Button>
-          }
+          /* With no saved sign-in the read may also pass by itself, so its Try Again stays beside the press. */
+          beside={isSignInExpired(liveExpired.code) ? undefined : retryReadPress}
+          again={retryReadPress}
         />
       ) : (
         /* A sentence no server wrote is read in the open, with no "What the server said" around it. */
@@ -4097,7 +4141,7 @@ export function Pricing() {
           detail={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
           busy={liveBusy}
           retryLabel="Try Again"
-          onRetry={() => setLiveSettings(true)}
+          onRetry={retryRead}
         >
           {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
         </Retry>
@@ -4193,7 +4237,21 @@ export function Pricing() {
               narrow={narrow}
             />
           )
-          return readView ? moves : <PricesAsOf state={refresh.state} refused={refresh.refused} onPress={refresh.press}>{moves}</PricesAsOf>
+          return readView ? (
+            moves
+          ) : (
+            <PricesAsOf
+              signIn={signIn}
+              state={refresh.state}
+              refused={refresh.refused}
+              onPress={(force) => {
+                resetSignIn()
+                refresh.press(force)
+              }}
+            >
+              {moves}
+            </PricesAsOf>
+          )
         })()}
         {ruleLine}
         {valueLine === null || readView ? null : (
@@ -4461,7 +4519,7 @@ export function Pricing() {
         failure={liveFailure}
         signInRefusal={
           liveExpired === null ? null : (
-            <SignInNotice signIn={signIn} title={LIVE_EXPIRED} code={liveExpired.code} detail={liveExpired.message} compact={false} />
+            <SignInNotice signIn={signIn} stopped={LIVE_STOPPED} code={liveExpired.code} detail={liveExpired.message} compact={false} />
           )
         }
         cheap={cheapRows.length}

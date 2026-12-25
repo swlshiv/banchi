@@ -15,8 +15,9 @@ import type { ReactNode } from 'react'
 import { Button, Icon } from './kit'
 import { absoluteDate, clockTime } from './dates'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
-import { describeFailure, getPricesRefresh, gotNoAnswer, startPricesRefresh } from './server'
-import type { PricesRefreshState } from './types'
+import { describeFailure, getPricesRefresh, gotNoAnswer, needsSignIn, startPricesRefresh } from './server'
+import { SignInNotice, type SignIn } from './SignIn'
+import type { PricesRefreshState, RefreshStep } from './types'
 import './PricesAsOf.css'
 
 /** How often a running refresh is asked where it is. */
@@ -120,26 +121,39 @@ function failureOf(state: PricesRefreshState): string {
   return 'The refresh did not finish.'
 }
 
+/** The step of a failed refresh that a fresh TCGplayer sign-in fixes, or null. */
+export function signInStep(state: PricesRefreshState | null): RefreshStep | null {
+  if (state?.state !== 'failed') return null
+  return Object.values(state.note?.steps ?? {}).find((step) => step !== undefined && !step.ok && needsSignIn(step.code ?? '')) ?? null
+}
+
 export function PricesAsOf({
+  signIn,
   state,
   refused,
   onPress,
   children,
 }: {
   readonly children?: ReactNode
+  /** The screen's sign-in press, drawn where the sign-in stopped the refresh. */
+  readonly signIn: SignIn
   readonly state: PricesRefreshState | null
   readonly refused: string | null
   readonly onPress: (force: boolean) => void
 }) {
   const running = state?.state === 'running'
   const failed = refused !== null || state?.state === 'failed'
+  const stopped = refused === null ? signInStep(state) : null
+  /* The nightly sweep of the price history can stop early beside a good refresh, and nothing else then says so. */
+  const historyStopped = state?.note?.steps?.['archive']?.ok === false
   const at = asOfOf(state)
   const today = at !== null && new Date(at * 1000).toDateString() === new Date().toDateString()
   /* A SKIP NO PRESS MADE (the nightly job's) leaves the server's state at rest, so its note alone puts the sentence here. A skip because another refresh was doing the work is not drawn. */
   const skipped = !failed && !running && state?.note?.skipped?.busy !== true ? (state?.note?.skipped?.message ?? '') : ''
-  const warned = failed || skipped !== ''
+  const atRest = skipped !== '' ? skipped : historyStopped ? 'The price history read stopped early. What it read so far is kept.' : ''
+  const warned = failed || (!running && atRest !== '')
   /* THE OLD PANEL'S FACTS (price moves, the daily read, the trends read) ARE THE CHILDREN, so this is the one block that says how fresh things are. */
-  const line = failed ? (refused ?? (state === null ? '' : failureOf(state))) : running && state !== null ? stepsLine(state) : skipped
+  const line = failed ? (refused ?? (state === null ? '' : failureOf(state))) : running && state !== null ? stepsLine(state) : atRest
   return (
     <section className="pricesasof" aria-label="Prices as of" data-state={failed ? 'failed' : running ? 'running' : 'rest'}>
       <div className="pricesasof-head">
@@ -157,7 +171,9 @@ export function PricesAsOf({
       </div>
       {/* THE LINE IS DRAWN ONLY WHILE A RUN GOES, HAS FAILED OR WAS SKIPPED: a block with nothing to say
           keeps no empty band. */}
-      {warned || running ? (
+      {stopped !== null ? (
+        <SignInNotice signIn={signIn} stopped="the prices were not refreshed" code={stopped.code} detail={stopped.message} />
+      ) : warned || running ? (
         <p className="pricesasof-read" data-failed={warned ? 'true' : undefined} aria-live="polite">
           {warned ? <Icon name="alert" size={14} /> : null}
           <span className="pricesasof-read-text">{line}</span>

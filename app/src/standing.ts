@@ -111,7 +111,15 @@ export type StandingInput = {
   readonly statusRereading?: boolean
   /** The Runs panel offers the run list's press, so the line that is about the run list offers no second one. */
   readonly runsPanelOffers?: boolean
+  /** The live check stopped for want of a TCGplayer sign-in: the saved one expired, or none is saved. */
+  readonly signIn?: 'expired' | 'missing' | null
 }
+
+/** The sign-in line: its words as the line itself, and as a line behind a rank above it. */
+const SIGN_IN_WORDS = {
+  expired: { say: ' — the TCGplayer sign-in has expired. Sign in again on Pricing.', behind: 'The TCGplayer sign-in has expired' },
+  missing: { say: ' — no TCGplayer sign-in is saved. Sign in on Pricing.', behind: 'No TCGplayer sign-in is saved' },
+} as const
 
 /** Said behind every line that counts while the run list is unread: no count holds a run that waits for its match. */
 const RUNS_UNREAD = 'The run list could not be read, so a run may still wait for its match'
@@ -361,7 +369,9 @@ function rankOf(input: StandingInput): Standing | null {
      DRAWS BEHIND THE LINE, ranks 5 and 6 too, which draw their own list. */
   const runsUnread: string[] = input.runsFailed && runs === null ? [RUNS_UNREAD] : []
   const unread: string[] = bookFailed ? [PRICES_UNREAD, ...runsUnread] : runsUnread
-  const behind: string[] = [...unread]
+  /* A rank above the sign-in's own names it behind the line. Every rank below that one speaks only without it. */
+  const signIn = input.signIn == null ? null : SIGN_IN_WORDS[input.signIn]
+  const behind: string[] = signIn === null ? [...unread] : [...unread, signIn.behind]
   const add = (figure: number | null, label: string, when: boolean) => {
     if (when) behind.push(figure === null ? label : `${figure.toLocaleString()} ${label}`)
   }
@@ -442,6 +452,23 @@ function rankOf(input: StandingInput): Standing | null {
       href: '#/review',
       kbd: ',Q',
       behind,
+      problem,
+      running: live !== null && live.length > 0,
+    }
+  }
+
+  /* 3a — the sign-in the automatic live check found dead. Nothing is sent or fetched until it is saved again, and
+          the press is on Pricing. */
+  if (signIn !== null) {
+    return {
+      key: 'signin',
+      tone: 'warn',
+      icon: 'alert',
+      lead: 'Waiting on you',
+      say: [t(signIn.say)],
+      href: '#/pricing',
+      kbd: ',P',
+      behind: unread,
       problem,
       running: live !== null && live.length > 0,
     }
