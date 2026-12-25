@@ -1417,27 +1417,36 @@ def check_selection_forms_equal_the_scan(checks: Checks) -> None:
 
 
 def check_stray_photograph_takes_the_scan(checks: Checks) -> None:
-    """A photograph no card owns sends a drawer, id, section, game, keys or run term to the scan, and the answer is the scan's:
-    the stray is in it, because its sidecar claims card 3/1's position, a key of the run and of the keys term, and the scan
-    judges by the sidecar."""
+    """A photograph no card owns sends a drawer, id, section, game, keys or run term to the scan. A stray whose sidecar claims a
+    position a card holds (3/1, a key of the run and of the keys term) takes no part: the answer is the cards' own photographs,
+    one for each position. A stray at a position no card holds is still a card."""
     checks.note("")
-    checks.note("STRAY PHOTOGRAPH — one photograph no card owns sends a drawer, id, section, game, keys or run term to the scan")
+    checks.note("STRAY PHOTOGRAPH — a stray never takes a place a card holds, and one at a free place is still read")
+    free = _digest("9")
     with run_folder() as run, isolated_home(run):
         home = files.home()
         bids, keys = _clean_world(300)
         photos.write(STRAY, photograph())
         photos.write_sidecar(STRAY, photos.claims_payload(3, 1, {}))
         stray = str(photos.path(STRAY).relative_to(home))
+        photos.write(free, photograph())
+        photos.write_sidecar(free, photos.claims_payload(3, 999, {}))
+        free_view = ("3/999", str(photos.path(free).relative_to(home)))
+        checks.ok(photos.path(STRAY).is_file() and "3/1" in keys, "16. the fixture: the stray is on disk and claims a card's place")
         run_keys = _run_keys_of(keys)
         for payload in (
             {"box": [3]}, {"box": [3, 5]}, {"bid": [bids[3]]}, {"game": "pokemon"}, {"box": [3], "section": 1},
             {"keys": keys[:5]}, {"box": [3], "keys": keys[:5]}, {"run": RUN_NAME}, {"run": RUN_NAME, "box": [3]},
         ):
-            want = _full_scan(selection_mod.parse(dict(payload)), home, run_keys)
-            checks.equal([p for _, p in want if p == stray], [stray], f"16. the fixture: the scan keeps the stray for {payload}")
+            want = [view for view in _full_scan(selection_mod.parse(dict(payload)), home, run_keys) if view[1] != stray]
             got, counts = _resolve_counted(payload, run_keys)
+            seen = _view(got, home)
             checks.equal(counts["scan"], 1, f"16. {payload} with a stray photograph makes one sidecar.scan")
-            checks.equal(_view(got, home), want, f"16. {payload} with a stray photograph answers as the scan does")
+            checks.equal([p for _, p in seen if p == stray], [], f"16. {payload}: the stray on a card's place is not read")
+            checks.equal(sorted(key for key, _ in seen), sorted({key for key, _ in seen}), f"16. {payload}: no place is read twice")
+            checks.equal([v for v in seen if v != free_view], [v for v in want if v != free_view], f"16. {payload}: every card's own photograph is read")
+        got, _ = _resolve_counted({"box": [3]}, run_keys)
+        checks.ok(free_view in _view(got, home), "16. a stray at a place no card holds is still read")
 
 
 def check_no_store_takes_the_scan(checks: Checks) -> None:

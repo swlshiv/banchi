@@ -1090,15 +1090,12 @@ def _sold_by_sku(skus) -> Dict[str, int]:
     """Copies marked sold, per named SKU, now: a receipt's record of the shelf at its press
     (`sold_before`). No check measures from it; each sale is counted by its own time (`_sold_since`).
 
-    ONE INDEXED READ PER SKU (`Inventory.positions_for_sku`), never a walk of every card: the
+    ONE INDEXED READ PER SKU (`Inventory.sale_stamps`), never a walk of every card: the
     send names its SKUs, and a full-table read is not
     free here (it materialises every card).
     """
     inventory = Store().read().inventory
-    return {
-        sku: sum(1 for card in inventory.positions_for_sku(sku) if card.state == master.SOLD)
-        for sku in skus
-    }
+    return {sku: len(inventory.sale_stamps(sku)) for sku in skus}
 
 
 def _take_back(copies: Dict[str, int], stamp: str, by: str) -> int:

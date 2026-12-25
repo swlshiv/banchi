@@ -5033,7 +5033,7 @@ function SheetPhoto({ name, place }: { name: string; place: MergedSku['positions
   const [broken, setBroken] = useState(false)
   const url = photoUrl(place?.box ?? 0, place?.index ?? 0, place)
   if (url === null) {
-    return <AbsentPhotoNote sentence={noPhotoSentence(place?.cid, null)} at={place === null ? null : { box: place.box, cid: place.cid }} />
+    return <AbsentPhotoNote sentence={noPhotoSentence(place?.cid, undefined)} at={place === null ? null : { box: place.box, cid: place.cid }} />
   }
   if (broken) return <AbsentPhotoNote sentence={ABSENT_SENTENCE} icon="alert" at={place === null ? null : { box: place.box, cid: place.cid }} />
   return <img src={url} alt={name} onError={() => setBroken(true)} />

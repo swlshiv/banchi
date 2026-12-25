@@ -1274,9 +1274,10 @@ function InventoryWalk({
     )
 
   /* THE BAND'S FIGURES: only for the group that holds the selected card, so a stale group from the
-     card the walk just left never labels the new one. */
+     card the walk just left never labels the new one. None for a moved card's old place: the move
+     took the SKU with it, so its group's On Hand does not count the card that left. */
   const figures: HeroFigures | null =
-    heroGroup === null || selected === null || !heroGroup.copies.some((copy) => copy.key === selected.key)
+    heroGroup === null || selected === null || selected.card.state === 'moved' || !heroGroup.copies.some((copy) => copy.key === selected.key)
       ? null
       : {
           group: heroGroup,

@@ -5417,11 +5417,8 @@ def check_send_hazards(checks: Checks) -> None:
                 send_routes._write(directory, record)
                 _age_receipt(stamp)
                 # The first check's commit fails. The next check must still be able to close it.
-                with _store_commit_fails() as commits_failed:
-                    try:
-                        send_routes.do_live_check({})
-                    except BaseException:  # noqa: BLE001 — the disk error is the stop itself
-                        pass
+                with _store_commit_fails() as commits_failed, contextlib.suppress(BaseException):
+                    send_routes.do_live_check({})
                 checks.ok(bool(commits_failed), "PRECONDITION: the first check's store commit failed")
                 send_routes.do_live_check({})
                 checks.equal(
@@ -5443,7 +5440,7 @@ def check_send_hazards(checks: Checks) -> None:
             )
             if isinstance(stop, _Died):
                 checks.equal(
-                    _route_refusal(lambda: send_routes.do_send({
+                    _route_refusal(lambda run_dir=run_dir: send_routes.do_send({
                         "runs": [run_dir.name], "quantities": {ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0},
                         "confirm": True, "prices": [{"sku": ARTICUNO_SKU, "price": "30.00", "was": "22.03"}],
                     })),

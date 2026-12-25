@@ -41,7 +41,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Codes.tsx` — The code-card screen: read a box's QRs into the ledger, see the two lanes C11 tiers the pile into, and hand a lane's codes to a buyer against a named order.
   - Decisions: `D14`, `D70`, `D259`, `D218`, `D272`, `D271`, `D270`, `D172`, `D20`, `D24`, `D33`, `D56`
 - `app/src/DeletedBoxes.tsx` — Inventory's deleted boxes shelf (D134 point `5`), which replaced the tab.
-  - Decisions: `D134`, `D26`, `D31`, `D132`, `D196`, `D259`, `D313`
+  - Decisions: `D134`, `D26`, `D31`, `D132`, `D145`, `D196`, `D259`, `D313`
 - `app/src/Fulfillment.css` — The generous `24`-`64` end of the one system, two densities.
   - Decisions: `D275`, `D218`, `D212`, `D93`, `D97`, `D10`, `D313`, `D5`, `D329`, `D50`
 - `app/src/Fulfillment.tsx` — The Fulfiller's whole product: cards to pull in box-walk order, a photo confirm before each pull, and a one-tap mark-sold with an undo window.

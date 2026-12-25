@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import type { BoxRecord, SectionDetail, SectionMoveBatchResult } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { settleMotion } from './motionSettled'
+import { afterPaint, settleMotion } from './motionSettled'
 import { sealEveryTest, stubStore } from './shell'
 import { setViewport } from './phoneSwitch'
 
@@ -96,6 +96,13 @@ async function openShelf(page: Page, result: SectionMoveBatchResult = RESULT, bo
   return sent
 }
 
+/** From here the boxes read as moved: their digests differ from the ones Layout read, so the read after an Undo with no
+ *  answer does not show that the cards are back. */
+async function stubMovedBoxes(page: Page): Promise<void> {
+  const moved = BOXES.map((entry) => ({ ...entry, content_digest: `moved-${entry.box}` }))
+  await page.route(/\/boxes(\?.*)?$/, (route) => route.fulfill({ json: { boxes: moved, facets: { games: [], sets: {}, rarities: {} } } }))
+}
+
 test('read-only: every box is drawn horizontally, Back/Front replaces the sentence, no money, no grip', async ({ page }) => {
   await openShelf(page)
   const first = page.locator('.shelf-box').first()
@@ -164,6 +171,13 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
   await undo.click()
   await expect(page.getByRole('alert')).toBeVisible()
   expect(await box()).toEqual(before)
+  /* The answer opens under the receipt's presses, so it covers none of the work list above them. */
+  const gap = await page.evaluate(
+    () =>
+      document.querySelector('.shelf-answer')!.getBoundingClientRect().top -
+      document.querySelector('.shelf-receipt-actions')!.getBoundingClientRect().bottom,
+  )
+  expect(gap, 'the answer starts below the receipt’s presses').toBeGreaterThanOrEqual(0)
   /* The layout did save; only the undo was refused. */
   /* The sentence in sight, not the server's words behind "What the server said". */
   const said = page.locator('.shelf-receipt .bn-notice-text')
@@ -171,7 +185,8 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
   await expect(said).toContainText('The move was not undone.')
 
   /* A lost reply or a 5xx may have applied the undo, so only an answered refusal may say it did not. A refusal stands between
-     the two, so each has to change the sentence itself. */
+     the two, so each has to change the sentence itself. The boxes read as moved, so no answer is settled by the read. */
+  await stubMovedBoxes(page)
   const unconfirmed = 'The store did not confirm the undo. Check the boxes before you press Undo again.'
   for (const [next, sentence] of [['lost', unconfirmed], [refused, 'The move was not undone.'], [failed, unconfirmed]] as const) {
     answer = next
@@ -180,6 +195,96 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
   }
   await expect(said, 'an unanswered Undo claims that nothing was undone').not.toContainText('was not undone')
 })
+
+test('a failed map Undo says the map is current only after the re-read', async ({ page }) => {
+  await openShelf(page)
+  await draftOneMove(page)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  const undo = page.getByRole('button', { name: /Undo/ })
+  await expect(undo).toBeVisible()
+
+  await page.route(/\/boxes\/sections\/undo$/, (route) =>
+    route.fulfill({ status: 500, json: { error: { code: 'server_error', message: 'The server failed.' } } }),
+  )
+  let release = (): void => {}
+  const held = new Promise<void>((done) => (release = done))
+  let asked = 0
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    asked += 1
+    await held
+    await route.fallback()
+  })
+  await undo.click()
+  await expect.poll(() => asked, 'the map reads the boxes again').toBeGreaterThan(0)
+  await afterPaint(page)
+  await expect(page.getByRole('alert'), 'no answer is drawn while the re-read is out').toHaveCount(0)
+
+  release()
+  /* The boxes read as before the move, so it was undone: no work list is left to carry out, no Undo, and no answer
+     names a second press. */
+  await expect(page.locator('.shelf-receipt')).toContainText('Put back.')
+  await expect(page.locator('.shelf-receipt-steps')).toHaveCount(0)
+  await expect(undo).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+/* The read after a lost Undo can fail too. The old map and the steps for the hands still stand then, so the words that
+   the map may be out of date, and their press, stand by the Undo: the toolbar is a screen and more above it. */
+test('a map Undo with no answer, whose read fails too, offers to read the boxes beside it, in view', async ({ page }) => {
+  const filler = Array.from({ length: 14 }, (_, i) => box(10 + i, `Filler ${i + 1}`, [section(1, null, 20)]))
+  await setViewport(page, { width: 1440, height: 600 })
+  await openShelf(page, RESULT, [...BOXES, ...filler])
+  await draftOneMove(page)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  const undo = page.getByRole('button', { name: /Undo/ })
+  await expect(undo).toBeVisible()
+
+  let down = true
+  await page.route(/\/boxes\/sections\/undo$/, (route) => route.abort('connectionfailed'))
+  await page.route(/\/boxes(\?.*)?$/, (route) => (down ? route.abort('connectionfailed') : route.fallback()))
+  await undo.click()
+  const again = page.getByRole('button', { name: /^try again$/i })
+  await expect(page.locator('.shelf-receipt')).toContainText('did not confirm the undo')
+  await expect(page.getByText('this map may be out of date', { exact: false }), 'the old map is not named as old in view').toBeInViewport()
+  await expect(again, 'the failed read is said at two places').toHaveCount(1)
+  await expect(again, 'the press that reads the boxes is out of view').toBeInViewport()
+
+  /* The boxes read as before the move, so it was undone, and no step for the hands is left. */
+  down = false
+  await again.click()
+  await expect(page.locator('.shelf-receipt')).toContainText('Put back.')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+for (const outcome of ['got no answer and the move stands', 'is refused as already undone'] as const) {
+  test(`a map Undo that ${outcome}: the receipt says what the store holds`, async ({ page }) => {
+    await openShelf(page)
+    await draftOneMove(page)
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    const undo = page.getByRole('button', { name: /Undo/ })
+    await expect(undo).toBeVisible()
+    const stands = outcome === 'got no answer and the move stands'
+    await page.route(/\/boxes\/sections\/undo$/, (route) =>
+      stands ? route.abort() : route.fulfill({ status: 409, json: { error: { code: 'move_undone', message: 'That move was already undone.' } } }),
+    )
+    let reads = 0
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && new URL(request.url()).pathname === '/boxes') reads += 1
+    })
+    await stubMovedBoxes(page)
+    await undo.click()
+    await expect.poll(() => reads, 'the map reads the boxes again').toBeGreaterThan(0)
+    if (stands) {
+      await expect(page.getByRole('alert')).toContainText('The store did not confirm the undo. Check the boxes before you press Undo again.')
+      await expect(page.locator('.shelf-receipt')).toContainText('1 change to make.')
+      await expect(undo).toBeVisible()
+    } else {
+      await expect(page.locator('.shelf-receipt')).toContainText('Already undone.')
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      await expect(undo).toHaveCount(0)
+    }
+  })
+}
 
 /* `do_undo_section_move` answers `move_undone` when the move is already back, which is what a second press meets after a
    reply was lost. */
@@ -196,6 +301,9 @@ for (const press of ['the button', 'the U key'] as const) {
     await page.getByRole('button', { name: 'Confirm' }).click()
     const receipt = page.locator('.shelf-receipt')
     const undo = page.getByRole('button', { name: /Undo/ })
+    await expect(undo).toBeVisible()
+    /* The boxes read as moved, so the read after the lost reply does not settle the receipt by itself. */
+    await stubMovedBoxes(page)
     await undo.click()
     await expect(receipt.locator('.bn-notice-text'), 'the lost reply is not said').toContainText('The store did not confirm the undo.')
     await expect(receipt.locator('.shelf-receipt-steps'), 'the hand steps are not drawn before the second press').toHaveCount(1)
@@ -254,8 +362,9 @@ test('Layout enters edit mode; a queued drop writes nothing until Confirm, which
   expect(sent[1]).toEqual({ path: '/boxes/sections/undo', body: { move: 'm1' } })
 })
 
-/* A CONFIRM THE SERVER FAILS WITH A 5XX STILL RE-READS THE SHELF. `BoxShelf.tsx`'s `confirm` loads in a `finally`, so this
-   holds on main already: it is a guard on that finally, not a red. The count is of GET /boxes sent after the POST. */
+/* A CONFIRM THE SERVER FAILS WITH A 5XX STILL RE-READS THE SHELF. The count is of GET /boxes sent after the POST. That
+   read can fail too: the map is then the one from before the Confirm, so nothing may call it what the store holds, or a
+   saved move reads as not saved and the cards are never moved by hand. */
 test('a Confirm the server fails with a 5xx still re-reads the shelf', async ({ page }) => {
   await openShelf(page)
   let posts = 0
@@ -277,6 +386,69 @@ test('a Confirm the server fails with a 5xx still re-reads the shelf', async ({ 
   await page.getByRole('button', { name: 'Confirm' }).click()
   await expect.poll(() => posts, 'the Confirm reached the server').toBe(1)
   await expect.poll(() => reads, { message: 'the Confirm that failed with a 5xx is followed by a shelf read: no GET /boxes reached the server after it' }).toBeGreaterThan(before)
+  /* It may have saved: the words say it is not confirmed, and the draft is gone, so it is not sent a second time. */
+  await expect(page.getByRole('alert')).toContainText('did not confirm the layout')
+  await expect(page.getByRole('alert')).not.toContainText('did not save')
+  await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0)
+  await expect(page.getByRole('alert')).toContainText('open each box you changed')
+  /* It stands over the first box row, which it tells the person to read, so it closes. */
+  await page.getByRole('alert').getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+
+  await draftOneMove(page)
+  let release = (): void => {}
+  const held = new Promise<void>((done) => (release = done))
+  let down = true
+  let asked = 0
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    if (!down) return route.fallback()
+    asked += 1
+    await held
+    await route.fulfill(failed)
+  })
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect.poll(() => asked, 'the map reads the boxes again').toBeGreaterThan(0)
+  await afterPaint(page)
+  const current = page.getByText('The map shows what the store holds now', { exact: false })
+  await expect(current, 'the map is called current while the re-read is out').toHaveCount(0)
+
+  release()
+  /* The answer box by its class: the failed read's own notice is an alert inside it. */
+  const answer = page.locator('.shelf-answer')
+  await expect(answer).toContainText('this map may be out of date')
+  await expect(answer).toContainText('did not confirm the layout')
+  await expect(current, 'a map that was not read again is called current').toHaveCount(0)
+
+  down = false
+  await answer.getByRole('button', { name: /^try again$/i }).click()
+  await expect(answer).not.toContainText('this map may be out of date')
+  await expect(answer, 'the steps for the hands are missing once the map is read').toContainText('open each box you changed')
+})
+
+/* A FULL DISK IS CURED BY NO SECOND PRESS: a lost Confirm and a lost Undo name the disk in its place. */
+test('a Confirm and an Undo the server answers with a full disk name the disk and no second press', async ({ page }) => {
+  await openShelf(page)
+  const full = {
+    status: 507,
+    json: { error: { code: 'disk_full', message: "The Mac's disk is full. Free some space, then check what was saved and try again." } },
+  }
+  await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.fulfill(full))
+  await draftOneMove(page)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('did not confirm the layout')
+  await expect(alert).toContainText('The change may or may not be saved.')
+  await expect(alert).not.toContainText('press Layout')
+
+  await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.fulfill({ json: RESULT }))
+  await page.route(/\/boxes\/sections\/undo$/, (route) => route.fulfill(full))
+  await draftOneMove(page)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await stubMovedBoxes(page)
+  await page.getByRole('button', { name: /Undo/ }).click()
+  await expect(alert).toContainText('did not confirm the undo')
+  await expect(alert).toContainText('The change may or may not be saved.')
+  await expect(alert).not.toContainText('press Undo again')
 })
 
 /* THE GRIP IS A DRAG HANDLE: a real pointer drag from "Drag section <name> of <box>" onto a slot
@@ -553,6 +725,41 @@ test('the whole box queues as a merge, and New box queues a split', async ({ pag
   await page.getByRole('button', { name: 'Confirm' }).click()
   expect(sent).toHaveLength(1)
   expect(sent[0]?.body).toMatchObject({ moves: [{ kind: 'section', first: 2, last: 3, new_box: true }] })
+})
+
+/* A split section sits in a box the server has not made yet. The route answers 404 `box_not_found` to a
+   move out of it, so the draft must never send one: the lift is not offered, or it confirms. */
+test('a section split into a new box and lifted again never leaves a draft that cannot be confirmed', async ({ page }) => {
+  const sent = await openShelf(page)
+  await page.route(/\/boxes\/sections\/move-batch$/, async (route) => {
+    const body = route.request().postDataJSON() as { moves: { box: number }[] }
+    if (!body.moves.some((move) => move.box < 0)) return route.fallback()
+    sent.push({ path: new URL(route.request().url()).pathname, body })
+    await route.fulfill({
+      status: 404,
+      json: { error: { code: 'box_not_found', message: 'That box does not exist.' } },
+    })
+  })
+  await page.getByRole('button', { name: 'Layout' }).click()
+  await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
+  await page.getByRole('button', { name: 'New box' }).click()
+  await page.getByRole('button', { name: /Put Uncommons into a new box/ }).click()
+  await expect(page.getByText('1 change queued.', { exact: false })).toBeVisible()
+
+  const again = page.getByRole('button', { name: /Move section Uncommons of New box/ })
+  if ((await again.count()) > 0) {
+    await again.click()
+    const destination = page.getByRole('button', { name: 'Mixed Singles', exact: true })
+    if ((await destination.count()) > 0) {
+      await destination.click()
+      await page.getByRole('button', { name: /^Put Uncommons/ }).first().click()
+    }
+  }
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect.poll(() => sent.length).toBeGreaterThan(0)
+  const moves = (sent[0]?.body as { moves: { box: number }[] }).moves
+  expect(moves.filter((move) => move.box < 0), 'a move out of a box the server has never heard of').toEqual([])
+  await expect(page.getByText('That layout did not save.')).toHaveCount(0)
 })
 
 test('every press on the map is 40px or more', async ({ page }) => {
