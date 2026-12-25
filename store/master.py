@@ -1668,14 +1668,16 @@ class Listing:
 
         ONLY A SEND THAT STARTS A CLAIM STAMPS IT. An order placed between two sends can have
         bought a copy of the first, so a claim that already holds copies keeps its stamp, or its
-        lack of one, and the send is added to `later_sends`."""
+        lack of one, and the send is added to `later_sends`. Its live figure takes the held copies with
+        it: the claim still counts them, and an Unhold lowers the figure by them."""
         starts = self.held == 0
         value = self.bump(PUSHED, copies)
         reading: List[Any] = [self.live, self.live_observed_at] if live is None else [max(0, int(live)), None]
         if copies > 0 and starts:
             self.pushed_at, self.first_reading, self.later_sends = self.at, reading, []
         elif copies > 0:
-            self.later_sends = [*self.later_sends, [self.at, int(copies), send, *reading]]
+            seen, read = reading
+            self.later_sends = [*self.later_sends, [self.at, int(copies), send, seen + int(self.held_copies), read]]
         return value
 
     def land(self, copies: int) -> int:
