@@ -1299,7 +1299,7 @@ for (const c of [
   })
 }
 
-/* The line draws every price he set (D243), which need not be the price that is live. */
+/* The line draws every price he set, which need not be the price that is live. */
 for (const c of [
   { what: 'names the live price beside it when the two differ', live: '2.00', says: /live \$2\.00/ },
   { what: 'names no second price when the live one is the same', live: '16.50', says: null },
