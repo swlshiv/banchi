@@ -82,6 +82,9 @@ const STANDS_MS = 24 * 60 * 60 * 1000
  *  same answer, so the card offers no retry for it. */
 const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refused', 'tcg_write_unreadable', 'tcg_session_expired', 'tcg_unreachable', 'step_timed_out', 'unreachable'])
 
+/** The refusals a new read of the list answers: each asks for that read, or speaks of an unsaved price that the read drops. */
+const ANSWERED_BY_A_READ = new Set(['corpus_moved', 'suggestion_changed', 'run_name_invalid', 'no_such_run', 'answers_not_saved', UNCONFIRMED_SAVE_CODE])
+
 /** The send status line's place on the act row. ALWAYS MOUNTED, empty until a read fails, so it is decided before any
  *  failure (D313): a bar still loading draws it too. The demo has no send status, and no place for one. */
 export function UnreadSlot({ children }: { readonly children?: ReactNode }) {
@@ -211,6 +214,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       return 'These prices are from an earlier day and could not be refreshed, so nothing was sent.'
     case 'readings_stale':
       return 'The market prices behind some suggestions are from an earlier day, so nothing was sent.'
+    case 'corpus_moved':
+      return `The file with your typed prices changed since this screen read it, so nothing was ${press?.download ? 'written' : 'sent'}.`
     case 'suggestion_changed':
       return 'A suggested price changed since you loaded this list, so nothing was sent. Reload the list.'
     case 'suggestion_past_cap':
@@ -793,7 +798,7 @@ function ResendPrices({
 }: {
   readonly rows: readonly RefusedPrice[]
   readonly busy: boolean
-  /** The send status is unknown, so the press is off. */
+  /** The send status is unknown, or the list is being read again, so the press is off. */
   readonly held?: boolean
   /** Left out, the press sends these rows again. A listing row cannot go again alone (it needs its run), so it passes none: the card names it and draws no button. */
   readonly onSend?: () => void
@@ -1845,8 +1850,11 @@ export function SendCard({
   saveUnconfirmed,
   quantities,
   owed,
+  revision,
+  held,
+  read,
   onSent,
-  onBehind,
+  onReread,
   onPress,
 }: {
   /** The runs whose copies this send carries: the worklist's own list. */
@@ -1883,10 +1891,18 @@ export function SendCard({
   /** The master-set take-offs still owed, read by the screen with the worklist: it draws the bar
    *  while one is owed, even when nothing else waits to send. */
   readonly owed: OwedTakeOffs
-  /** A send or a download landed: the worklist should read again. */
+  /** The digest of the typed prices the screen holds. Every press carries it, so none sends a price the screen never showed. */
+  readonly revision: () => string
+  /** The worklist is being read again, so its rows are not yet the ones a press would name: Send, the file press,
+   *  Try Again and a send of refused or left-out prices are off. The owed take-offs, Take Back, Fetch Orders and
+   *  Release name no row of the list and stay on. */
+  readonly held: boolean
+  /** Which read of the list is on screen. It moves when a new one lands, whichever press asked for it. */
+  readonly read: number
+  /** A send or a download of what was typed landed: what was typed is spent, and the worklist should read again. */
   readonly onSent: () => void
-  /** A press was refused because the list is behind: read it again, and keep what he typed. */
-  readonly onBehind: () => void
+  /** A press that spent nothing typed (Take Back, the left-out prices again, a list that is behind): read the list again and keep what was typed. */
+  readonly onReread: () => void
   /** A press that goes to TCGplayer, writes a file or releases a record began: the screen keeps this bar for its answer. */
   readonly onPress: () => void
 }) {
@@ -1915,6 +1931,11 @@ export function SendCard({
   const [phase, setPhase] = useState<'idle' | 'waiting' | 'sending' | 'downloading'>('idle')
   const [intent, setIntent] = useState<'send' | 'download'>('send')
   const [failure, setFailure] = useState<(Failure & { readonly noAnswer?: boolean; readonly press?: Carried }) | null>(null)
+  const [seenRead, setSeenRead] = useState(read)
+  if (seenRead !== read) {
+    setSeenRead(read)
+    if (failure !== null && ANSWERED_BY_A_READ.has(failure.code)) setFailure(null)
+  }
   /* The copies held cards still have for sale, which this press takes off. */
   const heldCopies = owed.held.reduce((sum, card) => sum + card.copies, 0)
   /* An expired TCGplayer sign-in stops a send or a Refresh, and one press answers it beside Try again (`SignIn.tsx`).
@@ -1993,12 +2014,12 @@ export function SendCard({
       try {
         /* THE LEFT-OUT PRICES ALONE: no run, no live-copy move, each against the live price the owner was shown. */
         if (only !== null && !download) {
-          const answer = await afterWrite(() => sendCopies([], { prices: only }), sendKind)
+          const answer = await afterWrite(() => sendCopies([], { prices: only, revision: revision() }), sendKind)
           setSent(answer.send)
           setAnswered(answer)
           setFailure(null)
           setOnly(null)
-          onSent()
+          onReread()
           return
         }
         const prices = [...priceChanges, ...listed, ...carried].map((change) =>
@@ -2012,8 +2033,8 @@ export function SendCard({
         /* THE OWED TAKE-OFFS AND THE PRICES ARE READ AGAIN WHATEVER THE SEND CAME TO (`afterWrite`, D73): a send the server failed may still have gone. */
         const answer = await afterWrite(() =>
           !download && runs.length === 0 && moves.length === 0 && prices.length > 0 && prices.every((one) => one.source === 'suggested')
-            ? sendSuggestions(prices)
-            : sendCopies(runs, { download, splitThreshold: download && split, quantities: quantities(), prices, moves }),
+            ? sendSuggestions(prices, revision())
+            : sendCopies(runs, { download, splitThreshold: download && split, quantities: quantities(), prices, moves, revision: revision() }),
           sendKind,
         )
         setSent(answer.send)
@@ -2032,13 +2053,13 @@ export function SendCard({
         setFailure({ ...failed, noAnswer: gotNoAnswer(err), press })
         /* COPIES IN AN EARLIER FILE ARE NOT READY: a tab read before that file still offers them. A take-off alone
            offered none, and the owed list was read again with the press. */
-        if (failed.code === 'copies_in_file' && press.copies > 0) onBehind()
+        if (failed.code === 'copies_in_file' && press.copies > 0) onReread()
       } finally {
         setPhase('idle')
         void refreshLive()
       }
     })()
-  }, [phase, settled, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, onSent, onBehind, copies, heldCopies])
+  }, [phase, settled, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, revision, onSent, onReread, copies, heldCopies])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
@@ -2141,6 +2162,8 @@ export function SendCard({
   const named = [...(live.status?.sends ?? []), ...(sent !== null && !caughtUp ? [sent] : [])]
   const shipped = named.some(namesUnpulled) || named.some((send) => send.awaiting_order_read === true) || Object.keys(fetches).length > 0
   const busy = phase !== 'idle' || running || taking !== null
+  /* A PRESS IS OFF while one runs, and while the list is being read again (`held`). */
+  const off = busy || held
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy, no price change and no held card for
      sale the press could only be refused, so it is disabled until one of them is there. */
   const empty = copies === 0 && priceChanges.length === 0 && listed.length === 0 && heldCopies === 0
@@ -2201,7 +2224,7 @@ export function SendCard({
         const still = one.rows.filter((row) => (send.check?.missing ?? []).some((now) => now.sku === row.sku))
         return { ...was, [stamp]: { ...one, rows: still } }
       })
-      onSent()
+      onReread()
     } catch (err) {
       const failed = describeFailure(err)
       const named = ['take_back_not_yet', 'already_taken_back', 'partly_taken_back'].includes(failed.code)
@@ -2346,7 +2369,7 @@ export function SendCard({
           icon="send"
           className="pricing-emit send-press send-press-wide"
           busy={phase === 'sending' || phase === 'waiting' || running}
-          disabled={busy || empty || incomplete || unread}
+          disabled={off || empty || incomplete || unread}
           aria-describedby={[incomplete ? whyId : null, unread ? unreadId : null].filter(Boolean).join(' ') || undefined}
           onClick={() => press('send')}
         >
@@ -2433,7 +2456,7 @@ export function SendCard({
             <input type="checkbox" checked={split} onChange={(event) => setSplit(event.currentTarget.checked)} />
             <span>Split in two files at the floor</span>
           </label>
-          <Button icon="download" busy={phase === 'downloading'} disabled={busy} onClick={() => press('download')}>
+          <Button icon="download" busy={phase === 'downloading'} disabled={off} onClick={() => press('download')}>
             {/* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313): `busy` draws the
                 spinner, and the status line above says what it is doing. */}
             {split ? 'Write the two files' : 'Write the file'}
@@ -2444,8 +2467,31 @@ export function SendCard({
       <PricesList prices={[...priceChanges, ...listed]} moves={liveMoves} cards={cards} />
 
       {offered.length > 0 ? (
-        <ResendPrices rows={offered} busy={busy} held={unread} onSend={() => resend(offered)} />
-      ) : failure === null ? null : expired !== null ? (
+        <ResendPrices rows={offered} busy={busy} held={unread || held} onSend={() => resend(offered)} />
+      ) : failure === null ? null : failure.code === 'corpus_moved' ? (
+        <Refusal
+          compact
+          className="send-failure"
+          title={refusalTitle(failure.code, failure.data, failure.noAnswer, failure.press)}
+          code={failure.code}
+          detail={failure.message}
+          action={
+            <Button
+              size="sm"
+              icon="refresh"
+              onClick={() => {
+                setFailure(null)
+                onReread()
+              }}
+            >
+              Read Prices Again
+            </Button>
+          }
+        >
+          {/* SAID BEFORE HE TYPES: every save after this refusal is refused too, and the read drops what it did not save. */}
+          Reading the prices again drops each price that could not be saved.
+        </Refusal>
+      ) : expired !== null ? (
         <SignInNotice
           signIn={signIn}
           className="send-failure"
@@ -2453,12 +2499,12 @@ export function SendCard({
           code={expired.code}
           detail={expired.message}
           beside={
-            <Button size="sm" icon="refresh" busy={busy} disabled={busy || retryHeld} onClick={() => press(intent, only)}>
+            <Button size="sm" icon="refresh" busy={busy} disabled={off || retryHeld} onClick={() => press(intent, only)}>
               Try again
             </Button>
           }
           again={
-            <Button size="sm" icon="refresh" busy={busy} disabled={busy || retryHeld} onClick={() => press(intent, only)}>
+            <Button size="sm" icon="refresh" busy={busy} disabled={off || retryHeld} onClick={() => press(intent, only)}>
               Try again
             </Button>
           }
@@ -2471,7 +2517,7 @@ export function SendCard({
           code={failure.code}
           detail={failure.message}
           busy={busy}
-          disabled={retryHeld}
+          disabled={retryHeld || held}
           onRetry={() => press(intent, only)}
         />
       ) : (
@@ -2579,7 +2625,7 @@ export function SendCard({
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' && holds(standing) !== 'takes' && !standing.take_lapsed && !(standing.state === 'waiting' && standing.turned_away > 0) ? <TookOff taken={standing.taken_off} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <PricesLeft send={standing} /> : null}
           {sent !== null && sent.stamp === standing.stamp && offered.length === 0 && movedLeft(standing).length > 0 ? (
-            <ResendPrices leftOut rows={movedLeft(standing)} busy={busy} held={unread} onSend={() => resendLeft(movedLeft(standing))} />
+            <ResendPrices leftOut rows={movedLeft(standing)} busy={busy} held={unread || held} onSend={() => resendLeft(movedLeft(standing))} />
           ) : null}
           {sent !== null && sent.stamp === standing.stamp && movedLeft(standing, true).length > 0 ? (
             <ResendPrices leftOut rows={movedLeft(standing, true)} busy={busy} />

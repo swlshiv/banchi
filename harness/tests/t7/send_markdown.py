@@ -8639,6 +8639,199 @@ def check_send_store_backed_runs(checks: Checks) -> None:
             "READERS: the unjoined count over a sweep run is the store's 2, not 0",
         )
 
+    # 4b. READERS over a run whose `submitted` is empty or a part of what it answered: the route that counts
+    # and the command that takes read one list. `submitted` is what was sent, a cost record only.
+    with synced_home():
+        run, _ = seam_run(checks, one, join=False)
+        answered = ["3/1", "3/2"]
+        for label, sent in (("nothing was sent", []), ("part was sent", ["3/2"]), ("control: all was sent", answered)):
+            run.set(submitted=sent)
+            checks.equal(
+                pipeline_routes._run_keys(run.name), answered,
+                f"READERS, {label}: the route's `_run_keys` names every card the run answered",
+            )
+            checks.equal(
+                cmd_identify._run_keys_of(run.name, lambda _line: None), answered,
+                f"READERS, {label}: `identify --run` takes every card the run answered",
+            )
+            checks.equal(
+                pipeline_routes._summary(run.directory).get("answered"), 2,
+                f"READERS, {label}: the run list's `answered` counts every card the run answered",
+            )
+        # A card that failed before the join is selected too, and the rewritten file is counted again.
+        payload = run.read_identifications()
+        payload["cards"]["3/9"] = {**payload["cards"]["3/1"], "index": 9, "status": "failed", "identification": None}
+        run.write_identifications(payload)
+        checks.equal(
+            (pipeline_routes._summary(run.directory).get("answered"), len(pipeline_routes._run_keys(run.name))),
+            (3, 3),
+            "READERS: `answered` counts a card that failed before the join, as the selection does",
+        )
+        unread = runs.create("t7-no-answers")
+        checks.equal(
+            pipeline_routes._summary(unread.directory).get("answered", "absent"), None,
+            "READERS: a run with no answers file states no `answered` count",
+        )
+
+    def route_keys(name):
+        try:
+            return pipeline_routes._run_keys(name)
+        except pipeline_routes.PipelineRefusal as refused:
+            return (refused.code, str(refused))
+
+    # 4c. A STARTED RUN WITH NO ANSWERS YET records `selection.keys` too, and its paid batch may be out and
+    # billed. It is not store-backed: Fetch says nothing is identified yet, and Preview claims nothing about
+    # what was sent. `started_by` marks a composer Start, `submitted` a command-line run.
+    not_yet = "Nothing has been identified for this run yet"
+    no_identities = "records no card identities"
+    for label, marker, started, live in (
+        ("a composer Start whose child is running", {"started_by": "app"}, True, True),
+        ("a command-line identify", {"submitted": ["3/1"]}, True, False),
+        ("control: keys alone", {}, False, False),
+    ):
+        with synced_home() as home:
+            run = runs.create("t7-unanswered")
+            run.set(selection={"keys": ["3/1"]}, **marker)
+            if live:
+                run.path(runs.PID_FILE).write_text(str(os.getpid()))
+            try:
+                pipeline_routes.do_pipeline_export(run.name, {"scope": "category"})
+                fetch = "not refused"
+            except pipeline_routes.PipelineRefusal as refused:
+                fetch = str(refused)
+            export = write_export(home / "unanswered-export.csv")
+            with quiet() as said:
+                try:
+                    code = entry.main(["join", str(run.directory), "--dry-run", "--export", str(export)])
+                    preview = said.getvalue()
+                except runs.RunError as caught:
+                    code, preview = None, said.getvalue() + str(caught)
+            checks.equal(
+                (not_yet in fetch, no_identities in fetch),
+                (started, not started),
+                f"NO ANSWERS, {label}: Fetch from TCGplayer gives the refusal that is true of this run: {fetch!r}",
+            )
+            # A STARTED READ IS NEVER ASKED FOR AGAIN: its batch may be out and billed.
+            checks.equal(
+                ("Identify it first" in fetch, "its Identify step" in fetch),
+                (False, started),
+                f"NO ANSWERS, {label}: Fetch asks for no second identify, and names where to look: {fetch!r}",
+            )
+            checks.equal(
+                ("identify` first" in preview, "its answers are not in" in preview),
+                (False, started),
+                f"NO ANSWERS, {label}: Preview asks for no second identify, and says the answers are not in: {preview[-300:]!r}",
+            )
+            checks.equal(
+                (code == 0, no_identities in preview, "Nothing was sent" in preview),
+                (False, not started, not started),
+                f"NO ANSWERS, {label}: Preview refuses, and says nothing was sent only of a run with no send "
+                f"mark: {preview[-300:]!r}",
+            )
+
+    # The same Start with no child left is over and sent nothing: no answers will come.
+    with synced_home() as home:
+        run = runs.create("t7-died-unsent")
+        run.set(selection={"keys": ["3/1"]}, started_by="app")
+        try:
+            pipeline_routes.do_pipeline_export(run.name, {"scope": "category"})
+            fetch = "not refused"
+        except pipeline_routes.PipelineRefusal as refused:
+            fetch = str(refused)
+        checks.equal(
+            fetch,
+            "Nothing was sent for this run, so there is nothing to fetch. Open its Identify step and press Identify Again.",
+            "NOTHING SENT, a dead composer Start: Fetch says nothing was sent, and what to press",
+        )
+        export = write_export(home / "unsent-export.csv")
+        with quiet() as said:
+            try:
+                code = entry.main(["join", str(run.directory), "--dry-run", "--export", str(export)])
+                preview = said.getvalue()
+            except runs.RunError as caught:
+                code, preview = None, said.getvalue() + str(caught)
+        checks.equal(
+            (code == 0, "nothing was sent for this run" in preview, "answers are not in" in preview),
+            (False, True, False),
+            f"NOTHING SENT, a dead composer Start: `join` refuses and says nothing was sent: {preview[-300:]!r}",
+        )
+
+    with synced_home():
+        run = runs.create("t7-never-read")
+        try:
+            pipeline_routes.do_pipeline_export(run.name, {"scope": "category"})
+            fetch = "not refused"
+        except pipeline_routes.PipelineRefusal as refused:
+            fetch = str(refused)
+        checks.ok(
+            "Identify it first" in fetch,
+            f"NO ANSWERS, control: a run that no read started is still asked to be identified: {fetch!r}",
+        )
+        checks.equal(
+            route_keys(run.name), ("run_unreadable", "That run's cards cannot be read."),
+            "NO ANSWERS, a run that no read started: the route refuses it, never as an empty selection",
+        )
+
+    # 4d. A RUN WITH NO ANSWERS IS ONE OF TWO. A press that sent nothing names its cards, which may be quoted again.
+    # A read that may be billed is refused with the run's own words, and no card is named.
+    def said_of(directory):
+        row = pipeline_routes._summary(directory)
+        return (row.get("nothing_sent", "absent"), row.get("answers_not_in", "absent"))
+
+    both = ["3/1", "3/2"]
+    died = {"started_by": "app", "failed_reason": "The send was refused."}
+    for label, manifest in (
+        ("refused after the command recorded its send", {**died, "submitted": both, "pressed": ["3/9"]}),
+        ("died before the command recorded its send", {"started_by": "app", "pressed": ["3/2", "3/1"]}),
+    ):
+        with synced_home():
+            run = runs.create("t7-nothing-sent")
+            run.set(**manifest)
+            checks.equal(route_keys(run.name), both, f"NOTHING SENT, {label}: the route names the press's cards")
+            checks.equal(
+                cmd_identify._run_keys_of(run.name, lambda _line: None), both,
+                f"NOTHING SENT, {label}: `identify --run` takes the press's cards",
+            )
+            checks.equal(said_of(run.directory), (2, False), f"NOTHING SENT, {label}: the run list counts the press's cards")
+
+    not_in = ("run_answers_not_in", "Its answers are not in. Its Identify step shows how far the read got.")
+    for label, extra, live in (
+        ("a batch is out", {"batch_ids": ["batch-1"]}, False),
+        ("a send was not confirmed", {"unconfirmed": ["3/1"]}, False),
+        ("a send may be billed", {"may_be_billed": ["3/1"]}, False),
+        ("its child is still running", {}, True),
+    ):
+        with synced_home():
+            run = runs.create("t7-may-be-billed")
+            run.set(**died, submitted=both, **extra)
+            if live:
+                run.path(runs.PID_FILE).write_text(str(os.getpid()))
+            checks.equal(route_keys(run.name), not_in, f"ANSWERS NOT IN, {label}: the route refuses in the run's own words")
+            checks.equal(said_of(run.directory), (None, True), f"ANSWERS NOT IN, {label}: the run list says so")
+
+    # A run that sent nothing and recorded no cards names none: the route, the run list and the command say so.
+    with synced_home():
+        run = runs.create("t7-nothing-recorded")
+        run.set(**died)
+        checks.equal(
+            route_keys(run.name),
+            (
+                "run_nothing_sent",
+                "Nothing was sent for this run, and it did not record which cards it was over. "
+                "Press Cards, then choose Everything that needs it.",
+            ),
+            "NOTHING SENT, no cards recorded: the route refuses with what happened and what to press",
+        )
+        checks.equal(said_of(run.directory), (None, False), "NOTHING SENT, no cards recorded: the run list waits for no answers")
+        with quiet() as said:
+            code = entry.main(["identify", "--run", run.name, "--dry-run", "--engine", "haiku"])
+        out = said.getvalue()
+        checks.equal(
+            (code, "did not record which cards" in out, "cards cannot be named" in out, "names no photograph" in out),
+            (1, True, True, False),
+            f"NOTHING SENT, no cards recorded: `identify --run` refuses with that cause: {out[-300:]!r}",
+        )
+
     # 2. SEND over the wire, 3. MIXED SEND with a classic run
     for mixed in (False, True):
         label = "MIXED SEND" if mixed else "SEND"
@@ -10291,6 +10484,12 @@ def check_corpus_revision(checks: Checks) -> None:
             checks.ok(False, label, "it accepted the stale write")
         except pipeline_routes.PipelineRefusal as refused:
             checks.equal(refused.code, "corpus_moved", label)
+            # A SAVE WITH NO ANSWER MAY HAVE COMMITTED, and then this screen's own write is what moved the file.
+            checks.ok(
+                "answer" in str(refused).lower() or "confirm" in str(refused).lower(),
+                "the refusal names an earlier save that got no answer as a cause, not only another tab or a disk edit",
+                str(refused),
+            )
 
         after = pipeline_routes.do_pricing_corpus_write({"corpus": first["corpus"]})
         checks.ok(
@@ -10298,6 +10497,21 @@ def check_corpus_revision(checks: Checks) -> None:
             "and a write carrying NO revision still lands: absent means 'did not read one', "
             "which is a person editing the file by hand",
         )
+
+        # A HOLD'S ALERT PRICE THAT IS NOT A NUMBER is refused at the write: `Decisions.parse` refuses it later, and
+        # then every send of that card is refused.
+        for alert, goes in (("$5", False), ("1,50", False), ("5.00", True)):
+            held_row = {**first["corpus"], "skus": {ARTICUNO_SKU: {"value": {"withheld": "bullish", "watch_above": alert}}}}
+            on_disk = files.inventory_dir().joinpath("prices.json").read_bytes()
+            try:
+                pipeline_routes.do_pricing_corpus_write({"corpus": held_row})
+                took = True
+            except pipeline_routes.PipelineRefusal:
+                took = False
+            checks.equal(took, goes, f"a hold with the alert price {alert!r} is {'saved' if goes else 'refused'}")
+            if not goes:
+                checks.equal(files.inventory_dir().joinpath("prices.json").read_bytes(), on_disk,
+                             f"and the refused hold with {alert!r} writes nothing")
 
         # ------------------------------------- the answer is DATED, and only when it changed
         #
@@ -10548,11 +10762,17 @@ def check_pricing_clear(checks: Checks) -> None:
             "the guard `PUT /pricing` has had since D86 and the reason a second writer of this "
             "file is allowed at all"
         )
-        try:
-            pipeline_routes.do_pricing_clear({"revision": read["revision"]})
-            checks.ok(False, label, "it accepted the stale clear")
-        except pipeline_routes.PipelineRefusal as refused:
-            checks.equal(refused.code, "corpus_moved", label)
+        for press, stale in (
+            ("clear", lambda: pipeline_routes.do_pricing_clear({"revision": read["revision"]})),
+            ("restore", lambda: pipeline_routes.do_pricing_restore({"last_clear": True, "revision": read["revision"]})),
+        ):
+            try:
+                stale()
+                checks.ok(False, f"{press}: {label}", f"it accepted the stale {press}")
+            except pipeline_routes.PipelineRefusal as refused:
+                checks.equal(refused.code, "corpus_moved", f"{press}: {label}")
+                checks.ok("got no answer" in str(refused),
+                          f"the refused {press} names an earlier save that got no answer as a cause", str(refused))
 
         checks.ok(
             pipeline_routes.do_pricing_clear({})["ok"],

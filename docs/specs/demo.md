@@ -320,11 +320,12 @@ the invented seed's own recorder left it, which is not what the workflow publish
 installs the committed mirror, and `install()` rebuilds that file from the chunks for the coverage
 spec (§8a) to read.
 
-## 11. What republishes, and why nothing is ever queued
+## 11. What republishes, and why a running publish is never canceled
 
-`concurrency: {group: demo-pages, cancel-in-progress: true}` means that a newer push cancels a build in
-flight and does not queue behind it. A queued build of older code has nothing to offer once newer
-code is on `main`. The job reads the repo and writes to GitHub Pages. It has no permission to write
+The `demo-pages` concurrency group runs one publish at a time and cancels a running one only for a
+pull request event, which never starts `demo.yml`. So a newer push to `main` waits for the running
+publish and then publishes over it. GitHub keeps one waiting run, the newest, so older code never
+publishes over newer code. The job reads the repo and writes to GitHub Pages. It has no permission to write
 to the repository, so it cannot move `main` and is not a second way around D42.
 
 ### 11a. Dispatching `demo.yml` on a branch is a safe dry run

@@ -1,5 +1,6 @@
 import { Icon, Pill, type PillTone } from './kit'
 import { relativeDate, toDate } from './dates'
+import { matchFailure } from './autoMatch'
 import type { RunSummary } from './types'
 import './Runs.css'
 
@@ -46,19 +47,33 @@ export type Stage = {
 }
 
 /** The counts `identify` writes on a run it leaves open: cards read and saved, cards sent with no answer
- *  yet, and cards never sent. All zero on any other run. */
-export function openCounts(row: RunSummary): { read: number; out: number; unsent: number } {
-  return { read: row.counts?.cards_read ?? 0, out: row.counts?.cards_out ?? 0, unsent: row.counts?.cards_unsent ?? 0 }
+ *  yet, cards never sent, and cards whose read came back with no usable answer. All zero on any other run. */
+export function openCounts(row: RunSummary): { read: number; out: number; unsent: number; failed: number } {
+  return {
+    read: row.counts?.cards_read ?? 0,
+    out: row.counts?.cards_out ?? 0,
+    unsent: row.counts?.cards_unsent ?? 0,
+    failed: row.counts?.cards_failed ?? 0,
+  }
+}
+
+/** How many of a run's cards were really sent to be paid for: the cards its batches hold. Where the run
+ *  did not record that, the cards it was over, less the ones never sent and the ones whose send got no
+ *  reply. Null where it recorded neither. */
+export function cardsSent(row: RunSummary): number | null {
+  if (row.batched != null) return row.batched
+  if (row.photographed == null) return null
+  return row.photographed - (row.unsent ?? 0) - (row.billed_waiting ?? 0) - (row.unconfirmed ?? 0)
 }
 
 /** The pill of a run whose read is not finished, in the fewest words that are true. */
 function openStage(row: RunSummary): Stage {
-  const { read, out, unsent } = openCounts(row)
+  const { read, out, unsent, failed } = openCounts(row)
   /* OF THE CARDS THE RUN WAS SENT OVER. A card whose read failed is in none of the open counts, and it
      is still one of them. A run that recorded no send list has only the counts. */
   const label =
     read > 0
-      ? `${read} of ${row.photographed ?? read + out + unsent + (row.unconfirmed ?? 0)} read`
+      ? `${read} of ${row.photographed ?? read + out + unsent + failed + (row.unconfirmed ?? 0)} read`
       : unsent > 0 && out === 0
         ? 'Not sent'
         : 'Not read'
@@ -95,6 +110,9 @@ export function stageOf(row: RunSummary): Stage {
       /* THE MATCH RUNS BY ITSELF (flow interview, Q4), so "needs matching" is no longer a job
          for the owner. What the row says is the match in progress, or the problem that stopped
          it — which is then the run's next step, in two words. */
+      if (row.match_problem == null && matchFailure(row.run) !== null) {
+        return { label: 'Not matched', tone: 'warn', filled: 1, live: false, step: 1 }
+      }
       if (row.match_problem != null) {
         return { label: matchProblemLabel(row.match_problem.code), tone: 'warn', filled: 1, live: false, step: 1 }
       }

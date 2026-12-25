@@ -20,6 +20,13 @@ function kindOf(file: RunFile): { readonly icon: IconName; readonly label: strin
   return { icon: 'download', label: 'File' }
 }
 
+/** The files of a run that `RunFiles` would list. */
+export function shownRunFiles(files: readonly RunFile[], only?: 'import' | 'run'): readonly RunFile[] {
+  return files
+    .filter((file) => file.name !== 'manifest.json')
+    .filter((file) => (only === undefined ? true : only === 'import' ? file.is_import : !file.is_import))
+}
+
 export function RunFiles({
   run,
   files,
@@ -29,9 +36,7 @@ export function RunFiles({
   files: readonly RunFile[]
   only?: 'import' | 'run'
 }) {
-  const shown = files
-    .filter((file) => file.name !== 'manifest.json')
-    .filter((file) => (only === undefined ? true : only === 'import' ? file.is_import : !file.is_import))
+  const shown = shownRunFiles(files, only)
   if (shown.length === 0) return null
 
   const head = only === 'import' ? 'The files to import' : 'Files'

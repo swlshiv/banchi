@@ -1,3 +1,4 @@
+import { QueuedMark } from './kit'
 import './PullConfirm.css'
 
 /* The pull-confirm button. Build-order step 6 requires one component built against the
@@ -23,11 +24,27 @@ export type PullConfirmProps = {
   /** Owner-side only. Omitted renders no chip, which is the Fulfillment case: those
    *  screens are touch and show no keys. */
   keyHint?: string
+
+  /** The press is taken and waits behind another write (D329): the queued mark, and a second press does nothing. */
+  queued?: boolean
+
+  /** The id of the words that say what it waits for. */
+  describedBy?: string
 }
 
-export function PullConfirm({ label, onConfirm, disabled, keyHint }: PullConfirmProps) {
+export function PullConfirm({ label, onConfirm, disabled, keyHint, queued, describedBy }: PullConfirmProps) {
   return (
-    <button className="pull-confirm" type="button" onClick={onConfirm} disabled={disabled}>
+    <button
+      className="pull-confirm"
+      type="button"
+      onClick={queued === true ? undefined : onConfirm}
+      disabled={disabled}
+      data-busy={queued === true ? 'queued' : undefined}
+      aria-busy={queued === true ? true : undefined}
+      aria-disabled={queued === true ? true : undefined}
+      aria-describedby={describedBy}
+    >
+      {queued === true ? <QueuedMark /> : null}
       <span className="pull-confirm-label">{label}</span>
       {keyHint === undefined ? null : <kbd className="pull-confirm-key">{keyHint}</kbd>}
     </button>

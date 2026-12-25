@@ -92,6 +92,9 @@ MATCH_SWEEP = "match_sweep"
 ORDERS_SYNCED_AT = "orders_synced_at"
 # The `meta` key holding `Ledger.sync_unread`, the held orders that sync could not read.
 ORDERS_SYNC_UNREAD = "orders_sync_unread"
+# The `meta` key holding when the live export of the last `reconcile --live --write` was taken. A check that
+# changes no figure moves no listing's `live_as_of`, so the listings alone cannot date it.
+LIVE_CHECKED_AT = "live_checked_at"
 # FIVE, FOR THE SAME REASON FOUR WAS. `docs/specs/stable-card-id.md` §5's warning about a
 # concurrent step landing under one number applies to every schema bump since, not only the
 # one it was written about — so this one is claimed the same way: added as its own step,
@@ -1740,6 +1743,16 @@ def set_orders_synced_at(conn: sqlite3.Connection, value: Optional[str]) -> None
     conn.execute(
         "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (ORDERS_SYNCED_AT, value)
     )
+
+
+def live_checked_at(conn: sqlite3.Connection) -> Optional[str]:
+    """When the export of the last live check that wrote was taken, or None."""
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (LIVE_CHECKED_AT,)).fetchone()
+    return str(row[0]) if row and row[0] else None
+
+
+def set_live_checked_at(conn: sqlite3.Connection, value: str) -> None:
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (LIVE_CHECKED_AT, value))
 
 
 def match_sweep_on(conn: sqlite3.Connection) -> bool:
