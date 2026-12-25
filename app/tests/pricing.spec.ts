@@ -3739,6 +3739,8 @@ test('an unreadable send record alone keeps the send bar, before and after its r
   let released = false
   /* The day after the record's own, which was saved at 7:00 AM Central. */
   await page.clock.setFixedTime(new Date('2026-09-25T12:00:00-05:00'))
+  /* At 820 the longer warning wraps onto more lines than the sentence that it replaces. */
+  await setViewport(page, { width: 820, height: 1180 })
   await open(page, { ...NOTHING_LOADED, sends: () => (released ? SENDS_NONE : { ...SENDS_NONE, unreadable_claims: 1, unreadable: [claim] }) })
   await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => {
     released = true
@@ -3747,11 +3749,13 @@ test('an unreadable send record alone keeps the send bar, before and after its r
   await expect(page.locator('.send-unreadable'), 'the record names the time and the day of the send').toContainText(/A send saved at 7:00\s+AM yesterday/)
   const press = page.getByRole('button', { name: 'Release This Record', exact: true })
   const armed = page.getByRole('button', { name: 'Release It Anyway', exact: true })
-  /* Arming the button keeps its left edge. */
-  const left = (await press.boundingBox())!.x
+  /* Arming the button moves it neither across nor down. */
+  await press.scrollIntoViewIfNeeded()
+  const before = (await press.boundingBox())!
   await press.click()
   await expect.soft(armed).toBeVisible()
-  expect.soft((await armed.boundingBox())?.x, 'arming moved the button’s left edge').toBe(left)
+  const after = await armed.boundingBox()
+  expect.soft({ x: after?.x, y: after?.y }, 'arming moved the button').toEqual({ x: before.x, y: before.y })
   /* A double click arms it and releases nothing: the second press is no answer to the warning. */
   await page.reload()
   const sent = recordSent(page)

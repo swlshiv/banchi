@@ -1004,16 +1004,18 @@ test('the warning survives for the one state that has not spent anything', async
   await expect(page.locator('.run-step-money')).toHaveClass(/bn-pill-warn/)
 })
 
-test('a send with no confirmed reply reads Not confirmed and May be billed', async ({ page }) => {
+test('a send with no confirmed reply reads Not confirmed, and only its pill says May be billed', async ({ page }) => {
   /* The service may have taken the batch, so neither the list nor the step may read as not yet spent. */
   const unsure = { collected: false, batch_ids: [], phase: 'ready', unconfirmed: 2, usage: {} }
   await open(page, { runs: [runRow(unsure)], detail: unsure })
   await expect(page.locator('.run-row')).toContainText('Not confirmed')
   await openRun(page)
   await expect(page.locator('.run-step-money')).toHaveText('May be billed')
-  /* At 820 the head's pill is hidden, so the body has to say it. */
+  /* At 820 the head's pill is hidden, and the step's own sentence says it, with no grey line beside it. */
   await setViewport(page, { width: 820, height: 1180 })
-  await expect(page.locator('.runs-step').first().getByText('May be billed').filter({ visible: true })).toHaveCount(1)
+  const step = await identifyStep(page)
+  await expect(step).toContainText('The send was not confirmed.', { useInnerText: true })
+  await expect(step.getByText('May be billed', { exact: true }).filter({ visible: true })).toHaveCount(0)
 })
 
 /** The Identify step, opened: a finished step draws folded and its body is not in the page. */
@@ -1026,8 +1028,9 @@ async function identifyStep(page: Page) {
 }
 
 /** The Identify step, head and body, says once that it may be billed, open or closed: at 1440 the head's pill alone says
- *  it, and at 820, where the pill is hidden, what stands in the step says it. `innerText` leaves out what is not shown. */
-async function expectSaysBilledOnce(page: Page, pill: string) {
+ *  it, and at 820, where the pill is hidden, what stands in the step says it. `innerText` leaves out what is not shown.
+ *  `openAt820` is 0 where the open step says instead that the send was not confirmed. */
+async function expectSaysBilledOnce(page: Page, pill: string, openAt820 = 1) {
   const step = page.locator('.runs-step').first()
   const head = step.locator('.runs-step-head')
   for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }]) {
@@ -1039,7 +1042,7 @@ async function expectSaysBilledOnce(page: Page, pill: string) {
       await expect
         .configure({ soft: true })
         .poll(async () => (await step.innerText()).match(/may be billed/gi)?.length ?? 0, { message: `how often the step says it may be billed ${where}` })
-        .toBe(1)
+        .toBe(size.width === 820 && open ? openAt820 : 1)
       if (size.width === 1440) await expect.soft(head.locator('.run-step-money'), `the head's pill ${where}`).toHaveText(pill)
     }
   }
@@ -1133,12 +1136,17 @@ for (const line of [
   {
     run: 'with an unconfirmed send released',
     over: { counts: { cards_read: 5 }, unconfirmed: 3, claim_held: false },
-    says: '5 cards read. The send was not confirmed',
+    says: '5 cards read. The send for 3 was not confirmed',
   },
   {
     run: 'with an unconfirmed send still held',
     over: { counts: { cards_read: 5 }, unconfirmed: 3, claim_held: true },
-    says: '5 cards read, 3 still out. The send was not confirmed',
+    says: '5 cards read. The send for 3 was not confirmed',
+  },
+  {
+    run: 'with cards out and others in a send with no reply',
+    over: { counts: { cards_out: 5 }, unconfirmed: 3, claim_held: true },
+    says: '5 cards still out. The send for 3 was not confirmed',
   },
   {
     run: 'with a card whose read failed',
@@ -1294,6 +1302,37 @@ for (const at of [
 }
 
 /* `photographed` is how many cards the run was sent over. A card whose read failed is one of them. */
+/* The age is one character longer at 2 minutes than at 1. The sweep widens the fact before it a pixel at a time, so
+ * every place where that character could move the line onto another one is tried. */
+test('the head of a run is as tall at 2 minutes ago as at 1 minute ago, at 820', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
+  await setViewport(page, { width: 820, height: 1180 })
+  const fresh = { run: '2026-08-26-box9-01', created_at: '2026-08-26T17:59:00-05:00', scope: { box: 9, whole_box: false, cards: 128 }, started_by: 'terminal' }
+  await open(page, { runs: [runRow(fresh)], detail: fresh })
+  await openRun(page)
+  const head = page.locator('.runs-detail-head')
+  await expect(head).toContainText('1 minute ago')
+  const swept = await head.evaluate((node) => {
+    const facts = [...node.querySelector('.runs-detail-title .bn-eyebrow')!.children] as HTMLElement[]
+    const when = facts.find((fact) => fact.textContent!.includes('1 minute ago'))!
+    const atOne = when.textContent!
+    const heights = new Set<number>()
+    const differ: number[] = []
+    for (let pad = 0; pad <= 600; pad++) {
+      facts[0]!.style.paddingRight = `${pad}px`
+      when.textContent = atOne
+      const one = node.getBoundingClientRect().height
+      when.textContent = atOne.replace('1 minute ago', '2 minutes ago')
+      const two = node.getBoundingClientRect().height
+      heights.add(one)
+      if (one !== two) differ.push(pad)
+    }
+    return { heights: heights.size, differ }
+  })
+  expect(swept.heights, 'control: the sweep never wrapped the line').toBeGreaterThan(1)
+  expect(swept.differ, 'the padding at which the older age changes the height of the head').toEqual([])
+})
+
 test('the list counts a card whose read failed among the cards to read', async ({ page }) => {
   const partly = {
     collected: false,
@@ -1314,7 +1353,7 @@ test('a run whose lost send was released says so, and does not read as Pending',
   await openRun(page)
   await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card unlocked with no answer')
   await expect.soft(page.locator('.run-row')).toContainText('Not read')
-  await expectSaysBilledOnce(page, 'May be billed')
+  await expectSaysBilledOnce(page, 'May be billed', 0)
 })
 
 test('a refused send says the cards were not sent', async ({ page }) => {
@@ -2817,6 +2856,16 @@ for (const state of [
     const panel = page.locator('.runs-detail-panel')
     await expect(panel.getByText(state.says).filter({ visible: true })).toHaveCount(1)
     if ('never' in state && state.never) await expect(panel.getByText(state.never).filter({ visible: true }), 'the run says what is not so').toHaveCount(0)
+    /* A send with no reply and no billed card: at 820, where the head's pill is hidden, the sentence says that it was
+       not confirmed, and no grey line says May be billed beside it. */
+    if ('unconfirmed' in state.over) {
+      const wide = page.viewportSize()!
+      await setViewport(page, { width: 820, height: 1180 })
+      const step = await identifyStep(page)
+      await expect(step).toContainText('was not confirmed', { useInnerText: true })
+      await expect.soft(step.getByText('May be billed', { exact: true }).filter({ visible: true }), 'a lone money line stands beside the sentence').toHaveCount(0)
+      await setViewport(page, wide)
+    }
     await expect(
       panel.locator('.runs-became').getByText(/releas|\bheld\b|the claim/i).filter({ visible: true }),
       'the run uses a retired word for a lock',
