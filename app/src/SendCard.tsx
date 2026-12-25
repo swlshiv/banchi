@@ -1932,15 +1932,6 @@ export function SendCard({
         >
           {label}
         </Button>
-        {incomplete ? (
-          <span id={whyId} className="send-why">
-            Deal with your last send first.
-          </span>
-        ) : Object.values(fetches).some((one) => one.locked) ? (
-          /* A fetch that lifted the lock keeps the line's box, so the doors do not move. One pressed
-             with no lock holds no box, since adding it would move them. */
-          <Held words="Deal with your last send first." className="send-why" />
-        ) : null}
         <span className="bn-sr" role="status">
           {doing}
         </span>
@@ -1967,6 +1958,16 @@ export function SendCard({
         <Button variant="quiet" icon="refresh" className="send-door" busy={live.checking} disabled={live.checking} onClick={() => void live.checkNow()}>
           Refresh
         </Button>
+        {/* SEND'S OWN REASON FOLLOWS EVERY PRESS OF THE ROW, so its arrival on a later read moves none of them (D313). */}
+        {incomplete ? (
+          <span id={whyId} className="send-why">
+            Deal with your last send first.
+          </span>
+        ) : Object.values(fetches).some((one) => one.locked) ? (
+          /* A fetch that lifted the lock keeps the line's box, so what is under the row does not move. One pressed
+             with no lock holds no box, since adding it would move that. */
+          <Held words="Deal with your last send first." className="send-why" />
+        ) : null}
         <UnreadSlot className={unread ? 'send-unread' : markdownCheckClass(check.outcome)}>
           {unread ? (
             <>

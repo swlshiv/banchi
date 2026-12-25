@@ -22,18 +22,26 @@
   flex: 0 1 auto;
 }
 
-/* THE READ-FAILED LINE HAS ITS OWN ROW UNDER THE PRESS, at every width. It is always mounted and empty until a read of
-   the send status fails or a price change's check answers (`markdownResult.tsx`). Beside the press its words have too
-   little room, and the press's own reason would push it to another row and move the press (D313). */
-.send-act .send-unread { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: var(--bn-2); }
+/* THE STATUS LINE TAKES THE FREE END OF THE PRESS ROW, so it costs the bar no height and the first card stays in view.
+   It is always mounted and empty until a read of the send status fails or a price change's check answers
+   (`markdownResult.tsx`). Its lines are set close, so three fit inside the press's height and a result that a timer
+   draws moves nothing (D313). A longer one grows the row rather than spill over what is under it. */
+.send-act .send-unread { flex: 1 1 18rem; min-width: 0; min-height: var(--bn-control-h-lg); display: flex; align-items: center; gap: var(--bn-2); }
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
-.send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-snug); }
+.send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-tight); }
 .send-unread > .bn-btn { flex: none; }
-/* ONE HEIGHT, before the words arrive and after, so nothing under the line moves: three lines, which the longest result
-   takes at 820 when it names a long card. */
+/* BESIDE SEND'S OWN REASON an empty line takes no width, so the reason does not send it to a row of its own. */
+.send-act .send-why ~ .send-unread:empty { flex-basis: 0; }
+/* WHERE THE PAGE IS NARROW the line has its own row under the press, since beside it the words have no room. It holds
+   three lines there before and after they arrive, which the longest result takes at 820 when it names a long card. */
+@container bn-page (max-width: 899px) {
+  .send-act .send-unread,
+  .send-act .send-why ~ .send-unread:empty { flex-basis: 100%; }
+  .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  .send-unread > .send-why { line-height: var(--bn-lh-snug); }
+}
+/* The capped moves panel under that row takes a thinner edge, so the first card stays in view. */
 @media (min-width: 640px) {
-  .send-act .send-unread { height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
-  /* The capped moves panel under it takes a thinner edge, so the first card stays in view. */
   @container bn-page (max-width: 899px) {
     .send-live-moves.bn-notice-compact { padding-block: var(--bn-1); }
   }
@@ -110,6 +118,10 @@
 @media (max-width: 767px) {
   .send-act .send-press {
     flex: 1 1 auto;
+  }
+  /* Send's reason takes its own line, so it never narrows the press beside More. */
+  .send-act > .send-why {
+    flex-basis: 100%;
   }
   .send-more-press {
     display: inline-flex;

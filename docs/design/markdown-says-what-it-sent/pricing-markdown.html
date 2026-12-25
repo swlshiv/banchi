@@ -4269,6 +4269,12 @@ span.pricing-thumb { cursor: default; }
    the stale bar's rows take it too. */
 .send-act .send-unread > .bn-icon[data-tone='ok'] { color: var(--bn-ok); }
 .send-unread .bn-icon-btn { flex: none; }
+/* Its lines are set close, so three fit in the press's height. A narrow page gives the line its own row. */
+.send-act .send-unread > .send-why { line-height: var(--bn-lh-tight); }
+@container bn-page (max-width: 899px) {
+  .send-act .send-unread { flex-basis: 100%; min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  .send-act .send-unread > .send-why { line-height: var(--bn-lh-snug); }
+}
 
 /* The read line: its words and a failed read share one cell, sized by the words alone (D313). */
 .pricing-line-cell { display: grid; align-items: center; min-width: 0; }

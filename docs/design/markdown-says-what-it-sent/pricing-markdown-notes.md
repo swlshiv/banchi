@@ -66,9 +66,13 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
 7. **"Took none" and `Success: false` use the card's rolled-back sentence**, as that branch draws it.
    One shared path with `server/send_routes.py` `_push_and_publish`.
 8. **The later check takes the free end of the press row** (`.send-unread`), with a fold and
-   "Dismiss". It is on the Send card, and on the stale bar, which has no Send card.
-   Gain: a timer can draw it without moving a button or a row. Loss: the sentence must stay short.
-   A normal notice under the press would push the list. Pick: the free end.
+   "Dismiss". It is on the Send card, and on the stale bar, which has no Send card. Its lines are set
+   close, so three fit in the press's height. At 899px of page and narrower it takes its own row
+   under the press, and holds three lines there. The Send card's "Deal with your last send first."
+   follows every press, so its arrival moves none.
+   Gain: a timer can draw it without moving a button or a row. Loss: the sentence must stay short,
+   and a longer one grows the row. A normal notice under the press would push the list. A row of its
+   own at every width would push the first card off a 900px screen. Pick: the free end.
 9. **On the read's own view, the result takes the reserved line.** With no bar at all (nothing to
    send and nothing owed), the builder swaps it into the read line, as item 12 does. That case is
    not drawn.
@@ -99,7 +103,7 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
 | Place | First wins |
 |---|---|
 | Read view line | held send, failed press, this press's result, failed new read, this read's check result, reading, closed, says text |
-| Send card and stale bar, free end | "Could not read your last sends", then every check result with a card that did not go live, or a warning, not yet dismissed, as one, else the good ones |
+| Send card and stale bar, the press row's status line | "Could not read your last sends", then every check result with a card that did not go live, or a warning, not yet dismissed, as one, else the good ones |
 | Read line | failed Read Again, then the read's words |
 
 ## For the builder
