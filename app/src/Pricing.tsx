@@ -4642,7 +4642,7 @@ export function Pricing() {
                     notSent={(() => {
                       const row = leftBy.get(sku.sku)
                       const floor = sheet?.floor ?? cut
-                      return row !== undefined && stillStayed(row, standing, floor) ? whyNotSent(row, floor, true) : null
+                      return row !== undefined && stillStayed(row, standing, floor) ? whyNotSent(row, floor) : null
                     })()}
                     flag={liveFlag(flagOf(sku, standing, source.locked(sku.sku) !== null, cut, own !== undefined), readView || oneList)}
                     suggestion={offered ?? suggestionFor(sku)}
