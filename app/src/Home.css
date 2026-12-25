@@ -87,8 +87,7 @@ a.home-standing-row:hover .home-standing-go { color: var(--bn-accent); translate
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .home-standing-behind-lab { color: var(--bn-ink-3); margin-right: var(--bn-4); }
 /* A read that failed is said in full, since a thumb cannot reach a title: each such note wraps, on its own lines. */
-.home-standing-behind:has([data-unread]) { white-space: normal; }
-.home-standing-behind-lab[data-unread] { display: block; }
+
 /* The press takes no more height than one line of the note beside it (D313). */
 .home-standing-unread { display: flex; align-items: center; gap: var(--bn-3); }
 .home-standing-unread .home-standing-behind { min-width: 0; }
