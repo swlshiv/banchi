@@ -3730,6 +3730,56 @@ def markdown_sent(directory: Path) -> List[str]:
     return _markdown_skus(directory)
 
 
+# EACH MARK-DOWN'S SENT PRICES, PARSED ONCE PER VERSION OF ITS `sent.csv`.
+_MARKDOWN_PRICES = files.FileMemo()
+
+
+def _parse_markdown_prices(sent: Path) -> Dict[str, tuple]:
+    """SKU -> (the price the mark-down sent, the price its read saw asked), off `sent.csv` and the survey beside it."""
+    survey = json.loads(sent.with_name(cmd_reprice.SURVEY).read_text("utf-8"))
+    was = {str(row.get("sku")): row.get("asking") for row in survey.get("skus") or []}
+    return {sku: (price, was.get(sku)) for sku, price in _price_rows(sent).items()}
+
+
+def sent_prices(asked: Dict[str, Optional[str]]) -> Dict[str, str]:
+    """SKU -> the price the newest published send or mark-down took to TCGplayer, for a card whose live export still
+    asks what that press replaced. `asked` is SKU -> the price the export asks. A SKU the press's check did not find
+    at its new price is left out."""
+    if not asked:
+        return {}
+    # Each published press: when, SKU -> (the price sent, the price it replaced), and the SKUs its check did not find.
+    presses: List[Tuple[str, Dict[str, tuple], set]] = []
+    for _stamp, record in _receipts():
+        if not record.get("published_at"):
+            continue
+        went = {sku: (row.get("price"), row.get("was")) for sku, row in (record.get("prices") or {}).items()}
+        went.update({str(row.get("sku")): (row.get("price"), row.get("was")) for row in record.get("moves") or []})
+        missing = {str(row.get("sku")) for row in (record.get("price_check") or {}).get("missing") or []}
+        presses.append((str(record["published_at"]), went, missing))
+    for stamp in pipeline_routes._stamps():
+        directory = pipeline_routes._markdowns_dir() / stamp
+        record = pipeline_routes._read_push(directory) or {}
+        if not record.get("published_at") or not (directory / cmd_reprice.SENT).is_file():
+            continue
+        try:
+            went = _MARKDOWN_PRICES.get(directory / cmd_reprice.SENT, _parse_markdown_prices)
+        except (OSError, ValueError, tcgcsv.MalformedCsv) as exc:
+            files.log_cause("reading a mark-down's sent prices", exc)
+            continue
+        presses.append((str(record["published_at"]), went, set()))
+
+    out: Dict[str, str] = {}
+    settled: set = set()
+    for _at, went, missing in sorted(presses, key=lambda press: press[0], reverse=True):
+        # THE NEWEST PRESS THAT NAMED A CARD ANSWERS FOR IT.
+        for sku in (went.keys() & asked.keys()) - settled:
+            settled.add(sku)
+            price, was_price = went[sku]
+            if sku not in missing and _price(str(was_price or "")) == _price(str(asked[sku] or "")):
+                out[sku] = str(price)
+    return out
+
+
 def do_markdown_send(stamp: str, payload: dict) -> dict:
     """`POST /pipeline/markdowns/<stamp>/send` — read what is live, push, publish. One press.
 

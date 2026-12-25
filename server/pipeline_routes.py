@@ -4409,6 +4409,9 @@ def _live_wire(
     `market_listed`, the market on the day it went live, is the price archive's bucket that holds
     `first_seen_live` (`_market_on`). A SKU with no such bucket leaves the market-moved trigger off.
     `do_send` rebuilds every kept suggestion through this same function.
+
+    A row gains `sent_price` where its saved price went to TCGplayer since that asking price was read
+    (`send_routes.sent_prices`).
     """
     if snapshot is None:
         try:
@@ -4461,7 +4464,22 @@ def _live_wire(
                 "last_sold_at": sold,
             }
         )
-    return worklist.live_rows(listings, book.policy_for(), today)
+    rows = worklist.live_rows(listings, book.policy_for(), today)
+    # ONLY A ROW WITH A SAVED PRICE THE EXPORT DOES NOT SHOW asks the receipts, so most reads open none.
+    asked = {
+        row["sku"]: row["asking"]
+        for row in rows
+        if (answer := book.answers.get(row["sku"])) is not None
+        and isinstance(answer.value, str)
+        and answer.value != row["asking"]
+    }
+    from server import send_routes
+
+    sent = send_routes.sent_prices(asked)
+    for row in rows:
+        if row["sku"] in sent:
+            row["sent_price"] = sent[row["sku"]]
+    return rows
 
 
 def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.StockImages"] = None) -> dict:
@@ -9195,7 +9213,7 @@ def _prices_refresh_steps(
             trouble.append("Another match of the same cards is running.")
         elif answer.get("reason") == "problem_stands":
             said = ((_read_match(_open_run(name)) or {}).get("problem") or {}).get("message") or "its last match left a problem."
-            held.append(f"{name} waits on its own problem until it is retried: {said}")
+            held.append(f"A match waits on its own problem until it is retried: {said}")
     pricerefresh.note_step(
         "join", not trouble, runs=len(fetched) + len(waiting), joined=joined, message=(trouble + held)[0] if trouble or held else ""
     )
@@ -9262,7 +9280,7 @@ def _refresh_worker(history: Optional[str]) -> None:
     finally:
         with _REFRESH_LOCK:
             # ONLY A "Refresh now" THAT RAN ARMS THE DOUBLE-PRESS GUARD; the Live tab's press is its own, and a skip fetched nothing.
-            _REFRESH.update(state=state, step=None, skip=skip, **({"finished_at": time.time()} if history is not None and skip is None else {}))
+            _REFRESH.update(state=state, step=None, skip=skip, skip_read=False, **({"finished_at": time.time()} if history is not None and skip is None else {}))
 
 
 def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> Tuple[HTTPStatus, dict]:
@@ -9282,7 +9300,7 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
                 "refresh_too_soon",
                 "Prices were refreshed a moment ago. Wait a few minutes before pressing again.",
             )
-        _REFRESH.update(state="running", step="listings", done=0, total=0, skip=None)
+        _REFRESH.update(state="running", step="listings", done=0, total=0, skip=None, skip_read=False)
     threading.Thread(target=_refresh_worker, args=(history,), name="prices-refresh", daemon=True).start()
     return HTTPStatus.ACCEPTED, {"state": "running", "started": True}
 
@@ -9290,10 +9308,14 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
 def do_prices_refresh_state() -> dict:
     """`GET /pipeline/prices/refresh` — `{state, step, done, total, note, skipped?}`. A local read.
     `skipped` is there where this server's last press was turned away. The note carries a skip too, but
-    the lock holder drops that copy as its run ends, which may be before the press has read it."""
+    the lock holder drops that copy as its run ends, which may be before the press has read it. So the
+    press's skip is answered once whatever the holder did, and after that only while a refresh still runs."""
     with _REFRESH_LOCK:
+        if _REFRESH.get("skip") and _REFRESH.get("skip_read") and not pricerefresh.refresh_running():
+            _REFRESH.update(state="idle", skip=None)
         state = {key: _REFRESH[key] for key in ("state", "step", "done", "total")}
         skip = _REFRESH.get("skip")
+        _REFRESH["skip_read"] = bool(skip)
     return {**state, "note": pricerefresh.read_status(), **({"skipped": skip} if skip else {})}
 
 

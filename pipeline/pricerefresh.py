@@ -92,6 +92,12 @@ def refresh_lock() -> Iterator[bool]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def refresh_running() -> bool:
+    """Whether another holder has `refresh_lock` now. It takes the free lock for an instant to ask."""
+    with refresh_lock() as held:
+        return not held
+
+
 def read_status() -> Optional[dict]:
     return _read(status_path())
 

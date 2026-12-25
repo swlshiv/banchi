@@ -562,7 +562,8 @@ button asks for that, and for everything else.
 - **Route.** New: `POST /pipeline/prices/refresh` starts the work and answers 202.
   `GET /pipeline/prices/refresh` answers `{state, step, done, total, note, skipped?}`. `skipped` is
   there where the server's last press was turned away, and the screen says it before anything the
-  note holds. The work runs in a
+  note holds. It is answered once, and after that only while a refresh still runs: the state then reads
+  `idle`. The work runs in a
   worker thread, as the match setup does. Steps 2 and 3 can outlast the 120 s that a request slot
   may hold (DEBT11, a long write keeps its slot). `server/capture_server.py`
   dispatches both. `app/src/server.ts` is the only client.
