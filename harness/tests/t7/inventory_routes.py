@@ -1642,11 +1642,36 @@ def check_box_claims(checks: Checks) -> None:
         )
         checks.equal(Store().read().inventory.cards["7/1"].sku, None, "a box claim takes the joined listing off (control)")
         checks.equal(body.get("join_again"), 1, "and the box receipt counts the one card that waits for Join Again")
-        checks.equal(body.get("join_again_runs"), ["run-one"], "and names the run that holds it, and no other")
+        checks.equal(
+            body.get("join_again_runs"),
+            [{"run": "run-one", "created_at": None, "cards": 1}],
+            "and names the run that holds it, and no other",
+        )
         body = capture_server.do_put_card(7, 2, {"set_hint": "sv9", "cid": cid_at(7, 2)})
         checks.equal(Store().read().inventory.cards["7/2"].sku, None, "a card correction takes it off too (control)")
         checks.equal(body.get("join_again"), 1, "and the card's own answer counts it")
-        checks.equal(body.get("join_again_runs"), ["run-two"], "and names its run")
+        checks.equal(body.get("join_again_runs"), [{"run": "run-two", "created_at": None, "cards": 1}], "and names its run")
+
+        # Two runs made on one day: listed made last first, by stamp and not by name, each with its waiting cards.
+        early, late = "2026-09-12-box7-02", "2026-09-12-box7-01"
+        stamps = {early: "2026-09-12T09:00:00+00:00", late: "2026-09-12T15:00:00+00:00"}
+        for run, stamp in stamps.items():
+            folder = files.runs_dir() / run
+            folder.mkdir(parents=True)
+            (folder / "manifest.json").write_text(json.dumps({"created_at": stamp}))
+        with Store().write() as snapshot:
+            for key, sku, run in (("7/1", "900001", late), ("7/2", "900002", early), ("7/3", "900003", late)):
+                snapshot.inventory.cards[key].sku = sku
+                snapshot.inventory.cards[key].bound_by = "join"
+                snapshot.inventory.cards[key].run = run
+        body = capture_server.do_put_box_claims(
+            7, {"indices": [1, 2, 3], "set_hint": "sv8", "cid": [cid_at(7, 1), cid_at(7, 2), cid_at(7, 3)]}
+        )
+        checks.equal(
+            body.get("join_again_runs"),
+            [{"run": late, "created_at": stamps[late], "cards": 2}, {"run": early, "created_at": stamps[early], "cards": 1}],
+            "two runs are listed made last first, each with its waiting cards",
+        )
 
     # --- `indices`: the owner's mass-select, 2026-08-23 ------------------------------------
     # ITS OWN HOME, deliberately. The block above counts history lines over a box it built

@@ -992,7 +992,8 @@ test('a run still in flight says the money is moving, in the live register', asy
   /* `live` ON THE LIST ROW IS NOT ENOUGH — the steps are drawn against the DETAIL, so this
      passes `detail` rather than the `live` option, which is a different fixture. */
   await open(page, {
-    detail: { live: true, pid: 999, phase: 'identifying', collected: false, usage: {} },
+    /* The send in flight marks its own cards unconfirmed, which "Spending now" already says. */
+    detail: { live: true, pid: 999, phase: 'identifying', collected: false, unconfirmed: 2, usage: {} },
   })
   await openRun(page)
   await expect(page.locator('.run-step-money')).toHaveText('Spending now')
@@ -1236,6 +1237,16 @@ for (const at of [
     fields: { phase: 'ready', collected: false, batch_ids: [], may_be_billed: 1, counts: {}, usage: {} },
     pill: 'May be billed',
   },
+  {
+    name: 'an unconfirmed send while a Collect runs',
+    fields: { phase: 'identify', collected: false, live: true, pid: 999, collecting_since: '2000-01-01T00:00:00+00:00', batch_ids: ['msgbatch_a'], unconfirmed: 1, usage: {} },
+    pill: 'May be billed',
+  },
+  {
+    name: 'an earlier send’s bill while a read runs',
+    fields: { phase: 'identifying', collected: false, live: true, pid: 999, batch_ids: ['msgbatch_a'], may_be_billed: 1, usage: {} },
+    pill: 'May be billed',
+  },
 ]) {
   test(`a run with ${at.name} says once that it may be billed, open and closed`, async ({ page }) => {
     test.slow() // each soft check that fails waits out its whole cap
@@ -1264,6 +1275,20 @@ test('a run over one ticked card counts it in the singular, in its row and its h
   /* The head's text runs on from the button beside it, so no word boundary stands before the count. */
   await expect(head).toContainText(/(?<!\d)1 ticked card/i)
   await expect.soft(head, 'the head says 1 ticked cards').not.toContainText(/(?<!\d)1 ticked cards/i)
+})
+
+/* A longer age wraps inside the title's column, so the stage pill stays beside the title. */
+test('a long line over the run’s title leaves the stage pill beside it at 820', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
+  await setViewport(page, { width: 820, height: 1180 })
+  const long = { run: '2026-08-20-box9-01', created_at: '2026-08-20T12:00:00-05:00', scope: { box: 9, whole_box: false, cards: 128 }, started_by: 'terminal' }
+  await open(page, { runs: [runRow(long)], detail: long })
+  await openRun(page)
+  await expect(page.locator('.runs-detail-title')).toContainText(/started from a terminal/i)
+  await settleMotion(page)
+  const title = (await page.locator('.runs-detail-title').boundingBox())!
+  const pill = (await page.locator('.runs-detail-side .bn-pill').boundingBox())!
+  expect(pill.y, 'the stage pill dropped under the title').toBeLessThan(title.y + title.height)
 })
 
 /* A refused answer in Review sends the person to "the run with the date in the card's run name". That date is
@@ -2529,7 +2554,13 @@ for (const state of [
   {
     name: 'offer',
     over: { batched: 1, unsent: 1, billed_waiting: 1 },
-    says: /1 card was sent, and their answers are not saved yet\. 1 more was never sent\. The send for 1 card got no reply\. Collecting sends nothing new and costs nothing more, so those 2 go back to waiting\./,
+    says: /1 card was sent, and their answers are not saved yet\. 1 more was never sent\. The send for 1 card got no reply\. Collecting sends nothing new and costs nothing more\. Those 2 cards wait already\./,
+    collect: 'ready',
+  },
+  {
+    name: 'offer with cards never sent',
+    over: { batched: 1, unsent: 2 },
+    says: /2 more were never sent\. Collecting sends nothing new and costs nothing more, so those 2 go back to waiting\./,
     collect: 'ready',
   },
   { name: 'finish', over: { answers_pending: false }, says: /Collect Answers finishes this run/, collect: 'ready' },
@@ -2693,23 +2724,39 @@ for (const state of [
   {
     name: 'expired with no answer saved and one card left to identify',
     over: { answers_expired: true, unsent: 1, claim_held: false, collectable: false, to_identify: ['9/3'] },
-    says: /^2 cards were sent more than 29 days ago, and their answers are no longer kept\. 1 card was never sent\. Identify that card\.$/,
+    says: /^2 cards were sent more than 29 days ago, and their answers are no longer kept\. 1 card was never sent\. 2 of them were read since\. Identify that card\.$/,
     collect: 'hidden',
     again: 'enabled',
   },
   {
     name: 'expired with no answer saved and one card left to identify, held',
     over: { answers_expired: true, unsent: 1, claim_held: true, collectable: false, to_identify: ['9/3'] },
-    says: /1 card was never sent\. Unlock it above, then identify that card\.$/,
+    says: /1 card was never sent\. 2 of them were read since\. Unlock it above, then identify that card\.$/,
     collect: 'hidden',
     again: 'disabled',
   },
   {
     name: 'expired with no answer saved and some cards left to identify',
     over: { answers_expired: true, unsent: 6, photographed: 8, claim_held: false, collectable: false, to_identify: ['9/3', '9/4', '9/5'] },
-    says: /6 cards were never sent\. Identify those 3\.$/,
+    says: /6 cards were never sent\. 5 of them were read since\. Identify those 3\.$/,
     collect: 'hidden',
     again: 'enabled',
+  },
+  {
+    name: 'expired with no answer saved, every card sent and one left to identify',
+    over: { answers_expired: true, batched: 3, claim_held: false, collectable: false, to_identify: ['9/3'] },
+    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. 2 of them were read since\. Identify that card again\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  /* An unlocked card with no reply waits already, so only the rest go back. */
+  {
+    name: 'expired that can be finished, with an unlocked card that got no reply',
+    over: { answers_expired: true, answers_pending: true, saved_answers: 5, counts: { cards_read: 5, cards_out: 2 }, billed_waiting: 1, claim_held: false, collectable: true },
+    says: /It sends nothing new and costs nothing\. 1 card waits already\. 2 more go back to waiting\.$/,
+    collect: 'hidden',
+    again: 'none',
+    finish: true,
   },
   {
     name: 'offer with saved answers and one batch of several not in',
@@ -4186,6 +4233,7 @@ test('a send whose holder is gone keeps its cards, says so, and offers the way o
   /* A send with no confirmed reply is settled in the console, not here. */
   await expect(panel.locator('.bn-notice')).toContainText(/Look in the Anthropic console before (an unlock|you unlock)/i)
   await expect(panel.getByRole('button', { name: /^Unlock 3 cards/i })).toBeVisible()
+  await expect.soft(panel.getByRole('button', { name: 'Unlock 3 Cards', exact: true }), 'the press is not in Title Case').toHaveCount(1)
   /* A send that the card calls ended is not a live one, and it has no finish to wait for. */
   await expect.soft(panel).not.toContainText(/(live|running) send/i)
   await expect.soft(panel, 'the panel still uses the retired words').not.toContainText(/releas|\bheld\b/i)
@@ -4212,6 +4260,7 @@ test('a claim with no send says a release is safe, in singular words for one car
   await expect.soft(notice).not.toContainText('Collect')
   await panel.getByRole('button', { name: /^Unlock 1 card/i }).click()
   const ask = page.getByRole('alertdialog')
+  await expect.soft(ask.getByRole('button', { name: 'Unlock 1 Card', exact: true }), 'the confirm press is not in Title Case').toHaveCount(1)
   await expect(ask, 'Release acts on one click with no question').toBeVisible()
   await expect.soft(ask, 'the question uses a retired word').not.toContainText(/releas|\bheld\b/i)
   /* Nothing was bought for this claim, so the question names no bill. */
@@ -6310,13 +6359,13 @@ for (const late of [
 
 /** Submission records the store cannot read, answered as the server answers them: a release takes the row off the
  *  list and a restore puts it back. -> the writes the page sent. */
-async function stuckRecords(page: Page, holders: boolean[], lost: readonly string[] = [], unlanded: readonly string[] = []) {
+async function stuckRecords(page: Page, holders: boolean[], lost: readonly string[] = [], unlanded: readonly string[] = [], claims: readonly ReturnType<typeof claimRow>[] = []) {
   const rows = holders.map((holder_alive, at) => ({ key: `bad-${at + 1}`, run: null, started_at: '2026-09-12T09:00:00+00:00', holder_alive }))
   const gone = new Set<string>()
   const writes: { path: string; body: unknown }[] = []
   await open(page)
   const answer = () =>
-    JSON.stringify({ claims: [], counts: { claims: 0, keys: 0, stale: 0 }, unreadable: rows.filter((row) => !gone.has(row.key)) })
+    JSON.stringify({ claims, counts: { claims: claims.length, keys: claims.length, stale: claims.length }, unreadable: rows.filter((row) => !gone.has(row.key)) })
   await page.route(/\/pipeline\/submissions$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: answer() }))
   await page.route(/\/pipeline\/submissions\/unreadable\/[^/]+\/(release|restore)$/, (route) => {
     const [, key, verb] = new URL(route.request().url()).pathname.match(/unreadable\/([^/]+)\/(release|restore)$/) ?? []
@@ -6395,6 +6444,27 @@ test('a second record’s release with no answer keeps the first record’s Undo
   await expect(panel.getByRole('button', { name: 'Undo' }), 'the first record’s Undo is gone').toHaveCount(1)
   await panel.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => writes.map((write) => write.path).at(-1)).toBe('bad-1/restore')
+})
+
+/* A record the store cannot read locks cards that no screen can name. So unlocking the last send beside it does not
+ * head the panel unlocked, and nothing says a new send may read the cards. */
+test('beside an unreadable record, unlocking the last send leaves a send stuck', async ({ page }) => {
+  await stuckRecords(page, [false], [], [], [claimRow({ holder_alive: false, cards: 1, sample: ['3/1'], nothing_bought: true })])
+  await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ receipt: 'sub-one', run: '2026-09-12-box3-01', released: true, cards: 1, claims: [] }),
+    }),
+  )
+  const panel = page.locator('.claims')
+  await panel.getByRole('button', { name: /^Unlock 1 card/i }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Unlock/ }).click()
+  const notice = panel.locator('.bn-notice', { hasText: 'That card is unlocked' })
+  await expect(notice, 'the unlocked card is not named').toBeVisible()
+  await expect.soft(panel.locator('#claims-heading'), 'headed unlocked beside a record that still locks cards').toHaveText('A send is stuck')
+  await expect.soft(panel.locator('.claims-head .bn-pill'), 'the pill calls the cards unlocked').toHaveText('Locked cards unknown')
+  await expect.soft(panel, 'the notice says a new send may read the card').not.toContainText('a new send may read')
 })
 
 test('an unreadable record whose send still runs is offered no release', async ({ page }) => {
