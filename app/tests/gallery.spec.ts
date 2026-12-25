@@ -1,7 +1,9 @@
 // Protects: The Kit sheet draws every row shape the product can draw, so no specimen is unreachable there.
 // Governs: D24, D68, D41, D313, D119, D269, D272
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { THEMES } from '../src/deviceMemory'
 import { addAxe, runAxe } from './axe'
+import { wear } from './themeAttrs'
 import { sealEveryTest, dismissToasts, everyStackHidesNothingItNeedNot, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import { PHONE_OFF_REASON, PHONE_SPECS_ON, phoneOff, setViewport } from './phoneSwitch'
@@ -1408,4 +1410,52 @@ test('a dialog that opens and closes leaves a standing toast as it was', async (
   await page.keyboard.press('Escape')
   await expect(page.locator('[data-bn-overlay="modal"]')).toHaveCount(0)
   expect(await asHeld(), 'the dialog closing rebuilt a standing toast').toEqual(asItWas)
+})
+
+/* WHAT THE BUTTON PAINTS, filters and all: a pixel of its own ground, left of the label, and the label's color. */
+async function painted(page: Page, button: Locator): Promise<{ ground: number[]; ink: number[] }> {
+  const box = (await button.boundingBox())!
+  const shot = await page.screenshot({ clip: { x: box.x + 5, y: box.y + box.height / 2, width: 1, height: 1 }, animations: 'disabled' })
+  const ink = await button.evaluate((el) => getComputedStyle(el).color)
+  return page.evaluate(
+    async ([png, color]) => {
+      const canvas = document.createElement('canvas')
+      const draw = canvas.getContext('2d', { willReadFrequently: true })!
+      const image = new Image()
+      image.src = `data:image/png;base64,${png}`
+      await image.decode()
+      draw.drawImage(image, 0, 0, 1, 1)
+      const ground = [...draw.getImageData(0, 0, 1, 1).data].slice(0, 3)
+      draw.fillStyle = color!
+      draw.fillRect(0, 0, 1, 1)
+      return { ground, ink: [...draw.getImageData(0, 0, 1, 1).data].slice(0, 3) }
+    },
+    [shot.toString('base64'), ink] as const,
+  )
+}
+
+const contrast = (a: number[], b: number[]) => {
+  const light = (rgb: number[]) => {
+    const [r, g, bl] = rgb.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!
+  }
+  const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x)
+  return (hi! + 0.05) / (lo! + 0.05)
+}
+
+test('a solid red button stays red and readable under the pointer, in every theme', async ({ page }) => {
+  const button = page.locator('[data-specimen="button-danger-solid"] .bn-btn-danger-solid').first()
+  await button.scrollIntoViewIfNeeded()
+  for (const { id } of THEMES) {
+    await wear(page, id)
+    await page.mouse.move(0, 0)
+    const rest = await painted(page, button)
+    await button.hover()
+    const under = await painted(page, button)
+    const moved = Math.hypot(...rest.ground.map((c, at) => c - under.ground[at]!))
+    expect.soft(moved, `${id}: the red fill is gone under the pointer (rest ${rest.ground}, hovered ${under.ground})`).toBeLessThan(60)
+    expect
+      .soft(contrast(under.ink, under.ground), `${id}: the label is fainter under the pointer than at rest`)
+      .toBeGreaterThanOrEqual(contrast(rest.ink, rest.ground) * 0.8)
+  }
 })
