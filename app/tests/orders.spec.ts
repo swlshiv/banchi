@@ -9246,6 +9246,110 @@ for (const lost of [false, true]) {
   })
 }
 
+/* EVERY CLOSE AND REOPEN MADE OFF THE WALK CHANGES WHAT IT OWES, and no walk hears the press. */
+const sentTo = (wire: Wire[], path: string): number =>
+  wire.filter((one) => one.path === path && (one.body as { preview?: boolean } | null)?.preview !== true).length
+
+/** An order with work in the walk, beside the same buyer's order whose lines were stood down. */
+function oneStoodDownOrder(): OrdersPayload {
+  const stood = { ...halfClosedOrder(true), key: secondOrderKey, number: SECOND_ORDER }
+  return payloadOf([order(), stood], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }])
+}
+
+async function manageOrder(page: Page, number: string): Promise<Locator> {
+  await openManage(page, 'overview')
+  const sheet = page.locator('.orders-manage-sheet')
+  await sheet.locator('.bn-set-op', { hasText: number }).click()
+  return sheet
+}
+
+const OFF_WALK_WRITES: readonly {
+  readonly which: string
+  readonly path: string
+  readonly options: () => Parameters<typeof open>[1]
+  /** Opens what holds the press, and returns the press itself. */
+  readonly ready: (page: Page) => Promise<Locator>
+}[] = [
+  {
+    which: 'a line is closed as not shipping',
+    path: '/orders/close',
+    options: () => ({ orders: noCopiesLineOrder() }),
+    ready: async (page) => {
+      await openManage(page)
+      return page.locator('.orders-standdown').first().getByRole('button', { name: /It Isn.t Shipping/ })
+    },
+  },
+  {
+    which: 'one order is stood down',
+    path: '/orders/close',
+    options: () => ({ orders: twoOrderBuyer() }),
+    ready: async (page) => (await manageOrder(page, SECOND_ORDER)).locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }),
+  },
+  {
+    which: 'a stood-down line is reopened',
+    path: '/orders/close',
+    options: () => ({ orders: oneStoodDownOrder() }),
+    ready: async (page) => (await manageOrder(page, SECOND_ORDER)).getByRole('button', { name: 'Reopen Volcanion' }),
+  },
+  {
+    which: 'the shipped orders are stood down',
+    path: '/orders/close',
+    options: () => ({ orders: backlogOrders('Shipped - In Transit') }),
+    ready: async (page) => {
+      await openStore(page)
+      return page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ })
+    },
+  },
+  {
+    which: 'the old orders are stood down',
+    path: '/orders/reconcile-backlog',
+    options: () => ({
+      orders: backlogOrders(),
+      reconcile: { cutoff: '2020-03-01', orders: 2, moved: 2, lines: 2, closed: [{ source: 'TCGplayer', number: 'A-1', sku: SKU }], reason: 'shipped_elsewhere', still_open: 1 },
+    }),
+    ready: async (page) => {
+      await openStore(page)
+      return page.locator('.orders-reconcile').getByRole('button', { name: 'Stand down 2 orders' })
+    },
+  },
+  {
+    which: 'a reopen is undone from its receipt',
+    path: '/orders/close',
+    options: () => ({ orders: oneStoodDownOrder() }),
+    ready: async (page) => {
+      const sheet = await manageOrder(page, SECOND_ORDER)
+      let plans = 0
+      page.on('request', (request) => {
+        if (request.url().endsWith('/orders/walk-plan')) plans += 1
+      })
+      await sheet.getByRole('button', { name: 'Reopen Volcanion' }).click()
+      /* The Reopen's own read goes out first, so it is not taken for the Undo's. */
+      await expect.soft.poll(() => plans, { message: 'control: the Reopen reads the plan', timeout: 3000 }).toBeGreaterThan(0)
+      return page.locator('.bn-toast-receipt button.bn-toast-action')
+    },
+  },
+]
+
+for (const write of OFF_WALK_WRITES) {
+  test(`after ${write.which}, the walk reads its plan again`, async ({ page }) => {
+    const wire = await open(page, { ...write.options(), walkPlan: threeCopyPlan() })
+    let plans = 0
+    await page.route(/\/orders\/walk-plan$/, async (route) => {
+      plans += 1
+      await route.fallback()
+    })
+    await walkTakesKeys(page)
+    const press = await write.ready(page)
+    await expect(press, 'control: the press is offered').toBeEnabled()
+    await afterPaint(page)
+    const before = plans
+    const sent = sentTo(wire, write.path)
+    await press.click()
+    await expect.poll(() => sentTo(wire, write.path), { message: 'control: the write went out' }).toBe(sent + 1)
+    await expect.poll(() => plans, 'the walk reads its plan again').toBeGreaterThan(before)
+  })
+}
+
 test('an Undo on a failed undo\'s toast, pressed after a newer sale, says why nothing was sent', async ({ page }) => {
   const wire = await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan(), pull: SPARE_PULL })
   await answerWhen(page, wire, /\/orders\/pull$/, (body) => body?.undo === true, SERVER_500_ANSWER)

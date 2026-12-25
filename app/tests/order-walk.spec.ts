@@ -2534,20 +2534,16 @@ const COPY_A = { box: 3, index: 21, cid: CID_A }
 const COPY_B = { box: 3, index: 22, cid: CID_B }
 
 /** Copy A sits ahead of copy B in one section: a sale of A moves B from card 15 of 34 to card 14 of 33. */
-function renumberPlan(): WalkPlan {
-  return walkPlanOf([
-    walkPlanStop({
-      takes: [
-        walkPlanTake({
-          wanted: 2,
-          copies: [
-            walkPlanCopy({ box: 3, index: 21, capture_id: CID_A, key: '3/21', place: cardPlace(14, 34, 21) }),
-            walkPlanCopy({ box: 3, index: 22, capture_id: CID_B, key: '3/22', place: cardPlace(15, 34, 22) }),
-          ],
-        }),
-      ],
-    }),
-  ])
+function renumberPlan(gone: ReadonlySet<string> = new Set()): WalkPlan {
+  /* `gone` names the copies a sale has taken off the server's plan: the copy left is renumbered (D58). */
+  const copies = [
+    walkPlanCopy({ box: 3, index: 21, capture_id: CID_A, key: '3/21', place: cardPlace(14, 34, 21) }),
+    walkPlanCopy({ box: 3, index: 22, capture_id: CID_B, key: '3/22', place: cardPlace(15, 34, 22) }),
+  ]
+    .filter((copy) => !gone.has(copy.key))
+    .map((copy) => (gone.size === 0 ? copy : { ...copy, place: cardPlace(14, 34 - gone.size, copy.place.index!) }))
+  if (copies.length === 0) return walkPlanOf([])
+  return walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: copies.length, copies })] })])
 }
 
 /** What the server answers for the copy a press asked it to refresh: B, renumbered by A's sale, and back by A's undo.
@@ -2560,7 +2556,15 @@ function renumbered(refresh: readonly PullRefresh[], undone: boolean): Place[] {
 const pullsOf = (wire: Wire[]) => wire.filter((one) => one.path.endsWith('/orders/pull'))
 
 test('the walk row’s own Undo puts the next copy back at its own place (control)', async ({ page }) => {
-  const wire = await open(page, { plan: renumberPlan(), refreshed: renumbered })
+  /* The plan read after the Undo lists no copy sold by then, as the server answers it. */
+  const gone = new Set<string>()
+  const keyOf = (body: unknown) => `3/${(body as { targets: PullTarget[] }).targets[0]!.index}`
+  const wire = await open(page, {
+    plan: () => renumberPlan(gone),
+    refreshed: renumbered,
+    onPull: (body) => gone.add(keyOf(body)),
+    onUndo: (body) => gone.delete(keyOf(body)),
+  })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
   const slot = page.locator('.orders-walk-slot')
   const title = walkHeads(page)
@@ -3559,12 +3563,28 @@ test('a failed sale leaves no focus note: a later re-render does not move focus'
  * The codes are `already_sold` and `sale_built_on`, the values `app/src/server.ts` exports as `ALREADY_SOLD` and
  * `SALE_BUILT_ON`. That module reads `import.meta.env` at load, which this Node process does not have, so it is not imported. */
 
+/** One wanted, A and B. The server refuses the sale of A, and its plan lists A no more: B covers the line, so the walk
+ *  holds its rows. */
+function refusedWithASpare(code: string, message: string) {
+  const gone = new Set<string>()
+  return {
+    plan: () => sectionPlan(2, gone, 1 + gone.size),
+    orders: payloadOf(
+      [order({ wanted: 1 })],
+      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 0, lines: [line({ wanted: 1, owed: 1, fulfilled: 0, outstanding: 0, on_hand: 2, picks: [pick(), pick({ index: 22 })] })] }],
+    ),
+    refuse: (body: { undo?: boolean }) => {
+      if (body.undo === true) return null
+      gone.add('3/21')
+      return { status: 409, code, message }
+    },
+  }
+}
+
 test('a Mark sold refused as already sold leaves the row Sold with no Mark sold, and focus on the row', async ({ page }) => {
   /* undo.md §3: the copy another tab sold is not offered for sale here, so the row reads Sold and has no button to
      hold focus. Focus lands on the copy's own row (`landStrandedFocus`), not on the body. */
-  const wire = await open(page, {
-    refuse: (body) => (body.undo === true ? null : { status: 409, code: 'already_sold', message: ALREADY_SOLD }),
-  })
+  const wire = await open(page, refusedWithASpare('already_sold', ALREADY_SOLD))
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
   const sell = rows.nth(0).locator('.card-locations-sell')
   await expect(sell, 'the row draws Mark sold before the press').toHaveCount(1)
@@ -3606,8 +3626,8 @@ test('a Mark sold refused as already sold leaves focus where the person moved it
     answer = done
   })
   const wire = await open(page, {
+    ...refusedWithASpare('already_sold', ALREADY_SOLD),
     holdPull: (body) => (body.undo === true ? null : held),
-    refuse: (body) => (body.undo === true ? null : { status: 409, code: 'already_sold', message: ALREADY_SOLD }),
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
   const sell = rows.nth(0).locator('.card-locations-sell')
@@ -3733,9 +3753,7 @@ test('a copy another Orders tab already pulled leaves its row Sold with no Mark 
   const held =
     `That copy is already recorded against order TCGplayer:${ORDER_NUMBER} SKU ${SKU}. ` +
     `Recording it again for TCGplayer:${ORDER_NUMBER} would send the same card to two buyers.`
-  const wire = await open(page, {
-    refuse: (body) => (body.undo === true ? null : { status: 409, code: 'copy_already_pulled', message: held }),
-  })
+  const wire = await open(page, refusedWithASpare('copy_already_pulled', held))
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
   const sell = rows.nth(0).locator('.card-locations-sell')
   await expect(sell, 'the row draws Mark sold before the press').toHaveCount(1)
@@ -4461,6 +4479,47 @@ for (const code of ['already_sold', 'copy_already_pulled'] as const) {
   })
 }
 
+test('a sale refused as already sold on the only copy says the copy is not in boxes, and asks to pick none of 0', async ({ page }) => {
+  test.slow() // each soft assert waits out its own timeout on a red run
+  /* One wanted, one copy. Another screen sells it first, so the plan and the orders read after the refusal hold none. */
+  let refused = false
+  const orders = (): OrdersPayload =>
+    payloadOf(
+      [order({ wanted: 1 })],
+      [
+        {
+          key: `TCGplayer:${ORDER_NUMBER}`,
+          number: ORDER_NUMBER,
+          complete: false,
+          outstanding: refused ? 1 : 0,
+          lines: [
+            line({ wanted: 1, owed: 1, fulfilled: 0, reason: refused ? 'no_copies_on_hand' : 'resolved', outstanding: refused ? 1 : 0, on_hand: refused ? 0 : 1, picks: refused ? [] : [pick()] }),
+          ],
+        },
+      ],
+    )
+  const wire = await open(page, {
+    plan: () => (refused ? walkPlanOf([], [volcanionShort(0)]) : twoCopyPlan(new Set(['5/22']))),
+    orders,
+    cards: () => (refused ? {} : { '3/21': WALK_CARD }),
+    refuse: (body) => {
+      if (body.undo === true) return null
+      refused = true
+      return { status: 409, code: 'already_sold', message: ALREADY_SOLD }
+    },
+  })
+  await expect(walkLines(page).first().locator('.orders-walk-pick'), 'control: the line asks for the one copy').toContainText('Pick 1')
+
+  await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect.poll(() => pullsOf(wire).length, 'the refused sale reaches the server').toBe(1)
+  await expect(page.locator('.bn-toast', { hasText: 'Not marked sold' }), 'control: the refusal is said').toBeVisible()
+
+  await expect.soft(page.locator('.orders-walk-pick', { hasText: 'of 0' }), 'no line asks to pick from 0 copies').toHaveCount(0, { timeout: 3000 })
+  await expect.soft(page.locator('.orders-pick-chip', { hasText: 'Pick 0' }), 'the pane asks to pick no 0').toHaveCount(0, { timeout: 3000 })
+  await expect.soft(panelFigure(page, 'not in boxes'), 'the copy is counted as not in boxes').toHaveText('1', { timeout: 3000 })
+  await expect.soft(missingRegion(page).getByRole('listitem'), 'the card has its missing row').toHaveCount(1, { timeout: 3000 })
+})
+
 test('the walk’s own Undo reads the plan again, so a change another screen made is not left in its figures', async ({ page }) => {
   test.slow() // each soft assert waits out its own timeout on a red run
   /* Two wanted, A and B. He sells A. Another screen sells B for this order, and the walk reads that on a return. B's sale
@@ -4571,7 +4630,7 @@ test('a copy back in the boxes on a return is counted by the head, the strip, th
   const orders = (): OrdersPayload => {
     const payload = payloadOf(
       [order({ wanted: 2 })],
-      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: back ? 0 : 1, lines: [line({ wanted: 2, owed: 2, fulfilled: 0, outstanding: back ? 0 : 1, on_hand: back ? 2 : 1, picks: [pick(), pick({ index: 22 })].slice(back ? 0 : 1) })] }],
+      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: back ? 0 : 1, lines: [line({ wanted: 2, owed: 2, fulfilled: 0, reason: back ? 'resolved' : 'short', outstanding: back ? 0 : 1, on_hand: back ? 2 : 1, picks: [pick(), pick({ index: 22 })].slice(back ? 0 : 1) })] }],
     )
     return { ...payload, orders: [{ ...payload.orders[0]!, progress: progressOf({ wanted: 2, recorded: 0 }) }] }
   }
@@ -4593,6 +4652,14 @@ test('a copy back in the boxes on a return is counted by the head, the strip, th
   await expect.soft(panelFigure(page, 'to pick'), 'the panel: to pick').toHaveText('2', { timeout: 2000 })
   await expect.soft(page.locator('.orders-buyerchip-text'), 'the narrow chip').toContainText('2 cards to pick', { timeout: 2000 })
   await expect.soft(missingRegion(page), 'no card is listed as missing').toHaveCount(0, { timeout: 2000 })
+
+  /* The orders read is not asked again, so it still calls the line short: Manage says what the plan says. */
+  await page.locator(`${VIEW} .orders-manage`).first().click()
+  const sheet = page.locator('.orders-manage-sheet')
+  const row = sheet.locator('.bn-set-op', { hasText: ORDER_NUMBER })
+  await expect.soft(row, 'the Manage order row says Ready').toContainText('Ready, 2 cards owed', { timeout: 2000 })
+  await row.click()
+  await expect.soft(sheet.locator('.bn-pill').getByText('Ready', { exact: true }), 'the opened order’s pill says Ready').toBeVisible({ timeout: 2000 })
 })
 
 /* His own press moves nothing (D313): a row is as tall sold as unsold, so the Undo stands where Mark Sold stood. */
