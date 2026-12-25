@@ -35,7 +35,7 @@
 @media (max-width: 767px), (hover: none) and (pointer: coarse) {
   .runs .bn-head-actions .bn-btn { --btn-h: var(--bn-control-h-sm); }
   .run-readings .bn-seg-item { min-height: var(--bn-control-h-sm); }
-  /* `.runslog-toggle`, `.runs-disclose` and the log well's Copy are lifted BESIDE THEIR BASE
+  /* `.runslog-toggle` and the log well's Copy are lifted BESIDE THEIR BASE
      RULES further down this file, not here. At this position they lose: the base heights are
      written later at the same specificity, so a lift up here is dead the moment the cascade
      reaches them, which is what it was from the day it was written. */
@@ -674,26 +674,6 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
 .runs-check-held > * { grid-area: 1 / 1; min-width: 0; }
 .runs-check-held > .runs-check-failed { position: absolute; inset: var(--bn-4) 0 auto; max-height: calc(100% - var(--bn-4)); overflow-y: auto; }
 .runs-quote-sizer { display: flex; flex-direction: column; gap: var(--bn-4); visibility: hidden; }
-.runs-disclose {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--bn-1-5);
-  align-self: flex-start;
-  height: 28px;
-  padding: 0 var(--bn-2);
-  border-radius: var(--bn-r-sm);
-  font-size: var(--bn-fs-sm);
-  font-weight: 600;
-  color: var(--bn-ink-3);
-  transition: color var(--bn-t-fast) var(--bn-ease), background-color var(--bn-t-fast) var(--bn-ease);
-}
-.runs-disclose:hover { color: var(--bn-ink); background: var(--bn-hover); }
-.runs-disclose .bn-icon { transition: transform var(--bn-t) var(--bn-ease); }
-.runs-disclose[aria-expanded='true'] .bn-icon { transform: rotate(180deg); }
-/* Beside its base rule, and for the reason written at `.runslog-toggle` above. */
-@media (max-width: 767px) {
-  .runs-disclose { height: 40px; }
-}
 .runs-quote-consoles { display: flex; flex-direction: column; gap: var(--bn-2); }
 
 /* ---- 4 · the receipt ----------------------------------------------------------- */

@@ -856,7 +856,7 @@ export function ReviewQueue() {
   const [grouping, setGrouping] = useState(false)
   const [closing, setClosing] = useState(false)
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
-  const [lookupFailed, setLookupFailed] = useState<string | null>(null)
+  const [lookupFailed, setLookupFailed] = useState<Failure | null>(null)
   /** The key of the card whose opening lookup has answered or failed. */
   const [lookupDone, setLookupDone] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
@@ -1573,7 +1573,7 @@ export function ReviewQueue() {
         if (!canceled) setLookup(answer)
       })
       .catch((err: unknown) => {
-        if (!canceled) setLookupFailed(describeFailure(err).message)
+        if (!canceled) setLookupFailed(describeFailure(err))
       })
       .finally(() => {
         if (!canceled) setLookupDone(lookupKey)
@@ -1592,7 +1592,7 @@ export function ReviewQueue() {
       setLookupFailed(null)
       void reviewCatalog(current.entry.box, current.entry.index, query)
         .then(setLookup)
-        .catch((err: unknown) => setLookupFailed(describeFailure(err).message))
+        .catch((err: unknown) => setLookupFailed(describeFailure(err)))
     },
     [current],
   )
@@ -1828,7 +1828,7 @@ export function ReviewQueue() {
                  `everyone.length`, the same number the Queue button's own badge shows
                  (D164's counter), so the two never disagree again. */
               <>
-                Progress <strong>{done}</strong> of <strong>{everyone.length}</strong>
+                Progress <strong>{done}</strong> of <strong>{total}</strong>
               </>
             )}
             {counts !== null && counts.parked > 0 ? <span className="review-progress-parked">{counts.parked} parked</span> : null}
@@ -1894,6 +1894,7 @@ export function ReviewQueue() {
         busy={spendBusy}
         carried={carried === null ? null : carried.keys}
         onRead={identifyNow}
+        onSetup={() => openRuns(true)}
         onOpenRuns={() => openRuns(false)}
       />
 
@@ -1911,7 +1912,8 @@ export function ReviewQueue() {
 
       {current === null && refusal !== null ? (
         <EmptyFrame className="review-lone">
-          <RefusalNotice refusal={refusal} onReload={reload} onDismiss={() => setRefusal(null)} disabled={disabled} />
+          {/* With no queue read there is nothing to go back to, so the notice asks again and cannot be put away. */}
+          <RefusalNotice refusal={refusal} onReload={reload} onDismiss={rows === null ? undefined : () => setRefusal(null)} disabled={disabled} />
         </EmptyFrame>
       ) : null}
 
@@ -2079,7 +2081,7 @@ function Tray({
   )
 }
 
-function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Refusal; onReload: () => void; onDismiss: () => void; disabled: boolean }) {
+function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Refusal; onReload: () => void; onDismiss?: () => void; disabled: boolean }) {
   const stale = refusal.stale ?? STALE_CODES.has(refusal.failure.code)
   const title =
     refusal.lines === undefined ? (
@@ -2099,12 +2101,12 @@ function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Re
       <span className="review-refusal-actions">
         {/* ICON-MAP (review): words, not an icon — this is the notice's own recovery, the
             one primary action beside Dismiss. words="only-primary" (rule 4). */}
-        {stale ? (
+        {stale || onDismiss === undefined ? (
           <Button size="sm" icon="refresh" kbd={RELOAD_KEY_LABEL} onClick={onReload} disabled={disabled} words="only-primary">
-            Reload the Queue
+            {onDismiss === undefined ? 'Try Again' : 'Reload the Queue'}
           </Button>
         ) : null}
-        <IconButton icon="x" label="Dismiss" size="sm" onClick={onDismiss} />
+        {onDismiss === undefined ? null : <IconButton icon="x" label="Dismiss" size="sm" onClick={onDismiss} />}
       </span>
     </Notice>
   )
@@ -2362,7 +2364,7 @@ type CardProps = {
   onChoose: (candidate: CandidateRow) => void
   onSkip: () => void
   lookup: CatalogLookup | null
-  lookupFailed: string | null
+  lookupFailed: Failure | null
   typed: string
   onTyped: (text: string) => void
   onSearch: () => void
@@ -2750,7 +2752,7 @@ function ClosePanel({
 
 export type CatalogPanelProps = {
   lookup: CatalogLookup | null
-  failed: string | null
+  failed: Failure | null
   typed: string
   onTyped: (text: string) => void
   onSearch: () => void
@@ -2811,8 +2813,11 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
         />
       </div>
 
-      {failed !== null ? (
-        <Notice tone="danger">{failed}</Notice>
+      {failed?.code === 'no_export_for_game' ? (
+        /* Trying again cannot answer this one, and its sentence is the remedy, so it stands in plain view. */
+        <Notice tone={failureTone(failed)}>{failed.message}</Notice>
+      ) : failed !== null ? (
+        <Retry title="The export rows did not load." detail={failed.message} onRetry={onSearch} busy={busy} />
       ) : lookup === null ? (
         /* AS MANY BARS AS THE LIST SHOWS BEFORE "Show more" (`MAX_KEYED_CANDIDATES`, the same
            constant `revealed` starts at), so the rows' first frame is the frame a full list
@@ -3365,6 +3370,10 @@ function QueueRefresh({
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<string | null>(null)
   const [wrote, setWrote] = useState(false)
+  /** An Apply was answered without a refusal. It may have found nothing to write. */
+  const [applied, setApplied] = useState(false)
+  /** What the preview would change, as the command counted it. */
+  const [counts, setCounts] = useState<RefreshAnswer['counts']>(null)
   const [moved, setMoved] = useState(lastMoved)
   /** The command's own exit code when it refused; null while it has not. */
   const [refused, setRefused] = useState<number | null>(null)
@@ -3381,6 +3390,8 @@ function QueueRefresh({
         setHeld({ lost: answer.lost, no_export: answer.no_export })
         setReport(answer.console)
         setWrote(answer.ok && answer.wrote)
+        setApplied(write && answer.ok)
+        setCounts(answer.counts ?? null)
         setRefused(answer.ok ? null : answer.exit_code)
         if (answer.ok && answer.wrote) {
           lastMoved = { total: answer.left ?? 0, runs: answer.runs ?? [] }
@@ -3415,16 +3426,18 @@ function QueueRefresh({
     asked.current = true
     setReport(null)
     setWrote(false)
+    setApplied(false)
+    setCounts(null)
     setRefused(null)
     setFailure(null)
     setHeld({})
     void send(false)
   }, [open, send])
 
-  /* The press that writes exists only while there is a preview to have read and nothing has
-     been written yet. A refusal takes it away too: the write would refuse identically, and
-     the remedy is in the console rather than in a second press. */
-  const applyable = report !== null && !wrote && refused === null
+  /* The press that writes exists only while there is a preview to have read, it would change
+     something, and it has not been pressed. A refusal takes it away too: the write would refuse
+     identically, and the remedy is in the console rather than in a second press. */
+  const applyable = report !== null && !wrote && !applied && refused === null && counts?.touched !== 0
   /* Cards of a count that no run holds, so no link reaches them. */
   const unlinked = (total: number, runs: readonly MovedRun[]) => {
     const rest = total - runs.reduce((sum, row) => sum + row.left, 0)
@@ -3533,15 +3546,24 @@ function QueueRefresh({
           </Retry>
         ) : explained ? null : refused !== null ? (
           <Notice tone="danger" title="The re-check refused" code={`exit ${refused}`}>
-            Stopped on its own. Output is below.
+            It stopped on its own. What the server said holds the reason.
           </Notice>
         ) : wrote ? (
           <Notice tone="ok" title="Re-checked">
             Queues written and re-read. Your answers are untouched.
           </Notice>
+        ) : applied ? (
+          <Notice tone="ok" title="Nothing to change">
+            {/* A card with no card list was not checked, so the sentence speaks of the others. */}
+            {unread === undefined ? 'Every waiting card' : 'Every other waiting card'} already reads this way, so nothing was written.
+          </Notice>
         ) : (
           <Notice tone="info" title="Preview — nothing written yet">
-            Read what would move, then apply it below.
+            {counts == null
+              ? 'What the server said lists what would move. Apply it below.'
+              : counts.touched === 0
+                ? 'Nothing would change.'
+                : `${nounCount(counts.refreshed, 'card')} would get a fresh question and ${nounCount(counts.resolved, 'card')} would leave the queue. Apply it below.`}
           </Notice>
         )}
 

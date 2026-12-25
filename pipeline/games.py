@@ -401,20 +401,16 @@ GAMES = (
         # THE WHOLE CATEGORY IS MEASURED NOW, and this comment said it was not until
         # 2026-09-12 — see `export_category_bytes` below, which is what changed.
         "export_scope": "sets",
-        # THE WHOLE CATEGORY, WEIGHED. One forced fetch, 2026-09-12: 32,629,598 B over
-        # 222,849 rows — 97.24% of `server/tcg_export.py:MAX_BYTES`, 903 KB of headroom —
-        # against 238,482 B for the one set the owner's 543 Pokemon cards all name. A
-        # widening is 137x here and it lands two per cent short of the ceiling the fetch is
-        # refused past.
+        # THE WHOLE CATEGORY, WEIGHED (D166): 32,629,598 B over 222,849 rows, against 238,482 B
+        # for one set. A widening is 137x here.
         #
         # THIS IS THE EVIDENCE FOR THE FIELD BELOW AND IT IS AUDITED TO TRAVEL WITH IT.
         # `export_needs_hint` is a judgement about a number, so the number is written down
         # beside it rather than left in a commit message; `scripts/docs-audit.py`'s
         # `game vocabulary` row refuses the boolean on an entry that names no measurement.
         "export_category_bytes": 32629598,
-        # D76 SAID A WIDENING IS ALWAYS SAFE. For this category it is 903 KB from a refusal,
-        # so "safe" has a measured boundary now and this is where that boundary is written
-        # down: a run of this game whose own cards widened the scope is REFUSED rather than
+        # D76 SAID A WIDENING IS ALWAYS SAFE. For this category it has a measured cost, and
+        # this is where that boundary is written down: a run of this game whose own cards widened the scope is REFUSED rather than
         # quietly spent, because one unhinted card is all it takes — the unanimity rule
         # widens the moment the box stops agreeing.
         #
@@ -476,7 +472,7 @@ GAMES = (
         # did; what changed is that a single hinted card can no longer narrow it.
         "export_scope": "sets",
         # AND IT CARRIES NO `export_needs_hint`, DELIBERATELY, THOUGH IT IS CATEGORY 3 AND SO
-        # SITS ON THE SAME 97.24% CLIFF THE ENTRY ABOVE MEASURES.
+        # CARRIES THE SAME WIDE CATEGORY THE ENTRY ABOVE MEASURES.
         #
         # A hint is refusable only where a hint would have narrowed the fetch. This game's
         # `join_key` is `name_only` — the blank-`Number` rows — so a set filter buys the
@@ -949,12 +945,10 @@ def export_scope(key: str) -> str:
 def export_needs_hint(key: str) -> bool:
     """Must this game's cards name their set before its export may be fetched?
 
-    THE CLIFF THIS ANSWERS FOR, MEASURED 2026-09-12. The whole Pokemon category is
-    32,629,598 B — 97.24% of `server/tcg_export.py:MAX_BYTES`, 903 KB of headroom — against
-    238,482 B for the one set the owner's 543 Pokemon cards name. D76's rule is that a set
-    filter needs the box to be UNANIMOUS, so ONE unhinted card widens the fetch by 137x and
-    lands it two per cent short of the ceiling the transport refuses past. D76 wrote that a
-    widening is always safe, and for this category it is not.
+    THE CLIFF THIS ANSWERS FOR (D166). The whole Pokemon category is 32,629,598 B, against
+    238,482 B for one set. D76's rule is that a set filter needs the box to be UNANIMOUS, so
+    ONE unhinted card widens the fetch by 137x. D76 wrote that a widening is always safe, and
+    for this category it is not.
 
     SO THE GAME THAT CANNOT AFFORD A WIDENING SAYS SO, and `_scope_for_run` refuses a run
     whose own cards caused one. The other three voices are untouched: an operator naming

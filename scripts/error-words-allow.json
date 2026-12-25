@@ -59,7 +59,6 @@
   "limit must be an integer, not {}.": "wire-shape validation, caller-facing; reword lane owed"
  },
  "server/pipeline_routes.py": {
-  "`max_edge` must be an integer between 256 and 4096. D32's measured frontier for this rig runs 900 to 1400.": "wire-shape validation, caller-facing; reword lane owed",
   "`offset` must be a non-negative integer — it walks the preview, nothing else.": "wire-shape validation, caller-facing; reword lane owed",
   "`{}` is {}, which is not a whole number of 0 or more.": "wire-shape validation, caller-facing; reword lane owed",
   "Send `fetched` (a live export this server holds) or `export` (bytes), never both.": "wire-shape validation, caller-facing; reword lane owed",
