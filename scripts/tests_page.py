@@ -56,7 +56,7 @@ _ID = re.compile(r"\bD[1-9][0-9]{0,2}\b")
 AREAS: Tuple[Tuple[str, str], ...] = (
     ("Capture", r"capture-|motion|dispenser|t9_traces"),
     ("Review and identity", r"review|absent-photo|confirm-identity|correct-answer|card-variants|search-card-pick|t1_|t3_|t4_"),
-    ("Inventory and boxes", r"inventory|boxmap|empty-section|section-ruler|locating|deleted-boxes|t7_"),
+    ("Inventory and boxes", r"inventory|boxmap|empty-section|section-ruler|locating|deleted-boxes|position-sentences|t7_"),
     ("Pricing and runs", r"pricing|product-history|history-float|live-reconcile|run-panel|photo-cache|t5_|t2_"),
     ("Orders, sales and shipping", r"orders|order-walk|shipping|revenue|home|t11_"),
     ("The Fulfiller's screen", r"fulfillment|pull-confirm"),
