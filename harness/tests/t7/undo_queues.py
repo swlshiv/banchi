@@ -901,7 +901,7 @@ def _check_the_first_act_that_works(checks: Checks) -> None:
 
 
 def _check_refusal_reads_history_once(checks: Checks) -> None:
-    """A refused delete below many moved cards costs no more reads than below few: it holds the store's lock."""
+    """A refused delete below many moved cards reads the history no more than below few: it holds the store's lock."""
 
     def cost(moved: int) -> dict:
         with isolated_home():
@@ -918,16 +918,16 @@ def _check_refusal_reads_history_once(checks: Checks) -> None:
                 with _Meter() as meter:
                     said = _refusal_text(press)
                 checks.ok(said is not None, f"scope: {label} below {moved} moved cards is refused")
-                out[label] = meter.counts["sql"]
+                out[label] = meter.event_reads
             return out
 
     few, many = cost(3), cost(15)
-    checks.ok(min(few.values()) > 0, "scope: the meter sees each press's statements", str(few))
+    checks.ok(min(few.values()) > 0, "scope: the meter sees each press's history reads", str(few))
     for label in few:
         checks.ok(
-            many[label] <= few[label] + 3,
-            f"{label}, refused, reads no more for 15 moved cards than for 3",
-            f"{few[label]} statements below 3 moved cards, {many[label]} below 15",
+            many[label] <= few[label] + 1,
+            f"{label}, refused, reads the history no more for 15 moved cards than for 3",
+            f"{few[label]} history reads below 3 moved cards, {many[label]} below 15",
         )
 
 
