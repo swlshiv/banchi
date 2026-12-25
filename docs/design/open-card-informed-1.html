@@ -74,7 +74,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 kbd{font-family:var(--ui);font-size:11px;font-weight:600;line-height:1;min-width:17px;height:17px;padding:0 4px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--ink-3)}
 svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
-.shell{display:grid;grid-template-columns:60px 240px minmax(0,1fr);min-height:100vh}
+.shell{display:grid;grid-template-columns:60px 224px minmax(0,1fr);min-height:100vh}
 
 /* rail */
 .rail{position:sticky;top:0;height:100vh;background:var(--surface-2);display:flex;flex-direction:column;padding:10px 0 8px;gap:1px;z-index:2}
@@ -107,10 +107,10 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;str
 .rows{flex:1;min-height:0;overflow:auto;padding:0 4px 8px;scrollbar-width:none;overscroll-behavior:contain}
 .row{display:grid;grid-template-columns:26px minmax(0,1fr) 24px 44px;gap:0 5px;align-items:center;width:100%;text-align:left;height:46px;padding:0 6px;border-radius:8px}
 .row img{width:26px;height:39px;border-radius:3px;display:block;object-fit:cover}
-.row .nm{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:500;padding-left:3px;line-height:15px;font-size:12.5px}
+.row .nm{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:500;padding-left:3px;line-height:15px;font-size:12px}
 .row .q,.row .m{text-align:right}
 .row .q{font-weight:700}
-.row .m{font-size:11.5px;letter-spacing:-.04em}
+.row .m{font-size:11px;letter-spacing:-.04em}
 .row:hover{background:var(--line)}
 .row.on{background:var(--tint)}
 .row.on .nm{font-weight:700}
@@ -123,88 +123,108 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;str
 .rows.found .row{display:flex;align-items:flex-start;height:auto;padding:8px 6px;gap:12px}
 .rows.found .row img{width:64px;height:96px;border-radius:5px;box-shadow:var(--photo-shadow);flex:none}
 .rows.found .row .txt{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
-.rows.found .row .nm{display:block;font-weight:700;font-size:13.5px;padding:0;line-height:1.25}
+.rows.found .row .nm{display:block;font-weight:700;font-size:13px;padding:0;line-height:1.25}
 .rows.found .row .sub{font-size:12px;color:var(--ink-3)}
 .rows.found .row .two{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-top:6px;font-size:12px;color:var(--ink-2)}
-.rows.found .row .two b{font-family:var(--display);font-size:18px;font-weight:800;color:var(--ink)}
+.rows.found .row .two b{font-family:var(--display);font-size:16px;font-weight:800;color:var(--ink)}
 .rows.found .row .two .money{font-size:13px}
-.rows.found .row.cur{background:var(--surface);box-shadow:inset 0 0 0 2px var(--accent)}
+/* chosen = the two brackets and a tint, the same mark as on the open card */
+.rows.found .row.cur{background:var(--tint)}
+.rows.found .row .th{position:relative;flex:none;width:64px;height:96px}
+.rows.found .row.cur .th::before,.rows.found .row.cur .th::after{content:"";position:absolute;width:26px;height:36px;border:0 solid var(--bracket);filter:var(--glow)}
+.rows.found .row.cur .th::before{left:-4px;top:-4px;border-width:3px 0 0 3px;border-radius:8px 0 0 0}
+.rows.found .row.cur .th::after{right:-4px;bottom:-4px;border-width:0 3px 3px 0;border-radius:0 0 8px 0}
 .row mark{background:var(--tint);color:var(--accent);border-radius:2px}
-.foot{display:flex;flex-wrap:wrap;gap:6px 12px;padding:10px;font-size:11.5px;color:var(--ink-3);align-items:center}
+.foot{display:flex;flex-wrap:wrap;gap:6px 12px;padding:10px;font-size:11px;color:var(--ink-3);align-items:center}
 .foot b{color:var(--ink);font-weight:700;width:100%}
 .foot span{display:inline-flex;align-items:center;gap:4px}
 
 /* main */
-main{min-width:0;padding:12px 16px 16px}
-.head{display:flex;align-items:flex-end;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;min-height:64px;padding:0 0 10px}
-h1{font-family:var(--display);font-size:32px;font-weight:800;letter-spacing:-.025em;line-height:1.05}
-.facts{display:flex;gap:10px;margin-top:5px;color:var(--ink-2);font-size:13px;flex-wrap:wrap}
+/* type: 40 name, 32 lead figure and card number, 22 the word for a copy that left, 16 heading, 13 body, 12 second, 11 floor */
+main{min-width:0;padding:12px 12px 6px}
+.head{display:flex;align-items:baseline;gap:12px 36px;flex-wrap:wrap;min-height:72px;padding:4px 0 10px}
+.head .tool{margin-left:-12px}
+h1{font-family:var(--display);font-size:40px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.facts{display:flex;gap:10px;margin-top:6px;color:var(--ink-2);font-size:13px;flex-wrap:wrap}
 .facts .foil{font-weight:700;color:var(--accent)}
-.figs{display:flex;align-items:baseline;gap:22px;flex-wrap:wrap;margin-bottom:2px}
-.fig{display:flex;align-items:baseline;gap:6px;color:var(--ink-3);font-size:13px;white-space:nowrap}
-.fig b{font-family:var(--display);font-size:30px;font-weight:800;color:var(--ink);letter-spacing:-.02em;line-height:1}
-.fig b.money{font-family:var(--mono);font-size:27px;font-weight:600;color:var(--money);letter-spacing:-.06em}
-.fig .money.sm{font-size:14px;letter-spacing:-.03em}
-.fig .dot{width:7px;height:7px;border-radius:50%;background:var(--live);align-self:center}
-button.fig{border-radius:6px;padding:4px 6px;margin:-4px -6px}
-button.fig[aria-expanded="true"]{background:var(--tint)}
-button.fig:hover{background:var(--tint)}
-.tools{display:flex;gap:6px;align-self:center}
+/* market and live price lead; the other two figures sit down beside Details */
+.fig{display:flex;align-items:baseline;gap:8px;color:var(--ink-3);font-size:13px;white-space:nowrap}
+.fig .money{color:var(--money)}
+.fig.lead b.money{font-size:32px;letter-spacing:-.06em;line-height:1}
+.fig .say{display:inline-flex;align-items:center;gap:6px}
+.fig .dot{width:8px;height:8px;border-radius:50%;background:var(--live)}
+button.fig{border-radius:8px;padding:6px 8px;margin:-6px -8px}
+button.fig[aria-expanded="true"],button.fig:hover{background:var(--tint)}
+.minor{margin-left:auto;display:grid;grid-template-columns:auto auto;column-gap:7px;row-gap:3px;align-items:baseline;font-size:12px;color:var(--ink-3)}
+.minor b{justify-self:end;font-family:var(--display);font-size:16px;font-weight:800;color:var(--ink);line-height:1.15}
+.minor b.money{font-family:var(--mono);font-weight:600;font-size:16px;color:var(--money)}
+/* more listed live than on hand: marked, never blocked */
+.over{font-weight:700;color:var(--live);margin-left:4px}
+.minor b.short{color:var(--live)}
 .tool{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 8px 0 10px;border-radius:8px;font-weight:600;background:var(--bg);color:var(--ink)}
 :root:not([data-theme="light"]) .tool{background:var(--surface-3)}
 .tool:hover{background:var(--tint)}
 .tool[aria-expanded="true"]{background:var(--tint);color:var(--accent)}
 
-.grid{display:grid;grid-template-columns:repeat(4,268px);justify-content:space-between;row-gap:22px;column-gap:12px}
-.copy{width:268px;position:relative}
-.addr{display:flex;align-items:baseline;gap:8px;height:24px;white-space:nowrap}
+.grid{display:grid;grid-template-columns:repeat(4,260px);justify-content:space-between;align-items:start;row-gap:50px;column-gap:12px}
+.copy{width:260px;position:relative}
+.addr{display:flex;align-items:baseline;gap:9px;height:22px;white-space:nowrap}
 .addr .box{font-family:var(--display);font-size:16px;font-weight:800;letter-spacing:-.01em}
-.addr .sec{font-family:var(--display);font-size:14px;font-weight:600;color:var(--ink-2)}
-.addr .cd{margin-left:auto;font-size:12px;color:var(--ink-3);display:flex;align-items:baseline;gap:4px}
-.addr .cd b{font-family:var(--display);font-size:24px;font-weight:800;color:var(--ink);line-height:1;letter-spacing:-.02em}
-.stage{display:grid;grid-template-columns:46px 164px 46px;column-gap:6px;align-items:end;margin-top:9px;height:246px}
-.nb{width:46px;height:69px;border-radius:4px;display:block;box-shadow:var(--photo-shadow);cursor:zoom-in;position:relative;transform-origin:50% 100%;transition:transform .12s ease-out}
-.nb:hover{transform:scale(3);z-index:7;box-shadow:var(--float)}
-.stage>.nb:first-child{transform-origin:0 100%}
-.stage>.nb:last-child{transform-origin:100% 100%}
-.end{width:46px;height:69px;border:solid var(--ink-4);border-width:0 4px 4px 0;border-radius:0 0 6px 0}
-.end.front{border-width:0 0 4px 4px;border-radius:0 0 0 6px}
-.mine{position:relative;width:164px;height:246px}
-.mine>img{width:164px;height:246px;border-radius:7px;display:block;box-shadow:var(--photo-shadow);cursor:zoom-in}
-.br{position:absolute;width:34px;height:34px;fill:none;stroke:var(--bracket);stroke-width:3.2;stroke-linecap:round;overflow:visible;pointer-events:none;filter:var(--glow)}
-.br.tl{left:-7px;top:-7px}
-.br.bre{right:-7px;bottom:-7px;transform:rotate(180deg)}
-.copy:focus-within .br,.copy:hover .br{stroke:var(--accent);stroke-width:4.4}
-.names{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px;height:30px;font-size:12px;line-height:15px;color:var(--ink-3)}
-.names span{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.names b{color:var(--ink);font-weight:600}
-.names .r{text-align:right}
-.names .l:not(.nil)::before{content:"\2190\00a0";color:var(--ink-4)}
-.names .r:not(.nil)::after{content:"\00a0\2192";color:var(--ink-4)}
-.ruler{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;column-gap:7px;margin-top:6px;height:24px;font-size:11px;font-weight:600;color:var(--ink-3)}
-.ruler>span{line-height:12px}
-.ruler svg{display:block;width:100%;height:24px;overflow:visible}
-.ruler .sbox{fill:var(--ink-4)}
-.ruler .sbox.here{fill:var(--accent)}
-.ruler .tk{fill:var(--ink-4)}
-.ruler .me{fill:var(--accent);filter:var(--glow)}
-.acts{display:flex;align-items:center;gap:2px;margin-top:9px;height:34px}
-.sell{width:136px;flex:none;height:34px;display:flex;align-items:center;gap:7px;padding:0 8px 0 12px;border-radius:8px;background:var(--accent);color:var(--on-accent);font-weight:700;margin-right:4px}
-.sell kbd{margin-left:auto;color:var(--on-accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--on-accent) 55%,transparent)}
-.sell:hover{background:var(--accent-press)}
+.addr .sec{font-family:var(--display);font-size:16px;font-weight:600;color:var(--ink-2)}
+/* the card as it stands in its box: the one behind, this one in the brackets, the one in front */
+.stage{display:grid;grid-template-columns:64px 112px 64px;column-gap:10px;margin-top:14px;height:168px}
+.side{display:flex;flex-direction:column;align-items:center;min-width:0;padding-top:12px}
+.nb{width:64px;height:96px;border-radius:5px;display:block;box-shadow:var(--photo-shadow);cursor:zoom-in;position:relative;transform-origin:50% 40%;transition:transform .12s ease-out}
+.side.back .nb{transform-origin:0 40%}
+.side.front .nb{transform-origin:100% 40%}
+:root:not([data-theme="light"]) .nb{filter:brightness(1.16)}
+.nb:hover{transform:scale(2.6);z-index:7;box-shadow:var(--float)}
+.nm2{width:70px;letter-spacing:-.01em;margin-top:6px;text-align:center;font-size:11px;line-height:13px;color:var(--ink-3);overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.nm2 b{display:block;font-weight:700;color:var(--ink)}
+/* the end of the box: a solid wall, no line work, so it cannot be read as a bracket */
+.wall{width:64px;height:168px;margin-top:-12px;border-radius:4px;background:color-mix(in srgb,var(--ink) 12%,var(--surface));display:flex;align-items:center;justify-content:center;text-align:center;font:700 12px/16px var(--ui);color:var(--ink-2)}
+.mine{position:relative;width:112px;height:168px}
+.mine>img{width:112px;height:168px;border-radius:6px;display:block;box-shadow:var(--photo-shadow);cursor:zoom-in}
+:root:not([data-theme="light"]) .mine>img{box-shadow:0 14px 44px -14px color-mix(in srgb,var(--bracket) 55%,transparent)}
+/* the logo's two brackets at the logo's proportion: arms about three fifths of the card */
+.br{position:absolute;width:72px;height:100px;fill:none;stroke:var(--bracket);stroke-width:4.5;stroke-linecap:round;overflow:visible;pointer-events:none;filter:var(--glow);z-index:2}
+.br.tl{left:-6.5px;top:-6.5px}
+.br.bre{right:-6.5px;bottom:-6.5px;transform:rotate(180deg)}
+.copy:focus-within .br,.copy:hover .br{stroke:var(--accent)}
+.copy.out .br{stroke:var(--ok);filter:drop-shadow(0 0 6px color-mix(in srgb,var(--ok) 65%,transparent))}
+/* position: the card number rides the ruler at the place where the hand goes */
+.ruler{position:relative;height:72px;margin-top:14px;font-size:11px;font-weight:600;color:var(--ink-3)}
+.ruler .end1,.ruler .end2{position:absolute;top:42px;line-height:13px}
+.ruler .end1{left:0}
+.ruler .end2{left:242px;font-variant-numeric:tabular-nums}
+.ruler .track{position:absolute;left:36px;width:200px;top:46px;height:5px;border-radius:3px;background:var(--line-strong)}
+.ruler .ten{position:absolute;top:44px;width:2px;height:9px;margin-left:-1px;background:var(--ink-4)}
+.ruler .ten i{position:absolute;top:14px;left:50%;transform:translateX(-50%);font-style:normal;font-weight:500;line-height:13px;font-variant-numeric:tabular-nums}
+.ruler .me{position:absolute;top:39px;width:7px;height:18px;margin-left:-3.5px;border-radius:2px;background:var(--accent);box-shadow:0 0 0 2px var(--surface)}
+:root:not([data-theme="light"]) .ruler .me{box-shadow:0 0 10px var(--accent)}
+.ruler .me.was{background:var(--surface);box-shadow:inset 0 0 0 2px var(--ink-4)}
+.ruler .num{position:absolute;top:0;transform:translateX(-50%);display:flex;align-items:baseline;gap:4px;white-space:nowrap}
+.ruler .num b{font-family:var(--display);font-size:40px;line-height:36px;font-weight:800;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums}
+.acts{display:flex;align-items:center;margin-top:10px;height:34px}
+/* seven of these stand on the screen, so each is an outline and fills when pointed at */
+.sell{width:130px;flex:none;height:34px;display:flex;align-items:center;gap:6px;padding:0 7px 0 10px;border-radius:8px;color:var(--accent);box-shadow:inset 0 0 0 1.5px var(--accent);font-weight:700;white-space:nowrap;margin-right:auto}
+.sell kbd{margin-left:auto;color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 45%,transparent)}
+.sell:hover,.sell:focus-visible{background:var(--accent);color:var(--on-accent)}
 .sell:active{translate:0 1px}
-.sell+.quiet{margin-left:auto}
-.quiet{height:34px;padding:0 12px;border-radius:8px;font-weight:600;font-size:12px;color:var(--ink-2)}
-.quiet:hover{background:var(--line);color:var(--ink)}
-.undo{width:136px;flex:none;height:34px;display:flex;align-items:center;gap:7px;padding:0 8px 0 12px;border-radius:8px;box-shadow:inset 0 0 0 1.5px var(--ink-3);font-weight:700}
-.undo kbd{margin-left:auto}
-.undo:hover{background:var(--line)}
+.quiet{height:34px;display:flex;align-items:center;gap:4px;padding:0 5px;border-radius:8px;font-weight:600;font-size:12px;color:var(--ink-2)}
+.quiet:hover,.quiet[aria-expanded="true"]{background:var(--tint);color:var(--ink)}
+/* the one thing just done is the one solid button on the screen */
+.undo{width:130px;flex:none;height:34px;display:flex;align-items:center;gap:7px;padding:0 7px 0 10px;border-radius:8px;background:var(--ink);color:var(--surface);font-weight:700}
+.undo kbd{margin-left:auto;color:var(--surface);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--surface) 45%,transparent)}
+.undo:hover{background:var(--ink-2)}
 
-/* a copy that left: the brackets stay, the card is out of them */
-.gone{position:absolute;inset:0;border-radius:7px;background:var(--ok-tint);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:42px;gap:8px;color:var(--ok)}
-.gone svg.i{width:46px;height:46px;stroke-width:1.5}
-.gone strong{font-family:var(--display);font-size:24px;font-weight:800;letter-spacing:-.01em}
-.lift{position:absolute;left:0;top:0;width:164px;height:246px;border-radius:7px;pointer-events:none;z-index:3;animation:lift .46s cubic-bezier(.3,0,.8,.2) forwards}
+/* a copy that left: the brackets stay and light green, the card is out of them */
+.gone{position:absolute;inset:0;padding-top:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--ok);text-align:center}
+.gone svg.i{width:40px;height:40px;stroke-width:1.6}
+.gone strong{font-family:var(--display);font-size:32px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.gone strong.long{font-size:22px}
+.gone span{font-size:12px;font-weight:600}
+.lift{position:absolute;left:0;top:0;width:112px;height:168px;border-radius:6px;pointer-events:none;z-index:3;animation:lift .46s cubic-bezier(.3,0,.8,.2) forwards}
 @keyframes lift{to{transform:translateY(-70px) scale(1.05) rotate(-4deg);opacity:0}}
 .bill{position:absolute;left:var(--x0);top:var(--y0);width:34px;height:23px;pointer-events:none;z-index:6;color:var(--ok);opacity:0;animation:bill 1.05s cubic-bezier(0,0,.2,1) forwards;animation-delay:var(--d)}
 .bill svg{display:block;width:34px;height:23px;fill:var(--surface);stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
@@ -216,19 +236,20 @@ button.fig:hover{background:var(--tint)}
 }
 .still .bill{animation-play-state:paused}
 .still .lift{display:none}
-.still .fig b.tick{animation:none}
-.fig b.tick{animation:tick .5s ease-out}
+.still .minor b.tick{animation:none}
+.minor b.tick{animation:tick .5s ease-out}
 @keyframes tick{0%{color:var(--ok);transform:translateY(-6px)}100%{transform:none}}
 
 /* the eighth place: price and his own sales */
-.price-cell{display:flex;flex-direction:column;text-align:left;width:268px;border-radius:12px;background:var(--bg);padding:12px 12px 0;align-self:stretch;position:relative}
-.price-cell:hover{box-shadow:inset 0 0 0 2px var(--accent)}
+.price-cell{display:flex;flex-direction:column;text-align:left;width:260px;height:334px;margin:0;border-radius:12px;background:var(--bg);padding:12px 12px 10px;position:relative}
+.price-cell:hover{background:var(--tint)}
 .price-cell[aria-expanded="true"]{background:var(--tint)}
 .price-cell h2,.panel h2{font-family:var(--display);font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .price-cell h2 small{font-family:var(--ui);font-size:12px;font-weight:500;color:var(--ink-3)}
-.price-cell svg.chart{width:244px;margin:8px 0 6px}
-.price-cell .last{display:flex;align-items:baseline;gap:6px;color:var(--ink-3);font-size:12px}
-.price-cell .last .money{font-size:20px}
+.price-cell svg.chart{width:236px;margin:6px 0 0}
+.price-cell .last{display:flex;align-items:center;gap:7px;color:var(--ink-3);font-size:12px;margin-top:8px}
+.price-cell .last i{width:9px;height:9px;border-radius:50%;background:var(--ok)}
+.price-cell .last .money{font-size:22px}
 .price-cell .open{margin:auto 0 0;display:flex;align-items:center;justify-content:center;gap:8px;height:34px;flex:none;border-radius:8px;box-shadow:inset 0 0 0 1.5px var(--ink-4);font-weight:700}
 
 .chart text{font-family:var(--ui);font-size:11px;fill:var(--ink-3)}
@@ -243,12 +264,13 @@ button.fig:hover{background:var(--tint)}
 .chart .live{stroke:var(--live);stroke-width:1.5;stroke-dasharray:5 4}
 .chart text.livet{fill:var(--live);font-weight:700}
 .chart text.soldt{fill:var(--ok);font-family:var(--mono);font-weight:600;font-size:13px;letter-spacing:-.04em;paint-order:stroke;stroke:var(--surface);stroke-width:6px;stroke-linejoin:round}
-.chart .cross{stroke:var(--ink-4);stroke-width:1}
+.chart .cross{stroke:var(--ink-3);stroke-width:1.5}
 .price-cell .chart text.soldt{stroke:var(--bg);font-size:12px}
+.price-cell:hover .chart text.soldt{stroke:none}
 .price-cell .chart .mine-dot{stroke:var(--bg)}
 
 /* unfolds under the header and pushes the copies down */
-.panel{margin:0 0 20px;border-radius:12px;background:var(--surface);box-shadow:var(--float);padding:14px 16px}
+.panel{margin:0 0 16px;border-radius:12px;background:var(--surface);box-shadow:var(--float);padding:12px 16px}
 .panel.in{animation:unfold .18s ease-out}
 :root[data-theme="light"] .panel{background:var(--surface)}
 @keyframes unfold{from{opacity:0;transform:translateY(-6px)}}
@@ -258,16 +280,18 @@ button.fig:hover{background:var(--tint)}
 .legend i{display:inline-block;width:16px;height:3px;border-radius:2px;background:var(--ink)}
 .legend i.b{height:11px;background:color-mix(in srgb,var(--accent) 24%,transparent)}
 .legend i.s{width:9px;height:9px;border-radius:50%;background:var(--ok)}
+.price-wrap h2{height:24px}
 .legend i.p{height:0;border-top:2px dashed var(--live);background:none}
 .legend i.v{width:5px;height:11px;border-radius:1px;background:var(--ink-4)}
-.readout{font-size:12px;color:var(--ink-3);height:20px;margin:8px 0 2px;display:flex;gap:16px;align-items:baseline}
+.readout{font-size:12px;color:var(--ink-3);height:20px;margin:5px 0 0;display:flex;gap:16px;align-items:center}
+.readout .keys{margin-left:auto;display:flex;align-items:center;gap:4px}
 .readout b{color:var(--ink)}
 .readout .money{font-size:13px}
-table{border-collapse:collapse;width:100%;margin-top:8px}
+table{border-collapse:collapse;width:100%;margin-top:6px}
 th{font-size:11px;font-weight:600;color:var(--ink-3);text-align:right;padding:4px 0 6px;border-bottom:1px solid var(--line-strong)}
 th:first-child,td:first-child{text-align:left}
-td{text-align:right;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
-td .money{font-size:14px}
+td{text-align:right;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+td .money{font-size:13px}
 td.up{color:var(--ok);font-weight:700}
 td.dn{color:var(--live);font-weight:700}
 .x{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 6px 0 8px;border-radius:6px;font:600 12px var(--ui);color:var(--ink-2)}
@@ -278,17 +302,41 @@ td.dn{color:var(--live);font-weight:700}
 .det dd{font-weight:600}
 .det .x{margin-left:auto}
 
-.pop{position:absolute;right:0;bottom:40px;z-index:8;background:var(--surface);border-radius:10px;box-shadow:var(--float);padding:6px;display:flex;flex-direction:column;min-width:160px}
-:root:not([data-theme="light"]) .pop{background:var(--surface-3)}
-.pop p{font-size:11px;font-weight:600;color:var(--ink-3);padding:4px 8px}
-.pop button{text-align:left;padding:7px 8px;border-radius:6px;font-weight:600}
+.pop{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;margin-top:8px}
+.pop p{width:100%;text-align:right;font-size:11px;font-weight:600;color:var(--ink-3)}
+.pop button{height:28px;padding:0 9px;border-radius:6px;font-weight:600;font-size:12px;background:var(--bg)}
+:root:not([data-theme="light"]) .pop button{background:var(--surface-3)}
 .pop button:hover,.pop button:focus-visible{background:var(--tint)}
-.toast{position:fixed;right:16px;bottom:16px;background:var(--ink);color:var(--surface);padding:10px 14px;border-radius:8px;font-weight:600;z-index:20;box-shadow:var(--float)}
+.toast{position:fixed;left:calc(50% + 142px);transform:translateX(-50%);bottom:10px;white-space:nowrap;background:var(--ink);color:var(--surface);padding:10px 14px;border-radius:8px;font-weight:600;z-index:20;box-shadow:var(--float)}
 .zoom{position:fixed;inset:0;background:rgba(5,7,11,.88);display:flex;align-items:center;justify-content:center;z-index:30;cursor:zoom-out}
 .zoom img{height:min(90vh,810px);border-radius:14px}
 
+
+main.tight .grid{row-gap:12px}
+.tight .stage{grid-template-columns:64px 92px 64px;column-gap:10px;justify-content:center;height:138px;margin-top:8px}
+.tight .side{padding-top:0}
+.tight .nb{width:56px;height:84px}
+.tight .wall{width:56px;height:138px;margin-top:0}
+.tight .nm2{margin-top:5px}
+.tight .mine,.tight .mine>img,.tight .lift{width:92px;height:138px}
+.tight .br{width:59px;height:82px;stroke-width:5}
+.tight .ruler{height:52px;margin-top:6px}
+.tight .ruler .num b{font-size:22px;line-height:20px}
+.tight .ruler .end1,.tight .ruler .end2{top:24px}
+.tight .ruler .track{top:28px}
+.tight .ruler .ten{top:26px}
+.tight .ruler .ten i{top:12px}
+.tight .ruler .me{top:22px;height:16px}
+.tight .acts{margin-top:6px;height:30px}
+.tight .sell,.tight .undo,.tight .quiet{height:30px}
+.tight .gone{padding-top:24px}
+.tight .gone svg.i{width:30px;height:30px}
+.tight .gone strong{font-size:22px}
+.tight .gone strong.long{font-size:16px}
+.tight .price-cell{visibility:hidden;height:0;padding:0;overflow:hidden}
+
 @media (max-width:1399px){
-  .grid{grid-template-columns:repeat(auto-fill,268px);justify-content:space-evenly}
+  .grid{grid-template-columns:repeat(auto-fill,260px);justify-content:space-evenly}
 }
 @media (max-width:999px){
   .shell{grid-template-columns:60px 192px minmax(0,1fr)}
@@ -298,11 +346,13 @@ td.dn{color:var(--live);font-weight:700}
   .rows.found .row img{width:48px;height:72px}
   .rows.found .row{gap:8px}
   main{padding:12px 10px 16px}
+  .head>div:first-child{width:100%}
+  .head{gap:12px 28px}
   .grid{column-gap:8px}
   .price-wrap{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){
-  .panel.in,.fig b.tick{animation:none}
+  .panel.in,.minor b.tick{animation:none}
   .nb{transition:none}
   .lift,.bill{display:none}
 }
@@ -356,13 +406,16 @@ function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').repl
 var MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function day(at){var p=at.split('-');return MON[+p[1]-1]+' '+(+p[2]);}
 function two(name){var i=name.indexOf(', ');return i<1?'<b>'+esc(name)+'</b>':'<b>'+esc(name.slice(0,i))+'</b>, '+esc(name.slice(i+2));}
-var BR='<path d="M2 30V11A9 9 0 0 1 11 2H26"/>';
-function brackets(){return '<svg class="br tl" viewBox="0 0 34 34" aria-hidden="true">'+BR+'</svg><svg class="br bre" viewBox="0 0 34 34" aria-hidden="true">'+BR+'</svg>';}
+var BR='<path d="M2.5 97.5V20.5A18 18 0 0 1 20.5 2.5H69.5"/>';
+function brackets(){return '<svg class="br tl" viewBox="0 0 72 100" aria-hidden="true">'+BR+'</svg><svg class="br bre" viewBox="0 0 72 100" aria-hidden="true">'+BR+'</svg>';}
+/* the open card's list picture: the data's own list photo is a close-up, so the row takes a copy photo that shows the whole card */
+var THUMB='4/63';
+function thumb(r){return PHOTO(r.name===C.name?THUMB:r.photo);}
 var BILL='<svg viewBox="1 5 22 14"><path d="M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z M6 12h.01 M18 12h.01"/></svg>';
 
 /* out[i] = {how,to,card,of} for a copy that left in this sitting; stack is the order of presses. */
 var S;
-function fresh(){return {out:{},stack:[],panel:null,query:'',cur:0,pop:null,fresh:null,still:false};}
+function fresh(){return {out:{},stack:[],panel:null,query:'',cur:0,pop:null,fresh:null,still:false,day:D.history.length-1};}
 S=fresh();
 
 /* ---------- rail ---------- */
@@ -375,7 +428,7 @@ function rail(){
   var items=[['home','Home'],['camera','Capture'],['inbox','Review'],['tag','Pricing'],['cart','Orders'],['truck','Shipping'],['dollar','Sales'],['box','Inventory'],['qr','Codes'],['layers','Slabs'],['hand','Pull'],['search','Go To']];
   var light=document.documentElement.getAttribute('data-theme')==='light';
   document.getElementById('rail').innerHTML=mark+items.map(function(x){return '<button'+(x[1]==='Inventory'?' aria-current="page"':'')+'>'+icon(x[0])+'<span>'+x[1]+'</span></button>';}).join('')
-    +'<span class="sp"></span><button id="theme">'+icon(light?'moon':'sun')+'<span>'+(light?'Dark':'Light')+'</span></button><p class="sample">Sample<br>data<br>Informed</p>';
+    +'<span class="sp"></span><button id="theme">'+icon(light?'moon':'sun')+'<span>'+(light?'Dark':'Light')+'</span></button><p class="sample">Sample<br>data</p>';
 }
 
 /* ---------- what each copy says now ---------- */
@@ -410,44 +463,42 @@ function list(){
     S.cur=Math.max(0,Math.min(S.cur,h.length-1));
     el.innerHTML=h.length?h.map(function(r,n){
       var qty=r.name===C.name?onHand():r.onHand;
-      return '<button class="row'+(n===S.cur?' cur':'')+'" data-name="'+esc(r.name)+'"><img alt="" src="'+PHOTO(r.photo)+'"><span class="txt"><span class="nm">'+mk(r.name,q)+'</span><span class="sub n">'+esc(r.set)+' '+r.number+'</span><span class="two"><span><b class="n">'+qty+'</b> On Hand</span><span class="money">'+money(r.market)+'</span></span></span></button>';
+      return '<button class="row'+(n===S.cur?' cur':'')+'" data-name="'+esc(r.name)+'"><span class="th"><img alt="" src="'+thumb(r)+'"></span><span class="txt"><span class="nm">'+mk(r.name,q)+'</span><span class="sub n">'+esc(r.set)+' '+r.number+'</span><span class="two"><span><b class="n">'+qty+'</b> On Hand</span><span class="money">'+money(r.market)+'</span></span></span></button>';
     }).join(''):'<div class="foot"><b>No Card Named “'+esc(S.query)+'”</b><button class="tool" id="clear">Clear Search</button></div>';
     foot.innerHTML='<b class="n">'+h.length+' of '+D.list.length+' Cards</b><span><kbd>↑</kbd><kbd>↓</kbd> Choose</span><span><kbd>↵</kbd> Open</span><span><kbd>Esc</kbd> Clear</span>';
   }else{
     el.innerHTML=D.list.map(function(r){
       var on=r.name===C.name;
-      return '<button class="row'+(on?' on':'')+'" data-name="'+esc(r.name)+'" title="'+esc(r.name)+'"'+(on?' aria-current="true"':'')+'><span class="th"><img alt="" src="'+PHOTO(r.photo)+'"></span><span class="nm">'+esc(r.name)+'</span><span class="q n">'+(on?onHand():r.onHand)+'</span><span class="m money">'+money(r.market)+'</span></button>';
+      return '<button class="row'+(on?' on':'')+'" data-name="'+esc(r.name)+'" title="'+esc(r.name)+'"'+(on?' aria-current="true"':'')+'><span class="th"><img alt="" src="'+thumb(r)+'"></span><span class="nm">'+esc(r.name)+'</span><span class="q n">'+(on?onHand():r.onHand)+'</span><span class="m money">'+money(r.market)+'</span></button>';
     }).join('');
   }
 }
 
 /* ---------- header ---------- */
 function head(){
-  var last=D.history[D.history.length-1];
+  var last=D.history[D.history.length-1], have=onHand(), over=C.live-have;
   document.getElementById('head').innerHTML=
    '<div><h1>'+esc(C.name)+'</h1><div class="facts"><span class="n">'+C.number+'</span><span>'+C.set+'</span><span>'+C.rarity+'</span>'+(C.foil?'<span class="foil">✦ Foil</span>':'')+'<span>'+C.condition+'</span></div></div>'
-   +'<div class="figs">'
-   +'<div class="fig"><b class="n'+(S.fresh!==null?' tick':'')+'">'+onHand()+'</b>On Hand</div>'
-   +'<div class="fig"><span class="dot"></span><b class="n">'+C.live+'</b>Live at <span class="money sm">'+money(C.price)+'</span></div>'
-   +'<button class="fig" data-panel="price" aria-expanded="'+(S.panel==='price')+'"><b class="money">'+money(C.market)+'</b>Market, '+day(last.at)+' <kbd>T</kbd></button>'
-   +'<div class="fig"><b class="money">'+money(C.low)+'</b>Lowest Listed</div>'
-   +'<div class="tools"><button class="tool" data-panel="details" aria-expanded="'+(S.panel==='details')+'">Details <kbd>D</kbd></button></div>'
-   +'</div>';
+   +'<button class="fig lead" data-panel="price" aria-expanded="'+(S.panel==='price')+'"><b class="money">'+money(C.market)+'</b><span class="say">Market, '+day(last.at)+' <kbd>T</kbd></span></button>'
+   +'<div class="fig lead live"><b class="money">'+money(C.price)+'</b><span class="say"><span class="dot"></span>'+C.live+' Live'+(over>0?' <span class="over">'+over+' Over On Hand</span>':'')+'</span></div>'
+   +'<div class="minor"><b class="n'+(over>0?' short':'')+(S.fresh!==null?' tick':'')+'">'+have+'</b><span>On Hand</span><b class="money">'+money(C.low)+'</b><span>Lowest Listed</span></div>'
+   +'<button class="tool" data-panel="details" aria-expanded="'+(S.panel==='details')+'">Details <kbd>D</kbd></button>';
 }
 
 /* ---------- chart ---------- */
 function chart(W,H,big){
-  var h=D.history, n=h.length, L=big?36:16, R=big?96:16, T=big?18:20, B=big?54:18, top=18;
+  var h=D.history, n=h.length, L=big?36:28, R=big?96:14, T=big?16:20, B=big?52:18, top=18;
   var x=function(i){return L+i*(W-L-R)/(n-1);}, y=function(v){return T+(1-Math.min(v,top)/top)*(H-T-B);};
   var o='';
-  if(big){[0,5,10,15].forEach(function(v){o+='<line class="grid-l" x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end">$'+v+'</text>';});}
+  (big?[0,5,10,15]:[5,10,15]).forEach(function(v){o+='<line class="grid-l" x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'"/><text x="'+(L-(big?8:5))+'" y="'+(y(v)+4)+'" text-anchor="end">$'+v+'</text>';});
   var up=h.map(function(d,i){return x(i).toFixed(1)+','+y(d.high).toFixed(1);});
   var dn=h.map(function(d,i){return x(i).toFixed(1)+','+y(d.low).toFixed(1);}).reverse();
   o+='<polygon class="band" points="'+up.concat(dn).join(' ')+'"/>';
   if(big){
     var mx=Math.max.apply(null,h.map(function(d){return d.sold;}));
     h.forEach(function(d,i){var bh=Math.max(1.5,d.sold/mx*28);o+='<rect class="vol" x="'+(x(i)-2.5)+'" y="'+(H-18-bh)+'" width="5" height="'+bh+'" rx="1"/>';});
-    o+='<text x="'+(W-R+10)+'" y="'+(H-38)+'">'+mx+' Sold</text>';
+    var peak=h.filter(function(d){return d.sold===mx;})[0];
+    o+='<text x="'+(W-R+10)+'" y="'+(H-22)+'">'+mx+' Sold '+day(peak.at)+'</text>';
     h.forEach(function(d,i){if(d.high>top)o+='<path class="off" d="M'+(x(i)-4)+' '+(T+4)+'L'+x(i)+' '+(T-1)+'L'+(x(i)+4)+' '+(T+4)+'"/><text x="'+(x(i)+8)+'" y="'+(T+4)+'">High '+money(d.high)+'</text>';});
   }
   o+='<polyline class="mkt" points="'+h.map(function(d,i){return x(i).toFixed(1)+','+y(d.market).toFixed(1);}).join(' ')+'"/>';
@@ -467,12 +518,18 @@ function chart(W,H,big){
     o+='<circle class="mine-dot" cx="'+cx+'" cy="'+cy+'" r="'+(big?6:5)+'"/>';
     o+='<text class="soldt" x="'+cx+'" y="'+(big?(Math.abs(cy-21-y(C.price))<9?cy+26:cy-16):(k===2?cy+21:cy-11))+'" text-anchor="middle">'+money(s.price)+'</text>';
   });
-  if(big)o+='<line class="cross" id="cross" x1="-9" x2="-9" y1="'+T+'" y2="'+(H-18)+'"/>';
+  if(big)o+='<line class="cross" id="cross" x1="'+x(S.day)+'" x2="'+x(S.day)+'" y1="'+T+'" y2="'+(H-18)+'"/>';
   return '<svg class="chart" viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" data-l="'+L+'" data-r="'+R+'" role="img" aria-label="Market price of '+esc(C.name)+' over '+n+' days, with your '+sales.length+' sales">'+o+'</svg>';
 }
 
 /* ---------- unfolded panels ---------- */
-function readout(i){var d=D.history[i];return '<b>'+day(d.at)+'</b><span>Market <span class="money">'+money(d.market)+'</span></span><span>Low <span class="money">'+money(d.low)+'</span></span><span>High <span class="money">'+money(d.high)+'</span></span><span><b>'+d.sold+'</b> Sold</span>';}
+function readout(i){var d=D.history[i];return '<b>'+day(d.at)+'</b><span>Market <span class="money">'+money(d.market)+'</span></span><span>Sales <span class="money">'+money(d.low)+'</span> to <span class="money">'+money(d.high)+'</span></span><span><b>'+d.sold+'</b> Sold</span><span class="keys"><kbd>←</kbd><kbd>→</kbd> Day</span>';}
+function readDay(i){
+  S.day=Math.max(0,Math.min(D.history.length-1,i));
+  var s=document.querySelector('.panel svg.chart'); if(!s)return;
+  var L=+s.dataset.l, R=+s.dataset.r, x=L+S.day*(s.viewBox.baseVal.width-L-R)/(D.history.length-1), c=document.getElementById('cross');
+  c.setAttribute('x1',x);c.setAttribute('x2',x);document.getElementById('readout').innerHTML=readout(S.day);
+}
 function panel(){
   var el=document.getElementById('unfold');
   if(!S.panel){el.innerHTML='';return;}
@@ -486,65 +543,65 @@ function panel(){
     var d=D.history.filter(function(d){return d.at===s.at;})[0], m=d?d.market:null, diff=m===null?null:s.price-m;
     return '<tr><td class="n">'+day(s.at)+'</td><td><span class="money">'+money(s.price)+'</span></td><td><span class="money">'+(m===null?'':money(m))+'</span></td><td class="n '+(diff>=0?'up':'dn')+'">'+(diff===null?'':(diff>=0?'+':'−')+money(Math.abs(diff)))+'</td></tr>';
   }).join('');
-  el.innerHTML='<div class="panel price-wrap"><div><div class="legend"><span><i></i>Market</span><span><i class="b"></i>Low to High</span><span><i class="p"></i>Your Live Price</span><span><i class="s"></i>Your Sales</span><span><i class="v"></i>Sold Each Day</span></div><div class="readout n" id="readout">'+readout(D.history.length-1)+'</div>'+chart(w,270,true)+'</div>'
+  el.innerHTML='<div class="panel price-wrap"><div><div class="legend"><span><i></i>Market</span><span><i class="b"></i>Sales, Low to High</span><span><i class="p"></i>Your Live Price</span><span><i class="s"></i>Your Sales</span><span><i class="v"></i>Sold Each Day</span></div><div class="readout n" id="readout">'+readout(S.day)+'</div>'+chart(w,182,true)+'</div>'
     +'<div><h2>Your Sales<button class="x" data-panel="price">Close <kbd>Esc</kbd></button></h2><table><thead><tr><th>Date</th><th>Sold For</th><th>Market Then</th><th>Difference</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>';
 }
 
 /* ---------- every copy ---------- */
+var TRACK=200, T0=36;
 function ruler(c,p,gone){
-  var box=D.boxes.filter(function(b){return b.name===c.box;})[0];
-  var secs=box.sections.filter(function(s){return s.cards>0;}), total=secs.reduce(function(a,s){return a+s.cards;},0);
-  var W=200, gap=1.5, avail=W-gap*(secs.length-1), x=0, o='';
-  secs.forEach(function(s){var w=s.cards/total*avail, here=s.n===c.section;o+='<rect class="sbox'+(here?' here':'')+'" x="'+x.toFixed(2)+'" y="'+(here?0:1)+'" width="'+w.toFixed(2)+'" height="'+(here?5:3)+'" rx="1"/>';x+=w+gap;});
-  var step=W/p.of;
-  for(var i=1;i<=p.of;i++){
-    if(i===p.card)continue;
-    o+='<rect class="tk" x="'+((i-.5)*step-.65).toFixed(2)+'" y="12" width="1.3" height="11"/>';
-  }
-  if(!gone)o+='<rect class="me" x="'+((p.card-.5)*step-2.3).toFixed(2)+'" y="8" width="4.6" height="16" rx="1.5"/>';
-  return '<div class="ruler" role="img" aria-label="'+(gone?'Was card ':'Card ')+p.card+' of '+p.of+', counted from the back"><span>Back</span><svg viewBox="0 0 '+W+' 24" preserveAspectRatio="none" aria-hidden="true">'+o+'</svg><span>Front</span></div>';
+  var x=function(n){return T0+(n-.5)/p.of*TRACK;};
+  var o='<span class="end1">Back</span><span class="track"></span>';
+  for(var t=10;t<=p.of;t+=10)o+='<span class="ten" style="left:'+x(t).toFixed(1)+'px"><i>'+t+'</i></span>';
+  var at=x(p.card), mid=Math.max(gone?36:20,Math.min(240,at));
+  o+='<span class="end2">'+p.of+'</span><span class="me'+(gone?' was':'')+'" style="left:'+at.toFixed(1)+'px"></span>';
+  o+='<span class="num" style="left:'+mid.toFixed(1)+'px">'+(gone?'Was':'')+'<b>'+p.card+'</b></span>';
+  return '<div class="ruler" role="img" aria-label="'+(gone?'Was card ':'Card ')+p.card+' of '+p.of+', counted from the back">'+o+'</div>';
 }
 function neighbor(n,side){
-  if(!n)return '<div class="end '+side+'" title="The '+side+' of the box"></div>';
-  return '<img class="nb" alt="'+esc(n.name)+'" title="'+esc(n.name)+'" data-zoom="'+n.photo+'" src="'+PHOTO(n.photo)+'">';
+  if(!n)return '<div class="side '+side+'"><div class="wall">'+(side==='back'?'Back':'Front')+'<br>of the<br>Box</div></div>';
+  var i=n.name.indexOf(', '), name=i<1?'<b>'+esc(n.name)+'</b>':'<b>'+esc(n.name.slice(0,i))+'</b>'+esc(n.name.slice(i+2));
+  return '<div class="side '+side+'"><img class="nb" alt="'+esc(n.name)+', the card '+(side==='back'?'behind':'in front')+'" title="'+esc(n.name)+'" data-zoom="'+n.photo+'" src="'+PHOTO(n.photo)+'"><span class="nm2">'+name+'</span></div>';
 }
-var SPRAY=[[-150,-170,-32],[-96,-205,18],[-62,-138,-14],[-30,-318,30],[4,-148,-8],[30,-176,16],[66,-126,-24],[96,-214,38],[130,-150,12],[-92,-300,-40],[78,-306,26],[140,-232,44]];
+var SPRAY=[[-150,-216,-32],[-96,-270,18],[-62,-224,-14],[-30,-285,30],[4,-250,-8],[30,-292,16],[66,-232,-24],[96,-278,38],[140,-220,12],[-118,-266,-40],[78,-294,26],[150,-256,44]];
 function copy(i){
-  var c=D.copies[i], out=S.out[i], p=out?{card:out.card,of:out.of}:place(i);
+  var c=D.copies[i], out=S.out[i], p=out?{card:out.card,of:out.of}:place(i), tight=S.panel==='price';
   var mine=out
-    ? '<div class="gone" role="status">'+icon(out.how==='Sold'?'sold':'box')+'<strong>'+out.how+'</strong>'+(out.to?'<span>to '+out.to+'</span>':'')+'</div>'+(S.fresh===i?'<img class="lift" alt="" src="'+PHOTO(c.photo)+'">':'')
+    ? '<div class="gone" role="status">'+icon(out.how==='Sold'?'sold':'box')+'<strong'+(out.how==='Sold'?'':' class="long"')+'>'+out.how+'</strong>'+(out.to?'<span>to '+out.to+'</span>':'')+'</div>'+(S.fresh===i?'<img class="lift" alt="" src="'+PHOTO(c.photo)+'">':'')
     : '<img alt="Your copy in '+c.box+', section '+c.section+', card '+p.card+'" src="'+PHOTO(c.photo)+'" data-zoom="'+c.photo+'">';
+  var open=S.pop&&S.pop.i===i?S.pop.kind:null;
   var acts=out
-    ? '<button class="undo" data-undo="'+i+'">'+icon('undo')+'Undo<kbd>U</kbd></button>'
-    : '<button class="sell" data-sell="'+i+'" aria-label="Mark Sold, '+c.box+' section '+c.section+' card '+p.card+'">'+icon('sold')+'Mark Sold<kbd>'+(i+1)+'</kbd></button><button class="quiet" data-pop="move" data-i="'+i+'">Move</button><button class="quiet" data-pop="retire" data-i="'+i+'">Retire</button>';
+    ? '<button class="undo" data-undo="'+i+'">'+icon('undo')+'Undo'+(S.stack[S.stack.length-1]===i?'<kbd>U</kbd>':'')+'</button>'
+    : '<button class="sell" data-sell="'+i+'" aria-label="Mark Sold, '+c.box+' section '+c.section+' card '+p.card+'">'+icon('sold')+'Mark Sold<kbd>'+(i+1)+'</kbd></button>'
+      +'<button class="quiet" data-pop="move" data-i="'+i+'" aria-expanded="'+(open==='move')+'">Move<kbd>M</kbd></button><button class="quiet" data-pop="retire" data-i="'+i+'" aria-expanded="'+(open==='retire')+'">Retire<kbd>R</kbd></button>';
   var bills='';
   if(out&&out.how==='Sold'&&S.fresh===i){
     bills=SPRAY.map(function(b,k){
-      var d=S.still?(-(0.34+((k*7)%5)*0.075).toFixed(3)+'s'):((k*0.028).toFixed(3)+'s');
-      return '<span class="bill" aria-hidden="true" style="--x0:'+(118+(k%3)*16)+'px;--y0:358px;--dx:'+b[0]+'px;--dy:'+b[1]+'px;--rot:'+b[2]+'deg;--s:'+(1+(k%3)*0.18)+';--d:'+d+'">'+BILL+'</span>';
+      var d=S.still?(-(0.6+((k*7)%5)*0.04).toFixed(3)+'s'):((k*0.028).toFixed(3)+'s');
+      return '<span class="bill" aria-hidden="true" style="--x0:'+(114+(k%3)*16)+'px;--y0:'+(tight?250:310)+'px;--dx:'+Math.round(b[0]*.8)+'px;--dy:'+b[1]+'px;--rot:'+b[2]+'deg;--s:'+(1+(k%3)*0.18)+';--d:'+d+'">'+BILL+'</span>';
     }).join('');
   }
-  var names='<div class="names"><span class="l'+(c.back?'':' nil')+'">'+(c.back?two(c.back.name):'Back of the Box')+'</span><span class="r'+(c.front?'':' nil')+'">'+(c.front?two(c.front.name):'Front of the Box')+'</span></div>';
   var pop='';
-  if(S.pop&&S.pop.i===i){
-    pop=S.pop.kind==='move'
+  if(open){
+    pop=open==='move'
       ? '<div class="pop" role="menu"><p>Move to Box</p>'+D.boxes.filter(function(b){return b.name!==c.box;}).map(function(b){return '<button data-to="'+b.name+'">'+b.name+'</button>';}).join('')+'</div>'
       : '<div class="pop" role="menu"><p>Retire Because</p>'+['Removed','Damaged','Lost','Given Away','Master Set'].map(function(x){return '<button data-why="'+x+'">'+x+'</button>';}).join('')+'</div>';
   }
-  return '<article class="copy" data-copy="'+i+'" tabindex="-1">'
-    +'<div class="addr"><span class="box">'+c.box+'</span><span class="sec">Section '+c.section+'</span><span class="cd">'+(out?'Was ':'')+'Card <b class="n">'+p.card+'</b> of '+p.of+'</span></div>'
+  return '<article class="copy'+(out?' out':'')+'" data-copy="'+i+'" tabindex="-1">'
+    +'<div class="addr"><span class="box">'+c.box+'</span><span class="sec">Section '+c.section+'</span></div>'
     +'<div class="stage">'+neighbor(c.back,'back')+'<div class="mine">'+mine+brackets()+'</div>'+neighbor(c.front,'front')+'</div>'
-    +names+ruler(c,p,!!out)+'<div class="acts">'+acts+'</div>'+pop+bills+'</article>';
+    +ruler(c,p,!!out)+'<div class="acts">'+acts+'</div>'+pop+bills+'</article>';
 }
 function priceCell(){
   var last=D.mySales.slice().sort(function(a,b){return a.at<b.at?1:-1;})[0];
-  return '<button class="price-cell" data-panel="price" aria-expanded="'+(S.panel==='price')+'"><h2>Your Sales <small>'+D.history.length+' Days</small></h2>'+chart(244,272,false)
-    +'<span class="last">Last Sold <span class="money">'+money(last.price)+'</span>'+day(last.at)+'</span><span class="open">'+icon('chart')+'Open Price <kbd>T</kbd></span></button>';
+  return '<button class="price-cell" data-panel="price" aria-expanded="'+(S.panel==='price')+'"><h2>Market <small>'+D.history.length+' Days</small></h2>'+chart(236,206,false)
+    +'<span class="last"><i></i><span class="money">'+money(last.price)+'</span>Your Last Sale, '+day(last.at)+'</span><span class="open">'+icon('chart')+'Market History <kbd>T</kbd></span></button>';
 }
-function grid(){document.getElementById('grid').innerHTML=D.copies.map(function(_,i){return copy(i);}).join('')+priceCell();}
+function grid(){document.querySelector('main').classList.toggle('tight',S.panel==='price');document.getElementById('grid').innerHTML=D.copies.map(function(_,i){return copy(i);}).join('')+priceCell();}
 function render(){head();grid();panel();list();document.body.classList.toggle('still',S.still);}
 
 /* ---------- acts ---------- */
+function showMenu(){var m=document.querySelector('.pop');if(m)m.scrollIntoView({block:'nearest'});}
 function redraw(){head();grid();list();document.body.classList.toggle('still',S.still);}
 function leave(i,how,to){
   if(S.out[i])return;
@@ -552,6 +609,8 @@ function leave(i,how,to){
   S.out[i]={how:how,to:to,card:p.card,of:p.of};
   S.stack.push(i);S.pop=null;S.fresh=i;S.still=false;
   redraw();
+  /* a press by key never changes a copy that is off the screen without showing it */
+  var el=document.querySelector('[data-copy="'+i+'"]'); if(el)el.scrollIntoView({block:'nearest'});
   var u=document.querySelector('[data-undo="'+i+'"]'); if(u)u.focus({preventScroll:true});
 }
 function undo(i){
@@ -562,7 +621,7 @@ function undo(i){
   var b=document.querySelector('[data-sell="'+i+'"]'); if(b)b.focus({preventScroll:true});
 }
 function toggle(name){
-  S.panel=S.panel===name?null:name;S.pop=null;S.fresh=null;
+  S.panel=S.panel===name?null:name;S.pop=null;S.fresh=null;S.day=D.history.length-1;
   head();grid();panel();
   var pn=document.querySelector('.panel');if(pn)pn.classList.add('in');
   if(S.panel)scrollTo(0,0);
@@ -571,6 +630,8 @@ var toastT;
 function toast(msg){
   var old=document.querySelector('.toast'); if(old)old.remove();
   var t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.textContent=msg;document.body.appendChild(t);
+  /* with the price history open the copies reach the foot of the window, so the message sits on the chart, over no press */
+  var pn=document.querySelector('.price-wrap');if(pn){t.style.bottom='auto';t.style.top=(pn.getBoundingClientRect().bottom-48)+'px';}
   clearTimeout(toastT);toastT=setTimeout(function(){t.remove();},2600);
 }
 var q=document.getElementById('q');
@@ -592,7 +653,7 @@ document.addEventListener('click',function(e){
   var t=e.target, b, z=t.closest('.zoom'); if(z){z.remove();return;}
   if((b=t.closest('[data-sell]'))){leave(+b.dataset.sell,'Sold');return;}
   if((b=t.closest('[data-undo]'))){undo(+b.dataset.undo);return;}
-  if((b=t.closest('[data-pop]'))){var i=+b.dataset.i,k=b.dataset.pop;S.pop=S.pop&&S.pop.i===i&&S.pop.kind===k?null:{i:i,kind:k};S.fresh=null;grid();return;}
+  if((b=t.closest('[data-pop]'))){var i=+b.dataset.i,k=b.dataset.pop;S.pop=S.pop&&S.pop.i===i&&S.pop.kind===k?null:{i:i,kind:k};S.fresh=null;grid();showMenu();return;}
   if((b=t.closest('[data-to]'))){leave(S.pop.i,'Moved',b.dataset.to);return;}
   if((b=t.closest('[data-why]'))){leave(S.pop.i,'Retired');return;}
   if((b=t.closest('[data-panel]'))){toggle(b.dataset.panel);return;}
@@ -622,18 +683,20 @@ document.addEventListener('keydown',function(e){
   else if(/^[1-9]$/.test(k)&&D.copies[+k-1]){leave(+k-1,'Sold');}
   else if(k==='m'||k==='r'){
     var a=(document.activeElement&&document.activeElement.closest('[data-copy]'))||document.querySelector('.copy:hover');
-    if(a&&!S.out[+a.dataset.copy]){S.pop={i:+a.dataset.copy,kind:k==='m'?'move':'retire'};grid();var f=document.querySelector('.pop button');if(f)f.focus();}
+    if(a&&!S.out[+a.dataset.copy]){S.pop={i:+a.dataset.copy,kind:k==='m'?'move':'retire'};grid();showMenu();var f=document.querySelector('.pop button');if(f)f.focus({preventScroll:true});}
     else toast('Point at a copy, then press '+k.toUpperCase()+'.');
   }
-  else if(k==='arrowleft'||k==='arrowright'){openCard(D.list[k==='arrowright'?1:D.list.length-1].name);}
+  else if(k==='arrowleft'||k==='arrowright'){
+    if(S.panel==='price'){readDay(S.day+(k==='arrowright'?1:-1));e.preventDefault();}
+    else openCard(D.list[k==='arrowright'?1:D.list.length-1].name);
+  }
 });
 document.addEventListener('mousemove',function(e){
   var s=e.target.closest&&e.target.closest('.panel svg.chart'); if(!s)return;
   var r=s.getBoundingClientRect(), vb=s.viewBox.baseVal, L=+s.dataset.l, R=+s.dataset.r;
   var px=(e.clientX-r.left)*vb.width/r.width, i=Math.round((px-L)/(vb.width-L-R)*(D.history.length-1));
   if(i<0||i>=D.history.length)return;
-  var x=L+i*(vb.width-L-R)/(D.history.length-1), c=document.getElementById('cross');
-  c.setAttribute('x1',x);c.setAttribute('x2',x);document.getElementById('readout').innerHTML=readout(i);
+  readDay(i);
 });
 
 /* ---------- states by address ---------- */
