@@ -1942,13 +1942,16 @@ test('a buyer already one card short, a second card then sold on another screen:
     picks: [],
     line: { ...line().line, sku: '9400002', name: 'Dragonite', number: '090' },
   })
+  /* A third missing card's line is stood down: it owes nothing, so no "short" count holds it. */
+  const stoodDown = line({ sku: '9400003', reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, picks: [], line: { ...line().line, sku: '9400003', name: 'Dragonair', number: '089' } })
   const base = allInBoxes()
   const [row] = base.orders
   const [answer] = base.resolution.orders
+  const closed = { ...row!.progress[1]!, sku: stoodDown.sku, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' as const }
   const orders: OrdersPayload = {
     ...base,
-    orders: [{ ...row!, wanted: 3, lines: [...row!.lines, none.line], progress: [...row!.progress, { ...row!.progress[1]!, sku: none.sku }] }],
-    resolution: { ...base.resolution, orders: [{ ...answer!, outstanding: 1, lines: [...answer!.lines, none] }] },
+    orders: [{ ...row!, wanted: 4, lines: [...row!.lines, none.line, stoodDown.line], progress: [...row!.progress, { ...row!.progress[1]!, sku: none.sku }, closed] }],
+    resolution: { ...base.resolution, orders: [{ ...answer!, outstanding: 2, lines: [...answer!.lines, none, stoodDown] }] },
   }
   const dragonite: WalkPlanShort = { sku: none.sku, name: 'Dragonite', wanted: 1, on_hand: 0, short: 1, for: [owedRef(1)] }
   let elsewhere = false
@@ -4481,27 +4484,15 @@ for (const code of ['already_sold', 'copy_already_pulled'] as const) {
 
 test('a sale refused as already sold on the only copy says the copy is not in boxes, and asks to pick none of 0', async ({ page }) => {
   test.slow() // each soft assert waits out its own timeout on a red run
-  /* One wanted, one copy. Another screen sells it first, so the plan and the orders read after the refusal hold none. */
+  /* One wanted, one copy. Another screen sells it first, so the plan and the orders read after the refusal hold none. A
+     second card waits in the walk, with its own Mark Sold for the pane to step to. */
   let refused = false
-  const orders = (): OrdersPayload =>
-    payloadOf(
-      [order({ wanted: 1 })],
-      [
-        {
-          key: `TCGplayer:${ORDER_NUMBER}`,
-          number: ORDER_NUMBER,
-          complete: false,
-          outstanding: refused ? 1 : 0,
-          lines: [
-            line({ wanted: 1, owed: 1, fulfilled: 0, reason: refused ? 'no_copies_on_hand' : 'resolved', outstanding: refused ? 1 : 0, on_hand: refused ? 0 : 1, picks: refused ? [] : [pick()] }),
-          ],
-        },
-      ],
-    )
+  const gone = line({ wanted: 1, owed: 1, fulfilled: 0, reason: 'no_copies_on_hand', outstanding: 1, on_hand: 0, picks: [] })
+  const both = twoStopTwoSkuPlan()
   const wire = await open(page, {
-    plan: () => (refused ? walkPlanOf([], [volcanionShort(0)]) : twoCopyPlan(new Set(['5/22']))),
-    orders,
-    cards: (): Record<string, object> => (refused ? {} : { '3/21': WALK_CARD }),
+    plan: () => (refused ? walkPlanOf([both.stops[1]!], [volcanionShort(0)]) : both),
+    orders: () => allInBoxes(refused ? gone : undefined),
+    cards: () => groupedCards(refused ? walkPlanOf([both.stops[1]!]) : both),
     refuse: (body) => {
       if (body.undo === true) return null
       refused = true
@@ -4510,14 +4501,19 @@ test('a sale refused as already sold on the only copy says the copy is not in bo
   })
   await expect(walkLines(page).first().locator('.orders-walk-pick'), 'control: the line asks for the one copy').toContainText('Pick 1')
 
+  const replanned = page.waitForResponse(/\/orders\/walk-plan$/)
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => pullsOf(wire).length, 'the refused sale reaches the server').toBe(1)
   await expect(page.locator('.bn-toast', { hasText: 'Not marked sold' }), 'control: the refusal is said').toBeVisible()
+  await (await replanned).finished()
 
   await expect.soft(page.locator('.orders-walk-pick', { hasText: 'of 0' }), 'no line asks to pick from 0 copies').toHaveCount(0, { timeout: 3000 })
   await expect.soft(page.locator('.orders-pick-chip', { hasText: 'Pick 0' }), 'the pane asks to pick no 0').toHaveCount(0, { timeout: 3000 })
   await expect.soft(panelFigure(page, 'not in boxes'), 'the copy is counted as not in boxes').toHaveText('1', { timeout: 3000 })
   await expect.soft(missingRegion(page).getByRole('listitem'), 'the card has its missing row').toHaveCount(1, { timeout: 3000 })
+  await expect.soft(walkLines(page).first().locator('.orders-walk-pick'), 'the refused row stays listed, and says the shortage alone').toHaveText('1 short', { timeout: 3000 })
+  await expect.soft(pickChip(page), 'the pane chip says the shortage alone').toHaveText(/^\s*1 short\s*$/i, { timeout: 3000 })
+  await expect.soft(page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }), 'no other card’s Mark Sold comes under the pointer').toHaveCount(0, { timeout: 3000 })
 })
 
 test('the walk’s own Undo reads the plan again, so a change another screen made is not left in its figures', async ({ page }) => {
@@ -4661,6 +4657,71 @@ test('a copy back in the boxes on a return is counted by the head, the strip, th
   await row.click()
   await expect.soft(sheet.locator('.bn-pill').getByText('Ready', { exact: true }), 'the opened order’s pill says Ready').toBeVisible({ timeout: 2000 })
 })
+
+/* The buyer's pill turns from "1 short" into the wider "Partly picked" on the first sale. It holds that width from the
+ * start, so the figures beside it never wrap and nothing under them moves (D313). */
+for (const width of [820, 1440]) {
+  test(`a short buyer's first sale and its undo move no walk row, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    /* Two wanted, one in the boxes, nothing picked. A second buyer keeps the list beside the walk, so the buyer's panel
+       stands in its narrow column at both widths. */
+    const flagged = line({ order: 'ORD-B1', order_key: 'TCGplayer:ORD-B1', sku: 'SKU-BEN', reason: 'sku_unseen', fulfilled: 0, outstanding: 1, on_hand: 0, picks: [], line: { ...line().line, sku: 'SKU-BEN' } })
+    const ben = order({ key: 'TCGplayer:ORD-B1', number: 'ORD-B1', buyer: 'Ben Franklin', placed_at: '2026-08-30T10:00:00+00:00', lines: [flagged.line], progress: [{ ...progressOf({ wanted: 1, recorded: 0 })[0]!, sku: 'SKU-BEN' }] })
+    let sold = false
+    const orders = (): OrdersPayload => {
+      const owed = sold ? 1 : 2
+      const payload = payloadOf(
+        [order({ wanted: 2 })],
+        [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line({ wanted: 2, owed, fulfilled: 2 - owed, reason: sold ? 'no_copies_on_hand' : 'short', outstanding: 1, on_hand: owed - 1, picks: sold ? [] : [pick()] })] }],
+      )
+      const ada = { ...payload.orders[0]!, recorded: 2 - owed, progress: progressOf({ wanted: 2, recorded: 2 - owed }) }
+      return { ...payload, orders: [ada, ben], resolution: { ...payload.resolution, orders: [...payload.resolution.orders, { key: ben.key, number: ben.number, complete: false, outstanding: 1, lines: [flagged] }] } }
+    }
+    await open(page, {
+      plan: () =>
+        sold
+          ? walkPlanOf([], [volcanionShort(0)])
+          : walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [owedRef(2)] })] })], [volcanionShort(1, { wanted: 2, for: [owedRef(2)] })]),
+      orders,
+      onPull: () => {
+        sold = true
+      },
+      onUndo: () => {
+        sold = false
+      },
+    })
+    const pill = page.locator('.orders-panel-facts .bn-pill')
+    const row = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
+    if ((await row.count()) === 0) await walkLine(page, 0).click()
+    await expect(pill, 'control: short, with nothing picked').toHaveText('1 short')
+    /* Where the figures beside the pill and the first walk row stand, from the head of the buyer's panel, so a page scroll
+       is not read as a move. */
+    const places = async () => {
+      await settleMotion(page)
+      await afterPaint(page)
+      return page.evaluate(() => {
+        const head = document.querySelector('.orders-panel')!.getBoundingClientRect()
+        const from = (selector: string) => {
+          const box = document.querySelector(selector)!.getBoundingClientRect()
+          return [Math.round(box.left - head.left), Math.round(box.top - head.top)]
+        }
+        return { figures: from('.orders-panel-figures'), walkRow: from('.orders-walk-line') }
+      })
+    }
+    const before = await places()
+    expect(await page.evaluate(() => JSON.stringify(['.orders-panel', '.orders-panel-facts', '.orders-panel-facts > :first-child', '.orders-panel-figures', '.orders-walk-line', '.orders-buyers'].map((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] : null })))).toBe('probe')
+
+    await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    await expect(row.getByRole('button', { name: /^Undo/ }), 'control: the sale has landed').toBeEnabled()
+    await expect(pill, 'control: the sale turns the pill’s word').toHaveText('Partly picked')
+    expect.soft(await places(), 'the figures and the walk row stay where they were after the sale').toEqual(before)
+
+    await row.getByRole('button', { name: /^Undo/ }).click()
+    await expect(row.getByRole('button', { name: /^Mark Sold/ }), 'control: the undo has landed').toBeEnabled()
+    await expect(pill, 'control: nothing is picked again').toHaveText('1 short')
+    expect.soft(await places(), 'the figures and the walk row stay where they were after the undo').toEqual(before)
+  })
+}
 
 /* His own press moves nothing (D313): a row is as tall sold as unsold, so the Undo stands where Mark Sold stood. */
 for (const width of [820, 1440]) {
