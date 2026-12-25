@@ -1578,8 +1578,8 @@ def _central(*parts) -> datetime:
 def check_standing_problem_is_not_refetched(checks: Checks) -> None:
     """Round 2, item 1. A waiting run whose last join left a problem is not fetched again by the refresh.
 
-    `do_run_match` answers `problem_stands` before it fetches anything. The refresh names the standing
-    sentence in its join step, and the run's own problem record is left as it was. The spy records every
+    `do_run_match` answers `problem_stands` before it fetches anything. The refresh says the standing
+    sentence in its join step and names no run folder, and the run's own problem record is left as it was. The spy records every
     export the refresh asks for, by run name.
     """
     checks.note("")
@@ -1614,9 +1614,10 @@ def check_standing_problem_is_not_refetched(checks: Checks) -> None:
             [name for name in fetched if name == stuck.directory.name], [],
             "1. the refresh asks TCGplayer for nothing for the run with a standing problem",
         )
+        checks.ok(problem in join_said, "1. the refresh's join step says the standing sentence", repr(steps.get("join"))[:300])
         checks.ok(
-            stuck.directory.name in join_said and problem in join_said,
-            "1. the refresh's join step names that run and its standing sentence",
+            stuck.directory.name not in join_said,
+            "1. and the join step names no run folder",
             repr(steps.get("join"))[:300],
         )
         checks.ok(outcome[0] == "answer", "1. and the send of the pressed run still goes", repr(outcome[1:])[:300])
