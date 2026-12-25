@@ -2655,8 +2655,9 @@ export type RosterRun = RunSummary & {
 }
 
 /** A SEND STOPPED BECAUSE CARDS CHANGED AFTER THEIR RUN WAS JOINED: the run, the first places by
- *  name, and how many more. Rides a `join_first` refusal's `data.join`. */
-export type JoinOwed = { run: string; places: string[]; more: number; created_at: string | null }
+ *  name, and how many more. `waiting` where each of them already waits in Review. Rides a `join_first`
+ *  refusal's `data.join`. */
+export type JoinOwed = { run: string; places: string[]; more: number; created_at: string | null; waiting?: boolean }
 
 /** WHY AN EMPTY SEND SENT NOTHING, as figures (R6-2): cards that need a price, priced cards
  *  under the cut-off a listed-only send held back, and cards TCGplayer already held every copy
@@ -3094,6 +3095,8 @@ export type RunDetail = RunSummary & {
   console: string
   files: RunFile[]
   manifest: Record<string, unknown>
+  /** With `nothing_written`: a capture sitting is open and a card of this run stands outside it. */
+  outside_sitting?: boolean
 }
 
 /** What a run WOULD cost. Free, and creates no run directory at all — `identify --dry-run`

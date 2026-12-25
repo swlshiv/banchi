@@ -892,7 +892,8 @@ already un-resolved.
 
 identity-follows-sku.md §7.3 (lane 2) opens `listing_disputed`. `./banchi cards identity
 --write` opens it for a held, identified card. `routing.route` never opens it. A claim correction that
-takes a listing off opens `claim_changed` (§4.2 of the same spec).
+takes a listing off opens `claim_changed`, or marks the warning the card already waits under (§4.2 of the
+same spec).
 
 The hover keeps the string greppable back to the run report and `review.json`.
 **Owner-side only**: the Fulfillment banned-word list forbids this register entirely.

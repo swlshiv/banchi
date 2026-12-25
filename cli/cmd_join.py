@@ -269,16 +269,25 @@ def _bind_matched(writable, resolved) -> list:
 
 
 def standing_audit(held) -> frozenset:
-    """The `match audit` warnings no join and no queue refresh may release: only a person's answer
-    does, or the card being filed as the product the free reader picked (it was corrected another
-    way). A re-shoot drops one itself, with the photograph it was about (`do_reshoot`). `held` is a
-    store snapshot or the open writable session."""
+    """The warnings no join and no queue refresh may release: only a person's answer does. A `match audit`
+    warning also goes once the card is filed as the product the free reader picked (it was corrected
+    another way), and a re-shoot drops it with its photograph (`do_reshoot`). A warning that a claim
+    correction marked stays, also after a join gives the card a listing. `held` is a store snapshot or the
+    open writable session."""
     from cli import cmd_match  # lazy: cmd_match imports this module
 
     cards, rows = held.inventory.cards, held.skus.entries
+
+    def stands(key: str, entry) -> bool:
+        card = cards[key]
+        if entry.reason == routing.LISTING_DISPUTED:
+            # With no listing, or only the one a join gave after the claim, no person has answered.
+            return not card.sku or (bool(entry.claim_off) and card.bound_by == "join")
+        return (bool(entry.claim_off) and not card.sku) or cmd_match._disagrees(card, entry.read, rows)
+
     return frozenset(
         key for key, entry in held.review.entries.items()
-        if entry.reason == routing.FREE_READER_DISAGREES and key in cards and cmd_match._disagrees(cards[key], entry.read, rows)
+        if entry.reason in routing.NO_JOIN_ASKS and key in cards and stands(key, entry)
     )
 
 

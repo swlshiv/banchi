@@ -18,6 +18,9 @@
 
 .send-why { font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
 
+/* A join can print many lines: each keeps its own, and a long answer scrolls inside its panel. */
+.send-said-lines { max-height: min(40vh, 360px); overflow-y: auto; overscroll-behavior: contain; }
+
 .send-press {
   flex: 0 1 auto;
 }

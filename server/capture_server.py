@@ -2664,6 +2664,11 @@ class _Places:
             "printed_total": card.printed_total or card.read_printed_total,
         }
 
+    def listed(self, box, index) -> bool:
+        """Whether the card at this position has a listing."""
+        card = self._inventory.cards.get(master.position_key(int(box), int(index)))
+        return card is not None and bool(card.sku)
+
     def claims(self, box, index) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         """`(game, cid, capture_id)` of the card at this position, None for each when no card is there."""
         key = master.position_key(int(box), int(index))
@@ -4122,11 +4127,13 @@ def _unbind_join_match(
     snapshot, key: str, changed, set_names: Callable[[str, str], Tuple[str, ...]], stood_down: Callable[[], Set[str]]
 ) -> None:
     """A claim a join reads was corrected on a card a join bound, and now disagrees with the SKU's own
-    game, set, rarity or finish: the binding goes, and the card waits in Review for the next join or a
-    person, also where a person had closed an earlier question. A stood-down card stays stood down. A
-    claim that agrees leaves the binding. A SKU a person chose stays. So does the SKU of a copy that
-    may be out at TCGplayer, which Correct Answer moves and releases. Copies of one SKU are
-    interchangeable (D7), so the SKU goes while the other copies on hand cover every one that is out."""
+    game, set, rarity or finish, or a finish, set hint or rarity claim was emptied, since the join chose
+    the SKU under it: the binding goes, and the card waits in Review for the next join or a person, also
+    where a person had closed an earlier question. A warning that no join asks stays as the card's one
+    open question, with the claim's mark on it. A stood-down card stays stood down. A claim that agrees
+    leaves the binding. A SKU a person chose stays. So does the SKU of a copy that may be out at
+    TCGplayer, which Correct Answer moves and releases. Copies of one SKU are interchangeable (D7), so
+    the SKU goes while the other copies on hand cover every one that is out."""
     card = snapshot.inventory.cards.get(key)
     if card is None or not master.is_on_hand(card):
         return
@@ -4139,8 +4146,11 @@ def _unbind_join_match(
     if card.bound_by != "join":
         return
     row = snapshot.skus.entries.get(card.sku)
-    if row is not None and not claims_disagree(
-        card, row, claimed, set_names(card.game or games.DEFAULT_GAME, row.product_line)
+    emptied = any(changed[field]["from"] and not changed[field]["to"] for field in claimed - {"game"})
+    if row is not None and not emptied and not claims_disagree(
+        card, row, claimed,
+        # The sets are read for a changed hint alone: the read is whole, and the write holds the lock.
+        set_names(card.game or games.DEFAULT_GAME, row.product_line) if "set_hint" in claimed else (),
     ):
         return
     listing = snapshot.inventory.listings.get(card.sku)
@@ -4163,7 +4173,11 @@ def _unbind_join_match(
             "rarity": row.rarity, "condition": row.condition,
         },
     }
-    if not snapshot.review.closed(key):
+    warned = snapshot.review.entries.get(key)
+    if warned is not None and not warned.cleared_by_human and warned.reason in routing.NO_JOIN_ASKS:
+        warned.claim_off = entry.claim_off
+        snapshot.review.entries[key] = warned
+    elif not snapshot.review.closed(key):
         snapshot.review.upsert(entry)
         snapshot.parked.entries.pop(key, None)  # one open question a card
     elif key not in stood_down():
@@ -7922,9 +7936,12 @@ def _queue_row(
     """
     row = asdict(entry)
     del row["stood_down"]  # the store's own mark: a waiting entry is never stood down
-    # Of the store's claim mark the screen reads one thing: the listing that came off.
+    # Of the store's claim mark the screen reads one thing: the listing that came off. A question of another
+    # kind outlives a join, so it names that listing only while the card has none.
     mark = row.pop("claim_off")
-    if mark and mark.get("listing"):
+    if mark and mark.get("listing") and (
+        entry.reason == routing.CLAIM_CHANGED or (places is not None and not places.listed(entry.box, entry.index))
+    ):
         row["listing_off"] = mark["listing"]
     # A `match audit` warning says the photograph is another card, so the screen names the filed one.
     # Joined at read time: the card's filing can be corrected after the warning was written.
@@ -7971,6 +7988,17 @@ def _queue_row(
 # D164 cluster a sitting by. A copy in a second language, so T7's
 # `check_undo_until_built_on` reads the TypeScript constant and fails when they differ.
 SITTING_GAP_MINUTES = 30
+
+
+def do_run_detail(name: str) -> dict:
+    """`GET /pipeline/runs/<name>`. A run that wrote its answers to no card also says whether one of its
+    places is outside an open sitting, where Review reads only that sitting's cards."""
+    body = pipeline_routes.do_pipeline_run(name)
+    if body["nothing_written"]:
+        open_keys = set(_open_sitting(Store().read().inventory))
+        places = body["manifest"].get("submitted")
+        body["outside_sitting"] = bool(open_keys) and not (places and set(places) <= open_keys)
+    return body
 
 
 def do_capture_sitting() -> dict:
@@ -12092,12 +12120,18 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
             del snapshot.cache.entries[key]
 
         # A MATCH AUDIT WARNING IS ABOUT THE OLD PHOTOGRAPH, and no join releases it
-        # (`cmd_join.standing_audit`), so it goes with the bytes. An answered one stays.
+        # (`cmd_join.standing_audit`), so it goes with the bytes. So does a claim's question, and the
+        # claim's mark on any other one. An answered question stays.
         if capture_id != previous_capture_id:
             for queue in (snapshot.review, snapshot.parked):
                 warned = queue.entries.get(key)
-                if warned is not None and warned.reason == routing.FREE_READER_DISAGREES and not warned.cleared_by_human:
+                if warned is None or warned.cleared_by_human:
+                    continue
+                if warned.reason in (routing.FREE_READER_DISAGREES, routing.CLAIM_CHANGED):
                     del queue.entries[key]
+                elif warned.claim_off:
+                    warned.claim_off = None
+                    queue.entries[key] = warned
 
         # The caller's own integers, exactly as `_card_row` renders from them: the record
         # was found under their key, and they have already matched (\\d+)/(\\d+) in the
@@ -18273,9 +18307,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 )
             match = _RUN_ITEM_RE.match(path)
             if match:
-                return self._json(
-                    HTTPStatus.OK, pipeline_routes.do_pipeline_run(match.group(1))
-                )
+                return self._json(HTTPStatus.OK, do_run_detail(match.group(1)))
             # D61's Pirate Ship import file. `keep_blank_values` so `?name=` reaches the
             # handler's own refusal rather than looking absent — `/search` and
             # `_RUN_FILE_RE` above take the same care for the same reason. The

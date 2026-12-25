@@ -263,8 +263,22 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
 
 /** A send stopped because cards changed after their batch was joined. It names them and the batch, and offers the
  *  join, which is free and safe to press twice. The join puts each card named in Review, so a send then leaves it
- *  out. A join the server turns down is finished on the batch itself. */
-function JoinFirst({ join, code, detail, busy }: { readonly join: JoinOwed; readonly code: string; readonly detail: string; readonly busy: boolean }) {
+ *  out. A card whose listing a claim took off waits in Review before the join, and can be answered there. A join
+ *  that works changes what is ready to send, so the plan is read again (`onJoined`). A join the server turns down
+ *  is finished on the batch itself. */
+function JoinFirst({
+  join,
+  code,
+  detail,
+  busy,
+  onJoined,
+}: {
+  readonly join: JoinOwed
+  readonly code: string
+  readonly detail: string
+  readonly busy: boolean
+  readonly onJoined: () => void
+}) {
   const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
   /* What the last join said. It takes the send refusal's place behind the disclosure. */
   const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string }>({})
@@ -272,8 +286,10 @@ function JoinFirst({ join, code, detail, busy }: { readonly join: JoinOwed; read
     setState('joining')
     try {
       const result = await afterWrite(() => runStep(join.run, 'join'))
-      setSaid({ detail: result.console?.trim().split('\n').at(-1)?.trim() })
+      /* The whole of what the join printed: a refusal's cause stands above its closing line. */
+      setSaid({ detail: result.console?.trim() })
       setState(result.ok ? 'joined' : 'refused')
+      if (result.ok) onJoined()
     } catch (err) {
       const failure = describeFailure(err)
       setSaid({ code: failure.code, detail: failure.message })
@@ -291,7 +307,9 @@ function JoinFirst({ join, code, detail, busy }: { readonly join: JoinOwed; read
         ? `Nothing was sent, and Banchi could not join ${batch} for ${cards}.`
         : state === 'unanswered'
           ? `Banchi got no answer to the join of ${batch}. Press Join Again for ${cards}.`
-          : `Nothing was sent. Join ${batch} again for ${cards}. The join puts ${them} in Review.`
+          : join.waiting === true
+            ? `Nothing was sent. ${cards} ${several ? 'wait' : 'waits'} in Review. Answer ${them} there, or join ${batch} again so a send leaves ${them} out.`
+            : `Nothing was sent. Join ${batch} again for ${cards}. The join puts ${them} in Review.`
   const shown = state === 'offer' || state === 'joining' ? { code, detail } : state === 'joined' ? {} : said
   return (
     <Notice
@@ -299,7 +317,15 @@ function JoinFirst({ join, code, detail, busy }: { readonly join: JoinOwed; read
       compact
       className="send-failure"
       code={shown.code}
-      detail={shown.detail}
+      detail={
+        shown.detail === undefined ? undefined : (
+          <div className="send-said-lines">
+            {shown.detail.split('\n').map((line, at) => (
+              <div key={at}>{line}</div>
+            ))}
+          </div>
+        )
+      }
       title={title}
       action={
         state === 'joined' ? (
@@ -2286,7 +2312,7 @@ export function SendCard({
           }
         />
       ) : joinOwed !== undefined ? (
-        <JoinFirst join={joinOwed} code={failure.code} detail={failure.message} busy={busy} />
+        <JoinFirst join={joinOwed} code={failure.code} detail={failure.message} busy={busy} onJoined={onBehind} />
       ) : RETRYABLE.has(failure.code) ? (
         <Retry
           compact

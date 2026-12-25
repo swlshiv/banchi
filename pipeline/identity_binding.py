@@ -118,11 +118,13 @@ def game_mismatch(game: str, row: SkuRow) -> Optional[str]:
 
 def claims_disagree(card: Card, row: SkuRow, changed, set_names: Sequence[str] = ()) -> bool:
     """Whether a claim named in `changed`, as `card` makes it now, disagrees with the SKU's own game,
-    set, rarity or finish. A claim that was emptied disagrees with nothing.
+    set, rarity or finish. An empty claim rules out no row, so a join can match the card anew. The
+    correction that empties a claim still takes the card's listing off (`server/capture_server.py`
+    `_unbind_join_match`).
 
-    A set hint is read against `set_names`, every set the store knows for the game, so a hint that
-    names another of them does not pass for the SKU's set. A bare prefix of the SKU's set never
-    passes, whether or not the store knows the set it names."""
+    A set hint passes where it names the SKU's set by the join's own rules (`pipeline/setnames.py`
+    `candidates`), a prefix included, so a block's code stands for each set of the block. It does not
+    pass where it is the whole name of another of `set_names`, the sets the store knows for the game."""
     game = card.game or games_module.DEFAULT_GAME
     entry = games_module.get(game)
     if "game" in changed:
@@ -137,10 +139,11 @@ def claims_disagree(card: Card, row: SkuRow, changed, set_names: Sequence[str] =
         )
         if game != owner:
             return True
-    if "set_hint" in changed and card.set_hint and row.set_name not in setnames.candidates(
-        card.set_hint, [row.set_name, *set_names], entry.get("set_aliases"), prefix=False
-    ):
-        return True
+    if "set_hint" in changed and card.set_hint:
+        hint = setnames.fold(card.set_hint)
+        other = hint != setnames.fold(row.set_name) and any(setnames.fold(name) == hint for name in set_names)
+        if other or not setnames.candidates(card.set_hint, [row.set_name], entry.get("set_aliases")):
+            return True
     if "rarity_claim" in changed and card.rarity_claim and not variant.rarity_filter(
         [{tcgcsv.RARITY_COLUMN: row.rarity}], card.rarity_claim
     ):

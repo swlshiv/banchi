@@ -157,6 +157,10 @@ ROUTING_REASONS = (
     GAME_CHANGED,
 )
 
+# The reasons no join asks: a check of the listing against the photograph opens each, and only a person
+# answers it. A claim correction keeps such a question and puts its mark on it (`store/queues.py` `claim_off`).
+NO_JOIN_ASKS = (LISTING_DISPUTED, FREE_READER_DISAGREES)
+
 # Hard failures: no usable answer at all, so no price can be reasoned about. Always main,
 # always sorted last.
 UNPRICEABLE_REASONS = (NO_POSITION, IDENTIFICATION_FAILED)

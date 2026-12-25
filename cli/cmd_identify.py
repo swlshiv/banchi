@@ -3409,7 +3409,9 @@ def _run(args, say) -> int:
         elif tried:
             say(f"not joined      {not_joined}")
         return 1
-    if nothing:
+    if nothing and runs.open_run(run_dir.directory).manifest.get("nothing_written"):
+        say("nothing to join  no answer was written to a card")
+    elif nothing:
         say("nothing to join  every card in this run was retired as an empty slot, so no export was fetched and the run has no join to wait for.")
     elif not_joined is None:
         say(f"joined          this run is joined against the game's export. next: banchi emit {run_dir.directory}")

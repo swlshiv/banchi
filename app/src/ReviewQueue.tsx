@@ -2426,7 +2426,11 @@ function Card({
   tray,
 }: CardProps) {
   const { entry } = row
-  const parts = sentence(entry)
+  /* A claim can take the listing off a card that already waits for another reason, and that question stays. */
+  const parts =
+    entry.listing_off !== undefined && entry.reason !== 'claim_changed'
+      ? [...sentence(entry), say(' A claim on this card also changed, so its listing came off.')]
+      : sentence(entry)
   const busy = activity !== null
   const claims = claimsOf(entry)
   /* THE LOOKUP'S ROWS ARE A READ, AND THE CANDIDATES STAND UNTIL THEY LAND (D313, class B). `Search`

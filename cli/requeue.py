@@ -584,8 +584,9 @@ def plan(
         before = stored[position]
         after = fresh_by_position.get(position)
         change = Change(position=position, before=before, after=after)
-        # A standing warning the ladder raises nothing for stays as it is: nothing about it changes.
-        if change.changed and not (after is None and position in standing):
+        # A standing warning stays as it is where the ladder raises nothing for it, or a claim marked it
+        # (`store/queues.py` `apply_run`): nothing about it changes.
+        if change.changed and not (position in standing and (after is None or before.claim_off)):
             out.changes.append(change)
         else:
             out.unchanged += 1
