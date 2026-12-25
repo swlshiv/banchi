@@ -13276,7 +13276,22 @@ test('a batch list that failed ahead of the worklist is still said, and Try Agai
   await expect(page.locator('main.pricing'), 'Try Again did not draw the Review warning').toContainText('3 cards wait in Review')
 })
 
-test('a batch list that answers draws the Review warning with no retry', async ({ page }) => {
+/* The Review warning is drawn with one batch loaded, so with two the failed batch list has nothing to stand for. */
+test('a batch list that failed with two batches loaded says nothing about Review, and the list stands', async ({ page }) => {
+  const two = [...QUEUED_RUNS, { run: '2026-08-30-box8-01', box: 8, box_name: 'Riftbound rares', skus: 1, queued: 0 }]
+  const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
+  const worklist = page.waitForResponse((res) => /\/pipeline\/pricing/.test(res.url()))
+  await open(page, { runs: two, noRun: true, runsDown: () => true, pricingHold: listFailed })
+  expect((await (await worklist).json()).runs, 'precondition: two batches are loaded').toHaveLength(2)
+  await expect(field(page), 'the list stands, drawn after the batch list failed').toBeVisible()
+  await twoFrames(page)
+  const main = page.locator('main.pricing')
+  await expect(main, 'the Review warning is not drawn with two batches, so its failed read is not said').not.toContainText('could not read which cards wait in Review')
+  await expect(main.getByRole('button', { name: /try again/i }), 'no Try Again for a warning that is not drawn').toHaveCount(0)
+  await expect(page.locator('.bn-status-slot'), 'no empty band stands above the list').toHaveCount(0)
+})
+
+test('a batch list that answers draws the Review warning with no retry',async ({ page }) => {
   await open(page, { runs: QUEUED_RUNS })
   await expect(page.locator('main.pricing')).toContainText('3 cards wait in Review')
   await expect(page.locator('main.pricing').getByRole('button', { name: /try again/i })).toHaveCount(0)
