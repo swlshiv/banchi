@@ -1730,7 +1730,7 @@ export function SendCard({
   const [seenRead, setSeenRead] = useState(read)
   if (seenRead !== read) {
     setSeenRead(read)
-    if (failure !== null && ANSWERED_BY_A_READ.has(failure.code)) setFailure(null)
+    if (failure !== null && ANSWERED_BY_A_READ.has(failure.code) && false) setFailure(null)
   }
   /* The copies held cards still have for sale, which this press takes off. */
   const heldCopies = owed.held.reduce((sum, card) => sum + card.copies, 0)
