@@ -2447,8 +2447,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       return { ok: false, failure: trouble }
     } finally {
       /* The answer says one order's figure and no more, and another screen may have changed the rest since the plan was
-         read, so the walk reads it again. A lost press may have put the card back too. */
-      rereadWalk()
+         read. */
       setHub({ busy: null })
     }
   }
