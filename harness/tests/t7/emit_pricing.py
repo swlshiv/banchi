@@ -5137,12 +5137,15 @@ def check_rule_cannot_price_one_card_and_the_rest_go(checks: Checks) -> None:
         book.write()
 
         # The listing's suggestion is scripted: a kept tick needs one, and which trigger made it is not this case.
-        pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you"}}})
-        suggested = {"sku": DUNSPARCE_SKU, "group": "needs_you", "source": suggest.SOURCE, "price": "2.06"}
+        pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you", "asking": "2.50"}}})
+        suggested = {"sku": DUNSPARCE_SKU, "group": "needs_you", "source": suggest.SOURCE, "price": "2.06", "asking": "2.50"}
         with mock.patch.object(pipeline_routes, "_live_wire", return_value=[suggested]):
             ticked = pipeline_routes.do_pipeline_worklist([])
         checks.equal([one["ticked"] for one in ticked["live"]], [True], "precondition: the kept tick holds")
         checks.equal(ticked["roster"][0]["owed"], [], "a kept tick: nothing is owed")
+        with mock.patch.object(pipeline_routes, "_live_wire", return_value=[{**suggested, "asking": "2.75"}]):
+            moved = pipeline_routes.do_pipeline_worklist([])
+        checks.equal([one["ticked"] for one in moved["live"]], [None], "the asking price moved: the tick no longer holds")
 
     with isolated_home():
         run_dir, _ = seam_run(checks, _RULE_CARDS, low={DUNSPARCE_SKU: ""})
@@ -6525,15 +6528,16 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
             sent = len(portal["rows"])
             try:
                 send_routes.do_send({"runs": [run_dir.directory.name], "confirm": True})
-                code, said = None, ""
+                code, said, behind = None, "", ""
             except pipeline_routes.PipelineRefusal as refused:
-                code, said = refused.code, str(refused)
+                code, said, behind = refused.code, str(refused), str((refused.data or {}).get("detail"))
             if state == "lost":
                 checks.equal(code, "prices_lost", f"{label}: the next send is refused as the lost file")
             else:
-                checks.ok(
-                    code is not None and "prices.json" in said,
-                    f"{label}: the next send is refused for the file", f"{code} {said}",
+                checks.equal(
+                    (code, "prices.json" in behind, "prices.json" in said),
+                    ("not_sendable", True, False),
+                    f"{label}: the next send is refused for the file, named behind the fold. Said: {said}",
                 )
             checks.equal(len(portal["rows"]), sent, f"{label}: that send puts nothing on TCGplayer")
 
