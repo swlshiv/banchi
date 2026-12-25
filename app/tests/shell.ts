@@ -882,6 +882,35 @@ export async function serverNames(page: Page, says: { boot: string; build?: stri
   }
 }
 
+/** `GET /status` as a server with an empty store answers it. */
+export const SERVER_STATUS = {
+  captures_root: 'captures',
+  store: 'inventory/store.sqlite',
+  store_exists: true,
+  cards: 0,
+  states: {},
+  queues: { review: 0, parked: 0 },
+  next_index: {},
+}
+
+/** The toast stack's own Reload, the press of the newer-build offer. */
+export const offerReload = (page: Page) => page.locator('.bn-toasts').getByRole('button', { name: 'Reload', exact: true })
+
+/** Polls until the offer is drawn. A poll can join a read that was already out, so one is not enough. */
+export async function offered(page: Page, poll: () => Promise<void>, why: string): Promise<void> {
+  await expect(async () => {
+    await poll()
+    await expect(offerReload(page), why).toBeVisible({ timeout: 500 })
+  }).toPass({ timeout: 10_000 })
+}
+
+/** A screen that is already open is offered `build-2`. The page needs `pageBuiltFrom(page, () => 'build-1')`
+ *  before its `goto`, and this comes after the case's own stubs, so its `/status` answers. */
+export async function offerNewerBuild(page: Page): Promise<void> {
+  const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, SERVER_STATUS)
+  await offered(page, poll, 'no offer of the newer build')
+}
+
 /** How many times the page has asked for a document: one for the first load, one more for each reload. */
 export function pageLoads(page: Page): { count: number } {
   const loads = { count: 0 }

@@ -38,3 +38,10 @@ export async function expectPressesReach(page: Page, notice: Locator, presses: (
     expect.soft(hit, `${what} is reached by a click`).toBe(await button.textContent())
   }
 }
+
+/** The text of the button a press at `button`'s center would reach, or '' for none. It presses nothing, so a layer
+ *  that closes on an outside press stays open. */
+export async function buttonOnTop(page: Page, button: Locator): Promise<string> {
+  const box = (await button.boundingBox())!
+  return page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.textContent ?? '', [box.x + box.width / 2, box.y + box.height / 2])
+}
