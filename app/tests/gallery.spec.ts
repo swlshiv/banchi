@@ -2,7 +2,7 @@
 // Governs: D24, D68, D41, D313, D119, D269, D272
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { addAxe, runAxe } from './axe'
-import { sealEveryTest, dismissToasts, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, dismissToasts, everyStackHidesNothingItNeedNot, placesOf, raiseRefusal, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import { PHONE_OFF_REASON, PHONE_SPECS_ON, phoneOff, setViewport } from './phoneSwitch'
 
@@ -1322,6 +1322,9 @@ for (const [kind, name, verbs] of [
 ] as const) {
   for (const size of [
     { width: 1440, height: 900 },
+    { width: 1440, height: 800 },
+    { width: 1180, height: 820 },
+    { width: 820, height: 1180 },
     { width: 820, height: 800 },
   ]) {
     test(`refusal toasts that stay neither cover nor move a ${name}’s title and buttons, at ${size.width}x${size.height}`, async ({ page }) => {
@@ -1348,6 +1351,7 @@ for (const [kind, name, verbs] of [
       }
       await dismissToasts(page)
       expect.soft(await placesOf(controls), 'dismissing the toasts moved a control of the layer').toEqual(before)
+      if (kind === 'confirm') await everyStackHidesNothingItNeedNot(page, layer)
     })
   }
 }
