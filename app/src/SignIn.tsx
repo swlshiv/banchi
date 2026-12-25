@@ -69,7 +69,7 @@ function savedToast(answer: SessionSaved, undo: () => void): void {
     kind: 'receipt',
     icon: 'check',
     title: 'Saved the TCGplayer sign-in',
-    body: answer.profile === null ? 'Taken from the copied header.' : `Taken from the Chrome profile ${answer.profile}.`,
+    body: answer.profile === null ? 'Taken from the copied header.' : `Taken from the Chrome profile ${answer.profile.split(' (')[0]}.`,
     action: { label: 'Undo', onPress: undo },
   })
 }
@@ -306,7 +306,7 @@ export function SignInNotice({
 
   if (phase.kind === 'done') {
     const { answer } = phase
-    const from = answer.profile === null ? 'Taken from the copied header.' : `Taken from the Chrome profile ${answer.profile}.`
+    const from = answer.profile === null ? 'Taken from the copied header.' : `Taken from the Chrome profile ${answer.profile.split(' (')[0]}.`
     const confirmed = answer.state === 'saved'
     return (
       <Notice
