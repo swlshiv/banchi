@@ -7,8 +7,8 @@ buyers are invented.
 Page: `pricing-blind-1.html`. Desktop 1440 by 900, light and dark. An address is
 `#s=<state>&t=<light|dark>&c=<tideline|hands>`, with states `first`, `one`, `many`, `ready`, `sent` and `all`.
 With no `c`, the page opens Tideline. The strip at the top is mockup chrome. Its × hides one option.
-The field, the chart and the card column work at this size only. Photos of cards are shown cropped to 118%, to
-cut the tray they are shot on.
+The field, the chart and the card column work at this size only. A field card shows its photo cropped to 118%, to
+cut the tray it is shot on. Larger pictures show the whole photo, because some cards sit off centre.
 
 At 820 wide (not drawn, not checked): the top row takes two rows and drops the find box, the card column moves
 above the field, and Six hands goes to two columns.

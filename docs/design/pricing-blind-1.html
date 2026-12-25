@@ -65,8 +65,9 @@ main{flex:1;min-height:0;display:none;position:relative}
 main.on{display:flex}
 
 .card-art{width:var(--w);aspect-ratio:2/3;background:var(--art);border-radius:6%/4%;flex:none}
-/* the photos are shot on a tray: crop to the card */
-.card-art{background-size:118% auto!important}
+/* the photos are shot on a tray: a field card is small, so it crops to the card. Larger pictures show the whole photo,
+   because some cards sit off centre */
+.pc .card-art{background-size:118% auto!important}
 .c-rose{--c:var(--up)} .c-fell{--c:var(--down)} .c-stale{--c:var(--stale)} .c-single{--c:var(--single)} .c-nomkt{--c:var(--none)} .c-far{--c:var(--far)}
 .ink{color:var(--c)}
 .up{color:var(--up)} .dn{color:var(--down)} .mut{color:var(--muted)}
