@@ -34,6 +34,7 @@ import type {
   CatalogLookup,
   ReviewAnswer,
   CardAim,
+  LeftCard,
   SaleResult,
   SearchResult,
   ServerStatus,
@@ -328,6 +329,11 @@ export const PHOTO_ALREADY_STORED = 'photo_already_stored'
 export function moveInTheWay(refusal: unknown): CardAim | null {
   const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
   return (data as { readonly undo_move?: CardAim } | null | undefined)?.undo_move ?? null
+}
+/** The card that left, which a move was refused over, where the server names it. Reads a thrown error. */
+export function cardThatLeft(refusal: unknown): LeftCard | null {
+  const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
+  return (data as { readonly left?: LeftCard } | null | undefined)?.left ?? null
 }
 /** Did the server answer an undo with a refusal (a 4xx) rather than fail or time out? The same press can clear a
  *  network failure, a 5xx, or a busy store (a `retry` failure), so those keep the pull for another try. Any other
@@ -2712,15 +2718,15 @@ export async function preflightRun(send: RunSend): Promise<RunPreflight> {
   })) as RunPreflight
 }
 
-/** The cards a spend over this selection would buy: photographed, and held by no live claim.
- *  FREE, decodes nothing, and writes nothing. Review's Identify strip counts, prices and spends this one list
- *  (D291), so the press can never buy a card the strip did not name. */
-export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number }> {
+/** The cards a spend over this selection would buy (`keys`): photographed, and held by no live claim.
+ *  `held` names the ones a claim holds, and is there only when one does. FREE: it decodes nothing and
+ *  writes nothing. Review's band asks about both lists and its press sends none of the held ones (D291). */
+export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number; held?: string[] }> {
   return (await request('/pipeline/waiting', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(onTheWire({ selection })),
-  })) as { keys: string[]; claimed: number }
+  })) as { keys: string[]; claimed: number; held?: string[] }
 }
 
 /** ONE PRESS IN THE SHAPE THE ROUTE READS, and the selection is the payload rather than a field
