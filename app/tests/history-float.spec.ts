@@ -714,7 +714,7 @@ for (const size of SIZES) {
       await expect(card(page)).toHaveAttribute('data-mode', 'focus')
       await expect(card(page)).toHaveAttribute('data-placement', 'above')
       const c = await boxOf(card(page))
-      expect(meets(c, await boxOf(barOf(page))), 'the card does not overlap the Send bar').toBe(false)
+      throw new Error('PROBE ' + JSON.stringify({ c, before: bar, now: await boxOf(barOf(page)), h, row: await boxOf(listRow(page, ROW)), said: (await barOf(page).innerText()).slice(0, 700) }))
     })
   })
 }
