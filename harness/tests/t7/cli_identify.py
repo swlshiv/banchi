@@ -10023,8 +10023,8 @@ def check_paid_claim_guards_a_reshoot(checks: Checks) -> None:
         except capture_server.BadRequest as caught:
             words = str(caught)
         checks.ok(
-            "stopped before it finished" in words and "release the claim on Runs, then re-shoot it" in words,
-            "once the send's process has ended, the words say the read stopped and to release the claim first",
+            "stopped before it finished" in words and "unlock" in words.lower() and "release" not in words.lower(),
+            "once the send's process has ended, the words say the read stopped and to unlock the card first",
             words,
         )
         checks.ok("after that reading lands" not in words, "and they do not say to wait for a reading", words)
@@ -10533,6 +10533,10 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             (row.get("unsent"), row.get("billed_waiting")), (1, 1),
             "a collect that fails part way counts the released card as maybe billed, not as never sent",
         )
+        checks.equal(
+            (row.get("counts") or {}).get("cards_unsent"), 1,
+            "and the count the screen calls not sent leaves that card out",
+        )
         said = []
         _press_box(client, bare=True, extra=("--run-dir", str(runs.latest().directory)), said=said)
         checks.equal(len(client.messages.batches.sent), 2, "the collect after the release sends nothing (control)")
@@ -10555,6 +10559,39 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
         checks.equal(
             pipeline_routes._summary(Path(runs.latest().directory)).get("may_be_billed"), 1,
             "and the finished run still counts the card that may be billed",
+        )
+    # A RELEASED CARD THAT A LATER PRESS READ has its answer in the store, so it no longer waits.
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(3)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[2] = lost["a timeout"]
+        _press_box(client)
+        first = Path(runs.latest().directory)
+        _release_claims()
+        checks.equal(
+            pipeline_routes._summary(first).get("billed_waiting"), 1,
+            "a released card with no answer waits as maybe billed (control)",
+        )
+        _press_box(_StubClient(_by_place()))
+        checks.ok(all(_name_at(f"3/{i}") for i in (1, 2, 3)), "a later press read every card (control)")
+        checks.equal(
+            pipeline_routes._summary(first).get("billed_waiting"), 0,
+            "a card whose answer the store holds is not counted as waiting",
+        )
+    # A FORCED OR RESUMED SEND THAT IS REFUSED does not make a card with a lost first send "never sent".
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[1] = lost["a timeout"]
+        _press_box(client)
+        _release_claims()
+        client.messages.batches.create_raises[2] = refused
+        _resume(client)
+        row = pipeline_routes._summary(Path(runs.latest().directory))
+        checks.equal(row.get("may_be_billed"), 2, "both cards of the lost send may be billed (control)")
+        checks.equal(
+            (row.get("counts") or {}).get("cards_unsent", 0), 0,
+            "a card that may be billed is not counted as not sent after a refused resume",
         )
     with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
         _capture_cards(3)
@@ -11168,6 +11205,15 @@ def check_paid_run_is_collected_from_the_server(checks: Checks) -> None:
         checks.equal(row()["answers_expired"], False, "a batch just sent in an old run is not expired")
         run.set(sent_at=long_ago)
         checks.equal(row()["answers_expired"], True, "a batch sent long ago is expired (control)")
+        sent = list(run.batch_ids)
+        run.set(sent_at=None)
+        checks.equal(row()["answers_expired"], True, "with no batch time, an old run of one send is expired (control)")
+        run.set(batch_ids=[*sent, "msgbatch_later"], batches_before=len(sent))
+        checks.equal(
+            row()["answers_expired"], False,
+            "with no batch time, the day the run was made does not date a later send",
+        )
+        run.set(batch_ids=sent, batches_before=0, sent_at=long_ago)
         checks.equal(refusal_of_collect(run.directory.name), ("answers_expired", 0), "and its collect is refused")
         checks.equal(row().get("claim_held"), True, "an expired run says that a claim still holds its cards")
         _release_claims()
@@ -11199,6 +11245,23 @@ def check_paid_run_is_collected_from_the_server(checks: Checks) -> None:
             (_name_at("3/1"), _name_at("3/2"), _claimed_keys()), ("Pikachu", None, ["3/1", "3/2"]),
             f"{label}: one first answer is saved and both cards are held (control)",
         )
+        checks.equal(
+            (bool(run.manifest.get("read_open")), run.path(runs.IDENTIFICATIONS).is_file()), (True, True),
+            f"{label}: the read is open and partly saved (control)",
+        )
+        # A RESTARTED SERVER holds no child handle: the marker and the command line say the collect runs.
+        marker = run.directory / pipeline_routes.PID_FILE
+        run.set(collect_started=long_ago)
+        with _other_process(Path(run.directory)) as child:
+            marker.write_text(f"{child.pid}\n")
+            _hold_as(child.pid)
+            seen = row()
+            checks.equal(
+                (seen.get("live"), seen.get("read_elsewhere")), (True, False),
+                "after a restart, a collect over a partly saved run is this run's own, not a read started on the Mac",
+            )
+        marker.unlink()
+        run.set(collect_started=None)
         used = run.manifest.get("usage")
         run.set(sent_at=long_ago)
         checks.equal((row()["answers_expired"], row()["collectable"]), (True, True), f"{label}: a collect is offered")
@@ -11228,6 +11291,24 @@ def check_paid_run_is_collected_from_the_server(checks: Checks) -> None:
         )
         checks.ok("nothing new: no answer was fetched" in text, f"{label}: it says that nothing new was bought", text)
         checks.ok("no answer that is still kept" in text, f"{label}: and why the other card waits again", text)
+
+    # A FORCED SEND THAT IS REFUSED TAKES NO BATCH, so an open run has none out after it.
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(first_round)
+        client.messages.batches.during[2] = no_answer
+        crops = lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")]  # noqa: E731
+        _press_box(client, crops=crops)
+        run_dir = Path(runs.latest().directory)
+        checks.equal(row()["phase"], "identify", "an open run with a batch out is at the read (control)")
+        client.messages.batches.create_raises[3] = _create_errors()[1]
+        _press_box(client, crops=crops, extra=("--run-dir", str(run_dir), "--force-resubmit"))
+        checks.equal(len(client.messages.batches.sent), 3, "the forced send was tried (control)")
+        checks.ok(
+            row()["phase"] != "identify",
+            "after a forced send that took no batch, the run does not read as a send still out",
+            repr((row()["phase"], row().get("unconfirmed"), row().get("counts"))),
+        )
 
     with isolated_home():
         _cut_off_run()
@@ -11410,7 +11491,7 @@ def check_paid_second_press_is_refused_while_the_first_starts(checks: Checks) ->
                 child.returncode = 1
             _claim("3/1")
             held, _ = _press(box=3)
-            checks.ok("release its claim" in str(held), "a claim that holds cards is named with its release (control)",
+            checks.ok("unlock" in str(held) and "release" not in str(held), "a claim that holds cards is named with its unlock",
                       str(held))
 
 
@@ -11681,7 +11762,14 @@ def check_paid_claim_refusal_names_release_only_when_runs_draws_it(checks: Check
         checks.ok("release" not in words.lower(), "and the words name no release while the send runs", words)
         _end_uncollected(other)
         words = refusal_words()
-        checks.ok("release the claim on Runs" in words, "once the send has ended, they name the release", words)
+        checks.ok("unlock" in words.lower() and "release" not in words.lower(), "once the send has ended, they name the unlock", words)
+        with _other_process() as gone:
+            _hold_as(gone.pid)
+            _end_uncollected(gone)
+            claim = Store().read().submissions.live()[0]
+            said_of = submissions.conflict_sentence([(claim, ["3/1"])])
+            checks.ok("holder is gone" in said_of, "a claim whose holder ended says so (control)", said_of)
+            checks.ok("unlock" in said_of and "release" not in said_of, "and names the unlock as its way out", said_of)
 
     for label, lose in (("nothing was sent", False), ("the send got no reply", True)):
         with isolated_home(), _other_process() as other:
@@ -11695,10 +11783,10 @@ def check_paid_claim_refusal_names_release_only_when_runs_draws_it(checks: Check
             _hold_as(other.pid)
             _end_uncollected(other)
             words = _reshoot_refusal(1)
-            checks.ok("release the claim" in words, f"{label}: a re-shoot names the release (control)", words)
+            checks.ok("unlock" in words.lower() and "release" not in words.lower(), f"{label}: a re-shoot names the unlock", words)
             lower = words.lower()
             checks.equal(
-                "console" in lower and lower.find("console") < lower.find("release the claim"), lose,
+                "console" in lower and lower.find("console") < lower.find("unlock"), lose,
                 f"{label}: the refusal names the console, before the release, only where a send may be billed: {words}",
             )
 

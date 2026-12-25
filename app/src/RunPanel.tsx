@@ -411,7 +411,7 @@ function stepSaid({ step, ok, preview, differences, sentence }: StepOut): string
 function identifyCost(detail: RunDetail, state: StepState): ReactNode {
   const usd = detail.usage.cost_usd
   /* A SEND WITH NO USABLE REPLY MAY BE BILLED, whatever the run has counted so far. */
-  if (maybeBilled(detail) && state !== 'live') {
+  if (maybeBilled(detail) && state !== 'live' && detail.phase !== 'failed') {
     return (
       <Pill tone="warn" icon="dollar" className="run-step-money">
         {usd ? 'More may be billed' : 'May be billed'}
