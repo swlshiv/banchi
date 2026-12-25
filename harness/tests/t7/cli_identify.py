@@ -11201,6 +11201,30 @@ def check_paid_run_is_collected_naming_no_cards(checks: Checks) -> None:
         )
 
 
+    # A COLLECT THAT SAVED NO ANSWER tells him to press Identify, so its row says whether a card still waits.
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(lambda _cid, _params, _round: _errored())
+        client.messages.batches.during[1] = _drop_the_line
+        _press_box(client)
+        run_dir = runs.latest()
+        _press_box(client, bare=True, extra=("--run-dir", str(run_dir.directory)))
+        summary = pipeline_routes._summary(Path(run_dir.directory))
+        checks.equal(
+            (runs.latest().collected, runs.latest().manifest.get("written"), _claimed_keys()), (True, [], []),
+            "a collect with every read failed is collected, wrote no card and holds none (control)",
+        )
+        checks.equal(
+            summary.get("to_identify"), ["3/1", "3/2"],
+            f"a collect that saved no answer names the cards that still wait, in phase {summary.get('phase')}",
+        )
+        _press_box(_StubClient(_by_place()))
+        checks.equal(
+            pipeline_routes._summary(Path(run_dir.directory)).get("to_identify"), [],
+            "a collect that saved no answer: once a later read took its cards, it names none",
+        )
+
+
 def check_paid_collect_says_what_it_sends(checks: Checks) -> None:
     """One chunk was sent and one card never was. A collect saves the sent card and buys nothing without saying so."""
     with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
@@ -11878,6 +11902,11 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
     def reasons(key: str) -> list:
         return [e["reason"] for e in open_question(key)]
 
+    def held_counts(run_dir) -> tuple:
+        """The run list's row: its cards Review holds, and those of them that no join has answered."""
+        row = next(r for r in pipeline_routes.do_pipeline_runs()["runs"] if r["run"] == run_dir.name)
+        return row.get("in_review"), row.get("in_review_unjoined")
+
     def claim(body: dict) -> None:
         capture_server.do_put_card(3, 1, {**body, "cid": cid_at(3, 1)})
 
@@ -11892,6 +11921,9 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             join(run_dir)
             claim(wrong)
             checks.equal(_held_card("3/1").sku, None, f"{label}: the card lost its product (control)")
+            checks.equal(
+                held_counts(run_dir), (1, 1), f"{label}: the run list counts it in Review, not joined since the claim"
+            )
             listing = (open_question("3/1") or [{}])[0].get("listing_off") or {}
             checks.equal(
                 (listing.get("set"), listing.get("rarity"), listing.get("condition")),
@@ -11912,6 +11944,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                 (entry.get("reason"), entry.get("candidates")), ("claim_changed", []),
                 f"{label}: it stays in Review with no row offered",
             )
+            checks.equal(held_counts(run_dir), (1, 0), f"{label}: the join has answered the claim change")
             with quiet() as said:
                 code = cli_entry.main(["queue", "refresh", "--write"])
             checks.equal(code, 0, f"{label}: the queue refresh runs (control)")
@@ -11956,6 +11989,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             checks.ok(_held_card("3/1").sku is not None, f"{label}: a join bound the card (control)")
             claim(emptied)
             checks.equal(_held_card("3/1").sku, None, f"{label}: the listing comes off")
+            checks.equal(held_counts(run_dir)[1], 0, f"{label}: a send leaves it out, so none waits for a join")
             _code, text = send(run_dir)
             checks.ok(_held_card("3/1").sku is None, f"{label}: a send before a join does not list it", text)
             checks.ok(
@@ -11981,6 +12015,18 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             _held_card("3/1").sku, None, "several runs: a send before a join leaves the emptied card out"
         )
 
+    # A DISPUTED NAME HOLDS A LISTED CARD OFF A SEND, so the run list counts it.
+    with isolated_home():
+        run_dir = waiting_run()
+        join(run_dir)
+        with Store().write() as snapshot:
+            disputed = resolve.claim_changed_entry(snapshot.inventory.cards["3/1"])
+            disputed.reason = routing.NAME_DISPUTED
+            disputed.read = {"name": "Pikachu", "number": "025", "printed_total": "159"}
+            snapshot.review.upsert(disputed)
+        checks.equal(_held_card("3/1").sku, normal, "the card with a disputed name keeps its listing (control)")
+        checks.equal(held_counts(run_dir), (1, 0), "a disputed name: the listed card counts as held by Review")
+
     # A WARNING THAT NO JOIN ASKS STAYS THE CARD'S QUESTION through a claim, a join, a refresh and a send.
     def warn(reason: str) -> None:
         with Store().write() as snapshot:
@@ -11998,6 +12044,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             join(run_dir)
             warn(reason)
             checks.equal(reasons("3/1"), [reason], f"{reason}: the warning is open (control)")
+            checks.equal(held_counts(run_dir), (0, 0), f"{reason}: a warning on a listed card does not hold it off a send")
             claim({"variant": "reverse_holo"})
             checks.equal(_held_card("3/1").sku, None, f"{reason}: the card lost its product (control)")
             checks.equal(reasons("3/1"), [reason], f"{reason}: the question still stands after the correction")

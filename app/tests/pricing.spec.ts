@@ -258,6 +258,8 @@ async function open(
     noRun?: boolean
     /** How many cards of the run the list says wait in Review, asked at each read. */
     queued?: () => number
+    /** Of those, the ones whose claim changed and that no join has answered. */
+    unjoined?: number
     /** What `GET .../history` answers. `'refuse'` answers a named refusal, so the panel's
      *  failure arm is exercised against the same shape a real server sends. */
     history?: unknown | 'refuse'
@@ -941,7 +943,10 @@ async function open(
              state passes `runs: []`. */
           joined: true,
           collected: true,
-          counts: { skus: row.skus, cards_in: 3, queued_main: options.queued?.() ?? 0, queued_parked: 0 },
+          /* The last join queued none, so only the row's Review figure can say that a card waits. */
+          counts: { skus: row.skus, cards_in: 3, queued_main: 0, queued_parked: 0 },
+          in_review: options.queued?.() ?? 0,
+          in_review_unjoined: options.unjoined ?? 0,
           batch_ids: [],
           usage: {},
         })),
@@ -1539,12 +1544,13 @@ const OWED_CARDS = 'Box 7, section 1, card 2; Box 7, section 1, card 5; and 3 mo
 /** Refuses the send with `join_first`, and answers each join press in turn: 'lost' drops the request. A join the
  *  server answers prints three lines: the cause stands above the closing line. A join that works puts the named
  *  card in Review, so the worklist read after it holds one SKU of the two. -> the joins posted. */
-async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0) {
+async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, unjoined = 0) {
   let joined = false
   const wire = await open(page, {
     send: () => ({ status: 409, code: 'join_first', data: { join: { ...JOIN_OWED, ...owed } } }),
     skus: () => (joined ? [sku()] : [sku(), sku({ sku: '8608860', name: 'Mew ex' })]),
     queued: () => (joined ? 2 : queuedBefore),
+    unjoined,
   })
   const posted: string[] = []
   await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
@@ -1601,13 +1607,19 @@ for (const [waiting, offered] of [
   })
 }
 
-test('a send whose cards already wait in Review says so, and still offers the join', async ({ page }) => {
-  await openJoinOwed(page, [], { waiting: true }, 1)
-  await expect(page.getByText('1 card waits in Review, and a send now leaves it out.', { exact: true }), 'one waiting card is it, not them').toBeVisible()
-  const refusal = page.locator('.send-failure')
-  await expect(refusal.getByText(`Nothing was sent. ${OWED_CARDS} wait in Review. Answer them there, or join the batch from Aug 30, 2026 again so a send leaves them out.`, { exact: true })).toBeVisible()
-  await expect(refusal.getByRole('button', { name: 'Join Again', exact: true })).toBeVisible()
-})
+/* A claim change that no join has answered may still find a listing at the send, so no leaving out is said then. */
+for (const [unjoined, notice] of [
+  [0, '1 card waits in Review, and a send now leaves it out.'],
+  [1, '1 card waits in Review.'],
+] as const) {
+  test(`a send whose cards already wait in Review says so, and still offers the join${unjoined === 0 ? '' : ', a claim change not joined'}`, async ({ page }) => {
+    await openJoinOwed(page, [], { waiting: true }, 1, unjoined)
+    await expect(page.getByText(notice, { exact: true }), 'one waiting card is it, not them').toBeVisible()
+    const refusal = page.locator('.send-failure')
+    await expect(refusal.getByText(`Nothing was sent. ${OWED_CARDS} wait in Review. Answer them there, or join the batch from Aug 30, 2026 again so a send leaves them out.`, { exact: true })).toBeVisible()
+    await expect(refusal.getByRole('button', { name: 'Join Again', exact: true })).toBeVisible()
+  })
+}
 
 test('a join the server turns down offers the batch itself', async ({ page }) => {
   await openJoinOwed(page, ['refused'])
