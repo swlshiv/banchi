@@ -3125,6 +3125,8 @@ export type RunDetail = RunSummary & {
   /** Cards of this run it did not send, because their answers were saved before it. Null where the run
    *  cannot say. */
   already_answered?: number | null
+  /** The places of this run's cards that it saved with no answer. */
+  no_answer?: string[]
 }
 
 /** What a run WOULD cost. Free, and creates no run directory at all — `identify --dry-run`

@@ -2764,8 +2764,26 @@ def _answered_count(directory: Path) -> Optional[int]:
         return None
 
 
-# WHICH OF A RUN'S CARDS TOOK A SAVED ANSWER, read once per version of its `identifications.json`.
-_CACHED_KEYS = files.FileMemo()
+# WHICH OF A RUN'S CARDS TOOK A SAVED ANSWER, AND WHICH HOLD NONE, read once per version of its
+# `identifications.json`.
+_SAVED_KEYS = files.FileMemo()
+
+
+def _saved_keys(directory: Path) -> Optional[Tuple[FrozenSet[str], FrozenSet[str]]]:
+    """`(cached, unanswered)`: the places of this run's records that took a saved answer, and of those
+    that hold none. None where the run has no answers file it can read."""
+
+    def read(path: Path) -> Tuple[FrozenSet[str], FrozenSet[str]]:
+        cards = json.loads(path.read_text("utf-8")).get("cards") or {}
+        return (
+            frozenset(key for key, record in cards.items() if record.get("cached")),
+            frozenset(key for key, record in cards.items() if not record.get("identification")),
+        )
+
+    try:
+        return _SAVED_KEYS.get(directory / run_files.IDENTIFICATIONS, read)
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
 
 
 def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
@@ -2776,17 +2794,8 @@ def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
     sent = manifest.get("submitted")
     if not isinstance(sent, list):
         return None
-    try:
-        cached = _CACHED_KEYS.get(
-            directory / run_files.IDENTIFICATIONS,
-            lambda path: frozenset(
-                key for key, record in (json.loads(path.read_text("utf-8")).get("cards") or {}).items()
-                if record.get("cached")
-            ),
-        )
-    except (OSError, ValueError, AttributeError, TypeError):
-        return None
-    return len(cached.difference(sent))
+    saved = _saved_keys(directory)
+    return None if saved is None else len(saved[0].difference(sent))
 
 
 def _own_entry(entry):
@@ -3269,6 +3278,8 @@ def do_pipeline_run(name: str) -> dict:
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
     body["already_answered"] = _already_answered(directory, body["manifest"])
+    saved = _saved_keys(directory)
+    body["no_answer"] = [] if saved is None else sorted(saved[1], key=claims.by_position)
     return body
 
 
