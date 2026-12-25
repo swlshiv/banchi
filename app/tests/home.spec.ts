@@ -1374,3 +1374,51 @@ for (const [what, live, captured] of [['a run that is reading', true, 0], ['card
     await expect(row.locator('kbd'), 'the line names a chord that does nothing').toHaveCount(0)
   })
 }
+
+/* THE DECK SAYS THE FINISH THE CARD IS SOLD AS, by the card page's own rule: a card with a SKU is its SKU's finish, a
+   plain SKU has none, and the capture claim speaks only where there is no SKU. */
+for (const [what, sku, finish, says] of [
+  ['a Foil SKU claimed Normal says Foil', '8937370', 'Foil', 'Foil'],
+  ['a plain SKU claimed Normal says no finish', '8937370', null, null],
+  ['a card with no SKU says its claim', null, null, 'Normal'],
+] as const) {
+  test(`Home’s front card: ${what}`, async ({ page }) => {
+    await page.route(/\/inventory\/recent(\?|$)/, (route) =>
+      json(route, {
+        cards: {
+          '2/1': {
+            box: 2, index: 1, state: 'identified', name: 'Volcanion', number: '025', number_display: '025', sku,
+            metadata_finish: 'normal', photo: 'photos/2/1.jpg', captured_at: '2026-09-01T10:00:00+00:00', place: { label: 'Box 2, Section 1, Card 1', box_name: 'SV commons' },
+            ...(sku === null ? {} : { listing: { name: 'Volcanion', number: '025', printed_total: null, ...(finish === null ? {} : { finish }) }, listing_differs: false, reading_differs: false }),
+          },
+        },
+      }),
+    )
+    await page.goto('/#/')
+    await expect(page.locator('.home-deck-name')).toHaveText('Volcanion')
+    const meta = page.locator('.home-deck-meta')
+    await expect(meta).toContainText('025')
+    if (says !== null) await expect(meta, 'the deck does not say the finish the card is sold as').toContainText(says)
+    if (says !== 'Normal') await expect(meta, 'the deck says the capture claim as the finish').not.toContainText('Normal')
+  })
+}
+
+/* A DELETED BOX KEEPS ITS SOLD RECORDS. The total either counts them or says that it counts the standing boxes alone. */
+test('Home’s sold figure does not drop the sales of a deleted box without saying so', async ({ page }) => {
+  const standing = (await (async () => {
+    const answered = page.waitForResponse((r) => new URL(r.url()).pathname === '/boxes')
+    await page.route(/\/graveyard(\?.*)?$/, (route) =>
+      json(route, {
+        departed: [1, 2].map((index) => ({ how: 'sold', box: 9, index, box_name: 'Deleted', name: 'Eiscue', buried: true, buried_at: '2026-09-26T00:00:00+00:00', left_at: '2026-09-24T10:00:00+00:00' })),
+      }),
+    )
+    await page.goto('/#/')
+    return (await (await answered).json()) as { boxes: { sold: number }[] }
+  })()).boxes.reduce((n, b) => n + b.sold, 0)
+  expect(standing, 'the fixture sold nothing from a standing box').toBeGreaterThan(0)
+  const figure = page.locator('.home-foot-sold')
+  await expect(figure).toContainText('sold')
+  await expect(figure.locator('xpath=..'), 'the total leaves out the deleted box’s 2 sales and does not say so').toContainText(
+    new RegExp(`\\b${standing + 2} sold\\b|sold (from|in) (these|the standing|your current) boxes`, 'i'),
+  )
+})
