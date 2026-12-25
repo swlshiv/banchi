@@ -9,6 +9,7 @@ import { readAfterWrite, recordSent } from './wireOrder'
 
 import type { MarkdownSku } from '../src/types'
 import { setViewport } from './phoneSwitch'
+import { expectPressesReach, expectPressesUnder } from './noticePresses'
 
 /* `#/pricing` AS A LENS OVER LIVE TCGPLAYER LISTINGS (D103): live listings are rows of the one list, with no tab (pricing-suggest spec, section 2; D277, Q6).
  *
@@ -1898,6 +1899,35 @@ for (const code of ['tcg_cookie_missing', 'tcg_session_expired']) {
     await expect(failed.getByRole('button', { name: 'Try Again', exact: true })).toHaveCount(1)
   })
 }
+
+/* The status slot draws a notice as one line, save one whose presses take a row of their own. */
+test('a live read, a profile that signed out before its press: the status slot draws the choice under the sentence', async ({ page }) => {
+  const stillSignedIn = [
+    { label: 'Personal (Default)', folder: 'Default' },
+    { label: 'Work (Profile 4)', folder: 'Profile 4' },
+  ]
+  await page.route(/\/pipeline\/live-export$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message: 'No session.' } }) }),
+  )
+  await page.route(/\/session\/save$/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'no_chrome_login', message: "Chrome profile 'Shop' holds no TCGplayer sign-in.", data: { state: 'profiles', profiles: stillSignedIn } } }),
+    }),
+  )
+  await open(page)
+  await page.getByRole('button', { name: 'Read Again' }).click()
+  const notice = page.locator('.bn-status-slot > .bn-notice').filter({ has: page.locator('.bn-notice-code') })
+  await notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
+  await expect(notice.locator('.bn-notice-code'), 'control: the signed-out answer is in the status slot').toHaveText('no_chrome_login')
+  const presses = [...stillSignedIn.map((one) => one.label), 'Use Chrome’s Sign-in', 'Use a Copied Header']
+  for (const width of [1440, 820]) {
+    await setViewport(page, { width, height: 900 })
+    await expectPressesReach(page, notice, presses, `the status slot at ${width}`)
+    await expectPressesUnder(page, notice, `the status slot at ${width}`)
+  }
+})
 
 /* The live read makes up this sentence itself, so neither the page's notice nor the sheet's calls it the
    server's words. */

@@ -31,7 +31,7 @@ import type {
   WalkPlanTake,
 } from '../src/types'
 import { phoneOff, setViewport } from './phoneSwitch'
-import { expectPressesReach } from './noticePresses'
+import { expectPressesReach, expectPressesUnder } from './noticePresses'
 
 /* THE ORDER SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
  *
@@ -7170,21 +7170,36 @@ test('a profile that signed out before its press is said to be signed out, and t
   await expect.poll(() => sent[4], 'and it offers the copied header').toEqual({ source: 'clipboard' })
 })
 
-test('on the page, the two-profile choice wraps its presses under the text', async ({ page }) => {
+/* The two answers whose presses take a row of their own, each with the presses it draws. */
+const UNDER_ANSWERS = [
+  {
+    what: 'the two-profile choice',
+    reply: choiceReply(SIGN_IN_CHOICES[0]![1]),
+    presses: [...SIGN_IN_CHOICES[0]![1].map((one) => one.label), 'Use Chrome’s Sign-in', 'Use a Copied Header'],
+  },
+  {
+    what: 'a signed-out profile beside an unread one',
+    reply: {
+      status: 409,
+      body: { error: { code: 'no_chrome_login', message: "Another profile's cookie file could not be read.", data: { state: 'unreadable' } } },
+    },
+    presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
+  },
+]
+
+for (const { what, reply, presses } of UNDER_ANSWERS) test(`on the page, ${what} wraps its presses under the text`, async ({ page }) => {
   const wire = await open(page, {})
-  const [first, second] = SIGN_IN_CHOICES[0]![1]
   await answerWhen(page, wire, /\/orders\/fetch$/, () => true, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
-  await page.route(/\/session\/save$/, (route) => {
-    const reply = choiceReply(SIGN_IN_CHOICES[0]![1])
-    return route.fulfill({ status: reply.status, contentType: 'application/json', body: JSON.stringify(reply.body) })
-  })
+  await page.route(/\/session\/save$/, (route) =>
+    route.fulfill({ status: reply.status, contentType: 'application/json', body: JSON.stringify(reply.body) }),
+  )
   await openStore(page)
   await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
   await expect(page.locator('.orders-signin .bn-notice'), 'control: the fetch stopped on the sign-in').toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
   await page.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
-  const notice = page.locator('.bn-notice').filter({ has: page.getByRole('group', { name: 'Chrome profile' }) })
+  const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: reply.body.error.code }) })
 
   for (const size of [
     { width: 1440, height: 900 },
@@ -7193,11 +7208,8 @@ test('on the page, the two-profile choice wraps its presses under the text', asy
   ]) {
     if (phoneOff(size.width)) continue
     await setViewport(page, size)
-    await expectPressesReach(page, notice, [first!.label, second!.label, 'Use Chrome’s Sign-in', 'Use a Copied Header'], `the page at ${size.width}`)
-    const text = (await notice.locator('.bn-notice-text').boundingBox())!
-    const tops = await notice.getByRole('button').evaluateAll((buttons) => buttons.map((one) => one.getBoundingClientRect().top))
-    const under = Math.round(Math.min(...tops) - (text.y + text.height))
-    expect.soft(under, `at ${size.width} every press starts below the text (px below it)`).toBeGreaterThanOrEqual(0)
+    await expectPressesReach(page, notice, presses, `the page at ${size.width}`)
+    await expectPressesUnder(page, notice, `the page at ${size.width}`)
   }
 })
 
