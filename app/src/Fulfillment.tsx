@@ -2361,7 +2361,8 @@ export function Fulfillment() {
        card in his hand is the card on the screen, so it had better be this card's. */
     const src = previewUrl(chosen.box, chosen.index, chosen)
     const drawn = photoWidth === null ? null : previewUrl(chosen.box, chosen.index, chosen, null, photoWidth)
-    const missing = src === null || photoMissing === chosen.key
+    const unloaded = photoMissing === chosen.key
+    const missing = src === null || unloaded
     const forOrder = chosen.order
 
     body = (
@@ -2379,7 +2380,7 @@ export function Fulfillment() {
               <div className="ff-empty-well">
                 <Icon name="image" size={40} />
                 <p className="fulfillment-say">
-                  The photo is missing. The card is still in the place shown here.
+                  {unloaded ? 'The photo did not load.' : 'The photo is missing.'} The card is still in the place shown here.
                 </p>
               </div>
             ) : (

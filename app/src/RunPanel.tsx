@@ -47,6 +47,7 @@ import { boxOf, isFreeReaderRun, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
 import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
+import { useRead } from './useRead'
 import { absoluteDate, clockTime, relativeDate } from './dates'
 import './RunPanel.css'
 
@@ -895,7 +896,6 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const [scopeGame, setScopeGame] = useState<string | null>(null)
   const [scopeChoice, setScopeChoice] = useState<ScopeChoice>('rule')
   const [scopeTicked, setScopeTicked] = useState<number[]>([])
-  const [setList, setSetList] = useState<{ name: string; id: string }[]>([])
 
   const [fetched, setFetched] = useState<ExportFetched | null>(null)
   const [fetchRefusal, setFetchRefusal] = useState<Failure | null>(null)
@@ -1115,22 +1115,16 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     }
   }, [openRun, scopeGame, scopeTry])
 
-  useEffect(() => {
-    const game = scopeGame ?? scopeInfo?.asked?.game ?? scopeInfo?.games[0]?.game ?? null
-    if (game === null || scopeChoice !== 'sets') return
-    let live = true
-    void (async () => {
-      try {
-        const answer = await getTcgSets(game)
-        if (live) setSetList(answer.sets)
-      } catch {
-        if (live) setSetList([])
-      }
-    })()
-    return () => {
-      live = false
-    }
-  }, [scopeGame, scopeChoice, scopeInfo])
+  const setsGame = scopeGame ?? scopeInfo?.asked?.game ?? scopeInfo?.games[0]?.game ?? null
+  const setsRead = useRead(() => getTcgSets(setsGame ?? ''), `${openRun ?? ''}/${setsGame ?? ''}`, setsGame !== null && scopeChoice === 'sets')
+  const setList = useMemo(() => setsRead.data?.sets ?? [], [setsRead.data])
+  /* A list that was not read is never a game with no sets. The route answers 200 with a reason when TCGplayer cannot be
+     read; `no_category` is the one reason that is a true empty answer. */
+  const setsReason = setsRead.data?.reason ?? null
+  const setsUnread =
+    setList.length > 0
+      ? null
+      : (setsRead.failure ?? (setsReason === null || setsReason === 'no_category' ? null : { code: setsReason, message: setsRead.data?.message ?? '' }))
 
   const scopeOptions = useMemo(() => {
     const game = scopeGame ?? undefined
@@ -1922,11 +1916,22 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                         />
                         {scopeChoice !== 'sets' ? null : (
                           <div className="run-scope-sets">
-                            {setList.length === 0 ? (
-                              <p className="run-step-fine">
-                                No set list — that needs the same TCGplayer session the fetch does. Pick another
-                                option, or sign in to TCGplayer again so the fetch has a session.
-                              </p>
+                            {setsUnread !== null ? (
+                              <Retry
+                                compact
+                                title="Banchi could not read the set list."
+                                code={setsUnread.code}
+                                detail={setsUnread.message}
+                                busy={setsRead.busy}
+                                retryLabel="Try Again"
+                                onRetry={setsRead.retry}
+                              >
+                                {matchProblemSignedOut(setsUnread.code) ? 'Sign in to TCGplayer again, then press Try Again.' : 'Pick another option, or press Try Again.'}
+                              </Retry>
+                            ) : setsGame !== null && setsRead.loading ? (
+                              <p className="run-step-fine">Reading the set list.</p>
+                            ) : setList.length === 0 ? (
+                              <p className="run-step-fine">No sets to tick for this game. Pick another option.</p>
                             ) : (
                               setList.map((row) => (
                                 <label className="bn-check" key={row.id}>

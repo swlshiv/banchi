@@ -3,7 +3,7 @@ import { getCaptureSitting, getMatchSweep, getMatchState, getQueues, getRuns } f
 import type { MatchSweep, MatchSweepDetail } from './types'
 import { usePoll } from './usePoll'
 import { useRereadOnWrite } from './afterWrite'
-import { Button, Money, Sheet, Stat } from './kit'
+import { Button, Money, Sheet, Stat, UnreadLine } from './kit'
 import { BandSheet, sheetHeading, type BandSheetData } from './ReviewBandSheet'
 import { roundsToNothing } from './money'
 
@@ -36,6 +36,7 @@ export function ReviewBand({
   carried,
   reviewKeys,
   rate,
+  unread: missed,
   busy,
   onRead,
   onSetup,
@@ -50,6 +51,8 @@ export function ReviewBand({
   readonly reviewKeys: readonly string[] | null
   /** This store's past cost per card, or null when it has none. */
   readonly rate: number | null
+  /** A read the band stands on that failed, or null. `count`: the list of waiting cards is what is unknown. */
+  readonly unread: { readonly words: string; readonly count: boolean; readonly busy: boolean; readonly onRetry: () => void } | null
   readonly busy: boolean
   /** Starts the paid look over exactly these keys. */
   readonly onRead: (keys: readonly string[]) => Promise<void>
@@ -82,7 +85,9 @@ export function ReviewBand({
 
   /* The keys the scope names, or null when the scope is every waiting card. */
   const named = carried ?? sitting ?? null
-  const keys = useMemo(() => (carried !== null ? carried : sitting === undefined ? null : (sitting ?? waiting)), [carried, sitting, waiting])
+  /* The scope is every waiting card and that list was not read: no count of it is true, not even zero. */
+  const uncounted = missed !== null && missed.count && carried === null && sitting === null
+  const keys = useMemo(() => (uncounted ? null : carried !== null ? carried : sitting === undefined ? null : (sitting ?? waiting)), [uncounted, carried, sitting, waiting])
   const [sweep, setSweep] = useState<MatchSweep | null>(null)
   /* After a press, runs are reading: poll at the live pace until nothing is left to read. */
   const pressed = useRef(false)
@@ -156,7 +161,7 @@ export function ReviewBand({
     return (sweep?.matched_keys ?? []).filter((key) => open.has(key)).length
   }, [sweep, reviewing])
 
-  const loaded = sweep !== null && reviewing !== null
+  const loaded = !uncounted && sweep !== null && reviewing !== null
   const figures = {
     matched: Math.max(0, (sweep?.matched_here ?? 0) - matchedAlso),
     paid: sweep?.paid ?? 0,
@@ -305,16 +310,21 @@ export function ReviewBand({
   return (
     <section className="review-band" aria-label="Where this sitting stands">
       <div className="review-band-counts">
-        {COUNTS.map(([id, label]) => (
-          <Stat
-            key={id}
-            className={figures[id] === 0 && loaded ? 'review-band-count review-band-zero' : 'review-band-count'}
-            value={figures[id]}
-            label={label}
-            pending={!loaded}
-            press={id === 'you' || (loaded && figures[id] === 0) ? undefined : press(id)}
-          />
-        ))}
+        {COUNTS.map(([id, label]) => {
+          /* "Waiting for You" comes off the review queues, so it stands when the waiting list was not read. */
+          const unknown = uncounted && id !== 'you'
+          const answered = loaded || (uncounted && id === 'you' && reviewing !== null)
+          return (
+            <Stat
+              key={id}
+              className={figures[id] === 0 && answered ? 'review-band-count review-band-zero' : 'review-band-count'}
+              value={unknown ? '?' : figures[id]}
+              label={label}
+              pending={!unknown && !answered}
+              press={unknown || id === 'you' || (loaded && figures[id] === 0) ? undefined : press(id)}
+            />
+          )
+        })}
       </div>
       <div className="review-band-foot">
         <span className="review-band-health" aria-live="polite">
@@ -324,6 +334,12 @@ export function ReviewBand({
               {part}
             </Fragment>
           ))}
+          {missed === null ? null : (
+            <>
+              {line.length === 0 ? null : ' '}
+              <UnreadLine words={missed.words} onRetry={missed.onRetry} busy={missed.busy} />
+            </>
+          )}
         </span>
         <span className="review-band-presses">
           <span className="review-band-slot">
