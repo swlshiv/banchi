@@ -4831,6 +4831,7 @@ for (const left of [1, 0]) {
       await row.click()
       await expect(sheet.locator('.orders-line'), 'control: the line with no copy says so').toContainText('Every copy has left the boxes')
       await expect(standDowns, 'control: and offers both stand-down presses').toHaveCount(2)
+      await expect(sheet.locator('.orders-manage-legend'), 'control: and a legend explains them').toHaveCount(1)
       await page.keyboard.press('Escape')
       await expect(sheet, 'control: the sheet closed').toHaveCount(0)
     } else {
@@ -4853,6 +4854,7 @@ for (const left of [1, 0]) {
     await expect(sheet.locator('.orders-line'), 'control: the opened order draws its line').toHaveCount(1)
     await expect.soft(sheet.locator('.orders-line'), 'the line under that pill says no shortage').not.toContainText(/fewer copies|not in boxes|short|every copy has left/i, { timeout: 2000 })
     await expect.soft(standDowns, 'and offers no stand-down press').toHaveCount(0, { timeout: 2000 })
+    await expect.soft(sheet.locator('.orders-manage-legend'), 'no legend explains a press that is not drawn').toHaveCount(0, { timeout: 2000 })
   })
 }
 
