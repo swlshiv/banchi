@@ -5111,8 +5111,9 @@ export type SendAnswer = {
    *  price (`price`), not the drawn one (`was`). Absent when none. */
   moved?: Array<{ sku: string; name: string; was: string; price: string }>
   /** Kept suggestions left out because the card's suggestion changed past the drift allowed or is
-   *  gone (`now` is null). The rest of the press still went. Absent when none. */
-  left_out?: Array<{ sku: string; name: string; price: string; now: string | null; why?: 'unticked' }>
+   *  gone (`now` is null), or because there is no tick to send on (`why`): the tick was taken off, or
+   *  the store holds none at this price. The rest of the press still went. Absent when none. */
+  left_out?: Array<{ sku: string; name: string; price: string; now: string | null; why?: 'unticked' | 'no_tick' }>
 }
 
 export type LiveCheckAnswer = {

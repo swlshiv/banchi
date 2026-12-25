@@ -7741,6 +7741,16 @@ def do_pricing_restore(payload: dict) -> dict:
     }
 
 
+#: (ticks file, SKU) for each kept tick a press on a screen dropped, until a press keeps one again. Held in memory:
+#: the file forgets a dropped tick, so after a restart a send says only that the store holds none.
+_DROPPED_TICKS: Set[Tuple[str, str]] = set()
+
+
+def tick_was_dropped(sku: str) -> bool:
+    """Whether a press on a screen dropped this SKU's kept tick since the server started, and none was kept since."""
+    return (str(corpus.ticks_path()), sku) in _DROPPED_TICKS
+
+
 def do_pricing_ticks(payload: dict) -> dict:
     """`POST /pricing/ticks` — keep the ticks the owner pressed on suggestions, and forget some.
 
@@ -7795,7 +7805,11 @@ def do_pricing_ticks(payload: dict) -> dict:
     if not all(isinstance(sku, str) and sku.isdigit() for sku in drop):
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "ticks_invalid", "The drop list holds TCGplayer ids.")
     with files.exclusive(files.inventory_dir()):
+        held = corpus.read_ticks()
         corpus.change_ticks(keep, drop)
+        ticks_file = str(corpus.ticks_path())
+        _DROPPED_TICKS.update((ticks_file, sku) for sku in drop if sku in held)
+        _DROPPED_TICKS.difference_update((ticks_file, sku) for sku in keep)
     return {"ok": True, "kept": len(keep), "dropped": len(drop)}
 
 

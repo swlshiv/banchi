@@ -60,7 +60,10 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   are each within `sendguard.drift_allowed` of those (the same tolerance a send applies to a drawn price), and
   `GET /pipeline/pricing` says so per row as `ticked`; past it the row reads as not yet ticked, in its group's own
   start. So a price the owner set by hand on TCGplayer is not overwritten on an old tick. An untick keeps holding when
-  the asking price moves, and a tick kept with no asking price holds nothing. A send carries the revision of the typed
+  the asking price moves, and a tick kept with no asking price holds nothing. A send leaves out a row that has no tick to
+  go on: an untick that holds, or a Needs you row drawn ticked with no kept tick that holds. It says the tick was taken
+  off (`unticked`) only for a kept untick, or a tick that a press dropped since the server started. Any other such row
+  reads as no tick held (`no_tick`). A press left with nothing refuses `suggestion_unticked`. A send carries the revision of the typed
   prices the screen read, and refuses `corpus_moved` when they were saved since. On the screen, an untick pressed in this visit stands until the next
   load, whatever a saved floor does to the price. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever

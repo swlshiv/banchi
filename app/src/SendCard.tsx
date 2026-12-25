@@ -218,8 +218,15 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       return `The file with your typed prices changed since this screen read it, so nothing was ${press?.download ? 'written' : 'sent'}.`
     case 'suggestion_changed':
       return 'A suggested price changed since you loaded this list, so nothing was sent. Reload the list.'
-    case 'suggestion_unticked':
-      return 'A tick on this list was taken off in another window, so nothing was sent. Reload the list.'
+    case 'suggestion_unticked': {
+      const told = data as { changed?: readonly string[]; no_tick?: readonly string[] } | undefined
+      /* "Taken off" only where that is so for every row refused: a row under `no_tick` may never have been touched. */
+      const done = press?.download ? 'written' : 'sent'
+      if ((told?.no_tick?.length ?? 0) === 0) return `A tick on this list was taken off in another window, so nothing was ${done}. Reload the list.`
+      return told?.changed?.length === 1
+        ? `Banchi holds no tick for a card on this list at this price now, so nothing was ${done}. Load the list again and tick it.`
+        : `Banchi holds no tick for some cards on this list at their prices now, so nothing was ${done}. Load the list again and tick them.`
+    }
     case 'suggestion_past_cap':
       return 'A suggested price moves further from TCGplayer than your limit allows, so nothing was sent.'
     case 'quantities_invalid':
@@ -600,12 +607,12 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
 }
 
 /** KEPT SUGGESTIONS THE PRESS CHANGED, on one compact line: a price that moved a few cents since the person loaded the list
- *  (sent at the fresh one), and a suggestion left out because it changed further or is gone, or its tick was taken off
- *  since (`why: 'unticked'`). The sentence counts and the fold
+ *  (sent at the fresh one), and a suggestion left out because it changed further or is gone, its tick was taken off
+ *  (`why: 'unticked'`), or the store holds no tick for it at this price (`why: 'no_tick'`). The sentence counts and the fold
  *  names (`PricesList`'s fold: `.send-moves`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
- *  look. One card is named in the sentence, with no fold. "Check it in your list" holds for both kinds of left-out row: a
- *  Needs-you row is unticked, a Suggested row is ticked again by default at its new price unless a saved price
- *  stands in its field. */
+ *  look. One card is named in the sentence, with no fold. "Check it in your list" holds for both a changed price and a
+ *  tick taken off: a Needs-you row is unticked, a Suggested row is ticked again by default at its new price unless a saved
+ *  price stands in its field. A row with no tick held is a Needs-you row, so it is ticked again there. */
 function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
@@ -616,7 +623,14 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
   const tone = left.length > 0 ? 'warn' : 'info'
   const since = 'since you loaded this list'
   const unticked = left.filter((row) => row.why === 'unticked').length
-  const changed = unticked === 0 ? 'Their prices changed' : unticked === total ? 'Their ticks were taken off' : 'Their prices or ticks changed'
+  const noTick = left.filter((row) => row.why === 'no_tick').length
+  /* A row with no tick held may have had neither its price nor its tick changed, so no sentence here says one did. */
+  const changed =
+    noTick === total
+      ? 'Banchi holds no tick for them at their prices now. Tick them in your list and send again.'
+      : noTick > 0
+        ? 'Check your list and send again.'
+        : `${unticked === 0 ? 'Their prices changed' : unticked === total ? 'Their ticks were taken off' : 'Their prices or ticks changed'} ${since}.`
   if (total === 1) {
     const one = moved[0]
     const out = left[0]
@@ -633,6 +647,10 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
           ) : out?.why === 'unticked' ? (
             <>
               <span data-typed>{out.name || out.sku}</span> was left out. Its tick was taken off in another window. Check it in your list and send again.
+            </>
+          ) : out?.why === 'no_tick' ? (
+            <>
+              <span data-typed>{out.name || out.sku}</span> was left out. Banchi holds no tick for it at this price now. Tick it in your list and send again.
             </>
           ) : out !== undefined && out.now !== null ? (
             <>
@@ -657,7 +675,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
       tone={tone}
       compact
       className="send-suggestions send-moves"
-      title={`${said.join(' and ')}. ${changed} ${since}.`}
+      title={`${said.join(' and ')}. ${changed}`}
       action={
         <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} aria-controls={listId} words="word-only-control">
           {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the price list's does. */}
@@ -681,6 +699,8 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
               <Money value={Number(row.price)} />
               {row.why === 'unticked' ? (
                 ', tick taken off'
+              ) : row.why === 'no_tick' ? (
+                ', no tick held'
               ) : row.now === null ? (
                 ', no suggested price now'
               ) : (
