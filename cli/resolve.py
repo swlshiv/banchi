@@ -147,6 +147,11 @@ class GameJoin:
     source: Dict[str, object]
 
 
+def claims_of(card: master.Card) -> tuple:
+    """Which card this is, and the claims a join reads off it."""
+    return card.cid, card.game, card.set_hint, card.metadata_finish, card.rarity_claim
+
+
 class JoinRead(NamedTuple):
     """The card one join matched at one position: who it was, and the read it was matched on."""
 
@@ -187,6 +192,9 @@ class Resolved:
     # position key -> `JoinRead`. The store can change before the join writes, so the bind checks
     # each card against this (`cli/cmd_join.py` `_bind_matched`).
     join_reads: Dict[str, JoinRead] = field(default_factory=dict)
+    # position key -> `claims_of` the card there as this join read it, for every card it read. A card
+    # whose claims changed since is not answered by this join (`cli/cmd_join.py` `_answer_claims`).
+    claims_read: Dict[str, tuple] = field(default_factory=dict)
     # D36 — positions this run's records were re-bound to, because the photograph they were
     # identified from has since moved slot. `old key -> new key`, empty on a healthy run.
     # Carried so the run report can SAY it happened: a silent correction to a position is
@@ -2612,6 +2620,7 @@ def _resolve(
     not_joined: List[NotJoined] = []
     photos: Dict[str, Optional[str]] = {}
     join_reads: Dict[str, JoinRead] = {}
+    claims_read: Dict[str, tuple] = {}
 
     for key, record in sorted((payload.get("cards") or {}).items()):
         identification = record.get("identification")
@@ -2620,6 +2629,8 @@ def _resolve(
             photos[f"{int(box)}/{int(index)}"] = record.get("photo")
 
         held = held_cards.get(key)
+        if held is not None and box is not None and index is not None:
+            claims_read[f"{int(box)}/{int(index)}"] = claims_of(held)
 
         # D37: A STOOD-DOWN CARD IS OUT UNTIL THE OWNER BRINGS IT BACK, here in the one home
         # that join, emit, the free reader's adoption and the pricing table all read. A card
@@ -2848,6 +2859,7 @@ def _resolve(
         not_joined=not_joined,
         photos=photos,
         join_reads=join_reads,
+        claims_read=claims_read,
         realigned=realigned,
         departed=departed,
         gone=list(payload.get("gone") or []),
@@ -3002,7 +3014,6 @@ def _pick_dict(pick: join.MatcherPick) -> dict:
 def queue_entry(queued: join.QueuedCard) -> queues.QueueEntry:
     card = queued.card
     price = queued.destination.price
-    asked = queued.destination.reason == routing.CLAIM_CHANGED
     # `place_text`, not `Position.label`: the review queue is the first surface the pooled
     # ruling names, so a pooled card's entry carries the pooled fact and its key. The
     # review screen renders whatever string arrives here, so it needs no branch of its
@@ -3065,10 +3076,9 @@ def queue_entry(queued: join.QueuedCard) -> queues.QueueEntry:
         confidence=card.confidence,
         reason=queued.destination.reason,
         # A card whose listing a claim took off is offered no row: the search names one.
-        candidates=[] if asked else _candidate_rows(queued.candidates, queued.name_matched_skus, card.game),
+        candidates=[] if queued.destination.reason == routing.CLAIM_CHANGED
+        else _candidate_rows(queued.candidates, queued.name_matched_skus, card.game),
         market=None if price is None else str(price),
-        # The join's own answer for the card: a send no longer waits for a join of it (`cli/cmd_emit.py` `_recorded`).
-        claim_off={"joined": True} if asked else None,
     )
 
 
