@@ -4918,6 +4918,137 @@ for (const second of ['saved', 'refused too'] as const) {
   }
 }
 
+/* zzrace: throwaway probe of the order of the second sale's answer and the read the first answer started. */
+async function zzSell(page: Page, where: string, states: Store, wire: Wire[]): Promise<void> {
+  if (where === 'on screen') {
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    await page.getByRole('button', { name: 'Back to the cards' }).click()
+    await openCard(page, 'Iono')
+    await sellOpenCard(page)
+    await expect(view(page), 'the second sale does not wait').toContainText(/waits for the .*sale to save/i)
+  } else {
+    await sellTwoAndLeave(page, wire)
+    await comeBack(page)
+  }
+  states['3/7'] = 'sold'
+}
+
+async function zzCheck(page: Page, wire: Wire[]): Promise<void> {
+  await expect.poll(() => sales(wire).length, 'the waiting sale never reached the server').toBe(2)
+  const receipt = view(page).locator('.ff-receipt')
+  await page.waitForTimeout(1000)
+  await expect(receipt.locator('.ff-receipt-name'), 'the second card does not hold the receipt').toHaveText('Iono', { timeout: 3000 })
+  await expect(receipt).toContainText('Marked sold.')
+}
+
+/* No delay and no wrapper: the case as it is. */
+for (let n = 0; n < 20; n += 1) {
+  test(`zzrace plain ${n}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const first = gate()
+    const states = await openList(page, wire, { holdSold: (undo, key) => (!undo && key === '3/7' ? first.promise : null) })
+    await zzSell(page, 'after he left and came back', states, wire)
+    first.release()
+    await zzCheck(page, wire)
+  })
+}
+
+/* The read the first answer started is answered before the second sale is sent, and reaches the screen either right after
+ * the second answer is taken (before the draw) or well after it (after the draw). */
+for (const [name, where, when, times] of [
+  ['forcedbefore', 'after he left and came back', 'before', 10],
+  ['forcedbeforeonscreen', 'on screen', 'before', 5],
+  ['forcedafter', 'after he left and came back', 'after', 10],
+] as const) {
+  for (let n = 0; n < times; n += 1) {
+    test(`zzrace ${name} ${n}`, async ({ page }) => {
+      await page.addInitScript((at: string) => {
+        const zz: { arm: boolean; held: boolean; release: () => void } = { arm: false, held: false, release: () => {} }
+        ;(window as unknown as { zz: typeof zz }).zz = zz
+        const real = window.fetch.bind(window)
+        const copy = (res: Response, text: string): Response => {
+          const out = new Response(text, { status: res.status, headers: res.headers })
+          out.text = () => Promise.resolve(text)
+          return out
+        }
+        window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+          const url = String(input)
+          const method = (init?.method ?? 'GET').toUpperCase()
+          if (zz.arm && method === 'GET' && url.endsWith('/inventory')) {
+            zz.arm = false
+            const res = await real(input, init)
+            const text = await res.text()
+            await new Promise<void>((go) => {
+              zz.release = go
+              zz.held = true
+            })
+            return copy(res, text)
+          }
+          if (method === 'POST' && url.endsWith('/inventory/1/3/sold')) {
+            while (!zz.held) await new Promise((go) => setTimeout(go, 10))
+            const res = await real(input, init)
+            const text = await res.text()
+            const out = copy(res, text)
+            out.text = () => {
+              if (at === 'before') {
+                void (async () => {
+                  for (let i = 0; i < 200; i += 1) await null
+                  zz.release()
+                })()
+              } else setTimeout(() => zz.release(), 300)
+              return Promise.resolve(text)
+            }
+            return out
+          }
+          return real(input, init)
+        }
+      }, when)
+      const wire: Wire[] = []
+      const first = gate()
+      const states = await openList(page, wire, { holdSold: (undo, key) => (!undo && key === '3/7' ? first.promise : null) })
+      await zzSell(page, where, states, wire)
+      await page.evaluate(() => {
+        ;(window as unknown as { zz: { arm: boolean } }).zz.arm = true
+      })
+      first.release()
+      await zzCheck(page, wire)
+    })
+  }
+}
+
+/* No wrapper in the page: the stub answers the read (made before the second sale) and the second sale at the same moment,
+ * and the browser takes them in its own order. */
+for (let n = 0; n < 40; n += 1) {
+  test(`zzrace together ${n}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const first = gate()
+    const states = await openList(page, wire, { holdSold: (undo, key) => (!undo && key === '3/7' ? first.promise : null) })
+    await zzSell(page, 'after he left and came back', states, wire)
+    const answered = gate()
+    let readBody: string | null = null
+    let taken = false
+    await page.route(/\/inventory$/, async (route) => {
+      if (taken) return route.fallback()
+      taken = true
+      readBody = JSON.stringify(inventoryBody(states))
+      await answered.promise
+      await route.fulfill({ status: 200, contentType: 'application/json', body: readBody })
+    })
+    await page.route(/\/inventory\/1\/3\/sold$/, async (route) => {
+      wire.push({ method: 'POST', url: route.request().url(), undo: false })
+      while (readBody === null) await new Promise((go) => setTimeout(go, 5))
+      const answer = soldModel(false, '1/3', states)
+      states['1/3'] = 'sold'
+      const sent = route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) })
+      answered.release()
+      await sent
+    })
+    first.release()
+    await zzCheck(page, wire)
+  })
+}
+
 test('a press that may have saved the sale stays said under a newer receipt, also after leave and return', async ({
   page,
 }) => {

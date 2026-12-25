@@ -1468,7 +1468,12 @@ export function Fulfillment() {
     if (openKey.current === card.key) setZoom(false)
   }, [])
 
-  const reread = useCallback(() => setReads((n) => n + 1), [])
+  /* A read asked before a write answered holds the older store, so it is dead from that answer on. */
+  const readNo = useRef(0)
+  const reread = useCallback(() => {
+    readNo.current += 1
+    setReads((n) => n + 1)
+  }, [])
   /* EVERY WRITE'S RE-READ (`afterWrite`, D73): a sale or an undo re-reads the cards and the orders whatever it came to,
    * a refusal and a 5xx included, because a write that got no answer may still have committed. The counter bump is
    * the whole re-read: both reads below depend on `reads`. */
@@ -1487,9 +1492,10 @@ export function Fulfillment() {
    * box-scoped, and the candidate primitive. */
   useEffect(() => {
     let livePage = true
+    const asked = readNo.current
     getInventory()
       .then((inventory) => {
-        if (!livePage) return
+        if (!livePage || asked !== readNo.current) return
         const offered = Object.entries(inventory.cards).filter(
           ([, card]) => forSale(card) && !pooled(card),
         )
