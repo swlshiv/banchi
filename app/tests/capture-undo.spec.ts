@@ -697,7 +697,8 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
     section: 1,
     card: index,
     new_box: index === 1,
-    created: true,
+    // As `GET /capture/sitting` sends every row, a card that this browser never took among them.
+    created: false,
     photo: `/tmp/3-${index}.jpg`,
     capture_id: null,
     place: { box_total: index },
@@ -729,6 +730,8 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
   await expect(rows(page)).toHaveCount(2)
   await expect(rows(page).first()).toHaveAttribute('aria-label', /Card 2$/)
   await expect(rows(page).last()).toHaveAttribute('aria-label', /Card 1$/)
+  // He has pressed nothing, so no card was recorded twice.
+  await expect(page.locator('.capture-last'), 'a restored card reads as a replay').not.toContainText('Already recorded')
 
   // And the undo reaches the hydrated identified card — a hydrated row is not a read-only picture.
   await page.keyboard.press('u')

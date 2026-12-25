@@ -789,6 +789,7 @@ test('a capture answered created:false shows the server photo, not the frame jus
   await page.keyboard.press('c')
   await expect(tiles(page).first()).toHaveAttribute('aria-label', /Card 1$/, { timeout: 15_000 })
   expect(sentFrame, 'a frame was uploaded').not.toBe('')
+  await expect(page.locator('.capture-written'), 'a real replay does not say so').toContainText('Already recorded')
   const thumb = tiles(page).first().locator('img.capture-undo-thumb')
   await expect(thumb).toHaveAttribute('src', /\/photo\//)
   expect(await thumb.getAttribute('src'), 'the tile does not draw the unsaved frame').not.toMatch(/^blob:/)
