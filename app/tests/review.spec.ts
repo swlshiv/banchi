@@ -3216,7 +3216,7 @@ test.describe('the Review summary band', () => {
         expect(sent, 'only the paid cards in the sitting, never 3/13').not.toContain('3/13')
       })
 
-      test('a pause that is not the store’s fault does not blame the store', async ({ page }) => {
+      test('a stop that is not the store’s fault does not blame the store', async ({ page }) => {
         /* the server's words for an error it cannot name (`store/files.py` `plain_cause`) */
         await seed(page, { fault: 'something unexpected went wrong' })
         await setViewport(page, size)
