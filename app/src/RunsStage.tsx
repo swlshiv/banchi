@@ -44,6 +44,8 @@ export type Stage = {
   readonly live: boolean
   /** Index of the command the run is waiting for; 4 when it is done. */
   readonly step: 0 | 1 | 2 | 3 | 4
+  /** The bar's whole sentence, for a run whose full bar does not mean that the stages ran. */
+  readonly says?: string
 }
 
 /** The counts `identify` writes on a run it leaves open: cards read and saved, cards sent with no answer
@@ -90,7 +92,7 @@ export function stageOf(row: RunSummary): Stage {
   if (row.nothing_to_join === true) {
     /* FINISHED, NOT ON THE WAY: a full bar and the done tone, because there is no join, file or compare left. */
     return row.nothing_written === true
-      ? { label: 'No card written', tone: 'warn', filled: 6, live: false, step: 4 }
+      ? { label: 'No card written', tone: 'warn', filled: 6, live: false, step: 4, says: 'Finished with no card written' }
       : { label: 'Empty slots', tone: 'ok', filled: 6, live: false, step: 4 }
   }
   if (row.unconfirmed && (row.phase === 'ready' || row.phase === 'identify')) {
@@ -120,7 +122,7 @@ export function stageOf(row: RunSummary): Stage {
       }
       return { label: 'Matching…', tone: 'accent', filled: 1, live: false, step: 1 }
     case 'emit': {
-      const review = row.counts.queued_main ?? 0
+      const review = row.in_review ?? row.counts.queued_main ?? 0
       if (review > 0) {
         return { label: `${review} to review`, tone: 'warn', filled: 2, live: false, step: 2 }
       }
@@ -183,7 +185,7 @@ export function whenLabel(iso: string | null | undefined): string {
 /** The six-segment stage bar. */
 export function StageBar({ stage, className }: { readonly stage: Stage; readonly className?: string }) {
   const done = stage.filled >= STAGES.length
-  const says = `${stage.label} (${Math.min(stage.filled, STAGES.length)} of ${STAGES.length} stages done)`
+  const says = stage.says ?? `${stage.label} (${Math.min(stage.filled, STAGES.length)} of ${STAGES.length} stages done)`
   /* A full bar in the warn tone: the run is over, and it did not do what it was for. */
   const finish = !done ? '' : stage.tone === 'warn' ? 'runs-stagebar-warn' : 'runs-stagebar-done'
   return (
@@ -191,7 +193,7 @@ export function StageBar({ stage, className }: { readonly stage: Stage; readonly
       className={['runs-stagebar', finish, className ?? ''].filter(Boolean).join(' ')}
       role="img"
       aria-label={says}
-      title={`${says}. Stages: ${STAGE_WORDS}.`}
+      title={stage.says === undefined ? `${says}. Stages: ${STAGE_WORDS}.` : `${says}.`}
     >
       {STAGES.map((name, i) => (
         <span

@@ -2662,7 +2662,7 @@ export type RosterRun = RunSummary & {
 /** A SEND STOPPED BECAUSE CARDS CHANGED AFTER THEIR RUN WAS JOINED: the run, the first places by
  *  name, and how many more. `waiting` where each of them already waits in Review. `rematch` where the join
  *  matches a card again, one that lost its listing to an emptied claim. Rides a `join_first` refusal's `data.join`. */
-export type JoinOwed = { run: string; places: string[]; more: number; created_at: string | null; waiting?: boolean; rematch?: boolean }
+export type JoinOwed = { run: string; places: string[]; keys?: string[]; more: number; created_at: string | null; waiting?: boolean; rematch?: boolean }
 
 /** WHY AN EMPTY SEND SENT NOTHING, as figures (R6-2): cards that need a price, priced cards
  *  under the cut-off a listed-only send held back, and cards TCGplayer already held every copy
@@ -2817,9 +2817,8 @@ export type PricingRestoreResult = {
 }
 
 export type PricingWorklist = {
-  /** The loaded runs. `in_review` counts the run's cards that Review holds now, off a send; absent where
-   *  the store could not be read. */
-  runs: (RunSummary & { in_review?: number })[]
+  /** The loaded runs, each with its `in_review`; that is absent where the store could not be read. */
+  runs: RunSummary[]
   /** EVERY joined run and what it still owes — the picker's list, not the worklist's. The
    *  picker has to draw runs that are not loaded (that is what makes it a picker) and say
    *  which are worth loading, so this is deliberately wider than `runs` above. */
@@ -3027,6 +3026,9 @@ export type RunSummary = {
   collected: boolean
   joined: boolean
   counts: Record<string, number>
+  /** How many of the run's cards Review holds off a send now, where `counts.queued_main` is what its last
+   *  join queued. Said of a joined run by the run's own page and by Pricing, and not by the run list. */
+  in_review?: number
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
@@ -3495,6 +3497,8 @@ export type RunStepResult = {
   dry_run: boolean
   files: RunFile[]
   summary: RunSummary
+  /** A join asked about some cards: the keys of those it left with a product. */
+  matched?: string[]
 }
 
 /** `POST /pipeline/runs/<name>/rescue` (D145) — a stranded run's cards, re-addressed to where
@@ -5014,6 +5018,8 @@ export type SendSummary = {
   trimmed: SendTrim[]
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
   gone: string[]
+  /** Places of the cards a send of several batches left out until their batch is joined again. */
+  unjoined?: string[]
   trimmed_copies: number
   /** Copies this press took off TCGplayer (a negative row), for cards the owner holds or for one
    *  master-set pull. 0 when none. */

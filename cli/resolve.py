@@ -1202,13 +1202,36 @@ def current_claims(payload: Dict[str, Any], inventory: master.Inventory, *, by_k
         now = {**record, **claims}
         changed = bool(held.game) and "game" in record and (record["game"] or games.DEFAULT_GAME) != held.game
         if changed and record.get("identification"):
-            now.update(
-                game=held.game,
-                identification=None,
-                status=routing.GAME_CHANGED,
-                error="the game on this card was changed after it was read, so that answer is not used",
-            )
+            now = _without_answer(now, held.game)
         cards[key] = now
+    return {**payload, "cards": cards}
+
+
+def _without_answer(record: Mapping[str, Any], game: str) -> Dict[str, Any]:
+    """`record` for a card whose answer was read under another game than `game`, which the card claims
+    now: the answer is not used, so the card goes to Review."""
+    return {
+        **record,
+        "game": game,
+        "identification": None,
+        "status": routing.GAME_CHANGED,
+        "error": "the game on this card was changed after it was read, so that answer is not used",
+    }
+
+
+def read_as_now(payload: Dict[str, Any], snapshot) -> Dict[str, Any]:
+    """`current_claims`' game rule for a run read from the store, whose records name the card's game as it
+    is now. The cache says which game the answer was read under. A card that holds a product keeps it."""
+    cards: Dict[str, Any] = {}
+    for key, record in (payload.get("cards") or {}).items():
+        card = snapshot.inventory.cards.get(key)
+        saved = snapshot.cache.get(key)
+        if (
+            record.get("identification") and card is not None and card.game and not card.sku
+            and saved is not None and saved.game not in (None, card.game) and saved.cid in (None, card.cid)
+        ):
+            record = _without_answer(record, card.game)
+        cards[key] = record
     return {**payload, "cards": cards}
 
 
@@ -1222,15 +1245,18 @@ def _games_needed(run: runs.Run) -> "OrderedDict[str, List[str]]":
     # Positions are not read here beyond the box number, and `load` realigns them a moment
     # later — so this reads the payload raw rather than paying for the photo digests twice.
     payload = run.read_identifications()
-    inventory = Store().read().inventory
+    snapshot = Store().read()
+    inventory = snapshot.inventory
     # D36 (amended) — BEFORE the loop reads a record out of the store at this run's keys. A
     # box whose number was deleted and reused since this run is somebody else's drawer, and
     # the `held.game` fallback below would read a foreign card's game as this card's — which
     # is how the first refusal to fire named 53 riftbound cards in a Pokemon run.
-    if not run.store_backed:  # a store-read payload is at today's slots by construction
+    if not run.store_backed:
         payload = realign(payload, inventory, run)[0]
         refuse_reallocated(payload, inventory, run)
         payload = current_claims(payload, inventory)
+    else:  # a store-read payload is at today's slots by construction
+        payload = read_as_now(payload, snapshot)
     return _needed_games(payload.get("cards") or {}, inventory)
 
 
@@ -2240,7 +2266,7 @@ def load(
 ) -> Resolved:
     """Read the run, build one catalog per game, walk the ladder, route every card.
 
-    `for_send` is a send's read: a card whose emptied claim no join has answered is queued, not matched.
+    `for_send` is a send's read: a card with no product whose claim was emptied is queued, not matched.
 
     `exports` is game -> file (an `ExportPlan.by_game`), or a single path — the shape
     every caller passed before D25, resolved through `exports_for` so the file answers for
@@ -2278,6 +2304,8 @@ def load(
     if not run.store_backed:
         refuse_reallocated(payload, snapshot.inventory, run)
         payload = current_claims(payload, snapshot.inventory)
+    else:
+        payload = read_as_now(payload, snapshot)
     return _resolve(
         run,
         payload,
@@ -3121,12 +3149,10 @@ def _claim_marks(snapshot) -> Dict[str, Dict[str, object]]:
     }
 
 
-def _emptied_since_join(card: master.Card, mark: Mapping[str, object]) -> bool:
-    """Whether a claim that took this card's listing off is empty now, and no join has answered since. An
-    empty claim rules out no row, so any read of the card matches it again."""
-    return not mark.get("joined") and any(
-        not getattr(card, name) for name in mark.get("fields") or () if name != "game"
-    )
+def _claim_emptied(card: master.Card, mark: Mapping[str, object]) -> bool:
+    """Whether a claim that took this card's listing off is empty now. An empty claim rules out no row, so
+    any read of the card matches it again."""
+    return any(not getattr(card, name) for name in mark.get("fields") or () if name != "game")
 
 
 def emptied_waiting(snapshot) -> Set[str]:
@@ -3137,7 +3163,7 @@ def emptied_waiting(snapshot) -> Set[str]:
         card = snapshot.inventory.cards.get(position)
         if card is None or card.sku or card.state in master.TERMINAL_STATES or mark.get("cid") != card.cid:
             continue
-        if _emptied_since_join(card, mark):
+        if not mark.get("joined") and _claim_emptied(card, mark):
             held.add(position)
     return held
 
@@ -3156,7 +3182,8 @@ def claim_refusals(
     """`card` -> the test a join puts on a row, for a card whose listing a corrected claim took off: True
     where those claims disagree with the row (`pipeline/identity_binding.py` `claims_disagree`). None for
     every other card. A join, a send and a queue refresh all ask it, so none gives that listing back.
-    A send (`for_send`) takes no row at all for a card whose emptied claim no join has answered."""
+    A send (`for_send`) takes no row at all for a card whose claim was emptied, also after a join read it:
+    the card has no product while its question is open, so no join and no person has named one."""
     marks = _claim_marks(snapshot)
     set_names = join_set_names(snapshot)
 
@@ -3164,7 +3191,7 @@ def claim_refusals(
         mark = None if card is None or card.sku else marks.get(card.key)
         if mark is None or mark.get("cid") != card.cid:
             return None
-        if for_send and _emptied_since_join(card, mark):
+        if for_send and _claim_emptied(card, mark):
             return lambda _row: True
 
         def refuses(row: tcgcsv.Row) -> bool:

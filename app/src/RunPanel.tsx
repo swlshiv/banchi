@@ -1375,8 +1375,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const live = runs.filter((row) => row.live).length
 
   const runRow = (row: RunSummary, i: number) => {
-    const stage = stageOf(row)
     const open = row.run === openRun
+    /* The open run's row says what its page says: the list's answer carries no count of Review now. */
+    const stage = stageOf(open && detail?.run === row.run ? { ...row, in_review: detail.in_review } : row)
     return (
       <button
         key={row.run}
@@ -1407,6 +1408,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   }
 
   const stage = detail === null ? null : stageOf(detail)
+  /* The cards Review holds now; the last join's count only where that is not known. */
+  const toReview = detail?.in_review ?? detail?.counts.queued_main
   const stepState = (cmd: Command): StepState => {
     const i = COMMANDS.indexOf(cmd)
     const s = stage?.step ?? 0
@@ -1445,7 +1448,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         return 'Reads each card from its photo'
       case 'join':
         if (st === 'done')
-          return `${count(detail.counts.skus)} products, ${count(detail.counts.queued_main)} to review`
+          return `${count(detail.counts.skus)} products, ${count(toReview)} to review`
         if (st === 'current') return 'Matches each card to its TCGplayer product'
         return 'After identify'
       case 'emit':
@@ -1684,9 +1687,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       className="run-figure-link"
                       href="#/review"
                       onClick={onQueue}
-                      aria-label={`Answer ${count(detail.counts.queued_main)} in the review queue`}
+                      aria-label={`Answer ${count(toReview)} in the review queue`}
                     >
-                      {count(detail.counts.queued_main)}
+                      {count(toReview)}
                     </a>
                   }
                   label="To review"
