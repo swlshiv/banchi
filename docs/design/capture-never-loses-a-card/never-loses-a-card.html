@@ -4353,12 +4353,14 @@ var STATES = [
 ];
 
 var hash = new URLSearchParams(location.hash.slice(1));
+function from(list, key) { return list.find(function (word) { return word === hash.get(key); }); }
+var THEMES = ['light', 'dark', 'abyssal-bloom', 'carnival-midway'];
 var cur = {
-  s: hash.get('s') || 'camera-lost',
-  v: hash.get('v') || 'new',
-  view: hash.get('view') || 'compare',
-  t: hash.get('t') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
-  chk: hash.get('chk')
+  s: from(STATES.map(function (x) { return x[0]; }), 's') || 'camera-lost',
+  v: from(['today', 'new'], 'v') || 'new',
+  view: from(['compare', 'screen'], 'view') || 'compare',
+  t: from(THEMES, 't') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+  chk: hash.has('chk')
 };
 var html = document.documentElement;
 html.dataset.theme = cur.t === 'light' ? 'light' : 'dark';
@@ -4373,7 +4375,7 @@ function link(patch, label, on) {
 }
 document.getElementById('mk-bar').innerHTML =
   '<div class="mk-group"><b>State</b>' + STATES.map(function (x) { return link({ s: x[0] }, x[1], x[0] === cur.s); }).join('') + '</div>' +
-  '<div class="mk-group"><b>Theme</b>' + ['light', 'dark', 'abyssal-bloom', 'carnival-midway'].map(function (t) { return link({ t: t }, t, t === cur.t); }).join('') + '</div>' +
+  '<div class="mk-group"><b>Theme</b>' + THEMES.map(function (t) { return link({ t: t }, t, t === cur.t); }).join('') + '</div>' +
   '<div class="mk-group"><b>Show</b>' + link({ view: 'compare' }, 'Today beside new', cur.view === 'compare') + link({ view: 'screen', v: 'new' }, 'Whole screen, new', cur.view === 'screen' && cur.v === 'new') + link({ view: 'screen', v: 'today' }, 'Whole screen, today', cur.view === 'screen' && cur.v === 'today') + '</div>';
 addEventListener('hashchange', function () { location.reload(); });
 
