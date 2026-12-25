@@ -228,6 +228,34 @@ test('a failed map Undo says the map is current only after the re-read', async (
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
+/* The read after a lost Undo can fail too. The old map and the steps for the hands still stand then, so the words that
+   the map may be out of date, and their press, stand by the Undo: the toolbar is a screen and more above it. */
+test('a map Undo with no answer, whose read fails too, offers to read the boxes beside it, in view', async ({ page }) => {
+  const filler = Array.from({ length: 14 }, (_, i) => box(10 + i, `Filler ${i + 1}`, [section(1, null, 20)]))
+  await setViewport(page, { width: 1440, height: 600 })
+  await openShelf(page, RESULT, [...BOXES, ...filler])
+  await draftOneMove(page)
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  const undo = page.getByRole('button', { name: /Undo/ })
+  await expect(undo).toBeVisible()
+
+  let down = true
+  await page.route(/\/boxes\/sections\/undo$/, (route) => route.abort('connectionfailed'))
+  await page.route(/\/boxes(\?.*)?$/, (route) => (down ? route.abort('connectionfailed') : route.fallback()))
+  await undo.click()
+  const again = page.getByRole('button', { name: /^try again$/i })
+  await expect(page.locator('.shelf-receipt')).toContainText('did not confirm the undo')
+  await expect(page.getByText('this map may be out of date', { exact: false }), 'the old map is not named as old in view').toBeInViewport()
+  await expect(again, 'the failed read is said at two places').toHaveCount(1)
+  await expect(again, 'the press that reads the boxes is out of view').toBeInViewport()
+
+  /* The boxes read as before the move, so it was undone, and no step for the hands is left. */
+  down = false
+  await again.click()
+  await expect(page.locator('.shelf-receipt')).toContainText('Put back.')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
 for (const outcome of ['got no answer and the move stands', 'is refused as already undone'] as const) {
   test(`a map Undo that ${outcome}: the receipt says what the store holds`, async ({ page }) => {
     await openShelf(page)
