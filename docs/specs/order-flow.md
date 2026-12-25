@@ -11,7 +11,7 @@ section that describes something not built says so in its own heading.
 `PUT /boxes/<box>`. The shared components: the position bar, the card locations panel, the
 search field and the search hook. The owner's search-and-sell on `#/inventory`. The Fulfiller's
 search on `#/fulfillment`. D26 (`retired`), D29 (group answers), D58 (the gap convention), D27
-and D28. T7 reaches the store and the routes.
+(session state is device-local) and D28 (review answers undo). T7 reaches the store and the routes.
 
 **NOT MEASURED.** No physical session has used these screens. Every number in this file comes
 from fixtures and from the store the screens were built against. Read each as self-consistent

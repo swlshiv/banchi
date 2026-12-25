@@ -163,13 +163,13 @@ defaults:
   run:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 
-# A checkout has no hang stop of its own. Git ends a download that brings under 1000 bytes a second for 120 seconds, and the
-# checkout then tries again, three times in all. NEVER A LIMIT OF 1: a server that is stuck still sends a 5-byte keepalive every
-# 5 seconds, which is 1 byte a second and not less, so the fetch hung for up to 38 minutes with the queue behind it. This is no
-# cap: a slow download goes on for as long as it brings bytes.
+# A checkout has no hang stop of its own. Git ends a download that brings under 1000 bytes a second for the 600 seconds of
+# `bin/hang-shell`, and the checkout then tries again, three times in all. NEVER A LIMIT OF 1: a server that is stuck still sends
+# a 5-byte keepalive every 5 seconds, which is 1 byte a second and not less, so that limit never ends the fetch. This is no cap
+# on the time: a download goes on for as long as it brings 1000 bytes a second.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: '1000'
-  GIT_HTTP_LOW_SPEED_TIME: '120'
+  GIT_HTTP_LOW_SPEED_TIME: '600'
 
 jobs:
   # WHICH STAGE IS THIS RUN? The shared action answers (claude-settings decision child-ci-split), and every
@@ -585,7 +585,7 @@ jobs:
       - name: Install
         run: npm ci --prefix app
 
-      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job (job `records` holds one more, and its name must not stand in this job: the tool would then look for the step here). No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
+      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job (job `records` holds two more). No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
       - name: Unit tests
         run: make unit
 
@@ -811,10 +811,17 @@ jobs:
         if: false
         uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
+      # NO `demo-assets/` HERE. It is most of the repository's bytes and the suite reads none of it, so a shard fetches a
+      # quarter of the data. A slow server once made one full checkout last 16 minutes. The `browser scope` row of
+      # `make docs-audit` refuses a folder in this list that the suite reads or names.
       - if: steps.gate.outputs.run == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/demo-assets/
 
       - if: steps.gate.outputs.run == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
