@@ -1,17 +1,19 @@
 import { useMemo, useState } from 'react'
 import type { MatchSweepCard, MatchSweepDetail } from './types'
-import { previewUrl } from './server'
+import { describeFailure, failureTone, fetchGameExport, previewUrl, serverDidNotAnswer, type Failure } from './server'
 import { titleCase } from './CardHero'
-import { NO_REASON, NO_REASON_OFF, unreadGroup } from './reasons'
-import { Button, EmptyState, Loading, Sheet, Slot } from './kit'
+import { NO_REASON, NO_REASON_OFF, TURN_ON_READER, unreadGroup } from './reasons'
+import { Button, EmptyState, Loading, Notice, Sheet, Slot } from './kit'
+import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
 import './ReviewBandSheet.css'
 
 /* THE REVIEW BAND'S SHEETS (`docs/specs/identify-engine-pick.md`, section 10). One sheet per count: waiting for a paid look
- * (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set) and the cards that need a set
- * named (by box). A sheet's ROWS are a SNAPSHOT taken at open (D313, D181): when the band's count later differs it says so in a held
+ * (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set), matched but not filed (by
+ * set), the cards that need a set named (by box) and the set-aside cards (by whether each keeps a product). A sheet's ROWS are a SNAPSHOT taken at open (D313, D181): when the band's count later differs it says so in a held
  * line and offers "Show it again", and never rewrites its rows. Its TITLE COUNT is the one exception (D313): it follows the
- * band's live count. It builds no fix. It points at the free fix the app already has,
- * and a row press goes to the card's own place on Inventory, where the claim and the set hint are corrected.
+ * band's live count. It points at the free fix the app already has, and builds one press of its own: the not-filed sheet
+ * fetches a game's price list (`PriceLists`). A row press goes to the card's own place on Inventory, where the claim and
+ * the set hint are corrected.
  *
  * A GROUP SHOWS ITS FIRST 50 ROWS, then "Show 50 more", so a 2,000-card group paints 50 photographs. */
 
@@ -30,6 +32,8 @@ export const SHEET_LABELS: Record<MatchSweepDetail, string> = {
   paid: 'waiting for a paid look',
   unread: 'not looked at yet',
   unhinted: 'need a set named',
+  unadopted: 'matched but not filed',
+  aside: 'set aside',
 }
 
 /** The sheet's title and the count button's name: the count's own words with the number. */
@@ -40,6 +44,11 @@ export function sheetTitle(kind: MatchSweepDetail, n: number): string {
 /** The sheet's HEADING: the words of `sheetTitle` in Title Case (`titleCase`, the one home). */
 export function sheetHeading(kind: MatchSweepDetail, n: number): string {
   return titleCase(sheetTitle(kind, n), true)
+}
+
+/* The rows that carry the free reader's answer, filed or not yet. */
+function namesCard(kind: MatchSweepDetail): boolean {
+  return kind === 'matched' || kind === 'unadopted'
 }
 
 type Group = {
@@ -75,7 +84,25 @@ function gather(cards: readonly MatchSweepCard[], name: (card: MatchSweepCard) =
   })
 }
 
+/* A SET-ASIDE CARD EITHER HAS NO PRODUCT, so the free reader leaves it until it is shot again, or keeps its product and
+   only left the run whose matching it stopped. */
+const ASIDE_HELD = {
+  title: 'Stopped the free reader',
+  fix: 'Check what is recorded on the card, then shoot it again. The free reader leaves it until then.',
+}
+const ASIDE_KEPT = {
+  title: 'Has a product, left its run',
+  fix: 'Its details stopped that run from being matched again. Correct what is wrong on the card. It then leaves this list.',
+}
+
 function groupsOf(kind: MatchSweepDetail, cards: readonly MatchSweepCard[]): Group[] {
+  if (kind === 'aside') {
+    const said = (card: MatchSweepCard) => (card.has_product === true ? ASIDE_KEPT : ASIDE_HELD)
+    return bySize(gather(cards, (card) => ({ key: said(card).title, title: said(card).title }))).map((group) => ({
+      ...group,
+      fix: group.title === ASIDE_KEPT.title ? ASIDE_KEPT.fix : ASIDE_HELD.fix,
+    }))
+  }
   if (kind === 'paid') {
     return bySize(
       gather(cards, (card) => {
@@ -84,7 +111,16 @@ function groupsOf(kind: MatchSweepDetail, cards: readonly MatchSweepCard[]): Gro
       }),
     )
   }
-  if (kind === 'matched') return bySize(gather(cards, (card) => ({ key: card.set || 'No set', title: card.set || 'No set' })))
+  /* A not-filed card waits on a run of its game, so its group names the game. */
+  if (namesCard(kind)) {
+    return bySize(
+      gather(cards, (card) => {
+        const set = card.set || 'No set'
+        const title = card.game === undefined ? set : `${set} (${card.game})`
+        return { key: title, title }
+      }),
+    )
+  }
   return gather(cards, (card) => ({ key: String(card.box), title: card.box_name }))
 }
 
@@ -109,10 +145,10 @@ function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: Mat
     <li className="rbs-row">
       <a className="rbs-row-link" href={href}>
         <span className="rbs-photo">
-          <img loading="lazy" alt="" src={previewUrl(card.box, card.index, { cid: card.cid }) ?? undefined} />
+          <img loading="lazy" alt="" src={previewUrl(card.box, card.index, { cid: card.cid }, null, 480) ?? undefined} />
         </span>
         <span className="rbs-row-body">
-          {kind === 'matched' ? (
+          {namesCard(kind) ? (
             <>
               <span className="rbs-line">
                 <span className="rbs-name">{card.name}</span> <span className="rbs-set">{card.set}</span> <span className="bn-mono">{card.number}</span>
@@ -123,6 +159,11 @@ function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: Mat
           ) : (
             <>
               <span className="rbs-place rbs-place-lead">{place}</span>{' '}
+              {kind === 'aside' && (card.name ?? '') !== '' ? (
+                <span className="rbs-line">
+                  <span className="rbs-name">{card.name}</span> <span className="rbs-set">{card.set}</span> <span className="bn-mono">{card.number}</span>
+                </span>
+              ) : null}
               {(card.candidates ?? []).map((cand, at) => (
                 <span key={at} className="rbs-line">
                   <span className="rbs-name">{cand.name}</span> <span className="rbs-set">{cand.set}</span> <span className="bn-mono">{cand.number}</span>{' '}
@@ -132,6 +173,13 @@ function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: Mat
           )}
         </span>
       </a>
+      {/* The reader's own words for the cause, outside the row's link so each has its own press. */}
+      {(card.cause ?? '') === '' ? null : (
+        <details className="rbs-said bn-said">
+          <summary>What the server said</summary>
+          <p>{card.cause}</p>
+        </details>
+      )}
     </li>
   )
 }
@@ -173,6 +221,77 @@ function GroupView({ group, kind, readerOn }: { readonly group: Group; readonly 
   )
 }
 
+/* The price list presses, held by `BandSheet` and not by the sheet's content: closing the sheet unmounts the content,
+   and a download still out, or its failure, is there when the sheet is opened again. */
+function usePriceLists(onFetched: () => void) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [here, setHere] = useState<ReadonlySet<string>>(new Set())
+  const [failed, setFailed] = useState<{ readonly name: string; readonly failure: Failure } | null>(null)
+  const fetchList = async (game: string, name: string) => {
+    setBusy(game)
+    setFailed(null)
+    try {
+      await fetchGameExport(game)
+      setHere((was) => new Set(was).add(game))
+      onFetched()
+    } catch (err) {
+      setFailed({ name, failure: describeFailure(err) })
+    } finally {
+      setBusy(null)
+    }
+  }
+  return { busy, here, failed, fetchList }
+}
+
+/* ONE PRESS PER GAME. A run's own fetch needs a run, and a game's first cards have none: a run over cards that hold a
+   free answer has nothing to send, so none starts. The press fetches the game's list and the free reader files them. */
+function PriceLists({ cards, lists }: { readonly cards: readonly MatchSweepCard[]; readonly lists: ReturnType<typeof usePriceLists> }) {
+  const games = new Map(cards.flatMap((card) => (card.game_id === undefined ? [] : [[card.game_id, card.game ?? card.game_id] as const])))
+  const { busy, here, failed, fetchList } = lists
+  const failure = failed?.failure ?? null
+  const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
+  const signIn = useSignIn(expired, expired !== null)
+  return (
+    <div className="rbs-lists">
+      {[...games].map(([game, name]) =>
+        here.has(game) ? (
+          <p key={game} className="rbs-list-here" role="status">
+            The {name} price list is here.
+          </p>
+        ) : (
+          <Button key={game} size="sm" icon="refresh" busy={busy === game} disabled={busy !== null} onClick={() => void fetchList(game, name)}>
+            Fetch {name} Price List
+          </Button>
+        ),
+      )}
+      {failed === null ? null : expired !== null ? (
+        <SignInNotice
+          signIn={signIn}
+          compact={false}
+          title={`The TCGplayer sign-in has expired, so the ${failed.name} price list was not fetched.`}
+          code={expired.code}
+          detail={expired.message}
+        />
+      ) : (
+        <Notice
+          tone={failureTone(failed.failure)}
+          title={
+            serverDidNotAnswer(failed.failure)
+              ? `The app got no answer about the ${failed.name} price list.`
+              : `The ${failed.name} price list was not fetched.`
+          }
+          code={failed.failure.code}
+          detail={failed.failure.message}
+        >
+          {failed.failure.code === 'tcg_export_too_large'
+            ? 'It is larger than this app downloads, so pressing again will not help.'
+            : `Press Fetch ${failed.name} Price List to try again.`}
+        </Notice>
+      )}
+    </div>
+  )
+}
+
 export function BandSheet({
   open,
   onClose,
@@ -200,6 +319,7 @@ export function BandSheet({
   const kind = data?.kind ?? 'paid'
   const cards = data?.cards ?? null
   const groups = useMemo(() => (cards === null ? [] : groupsOf(kind, cards)), [kind, cards])
+  const lists = usePriceLists(onAgain)
   const back = () => {
     onClose()
     window.location.hash = '#/capture'
@@ -232,6 +352,17 @@ export function BandSheet({
       ) : (
         <>
           {kind === 'unhinted' ? <p className="rbs-pointer">Name the set on the card.</p> : null}
+          {kind === 'unadopted' ? (
+            <>
+              <p className="rbs-pointer">
+                Each needs a TCGplayer price list of its whole game{readerOn ? '' : ', and the free reader on'}. Fetch a
+                game’s list below if it is not here yet.{' '}
+                {readerOn ? 'The free reader then files each card by itself.' : `${TURN_ON_READER} to file each card.`} If the set named
+                on a card is wrong, press its row to correct it.
+              </p>
+              <PriceLists cards={cards} lists={lists} />
+            </>
+          ) : null}
           {groups.map((group) => (
             <GroupView key={group.key} group={group} kind={kind} readerOn={readerOn} />
           ))}

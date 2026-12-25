@@ -216,6 +216,9 @@
 .pricing-row:hover { background: var(--bn-hover); }
 .pricing-row[data-cap='full'] .pricing-id,
 .pricing-row[data-cap='full'] .pricing-ref { opacity: 0.72; }
+/* A listed row that asks for a tick is not a finished row. */
+.pricing-row[data-cap='full'][data-listed] .pricing-id,
+.pricing-row[data-cap='full'][data-listed] .pricing-ref { opacity: 1; }
 .pricing-row input,
 .pricing-row button { scroll-margin-block: calc(var(--pricing-bar-h, 0px) + var(--bn-4)) var(--bn-10); }
 

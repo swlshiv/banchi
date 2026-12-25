@@ -102,6 +102,19 @@
   color: var(--bn-ink-3);
 }
 
+/* ON A RECEIPT'S TINT the muted ink falls under 4.5:1 in dark, so both take the notice's own color.
+   The owed line's rows are in a list that floats on the surface, where the muted ink reads. */
+.send-standing:not(.send-owed) :is(.send-figure, .send-more) {
+  color: inherit;
+}
+
+/* EVERY CARD OF A LIST IS NAMED, in a box that scrolls, so the sticky bar stays short. */
+.send-names-all {
+  max-height: min(24vh, 12rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* ON A PHONE ONLY THE PRESS STAYS ON THE FIRST LINE (UX-007). The two quiet doors take the
    whole width beneath it, so the send is never pushed off the line by its siblings. */
 .send-more-press {
@@ -220,7 +233,7 @@
   }
 }
 
-/* THE MOVES LIST FOLDS AWAY (D313): closed it is one button and the panel holds that size. Open,
+/* A LIST UNDER A NOTICE FOLDS AWAY (D313): closed it is one button and the panel holds that size. Open,
    the list floats over the worklist in its own scroll box under half a viewport, so nothing
    below it moves. */
 .send-moves,
@@ -247,20 +260,58 @@
   display: none;
 }
 
-/* THE OLDER RECEIPTS OPEN UPWARD: their press is at the foot of a sticky bar, where a list below it
-   can run past the window and never be scrolled to. */
+/* THE OLDER RECEIPTS OPEN BELOW THEIR PRESS, over the worklist: above it they would cover the drawn
+   receipts' presses. The bar is sticky, so the list is no taller than a stuck bar leaves of the window,
+   and a bar too tall to leave 8rem takes the list up by the shortfall, where it can still be reached. */
 .send-older-list {
   display: grid;
   align-content: start;
   gap: var(--bn-2);
-  inset: auto 0 100% 0;
-  margin: 0 0 var(--bn-1);
+  top: calc(100% - max(0px, var(--pricing-bar-h, 0px) + 8rem - 100vh));
+  max-height: min(40vh, 360px, max(8rem, 100vh - var(--pricing-bar-h, 0px)));
+}
+/* A PHONE'S BAR IS PINNED TO THE BOTTOM (`Pricing.css`), so there the list opens upward. */
+@media (max-width: 639px) {
+  .send-older-list {
+    inset: auto 0 100% 0;
+    margin: 0 0 var(--bn-1);
+    max-height: min(40vh, 360px);
+  }
 }
 
 /* The toggle's two labels share one box, so the wider sets the width in both states. */
 .send-toggle { display: inline-grid; }
 .send-toggle > * { grid-area: 1 / 1; }
 .send-toggle > [data-hidden] { visibility: hidden; }
+
+/* THE PRESS'S BOX COMES FROM THE ROW AND NEVER FROM ITS WORDS, so a count that grows from 1 to 312 moves no door. */
+@media (min-width: 768px) {
+  .send-act .send-press.send-press-wide {
+    flex: 1 1 22rem;
+    max-width: 28rem;
+    min-width: 0;
+    white-space: normal;
+    line-height: var(--bn-lh-snug);
+    text-align: left;
+    text-wrap: balance;
+  }
+}
+
+/* THE LINE THAT NAMES EVERY PRICE THE PRESS CHANGES: its sentence, its toggle at the end of the same row, and a list that
+   floats under it, one heading row per kind (`PricesList`). One row, so the first card stays in view. */
+.send-prices .bn-notice-action .bn-btn { --btn-h: max(40px, var(--bn-control-h)); }
+.send-prices.bn-notice-compact:has(.bn-notice-action) { padding-block: var(--bn-1); }
+@media (max-width: 1023px), (hover: none) and (pointer: coarse) {
+  .send-prices.bn-notice-compact .bn-notice-text { grid-column: 2; }
+  .send-prices.bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 1; }
+}
+.send-prices.send-moves .send-names { left: auto; width: min(36rem, 100%); }
+.send-prices .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--bn-3); }
+.send-prices .send-names li > .send-name { max-width: 100%; }
+.send-prices .send-names li > .send-figure { text-align: end; }
+.send-prices .send-names li.send-more { display: flex; align-items: center; gap: var(--bn-2); padding-top: var(--bn-2); font-weight: 600; }
+.send-prices .send-names li.send-more:first-child { padding-top: 0; }
+.send-prices-pending, .send-prices [data-off] { visibility: hidden; }
 
 /* A RECEIPT'S LINE ABOUT ITS ORDERS, every state of it in one cell (the `.send-owed-cell`
    pattern): the held words keep the line's box, so a line that appears, changes or clears moves

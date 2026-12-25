@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 
-import { describeFailure, fetchLiveExport, reconcileLive, type Failure, failureTone, unconfirmedWrite } from './server'
+import { describeFailure, fetchLiveExport, LIVE_READ_CODES, reconcileLive, type Failure, failureTone, unconfirmedWrite } from './server'
 import { readUpload } from './csvUpload'
 import { Button, Icon, Notice, Sheet } from './kit'
 import { toast } from './kit/toast'
@@ -179,7 +179,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
           ) : null}
 
           {failure === null ? null : (
-            <Notice tone={failureTone(failure)} code={failure.code}>
+            <Notice tone={failureTone(failure)} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code}>
               {failure.message}
             </Notice>
           )}
