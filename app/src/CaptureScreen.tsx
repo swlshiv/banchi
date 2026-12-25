@@ -1529,8 +1529,11 @@ export function CaptureScreen() {
   const [noteDraft, setNoteDraft] = useState('')
   const [noteBusy, setNoteBusy] = useState(false)
   const [noteSaved, setNoteSaved] = useState<(Note & { done: boolean }) | null>(null)
-  /* What the last Save note stored, and for which card: a draft that differs from it is not saved. */
-  const [noteKept, setNoteKept] = useState<{ readonly key: string; readonly text: string } | null>(null)
+  /* What the note field last agreed with the store on: nothing on a new card, the text after Save note.
+   * A draft that differs from it is not saved. `noteField` counts the field's resets, so an answer that
+   * arrives after one says nothing about the field on screen. */
+  const [noteStored, setNoteStored] = useState('')
+  const noteField = useRef(0)
 
   // The server's own high-water mark per box, from GET /status. Display only — the docstring
   // on `Inventory.next_index` says so, and the allocator takes no index for exactly that
@@ -4255,11 +4258,12 @@ export function CaptureScreen() {
       setNoteBusy(true)
       setNoteSaved(null)
       const trimmed = text.trim()
+      const field = noteField.current
       try {
         await updateCard(cardAim(target.card), {
           note: trimmed === '' ? null : trimmed,
         })
-        setNoteKept({ key: target.card.key, text: trimmed })
+        if (noteField.current === field) setNoteStored(trimmed)
         setNoteSaved({
           done: true,
           code: null,
@@ -4285,13 +4289,14 @@ export function CaptureScreen() {
    * the shot object would otherwise wipe a note being typed. */
   const lastKey = shots.length === 0 ? null : shots[shots.length - 1]?.card.key
   useEffect(() => {
+    noteField.current += 1
     setNoteDraft('')
+    setNoteStored('')
     setNoteSaved(null)
   }, [lastKey])
 
   /* A HELD PHOTO AND A TYPED NOTE LIVE IN THIS SCREEN ALONE, so a reload would lose them: the page asks
    * first. A save that is out holds the page by itself (`server.ts` `request`). */
-  const noteStored = noteKept !== null && noteKept.key === lastKey ? noteKept.text : ''
   useHoldUnsavedWork(heldView.length > 0 || noteDraft.trim() !== noteStored)
 
   const canCapture =

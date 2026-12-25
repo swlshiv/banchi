@@ -31,7 +31,8 @@ export function holdUnsavedWork(): () => void {
   }
 }
 
-/** The page asks before it unloads while `active`, and a move to another screen asks nothing. */
+/** The page asks before it unloads while `active`, and a move to another screen asks nothing. A typed field
+ *  that a press stores calls this, or `useLeaveWarning`, while what it holds is not stored. */
 export function useHoldUnsavedWork(active: boolean): void {
   useEffect(() => (active ? holdUnsavedWork() : undefined), [active])
 }

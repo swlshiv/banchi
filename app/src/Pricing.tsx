@@ -152,7 +152,7 @@ import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { PricesList, refusalTitle, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
-import { useLeaveWarning } from './useLeaveWarning'
+import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
 
@@ -1468,6 +1468,8 @@ export function Pricing() {
   }, [dirty, book, saving, takeRevision])
 
   useLeaveWarning(dirty || saving)
+  /* A typed number of copies lives on this screen alone until the send spends it. */
+  useHoldUnsavedWork(Object.keys(sendQty).length > 0)
 
   const queued = runs.find((row) => row.run === run)?.counts?.queued_main ?? 0
 
@@ -5496,6 +5498,7 @@ function HoldPanel({
   const [reason, setReason] = useState<WithholdReason>('bullish')
   const [watch, setWatch] = useState('')
   const [text, setText] = useState('')
+  useHoldUnsavedWork(watch.trim() !== '' || text.trim() !== '')
   const chips = useRef(new Map<WithholdReason, HTMLButtonElement>())
   useEffect(() => {
     const head = WITHHOLD_REASONS[0]

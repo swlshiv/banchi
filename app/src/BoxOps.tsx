@@ -45,6 +45,7 @@ import {
 import { UNNAMED_BOX } from './kit/data'
 import { toast } from './kit/toast'
 import { Dialog as Overlay } from './kit/overlay'
+import { useHoldUnsavedWork } from './useLeaveWarning'
 import './BoxOps.css'
 
 /* The box operations — D20's object, made visible and editable.
@@ -546,6 +547,15 @@ export function BoxOps({
   }, [sectionStillThere])
 
 
+  /* What the open editor was filled with: a field that differs from it is typed and not saved, and the page
+   * asks before it unloads. Read against this and not against the box, which may be another one by now. */
+  const [filled, setFilled] = useState<{ draft: string; names: Record<number, string> }>({ draft: '', names: {} })
+  useHoldUnsavedWork(
+    editing === 'section-names'
+      ? Object.entries(sectionNames).some(([section, name]) => name !== filled.names[Number(section)])
+      : (editing === 'name' || editing === 'sections') && draft !== filled.draft,
+  )
+
   const startEdit = (which: Exclude<Editing, null>) => {
     setRefused(null)
     setProposed(null)
@@ -556,10 +566,13 @@ export function BoxOps({
     setMoveTo('')
     setSectionDiv(null)
     setEditing(which)
-    setDraft(which === 'name' ? (record.name ?? '') : writeIndices(record))
-    setSectionNames(
-      Object.fromEntries(record.sections_detail.map((detail) => [detail.section, detail.name ?? ''])),
-    )
+    const next = {
+      draft: which === 'name' ? (record.name ?? '') : writeIndices(record),
+      names: Object.fromEntries(record.sections_detail.map((detail) => [detail.section, detail.name ?? ''])),
+    }
+    setFilled(next)
+    setDraft(next.draft)
+    setSectionNames(next.names)
   }
 
   /* Every section's name goes in one PUT, blanks included — a blank CLEARS, which is how a
@@ -1071,6 +1084,7 @@ export function ClaimEditor({
   const [product, setProduct] = useState('')
   const [note, setNote] = useState('')
   const [refused, setRefused] = useState<string | null>(null)
+  useHoldUnsavedWork(setHint.trim() !== '' || note.trim() !== '')
 
   /* The registry, once per ask. A failed read says so with Try Again. Meanwhile the two chip rows say they have no
      vocabulary, and the product row is not drawn at all — `productGame` stays null, so nothing equals it. */
