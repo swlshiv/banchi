@@ -22,7 +22,7 @@ Argument parsing and sequencing for the four commands.
 - `cli/cmd_holdingsroster.py` — `banchi holdings-roster <csv>` — the owner's investment roster valued at this store's prices (D324).
   - Decisions: `D324`
 - `cli/cmd_identify.py` — Submit, wait, collect, cache.
-  - Decisions: `D36`, `D21`, `D23`, `D163`, `D125`, `D180`, `D174`, `D145`, `D172`, `D3`, `D1`, `D2`, `D33`, `D43`, `D63`, `D166`
+  - Decisions: `D36`, `D21`, `D23`, `D163`, `D125`, `D180`, `D174`, `D145`, `D172`, `D3`, `D1`, `D2`, `D33`, `D43`, `D63`, `D166`, `D188`
 - `cli/cmd_join.py` — Resolve identifications against the export; --dry-run previews.
   - Decisions: `D9`, `D99`, `D7`, `D87`, `D8`, `D11`, `D34`, `D115`, `D86`, `D180`, `D36`, `D137`, `D25`, `D59`, `D189`, `D88`, `D170`, `D3`, `D12`, `D16`, `D54`, `D58`, `D188`
   - Tested by: `harness/tests/t7/free_adopt.py`, `harness/tests/t7/second_look_counts.py`

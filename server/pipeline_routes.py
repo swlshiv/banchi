@@ -179,6 +179,7 @@ from store import cache as cache_mod  # noqa: E402
 from store import clock  # noqa: E402
 from store import db as store_db  # noqa: E402
 from store import readings as store_readings  # noqa: E402
+from store.rows import Rows  # noqa: E402
 from store import submissions as claims  # noqa: E402
 from store.session import Snapshot  # noqa: E402
 
@@ -669,19 +670,28 @@ def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["
 
 
 def _run_keys(name: str) -> List[str]:
-    """Every position key a run's own answers name. `--run <name>`'s reader.
+    """`Run.answered_keys` for `--run <name>`, the list the command takes too.
 
     THROUGH `_open_run`, so the name is validated as a name and never joined onto a path blind
-    — the same posture every other run route here takes. A run with no answers on disk yet
-    names no card, which is the honest reading: `identifications.json` is written whole or not
-    at all (`write_atomic`), so there is no half-answered run to mis-read.
+    — the same posture every other run route here takes. A run whose cards cannot be named refuses
+    with the cause, never as an empty selection: one whose answers are not in may be billed, so its
+    cards are not quoted again, and one that sent nothing and recorded no cards names none.
     """
+    directory = _open_run(name)
     try:
-        payload = run_files.open_run(_open_run(name)).read_identifications()
-    except Exception:  # noqa: BLE001
-        return []
-    cards = payload.get("cards")
-    return sorted(cards) if isinstance(cards, dict) else []
+        return run_files.open_run(directory).answered_keys()
+    except run_files.AnswersNotIn:
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "run_answers_not_in", run_files.ANSWERS_NOT_IN) from None
+    except run_files.NothingSent:
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "run_nothing_sent",
+            "Nothing was sent for this run, and it did not record which cards it was over. "
+            "Press Cards, then choose Everything that needs it.",
+        ) from None
+    except run_files.RunError as caught:
+        files.log_cause("run keys", caught)
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "run_unreadable", "That run's cards cannot be read.") from None
 
 
 @dataclass(frozen=True)
@@ -727,14 +737,12 @@ def _resolve_send(payload: dict) -> Send:
 
 
 def _default_label(selection: selection_mod.Selection) -> str:
-    """What a run is CALLED when the press did not say — and it is still `boxN` where it can be.
+    """What a run is CALLED when the press did not say.
 
-    `runs.create` slugs this into `<date>-<slug>-<nn>`, so it is the operator's own handle on
-    the run for the rest of its life and it is worth being the same string it has always been.
-    A press over one drawer is `box3`, exactly as `_one_leg` named it; a press over a state is
-    named for the state; a press over everything is `store`. Nothing reads the name back —
-    `_run_box` reads the manifest's scope block and no longer parses this — so it is a label
-    for a person and is allowed to be short.
+    `runs.create` slugs this into `<date>-<slug>-<nn>`. A send by box, drawer, run, game or state is
+    named for that term, and a send over everything is `store`. A send that names its cards, as a
+    screen's Start does, is `cards<N>`. Nothing reads the name back (`_run_box` reads the manifest's
+    scope block), so it is a label for a person and is allowed to be short.
     """
     if selection.box:
         return f"box{selection.box}"
@@ -1436,6 +1444,28 @@ def _sweep_rows(conn, keys: list, detail: str, why: dict, games_of: dict) -> lis
     return rows
 
 
+def _held_among(conn, keys: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """The `keys` a live claim holds (D174), and of those the ones whose holder is gone: no run is
+    reading them, and they wait for a release. Read over the poll's own read-only connection.
+
+    The holder is asked only of a claim that holds one of `keys`, so a poll with none asks nothing.
+    A claim that will not parse is passed over here and nowhere it matters: the press itself
+    refuses over it, in its own sentence, and a polled count has no place to say one.
+    """
+    table = claims.Submissions.ENTRIES
+    live = claims.Submissions(entries=Rows(table, source=store_db.source(conn, table.name), track=False)).live(strict=False)
+    held: set = set()
+    stuck: set = set()
+    for claim in live:
+        shared = claim.key_set.intersection(keys)
+        if not shared:
+            continue
+        held |= shared
+        if not claims.holder_alive(claim):
+            stuck |= shared
+    return [key for key in keys if key in held], [key for key in keys if key in stuck]
+
+
 def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
     """The Capture head's polled read: NO lock probe (`sweep.running` and `sweep.acquire_lock` would
     hold the flock a starting watcher needs), one read-only connection, no table-wide count (so no `matched`), `paid` and `unread` from the tried marks, the worker from the state file.
@@ -1449,6 +1479,8 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
     on, matched_keys, paid_keys, unread_keys, unhinted_keys, unadopted_keys = False, [], [], [], [], []
     aside: set = set()  # set aside with no product: in no other count
     set_aside: list = []  # every card set aside, one that keeps a product included
+    held_keys: List[str] = []
+    stuck_keys: List[str] = []
     games_of: dict = {}
     cards: Optional[list] = None
     try:
@@ -1515,6 +1547,8 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
                            "unadopted": unadopted_keys, "aside": set_aside}[detail],
                     detail, sweep.why() if detail == "paid" else {}, games_of,
                 )
+            elif paid_keys:  # the poll alone: the band's press leaves out the cards a live claim holds (D174)
+                held_keys, stuck_keys = _held_among(conn, paid_keys)
         finally:
             conn.close()
     return {
@@ -1532,6 +1566,8 @@ def _sweep_poll_state(keys: str, detail: Optional[str] = None) -> dict:
         "matched_keys": matched_keys,
         "paid": len(paid_keys),
         "paid_keys": paid_keys,
+        "held_keys": held_keys,
+        "stuck_keys": stuck_keys,
         "unread": len(unread_keys),
         "unhinted": len(unhinted_keys),
     }
@@ -1969,6 +2005,9 @@ def _preflight(send: Send) -> dict:
         "ok": code == 0,
         "exit_code": code,
         "selection": send.selection.describe(),
+        # THE CARDS THIS QUOTE IS FOR, BY NAME. The press sends this list as `keys`, so a card
+        # photographed after the quote is not bought with no figure for it.
+        "keys": list(dict.fromkeys(_send_keys(captures))),
         "sentence": send.selection.sentence(),
         "scope": _scope_for_send(captures, snapshot),
         "capture_dirs": [str(root) for root in send.selection.roots(files.home())],
@@ -2070,6 +2109,9 @@ def do_pipeline_waiting(payload: dict) -> dict:
     screen then sends exactly that list as a `keys` selection (D180). A capture in another tab
     after this answer cannot grow the spend, because the spend names its cards.
 
+    `held`, there only when a claim holds one of the selection's cards, names those cards. They are
+    never in `keys`. The Review band asks about them too, so it can say that they wait.
+
     CHEAP ON PURPOSE, AND NOT THE PREFLIGHT. This is `_selection_captures` (the sidecars the
     selection needs, and the store where a term needs it) and `_send_keys`, the same two reads
     the spend route makes before it spawns. It decodes no photograph, spawns nothing and
@@ -2092,7 +2134,7 @@ def do_pipeline_waiting(payload: dict) -> dict:
     except files.UnreadableClaim as exc:  # an unreadable claim is not "no claims"
         raise PipelineRefusal(HTTPStatus.CONFLICT, "claim_unreadable", _unreadable_claim_sentence(exc)) from None
     free = sorted(key for key in set(keys) if key not in held)
-    return {"keys": free, "claimed": len(set(keys)) - len(free)}
+    return {"keys": free, "claimed": len(set(keys)) - len(free), **({"held": sorted(held)} if held else {})}
 
 
 # ------------------------------------------------------------------- the crop preview
@@ -2625,6 +2667,48 @@ def _read_pricing(table: Path) -> dict:
     return out
 
 
+# HOW MANY CARDS EACH RUN ANSWERED, counted once per version of its `identifications.json`: the file can be
+# megabytes and the run list is polled. Only the number is held.
+_ANSWERED_COUNTS = files.FileMemo()
+
+
+def _answered_count(directory: Path) -> Optional[int]:
+    """How many cards `--run <name>` selects from this run's own answers (`Run.answered_keys`), a card that
+    failed before the join included. None where the run has no answers file it can read."""
+    try:
+        return _ANSWERED_COUNTS.get(
+            directory / run_files.IDENTIFICATIONS,
+            lambda path: len(json.loads(path.read_text("utf-8")).get("cards") or {}),
+        )
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+
+
+# WHICH OF A RUN'S CARDS TOOK A SAVED ANSWER, read once per version of its `identifications.json`.
+_CACHED_KEYS = files.FileMemo()
+
+
+def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
+    """How many of this run's cards it did not send, because their answers were saved before it. None
+    where the run has no record of what it sent or no answers file it can read.
+
+    A resume takes its own cards' saved answers too, so a card the run sent is not counted."""
+    sent = manifest.get("submitted")
+    if not isinstance(sent, list):
+        return None
+    try:
+        cached = _CACHED_KEYS.get(
+            directory / run_files.IDENTIFICATIONS,
+            lambda path: frozenset(
+                key for key, record in (json.loads(path.read_text("utf-8")).get("cards") or {}).items()
+                if record.get("cached")
+            ),
+        )
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+    return len(cached.difference(sent))
+
+
 def _own_entry(entry):
     if not isinstance(entry, dict):
         return entry
@@ -2715,7 +2799,7 @@ def _phase(manifest: dict, live: bool) -> str:
     if not (manifest.get("collected") or manifest.get("joined") or manifest.get(cmd_rescue.RESCUED_FROM)):
         if run_files.out_ids(manifest.get("batch_ids") or [], manifest):
             return "identify"
-        return "failed" if _died_unsent(manifest) else "ready"
+        return "failed" if run_files.died_unsent(manifest) else "ready"
     if not manifest.get("joined"):
         return "join"
     # A RECORD NAMING NOTHING IS NOT AN EMIT. Truthiness of the dict was the test, and
@@ -2734,22 +2818,6 @@ def _phase(manifest: dict, live: bool) -> str:
 
 # How long the service keeps a batch's answers, in days.
 ANSWERS_KEPT_DAYS = 29
-
-
-def _maybe_out(manifest: dict) -> set:
-    """The places the run's own record says a send may hold with no batch id: the ones whose send got no
-    reply, and the ones of a create whose end it does not hold (`cli/runs.py` `in_flight`)."""
-    return set(manifest.get("unconfirmed") or []) | set(run_files.in_flight(manifest))
-
-
-def _died_unsent(manifest: dict) -> bool:
-    """For a run with no batch out and no child: whether it ended having sent nothing. Its own process
-    recorded why, or the app started it and no send began. A send that may be out is never this."""
-    if _maybe_out(manifest):
-        return False
-    if manifest.get("failed_reason"):
-        return True
-    return manifest.get("started_by") == "app" and not manifest.get("sent_games")
 
 
 def _send_unsure(manifest: dict) -> bool:
@@ -2787,7 +2855,7 @@ def _collectable(manifest: dict, name: str) -> bool:
     began, so none is offered until the claim is released."""
     if not _cut_off(manifest) or not run_files.names_cards(manifest):
         return False
-    return bool(_unbanked(manifest) or not _maybe_out(manifest) or not _holds_claim(name))
+    return bool(_unbanked(manifest) or not run_files.maybe_out(manifest) or not _holds_claim(name))
 
 
 def _holds_claim(name: str) -> bool:
@@ -2818,7 +2886,7 @@ def _answers_expired(manifest: dict) -> bool:
 def _billed_waiting(manifest: dict) -> int:
     """How many cards had a send with no reply, are no longer held for it, and are in no later batch."""
     released = set(manifest.get("may_be_billed") or []) & set(manifest.get("submitted") or [])
-    return len(released - set(manifest.get("resent") or []) - _maybe_out(manifest))
+    return len(released - set(manifest.get("resent") or []) - run_files.maybe_out(manifest))
 
 
 def _unsent(manifest: dict) -> Optional[int]:
@@ -2826,7 +2894,7 @@ def _unsent(manifest: dict) -> Optional[int]:
     the free reader did not answer them. None where the run did not record it."""
     if not isinstance(manifest.get("batched"), int):
         return None
-    held = manifest["batched"] + len(_maybe_out(manifest)) + int(manifest.get("matched") or 0)
+    held = manifest["batched"] + len(run_files.maybe_out(manifest)) + int(manifest.get("matched") or 0)
     return max(len(manifest.get("submitted") or []) - held - _billed_waiting(manifest), 0)
 
 
@@ -2895,6 +2963,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     collectable = _collectable(manifest, directory.name) and not elsewhere
     expired = bool(cut_off and _answers_expired(manifest))
     unlisted = bool(cut_off and not run_files.names_cards(manifest))
+    unsent_press = run_files.unsent_press(directory, manifest)
     return {
         "run": directory.name,
         "path": str(directory),
@@ -2968,6 +3037,18 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # on a run written before `identify` recorded `submitted`: unknown, never zero.
         "photographed": (
             len(manifest["submitted"]) if isinstance(manifest.get("submitted"), list) else None
+        ),
+        # THE RUN PICKER'S COUNT: what picking this run selects. `counts.cards_in` leaves out a card that
+        # failed before the join, and `photographed` a card answered from the store.
+        "answered": _answered_count(directory),
+        # A RUN WITH NO ANSWERS IS ONE OF TWO, and the picker says which: a run that sent nothing, whose
+        # recorded cards are counted here and taken by picking it, or a read whose answers are not in,
+        # which picking it refuses.
+        "nothing_sent": None if unsent_press is None else len(unsent_press),
+        "answers_not_in": (
+            run_files.read_was_started(manifest)
+            and not (directory / run_files.IDENTIFICATIONS).exists()
+            and not run_files.ended_unsent(directory, manifest)
         ),
         "usage": _usage(manifest),
         # WHAT STOPPED THE AUTOMATIC MATCH, while the run still waits for one (Q4). Null when
@@ -3048,6 +3129,7 @@ def do_pipeline_run(name: str) -> dict:
     body["console"] = _console_tail(directory)
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
+    body["already_answered"] = _already_answered(directory, body["manifest"])
     return body
 
 
@@ -9450,16 +9532,25 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
     try:
         cards = run.read_identifications().get("cards") or {}
     except run_files.RunError as caught:
-        if not (run.manifest.get("selection") or {}).get("keys"):
-            cards = {}  # no file and no keys: nothing identified, the refusal below
+        if not run.store_backed:
+            cards = {}  # no answers on disk: the refusal below
         else:  # keys only, or every card gone: the run's own refusal sentence
             raise PipelineRefusal(HTTPStatus.CONFLICT, "export_refused", str(caught)) from caught
     if not cards:
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "export_refused",
-            "Nothing has been identified for this run yet. Identify it first.",
+        if run.read_was_started and run_files.ended_unsent(directory, run.manifest):
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "export_refused",
+                "Nothing was sent for this run, so there is nothing to fetch. "
+                "Open its Identify step and press Identify Again.",
+            )
+        # A STARTED READ IS NEVER ASKED FOR AGAIN: its batch may be out and billed.
+        ask = (
+            ", because its answers are not in. Open its Identify step to see how far the read got."
+            if run.read_was_started
+            else ". Identify it first."
         )
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "export_refused", f"Nothing has been identified for this run yet{ask}")
 
     # A card's game and set as it claims them now. A card whose game changed is not in the fetch,
     # unless no other card is left: then its new game's export lets the join file it in Review.
