@@ -4906,6 +4906,8 @@ test('a sale that closes one of a buyer’s orders keeps the card strip, the sol
   await expect.soft(page.locator(STRIP_CARD), 'the strip keeps its three cards').toHaveCount(3)
   await expect.soft(folded, 'the picked line stays folded').toHaveText('1')
   await expect.soft(list, 'the folded line stays off the list').not.toContainText('Tricksy Tentacles')
-  await expect.soft(walkLines(page).filter({ hasText: 'Volcanion' }), 'the sold line stays on the list').toHaveCount(1)
-  await expect.soft(row.getByRole('button', { name: /^Undo/ }), 'the card pane keeps the sold row and its Undo').toBeEnabled()
+  await expect(walkLines(page).filter({ hasText: 'Volcanion' }), 'the sold line stays on the list').toHaveCount(1)
+  /* The sale filled its line, so the walk has stepped to the next card: go back to it. */
+  await page.locator('.orders-walk-press', { hasText: 'Volcanion' }).click()
+  await expect(row.getByRole('button', { name: /^Undo/ }), 'the card pane keeps the sold row and its Undo').toBeEnabled()
 })
