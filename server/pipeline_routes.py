@@ -10779,7 +10779,7 @@ def do_pipeline_export(name: str, payload: dict) -> dict:
     # file then answers for the game it was asked for.
     answers_for = (
         ([asked["game"]] if asked["game"] in claimed else [])
-        if plan is None or not plan.by_game
+        if plan is None
         else [game for game in plan.by_game if plan.by_game[game] == target]
     )
     if not answers_for:
