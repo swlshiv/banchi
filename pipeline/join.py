@@ -894,6 +894,10 @@ class IdentifiedCard:
     # None, and the substitution happens where the record is READ, never where it is written.
     game: str = games.DEFAULT_GAME
 
+    # Set where a corrected claim took this card's listing off: True for a row those claims disagree with,
+    # and `join_batch` then gives the card no row (`cli/resolve.py` `claim_refusals`).
+    refuses: Optional[Callable[[tcgcsv.Row], bool]] = field(default=None, compare=False)
+
 
 def number_index_key(text) -> str:
     """The one fold the number index and every number lookup pass through.
@@ -2931,6 +2935,11 @@ def default_router(
         found: Candidates,
         resolution: variant.Resolution,
     ) -> routing.Destination:
+        if resolution.reason == routing.CLAIM_CHANGED:
+            # Never parked: the person's own correction asks for them.
+            return routing.Destination(
+                queue=routing.MAIN, reason=resolution.reason, price=routing.cheapest(found.market_prices)
+            )
         resolved = not resolution.needs_review and resolution.row is not None
         # A human answer also outranks the confidence gate: low confidence measures how
         # legible the MODEL found the card, and the review screen exists so a person looks
@@ -3128,6 +3137,17 @@ def join_batch(
                 condition=resolution.condition,
                 market_price=resolution.market_price,
             )
+
+        # A LISTING THAT A CLAIM TOOK OFF IS NOT GIVEN BACK, whichever rung found it: one set holds
+        # the number so the hint was not read, or the name released the rarity claim.
+        if (
+            card.refuses is not None
+            and resolution.stage != variant.HUMAN_ANSWERED
+            and not resolution.needs_review
+            and resolution.row is not None
+            and card.refuses(resolution.row)
+        ):
+            resolution = variant.Resolution(stage=variant.REVIEW, reason=routing.CLAIM_CHANGED)
 
         # THE SAME COMPARISON, RUN THE OTHER WAY — and the half that makes the rarity
         # release safe rather than merely quieter (`routing.NAME_DISPUTED`).

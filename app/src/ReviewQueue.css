@@ -169,6 +169,8 @@
 /* THE PRESS KEEPS ITS PLACE: a fixed-width slot, so the press arriving, changing its words or leaving moves nothing (D313). */
 .review-band-slot { display: inline-flex; flex: none; inline-size: 20rem; }
 .review-band-slot .bn-btn { inline-size: 100%; justify-content: center; }
+.review-band-quoting { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: var(--bn-2); color: var(--bn-ink-3); font-size: var(--bn-fs-md); }
+.review-band-quoting .bn-btn-ring { inline-size: 1em; block-size: 1em; }
 @media (max-width: 559px) {
   .review-band-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .review-band-presses { width: 100%; }

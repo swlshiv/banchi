@@ -2678,7 +2678,7 @@ def _phase(manifest: dict, live: bool) -> str:
     """
     if live:
         return "identifying"
-    # A RUN OF EMPTY SLOTS ONLY (`settle_nothing_to_join`) IS FINISHED: it has no join, emit or reconcile
+    # A RUN WITH NO CARD TO JOIN (`settle_nothing_to_join`) IS FINISHED: it has no join, emit or reconcile
     # to wait for. The marker is the one stored fact here, because the cards' retirement lives in the store.
     if manifest.get("nothing_to_join"):
         return "done"
@@ -2950,6 +2950,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "released": len(released),
         # Every card was retired as an empty slot: the screen draws no join, file or compare for it.
         "nothing_to_join": bool(manifest.get("nothing_to_join")),
+        "nothing_written": bool(manifest.get("nothing_written")),
         "counts": manifest.get("counts") or {},
         # THE CARDS THIS RUN WAS SUBMITTED OVER, before any join gives `counts.cards_in`. None
         # on a run written before `identify` recorded `submitted`: unknown, never zero.
@@ -9463,17 +9464,20 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
 
 
 def nothing_to_join(directory: Path) -> bool:
-    """True when every card this run holds was retired as an empty slot, so the run has no card to
-    join and no game to ask TCGplayer for. Both ways into a join ask this first: the `identify` press
-    that just retired them (`cli/cmd_identify.py`), and `do_run_match`, which the screen calls for any
-    run waiting at join. A run whose cards cannot be read, or that holds one card still on hand, is
-    not empty: the join runs as before."""
+    """True when every card this run holds was retired as an empty slot, or when it holds no card and only
+    answers written to none (`no_card`, `cli/cmd_identify.py`), so the run has no card to join and no game
+    to ask TCGplayer for. Both ways into a join ask this first: the `identify` press that just ended
+    (`cli/cmd_identify.py`), and `do_run_match`, which the screen calls for any run waiting at join. A run
+    whose cards cannot be read, or that holds one card still on hand, is not empty: the join runs as before."""
     try:
-        cards = run_files.open_run(directory).read_identifications().get("cards") or {}
+        saved = run_files.open_run(directory).read_identifications()
     except run_files.RunError:
         return False
+    cards = saved.get("cards") or {}
+    if not cards:
+        return bool(saved.get("no_card"))
     held = Store().read().inventory.cards
-    return bool(cards) and all(
+    return all(
         key in held and held[key].state == master.RETIRED and held[key].retire_reason == master.EMPTY_SLOT
         for key in cards
     )
@@ -9485,7 +9489,10 @@ def settle_nothing_to_join(directory: Path) -> bool:
     press and `_match_locked`."""
     if not nothing_to_join(directory):
         return False
-    run_files.open_run(directory).set(nothing_to_join=True)
+    run = run_files.open_run(directory)
+    # NO CARD AT ALL is not an empty slot: every answer was for a card it could not be written to.
+    unwritten = not run.read_identifications().get("cards")
+    run.set(nothing_to_join=True, **({"nothing_written": True} if unwritten else {}))
     return True
 
 

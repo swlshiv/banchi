@@ -4100,30 +4100,25 @@ def do_inventory_copies(
 JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
 
 
-def _join_set_names(snapshot) -> Callable[[str, str], Tuple[str, ...]]:
-    """`(game, product line)` -> the sets a corrected set hint is read against: those the SKU table has
-    read for the line, and those the game's saved exports name. Make one for each write: it reads each
-    pair once, because both reads are whole and the write holds the store's lock."""
-
-    @functools.lru_cache(maxsize=None)
-    def names(game: str, product_line: str) -> Tuple[str, ...]:
-        table = snapshot.skus.entries.select(("set_name",), product_line=product_line)
-        return tuple(sorted({name for _sku, (name,) in table} | set(setnames.known_sets(game))))
-
-    return names
-
-
-def _unbind_join_match(snapshot, key: str, changed, set_names: Callable[[str, str], Tuple[str, ...]]) -> None:
+def _unbind_join_match(
+    snapshot, key: str, changed, set_names: Callable[[str, str], Tuple[str, ...]], stood_down: Callable[[], Set[str]]
+) -> None:
     """A claim a join reads was corrected on a card a join bound, and now disagrees with the SKU's own
     game, set, rarity or finish: the binding goes, and the card waits in Review for the next join or a
-    person. A claim that agrees leaves it. A SKU a person chose stays. So does the SKU of a copy that
+    person, also where a person had closed an earlier question. A stood-down card stays stood down. A
+    claim that agrees leaves the binding. A SKU a person chose stays. So does the SKU of a copy that
     may be out at TCGplayer, which Correct Answer moves and releases. Copies of one SKU are
     interchangeable (D7), so the SKU goes while the other copies on hand cover every one that is out."""
     card = snapshot.inventory.cards.get(key)
-    if card is None or card.bound_by != "join" or not card.sku or not master.is_on_hand(card):
+    if card is None or not master.is_on_hand(card):
         return
     claimed = set(changed) & set(JOIN_CLAIM_FIELDS)
     if not claimed:
+        return
+    if not card.sku:
+        _mark_again(snapshot, card, claimed)
+        return
+    if card.bound_by != "join":
         return
     row = snapshot.skus.entries.get(card.sku)
     if row is not None and not claims_disagree(
@@ -4140,8 +4135,43 @@ def _unbind_join_match(snapshot, key: str, changed, set_names: Callable[[str, st
         return
     snapshot.inventory.keep_identity_as_read(key)
     snapshot.inventory.unbind_sku(key, skus=snapshot.skus, sku=None, bound_by=None)
-    if snapshot.review.upsert(run_resolve.claim_changed_entry(snapshot.inventory.cards.get(key))):
+    entry = run_resolve.claim_changed_entry(snapshot.inventory.cards.get(key))
+    entry.claim_off = {
+        "cid": card.cid,
+        "fields": sorted(claimed),
+        "joined": False,
+        "listing": None if row is None else {
+            "name": row.product_name, "number": row.number, "set": row.set_name,
+            "rarity": row.rarity, "condition": row.condition,
+        },
+    }
+    if not snapshot.review.closed(key):
+        snapshot.review.upsert(entry)
         snapshot.parked.entries.pop(key, None)  # one open question a card
+    elif key not in stood_down():
+        snapshot.review.ask_again(entry)
+    else:
+        # It stays stood down. The mark waits on the closed entry for the day the card is brought back.
+        for queue in (snapshot.review, snapshot.parked):
+            held = queue.entries.get(key)
+            if held is not None:
+                held.claim_off = entry.claim_off
+                queue.entries[key] = held
+
+
+def _mark_again(snapshot, card, claimed) -> None:
+    """A further correction on a card whose listing is already off: its claims join the mark, and the card
+    waits for a join again."""
+    for queue in (snapshot.review, snapshot.parked):
+        held = queue.entries.get(card.key)
+        if held is None or not held.claim_off:
+            continue
+        held.claim_off = {
+            **held.claim_off, "fields": sorted(claimed | set(held.claim_off.get("fields") or ())), "joined": False,
+        }
+        if held.reason == routing.CLAIM_CHANGED:
+            held.read = run_resolve.claim_changed_entry(card).read
+        queue.entries[card.key] = held
 
 
 def do_put_card(box: int, index: int, payload: dict) -> dict:
@@ -4302,7 +4332,7 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         # shape also carries both fields from one PUT without a second event.
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
-            _unbind_join_match(snapshot, key, changed, _join_set_names(snapshot))
+            _unbind_join_match(snapshot, key, changed, run_resolve.join_set_names(snapshot), snapshot.stood_down)
 
         body = _card_summary(snapshot.inventory, card, created=False)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
@@ -4523,10 +4553,11 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
                 )
                 sidecars += 1
 
-        set_names = _join_set_names(snapshot)
+        set_names = run_resolve.join_set_names(snapshot)
+        stood_down = functools.lru_cache(maxsize=None)(snapshot.stood_down)  # one read for the box
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
-            _unbind_join_match(snapshot, key, changed, set_names)
+            _unbind_join_match(snapshot, key, changed, set_names, stood_down)
         filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
 
     _requeue_free_read([key for _at, key, _changed in applied], filed)
@@ -7537,6 +7568,10 @@ def _queue_row(
     """
     row = asdict(entry)
     del row["stood_down"]  # the store's own mark: a waiting entry is never stood down
+    # Of the store's claim mark the screen reads one thing: the listing that came off.
+    mark = row.pop("claim_off")
+    if mark and mark.get("listing"):
+        row["listing_off"] = mark["listing"]
     # A `match audit` warning says the photograph is another card, so the screen names the filed one.
     # Joined at read time: the card's filing can be corrected after the warning was written.
     if places is not None and entry.reason == routing.FREE_READER_DISAGREES:

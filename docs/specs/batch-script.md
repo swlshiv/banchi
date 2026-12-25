@@ -171,7 +171,9 @@ that cannot be collected does the same, and that resume sends nothing. A resume
 typed at a terminal also writes into the run's `console.log`.
 
 An answer belongs to the card whose photograph was sent (`cid` and `capture_id`), not to its place.
-Where that card was removed or re-shot, nothing is written and the report names the place. A card that
+Where that card was removed or re-shot, nothing is written and the report names the place. A run that ends
+with no answer written to any card is finished (`nothing_written` in the manifest): it has no join, and its
+panel says why (`server/pipeline_routes.py` `settle_nothing_to_join`). A card that
 moved or was removed while a press was preparing is left out of it and named; a resume follows the card. A card that
 already exists keeps its claims, and a claim corrected during the read is the one the run records and
 joins with. A join reads each card's finish, set hint and rarity as the card holds them then
@@ -183,11 +185,14 @@ A correction of one of those claims or of the game that disagrees with the SKU's
 finish drops the SKU a join bound (`server/capture_server.py` `_unbind_join_match`). A set hint agrees only
 where it names the SKU's set among every set the store knows, and never by a bare prefix of that set's name
 (`pipeline/identity_binding.py` `claims_disagree`). The card waits in Review
-as `claim_changed`. A join or a send of its run matches the new claim. A match gives the card that listing and
-closes the question, and a person's answer closes it too. Where no listing matches, a send of that run alone
-is refused until a join queues the card's own question. The refusal names the card and the run, and the Send
-screen offers Join Again there (`app/src/SendCard.tsx` `JoinFirst`). A send of several runs is not
-refused for it: it leaves the card out, and the card stays in Review. A SKU a person chose stays. The SKU of a
+as `claim_changed`, also where a person had closed an earlier question, and the question names the listing that
+came off. A stood-down card stays stood down. A join, a send or a queue refresh gives the card only a listing
+that the corrected claims agree with (`cli/resolve.py` `claim_refusals`), also where the set was not needed to
+find the number or the name released the rarity claim. A match closes the question, and a person's answer closes
+it too. Where no listing matches, the card stays in Review, and a send of that run alone is refused until a join
+records its answer for the card. The refusal names the card and the run, and the Send screen offers Join Again
+there (`app/src/SendCard.tsx` `JoinFirst`). A send of several runs is not refused for it: it leaves the card
+out. A SKU a person chose stays. The SKU of a
 copy that may be out at TCGplayer stays too: Correct Answer moves it. A run collected after the game was
 corrected records the game each card was sent as, so the card goes to Review. A run with no card record takes
 an answer only onto a photograph whose digest it saved.

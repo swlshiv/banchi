@@ -172,38 +172,51 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
 }
 
 /** A send stopped because cards changed after their batch was joined. It names them and the batch, and offers the
- *  join, which is free and safe to press twice. A join the server turns down is finished on the batch itself. */
+ *  join, which is free and safe to press twice. The join puts each card named in Review, so a send then leaves it
+ *  out. A join the server turns down is finished on the batch itself. */
 function JoinFirst({ join, code, detail, busy }: { readonly join: JoinOwed; readonly code: string; readonly detail: string; readonly busy: boolean }) {
   const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
+  /* What the last join said. It takes the send refusal's place behind the disclosure. */
+  const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string }>({})
   const press = async () => {
     setState('joining')
     try {
       const result = await afterWrite(() => runStep(join.run, 'join'))
+      setSaid({ detail: result.console?.trim().split('\n').at(-1)?.trim() })
       setState(result.ok ? 'joined' : 'refused')
     } catch (err) {
+      const failure = describeFailure(err)
+      setSaid({ code: failure.code, detail: failure.message })
       setState(gotNoAnswer(err) ? 'unanswered' : 'refused')
     }
   }
   const cards = `${join.places.join('; ')}${join.more > 0 ? `; and ${join.more} more` : ''}`
   const batch = join.created_at === null ? 'the batch' : `the batch from ${relativeDate(join.created_at)}`
+  const several = join.places.length + join.more > 1
+  const them = several ? 'them' : 'it'
   const title =
     state === 'joined'
-      ? `Joined ${batch} again for ${cards}. Press Send.`
+      ? `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a send leaves ${them} out. Answer ${them} there, or press Send.`
       : state === 'refused'
-        ? `Nothing was sent, and Banchi could not join ${batch} for ${cards}. Open it to see why.`
+        ? `Nothing was sent, and Banchi could not join ${batch} for ${cards}.`
         : state === 'unanswered'
           ? `Banchi got no answer to the join of ${batch}. Press Join Again for ${cards}.`
-          : `Nothing was sent. Join ${batch} again for ${cards}.`
+          : `Nothing was sent. Join ${batch} again for ${cards}. The join puts ${them} in Review.`
+  const shown = state === 'offer' || state === 'joining' ? { code, detail } : state === 'joined' ? {} : said
   return (
     <Notice
       tone={state === 'joined' ? 'ok' : 'warn'}
       compact
       className="send-failure"
-      code={code}
-      detail={detail}
+      code={shown.code}
+      detail={shown.detail}
       title={title}
       action={
-        state === 'joined' ? undefined : state === 'refused' ? (
+        state === 'joined' ? (
+          <a className="bn-btn bn-btn-sm" href="#/review">
+            Open Review
+          </a>
+        ) : state === 'refused' ? (
           <a className="bn-btn bn-btn-sm" href={`#/runs?run=${encodeURIComponent(join.run)}`}>
             Open the Batch
           </a>

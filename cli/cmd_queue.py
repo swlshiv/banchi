@@ -30,6 +30,7 @@ from store import files
 from store.session import Store
 
 from cli import cmd_join, requeue, runs
+from cli import resolve as run_resolve
 
 
 def _recorded_exports(root: Optional[Path] = None) -> "List[Tuple[str, Path]]":
@@ -146,6 +147,7 @@ def refresh(args, say) -> int:
         basis=basis,
         cache=snapshot.cache,
         standing=cmd_join.standing_audit(snapshot),
+        refusals=run_resolve.claim_refusals(snapshot),
     )
 
     say("")

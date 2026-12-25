@@ -23,18 +23,21 @@ flags keeping.
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import (
-    Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union, Set,
+    Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union, Set,
 )
 
 from cli import runs
 from identify.matchconst import UNREAD_EMPTY_SLOT
-from pipeline import games, join, orders, pricing, routing, sendguard, tcgcsv, variant
+from pipeline import games, join, orders, pricing, routing, sendguard, setnames, tcgcsv, variant
+from pipeline import skus as skus_walk
+from pipeline.identity_binding import claims_disagree
 from store import files, master, photos, queues
 from store.cache import ENGINE_MATCHER
 from store.session import Store
@@ -2594,6 +2597,8 @@ def _resolve(
     }
     views = box_views(snapshot.inventory, boxes=run_boxes)
 
+    refusals = claim_refusals(snapshot)
+
     # Grouped by game as they are built: each game's cards walk their own catalog and
     # nobody else's, which is the partition D25 asks for. Within a game the payload's
     # sorted order is preserved, so a one-game run joins the identical card sequence it
@@ -2769,6 +2774,7 @@ def _resolve(
                 answered_condition=held.condition if answered else None,
                 committed=committed,
                 one_signal=one_signal(engine, held),
+                refuses=refusals(held),
             )
         )
 
@@ -2992,6 +2998,7 @@ def _pick_dict(pick: join.MatcherPick) -> dict:
 def queue_entry(queued: join.QueuedCard) -> queues.QueueEntry:
     card = queued.card
     price = queued.destination.price
+    asked = queued.destination.reason == routing.CLAIM_CHANGED
     # `place_text`, not `Position.label`: the review queue is the first surface the pooled
     # ruling names, so a pooled card's entry carries the pooled fact and its key. The
     # review screen renders whatever string arrives here, so it needs no branch of its
@@ -3053,8 +3060,11 @@ def queue_entry(queued: join.QueuedCard) -> queues.QueueEntry:
         },
         confidence=card.confidence,
         reason=queued.destination.reason,
-        candidates=_candidate_rows(queued.candidates, queued.name_matched_skus, card.game),
+        # A card whose listing a claim took off is offered no row: the search names one.
+        candidates=[] if asked else _candidate_rows(queued.candidates, queued.name_matched_skus, card.game),
         market=None if price is None else str(price),
+        # The join's own answer for the card: a send no longer waits for a join of it (`cli/cmd_emit.py` `_recorded`).
+        claim_off={"joined": True} if asked else None,
     )
 
 
@@ -3072,6 +3082,49 @@ def failure_entry(failure: PreJoinFailure) -> queues.QueueEntry:
         candidates=[],
         market=None,  # unpriced sorts last in the main queue, never parked
     )
+
+
+def join_set_names(snapshot) -> Callable[[str, str], Tuple[str, ...]]:
+    """`(game, product line)` -> the sets a corrected set hint is read against: those the SKU table has
+    read for the line, and those the game's saved exports name. Make one for each write: it reads each
+    pair once, because both reads are whole and a write holds the store's lock."""
+
+    @functools.lru_cache(maxsize=None)
+    def names(game: str, product_line: str) -> Tuple[str, ...]:
+        table = snapshot.skus.entries.select(("set_name",), product_line=product_line)
+        return tuple(sorted({name for _sku, (name,) in table} | set(setnames.known_sets(game))))
+
+    return names
+
+
+def claim_refusals(snapshot) -> Callable[[Optional[master.Card]], Optional[Callable[[tcgcsv.Row], bool]]]:
+    """`card` -> the test a join puts on a row, for a card whose listing a corrected claim took off: True
+    where those claims disagree with the row (`pipeline/identity_binding.py` `claims_disagree`). None for
+    every other card. A join, a send and a queue refresh all ask it, so none gives that listing back."""
+    marks = {
+        entry.position: entry.claim_off
+        for queue in (snapshot.parked, snapshot.review)
+        for entry in queue.entries.where(cleared_by_human=0)
+        if entry.claim_off
+    }
+    set_names = join_set_names(snapshot)
+
+    def of(card):
+        mark = None if card is None or card.sku else marks.get(card.key)
+        if mark is None or mark.get("cid") != card.cid:
+            return None
+
+        def refuses(row: tcgcsv.Row) -> bool:
+            built = skus_walk.row_from_csv(row, at=0, source="")
+            if built is None:
+                return False
+            facts = built[1]
+            game = card.game or games.DEFAULT_GAME
+            return claims_disagree(card, facts, mark.get("fields") or (), set_names(game, facts.product_line))
+
+        return refuses
+
+    return of
 
 
 def claim_changed_entry(card: master.Card) -> queues.QueueEntry:

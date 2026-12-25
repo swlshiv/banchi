@@ -74,7 +74,9 @@ export function stageOf(row: RunSummary): Stage {
   }
   if (row.nothing_to_join === true) {
     /* FINISHED, NOT ON THE WAY: a full bar and the done tone, because there is no join, file or compare left. */
-    return { label: 'Empty slots', tone: 'ok', filled: 6, live: false, step: 4 }
+    return row.nothing_written === true
+      ? { label: 'No card written', tone: 'warn', filled: 6, live: false, step: 4 }
+      : { label: 'Empty slots', tone: 'ok', filled: 6, live: false, step: 4 }
   }
   if (row.unconfirmed && (row.phase === 'ready' || row.phase === 'identify')) {
     return { label: 'Not confirmed', tone: 'warn', filled: 0, live: false, step: 0 }

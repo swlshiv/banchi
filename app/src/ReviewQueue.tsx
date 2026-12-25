@@ -322,8 +322,19 @@ function sentence(entry: QueueEntryWire): Segment[] {
     case 'no_position':
       return [say('This card has no box or index recorded — this screen can\'t say where it is.')]
 
-    case 'claim_changed':
-      return [say('A claim on this card changed, so its listing came off. Press Join Again on its run, or pick the listing here.')]
+    case 'claim_changed': {
+      /* The listing is named, rarity too: a search can offer the same one again. */
+      const off = entry.listing_off
+      const head = say('A claim on this card changed, so its listing came off')
+      if (off === undefined) return [head, say('. Pick the listing here.')]
+      return [
+        head,
+        say(': '),
+        cardName(off.name),
+        ...(off.number === '' ? [] : [say(' '), value(off.number)]),
+        say(`, ${[off.set, off.rarity, off.condition].filter((part) => part !== '').join(', ')}. Pick the listing here.`),
+      ]
+    }
 
     case 'game_changed':
       return [say('The game on this card changed after it was read, so that answer is not used. Search for its listing here.')]
@@ -2491,7 +2502,7 @@ function Card({
         </p>
 
         {catalogDrawn ? (
-          <CatalogPanel lookup={lookup} failed={lookupFailed} typed={typed} onTyped={onTyped} onSearch={onSearch} onChoose={onChooseCatalog} overruling={looking} busy={busy} />
+          <CatalogPanel lookup={lookup} failed={lookupFailed} typed={typed} onTyped={onTyped} onSearch={onSearch} onChoose={onChooseCatalog} overruling={looking} busy={busy} unoffered={entry.reason === 'claim_changed' || entry.reason === 'game_changed'} />
         ) : (
           <>
             {head === null ? null : (
@@ -2766,6 +2777,8 @@ export type CatalogPanelProps = {
   onChoose: (row: CandidateRow) => void
   overruling: boolean
   busy: boolean
+  /** The card came with no rows by design, so the panel does not say that none matched. */
+  unoffered?: boolean
 }
 
 /* D77 — rows out of the export, drawn through the same row and answered on the same digits.
@@ -2776,7 +2789,7 @@ export type CatalogPanelProps = {
  * that caller — there is no candidate list to have looked away from — so it always passes
  * `true`, which draws the plain "Rows from the export, matched by name" copy. That caller
  * binds `Escape` on its own panel, so "Esc goes back" is true there too. */
-export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoose, overruling, busy }: CatalogPanelProps): ReactNode {
+export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoose, overruling, busy, unoffered }: CatalogPanelProps): ReactNode {
   const rows = lookup?.rows ?? []
   // NO CUTOFF, THEN A KEYBOARD LIMIT (owner's ruling, 2026-09-24: "the search shouldn't
   // cut off i should see all rows that matched unless it's an egregious amount ... or a
@@ -2799,7 +2812,7 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
               Rows from the export, matched by name. <Kbd>Esc</Kbd> goes back.
             </>
           ) : (
-            <>No matching row. These are export rows matched on what was read.</>
+            <>{unoffered ? 'Export rows matched on what was read.' : 'No matching row. These are export rows matched on what was read.'}</>
           )}
         </span>
         {/* R2-search: the kit's own SearchField, not a hand-built input/icon/label. `onSubmit`

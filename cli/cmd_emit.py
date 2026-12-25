@@ -283,9 +283,13 @@ def _refuse_unheld(run_name, unheld, say) -> None:
 
 def _recorded(snapshot, position: str) -> bool:
     """Whether a join has put this card's question on a queue. The note that a claim took its listing
-    off is not the join's answer, so such a card still waits for a join."""
+    off is not the join's answer (`joined` on its mark says one is), so such a card waits for a join."""
     entry = snapshot.review.entries.get(position) or snapshot.parked.entries.get(position)
-    return entry is not None and (entry.cleared_by_human or entry.reason != routing.CLAIM_CHANGED)
+    return entry is not None and (
+        entry.cleared_by_human
+        or entry.reason != routing.CLAIM_CHANGED
+        or bool((entry.claim_off or {}).get("joined"))
+    )
 
 
 def _refuse_unjoined(run_dir, missing, inventory, say) -> None:
@@ -296,7 +300,7 @@ def _refuse_unjoined(run_dir, missing, inventory, say) -> None:
     _refused(
         say,
         f"Run {run_dir.name} has to be joined again for {places}{more}, so nothing was sent. "
-        f"Press Join Again on that run, then send.",
+        f"Press Join Again on that run. That puts each card named here in Review, and a send leaves it out.",
         join={
             "run": run_dir.name,
             "places": named,

@@ -171,8 +171,8 @@ export function ReviewBand({
       live = false
     }
   }, [rate, paidSig, asked])
-  const checking = rate === null && quote !== null && quote.sig !== paidSig
-  const about = rate === undefined ? null : rate === null ? (quote?.usd ?? null) : rate * left
+  /* A figure for other keys is no figure: it is null until this set's own answer is in. */
+  const about = rate === undefined ? null : rate === null ? (quote?.sig === paidSig ? quote.usd : null) : rate * left
   const unchecked = rate === null && quote?.sig === paidSig && quote.usd === null
   const checkAgain = () => {
     setQuote(null)
@@ -187,6 +187,7 @@ export function ReviewBand({
     else if (sweep.on && sweep.down === true) parts.push('Free reader not running, starting again')
     else if (paused !== undefined) parts.push('Paused, trying again')
     else if (sweep.running) parts.push('Matching now')
+    if (unchecked && left > 0) parts.push('The cost could not be read')
   }
   const aside = loaded ? sweep.aside : 0
   const unhinted = loaded ? (sweep.unhinted ?? 0) : 0
@@ -301,11 +302,17 @@ export function ReviewBand({
         <span className="review-band-presses">
           <span className="review-band-slot">
             {!loaded || left === 0 ? null : unchecked ? (
-              <Button variant="primary" icon="zap" onClick={checkAgain} className="review-band-read">
+              <Button variant="primary" icon="refresh" onClick={checkAgain} className="review-band-read">
                 Check the Cost Again
               </Button>
-            ) : about === null ? null : (
-              <Button variant="primary" icon="zap" busy={busy || checking} disabled={busy || checking} onClick={() => void read()} className="review-band-read">
+            ) : about === null ? (
+              /* Words and no press: a spend press is not drawn until its cost is known. */
+              <span className="review-band-quoting" role="status">
+                <span className="bn-btn-ring" aria-hidden="true" />
+                Reading the cost of the {left} left
+              </span>
+            ) : (
+              <Button variant="primary" icon="zap" busy={busy ? 'labeled' : false} disabled={busy} onClick={() => void read()} className="review-band-read">
                 Read the {left} Left
                 {roundsToNothing(about) ? (
                   ', under a cent'

@@ -187,7 +187,7 @@ They restore an undone binding and record a held card.
 | `server/capture_server.do_review_answer` (D4 candidate, D77 `from_catalog`) | upserts the chosen row, then `bind_sku(bound_by=answer)` |
 | `server/capture_server.do_review_group_answer` (D29) | upserts, then `bind_sku(bound_by=group_answer)` per card |
 | `server/capture_server.do_correct_answer` (D252) | upserts, then `bind_sku(bound_by=correction)`, and the D34 release of the old SKU |
-| `server/capture_server.do_put_card`, `do_put_box_claims` (a claim or game correction) | `unbind_sku` to no binding, on a card a join bound, where a corrected finish, set hint, rarity or game disagrees with the SKU's own and the other copies of the SKU cover every one that is out. The card waits in Review (`claim_changed`). A join or a send that matches the new claim binds it again |
+| `server/capture_server.do_put_card`, `do_put_box_claims` (a claim or game correction) | `unbind_sku` to no binding, on a card a join bound, where a corrected finish, set hint, rarity or game disagrees with the SKU's own and the other copies of the SKU cover every one that is out. The card waits in Review (`claim_changed`). A join, a send or a queue refresh binds it again only to a listing that the corrected claims agree with (`cli/resolve.py` `claim_refusals`) |
 | `server/capture_server._reverse_answer`, `_reverse_correction` (undo) | `unbind_sku` to the recorded previous binding. Section 8.3 |
 | `server/capture_server.do_confirm_identity` (`POST /inventory/<box>/<index>/confirm`) | `bind_sku(current sku, bound_by=confirm)`. Section 8 |
 | `_keep_export`, `do_live_export`, `cmd_join --export`, `reconcile --live` | fill the table |

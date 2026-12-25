@@ -803,6 +803,8 @@ export type QueueEntryWire = {
   capture_id?: string | null
   /** DECORATED BY THE ROUTE on a `free_reader_disagrees` entry: what the card is filed as now. */
   filed?: { name: string | null; number: string | null; printed_total: string | null } | null
+  /** DECORATED BY THE ROUTE where a corrected claim took the card's listing off: that listing. */
+  listing_off?: { name: string; number: string; set: string; rarity: string; condition: string }
 }
 
 /** `GET /queues`. Both queues, each already in `store/queues.py:sort_key` order. */
@@ -2923,8 +2925,10 @@ export type MovedRun = RunSummary & { left: number }
 export type RunSummary = {
   run: string
   path: string
-  /** Every card in the run was retired as an empty slot: the run is finished, and has no join, file or compare. */
+  /** The run has no card to join: it is finished, and has no join, file or compare. */
   nothing_to_join?: boolean
+  /** With it: no answer was written to a card. Without it, every card was retired as an empty slot. */
+  nothing_written?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
   /** Whether a claim of this run still holds cards: it can be released. Said of a send with no usable reply,

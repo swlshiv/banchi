@@ -1458,7 +1458,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               </StepCard>
 
               {detail.nothing_to_join === true ? (
-                <p className="runs-step-lede">Every card was an empty slot, so there was nothing to join.</p>
+                <p className="runs-step-lede">
+                  {detail.nothing_written === true
+                    ? 'No answer was written to a card. At each place, the card is gone, or Banchi could not confirm that its photograph is the one this batch sent. A card still in its box can be read again from Review.'
+                    : 'Every card was an empty slot, so there was nothing to join.'}
+                </p>
               ) : (
                 <>
               {/* ------------------------------------------------------------------ join */}

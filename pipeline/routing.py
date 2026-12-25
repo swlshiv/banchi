@@ -121,7 +121,8 @@ CLEARED_ANSWER_UNREADABLE = "cleared_answer_unreadable"
 
 # A claim or game correction that disagrees with the listing a join bound takes the listing off
 # (`server/capture_server.py` `_unbind_join_match`), which opens this so the card stands on a list.
-# A join or a send that matches the new claim closes it, and so does a person's answer.
+# A join or a send that finds a listing the new claim agrees with closes it, and so does a person's
+# answer. A listing the claim disagrees with keeps the card here (`pipeline/join.py` `join_batch`).
 CLAIM_CHANGED = "claim_changed"
 
 # A card whose game was changed after it was read, so that answer is not used
