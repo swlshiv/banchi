@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open card (sample)</title>
+<style>
+/* Tokens: 4px step, radius 8, system font for chrome, a condensed face for box labels and positions. */
+:root{
+  --ui:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+  --label:"DIN Condensed","Avenir Next Condensed",system-ui,sans-serif;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s6:24px;
+  --r:8px;
+}
+:root,:root[data-theme="light"]{
+  color-scheme:light;
+  --bg:#E6EAF4;--surface:#FFFFFF;--surface2:#F1F3FA;--ink:#11121B;--muted:#535975;--line:#CFD5E7;
+  --art:#272A45;--sale:#2E7600;--sale-fill:#3A8C00;--on-sale:#FFFFFF;--key:#3B2FE0;--on-key:#FFFFFF;
+  --mine:#3B2FE0;--band:rgba(59,47,224,.14);
+  --b1:#1257D6;--b2:#D1127A;--b3:#8F6B00;--b4:#6B3FD4;--b5:#00776C;--b6:#C2361F;--on-box:#FFFFFF;
+  --glow:0;--stage-fill:8%;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#06060B;--surface:#0F0F19;--surface2:#171725;--ink:#F3F4FF;--muted:#9DA1C4;--line:#282A42;
+  --art:#232640;--sale:#B8FF2E;--sale-fill:#B8FF2E;--on-sale:#0A1400;--key:#22E4FF;--on-key:#00141A;
+  --mine:#B8FF2E;--band:rgba(157,161,196,.17);
+  --b1:#22E4FF;--b2:#FF3DD0;--b3:#FFC227;--b4:#A48BFF;--b5:#2BFFB0;--b6:#FF6B5E;--on-box:#07070C;
+  --glow:1;--stage-fill:9%;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);font:13px/1.35 var(--ui);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+:focus-visible{outline:3px solid var(--key);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- mockup bar (not part of the product) ---------- */
+.mockbar{height:32px;display:flex;align-items:center;gap:var(--s4);padding:0 var(--s3);
+  background:#101018;color:#E8E9F5;font-size:12px;white-space:nowrap}
+.mockbar b{background:#FFD23F;color:#141000;padding:2px 8px;border-radius:4px}
+.mockbar .grp{display:flex;align-items:center;gap:2px}
+.mockbar button{color:#B9BCD6;padding:3px 8px;border-radius:4px}
+.mockbar button[aria-pressed="true"]{background:#34364F;color:#fff}
+.mockbar .hide{padding:3px 6px;margin-right:var(--s2);color:#81859F}
+.mockbar .hide:disabled{opacity:.3;cursor:default}
+.mockbar .who{margin-left:auto;color:#8F93AE}
+
+/* ---------- page frame ---------- */
+.app{height:868px;width:1440px;margin-inline:auto;display:grid;gap:var(--s3);padding:var(--s3);position:relative}
+.app.boxes{grid-template-columns:212px 356px 1fr}
+.app.board{grid-template-columns:356px 1fr 212px}
+.app>*{min-width:0;min-height:0}
+
+/* ---------- card pictures ---------- */
+.card-art{aspect-ratio:2/3;background:var(--art);border-radius:4.6% / 3.1%;flex:none;display:block}
+:root[data-theme="dark"] .card-art{box-shadow:0 0 0 1px rgba(255,255,255,.16)}
+
+/* ---------- list ---------- */
+.list{display:flex;flex-direction:column;gap:var(--s2);height:844px;overflow:hidden}
+.search{display:flex;align-items:center;gap:var(--s2);height:36px;flex:none;background:var(--surface);
+  border:2px solid var(--line);border-radius:var(--r);padding:0 var(--s2)}
+.search input{border:0;background:none;outline:0;width:100%;font-size:15px}
+.search:focus-within{border-color:var(--key)}
+kbd{font:700 11px/1 var(--ui);min-width:18px;height:18px;display:inline-grid;place-items:center;padding:0 4px;
+  border-radius:4px;border:1px solid currentColor;opacity:.7;flex:none}
+.rows{display:flex;flex-direction:column;overflow:hidden}
+.row{display:grid;grid-template-columns:1fr 26px 46px;gap:var(--s1);align-items:center;height:30px;flex:none;
+  padding:0 var(--s2);border-radius:var(--r);text-align:left;width:100%}
+.row span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .q{text-align:right;font-weight:700}
+.row .p{text-align:right;color:var(--muted)}
+.row:hover{background:var(--surface)}
+.row[aria-current="true"]{background:var(--ink);color:var(--bg)}
+.row[aria-current="true"] .p{color:inherit}
+.rows.pics .row{grid-template-columns:28px 1fr 46px;height:48px;gap:var(--s2);padding:0 var(--s1)}
+.rows.pics .row .card-art{width:28px}
+.rows.pics .nm{min-width:0;display:flex;flex-direction:column}
+.rows.pics .nm i{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rows.pics .nm em{font-style:normal;font-weight:700;font-size:12px}
+
+/* ---------- card column ---------- */
+.cardcol{display:flex;flex-direction:column;gap:var(--s2);height:844px}
+.hero{width:356px;box-shadow:0 18px 40px -18px rgba(20,22,60,.55)}
+:root[data-theme="dark"] .hero{box-shadow:0 0 0 1px #3A3D63,0 0 44px -6px rgba(164,139,255,.55),0 0 90px -20px rgba(34,228,255,.45)}
+.title{font-size:24px;line-height:1.15;letter-spacing:-.01em;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:var(--s1)}
+.chips{display:flex;gap:var(--s1);flex-wrap:nowrap}
+.chips .chip{padding-inline:5px;font-size:11.5px}
+.chip{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--surface);border:1px solid var(--line);white-space:nowrap}
+button.chip{cursor:pointer;font-weight:700;color:var(--key)}
+.chip.foil{border-color:transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,
+  linear-gradient(90deg,var(--b1),var(--b2),var(--b3)) border-box;border-width:2px;font-weight:700;padding:1px 8px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s1)}
+.stat{background:var(--surface);border-radius:var(--r);padding:var(--s1) var(--s2) 2px;display:flex;flex-direction:column}
+.stat b{font:700 32px/1 var(--label);letter-spacing:.01em;padding-top:4px}
+.stat span{font-size:11px;color:var(--muted)}
+.stat.bump b{color:var(--sale)}
+.sales{display:flex;flex-direction:column;flex:1;justify-content:flex-end;min-height:0}
+.sale{display:grid;grid-template-columns:52px 78px 1fr;gap:var(--s2);align-items:center;height:21px;font-size:12px;border-top:1px solid var(--line)}
+.sale span:first-child{color:var(--muted)}
+.sale b::before{content:"";display:inline-block;width:7px;height:7px;transform:rotate(45deg);background:var(--sale-fill);margin-right:6px}
+.sale span:last-child{color:var(--muted);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sale.new{color:var(--sale)} .sale.new span{color:var(--sale)}
+
+/* ---------- open boxes ---------- */
+.stage{height:844px;display:flex;flex-wrap:wrap;gap:var(--s2);align-content:flex-start;position:relative}
+.trough{height:276px;display:flex;border-radius:12px;position:relative;
+  background:color-mix(in srgb,var(--c) var(--stage-fill),var(--surface));
+  border:2px solid color-mix(in srgb,var(--c) 55%,transparent)}
+:root[data-theme="dark"] .trough{box-shadow:0 0 22px -8px var(--c),inset 0 0 40px -24px var(--c)}
+.endcap{width:78px;flex:none;background:var(--c);color:var(--on-box);border-radius:9px 0 0 9px;margin:-2px 0 -2px -2px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 52px/.86 var(--label);gap:var(--s2);letter-spacing:.01em}
+.endcap span{white-space:nowrap}
+:root[data-theme="dark"] .endcap{background:color-mix(in srgb,var(--c) 13%,var(--bg));color:var(--c);border-right:3px solid var(--c);text-shadow:0 0 14px color-mix(in srgb,var(--c) 70%,transparent)}
+.seg{display:flex;flex-direction:column;position:relative}
+.seg+.seg{border-left:3px solid var(--c)}
+.tab{align-self:flex-start;background:var(--c);color:var(--on-box);font:700 20px/1 var(--label);padding:6px 16px 2px 10px;
+  clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);height:26px;white-space:nowrap}
+.groups{display:flex}
+.group{width:246px;display:flex;flex-direction:column;position:relative}
+.trio::before{content:"";position:absolute;left:7px;right:7px;top:2px;height:152px;border-radius:var(--r);background:color-mix(in srgb,var(--c) 9%,transparent)}
+.trio>*{position:relative}
+.trio{height:154px;display:flex;align-items:flex-end;justify-content:center;gap:4px;padding:var(--s1) 0 0}
+.nb{width:66px;display:flex;flex-direction:column;gap:3px;justify-content:flex-end}
+.nb span{font-size:11px;line-height:1.15;text-align:center;color:var(--ink);height:26px;display:flex;align-items:flex-end;justify-content:center;margin:0 -2px}
+.nb .card-art{width:66px}
+.nb .card-art{transform-origin:50% 50%}
+.stage .trough:first-child .nb .card-art,.pick:nth-child(3) .nb .card-art{transform-origin:50% 8%}
+.stage .trough:nth-last-child(2) .nb .card-art,.pick:last-child .nb .card-art{transform-origin:50% 92%}
+.nb:hover{z-index:8}
+.nb:hover .card-art,.pick .nb:hover .card-art{transform:scale(2.4);box-shadow:0 0 0 1px var(--ink),0 12px 30px rgba(0,0,0,.5);position:relative;z-index:8}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.own{width:96px;position:relative;flex:none}
+.own .card-art{width:96px;box-shadow:0 0 0 3px var(--c),0 10px 18px -8px rgba(0,0,0,.55)}
+:root[data-theme="dark"] .own .card-art{box-shadow:0 0 0 2px var(--c),0 0 20px -2px var(--c)}
+.ruler{display:block;height:38px}
+.foot{height:48px;display:flex;align-items:center;justify-content:center;gap:var(--s3);padding:0 var(--s2)}
+.pos{display:flex;align-items:baseline;gap:4px;width:88px;justify-content:flex-end}
+.pos b{font:700 50px/.8 var(--label);position:relative;top:4px}
+.pos span{font:700 20px/1 var(--label);color:var(--muted);position:relative;top:4px}
+.sell{width:112px;height:40px;border-radius:var(--r);background:color-mix(in srgb,var(--c) 14%,var(--surface));border:2px solid var(--c);color:var(--ink);
+  display:flex;align-items:center;justify-content:center;gap:var(--s2);font-weight:800;font-size:16px;flex:none}
+.sell:hover{background:var(--c);color:var(--on-box)}
+.sell kbd{opacity:.85}
+.sell.undo{background:transparent;color:var(--sale);border-color:var(--sale);font-size:14px}
+.sell.undo:hover{background:var(--sale-fill);color:var(--on-sale)}
+
+/* sold */
+.is-sold .own .card-art{background:transparent;box-shadow:none;border:3px dashed var(--sale-fill)}
+.stamp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-9deg);background:var(--sale-fill);color:var(--on-sale);
+  border-radius:6px;padding:6px 12px 2px;text-align:center;font:700 36px/.9 var(--label);white-space:nowrap;z-index:3}
+.stamp small{display:block;font:800 14px/1.3 var(--ui)}
+:root[data-theme="dark"] .stamp{box-shadow:0 0 28px -2px var(--sale)}
+.is-sold .pos{color:var(--sale)} .is-sold .pos span{color:var(--sale)}
+.fresh .stamp{animation:stamp .42s cubic-bezier(.2,1.6,.4,1) both}
+.ghost{position:absolute;inset:0;border-radius:6px;background:var(--art);box-shadow:0 0 0 3px var(--sale-fill);opacity:0;pointer-events:none;z-index:2}
+.fresh .ghost{animation:lift .7s ease-out both}
+.burst{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:4}
+.burst i{position:absolute;width:8px;height:8px;margin:-4px;border-radius:2px;background:var(--p);opacity:0}
+.fresh .burst i{animation:burst .75s ease-out both}
+@keyframes stamp{from{transform:translate(-50%,-50%) rotate(8deg) scale(2.4);opacity:0}to{transform:translate(-50%,-50%) rotate(-9deg) scale(1);opacity:1}}
+@keyframes lift{0%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-70px) rotate(7deg) scale(1.12)}}
+@keyframes burst{0%{opacity:1;transform:translate(0,0) rotate(0)}100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(200deg)}}
+@media (prefers-reduced-motion:reduce){.fresh .stamp,.fresh .ghost,.fresh .burst i{animation:none}}
+
+/* ---------- price ---------- */
+.price{background:var(--surface);border-radius:12px;position:relative;display:flex;flex-direction:column}
+.phead{display:flex;align-items:baseline;gap:var(--s3);padding:var(--s2) var(--s3) 0;white-space:nowrap}
+.phead .big{font:700 40px/1 var(--label)}
+.phead .chg{font-weight:800;color:var(--sale)}
+.phead .dim{color:var(--muted);font-size:12px}
+.phead .end{margin-left:auto;display:flex;gap:2px;align-self:center;align-items:center}
+.phead .end button{padding:4px 10px;border-radius:var(--r);color:var(--muted);font-weight:700;display:flex;gap:6px;align-items:center}
+.phead .end button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.plot{display:block;overflow:visible}
+.plot text{font:11px var(--ui);fill:var(--muted)}
+.plot .tag{font:700 17px var(--label);fill:var(--sale)}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--surface);border-radius:var(--r);padding:6px 10px;font-size:12px;display:none;white-space:nowrap;z-index:6}
+.tip b{font:700 22px/1.1 var(--label);display:block}
+
+/* ---------- search wall ---------- */
+.wall{grid-column:2 / -1;height:844px;display:flex;flex-direction:column;gap:var(--s2)}
+.prints{display:flex;gap:var(--s4)}
+.print{display:flex;flex-direction:column;gap:var(--s2);width:372px;text-align:left;border-radius:12px}
+.print .card-art{width:372px}
+.print[aria-current="true"] .card-art{box-shadow:0 0 0 4px var(--bg),0 0 0 9px var(--key)}
+:root[data-theme="dark"] .print[aria-current="true"] .card-art{box-shadow:0 0 0 4px var(--bg),0 0 0 7px var(--key),0 0 46px 2px var(--key)}
+.print .meta{display:flex;justify-content:space-between;align-items:baseline;white-space:nowrap}
+.print .meta b{font-size:16px}
+.print .meta span{font:700 30px/1 var(--label)}
+.where{display:flex;gap:var(--s1);align-items:center}
+.boxchip{font:700 18px/1 var(--label);background:var(--c);color:var(--on-box);border-radius:4px;padding:4px 7px 1px}
+.where em{font-style:normal;margin-left:auto;font-weight:800;font-size:14px}
+.others{display:flex;gap:var(--s3);margin-top:auto;height:184px}
+.other{width:96px;text-align:left;display:flex;flex-direction:column;gap:2px}
+.other .card-art{width:96px}
+.other span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.other b{font-size:12px}
+
+/* ---------- pick board ---------- */
+.board.searching .main{opacity:.28;pointer-events:none}
+.rows .prow{display:grid;grid-template-columns:56px 1fr;gap:var(--s2);align-items:center;height:90px;flex:none;padding:3px var(--s1) 3px var(--s4);border-radius:var(--r);text-align:left;border:2px solid transparent}
+.rows .prow .card-art{width:52px}
+.rows .prow span{display:flex;flex-direction:column;gap:2px;font-size:12px}
+.rows .prow b{font:700 24px/1 var(--label)}
+.rows .prow[aria-current="true"]{border-color:var(--key);background:var(--surface)}
+.board .main{height:844px;display:flex;flex-direction:column;gap:6px;position:relative}
+.quote{height:112px;flex:none;display:grid;grid-template-columns:184px 1fr;cursor:pointer;background:var(--surface);border-radius:12px;position:relative}
+.quote .q1{padding:var(--s2) var(--s3);display:flex;flex-direction:column;gap:2px;justify-content:center;align-items:flex-start;text-align:left}
+.quote .q1 .big{font:700 58px/.9 var(--label);padding-top:6px}
+.quote .q1 .chg{font-weight:800;color:var(--sale)}
+.quote .q1 .dim{font-size:11px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.ends{display:flex;justify-content:center;height:12px;flex:none;font-size:11px;color:var(--muted);position:relative}
+.ends span{position:absolute;top:0}
+.pick{flex:1;min-height:0;display:grid;grid-template-columns:22px 118px 92px 92px 54px 58px 54px 92px 1fr;column-gap:var(--s2);
+  align-items:center;border-radius:12px;padding:0 var(--s2) 0 var(--s2);position:relative;
+  background:color-mix(in srgb,var(--c) var(--stage-fill),var(--surface));border-left:8px solid var(--c)}
+.pick.newbox{margin-top:var(--s1)}
+.pick svg{display:block}
+.pick .bx{display:flex;flex-direction:column;gap:2px;white-space:nowrap}
+.pick .bx b{font:700 34px/.9 var(--label);color:var(--c);padding-top:4px}
+.pick .bx span{font:700 22px/1 var(--label)}
+.pick .ps{display:flex;flex-direction:column;gap:2px}
+.pick .ps .pos{width:auto;justify-content:flex-start}
+.pick .ps svg{display:block}
+.pick .nn{font-size:12px;line-height:1.2;color:var(--muted)}
+.pick .nn.l{text-align:right}
+.pick .nb,.pick .nb .card-art{width:54px}
+.pick .own,.pick .own .card-art{width:58px}
+.pick .own .card-art{box-shadow:0 0 0 3px var(--c)}
+:root[data-theme="dark"] .pick .own .card-art{box-shadow:0 0 0 2px var(--c),0 0 16px -2px var(--c)}
+.pick .sell{justify-self:end;width:104px;height:44px}
+.pick.is-sold{background:color-mix(in srgb,var(--sale-fill) 13%,var(--surface));border-left-color:var(--sale-fill)}
+.pick.is-sold .own .card-art{box-shadow:none;background:transparent;border:2px dashed var(--sale-fill)}
+.pick .stamp{font-size:26px;padding:5px 8px 1px}
+.pick .stamp small{font-size:12px}
+
+/* ---------- part labels (off unless asked) ---------- */
+.partlabel{display:none;position:absolute;pointer-events:none;border:2px dashed var(--key);border-radius:12px;z-index:20}
+.partlabel span{position:absolute;left:8px;top:-2px;background:var(--key);color:var(--on-key);font-weight:800;font-size:11px;padding:1px 8px;border-radius:0 0 6px 6px}
+.labels .partlabel{display:block}
+</style>
+</head>
+<body>
+<header class="mockbar" id="mockbar"></header>
+<main id="app"></main>
+<p class="sr" role="status" id="say"></p>
+
+<script>
+"use strict";
+/* ---------- sample data ---------- */
+const CARD="Vael, Tide Warden";
+const BOXES={ "WB1 R3":"var(--b1)","WB2 L1":"var(--b2)","RB1 R2":"var(--b3)","GB1 R2":"var(--b4)","WB1 R1":"var(--b5)","RB2 L2":"var(--b6)" };
+/* In walking order: box, then section, then from the back. The key is the place in this order. */
+const COPIES=[
+  {box:"WB1 R3",sec:4,at:41,of:94,back:"Cinder Acolyte",front:"Moss Golem"},
+  {box:"WB1 R3",sec:4,at:78,of:94,back:"Glass Heron",front:"Rook of Brass"},
+  {box:"WB1 R3",sec:9,at:12,of:61,back:"Lantern Eel",front:"Ashen Duelist"},
+  {box:"WB2 L1",sec:2,at:19,of:88,back:"Sunken Cartographer",front:"Thorn Saint"},
+  {box:"WB2 L1",sec:2,at:57,of:88,back:"Paper Wyrm",front:"Night Market Fox"},
+  {box:"WB2 L1",sec:7,at:33,of:72,back:"Hollow Choir",front:"Salt Oracle"},
+  {box:"RB1 R2",sec:5,at:66,of:90,back:"Quartz Stag",front:"Drowned Bell"}
+];
+const LIST=[
+  ["Rook of Brass",5,"0.45"],["Salt Oracle",11,"0.20"],["Sable Courier",2,"3.10"],["Sunken Cartographer",4,"1.25"],
+  ["Tallow Knight",17,"0.15"],["Thorn Saint",3,"2.40"],["Tide Caller",9,"0.35"],["Tidewrack Titan",1,"18.75"],
+  ["Umbral Fen",6,"0.10"],["Undertow",14,"0.55"],["Vael, Tide Warden",10,"8.12"],["Valley Shrike",21,"0.15"],
+  ["Vanta Courier",12,"0.35"],["Vapor Scribe",8,"0.60"],["Varo the Unlit",2,"22.00"],["Vaultbreaker",3,"4.10"],
+  ["Verdant Ram",10,"0.25"],["Vigil of Ash",1,"6.50"],["Vow of Brine",5,"0.80"],["Wardstone",13,"0.10"],
+  ["Wax Seraph",2,"5.20"],["Whisper Kite",7,"0.40"],["Wicker Sovereign",1,"31.00"],["Winter Ferry",4,"1.10"],
+  ["Wraithlight",6,"0.95"],["Yarrow Witch",3,"2.05"],["Zephyr Page",18,"0.12"]
+];
+const PRINTS=[
+  {set:"Emberfall 112",finish:"Foil",held:7,price:"8.12",up:3,sold:7,market:"7.52",others:"10.99",boxes:["WB1 R3","WB2 L1","RB1 R2"]},
+  {set:"Emberfall 112",finish:"Non-foil",held:2,price:"2.35",up:1,sold:4,market:"2.10",others:"2.49",boxes:["GB1 R2"]},
+  {set:"Store promo P07",finish:"Foil",held:1,price:"14.50",up:1,sold:0,market:"13.80",others:"17.00",boxes:["WB1 R1"]}
+];
+const MATCHES=[["Vael, Tide Warden",10,"8.12"],["Valley Shrike",21,"0.15"],["Vanta Courier",12,"0.35"],["Vapor Scribe",8,"0.60"],["Varo the Unlit",2,"22.00"],["Vaultbreaker",3,"4.10"]];
+const SALES=[
+  {day:17,n:2,each:6.10,who:"R. Okafor"},
+  {day:37,n:1,each:8.40,who:"M. Lindqvist"},
+  {day:56,n:3,each:9.25,who:"J. Ortega"},
+  {day:73,n:1,each:8.10,who:"P. Sandoval"}
+];
+/* 85 days of market, low, high and number sold, ending on today. */
+const DAYS=(()=>{
+  const knots=[[0,5.21],[8,5.5],[17,6.05],[26,6.6],[37,8.35],[45,7.9],[56,9.3],[61,9.85],[68,8.6],[73,8.15],[79,7.3],[84,7.52]];
+  let s=7;const rnd=()=>(s=(s*16807)%2147483647)/2147483647;
+  const out=[];const start=Date.UTC(2026,9,2);
+  for(let i=0;i<85;i++){
+    let k=0;while(k<knots.length-2&&knots[k+1][0]<i)k++;
+    const [a,va]=knots[k],[b,vb]=knots[k+1];
+    let m=va+(vb-va)*(i-a)/(b-a);
+    if(i!==0&&i!==84)m+=(rnd()-.5)*.38;
+    const lo=m-(.35+rnd()*.75),hi=m+(.4+rnd()*1.15);
+    const sold=Math.max(0,Math.round(rnd()*7+(i>30&&i<66?5:1)-2+(rnd()>.93?6:0)));
+    out.push({d:new Date(start+i*864e5),m:+m.toFixed(2),lo:+lo.toFixed(2),hi:+hi.toFixed(2),sold});
+  }
+  return out;
+})();
+const fmtDay=d=>d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
+const money=v=>"$"+(+v).toFixed(2);
+
+/* ---------- state ---------- */
+const CONCEPTS={boxes:"Open boxes",board:"Pick board"};
+const STATES=["first","sold","price","search"];
+const S={c:"boxes",s:"first",t:null,hidden:new Set(),sold:[],fresh:-1,range:85,q:"va",name:0,print:0,labels:false};
+
+function readHash(){
+  const p=new URLSearchParams(location.hash.slice(1));
+  if(p.get("c") in CONCEPTS)S.c=p.get("c");
+  S.s=STATES.includes(p.get("s"))?p.get("s"):"first";
+  const t=p.get("t");
+  S.t=(t==="dark"||t==="light")?t:(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");
+  S.sold=S.s==="sold"?[0]:[];S.fresh=-1;
+  S.q="va";S.name=0;S.print=0;S.range=85;
+}
+function writeHash(){history.replaceState(null,"",`#s=${S.s}&c=${S.c}&t=${S.t}`);}
+
+/* ---------- pieces ---------- */
+const art=(name,cls="")=>`<div class="card-art ${cls}" data-name="${name}"></div>`;
+const isSold=i=>S.sold.includes(i);
+const counts=()=>({held:7-S.sold.length,up:Math.max(0,3-S.sold.length),sold:7+S.sold.length});
+/* what the keys are on while he types, or null outside a search */
+function preview(){
+  if(S.s!=="search")return null;
+  const m=shownMatch();
+  if(m[0]===CARD)return {name:m[0],...PRINTS[S.print]};
+  return {name:m[0],set:"Emberfall",finish:"Non-foil",held:m[1],price:m[2],up:Math.min(2,m[1]),sold:3,market:m[2],others:(m[2]*1.3).toFixed(2),boxes:["RB2 L2"]};
+}
+const part=(name,x,y,w,h)=>`<div class="partlabel" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><span>New: ${name}</span></div>`;
+
+function listRows(pics){
+  const total=10-S.sold.length;
+  if(S.s==="search"){
+    const q=S.q.toLowerCase();
+    const found=MATCHES.filter(m=>m[0].toLowerCase().startsWith(q));
+    const all=found.length?found:LIST.filter(m=>m[0].toLowerCase().includes(q));
+    if(!all.length)return `<p style="padding:8px">No card matches. <button data-act="clear" style="text-decoration:underline">Clear</button></p>`;
+    return all.map((m,i)=>rowHtml(m,i===S.name,pics,`data-act="name" data-i="${i}"`)
+      +(pics&&i===S.name&&m[0]===CARD?PRINTS.map((p,j)=>`<button class="prow num" data-act="print" data-i="${j}" aria-current="${j===S.print}">${art(m[0])}<span>${p.set}, ${p.finish.toLowerCase()}<em style="font-style:normal">${p.held} held</em><b>$${p.price}</b></span></button>`).join(""):"")).join("");
+  }
+  return LIST.slice(0,pics?16:26).map(m=>{
+    const open=m[0]===CARD;
+    return rowHtml(open?[m[0],total,m[2]]:m,open,pics,`data-act="open"`);
+  }).join("");
+}
+function rowHtml([n,q,p],cur,pics,act){
+  return pics
+    ?`<button class="row" ${act} aria-current="${cur}">${art(n)}<span class="nm"><i>${n}</i><em class="num">${q} held</em></span><span class="p num">$${p}</span></button>`
+    :`<button class="row num" ${act} aria-current="${cur}"><span>${n}</span><span class="q">${q}</span><span class="p">$${p}</span></button>`;
+}
+function listHtml(pics){
+  const typing=S.s==="search";
+  return `<nav class="list" aria-label="Your cards">
+    <label class="search"><input id="q" autocomplete="off" spellcheck="false" placeholder="Find a card" aria-label="Find a card" value="${typing?S.q:""}"><kbd>/</kbd></label>
+    <div class="rows ${pics?"pics":""}" id="rows">${listRows(pics)}</div></nav>`;
+}
+function cardColHtml(){
+  const pv=preview(),n=pv?0:S.sold.length;
+  const c=pv||{name:CARD,set:"Emberfall 112/219",finish:"Foil",price:"8.12",market:"7.52",others:"10.99",...counts()};
+  const rows=[];
+  if(n)rows.push(`<div class="sale new"><span>Today</span><b>${n} × $8.12</b><span></span></div>`);
+  if(!pv)SALES.slice().reverse().forEach(s=>rows.push(`<div class="sale num"><span>${fmtDay(DAYS[s.day].d)}</span><b>${s.n} × ${money(s.each)}</b><span>${s.who}</span></div>`));
+  const bump=n?" bump":"";
+  return `<section class="cardcol" aria-label="${c.name}">
+    ${art(c.name,"hero")}
+    <h1 class="title">${c.name}</h1>
+    <div class="chips"><span class="chip">${c.set}</span><span class="chip">Epic</span><span class="chip foil">${c.finish}</span><span class="chip">Near Mint</span>${pv?"":`<button class="chip more" data-act="prints">1 of 3 prints</button>`}</div>
+    <div class="stats num">
+      <div class="stat${bump}"><b>${c.held}</b><span>held</span></div>
+      <div class="stat${bump}"><b>${c.up}</b><span>up for sale</span></div>
+      <div class="stat${bump}"><b>${c.sold}</b><span>sold</span></div>
+      <div class="stat"><b>$${c.price}</b><span>your price</span></div>
+      <div class="stat"><b>$${c.market}</b><span>market</span></div>
+      <div class="stat"><b>$${c.others}</b><span>others from</span></div>
+    </div>
+    <div class="sales">${rows.slice(0,4).join("")}</div>
+  </section>`;
+}
+
+/* section as a row of card edges; a lit edge for each copy; a lead from the standing card to its edge */
+function rulerSvg(list,width,first,last){
+  const of=list[0].c.of,x0=first?36:10,x1=width-(last?38:10),step=(x1-x0)/of;
+  let edges="";
+  const lit=new Map(list.map(e=>[e.c.at,e.i]));
+  for(let k=1;k<=of;k++){
+    if(lit.has(k))continue;
+    const near=lit.has(k-1)||lit.has(k+1);
+    edges+=`<rect x="${(x0+(k-1)*step).toFixed(2)}" y="${near?17:20}" width="${Math.max(1.2,step-1).toFixed(2)}" height="${near?19:16}" style="fill:${near?"var(--ink)":"var(--muted)"};opacity:${near?.8:(.3+((k*7)%5)*.05)}"/>`;
+  }
+  list.forEach((e,j)=>{
+    const tx=x0+(e.c.at-.5)*step,cx=246*j+123,sold=isSold(e.i);
+    const col=sold?"var(--sale-fill)":"var(--c)";
+    edges+=`<path d="M${cx} 0 C ${cx} 10, ${tx} 2, ${tx} 14" fill="none" stroke="${col}" stroke-width="2.5" ${sold?'stroke-dasharray="3 3"':""}/>`;
+    edges+=sold
+      ?`<rect x="${tx-4}" y="14" width="8" height="22" fill="none" stroke="${col}" stroke-width="1.5" stroke-dasharray="3 2"/>`
+      :`<rect x="${tx-3.5}" y="11" width="7" height="27" rx="1.5" style="fill:var(--c)"/>`;
+  });
+  const t=(x,s)=>`<text x="${x}" y="32" style="font:11px var(--ui);fill:var(--muted)">${s}</text>`;
+  return `<svg class="ruler" width="${width}" height="38" viewBox="0 0 ${width} 38" aria-hidden="true">${edges}${first?t(6,"back"):""}${last?t(width-34,"front"):""}</svg>`;
+}
+function soldBits(){
+  const cols=["var(--sale-fill)","var(--b1)","var(--b2)","var(--b3)"];
+  let dots="";
+  for(let k=0;k<20;k++){
+    const a=k/20*Math.PI*2,r=60+(k%3)*24;
+    dots+=`<i style="--x:${Math.round(Math.cos(a)*r)}px;--y:${Math.round(Math.sin(a)*r)}px;--p:${cols[k%4]}"></i>`;
+  }
+  return `<div class="ghost"></div><div class="stamp">SOLD<small>+$8.12</small></div><div class="burst">${dots}</div>`;
+}
+function ownHtml(i){
+  return `<div class="own">${art(CARD)}${isSold(i)?soldBits():""}</div>`;
+}
+function sellBtn(i){
+  return isSold(i)
+    ?`<button class="sell undo" data-act="undo" data-i="${i}">Undo <kbd>Z</kbd></button>`
+    :`<button class="sell" data-act="sell" data-i="${i}" aria-label="Sold, copy ${i+1}: ${COPIES[i].box} section ${COPIES[i].sec} card ${COPIES[i].at}"><kbd>${i+1}</kbd>Sold</button>`;
+}
+const stateCls=i=>(isSold(i)?"is-sold ":"")+(S.fresh===i?"fresh":"");
+
+function troughsHtml(){
+  const byBox=new Map();
+  COPIES.forEach((c,i)=>{
+    if(!byBox.has(c.box))byBox.set(c.box,new Map());
+    const secs=byBox.get(c.box);
+    if(!secs.has(c.sec))secs.set(c.sec,[]);
+    secs.get(c.sec).push({c,i});
+  });
+  return [...byBox].map(([box,secs])=>{
+    const segs=[...secs];
+    return `<div class="trough" style="--c:${BOXES[box]}" role="group" aria-label="Box ${box}">
+      <div class="endcap">${box.split(" ").map(w=>`<span>${w}</span>`).join("")}</div>
+      ${segs.map(([sec,list],k)=>`<div class="seg">
+        <div class="tab">Section ${sec}</div>
+        <div class="groups">${list.map(({c,i})=>`<div class="group ${stateCls(i)}">
+          <div class="trio" role="group" aria-label="Copy ${i+1}: behind it ${c.back}, in front of it ${c.front}">
+            <div class="nb"><span>${c.back}</span>${art(c.back)}</div>
+            ${ownHtml(i)}
+            <div class="nb"><span>${c.front}</span>${art(c.front)}</div>
+          </div></div>`).join("")}</div>
+        ${rulerSvg(list,246*list.length,k===0,k===segs.length-1)}
+        <div class="groups">${list.map(({c,i})=>`<div class="group ${isSold(i)?"is-sold":""}">
+          <div class="foot num"><div class="pos"><b>${c.at}</b><span>of ${c.of}</span></div>${sellBtn(i)}</div></div>`).join("")}</div>
+      </div>`).join("")}
+    </div>`;
+  }).join("");
+}
+
+/* ---------- price ---------- */
+/* One axis per plot: price above, number sold below, sharing the days. */
+function plotHtml(w,h,vh,full){
+  const data=DAYS.slice(85-S.range),off=85-S.range;
+  const L=full?44:36,R=full?64:12,T=full?26:14;
+  const others=full&&S.range===85;
+  const vals=data.flatMap(d=>[d.lo,d.hi]).concat(others?[8.12,10.99]:[8.12]);
+  const ymin=Math.floor(Math.min(...vals)-.2),ymax=Math.ceil(Math.max(...vals)+.2);
+  const pad=Math.min(32,(w-L-R)/data.length/2);
+  const X=i=>L+pad+i*(w-L-R-2*pad)/(data.length-1),Y=v=>T+(ymax-v)*(h-T-6)/(ymax-ymin);
+  const line=f=>data.map((d,i)=>(i?"L":"M")+X(i).toFixed(1)+" "+Y(f(d)).toFixed(1)).join("");
+  const area=line(d=>d.hi)+data.map((d,i)=>[X(i),Y(d.lo)]).reverse().map(p=>"L"+p[0].toFixed(1)+" "+p[1].toFixed(1)).join("")+"Z";
+  let grid="";
+  const gs=h<100?4:(ymax-ymin)>5?2:1;
+  for(let v=ymin;v<=ymax;v+=gs)grid+=`<line x1="${L}" x2="${w-R}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--line)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">$${v}</text>`;
+  const ref=(v,label,col)=>`<line x1="${L}" x2="${w-R}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:${col}" stroke-width="1.5" stroke-dasharray="6 5"/>`+(full?`<text x="${w-R+6}" y="${Y(v)-1}" style="fill:var(--ink);font-weight:700">$${v.toFixed(2)}</text><text x="${w-R+6}" y="${Y(v)+11}">${label}</text>`:"");
+  const marks=SALES.concat(S.sold.length?[{day:84,n:S.sold.length,each:8.12}]:[]).filter(s=>s.day>=off).map(s=>{
+    const i=s.day-off,x=X(i),y=Y(s.each),r=full?8:6;
+    const anchor=i>data.length-6?"end":"middle";
+    return `<line x1="${x}" x2="${x}" y1="${y}" y2="${h-6}" style="stroke:var(--sale-fill)" stroke-width="1.5" opacity=".55"/>
+      <path d="M${x} ${y-r}L${x+r} ${y}L${x} ${y+r}L${x-r} ${y}Z" style="fill:var(--sale-fill);stroke:var(--surface)" stroke-width="2"/>
+      <text class="tag" x="${x}" y="${y-r-5}" text-anchor="${anchor}" style="${full?"font-size:21px":""};paint-order:stroke;stroke:var(--surface);stroke-width:4px">${full?`${s.n} × ${money(s.each)}`:`${s.n} sold`}</text>`;
+  }).join("");
+  const vmax=Math.max(...data.map(d=>d.sold));
+  const bw=Math.max(2,Math.min(48,(w-L-R)/data.length-2));
+  const sd=new Set(SALES.map(s=>s.day));
+  if(S.sold.length)sd.add(84);
+  const bars=data.map((d,i)=>{const bh=d.sold/vmax*(vh-18);return `<rect x="${X(i)-bw/2}" y="${h+vh-bh}" width="${bw}" height="${bh}" rx="1.5" style="fill:${sd.has(i+off)?"var(--sale-fill)":"var(--muted)"};opacity:${sd.has(i+off)?1:.45}"/>`;}).join("");
+  const ticks=full?6:4;let dates="";
+  for(let k=0;k<ticks;k++){const i=Math.round(k*(data.length-1)/(ticks-1));dates+=`<text x="${X(i)}" y="${h+vh+14}" text-anchor="${k===0?"start":k===ticks-1?"end":"middle"}">${fmtDay(data[i].d)}</text>`;}
+  return `<svg class="plot" width="${w}" height="${h+vh+18}" viewBox="0 0 ${w} ${h+vh+18}" data-l="${L+pad}" data-r="${R+pad}" role="img" aria-label="Market, low and high price over ${S.range} days, number sold each day, and your sales">
+    ${grid}<path d="${area}" style="fill:var(--band)"/>
+    <path d="${line(d=>d.lo)}" fill="none" style="stroke:var(--muted)" stroke-width="1" opacity=".6"/>
+    <path d="${line(d=>d.hi)}" fill="none" style="stroke:var(--muted)" stroke-width="1" opacity=".6"/>
+    ${ref(8.12,"yours","var(--key)")}${others?ref(10.99,"others","var(--muted)"):""}
+    <path d="${line(d=>d.m)}" fill="none" style="stroke:var(--ink)" stroke-width="${full?3:2}" stroke-linejoin="round"/>
+    <circle cx="${X(data.length-1)}" cy="${Y(7.52)}" r="${full?6:4}" style="fill:var(--ink);stroke:var(--surface)" stroke-width="2"/>
+    ${bars}<line x1="${L}" x2="${w-R}" y1="${h+vh}" y2="${h+vh}" style="stroke:var(--line)"/>
+    ${full?`<text x="${L-6}" y="${h+22}" text-anchor="end">${vmax}</text><text x="${L+4}" y="${h+22}">sold a day</text>`:""}
+    ${marks}${dates}
+    <line class="cross" y1="${T-8}" y2="${h+vh}" style="stroke:var(--ink);display:none" stroke-width="1"/>
+  </svg>`;
+}
+function change(){
+  const a=DAYS[85-S.range].m,d=7.52-a;
+  return `${d>=0?"▲":"▼"} ${money(Math.abs(d))} in ${S.range} days`;
+}
+function rangeBtns(){
+  return [7,30,85].map(r=>`<button data-act="range" data-r="${r}" aria-pressed="${S.range===r}">${r}d</button>`).join("");
+}
+function priceTile(w){
+  return `<div class="price num" style="width:${w}px;height:276px">
+    <div class="phead"><span class="big">$7.52</span><span class="chg">${change()}</span>
+      <span class="end">${rangeBtns()}<button data-act="price" aria-label="Open the price large">Large <kbd>P</kbd></button></span></div>
+    <div class="chartbox">${plotHtml(w-8,170,40,false)}</div><div class="tip"></div></div>`;
+}
+function priceFull(){
+  const c=DAYS[84];
+  return `<div class="price num" style="width:100%;height:844px">
+    <div class="phead" style="padding-top:12px"><span class="big" style="font-size:72px">$7.52</span><span class="chg" style="font-size:18px">${change()}</span>
+      <span class="dim">low ${money(c.lo)}, high ${money(c.hi)}, ${c.sold} sold today</span>
+      <span class="end">${rangeBtns()}<button data-act="price">${S.c==="boxes"?"Boxes":"Copies"} <kbd>Esc</kbd></button></span></div>
+    <div class="chartbox" style="margin-top:8px">${plotHtml(816,578,148,true)}</div><div class="tip"></div></div>`;
+}
+
+/* ---------- search wall (open boxes) ---------- */
+/* the match the keys are on, among those the typed text allows */
+const shownMatch=()=>{const f=MATCHES.filter(m=>m[0].toLowerCase().startsWith(S.q.toLowerCase()));const l=f.length?f:MATCHES;return l[Math.min(S.name,l.length-1)];};
+function wallHtml(){
+  const m=shownMatch();
+  const prints=m[0]===CARD?PRINTS:[{set:"Emberfall",finish:"Non-foil",held:m[1],price:m[2],boxes:["RB2 L2"]}];
+  return `<section class="wall" aria-label="Prints">
+    <div class="prints">${prints.map((p,i)=>`<button class="print" data-act="print" data-i="${i}" aria-current="${i===S.print}">
+      ${art(m[0])}
+      <span class="meta num"><b>${p.set}, ${p.finish.toLowerCase()}</b><span>$${p.price}</span></span>
+      <span class="where">${p.boxes.map(b=>`<span class="boxchip" style="--c:${BOXES[b]}">${b}</span>`).join("")}<em>${p.held} held</em></span>
+    </button>`).join("")}</div>
+    <div class="others">${MATCHES.filter(o=>o!==m&&o[0].toLowerCase().startsWith(S.q.toLowerCase())).map(o=>`<button class="other" data-act="name" data-i="${MATCHES.filter(x=>x[0].toLowerCase().startsWith(S.q.toLowerCase())).indexOf(o)}">
+      ${art(o[0])}<span>${o[0]}</span><b class="num">${o[1]} held, $${o[2]}</b></button>`).join("")}</div>
+  </section>`;
+}
+
+/* ---------- pick board ---------- */
+function miniPos(c,sold){
+  const x=(c.at-.5)/c.of*84;
+  return `<svg width="84" height="10" aria-hidden="true"><rect x="0" y="4" width="84" height="2" style="fill:var(--muted);opacity:.5"/><rect x="${x-3}" y="0" width="6" height="10" rx="1" style="fill:${sold?"var(--sale-fill)":"var(--c)"}"/></svg>`;
+}
+function boardHtml(){
+  let prev=null;
+  const rows=COPIES.map((c,i)=>{
+    const nb=prev&&prev!==c.box;prev=c.box;
+    return `<div class="pick ${nb?"newbox":""} ${stateCls(i)}" style="--c:${BOXES[c.box]}">
+      <kbd>${i+1}</kbd>
+      <div class="bx"><b>${c.box}</b><span>Section ${c.sec}</span></div>
+      <div class="ps"><div class="pos num"><b>${c.at}</b><span>of ${c.of}</span></div>${miniPos(c,isSold(i))}</div>
+      <span class="nn l">${c.back}</span>
+      <div class="nb">${art(c.back)}</div>
+      ${ownHtml(i)}
+      <div class="nb">${art(c.front)}</div>
+      <span class="nn">${c.front}</span>
+      ${sellBtn(i)}
+    </div>`;
+  }).join("");
+  return `<div class="quote num" data-act="price">
+      <button class="q1" data-act="price" aria-label="Open the price large">
+        <span class="big">$7.52</span><span class="chg">${change()}</span><span class="dim">market <kbd>P</kbd></span></button>
+      <div class="chartbox">${plotHtml(622,72,22,false)}</div><div class="tip"></div>
+    </div>
+    <div class="ends"><span style="left:352px">back of box ◂</span><span style="left:540px">▸ front</span></div>
+    ${rows}`;
+}
+
+/* ---------- frame ---------- */
+function barHtml(){
+  const shown=Object.keys(CONCEPTS).filter(k=>!S.hidden.has(k));
+  return `<b>Sample. No figure here is real.</b>
+  <span class="grp">${shown.map(k=>`<button data-bar="c" data-v="${k}" aria-pressed="${S.c===k}">${CONCEPTS[k]}</button><button class="hide" data-bar="hide" data-v="${k}" title="Hide ${CONCEPTS[k]}" aria-label="Hide ${CONCEPTS[k]}" ${shown.length<2?"disabled":""}>×</button>`).join("")}
+    ${S.hidden.size?`<button data-bar="showall">Show hidden</button>`:""}</span>
+  <span class="grp">${STATES.map(s=>`<button data-bar="s" data-v="${s}" aria-pressed="${S.s===s}">${s}</button>`).join("")}</span>
+  <span class="grp">${["light","dark"].map(t=>`<button data-bar="t" data-v="${t}" aria-pressed="${S.t===t}">${t}</button>`).join("")}</span>
+  <span class="grp"><button data-bar="labels" aria-pressed="${S.labels}">Part labels</button></span>
+  <span class="who">Designer kind: blind (open-card-blind-1)</span>`;
+}
+function appHtml(){
+  if(S.c==="boxes"){
+    let body;
+    if(S.s==="search")body=listHtml(false)+wallHtml()+part("card list",12,12,212,844)+part("prints, by picture",236,12,1192,844);
+    else{
+      const stage=S.s==="price"?priceFull():troughsHtml()+priceTile(824-78-246-4-8);
+      body=listHtml(false)+cardColHtml()+`<div class="stage">${stage}</div>`
+        +part("card list",12,12,212,844)+part("the card",236,12,356,844)+part(S.s==="price"?"price, large":"open boxes",604,12,824,S.s==="price"?844:560)
+        +(S.s==="price"?"":part("price",936,580,492,276));
+    }
+    return body;
+  }
+  const main=S.s==="price"?priceFull():boardHtml();
+  return cardColHtml()+`<div class="main">${main}</div>`+listHtml(true)
+    +part("the card",12,12,356,844)+part(S.s==="price"?"price, large":"price strip",380,12,824,S.s==="price"?844:124)
+    +(S.s==="price"?"":part("pick board",380,158,824,698))+part("card list",1216,12,212,844);
+}
+function fit(){
+  const app=document.querySelector(".app");
+  app.style.zoom=Math.min(1,innerWidth/1440,(innerHeight-32)/868);
+}
+function render(focus){
+  document.documentElement.dataset.theme=S.t;
+  document.getElementById("mockbar").innerHTML=barHtml();
+  document.getElementById("app").innerHTML=`<div class="app ${S.c} ${S.labels?"labels":""} ${S.s==="search"?"searching":""}" id="concept-${S.c}">${appHtml()}</div>`;
+  fit();
+  wirePlot();
+  if(S.s==="search"){const q=document.getElementById("q");q.focus({preventScroll:true});q.setSelectionRange(q.value.length,q.value.length);}
+  if(focus){const el=document.querySelector(focus);if(el)el.focus({preventScroll:true});}
+}
+function wirePlot(){
+  document.querySelectorAll(".chartbox").forEach(box=>{
+    const svg=box.querySelector("svg"),tip=box.parentElement.querySelector(".tip"),cross=svg.querySelector(".cross");
+    svg.addEventListener("pointermove",e=>{
+      const rc=svg.getBoundingClientRect(),w=+svg.getAttribute("width"),L=+svg.dataset.l,R=+svg.dataset.r,k=rc.width/w;
+      const n=S.range,i=Math.max(0,Math.min(n-1,Math.round(((e.clientX-rc.left)/k-L)/(w-L-R)*(n-1))));
+      const d=DAYS[85-n+i],x=L+i*(w-L-R)/(n-1),sale=SALES.find(s=>s.day===85-n+i);
+      cross.setAttribute("x1",x);cross.setAttribute("x2",x);cross.style.display="";
+      tip.innerHTML=`${fmtDay(d.d)}<b>${money(d.m)}</b>low ${money(d.lo)}, high ${money(d.hi)}<br>${d.sold} sold${sale?`<br>You sold ${sale.n} at ${money(sale.each)}`:""}`;
+      tip.style.display="block";
+      tip.style.left=Math.max(4,box.offsetLeft+(x>w-170?x-tip.offsetWidth-12:x+12))+"px";
+      tip.style.top=(box.offsetTop+8)+"px";
+    });
+    svg.addEventListener("pointerleave",()=>{tip.style.display="none";cross.style.display="none";});
+  });
+}
+
+/* ---------- acts ---------- */
+function go(s){S.s=s;S.fresh=-1;if(s==="search"){S.name=0;S.print=0;}writeHash();render();}
+function sell(i){
+  if(i<0||i>=COPIES.length||isSold(i))return;
+  S.sold.push(i);S.fresh=i;S.s="sold";writeHash();render(`[data-act="undo"][data-i="${i}"]`);
+  document.getElementById("say").textContent=`Sold copy ${i+1}, ${COPIES[i].box}. Press Z to undo.`;
+}
+function undo(i){
+  const k=i===undefined?S.sold.length-1:S.sold.indexOf(i);
+  if(k<0)return;
+  const [was]=S.sold.splice(k,1);S.fresh=-1;if(!S.sold.length&&S.s==="sold")S.s="first";writeHash();
+  render(`[data-act="sell"][data-i="${was}"]`);
+  document.getElementById("say").textContent=`Copy ${was+1} is back.`;
+}
+document.addEventListener("click",e=>{
+  const bar=e.target.closest("[data-bar]");
+  if(bar){
+    const {bar:what,v}=bar.dataset;
+    if(what==="c"){S.c=v;}
+    if(what==="s"){S.s=v;S.sold=v==="sold"?[0]:[];S.fresh=v==="sold"?0:-1;S.name=0;S.print=0;}
+    if(what==="t")S.t=v;
+    if(what==="labels")S.labels=!S.labels;
+    if(what==="hide"){S.hidden.add(v);if(S.c===v)S.c=Object.keys(CONCEPTS).find(k=>!S.hidden.has(k));}
+    if(what==="showall")S.hidden.clear();
+    writeHash();render();return;
+  }
+  const el=e.target.closest("[data-act]");
+  if(!el){if(e.target.id==="q"&&S.s!=="search"){S.q="";go("search");}return;}
+  const {act,i,r}=el.dataset;
+  if(act==="sell")sell(+i);
+  else if(act==="undo")undo(+i);
+  else if(act==="range"){S.range=+r;S.fresh=-1;render();}
+  else if(act==="price")go(S.s==="price"?"first":"price");
+  else if(act==="open")go("first");
+  else if(act==="clear"){S.q="";render();}
+  else if(act==="prints"){S.q="vael";go("search");}
+  else if(act==="name"){S.name=+i;S.print=0;render();}
+  else if(act==="print"){S.print=+i;go("first");}
+});
+document.addEventListener("input",e=>{
+  if(e.target.id!=="q")return;
+  S.q=e.target.value;S.name=0;S.print=0;
+  if(S.s!=="search"){S.s="search";writeHash();}
+  render();
+});
+document.addEventListener("keydown",e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  const k=e.key;
+  if(S.s==="search"){
+    const count=document.querySelectorAll("#rows .row").length;
+    const prints=Math.max(1,document.querySelectorAll(".print,.prow").length);
+    if(k==="ArrowDown"||k==="ArrowUp"){S.name=(S.name+(k==="ArrowDown"?1:count-1))%Math.max(1,count);S.print=0;render();}
+    else if(k==="ArrowRight"||k==="ArrowLeft"){S.print=(S.print+(k==="ArrowRight"?1:prints-1))%prints;render();}
+    else if(k==="Enter"||k==="Escape")go("first");
+    else return;
+    e.preventDefault();return;
+  }
+  if(/^[1-7]$/.test(k)&&S.s!=="price"){e.preventDefault();sell(+k-1);}
+  else if(k==="z"||k==="Z"){undo();}
+  else if(k==="p"||k==="P"){go(S.s==="price"?"first":"price");}
+  else if(k==="/"){e.preventDefault();S.q="";go("search");}
+  else if(k==="Escape"){go("first");}
+  else if(k.startsWith("Arrow")&&S.s!=="price"){
+    /* walk the copies in box order; up and down skip to the next box */
+    e.preventDefault();
+    const act=document.activeElement,cur=act&&act.dataset&&act.dataset.i!==undefined&&/sell|undo/.test(act.dataset.act)?+act.dataset.i:null;
+    let n;
+    if(cur===null)n=0;
+    else if(S.c==="boxes"&&(k==="ArrowDown"||k==="ArrowUp")){
+      const boxes=[...new Set(COPIES.map(c=>c.box))];
+      const b=(boxes.indexOf(COPIES[cur].box)+(k==="ArrowDown"?1:boxes.length-1))%boxes.length;
+      n=COPIES.findIndex(c=>c.box===boxes[b]);
+    }else n=(cur+(k==="ArrowRight"||k==="ArrowDown"?1:6))%7;
+    const el=document.querySelector(`[data-act][data-i="${n}"].sell`);if(el)el.focus();
+  }
+});
+addEventListener("resize",fit);
+addEventListener("hashchange",()=>{readHash();render();});
+readHash();render();
+</script>
+</body>
+</html>
