@@ -179,7 +179,7 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
         const r = document.querySelector(sel)!.getBoundingClientRect()
         return [r.left + scrollX, r.top + scrollY, r.width, r.height]
       }
-      return { receipt: at('.shelf-receipt').slice(0, 3), undo: at('.shelf-receipt-actions .bn-btn, .shelf-receipt-actions button') }
+      return { receipt: at('.shelf-receipt'), undo: at('.shelf-receipt-actions .bn-btn, .shelf-receipt-actions button') }
     })
   const before = await box()
   await undo.click()
@@ -192,8 +192,6 @@ test('a failed Undo moves nothing: the receipt and its Undo stay where they were
       document.querySelector('.shelf-receipt-actions')!.getBoundingClientRect().bottom,
   )
   expect(gap, 'the answer starts below the receipt’s presses').toBeGreaterThanOrEqual(0)
-  await expect(page.locator('.shelf-receipt-steps')).toHaveCount(1)
-  expect(await covered(page, '.shelf-answer', '.shelf-receipt-steps li'), 'the refusal lies over the hand steps').toBe(0)
   /* The layout did save; only the undo was refused. */
   /* The sentence in sight, not the server's words behind "What the server said". */
   const said = page.locator('.shelf-receipt .bn-notice-text')

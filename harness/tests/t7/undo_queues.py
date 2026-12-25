@@ -958,11 +958,12 @@ def _check_hold_reads_the_sale_time_the_undo_uses(checks: Checks) -> None:
         return capture_server.do_remove_card(3, 2, {"cid": cid_at(3, 2)})
 
     with isolated_home():
-        for box in (3, 3, 4):
-            capture_server.do_capture(capture_payload(box))
+        for at_number, box in enumerate((3, 3, 4)):
+            capture_server.do_capture(capture_payload(box, capture_id=f"old-sale-{at_number}"))
         with Store().write() as snapshot:
             for key in ("3/2", "4/1"):
-                snapshot.inventory.cards[key].sku = ARTICUNO_SKU
+                snapshot.inventory.set_state(key, master.IDENTIFIED)
+                _bind(snapshot, key, ARTICUNO_SKU)
             snapshot.inventory.listing(ARTICUNO_SKU, condition="Near Mint")
         capture_server.do_order_ingest({"orders": [{
             "source": "TCGplayer", "number": "OLD-SALE", "placed_at": "2026-09-02T12:00:00.000+00:00",

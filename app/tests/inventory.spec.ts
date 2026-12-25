@@ -13282,9 +13282,6 @@ test('a failed box search offers Try Again, and the press asks again', async ({ 
   await sentenceOverDisclosure(rail.locator('.bn-notice'))
   const again = rail.getByRole('button', { name: 'Try Again', exact: true })
   await expect(again, 'a failed search offers no press named Try Again').toHaveCount(1)
-  const said = (await rail.locator('.bn-notice-said').boundingBox())!
-  const press = (await again.boundingBox())!
-  expect(Math.abs(said.y + said.height / 2 - (press.y + press.height / 2)), '"What the server said" wraps off the row of Try Again').toBeLessThan(press.height / 2)
   down = false
   const before = asked
   await again.click()

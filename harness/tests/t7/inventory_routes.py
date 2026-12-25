@@ -1790,7 +1790,7 @@ def _check_claim_says_what_it_unbound(checks: Checks) -> None:
             for index, by in ((1, "join"), (2, "join"), (3, "answer")):
                 snapshot.inventory.set_state(f"6/{index}", master.IDENTIFIED)
                 _bind(snapshot, f"6/{index}", f"700001{index}", bound_by=by)
-        one = capture_server.do_put_card(6, 1, {"variant": ["holo"]})
+        one = capture_server.do_put_card(6, 1, {"cid": cid_at(6, 1), "variant": ["holo"]})
         checks.equal(Store().read().inventory.cards["6/1"].sku, None, "scope: the card route's claim took the join's SKU off")
         checks.equal(one.get("unbound"), 1, "the card route says one listing came off")
         swept = capture_server.do_put_box_claims(6, {"variant": ["reverse_holo"]})
