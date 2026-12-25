@@ -835,13 +835,17 @@ export function noPhotoSentence(
   where?: MovedWhere,
 ): string {
   if (where === undefined && !isMovedCid(cid)) return 'This card was never photographed.'
-  if (where?.at === 'reading') return 'This card moved.'
-  if (where?.at === 'unread') return 'This card moved. Where it is now could not be read.'
   if (where?.at === 'deleted' || (where === undefined && movedTo === null)) return 'This card moved, and was deleted afterwards.'
   if (where?.at === 'lost') return CANNOT_FOLLOW
-  const boxN = Number((where === undefined ? movedTo : where.key)?.split('/')[0])
+  const boxN = Number((where !== undefined && 'key' in where ? where.key : movedTo)?.split('/')[0])
   const name = Number.isFinite(boxN) ? boxes.find((b) => b.box === boxN)?.name : undefined
-  const to = typeof name === 'string' && name.trim() !== '' ? name : 'another box'
+  const named = typeof name === 'string' && name.trim() !== ''
+  const to = named ? name : 'another box'
+  /* `movedTo` already names the box while the card there is being read, or could not be. */
+  if (where?.at === 'reading' || where?.at === 'unread') {
+    const went = named ? `This card moved to ${name}.` : 'This card moved.'
+    return where.at === 'reading' ? went : `${went} The card there could not be read.`
+  }
   if (where?.at === 'sold' || where?.at === 'retired') return `This card moved to ${to}. It was ${where.at} there.`
   /* The photo is named only where the card at the destination is known to have one. */
   return `This card${where !== undefined && where.card.photo !== null ? ' and its photo' : ''} moved to ${to}.`

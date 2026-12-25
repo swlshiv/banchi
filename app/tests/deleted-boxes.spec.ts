@@ -191,8 +191,10 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
 
   test('the shelf is reached while the boxes are unread', async ({ page }) => {
     let failing = true
+    /* More boxes than the list above the shelf can show at once. */
+    const many = { boxes: [...BOXES.boxes, ...Array.from({ length: 30 }, (_, at) => ({ ...BOXES.boxes[1]!, box: 100 + at, name: `Shelf ${at + 1}` }))] }
     await openInventory(page, DEPARTED, {
-      boxesRoute: (route) => (failing ? boxesFail(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOXES) })),
+      boxesRoute: (route) => (failing ? boxesFail(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(many) })),
     })
     await expect(page.getByText('Could not read your boxes')).toBeVisible()
     const shelf = page.getByRole('button', { name: 'Records from deleted boxes' })
@@ -214,7 +216,8 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     await page.getByRole('button', { name: 'Try Again', exact: true }).click()
     await expect(page.getByText('Could not read your boxes')).toHaveCount(0)
     const cells = page.locator('.browse-boxcell')
-    await expect(cells, 'no rail after Try Again, so no way on').toHaveCount(3)
+    await expect(cells, 'no rail after Try Again, so no way on').toHaveCount(many.boxes.length + 1)
+    await expect.soft(shelf, 'the chosen Deleted boxes cell fell out of view when the boxes filled the list').toBeInViewport({ ratio: 0.9 })
     await expect(page.locator('.browse-body-loading'), 'the loading shape stands after the boxes were read').toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
     await expect(page.getByRole('searchbox'), 'Try Again did not bring the search back').toHaveAttribute('placeholder', /^Search \d+ box/)
@@ -222,7 +225,7 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     const boxRead = page.waitForRequest(/\/inventory\/1$/)
     await cells.filter({ hasText: 'Common bulk' }).click()
     await boxRead
-    await expect(cells, 'the rail left while the pressed box was being read').toHaveCount(3)
+    await expect(cells, 'the rail left while the pressed box was being read').toHaveCount(many.boxes.length + 1)
     release()
     // "Moved from" is a fact of the box's own card, which no record of a deleted box draws.
     await expect(page.getByText('Moved from', { exact: true })).toBeVisible()
