@@ -65,11 +65,12 @@ CHECK_ENTRY_KEYS = (
 )
 
 # Each entry no shard runs, and the job of `checks.yml` whose step runs it instead. Any other None
-# is a silent CI gap. The seven in `checks` are there because the merge tool reads only the named
-# steps of a job (`merge.readyChecks` in .github/stamp.json), so a shard would run them again.
+# is a silent CI gap. The six in `checks`, and `docs-audit` in `records`, are there because the merge
+# tool reads only the named steps of a job (`merge.readyChecks` in .github/stamp.json), so a shard
+# would run them again.
 SHARDLESS: Dict[str, str] = {
     "unit": "checks",
-    "docs-audit": "checks",
+    "docs-audit": "records",
     "revert-guard": "revert-guard",
     "screen-freshness": "checks",
     "screen-freshness-selftest": "checks",
