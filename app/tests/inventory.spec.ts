@@ -13646,27 +13646,43 @@ test('a receipt that expired over the Retire dialog keeps its row as the dialog 
 })
 
 /* The answer to an Undo takes the row its receipt left. Dropping that row from under the refusals would move each of them
- * down, and put the answer in front of them. */
-test('the toast that answers an Undo over the Retire dialog moves no standing refusal and covers none', async ({ page }) => {
-  await setViewport(page, { width: 820, height: 1180 })
-  await openCopyDialog(page, 'Retire', 9)
-  await settleAnimations(page)
-  await raiseReceipt(page, 600_000, 'Sale undone')
-  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
-  await expect(page.locator('.bn-toasts .bn-toast-receipt'), 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
-  const newest = page.locator('.bn-toasts .bn-toast-refusal').last()
-  const refusal: Control[] = [['the newest refusal', newest]]
-  const before = await placesOf(refusal)
-  await page.locator('.bn-toasts .bn-toast-receipt button.bn-toast-action').click()
-  const answer = page.locator('.bn-toasts .bn-toast-ok', { hasText: 'Sale undone' })
-  await expect(answer).toBeVisible()
-  await settleAnimations(page)
-  await afterPaint(page)
-  expect.soft(await placesOf(refusal), 'the refusal moved when the Undo was answered').toEqual(before)
-  const [said, held] = [(await answer.boundingBox())!, (await newest.boundingBox())!]
-  const overlap = said.y < held.y + held.height && said.y + said.height > held.y && said.x < held.x + held.width && said.x + said.width > held.x
-  expect.soft(overlap, 'the answer to the Undo stands on the newest refusal').toBe(false)
-})
+ * down, and put the answer in front of them. A receipt pressed in the one cell takes its answer in the cell: an answer
+ * that stands apart from it would push the cell, and each refusal in it, up. */
+for (const order of [
+  { layout: 'apart', title: '', size: { width: 820, height: 1180 } },
+  { layout: 'cell', title: ', also from the one cell', size: { width: 820, height: 820 } },
+] as const) {
+  test(`the toast that answers an Undo over the Retire dialog moves no standing refusal and covers none${order.title}`, async ({ page }) => {
+    await setViewport(page, order.size)
+    await openCopyDialog(page, 'Retire', 9)
+    await settleAnimations(page)
+    const receipt = page.locator('.bn-toasts .bn-toast-receipt')
+    const raise = () => raiseReceipt(page, 600_000, 'Sale undone')
+    if (order.layout === 'apart') await raise()
+    for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+    if (order.layout === 'cell') await raise()
+    if (order.layout === 'apart') {
+      await expect(receipt, 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
+    } else {
+      await expect(page.locator('.bn-toasts[data-cell]'), 'the stack is not one cell, so no press is made in one').toHaveCount(1)
+      await expect(receipt, 'the receipt stands apart, not in the cell').not.toHaveAttribute('data-apart')
+    }
+    const refusals = page.locator('.bn-toasts .bn-toast-refusal')
+    const standing: Control[] = [0, 1, 2].map((at): Control => [`refusal ${at + 1}`, refusals.nth(at)])
+    const before = await placesOf(standing)
+    await receipt.locator('button.bn-toast-action').click()
+    const answer = page.locator('.bn-toasts .bn-toast-ok', { hasText: 'Sale undone' })
+    await expect(answer).toBeVisible()
+    await settleAnimations(page)
+    await afterPaint(page)
+    expect.soft(await placesOf(standing), 'a refusal moved when the Undo was answered').toEqual(before)
+    /* In the cell the answer is in front, as the receipt was. */
+    if (order.layout === 'cell') return
+    const [said, held] = [(await answer.boundingBox())!, (await refusals.last().boundingBox())!]
+    const overlap = said.y < held.y + held.height && said.y + said.height > held.y && said.x < held.x + held.width && said.x + said.width > held.x
+    expect.soft(overlap, 'the answer to the Undo stands on the newest refusal').toBe(false)
+  })
+}
 
 test('the stack goes back to the free corner when the window grows, and a dismissed toast leaves the next in its place', async ({ page }) => {
   await setViewport(page, { width: 1180, height: 820 })
