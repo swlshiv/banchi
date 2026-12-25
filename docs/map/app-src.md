@@ -124,10 +124,10 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D227`, `D278`, `D212`, `D41`, `D218`, `D94`
 - `app/src/ProductHistory.tsx` — `#/product`: one product's market history, with the owner's own sales marked on it.
   - Decisions: `D227`, `D278`, `D212`, `D313`, `D218`, `D50`, `D196`, `D219`
-- `app/src/PullConfirm.css` — Its three states, and why the key hint is absent by default.
+- `app/src/PullConfirm.css` — Its states, and why the key hint is absent by default.
   - Decisions: `D313`, `D5`
 - `app/src/PullConfirm.tsx` — Step `6`'s component: the pull modal's confirm button.
-  - Decisions: `D6`, `D5`
+  - Decisions: `D6`, `D5`, `D329`
 - `app/src/RailFrame.tsx` — The rail's own sticky frame, lifted out of `BoxBrowse.tsx` (lane A2b, the orders-a plan's component reuse map: "Inventory passes its box list and walk.
   - Decisions: `D289`, `D31`, `D97`, `D220`
 - `app/src/Revenue.css` — The summary band, podium, mix tile, board rows and product table's own layout, `--bn-*` only (D298's Direction B).

@@ -163,6 +163,12 @@ defaults:
   run:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 
+# A checkout has no hang stop of its own. Git ends a download that brings no byte for 600 seconds, the number of `bin/hang-shell`,
+# and the checkout then tries again.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_TIME: '600'
+
 jobs:
   # WHICH STAGE IS THIS RUN? The shared action answers (claude-settings decision child-ci-split), and every
   # job's `if:` reads its outputs. It has no `if:` of its own: it runs on every event. `pr_full` is false on a
@@ -768,15 +774,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false' && '[1,2,3,4,5,6,7,8,9,10,11,12]' || '[1]') }}
+        shard: ${{ fromJSON((github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false')) && '[1,2,3,4,5,6,7,8,9,10,11,12]' || '[1]') }}
     steps:
       # The first step. Fail-open: only an explicit answer skips (`already-passed` says `true`,
       # or `browser-scope` says `false`). An empty output, a failed gate job and a missing job all
       # RUN the matrix.
+      # A MERGE QUEUE RUN READS NEITHER ANSWER. It proves what lands on main, so a wrong answer from
+      # either job must not skip it. The matrix above and `SPECS` below say the same.
       - name: Does the browser matrix run?
         id: gate
         env:
-          RUN: ${{ needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false' }}
+          RUN: ${{ github.event_name == 'merge_group' || (needs.already-passed.outputs.skip != 'true' && needs.browser-scope.outputs.run != 'false') }}
         run: |
           echo "browser matrix runs: ${RUN}"
           echo "run=${RUN}" >> "$GITHUB_OUTPUT"
@@ -892,7 +900,7 @@ jobs:
       - name: make design-check
         if: steps.gate.outputs.run == 'true'
         env:
-          SPECS: ${{ needs.browser-scope.outputs.specs != 'all' && needs.browser-scope.outputs.specs || '' }}
+          SPECS: ${{ github.event_name != 'merge_group' && needs.browser-scope.outputs.specs != 'all' && needs.browser-scope.outputs.specs || '' }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
           # the monthly schedule and a dispatch that asks; nothing else sets it
@@ -918,7 +926,7 @@ jobs:
 
       # Every full-suite run keeps each shard's per-file seconds, for `browser-scope.py shard-refresh` (a narrowed run times only some specs, so it keeps none).
       - name: Keep the shard's timings
-        if: ${{ always() && steps.gate.outputs.run == 'true' && needs.browser-scope.outputs.specs == 'all' }}
+        if: ${{ always() && steps.gate.outputs.run == 'true' && (github.event_name == 'merge_group' || needs.browser-scope.outputs.specs == 'all') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: design-check-times-${{ matrix.shard }}
