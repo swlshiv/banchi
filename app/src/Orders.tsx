@@ -5106,7 +5106,7 @@ function ManagePanel({
           }}
         >
           {/* A stood-down line offers no press. */}
-          <StandDownLegend lines={legend.lines.map((line) => foundAgain(line, legend.back))} />
+          <StandDownLegend lines={legend.lines} />
           <OrderDetail
             order={order}
             answer={drawn}

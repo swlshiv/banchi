@@ -314,14 +314,28 @@ function unseenLineOrder(): OrdersPayload {
   )
 }
 
-/** One order whose line is `no_copies_on_hand`: the one line the "It isn't shipping" press is drawn for. */
-function noCopiesLineOrder(): OrdersPayload {
+/** One order whose line is `no_copies_on_hand`: the one line the "It isn't shipping" press is drawn for. `beside` adds a
+ *  second card with copies on hand, for a case that needs a walk: a plan that lists the gone card finds it again. */
+function noCopiesLineOrder(beside = false): OrdersPayload {
   const gone = line({ reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, sold: 3, picks: [] })
+  const sunrise = { ...line().line, sku: SIBLING_SKU, name: 'Sunrise' }
+  const row = order().progress[0]!
   return payloadOf(
-    [order()],
-    [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [gone] }],
+    [beside ? order({ wanted: 2, lines: [gone.line, sunrise], progress: [row, { ...row, sku: SIBLING_SKU }] }) : order()],
+    [
+      {
+        key: `TCGplayer:${ORDER_NUMBER}`,
+        number: ORDER_NUMBER,
+        complete: false,
+        outstanding: beside ? 2 : 1,
+        lines: beside ? [gone, line({ sku: SIBLING_SKU, fulfilled: 0, outstanding: 1, on_hand: 3, line: sunrise })] : [gone],
+      },
+    ],
   )
 }
+
+/** The walk beside the gone line: copies of the second card alone. */
+const besideGonePlan = () => threeCopyPlan(3, { sku: SIBLING_SKU, name: 'Sunrise', wanted: 1 })
 
 /** Two orders the marketplace already settled and one still to ship: the backlog panel's cutoff starts on the live one.
  *  Each is placed at 8 or 9 PM Central, when UTC is already on the next day, so a date cut from the UTC stamp differs.
@@ -2202,7 +2216,8 @@ for (const readFails of [false, true]) {
   test(`a line closed as not shipping the server answers with a 5xx after it committed says the store did not confirm the not-shipping close${also}`, async ({
     page,
   }) => {
-    const wire = await open(page, { orders: noCopiesLineOrder(), ...(readFails ? sellable() : {}) })
+    const walk = { walkPlan: besideGonePlan(), pull: { ...SPARE_PULL, sku: SIBLING_SKU } }
+    const wire = await open(page, { orders: noCopiesLineOrder(readFails), ...(readFails ? walk : {}) })
     await answerWhen(page, wire, /\/orders\/close$/, (body) => body?.undo !== true, SERVER_500_ANSWER)
     if (readFails) await sellOneFirst(page)
     await openManage(page)
@@ -8063,11 +8078,11 @@ test('paging with the arrows skips a pick the Hide picked fold has taken off the
 /* THE QUEUED SALES. A write the test holds (`gatedPulls`) answers only when the test lets it go, so each
    write's place in the line is a state the test reads, never a race against a timer. A case that proves
    "no further write" lets the line drain first, then waits two frames (`afterPaint`). */
-function threeCopyPlan(copiesOnHand = 3): WalkPlan {
+function threeCopyPlan(copiesOnHand = 3, take: Partial<WalkPlanTake> = {}): WalkPlan {
   const copies = Array.from({ length: copiesOnHand }, (_, i) =>
     walkPlanCopy({ index: 21 + i, slot: 17 + i, card: 17 + i, label: `Box 3, Section 2, Card ${17 + i}`, capture_id: `cap-${'abcd'[i]}` }),
   )
-  return walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 3, copies })] })])
+  return walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 3, copies, ...take })] })])
 }
 
 /* Two picks, one copy each, so a remounted walk can have a first pick whose only copy is already sold. */
@@ -9435,7 +9450,7 @@ const OFF_WALK_WRITES: readonly {
   {
     which: 'a line is closed as not shipping',
     path: '/orders/close',
-    options: () => ({ orders: noCopiesLineOrder() }),
+    options: () => ({ orders: noCopiesLineOrder(true), walkPlan: besideGonePlan() }),
     ready: async (page) => {
       await openManage(page)
       return page.locator('.orders-standdown').first().getByRole('button', { name: /It Isn.t Shipping/ })
@@ -9494,7 +9509,7 @@ const OFF_WALK_WRITES: readonly {
 
 for (const write of OFF_WALK_WRITES) {
   test(`after ${write.which}, the walk reads its plan again`, async ({ page }) => {
-    const wire = await open(page, { ...write.options(), walkPlan: threeCopyPlan() })
+    const wire = await open(page, { walkPlan: threeCopyPlan(), ...write.options() })
     let plans = 0
     await page.route(/\/orders\/walk-plan$/, async (route) => {
       plans += 1
@@ -9710,6 +9725,43 @@ test('the Already Sent It legend does not say the copy left through a sale', asy
   const legend = page.locator('.orders-manage-sheet .orders-manage-legend')
   await expect(legend.locator('dt', { hasText: 'Already Sent It' }), 'control: the legend explains the press').toBeVisible()
   await expect(legend.locator('dt', { hasText: 'Already Sent It' }).locator('+ dd'), 'true of a retired card too').toHaveText('The copy was already sent. Nothing is marked sold twice.')
+})
+
+/* The plan lists copies of the card the orders read calls gone, so its line offers no press. A refused hand fill keeps the
+   legend as it was pressed, also when the next read drops no line. */
+test('a card the walk finds again is named by no stand-down legend, before and after a refused hand fill', async ({ page }) => {
+  const sunrise = { ...line().line, sku: SIBLING_SKU, name: 'Sunrise' }
+  const row = order().progress[0]!
+  let filled = false
+  const orders = (): OrdersPayload => {
+    const gone = line({ reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, sold: 3, picks: [] })
+    const unseen = line({ sku: SIBLING_SKU, reason: 'sku_unseen', fulfilled: filled ? 1 : 0, outstanding: filled ? 0 : 1, on_hand: 0, picks: [], line: sunrise })
+    return payloadOf(
+      [order({ wanted: 2, lines: [gone.line, sunrise], progress: [row, { ...row, sku: SIBLING_SKU }] })],
+      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: filled ? 1 : 2, lines: [gone, unseen] }],
+    )
+  }
+  await open(page, { orders, walkPlan: threeCopyPlan() })
+  await page.route(/\/orders\/fill$/, async (route) => {
+    filled = true
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'over_fulfilled', message: 'That line is already filled.' } }),
+    })
+  })
+  await walkTakesKeys(page)
+  await openManage(page)
+  const sheet = page.locator('.orders-manage-sheet')
+  const gonePress = sheet.locator('.orders-manage-legend dt', { hasText: 'Already Sent It' })
+  const byHand = sheet.locator('.orders-manage-legend dt', { hasText: 'Shipped These by Hand' })
+  await expect(byHand, 'control: the legend explains the press that is drawn').toBeVisible()
+  await expect.soft(gonePress, 'the legend names no press for the card found again').toHaveCount(0, { timeout: 2000 })
+
+  await sheet.getByRole('button', { name: /by hand/i }).click()
+  await expect(sheet.locator('.bn-notice'), 'control: the sheet says the refusal').toHaveCount(1)
+  await expect(byHand, 'control: the legend stays as it was pressed').toBeVisible()
+  await expect.soft(gonePress, 'after the refusal it still names no press for that card').toHaveCount(0, { timeout: 2000 })
 })
 
 /* A FINAL REFUSAL SPENDS EVERY UNDO OF THAT SALE: the earlier failed undo's toast stays on screen, and its Undo could only
