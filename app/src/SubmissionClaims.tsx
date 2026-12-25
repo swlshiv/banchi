@@ -26,7 +26,7 @@ import './SubmissionClaims.css'
  * component draws NOTHING when no claim is live, which is the state it is in almost always. A
  * route for that would be a nav item leading to an empty page. It belongs on `#/runs` because
  * that is where the press that makes a claim lives and where the run holding one is watched:
- * the refusal an operator meets says "watch that run, or unlock its cards", and both of those
+ * the refusal an operator meets says "watch that run, or release its cards", and both of those
  * are one screen.
  *
  * THE FREE COUNT COMES BEFORE THE CONTROL THAT FIRES, which is the box photo reclaim's shape

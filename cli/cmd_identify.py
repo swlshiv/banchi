@@ -2370,11 +2370,11 @@ def _run(args, say) -> int:
     # can process 678 cards and send 214, and nothing before this recorded that 214 anywhere
     # a caller could read without opening `identifications.json`. `to_send` is already final
     # here: the claim negotiation above (D174) has already narrowed it against cards another
-    # run banked in the meantime, so this is the same list that is about to be billed, not an
-    # earlier guess at it.
+    # run banked in the meantime. The list is not what was billed: it also holds cards the free
+    # reader matched and cards that were never sent (D188).
     #
     # WRITTEN BEFORE ANYTHING IS SUBMITTED, like `scope` above: a run that dies mid-batch
-    # still records what it was over. It is the cost record and not the run's card list:
+    # still records what it was over. It is not the run's card list:
     # `--run <name>` reads `Run.answered_keys`.
     # A resume keeps the first send's record: it names the cards this run is over.
     # Written with the pruned `unconfirmed` below, so an early return cannot lose a send that may be billed.

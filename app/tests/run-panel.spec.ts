@@ -1610,8 +1610,8 @@ test('a live claim on these cards blocks the confirm rather than racing it', asy
   await expect(page.locator('.run-button-money')).toHaveCount(0)
   const quote = page.locator('.run-quote')
   await expect(quote).toContainText('already paying to read 3 of these cards')
-  /* The way out it names is the claims panel's own word, unlock. */
-  await expect(quote).toContainText('Watch that run, or unlock its cards if it has stopped.')
+  /* The way out it names is the word on the claims panel's own button. */
+  await expect(quote).toContainText('Watch that run, or release its cards if it has stopped.')
   await expect(quote).toContainText('2026-08-24-box9-01')
   /* AND THE COUNT IS ON THE LINE, because two cards is a double-click and four hundred is a
      different mistake — which is the figure D174 put on the row for exactly this reason. */

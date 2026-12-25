@@ -1321,7 +1321,7 @@ export function RunsComposer({
                         <p className="run-step-fine">
                           The cards that run answered, read again at the reading you choose next. Useful when a
                           photograph was replaced or a reading was too small to be trusted. A run that sent
-                          nothing gives the cards it was about to send.
+                          nothing gives the cards it recorded for that send, if it recorded any.
                         </p>
                       </>
                     )}
@@ -1786,7 +1786,7 @@ export function RunsComposer({
                 >
                   {/* The title already counts a starting read's cards. */}
                   {quote.claimed.receipts.length > 0
-                    ? `${quote.claimed.sentence}. Watch that run, or unlock its cards if it has stopped.`
+                    ? `${quote.claimed.sentence}. Watch that run, or release its cards if it has stopped.`
                     : 'Watch that run.'}
                 </Notice>
               ) : quote.total.to_send === 0 ? (
