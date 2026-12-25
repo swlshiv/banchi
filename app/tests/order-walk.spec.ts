@@ -2246,39 +2246,69 @@ for (const [where, movedAway] of [['', () => movedCopyA(false)], [' whose new pl
   })
 }
 
-test('a renamed box renames the head of the stop the walk holds', async ({ page }) => {
-  let elsewhere = false
+/* A sold copy is in no later read, so the walk holds its place, and says it under the names the newest read gives. */
+test('a renamed box and section rename the head of the stop the walk holds, and its sold row', async ({ page }) => {
+  let sold = false
+  let renamed = false
+  const names = () => (renamed ? { box_name: 'Vintage', section_name: 'Promos' } : { box_name: 'RB Epics', section_name: 'Rares' })
+  const onHand = () =>
+    [21, 22]
+      .filter((index) => !(sold && index === 21))
+      .map((index) => walkPlanCopy({ index, capture_id: index === 21 ? CID_A : CID_B, place: names() }))
   await open(page, {
-    plan: () =>
-      elsewhere
-        ? walkPlanOf([
-            walkPlanStop({ box_name: 'Vintage', takes: [walkPlanTake({ copies: [walkPlanCopy({ place: { box_name: 'Vintage' } })] })] }),
-          ])
-        : walkPlanOf([walkPlanStop()]),
+    plan: () => walkPlanOf([walkPlanStop({ ...names(), takes: [walkPlanTake({ wanted: onHand().length, copies: onHand() })] })]),
+    orders: () => oneOpenOrder(0, sold ? 1 : 2),
+    cards: (): Record<string, object> =>
+      Object.fromEntries(onHand().map((copy) => [copy.key, { ...WALK_CARD, index: copy.place.index, cid: copy.cid, capture_id: copy.capture_id, place: copy.place }])),
+    onPull: () => {
+      sold = true
+    },
   })
-  await expect(walkHeads(page)).toContainText('RB Epics')
+  const row = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
+  await expect(row, 'control: the row names the section').toContainText('Rares')
+  await row.getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(row.getByRole('button', { name: /^Undo/ }), 'control: the sale has landed').toBeEnabled()
 
-  elsewhere = true
+  renamed = true
   await returnRead(page)
   await expect(walkHeads(page), 'the head carries the name the store gives the box now').toContainText('Vintage')
+  await expect(walkHeads(page), 'control: the head carries the section’s new name').toContainText('Promos')
+  await expect.soft(row, 'the sold row names the section as the head does').toContainText('Promos', { timeout: 2000 })
+  await expect.soft(row, 'the sold row names the box as the head does').toContainText('Vintage', { timeout: 2000 })
 })
 
 /* The row kept for Undo lists no unsold copy, so its head's name comes from the rest of the answer that names the box. */
-test('a renamed box renames the head of the stop kept for a sold row', async ({ page }) => {
-  const [first] = twoStopTwoSkuPlan().stops
-  const other = (box_name: string) =>
+test('a renamed box and section rename the head of the stop kept for a sold row, and the row', async ({ page }) => {
+  const [epics] = twoStopTwoSkuPlan().stops
+  const first = {
+    ...epics!,
+    section_name: 'Rares',
+    takes: epics!.takes.map((take) => ({ ...take, copies: take.copies.map((copy) => ({ ...copy, place: { ...copy.place, section_name: 'Rares' } })) })),
+  }
+  /* The other card has a spare in the sold copy's section, so the new read names that section. */
+  const other = (box_name: string, section_name: string) =>
     walkPlanStop({
       key: 'box/3/section/4',
       section: 4,
       order: 2,
       box_name,
-      takes: [walkPlanTake({ sku: SKU_B, name: 'Tricksy Tentacles', number_display: '008', copies: [walkPlanCopy({ box: 3, index: 40, capture_id: CID_B, cid: CID_B, key: '3/40', card: 30, place: { section: 4, box_name } })] })],
+      takes: [
+        walkPlanTake({
+          sku: SKU_B,
+          name: 'Tricksy Tentacles',
+          number_display: '008',
+          copies: [
+            walkPlanCopy({ box: 3, index: 40, capture_id: CID_B, cid: CID_B, key: '3/40', card: 30, place: { section: 4, box_name } }),
+            walkPlanCopy({ box: 3, index: 41, capture_id: cidOf('d'), key: '3/41', card: 31, place: { section_name, box_name }, here: false }),
+          ],
+        }),
+      ],
     })
   /* A card the walk does not hold, so the walk takes the new plan. */
-  const after = walkPlanOf([other('Vintage'), dragoniteStop()])
+  const after = walkPlanOf([other('Vintage', 'Promos'), dragoniteStop()])
   const sold = new Set<string>()
   await open(page, {
-    plan: () => (sold.has(SKU) ? after : walkPlanOf([first!, other('RB Epics')])),
+    plan: () => (sold.has(SKU) ? after : walkPlanOf([first, other('RB Epics', 'Rares')])),
     orders: () => ordersSold([{ number: ORDER_NUMBER, cards: [[SKU, 'Volcanion'], [SKU_B, 'Tricksy Tentacles']] }], sold),
     /* The store lists no sold copy: a card still on hand would read as the sale taken back elsewhere. */
     cards: (): Record<string, object> => (sold.has(SKU) ? {} : { '3/21': WALK_CARD }),
@@ -2295,6 +2325,10 @@ test('a renamed box renames the head of the stop kept for a sold row', async ({ 
   await expect(walkHeads(page).filter({ hasText: 'Section 4' }), 'control: the answer names the box Vintage now').toContainText('Vintage')
   await expect(walkLines(page).filter({ hasText: 'Dragonite' }), 'control: the walk holds the new plan').toBeVisible()
   await expect.poll(async () => (await walkHeads(page).allTextContents()).join(' | '), { message: 'the kept stop carries the name the store gives the box now', timeout: 2000 }).toMatch(/Vintage\W*Section 2/)
+  await expect(walkHeads(page).filter({ hasText: 'Section 2' }), 'control: the kept head carries the section’s new name').toContainText('Promos')
+  /* The walk stands on the new plan's card until the kept line is pressed. */
+  await walkLines(page).filter({ hasText: 'Volcanion' }).locator('.orders-walk-press').click()
+  await expect(row, 'the sold row names the section as the head does').toContainText('Promos', { timeout: 2000 })
 })
 
 /* A copy with no label is one of two things, as the server sends them. Pooled (`located: false`) is known, and its key
@@ -2307,6 +2341,7 @@ const NO_LABEL = [
     pooled: false,
     says: /place unknown/i,
     back: /is back, place unknown\./,
+    already: /Another screen already undid it\. Its place is unknown\./,
   },
   {
     title: 'a pooled walk copy is named pooled with its key on the presses, the photograph and both toasts, never "place unknown"',
@@ -2314,6 +2349,7 @@ const NO_LABEL = [
     pooled: true,
     says: /pooled, 3\/21/,
     back: /is back, pooled, 3\/21\./,
+    already: /Another screen already undid it\. It is pooled, 3\/21\./,
   },
 ]
 
@@ -2321,7 +2357,22 @@ for (const shape of NO_LABEL) {
   test(shape.title, async ({ page }) => {
     const copy = walkPlanCopy({ label: null, card: null, slot: null, place: { ...shape.place, section: null, section_start: null as unknown as number, fraction: null, box_total: 0 } })
     const stop = walkPlanStop({ takes: [walkPlanTake({ copies: [copy] })], ...(shape.pooled ? { pooled: true, box: null, section: null } : {}) })
-    await open(page, { plan: walkPlanOf([stop]), orders: oneOpenOrder(0, 1), cards: { '3/21': { ...WALK_CARD, place: copy.place } } })
+    let elsewhere = false
+    let sold = false
+    /* From the second half on, the reads follow the sale: a plan that still lists a sold copy drops its Undo. */
+    const gone = () => elsewhere && sold
+    await open(page, {
+      plan: () => walkPlanOf(gone() ? [] : [stop]),
+      orders: oneOpenOrder(0, 1),
+      cards: (): Record<string, object> => (gone() ? {} : { '3/21': { ...WALK_CARD, place: copy.place } }),
+      onPull: () => {
+        sold = true
+      },
+      onUndo: () => {
+        sold = false
+      },
+      refuse: (body) => (body.undo === true && elsewhere ? { status: 409, code: 'pull_not_recorded', message: 'That pull is no longer recorded.' } : null),
+    })
     const asPlace = /\b\d+\/\d+\b|\bindex \d+/i
     const row = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
     const sale = row.getByRole('button', { name: /^Mark Sold/ })
@@ -2355,6 +2406,15 @@ for (const shape of NO_LABEL) {
     const undone = page.locator('.bn-toast', { hasText: 'Pull undone' })
     await expect(undone, 'control: the undo is said').toBeVisible()
     expect.soft(await undone.innerText(), 'the undo toast says the card is back, and where').toMatch(shape.back)
+
+    /* The same Undo, once another screen has put the copy back first. */
+    elsewhere = true
+    await sale.click()
+    await expect(undo, 'control: the second sale has landed').toBeEnabled()
+    await undo.click()
+    const already = page.locator('.bn-toast', { hasText: 'Already undone' })
+    await expect(already, 'control: the undo is answered as already undone').toBeVisible()
+    expect.soft(await already.innerText(), 'it says who undid it, then where the card is').toMatch(shape.already)
   })
 }
 
@@ -5120,21 +5180,28 @@ for (const width of [820, 1440]) {
 }
 
 /* The sale that finishes a walk is his own press too: the walk column keeps its height through the Done state, and the
- * buyer list under it stays where it was (D313). */
+ * buyer list under it stays where it was, under the column and in the window of a page scrolled to the walk (D313). */
 for (const width of [820, 1440]) {
   test(`the sale that finishes a walk keeps the walk column's height and the buyer list's top, at ${width}`, async ({ page }) => {
-    await setViewport(page, { width, height: 900 })
+    await setViewport(page, { width, height: 1000 })
     const { sell } = await openClosingWalk(page, ['Ada Lovelace', 'Ben Franklin'])
     await sell()
     await expect(page.locator('.orders-buyerchip-text'), 'control: one card is left').toContainText('1 card to pick')
     await settleMotion(page)
+    /* The page is scrolled to the walk, and the press is in view, so the click scrolls nothing by itself. */
+    await page.locator('.orders-walk').evaluate((el) => el.scrollIntoView({ block: 'start' }))
+    await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).first().scrollIntoViewIfNeeded()
     await afterPaint(page)
+    expect(await page.evaluate(() => window.scrollY), 'control: the page is scrolled').toBeGreaterThan(0)
+    const inWindow = () => page.evaluate(() => Math.round(document.querySelector('.orders-buyers')!.getBoundingClientRect().top))
+    const stood = await inWindow()
     await watchColumn(page)
     await sell()
     await expect(page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' }), 'control: the walk is done').toBeVisible()
     await settleMotion(page)
     await afterPaint(page)
     await expect(page.locator('.orders-buyers'), 'control: the buyer list is drawn').toBeVisible()
+    expect.soft(await inWindow(), 'the buyer list stands where it stood in the window').toBe(stood)
     expect(await columnFrames(page), 'across the finishing sale, frame by frame, the column keeps its height and the list its top').toHaveLength(1)
   })
 }
