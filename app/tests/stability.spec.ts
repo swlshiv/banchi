@@ -1391,7 +1391,15 @@ test('at 820 the offline banner leaves the last lines of a long page reachable',
     return found
   })
   expect(under, 'at the end of the page the banner still covers these words').toEqual([])
+  /* The server comes back with the window standing in the banner's room: nothing moves, and the room goes once he scrolls clear. */
+  const view = page.locator('.bn-view')
+  const stands = () => view.evaluate((el) => ({ scroll: window.scrollY, top: el.getBoundingClientRect().top }))
+  const before = await stands()
   await serverBack(page)
+  await afterPaint(page)
+  expect(await stands(), 'the page moved when the banner went').toEqual(before)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(view, 'the room stays after the scroll has cleared it').toHaveCSS('padding-bottom', '0px')
 })
 
 /* Each failed try answers with the same toast after the pressed one has faded. It takes that one's place, so the press
