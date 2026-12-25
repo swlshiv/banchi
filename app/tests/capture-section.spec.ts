@@ -3218,7 +3218,13 @@ test('an S with no answer and a card behind it, in a section of twelve cards: th
   await expect(page.getByText('Start a new section?'), 'the question never comes back once the S has landed').toBeVisible()
 })
 
-for (const act of ['the same box chosen again', 'a divider undo', 'a held photo', 'a saved card and a held photo'] as const) {
+for (const act of [
+  'the same box chosen again',
+  'a divider undo',
+  'a held photo',
+  'a saved card and a held photo',
+  'a second S the store calls empty',
+] as const) {
   test(`an S with no answer keeps its note through ${act}`, async ({ page }) => {
     const wire = await open(page)
     await pickRares(page)
@@ -3235,7 +3241,25 @@ for (const act of ['the same box chosen again', 'a divider undo', 'a held photo'
       await expect.poll(() => wire.closes.length).toBe(1)
       await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
     } else if (act === 'the same box chosen again') await pickBox(page, 5)
-    else {
+    else if (act === 'a second S the store calls empty') {
+      // The first S was written, so the store finds its section empty.
+      await page.route(/\/boxes\/5\/sections/, (route) =>
+        route.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: { code: 'section_empty', message: 'That section holds nothing yet.' } }),
+        }),
+      )
+      const answered = page.waitForResponse(/\/boxes\/5\/sections/)
+      await page.keyboard.press('s')
+      await answered
+      await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+      await afterPaint(page)
+      await expect.soft(sectionNoteLine(page), 'the note does not say that the section was started').toContainText(
+        'The section was started already. Reload the page, then pick the new section.',
+      )
+      await expect.soft(page.locator('.capture-section'), 'a section is called empty').not.toContainText('is still empty')
+    } else {
       if (act === 'a saved card and a held photo') await captureLands(page, posts)
       await page.route(/\/capture$/, (route) =>
         route.fulfill({
