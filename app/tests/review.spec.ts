@@ -2651,7 +2651,7 @@ test('a stopped run’s held cards lead to the release, and the press comes back
  * "Why It Stopped" follows the stop and never the count of cards being read. */
 for (const line of [
   {
-    name: 'a paused reader, a run’s cards, a stopped run’s hold and cards set aside',
+    name: 'a stopped reader, a run’s cards, a stopped run’s hold and cards set aside',
     held: ['9/1', '9/2', '9/3'],
     over: { on: true, fault: 'it was busy for too long', aside: 2 },
     says: 'Stopped, trying again, Why It Stopped, 2 being read now, 1 held by a stopped run, 2 Set Aside',
