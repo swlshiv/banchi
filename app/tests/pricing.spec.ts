@@ -262,8 +262,9 @@ async function open(
     /** Land with NO run selected, which is the only state the picker is drawn in. The default
      *  route carries `?run=` and goes straight to the table. */
     noRun?: boolean
-    /** How many cards of each batch the worklist says wait in Review, asked at each read. */
-    queued?: () => number
+    /** How many cards of each batch the worklist says wait in Review, asked at each read. `undefined`: the store was not
+     *  read, so the worklist carries no count. Absent: none wait. */
+    queued?: () => number | undefined
     /** What `GET .../history` answers. `'refuse'` answers a named refusal, so the panel's
      *  failure arm is exercised against the same shape a real server sends. */
     history?: unknown | 'refuse'
@@ -379,8 +380,6 @@ async function open(
     /** Answers `POST /pricing/ticks`, one tick's press. Default: the server keeps it. A refusal names its code and message,
      *  and may wait on a promise, so a case can look at the row before the server answers. */
     ticks?: (body: Record<string, unknown>) => TickAnswer | Promise<TickAnswer>
-    /** Fails `GET /pipeline/runs` with a 503 once this settles, so a case can draw the screen before the failure lands. */
-    runsFailure?: Promise<unknown>
     /** `GET /pipeline/runs` answers a 503 while this says true. */
     runsDown?: () => boolean
     /** `GET /pricing` answers the save's own revision, `rev-2`, once a `PUT /pricing` is in the wire, as the server does.
@@ -836,7 +835,7 @@ async function open(
       collected: true,
       /* The last join queued none, so only the row's Review figure can say that a card waits. */
       counts: { skus: row.skus, cards_in: 3, queued_main: 0, queued_parked: 0 },
-      in_review: options.queued?.() ?? 0,
+      in_review: options.queued === undefined ? 0 : options.queued(),
       batch_ids: [],
       usage: {},
     })
@@ -928,8 +927,7 @@ async function open(
   })
 
   await page.route(/\/pipeline\/runs$/, async (route) => {
-    if (options.runsFailure !== undefined || options.runsDown?.() === true) {
-      await options.runsFailure
+    if (options.runsDown?.() === true) {
       return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The server said no.' } }) })
     }
     const listed = options.runs ?? [
@@ -14216,58 +14214,63 @@ test('a price save that fails on a row far down the list is said on screen', asy
   await expect(said.first(), 'the failed save is said where he can see it').toBeInViewport()
 })
 
-test('a batch list that could not be read stays said after a price saves', async ({ page }) => {
-  let fail = () => {}
-  const held = new Promise<void>((resolve) => (fail = resolve))
-  await open(page, { runsFailure: held })
-  await expect(field(page), 'precondition: the row is drawn before the batch read fails').toBeVisible()
-  fail()
+/* The warning that cards wait in Review counts off the worklist. A worklist whose store was not read carries no count,
+   and that is said rather than drawn as none waiting. */
+const UNREAD_REVIEW = 'Banchi could not read which cards wait in Review.'
+
+test('a Review count that could not be read stays said after a price saves', async ({ page }) => {
+  await open(page, { queued: () => undefined })
+  await expect(field(page), 'precondition: the row is drawn').toBeVisible()
   const slot = page.locator('.bn-status-slot')
-  await expect(slot, 'precondition: the failed read is said').toHaveText(/\S/)
-  const said = (await slot.innerText()).trim().split('\n')[0] as string
+  await expect(slot, 'a count the worklist does not carry is said').toContainText(UNREAD_REVIEW)
   const saved = page.waitForResponse((res) => res.request().method() === 'PUT')
   await field(page).fill('19.99')
   await field(page).press('Tab')
   await (await saved).finished()
   await twoFrames(page)
-  await expect(slot, 'the save did not read the batches again, so the failure still stands').toContainText(said)
+  await expect(slot, 'the save did not read the count again, so the line still stands').toContainText(UNREAD_REVIEW)
 })
 
-/* The warning that cards wait in Review comes off the batch list. A list that fails before the worklist lands must not
-   be wiped by that later good read. */
-const QUEUED_RUNS = [{ run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1, queued: 3 }]
-
-test('a batch list that failed ahead of the worklist is still said, and Try Again draws the Review warning', async ({ page }) => {
-  let down = true
-  const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
-  await open(page, { runs: QUEUED_RUNS, runsDown: () => down, pricingHold: listFailed })
-  await expect(field(page), 'precondition: the worklist landed after the batch list failed').toBeVisible()
-  const retry = page.locator('main.pricing').getByRole('button', { name: /try again/i })
-  await expect(retry, 'the failed batch list is wiped by the worklist, and the Review warning is lost in silence').toBeVisible()
-  down = false
-  await retry.click()
-  await expect(page.locator('main.pricing'), 'Try Again did not draw the Review warning').toContainText('3 cards wait in Review')
+test('a Review count that could not be read is said, and Try Again draws the Review warning', async ({ page }) => {
+  let waiting: number | undefined
+  await open(page, { queued: () => waiting })
+  await expect(field(page), 'precondition: the worklist landed with no count').toBeVisible()
+  const main = page.locator('main.pricing')
+  await expect(main, 'a count the worklist does not carry is said').toContainText(UNREAD_REVIEW)
+  waiting = 3
+  await main.getByRole('button', { name: /try again/i }).click()
+  await expect(main, 'Try Again did not draw the Review warning').toContainText('3 cards of this batch wait in Review.')
+  await expect(main, 'the line goes once the count is read').not.toContainText(UNREAD_REVIEW)
 })
 
-/* The Review warning is drawn with one batch loaded, so with two the failed batch list has nothing to stand for. */
-test('a batch list that failed with two batches loaded says nothing about Review, and the list stands', async ({ page }) => {
-  const two = [...QUEUED_RUNS, { run: '2026-08-30-box8-01', box: 8, box_name: 'Riftbound rares', skus: 1, queued: 0 }]
-  const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
+/* The Review warning is drawn with one batch loaded, so with two an unread count has nothing to stand for. */
+test('a Review count that could not be read with two batches loaded says nothing, and the list stands', async ({ page }) => {
+  const two = [
+    { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
+    { run: '2026-08-30-box8-01', box: 8, box_name: 'Riftbound rares', skus: 1 },
+  ]
   const worklist = page.waitForResponse((res) => /\/pipeline\/pricing/.test(res.url()))
-  await open(page, { runs: two, noRun: true, runsDown: () => true, pricingHold: listFailed })
-  expect((await (await worklist).json()).runs, 'precondition: two batches are loaded').toHaveLength(2)
-  await expect(field(page), 'the list stands, drawn after the batch list failed').toBeVisible()
+  await open(page, { runs: two, noRun: true, queued: () => undefined })
+  const loaded = ((await (await worklist).json()) as { runs: object[] }).runs
+  expect(loaded, 'precondition: two batches are loaded').toHaveLength(2)
+  expect(loaded.filter((row) => 'in_review' in row), 'precondition: neither batch carries a count').toEqual([])
+  await expect(field(page), 'the list stands').toBeVisible()
   await twoFrames(page)
   const main = page.locator('main.pricing')
-  await expect(main, 'the Review warning is not drawn with two batches, so its failed read is not said').not.toContainText('could not read which cards wait in Review')
+  await expect(main, 'the Review warning is not drawn with two batches, so its unread count is not said').not.toContainText(UNREAD_REVIEW)
   await expect(main.getByRole('button', { name: /try again/i }), 'no Try Again for a warning that is not drawn').toHaveCount(0)
   await expect(page.locator('.bn-status-slot'), 'no empty band stands above the list').toHaveCount(0)
 })
 
-test('a batch list that answers draws the Review warning with no retry',async ({ page }) => {
-  await open(page, { runs: QUEUED_RUNS })
-  await expect(page.locator('main.pricing')).toContainText('3 cards wait in Review')
-  await expect(page.locator('main.pricing').getByRole('button', { name: /try again/i })).toHaveCount(0)
+test('a batch list that could not be read takes nothing from the Review warning', async ({ page }) => {
+  const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
+  await open(page, { queued: () => 3, runsDown: () => true })
+  await listFailed
+  await expect(field(page), 'precondition: the row is drawn').toBeVisible()
+  await twoFrames(page)
+  const main = page.locator('main.pricing')
+  await expect(main, 'the warning counts off the worklist').toContainText('3 cards of this batch wait in Review.')
+  await expect(main.getByRole('button', { name: /try again/i }), 'nothing on the screen waits for the batch list').toHaveCount(0)
 })
 
 /* The server refuses a hold whose alert price is not a number only when a send reads it, and then every send of that card is refused. */
