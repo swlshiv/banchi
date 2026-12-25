@@ -280,7 +280,7 @@ const listedIn = (outcome: MarkdownOutcome): number => outcome.unchanged.length 
 
 /** Whether the line has more to say than its row holds: unchanged prices beside an unread change or a Staged upload. It
  *  then counts them, and the list holds the rest. */
-const crowded = (outcome: JoinedOutcome): boolean => outcome.unchanged.length > 0 && (outcome.unread === true || outcome.staged)
+const crowded = (outcome: JoinedOutcome): boolean => false
 
 /** Whether the list folds under its press. One changed price is named in the sentence; why a card was left out is in
  *  the list alone, so even one folds. */

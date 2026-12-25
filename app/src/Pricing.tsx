@@ -4139,6 +4139,12 @@ export function Pricing() {
     result.took !== null &&
     check.outcome !== null &&
     ((result.of !== null && result.took < result.of) || check.outcome.unchanged.length > 0 || check.outcome.staged)
+  /* THE PRESS'S OWN LINE, DRAWN AGAIN FROM WHAT THE SEND WROTE, until the check after the wait speaks for it. */
+  const stayedHere = (leftBehind ?? []).filter((row) => row.here)
+  const reloaded: PressResult | null =
+    stamp !== null && closed === 'published' && !liveBusy && readPushed !== null && !readPushed.outcome && stayedHere.length > 0 && typeof readPushed.accepted === 'number'
+      ? { stamp, press: 'sending', wrote: true, took: readPushed.accepted, of: readPushed.rows, restAfter: null, rows: stayedHere }
+      : null
   const trouble =
     sendHeld ? (
       <Retry
@@ -4220,12 +4226,6 @@ export function Pricing() {
         : took < asked
           ? `TCGplayer took ${took} of ${count(asked, 'price')} at ${wentAt}.`
           : `These prices were sent at ${wentAt}.`
-  /* THE PRESS'S OWN LINE, DRAWN AGAIN FROM WHAT THE SEND WROTE, until the check after the wait speaks for it. */
-  const stayedHere = (leftBehind ?? []).filter((row) => row.here)
-  const reloaded: PressResult | null =
-    stamp !== null && closed === 'published' && !liveBusy && readPushed !== null && !readPushed.outcome && stayedHere.length > 0 && typeof readPushed.accepted === 'number'
-      ? { stamp, press: 'sending', wrote: true, took: readPushed.accepted, of: readPushed.rows, restAfter: null, rows: stayedHere }
-      : null
   const says =
     closed === 'published' && liveBusy
       ? 'Reading what is live at TCGplayer…'
