@@ -68,6 +68,7 @@
 /* The live segment breathes on the kit dot's own period, so the pill beside it never drifts out of phase. */
 .runs-stagebar > span[data-state='live'] { background: var(--bn-live); animation: bn-breathe var(--bn-t-pulse) var(--bn-ease-loop) infinite; }
 .runs-stagebar-done > span[data-state='done'] { background: var(--bn-ok); }
+.runs-stagebar-warn > span[data-state='done'] { background: var(--bn-warn); }
 .runs-pill-live .bn-dot { width: 6px; height: 6px; }
 
 /* ---- log well ------------------------------------------------------------- */

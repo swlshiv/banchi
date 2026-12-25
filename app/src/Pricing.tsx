@@ -2749,7 +2749,7 @@ export function Pricing() {
         setNote(
           missing.length === 0
             ? null
-            : { sku: '', text: `${missing.length} of ${copyRows.length} rows ${missing.length === 1 ? 'has no price in that column and was' : 'have no price in that column and were'} left alone.` },
+            : { sku: '', text: `${missing.length} of ${copyRows.length} ${copyRows.length === 1 ? 'row' : 'rows'} ${missing.length === 1 ? 'has no price in that column and was' : 'have no price in that column and were'} left alone.` },
         )
         return
       }
@@ -2763,7 +2763,7 @@ export function Pricing() {
       writeBulk(
         moving.map((row) => ({ row, price: row.presets[key] as string })),
         `${moving.length} ${moving.length === 1 ? 'row' : 'rows'} priced, ${chosen.label}`,
-        missing.length === 0 ? 'Every row you had not answered.' : `${missing.length} have no price in that column.`,
+        missing.length === 0 ? 'Every row you had not answered.' : `${missing.length} ${missing.length === 1 ? 'has' : 'have'} no price in that column.`,
       )
       setNote(null)
     },

@@ -184,9 +184,11 @@ export function whenLabel(iso: string | null | undefined): string {
 export function StageBar({ stage, className }: { readonly stage: Stage; readonly className?: string }) {
   const done = stage.filled >= STAGES.length
   const says = `${stage.label} (${Math.min(stage.filled, STAGES.length)} of ${STAGES.length} stages done)`
+  /* A full bar in the warn tone: the run is over, and it did not do what it was for. */
+  const finish = !done ? '' : stage.tone === 'warn' ? 'runs-stagebar-warn' : 'runs-stagebar-done'
   return (
     <span
-      className={['runs-stagebar', done ? 'runs-stagebar-done' : '', className ?? ''].filter(Boolean).join(' ')}
+      className={['runs-stagebar', finish, className ?? ''].filter(Boolean).join(' ')}
       role="img"
       aria-label={says}
       title={`${says}. Stages: ${STAGE_WORDS}.`}

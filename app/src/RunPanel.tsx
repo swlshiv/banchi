@@ -308,8 +308,10 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
           '\u00a0'
         ) : freeRun(detail) ? (
           'Free'
-        ) : (
+        ) : (detail.already_answered ?? 0) > 0 && detail.batch_ids.length === 0 ? (
           'Nothing spent — every card was already cached'
+        ) : (
+          'Nothing spent'
         )
       ) : (
         <>
@@ -567,6 +569,11 @@ const NO_REASON = 'The read stopped before anything was sent.'
 
 const theseCards = (n: number) => (n === 1 ? 'this card' : 'these cards')
 
+/* What a run says where it saved no answer at all, in the place of any word of saved answers. */
+const noAnswerSaid = (detail: RunDetail) => `No answer came back for ${theseCards(cardsSent(detail) ?? 2)}.`
+
+const READ_WHAT_WAITS = 'Press Identify to read what still waits.'
+
 const cardsOf = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
 
 /** Whether the server knows that no card of this run still waits for a read: a later one took them all. */
@@ -602,11 +609,13 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
     ? out === 1 ? 'its answer is no longer kept' : 'their answers are no longer kept'
     : out === 1 ? 'its answer cannot be collected here' : 'their answers cannot be collected here'
   const said = [
-    saved === 0
-      ? 'The answers that came back are saved.'
-      : saved === 1
-        ? 'The answer for 1 card is saved.'
-        : `The answers for ${cardsOf(saved)} are saved.`,
+    detail.saved_answers === 0
+      ? noAnswerSaid(detail)
+      : saved === 0
+        ? 'The answers that came back are saved.'
+        : saved === 1
+          ? 'The answer for 1 card is saved.'
+          : `The answers for ${cardsOf(saved)} are saved.`,
     out > 0 ? `${cardsOf(out)} ${out === 1 ? 'was' : 'were'} sent${sentOn}, and ${lost}.` : '',
     unsure > 0 ? `The send for ${cardsOf(unsure)} was not confirmed.` : '',
     /* The age is said once. */
@@ -713,6 +722,9 @@ function RunBecame({
         ? ` The send for ${cardsOf(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again and may be billed.`
         : ''
     const waited = minutesSince(detail.collecting_since)
+    /* A run with no card to join says what became of it on the line below the step. */
+    const noneSaved = saved === 0 && detail.nothing_to_join !== true
+    const cameBack = saved === 0 ? noAnswerSaid(detail) : 'The answers that came back are saved.'
     const shown = savedHere
       ? 'saved'
       : collecting
@@ -738,14 +750,25 @@ function RunBecame({
         (back > 0 ? `, so ${back === 1 ? 'that one goes' : `those ${count(back)} go`} back to waiting.` : '.') +
         (freed ||
           (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : '')),
-      held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
+      held: `${cameBack} The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
       elsewhere: ELSEWHERE_SAID,
-      finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
+      finish: `${cameBack} Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
       stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
       waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
       long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.`,
       /* A run that wrote no card claims no saved answer: the line below the step says what happened. */
-      saved: `${detail.nothing_written === true ? '' : `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved. `}Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
+      saved: [
+        noneSaved
+          ? noAnswerSaid(detail)
+          : saved === 0 || detail.nothing_written === true
+            ? ''
+            : `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved.`,
+        'Nothing new was sent.',
+        left > 0 ? leftSaid(left) : '',
+        noneSaved ? READ_WHAT_WAITS : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     }
     const pressed = collecting || busy
     return (
@@ -756,7 +779,7 @@ function RunBecame({
               Collect Answers
             </Button>
           </div>
-          <div className="runs-became-state" {...off(shown !== 'saved' || detail.nothing_written === true)}>
+          <div className="runs-became-state" {...off(shown !== 'saved' || saved === 0 || detail.nothing_written === true)}>
             <Pill tone="ok" icon="check">
               Answers saved
             </Pill>
@@ -776,9 +799,13 @@ function RunBecame({
 
   const failed = detail.phase === 'failed'
   if (!failed && !detail.live) {
-    if (detail.collected && (detail.left_waiting ?? 0) > 0) {
-      return <p className="runs-step-lede">{leftSaid(detail.left_waiting ?? 0)}</p>
+    const left = detail.left_waiting ?? 0
+    /* A sent run that saved nothing says so on every visit, not only after the press that collected it. */
+    if (detail.collected && detail.saved_answers === 0 && detail.batch_ids.length > 0 && detail.nothing_to_join !== true) {
+      const said = [noAnswerSaid(detail), left > 0 ? leftSaid(left) : '', READ_WHAT_WAITS].filter(Boolean).join(' ')
+      return <p className="runs-step-lede">{said}</p>
     }
+    if (detail.collected && left > 0) return <p className="runs-step-lede">{leftSaid(left)}</p>
     /* AN UNCONFIRMED SEND WITH NO BATCH says so here: the pill that says it is hidden on a narrow screen.
        A release does not settle what the service took, so a released send keeps the same words and press. */
     const unsure = detail.unconfirmed || detail.released || 0
@@ -1585,7 +1612,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           <div
             className="bn-panel runs-detail-panel"
             key={detail.run}
-            data-reconciled={stage !== null && stage.step === 4 ? 'true' : undefined}
+            data-reconciled={stage !== null && stage.step === 4 ? stage.tone : undefined}
             data-loading={loading ? 'true' : undefined}
             aria-busy={loading ? 'true' : undefined}
           >
