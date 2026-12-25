@@ -4431,7 +4431,7 @@ for (const at of [
   {
     name: 'one run',
     runs: [waitingRun('2026-09-12-box2-01', '09:05', 2)],
-    says: 'Open their run on Runs and press it under Match.',
+    says: 'Open their run on Runs and press Join Again under Match.',
     press: 'Open Run of Sep 12',
     href: '#/runs?run=2026-09-12-box2-01&step=join',
   },
@@ -4439,21 +4439,21 @@ for (const at of [
     /* Made at 6:16 PM Central on Dec 14: the name holds the next day. */
     name: 'one run made in the Central evening',
     runs: [{ run: '2026-12-15-box2-01', created_at: '2026-12-15T00:16:00+00:00', cards: 2 }],
-    says: 'Open their run on Runs and press it under Match.',
+    says: 'Open their run on Runs and press Join Again under Match.',
     press: 'Open Run of Dec 14',
     href: '#/runs?run=2026-12-15-box2-01&step=join',
   },
   {
     name: 'three runs, two of one day',
     runs: [waitingRun('2026-09-13-box2-01', '10:00', 1), waitingRun('2026-09-12-box2-02', '15:30', 2), waitingRun('2026-09-12-box2-01', '09:05', 1)],
-    says: 'Open Runs lists the runs that wait first. Press Join Again under Match in each.',
+    says: 'Open Runs shows the waiting runs at the top. Press Join Again under Match in each.',
     press: 'Open Runs',
     href: RUNS_LIST,
   },
   {
     name: 'five runs',
     runs: [15, 14, 13, 12, 11].map((day) => waitingRun(`2026-09-${day}-box2-01`, '09:05', 1)),
-    says: 'Open Runs lists the runs that wait first. Press Join Again under Match in each.',
+    says: 'Open Runs shows the waiting runs at the top. Press Join Again under Match in each.',
     press: 'Open Runs',
     href: RUNS_LIST,
   },

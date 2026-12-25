@@ -12034,6 +12034,30 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                 f"by the {route} route, a card that slid into a place takes no choice of the card removed from it",
             )
 
+        # A GAME WITH NO CATALOG: a join holds the card out, so no press gives it a product and no count holds it.
+        with isolated_home():
+            run_dir = waiting_run()
+            join(run_dir)
+            checks.equal(_held_card("3/1").sku, normal, f"by the {route} route, the join bound the card (control)")
+            if route == "card":
+                said = capture_server.do_put_card(3, 1, {"game": "misc", "cid": cid_at(3, 1)})
+            else:
+                said = capture_server.do_put_box_claims(3, {"indices": [1], "game": "misc", "cid": [cid_at(3, 1)]})
+            moved = _held_card("3/1")
+            checks.equal((moved.game, moved.sku), ("misc", None), f"by the {route} route, it is now misc with no product (control)")
+
+            def row_count(run_dir=run_dir) -> int:
+                return pipeline_routes._summary(run_dir, pipeline_routes._box_names()).get("join_again")
+
+            checks.equal(
+                (said["join_again"], row_count()), (0, 0),
+                f"by the {route} route, a card corrected to a game with no catalog is in no Join Again count",
+            )
+            checks.equal(
+                (claim_corrected(route, "reverse_holo"), row_count()), (1, 1),
+                f"by the {route} route, a card of a catalogued game beside it still counts",
+            )
+
         # THE RECEIPT SAYS THE NUMBER OF THE RUN'S ROW, a card left waiting by an earlier correction too.
         with isolated_home():
             run_dir = waiting_run()
