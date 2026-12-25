@@ -4111,7 +4111,7 @@ export function CaptureScreen() {
         setFlash((prev) => prev + 1)
         if (card.created) setCaptureTick((prev) => prev + 1)
         // A new card saved, so the camera sends new pictures: the word about a repeated one is over.
-        if (card.created) setRefusedPicture(null)
+        if (card.created) void 0
         setUndoNote(null)
         // A saved card ends the word that a section is still empty.
         if (onScreen) setSectionNote((note) => (note?.quiet === true && note.removed === undefined ? null : note))
@@ -6595,7 +6595,6 @@ export function CaptureScreen() {
                     if (halt !== null) carryPassed()
                     setStallsSpent(motionDiag?.stalled ?? 0)
                     setDeclined(0)
-                    setRefusedPicture(null)
                     setCaughtUp(false)
                     setAtS({ all: 0, stalls: 0, stop: 0, refused: false })
                     setSectionNote((note) => (note?.before ? { ...note, before: 0 } : note))
