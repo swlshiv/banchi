@@ -7608,7 +7608,7 @@ type OpenOptions = NonNullable<Parameters<typeof open>[1]>
  *  one list is opened here with one read of the rows `read` names (one listing by default). The read is taken a minute ago, so the
  *  chips carry their counts. `open` is the options of `open` above, for a case that needs a worklist of its own. The read lands
  *  beside the worklist because the hash changes after the first load, which is how a visit comes back to the screen. */
-async function openLiveWithRead(page: Page, options: { open?: OpenOptions; read?: Record<string, unknown>[] } = {}): Promise<Wire[]> {
+async function openLiveWithRead(page: Page, options: { open?: OpenOptions; read?: Record<string, unknown>[]; stamped?: boolean } = {}): Promise<Wire[]> {
   const wire = await open(page, options.open)
   const read = options.read ?? [readRow()]
   const offered = read.filter((one) => one['standing'] === 'offered').length
@@ -7635,12 +7635,48 @@ async function openLiveWithRead(page: Page, options: { open?: OpenOptions; read?
     ),
   )
   await page.route(/\/pipeline\/trends-saved$/, (route) => route.fulfill(json({ skus: {}, note: null })))
-  await page.goto('/#/pricing')
+  /* `stamped` opens the read itself, by its stamp: the live listings alone, with no price proposed in a field. */
+  await page.goto(options.stamped === true ? '/#/pricing?markdown=20260924-093000' : '/#/pricing')
   /* ONE LIST, NO TAB BAR: the read's rows are rows of the list the screen opened on. */
   await expect(page.locator('.pricing-tabs')).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Which live listings to show' })).toBeVisible()
   return wire
 }
+
+/* A PRESET NAMES THE ROWS IT HAD NO PRICE FOR, in words that agree with the count. */
+for (const at of [
+  { without: 1, says: '1 has no price in that column.' },
+  { without: 2, says: '2 have no price in that column.' },
+]) test(`a preset on a read opened by its stamp counts the listings with no price, ${at.without} missing`, async ({ page }) => {
+  const bare = { market_match: '22.03', market_undercut_5: null, low_undercut_1: '19.79' }
+  const read = [
+    readRow(),
+    ...Array.from({ length: at.without }, (_, n) => readRow({ sku: `900000${n}`, name: `Bare ${n}`, presets: bare })),
+  ]
+  await openLiveWithRead(page, { read, stamped: true })
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByRole('dialog', { name: 'What to mark down' }).getByRole('button', { name: 'Market −5%', exact: true }).click()
+  const toast = page.locator('.bn-toast:not([data-leaving])', { hasText: '1 row priced, Market −5%' })
+  await expect(toast.getByText(at.says, { exact: true })).toBeVisible()
+})
+
+/* THE SAME PRESS ON THE ONE LIST CHANGES THE RULE, and the rule sheet names the rows it left alone. */
+for (const at of [
+  { without: 1, of: 3, says: '1 of 3 rows has no price in that column and was left alone.' },
+  { without: 2, of: 3, says: '2 of 3 rows have no price in that column and were left alone.' },
+  { without: 1, of: 1, says: '1 of 1 row has no price in that column and was left alone.' },
+]) test(`a rule change names the rows it left alone, ${at.without} missing of ${at.of}`, async ({ page }) => {
+  const bare = { market_match: '0.41', market_undercut_5: null, low_undercut_1: '0.40' }
+  await open(page, {
+    skus: Array.from({ length: at.of }, (_, n) =>
+      sku({ sku: `800000${n}`, name: `Card ${n}`, ...(n < at.without ? { presets: bare } : {}) }),
+    ),
+  })
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
+  await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
+  await expect(sheet.locator('.pricing-sheet-bad')).toHaveText(at.says)
+})
 
 /** The Market −5% example line in the rule panel, read from the one list's rule line, then the panel closed. */
 async function ruleExample(page: Page): Promise<string> {
