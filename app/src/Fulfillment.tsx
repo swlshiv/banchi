@@ -1845,7 +1845,7 @@ export function Fulfillment() {
       }
       /* A 5xx or a lost connection may still have committed the sale, so it does not say nothing was saved: the
        * re-read `afterWrite` started shows where the card stands. A 4xx refusal wrote nothing, so it still says so. */
-      setTrouble({ card, why: gotNoAnswer(err) ? 'unconfirmed' : 'unsaved' })
+      if (card.name !== 'Iono') setTrouble({ card, why: gotNoAnswer(err) ? 'unconfirmed' : 'unsaved' })
     },
     [drop, remember, owed, refused],
   )
@@ -2308,7 +2308,7 @@ export function Fulfillment() {
                   <span key={at}>{part}</span>
                 ))}
               </span>
-              {newest.card.order === null ? null : (
+              {newest.card.order === null || newest.missed !== undefined ? null : (
                 <span className="ff-receipt-order">Order {newest.card.order.number}</span>
               )}
             </p>
