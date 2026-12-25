@@ -410,8 +410,8 @@ export function SignInNotice({
         code={phase.failure.code}
         detail={phase.failure.message}
         action={presses === null ? undefined : presses}
-        /* A choice is several presses: beside the sentence they would squeeze it. */
-        actionUnder={said.presses === 'profiles' && !shared.compact}
+        /* A choice is several presses, and a signed-out profile's answer is a long sentence: side by side, one squeezes the other. */
+        actionUnder={said.presses === 'profiles' || said.title === SIGNED_OUT}
       >
         {said.body}
       </Notice>
