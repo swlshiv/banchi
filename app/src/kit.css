@@ -1704,8 +1704,8 @@ img.bn-crop[data-cropped='true'] {
   bottom: var(--bn-4);
   display: flex;
   /* The oldest toast sits on the anchor edge and a new one stacks above it, so a toast arriving
-     in this column moves none of the ones already standing. The arrival that first makes the column
-     cover what a dialog draws turns it into one cell (`[data-cell]` below). */
+     in this column moves none of the ones already standing. Over a dialog an arrival may move the
+     stack to another place (kit/toast.tsx `standClear`). */
   flex-direction: column-reverse;
   gap: var(--bn-2);
   width: min(380px, calc(100vw - 32px));
@@ -1717,8 +1717,8 @@ img.bn-crop[data-cropped='true'] {
 @media (max-width: 639px) {
   .bn-toasts { right: var(--bn-3); left: var(--bn-3); width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
-/* Where a column would cover what a dialog draws (kit/toast.tsx `standClear`) the stack is one cell, the newest
-   in front. Each toast keeps the place it arrived in, a newer one a step higher, so the edge of each older one
+/* Where one cell hides less of a dialog than a column does (kit/toast.tsx `standClear`) the stack is one cell, the
+   newest in front. Each toast keeps the place it arrived in, a newer one a step higher, so the edge of each older one
    shows under it. Each is as tall as the tallest, so no older one stands out of the cell. The class is written
    twice to win over a screen's own `.bn-toasts`. */
 .bn-toasts.bn-toasts[data-cell] { display: grid; align-items: stretch; gap: 0; }

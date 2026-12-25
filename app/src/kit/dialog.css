@@ -97,7 +97,10 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--bn-2);
-  padding: var(--bn-3) var(--bn-5) var(--bn-5);
+  /* The kit's line between a scrolling body and its foot (kit.css `.bn-overlay-foot`); the padding gives up its
+     pixel, so the foot is no taller. */
+  border-top: 1px solid var(--bn-line);
+  padding: calc(var(--bn-3) - 1px) var(--bn-5) var(--bn-5);
   flex-wrap: wrap;
 }
 .inv-dialog-foot .bn-btn { min-width: 0; }
