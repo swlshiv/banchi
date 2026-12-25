@@ -56,6 +56,8 @@
   justify-content: start;
 }
 .bn-actions-stack > * { justify-self: stretch; }
+/* An icon-only press keeps its own square, so it cannot stretch: it sits in the middle of the column. */
+.bn-actions-stack > .bn-icon-btn { justify-self: center; }
 .bn-grow { flex: 1 1 auto; min-width: 0; }
 .bn-spacer { flex: 1 1 auto; }
 /* S13: `.bn-truncate` was never used — 10 hand copies of these same three properties exist
