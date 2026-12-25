@@ -679,6 +679,19 @@ def revision(path: Optional[Path] = None) -> str:
     return hashlib.sha256(target.read_bytes()).hexdigest()[:16]
 
 
+def typed_digest(book: "Corpus") -> str:
+    """A digest of what a person set in `book`: the policy, and each price and hold.
+
+    For a press that writes the file itself before it prices from it, where `revision` would refuse the press's own
+    write: a join seeds an empty answer for a card with no market price, which sets nothing and does not move this.
+    """
+    import hashlib
+
+    answers = {sku: [answer.value, answer.channel] for sku, answer in book.answers.items() if answer.value is not None}
+    body = json.dumps([book.to_payload()["policy"], answers], sort_keys=True)
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+
+
 def stamp_answers(before: "Corpus", after: "Corpus", at: str) -> List[str]:
     """Stamp `at` on every PRICE answer in `after` that `before` did not already hold, in place.
 

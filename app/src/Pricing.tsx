@@ -3636,6 +3636,9 @@ export function Pricing() {
   /* WITH NO NEW COPY ON THE LIST, THE READ IS THE RULE LINE: its words, and its own Change. With new
      copies the rule line is the rule's, and the read keeps a line of its own beneath it. */
   const readOnly = readView || (loaded.length === 0 && sheet !== null)
+  /* BETWEEN A READ CHANGE AND THE LANDING OF ITS TABLE the other read's rows stand under the new stamp: no press that
+     sends them, writes a file of them or prices them in bulk is on. */
+  const tableLanding = loading || (hashStamp !== null && sheet !== null && sheetFor !== hashStamp)
   const readLine = (
     <p className={readOnly ? 'pricing-rule-line' : 'pricing-read-line'}>
       <span>
@@ -3652,7 +3655,7 @@ export function Pricing() {
         {newest?.at ? <span className="pricing-rule-when">Read {clockTime(newest.at)}, {absoluteDate(newest.at)}.</span> : null}
       </span>
       {!readView || ruleRows.length === 0 ? null : (
-        <Button size="sm" icon="trendDown" onClick={markDown}>
+        <Button size="sm" icon="trendDown" disabled={tableLanding} onClick={markDown}>
           {`Mark down ${ruleRows.length}`}
         </Button>
       )}
@@ -3791,9 +3794,6 @@ export function Pricing() {
   /* A READ OLDER THAN A DAY OFFERS READ AGAIN IN PLACE OF SEND: on a read opened by its stamp, and on the
      one list when no new copy waits to go and nothing is owed (a new copy can always be sent). */
   const staleRead = readStale && (readView || (loaded.length === 0 && listed.size === 0 && owedTakeOffs.owed.length === 0))
-
-  /* BETWEEN A READ CHANGE AND THE LANDING OF ITS TABLE the other read's rows stand under the new stamp: no press is on. */
-  const tableLanding = loading || (hashStamp !== null && sheet !== null && sheetFor !== hashStamp)
 
   const startPress = (press: 'sending' | 'writing') => {
     setLinkHeld(wroteUpload)
@@ -4404,6 +4404,7 @@ export function Pricing() {
         cheap={cheapRows.length}
         cut={cut}
         note={note !== null && note.sku === '' ? note.text : null}
+        held={tableLanding}
         onApplyCut={stamp === null ? null : applyCut}
         onPreset={applyPreset}
         onRead={(ask, file) => void readLive(ask, file)}
@@ -5240,6 +5241,7 @@ function LiveSheet({
   cheap,
   cut,
   note,
+  held,
   onApplyCut,
   onPreset,
   onRead,
@@ -5254,6 +5256,8 @@ function LiveSheet({
   cheap: number
   cut: string
   note: string | null
+  /** The table on screen is not yet this read's: the presses that price its rows are off. */
+  held: boolean
   onApplyCut: (() => void) | null
   onPreset: ((key: string) => void) | null
   onRead: (ask: LiveAsk, file: File | null) => void
@@ -5330,12 +5334,12 @@ function LiveSheet({
           <h3 className="pricing-sheet-head">{titleCase(onApplyCut === null ? 'Rule for new prices' : 'Price every listing you have not typed', true)}</h3>
           <div className="pricing-sheet-presets">
             {PRESETS.map((preset) => (
-              <Button key={preset.key} size="sm" onClick={() => onPreset(preset.key)}>
+              <Button key={preset.key} size="sm" disabled={held} onClick={() => onPreset(preset.key)}>
                 {preset.label}
               </Button>
             ))}
             {onApplyCut === null ? null : (
-              <Button size="sm" onClick={onApplyCut} disabled={cheap === 0}>
+              <Button size="sm" onClick={onApplyCut} disabled={held || cheap === 0}>
                 {`Price ${cheap} at the floor`}
               </Button>
             )}

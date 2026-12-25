@@ -723,11 +723,24 @@ def _named_prices(path) -> tuple:
         raise PriceRefused(f"the named prices could not be read: {exc}") from None
 
 
-def _priced_corpus(args) -> "corpus.Corpus":
+def _screen_prices(args, say) -> "corpus.Corpus":
+    """The price file this press prices from. `--typed-prices` is the digest of what the screen showed
+    (`corpus.typed_digest`): a price or a setting saved since is one it never showed, so this very read refuses."""
+    book = corpus.Corpus.read()
+    shown = getattr(args, "typed_prices", None)
+    if shown and corpus.typed_digest(book) != shown:
+        import json
+
+        say(json.dumps({"send_moved": {}}))
+        raise PriceRefused("the prices were saved after the screen read them")
+    return book
+
+
+def _priced_corpus(args, say) -> "corpus.Corpus":
     """The corpus this press prices its runs from. Each kept suggestion the press names is its card's
     price (D273), in memory only: nothing here writes it, and the send saves it once it is live. A held
     card keeps its hold."""
-    book = corpus.Corpus.read()
+    book = _screen_prices(args, say)
     if getattr(args, "reprice_live", None):
         named, _told, kept = _named_prices(args.reprice_live)
         for sku in kept:
@@ -1458,7 +1471,7 @@ def run_prices_only(args, say) -> int:
         say("emit with no run sends only named prices: it needs --live-guard, --reprice-live and --send-dir.")
         return 1
     try:
-        floor = pricing.check_threshold(corpus.Corpus.read().policy_for()["threshold"])
+        floor = pricing.check_threshold(_screen_prices(args, say).policy_for()["threshold"])
         changes, left, moves = _price_changes(args, _apply_guard(_live_guard(args), {}, None, set()), {}, {}, floor, say, no_run=True)
     except (decisions.MalformedDecisions, pricing.InvalidThreshold, GuardRefused, PriceRefused) as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
@@ -1560,7 +1573,7 @@ def run(args, say) -> int:
     # drawer. A legacy run file is not read as a fallback — `_legacy_refusal` refused on it
     # above, before anything was read — it is folded in once by `banchi prices adopt`.
     try:
-        book = _priced_corpus(args)
+        book = _priced_corpus(args, say)
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
         return 1
@@ -2410,7 +2423,7 @@ def _run_merged(args, say) -> int:
     # BEFORE ANY RUN IS RESOLVED, which is what makes it the plan's basis (`_listing_basis`).
     basis = _listing_basis()
     try:
-        book = _priced_corpus(args)
+        book = _priced_corpus(args, say)
     except PriceRefused as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
         return 1

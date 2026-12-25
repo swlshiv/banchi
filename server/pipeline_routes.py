@@ -7089,6 +7089,13 @@ def _refuse_bad_holds(previous: "corpus.Corpus", book: "corpus.Corpus") -> None:
             ) from None
 
 
+#: Why a write offered against an older revision of the price file is refused: the save, the clear and the restore say it.
+_MOVED_SINCE_READ = (
+    "The pricing file changed since this screen read it — another tab, an edit on disk, or an earlier save that got no "
+    "answer."
+)
+
+
 def do_pricing_corpus_write(payload: dict) -> dict:
     """`PUT /pricing` — replace the corpus.
 
@@ -7159,9 +7166,7 @@ def do_pricing_corpus_write(payload: dict) -> dict:
                 raise PipelineRefusal(
                     HTTPStatus.CONFLICT,
                     "corpus_moved",
-                    "The pricing file changed since this screen read it — another tab, an edit on "
-                    "disk, or an earlier save that got no answer. Reload before saving, or this "
-                    "write would revert it.",
+                    f"{_MOVED_SINCE_READ} Reload before saving, or this write would revert it.",
                 )
         previous = corpus.Corpus()
         with contextlib.suppress(decisions.MalformedDecisions, ValueError):
@@ -7207,9 +7212,7 @@ def _clear_revision_guard(payload: dict) -> None:
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "corpus_moved",
-                "The pricing file changed since this screen read it — another tab, or an edit "
-                "on disk. Reload before clearing, or this would act on answers you have not "
-                "seen.",
+                f"{_MOVED_SINCE_READ} Reload first, or this would act on answers you have not seen.",
             )
 
 

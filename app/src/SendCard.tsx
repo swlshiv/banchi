@@ -86,8 +86,8 @@ export function UnreadSlot({ children }: { readonly children?: ReactNode }) {
 }
 
 /** One sentence for why a press was refused, in owner words. The server's own text sits behind
- *  "What the server said" (D196, D269). */
-export function refusalTitle(code: string, data?: unknown, noAnswer = false): string {
+ *  "What the server said" (D196, D269). `download` is the press that writes a file and sends nothing. */
+export function refusalTitle(code: string, data?: unknown, noAnswer = false, download = false): string {
   /* AN EMPTY SEND'S TITLE STATES EVERY REASON IT HAD (R6-2), worded here from the figures the
      route sends, never from its sentence (D269): a card the guard trimmed is in the title. */
   const empty = (data as { empty?: EmptySend } | undefined)?.empty
@@ -122,7 +122,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
     case 'readings_stale':
       return 'The market prices behind some suggestions are from an earlier day, so nothing was sent.'
     case 'corpus_moved':
-      return 'The prices changed after this screen read them, so nothing was sent.'
+      return `The prices changed after this screen read them, so nothing was ${download ? 'written' : 'sent'}.`
     case 'suggestion_changed':
       return 'A suggested price changed since you loaded this list, so nothing was sent. Reload the list.'
     case 'suggestion_past_cap':
@@ -1975,7 +1975,7 @@ export function SendCard({
         <Refusal
           compact
           className="send-failure"
-          title={refusalTitle(failure.code)}
+          title={refusalTitle(failure.code, failure.data, failure.noAnswer, intent === 'download')}
           code={failure.code}
           detail={failure.message}
           action={
