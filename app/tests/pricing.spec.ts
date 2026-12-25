@@ -14127,32 +14127,187 @@ test('a saved price erased with the keyboard is cleared, offers Undo, and the bo
 const SHORT_DOWNLOAD = () =>
   sendSummary({ kind: 'download', state: 'short', published_at: null, take_back_after: null, takeable: 4, copies: 4, checked_at: '2026-09-24T12:18:00+00:00' })
 
-for (const [press, name, options] of [
-  ['Unhold', /^Unhold$/, (): OpenOptions => ({ skus: [UNHOLD_ROW], held: {} })],
-  [
-    'Take Back',
-    /^Take 4 copies back$/i,
-    (): OpenOptions => ({ sends: (seen) => (seen.some((r) => r.path.endsWith('/take-back')) ? SENDS_NONE : { ...SENDS_NONE, sends: [SHORT_DOWNLOAD()] }) }),
-  ],
-] as const) {
+const DUNSPARCE_BESIDE = () => sku({ sku: '8608459', name: 'Dunsparce' })
+const priceFor = (page: Page, name: string) => page.getByRole('textbox', { name: new RegExp(`^Price for ${name}`) })
+
+/** `run` presses once the save has failed, and `before` is what has to happen while nothing is unsaved yet. */
+for (const { press, options, before, run } of [
+  {
+    press: 'Unhold',
+    options: (): OpenOptions => ({ skus: [UNHOLD_ROW, DUNSPARCE_BESIDE()], held: {} }),
+    run: (page: Page) => page.getByRole('button', { name: /^Unhold$/ }),
+  },
+  {
+    press: 'Take Back',
+    options: (): OpenOptions => ({
+      skus: [sku(), DUNSPARCE_BESIDE()],
+      sends: (seen) => (seen.some((r) => r.path.endsWith('/take-back')) ? SENDS_NONE : { ...SENDS_NONE, sends: [SHORT_DOWNLOAD()] }),
+    }),
+    run: (page: Page) => page.getByRole('button', { name: /^Take 4 copies back$/i }),
+  },
+  {
+    press: 'Restore',
+    options: (): OpenOptions => ({ skus: [sku(), DUNSPARCE_BESIDE()], lastClear: { count: 49, at: CLEAR_AT } }),
+    run: (page: Page) => page.getByRole('button', { name: /^Restore 49 cleared/ }),
+  },
+  {
+    press: "a clear's Undo",
+    options: (): OpenOptions => ({ skus: CLEAR_ROWS, clearable: CLEARABLE }),
+    before: async (page: Page) => {
+      await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+      await page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true }).getByRole('button', { name: /^Clear \d+/ }).click()
+      await expect(page.locator('.bn-toast').getByRole('button', { name: 'Undo' }), 'precondition: the clear offers Undo').toBeVisible()
+    },
+    run: (page: Page) => page.locator('.bn-toast').getByRole('button', { name: 'Undo' }),
+  },
+]) {
   test(`a price that could not be saved is not dropped by ${press}`, async ({ page }) => {
-    await open(page, { ...options(), corpusSave: { status: 503, code: 'store_unavailable' } })
+    const wire = await open(page, options())
+    let saves = false
+    await page.route(/\/pricing$/, async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      if (saves) wire.push({ method: 'PUT', path: '/pricing', body: route.request().postDataJSON() })
+      await route.fulfill({
+        status: saves ? 200 : 503,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          saves ? { ok: true, written: '/tmp/prices.json', answers: 2, revision: 'rev-9' } : { error: { code: 'store_unavailable', message: 'The server said no.' } },
+        ),
+      })
+    })
+    await before?.(page)
     const saidFailed = page.locator('.bn-toast-refusal, [role="region"][aria-label="Send to TCGplayer"]').filter({ hasText: /sav/i })
-    await field(page).fill('21.00')
-    await field(page).press('Tab')
+    await priceFor(page, 'Articuno').fill('21.00')
+    await priceFor(page, 'Articuno').press('Tab')
     await expect(saidFailed.first(), 'precondition: the failed save is said').toBeVisible()
-    const button = page.getByRole('button', { name })
+    const button = run(page)
     await expect(button, 'precondition: the press is drawn').toBeVisible()
     /* A build may hold the press instead, and then no read comes: the wait ends on its own. */
     const landed = page
-      .waitForResponse(/\/pipeline\/pricing/, { timeout: 4_000 })
+      .waitForResponse((answer) => answer.request().method() === 'GET' && /\/pricing(\?|$)/.test(answer.url()), { timeout: 4_000 })
       .then((answer) => answer.finished())
       .catch(() => null)
     await button.click({ force: true })
     await landed
     await twoFrames(page)
-    await expect.soft(field(page), 'the typed price is still in its box').toHaveValue('21.00')
+    await expect.soft(priceFor(page, 'Articuno'), 'the typed price is still in its box').toHaveValue('21.00')
     await expect.soft(saidFailed.first(), 'and the screen still says it is not saved').toBeVisible()
+
+    /* The box can keep its figure while the book has dropped it, so the next save says what is still held. */
+    saves = true
+    await priceFor(page, 'Dunsparce').fill('5.00')
+    await priceFor(page, 'Dunsparce').press('Tab')
+    await expect.poll(() => sentAnswers(wire)['8608459'], { message: 'precondition: the next save reached the server' }).toBe('5.00')
+    expect(sentAnswers(wire)['8608859'], 'the next save still carries the price that could not be saved').toBe('21.00')
+  })
+}
+
+/* ANOTHER WRITER PRICED THE SAME CARD, so this screen's save is refused as moved and the read that follows meets both figures.
+   The server is modeled: a write names the digest it read, and a write that names an old one is refused. */
+test("a price another writer saved first is shown and said, and this screen's next save does not wipe it", async ({ page }) => {
+  const wire = await open(page, {
+    skus: [sku(), DUNSPARCE_BESIDE()],
+    sends: (seen) => (seen.some((r) => r.path.endsWith('/take-back')) ? SENDS_NONE : { ...SENDS_NONE, sends: [SHORT_DOWNLOAD()] }),
+  })
+  let current = 'rev-1'
+  let file: Record<string, unknown> = {}
+  const accepted: Record<string, { value?: unknown }>[] = []
+  await page.route(/\/pricing$/, async (route) => {
+    const json = (status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as { revision?: string; corpus: { skus: Record<string, { value?: unknown }> } }
+      wire.push({ method: 'PUT', path: '/pricing', body })
+      if (body.revision !== current) return refuseMoved(route)
+      current = 'rev-3'
+      file = body.corpus.skus
+      accepted.push(body.corpus.skus)
+      return json(200, { ok: true, written: '/tmp/prices.json', answers: 2, revision: current })
+    }
+    if (route.request().method() !== 'GET' || current === 'rev-1') return route.fallback()
+    return json(200, { corpus: { version: 1, policy: { rule: 'match', basis: 'market' }, skus: file }, path: '/tmp/prices.json', revision: current })
+  })
+
+  current = 'rev-2'
+  file = { '8608859': { value: '25.00', channel: 'price' } }
+  await priceFor(page, 'Articuno').fill('21.00')
+  await priceFor(page, 'Articuno').press('Tab')
+  await expect.poll(() => wire.filter((r) => r.method === 'PUT').length, { message: 'precondition: the first save was tried' }).toBe(1)
+  await priceFor(page, 'Dunsparce').fill('5.00')
+  await priceFor(page, 'Dunsparce').press('Tab')
+  await expect.poll(() => wire.filter((r) => r.method === 'PUT').length, { message: 'precondition: the second save was tried' }).toBe(2)
+  await expect(page.locator('.bn-status-slot'), 'precondition: the refusal is said').toContainText('changed since this screen read it')
+
+  await page.getByRole('button', { name: /^Take 4 copies back$/i }).click()
+  await expect.soft(priceFor(page, 'Articuno'), 'the row shows what the other writer saved').toHaveValue('25.00')
+  const said = page.locator('.bn-toast-refusal', { hasText: /Your change to Articuno.* was not saved/ })
+  await expect.soft(said, 'and says what was typed here').toContainText('You typed $21.00. Somewhere else saved $25.00 first')
+  await expect.soft(priceFor(page, 'Dunsparce'), 'a price only this screen changed stays').toHaveValue('5.00')
+  await expect.poll(() => accepted.length, { message: 'the read answers the refusal, so what is left is saved' }).toBeGreaterThan(0)
+  expect(accepted.at(-1)!['8608459']?.value, 'the change only this screen made is saved').toBe('5.00')
+  expect(accepted.at(-1)!['8608859']?.value, "the other writer's price is still in the file").toBe('25.00')
+  await expect.soft(page.locator('.bn-status-slot', { hasText: 'changed since this screen read it' }), 'the refusal that asked for a read is over').toHaveCount(0)
+})
+
+test('a price saved while the list is being read is still there when the read lands', async ({ page }) => {
+  const wire = await open(page, { skus: [sku(), DUNSPARCE_BESIDE()] })
+  let current = 'rev-1'
+  let file: Record<string, unknown> = {}
+  let holding = false
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let asked = false
+  await page.route(/\/pricing$/, async (route) => {
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as { corpus: { skus: Record<string, unknown> } }
+      wire.push({ method: 'PUT', path: '/pricing', body })
+      current = 'rev-2'
+      file = body.corpus.skus
+      return json({ ok: true, written: '/tmp/prices.json', answers: 1, revision: current })
+    }
+    if (route.request().method() !== 'GET') return route.fallback()
+    /* The answer is what the file held when the read was asked for. */
+    const answer = { corpus: { version: 1, policy: { rule: 'match', basis: 'market' }, skus: file }, path: '/tmp/prices.json', revision: current }
+    if (holding) {
+      holding = false
+      asked = true
+      await held
+    }
+    return json(answer)
+  })
+
+  holding = true
+  await page.getByRole('button', { name: 'Reload', exact: true }).click()
+  await expect.poll(() => asked, { message: 'precondition: the read is out' }).toBe(true)
+  await priceFor(page, 'Articuno').fill('19.99')
+  /* The save has ANSWERED, not only gone, before the held read lands. */
+  const saved = page.waitForResponse((answer) => answer.request().method() === 'PUT' && /\/pricing$/.test(answer.url()))
+  await priceFor(page, 'Articuno').press('Tab')
+  await (await saved).finished()
+  await twoFrames(page)
+  const landed = page.waitForResponse((answer) => answer.request().method() === 'GET' && /\/pricing$/.test(answer.url()))
+  release()
+  await (await landed).finished()
+  await expect(page.getByRole('button', { name: 'Reload', exact: true }), 'precondition: the read has landed').toBeEnabled()
+  await twoFrames(page)
+  await expect.soft(priceFor(page, 'Articuno'), 'the saved price is still in its box').toHaveValue('19.99')
+  await priceFor(page, 'Dunsparce').fill('5.00')
+  await priceFor(page, 'Dunsparce').press('Tab')
+  await expect.poll(() => sentAnswers(wire)['8608459'], { message: 'precondition: the next save reached the server' }).toBe('5.00')
+  expect(sentAnswers(wire)['8608859'], 'the next save still carries the price saved during the read').toBe('19.99')
+})
+
+/* THE SERVER SAYS A PRICE WENT (`sent_price`, off the send's receipt), so a load that never saw the press says it too. */
+for (const [sentPrice, says, not] of [
+  ['9.00', 'Sent', 'Not sent. Retype it.'],
+  ['8.00', 'Not sent. Retype it.', 'Sent'],
+] as const) {
+  test(`one list: after a reload, a saved $9.00 where the server says $${sentPrice} went reads ${says}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await open(page, { ...savedSmite('9.00'), live: [{ ...listing('9000004', 'Smite', 'suggested', '3.40', '12.41'), sent_price: sentPrice }] })
+    await expect(smiteField(page), 'precondition: the saved price is drawn').toHaveValue('9.00')
+    await expect(rowNamed(page, 'Smite').getByText(says, { exact: true })).toBeVisible()
+    await expect(rowNamed(page, 'Smite').getByText(not, { exact: true })).toHaveCount(0)
   })
 }
 
@@ -14215,6 +14370,7 @@ test('a failed save toast goes when he comes back to Pricing and the prices are 
   await expect(refusal, 'precondition: the refusal is said').toBeVisible()
   /* The unsaved price holds him with a question; he leaves anyway. */
   page.on('dialog', (question) => void question.accept())
+  await page.route(/\/queues$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ review: [], parked: [] }) }))
   await page.evaluate(() => (window.location.hash = '#/review'))
   await expect(page.locator(VIEW), 'precondition: he left Pricing').toHaveCount(0)
   await expect(refusal, 'precondition: the toast is still up away from Pricing').toBeVisible()
