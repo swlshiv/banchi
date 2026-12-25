@@ -31,8 +31,8 @@ export function viewOf(state: MasterTakeOff['state']): TakeOffView {
   }
 }
 
-/** A press that reached TCGplayer and was accepted reads `on_its_way` until a live check settles
- *  it, so on an answer to a press it is `sent`: the push went through. */
+/** A press that reached TCGplayer and was accepted reads `on_its_way` until a live read past its wait
+ *  settles it, so on an answer to a press it is `sent`: the push went through. */
 function afterPress(take: MasterTakeOff, checkAfter: string | null): TakeOffOutcome {
   const view = take.state === 'on_its_way' || take.state === 'sent' ? 'sent' : viewOf(take.state)
   return { view: view === 'offer' ? 'failed' : view, taken: take.taken_off, checkAfter, failure: null }
