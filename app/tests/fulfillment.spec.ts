@@ -4710,8 +4710,6 @@ test('two cards somebody else sold share one box under the receipt, in sight wit
       return refuses('already_sold', 'Already sold.')
     },
   }
-  // Short enough that what stays said passes the sheet's ordinary cap.
-  await setViewport(page, { width: 1440, height: 720 })
   await openList(page, [], mood)
   for (const card of elsewhere) {
     await openCard(page, card.name)
@@ -4725,9 +4723,17 @@ test('two cards somebody else sold share one box under the receipt, in sight wit
   await expect(saidUnder(page), 'the cards sold elsewhere do not share one box').toHaveCount(1)
   await expect(saidUnder(page)).toContainText('Somebody else sold these cards')
   for (const card of elsewhere) await expect(saidUnder(page), 'a card is not named').toContainText(card.name)
+  // Short enough that what stays said passes the sheet's ordinary cap, half the window.
+  const height = 540
+  await setViewport(page, { width: 1440, height })
   await settleLayout(page)
-  const hidden = await page.locator('.ff-sheet').evaluate((el) => el.scrollHeight - el.clientHeight)
-  expect(hidden, "part of what stays said is below the sheet's cap").toBeLessThanOrEqual(0)
+  const sheet = page.locator('.ff-sheet')
+  // Polled: a receipt slides up into its place inside the sheet, and until it is there the sheet reads as longer.
+  await expect
+    .poll(() => sheet.evaluate((el) => el.scrollHeight - el.clientHeight), "part of what stays said is below the sheet's cap")
+    .toBeLessThanOrEqual(0)
+  const drawn = await sheet.evaluate((el) => el.clientHeight)
+  expect(drawn, 'the words fit under the ordinary cap here, so this case proves nothing').toBeGreaterThan(height / 2)
 })
 
 /* Card A answers "already sold" while card B waits behind it. A's words stand under whatever B comes to. */
