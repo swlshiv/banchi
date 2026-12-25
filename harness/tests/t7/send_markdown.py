@@ -10413,6 +10413,10 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
         )
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0})
         send_routes.do_markdown_send(directory.name, {"confirm": True})
+        # DATED BEFORE THE SEND THAT TAKES THE CARD: a later send ends a row only when its stamp is strictly later.
+        record = pipeline_routes._read_push(directory) or {}
+        record["published_at"] = "2000-01-01T00:00:00+00:00"
+        pipeline_routes._write_push(directory, record)
 
         def stayed_on(stamp: str) -> list:
             table = pipeline_routes.do_markdown_table(stamp)
@@ -10420,8 +10424,8 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
 
         checks.equal(
             stayed_on(directory.name),
-            sorted([(DUNSPARCE_SKU, reprice.BELOW_FLOOR, True, "0.01"), (DUNSPARCE_REVERSE_SKU, "not_live", True, None)]),
-            "THE TABLE OF A SENT READ NAMES EACH CARD THAT NEVER WENT, the refused one with its price",
+            sorted([(DUNSPARCE_SKU, reprice.BELOW_FLOOR, True, "0.01"), (DUNSPARCE_REVERSE_SKU, "not_live", True, "2.75")]),
+            "THE TABLE OF A SENT READ NAMES EACH CARD THAT NEVER WENT, each with the price that did not go",
         )
         later = _readable_markdown(home, "20260924-167100", extra={DUNSPARCE_SKU: "3.00"})
         checks.equal(
