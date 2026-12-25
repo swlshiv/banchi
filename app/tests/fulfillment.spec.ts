@@ -7120,7 +7120,11 @@ for (const between of [
       await sellOpenCard(page)
       if (between === 'a good sale of another card') await expect(receiptOrRow(page, 'Iono')).toContainText('Marked sold.')
       else {
-        await expect(view(page).locator('.ff-action'), "the other card's lost sale is not said").toContainText(NOT_CONFIRMED)
+        /* On its card, or on the receipt when the press scrolled the words out of his sight. */
+        const second = view(page)
+          .locator('.ff-action', { hasText: NOT_CONFIRMED })
+          .or(view(page).locator('.ff-receipt', { hasText: 'did not confirm the sale of Iono' }))
+        await expect(second.first(), "the other card's lost sale is not said").toBeVisible()
         await expect(view(page).locator('.ff-receipt'), "the first lost sale's words are gone").toContainText(
           'did not confirm the sale of Charizard ex',
         )
