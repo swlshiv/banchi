@@ -10084,8 +10084,8 @@ def _scope_for_run(
     ):
         # THE DISPLAY NAME AND NOT THE KEY. `pokemon` is a registry key; `Pokémon` is what a
         # person calls the game, and CLAUDE.md's register rule is that an enum value is
-        # labelled rather than printed raw. This sentence is rendered verbatim on `#/runs`,
-        # so the raw key would be on screen.
+        # labelled rather than printed raw. This sentence is rendered verbatim on screen, so
+        # the raw key and a route would both show: the places are named in words.
         display = str(entry.get("display") or game)
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
@@ -10093,8 +10093,9 @@ def _scope_for_run(
             f"Every {display} card in a run has to name its set, and "
             f"{_unhinted_said(total, hinted, unresolved, reason, display)}. "
             f"{_widening_said(game, display)} "
-            f"Set the hint on the cards that lack one from #/inventory — open the box, "
-            f"Manage box, Set claims — or tick the sets on #/runs to ask for them anyway.",
+            f"Set the hint on the cards that lack one on Inventory — open the box, "
+            f"Manage box, Set claims — or tick the sets in Past Runs on Review to ask for "
+            f"them anyway.",
         )
 
     scope = tcg_export.Scope(category_id=category, set_ids=set_ids)

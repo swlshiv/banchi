@@ -316,22 +316,53 @@ moves.
 the last divider. `undoDivider` restores the pick the operator had immediately BEFORE that S.
 It never restores the divider key U just removed. It never falls back blindly to the last
 section. `pendingDivider` carries that prior pick beside the divider's own key and open time.
+The tab keeps it in `sessionStorage` (D27). Restoring the prior pick does not refresh the clock
+of an expired one.
 
 **Every aim sends the box's `layout_token`** alongside a picked `section` or `after`. It is
-read off `BoxRecord.layout_token` at the moment of the press, never composed. It is omitted
+read off `BoxRecord.layout_token` at the moment of the press, never composed. While the row is
+older than the answer that named the pick, the key and token come from that answer. It is omitted
 along with the section field for the default pick. Against a server that sends no token,
-`layoutToken` reads `undefined` and the aim goes with no token.
+`layoutToken` reads `undefined` and the aim goes with no token. A press before `GET /boxes`
+answers sends the stored pick and its token, and the server judges it.
+
+**S and a capture wait for each other.** S is written after every card pressed before it has
+answered. A card pressed while S is out is sent after S answers, aimed at the new section. A card
+in another box, or pressed after another section was picked, is not behind that S: it keeps its
+own box and section. A pick made after S also stands when S answers. If a
+card pressed before an S is not recorded, the S writes nothing and says so. A card pressed
+behind that S is then neither sent nor held: it would file in front of the divider, so the
+viewfinder says to feed it again, after the S. A U that waited on an S which wrote no divider
+takes nothing back.
 
 **A 409 `section_gone` or a 400 `layout_token_required` on a capture HALTS the run.** Nothing
 was written, and the halt's copy says that plainly. It never uses the generic server-halt
 sentence ("check whether that card was recorded"), which would be a false hedge here.
-`handleSectionMismatch` forgets the stale stored pick at once. It then re-reads `GET /boxes`.
-It checks whether a section still stands at the SAME ORDINAL the operator picked. The halt
-offers one or two named actions, never a bare "Resume". "Keep section N" appears only when one
-still stands at that ordinal. "Use the last section" always appears. Pressing either is the
-only way past the halt. Both actions compare the box and bid on screen with the box and bid
-the halt was raised for. So a box switch while the halt sits on screen cannot apply its answer
-to the wrong box.
+`handleSectionMismatch` forgets the stale stored pick of the refused card's box at once, and
+raises the halt at once. It then re-reads `GET /boxes`. It checks whether a section still
+stands at the SAME ORDINAL the operator picked. The halt offers one or two named actions, never
+a bare "Resume". "Keep section N" appears only when one still stands at that ordinal, and its
+place reads "Checking the box" until the read answers. "Use the last section" always appears.
+Pressing either is the only way past the halt. Both actions compare the box and bid on screen
+with the box and bid the halt was raised for. So a box switch, before or during the halt,
+cannot apply its answer to the wrong box or clear the other box's pick.
+
+The refused capture's id is dropped at once, because nothing was written. From the refusal
+until the answer, no capture and no S goes out, and the stop counts the fires it swallows. An S
+pressed then, or one that raises the stop for an expired pick, is still owed, because the hand has
+placed the divider. The note under Section says that no section was started, asks first for the
+cards that passed before that S, and stays after the answer until an S lands or the box changes.
+A card saved there that the note did not ask for changes it: it then says that the cards saved
+since are in an old section. No saved card lowers the passed total or the number before that S,
+because the screen cannot tell a card set aside from the next one. The lines then ask only for
+the cards not fed yet, and the note says to capture a card from before S that is not captured
+yet. In motion mode the refused card may still be at the lens, so the answer photographs it
+again. It does not when anything since the card's press could have put another card there: a
+motion fire, a stall, a START of the dispenser or a change of trigger. Nor does it when another
+box is on screen, when the card was pressed after an owed S, or while an S has no answer: that S
+may have written its divider, so the note's reload comes first. A later press of S that starts no
+section keeps that note. The stop then counts the card with the others. A held photo that
+`Retry saving` sends into a refusal stays held. The answer re-aims it.
 
 **A re-space that lands DURING a capture that itself succeeds** is caught a different way. The
 response's own `layout_token` and `section_div` are read back. If the token moved, the pick is
@@ -339,6 +370,13 @@ re-pointed at `section_div`, the one key the wire contract guarantees still name
 card went. `GET /boxes` is re-read to refresh the rest of `sections_detail`. The token is
 never patched alone. That would leave every other key in `sections_detail` unreconciled
 against the new layout.
+
+**An older box row never replaces a newer one** (`takeBoxes`). Each row is stamped with when
+the store was asked for it, and a write's answer when it lands. While the row on screen was
+asked for before the answer that named the pick, the pick is not judged against it, and the
+Section row draws the section from that answer, with no section total. `[`, `]` and a pick off
+the list then read the box again, pick nothing and say so in the row. The last section is the
+one pick still taken. If the read fails, this stands until a later read answers.
 
 **The three trigger refs (`fireCaptureRef`, `fireUndoRef`, `fireSectionRef`) are assigned in a
 layout effect, not a passive one** (D128's own pattern). An S immediately followed by a U
