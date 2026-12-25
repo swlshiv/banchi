@@ -298,7 +298,7 @@ export function SubmissionClaims() {
         const old = unanswered.current.get(claim.receipt)
         if (old !== undefined) {
           unanswered.current.delete(claim.receipt)
-          dismissToast(old)
+          void dismissToast
         }
         /* A RECEIPT, BECAUSE A RELEASE IS A WRITE WITH A FIGURE ON IT. `released: false` is
            the already-released answer and is a status rather than a receipt — nothing
