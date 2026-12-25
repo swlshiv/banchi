@@ -144,7 +144,7 @@ const MARK_R = 5
 /** Where the time axis ends: at `endMs`, or far enough past the newest sale or asking price that a sale's whole mark
  *  stands inside. */
 function axisEnd(fromMs: number, endMs: number, sales: readonly Fill[], asking: readonly AskingPosting[], w: number): number {
-  const newest = [...sales.map((f) => f.at.getTime()), ...asking.map((p) => p.at * 1000)].reduce((ms, at) => Math.max(ms, at), fromMs)
+  const newest = [...sales.map((f) => f.at.getTime())].reduce((ms, at) => Math.max(ms, at), fromMs)
   /* The one unit more is the mark's outline. */
   return Math.max(endMs, fromMs + ((newest - fromMs) * w) / (w - MARK_R - 1))
 }
@@ -214,7 +214,7 @@ export function latestPriced(ranges: readonly ProductHistoryRange[]): { readonly
 export function lastDrawnDay(range: ProductHistoryRange, fills: readonly Fill[], asking: readonly AskingPosting[] = []): string | null {
   const last = range.points.flatMap((p) => (p.at ? [p.at] : [])).sort().pop()
   if (last === undefined) return null
-  const newer = [...fills.map((f) => f.at), ...asking.map((p) => new Date(p.at * 1000))]
+  const newer = [...fills.map((f) => f.at)]
   return newer.reduce((day, at) => (localDay(at) > day ? localDay(at) : day), bucketEnd(last, bucketDays(range) ?? 1))
 }
 
@@ -226,7 +226,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
     if (frame !== undefined) {
       const { fromMs } = frame
       const relevant = fills.filter((f) => f.at.getTime() >= fromMs)
-      const toMs = axisEnd(fromMs, frame.toMs, relevant, asking ?? [], w)
+      const toMs = frame.toMs
       const drawn = drawnAsking(asking ?? [], fromMs, toMs)
       const prices = [...relevant.map((f) => f.unitPrice), ...drawn.map((p) => p.price), ...(suggestion == null ? [] : [suggestion])].filter((v) => Number.isFinite(v))
       if (prices.length === 0) return null
