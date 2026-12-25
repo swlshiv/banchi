@@ -3648,6 +3648,24 @@ def check_send_snapshot_open_order(checks: Checks) -> None:
             "AN OPEN ORDER HAS TAKEN THE COPY: it is sold, so nothing is missing and nothing "
             "goes back",
         )
+    # TWO OF FIVE ARE ON AN OPEN ORDER, so Take Back returns fewer copies than the send carried.
+    with _case(checks, "a partly returned send says how many came back"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 6)), {ARTICUNO_SKU: 0})
+        _open_order(ARTICUNO_SKU, 2, "O-SNAPSHOT-2-PART")
+        send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["takeable"], summary.get("taken_back_copies")),
+            (3, None),
+            "control: before Take Back no copy has come back, so the send counts none",
+        )
+        send_routes.do_take_back(stamp, {"confirm": True})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary.get("taken_back_copies"), summary["copies"]),
+            (3, 5),
+            "THE SEND SAYS HOW MANY COPIES TAKE BACK RETURNED, fewer than it carried",
+        )
     _check_snapshot_shipped_order(checks)
 
 
@@ -7539,6 +7557,15 @@ def check_send_review_r4(checks: Checks) -> None:
             older <= set(listed) and len(listed) == send_routes.SENDS_SHOWN + len(older),
             "H2: and it is listed while it warns, however many newer sends there are",
         )
+        dismissed = send_routes.do_dismiss(staged, {})["send"]
+        checks.equal(
+            (dismissed["warning"], staged in [s["stamp"] for s in send_routes.do_sends()["sends"]]),
+            (None, True),
+            "H2: a dismissed receipt that still holds a card stays listed past the newest shown",
+        )
+        # THE DOWNLOAD'S WAIT PASSES, so the held card can be judged and taken back.
+        _checked_twice(download["send"]["stamp"])
+        send_routes.do_take_back(staged, {"confirm": True})
         dismissed = send_routes.do_dismiss(staged, {})["send"]
         checks.equal(
             (dismissed["warning"], staged in [s["stamp"] for s in send_routes.do_sends()["sends"]]),
