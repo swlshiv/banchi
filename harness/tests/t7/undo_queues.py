@@ -2225,12 +2225,12 @@ def check_remove_and_box_delete(checks: Checks) -> None:
             inventory = Store().read().inventory
             pools = resolve.unsent_counts(inventory, {}, skus=list(skus))
             sold = cmd_reconcile._card_counts(inventory)[0]
-            sent = send_routes._sold_by_sku(skus)
+            buried = Store().read().buried
             return {
                 sku: {
                     "offered": pools[sku].unsent,
                     "sent": inventory.listings[sku].pushed,
-                    "sold, to the send check": sent[sku],
+                    "sold, to the send check": len(send_routes._sales(inventory, buried, sku)),
                     "sold, to the live check": sold.get(sku, 0),
                 }
                 for sku in skus
