@@ -632,8 +632,8 @@ buyer's pill over the walk holds the width of "Partly picked" whatever it says, 
 box (D313). An order's row in Manage reads "Short" where its unfilled lines are only short of copies or have none
 left, and "Partly picked" once a copy of it is sold.
 An order that wants a card its buyer is short of does not read "Ready" there, and a card the newer plan finds every
-copy of leaves no order "Short" for it. Nor does a line of it that has a copy to press read short. A line with no copy
-keeps its reason and its presses. A stood-down line of an opened order says "Stood down", with
+copy of leaves no order "Short" for it. Nor does a line of it read short or say that no copy is left, so it offers no
+stand-down press. A stood-down line of an opened order says "Stood down", with
 no remaining figure and no press. The narrow chip over the walk says no "0 cards to pick" before the next place.
 
 Orders chips keep their form and have a hover text box that explains each one (B16, built).

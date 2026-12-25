@@ -5974,7 +5974,7 @@ function OrderLineRow({
 }: {
   readonly order: OrderRow
   readonly line: ResolvedLine
-  /** The cards the walk plan finds every copy of again: a `short` line of one says no shortage (`foundAgain`). */
+  /** The cards the walk plan finds every copy of again: a line of one says no shortage (`foundAgain`). */
   readonly backSkus: ReadonlySet<string>
   /** A hand fill on this line was refused because it was already closed. */
   readonly refused?: RefusedLine
@@ -5996,10 +5996,10 @@ function OrderLineRow({
      unseen and out of reach, so the line keeps its height. Where the newest read still owes copies, the ordinary banner
      stands with the new count. */
   const covered = refused !== undefined && (closed || line === refused.was || line.outstanding <= 0)
-  /* ONLY A LINE WITH A COPY TO OFFER drops its shortage. A line with none has no copy row to press, so it keeps its
-     reason and its stand-down presses. */
-  const read = covered ? refused.was : line
-  const asked = read.reason === 'short' ? foundAgain(read, backSkus) : read
+  /* A CARD THE PLAN FINDS AGAIN SAYS NO SHORTAGE AND OFFERS NO STAND-DOWN (`foundAgain`), as the pill over it says:
+     a press there could close a line whose copy is back in its box. A covered banner is unseen and out of reach, and
+     keeps its reason, so the line keeps its height. */
+  const asked = covered ? refused.was : foundAgain(line, backSkus)
   const remedy = orderReasonRemedy(asked.reason)
   const said = useRef<HTMLDivElement>(null)
   const answered = refused !== undefined
