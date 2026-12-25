@@ -714,7 +714,16 @@ for (const size of SIZES) {
       await expect(card(page)).toHaveAttribute('data-mode', 'focus')
       await expect(card(page)).toHaveAttribute('data-placement', 'above')
       const c = await boxOf(card(page))
-      expect(meets(c, await boxOf(barOf(page))), 'the card does not overlap the Send bar').toBe(false)
+      const seen: unknown[] = [{ c, bar }]
+      for (const i of [0, 1, 2, 3]) {
+        await listPrice(page, i).focus()
+        await expect(card(page)).toHaveAttribute('data-mode', 'focus')
+        await expect(card(page)).toHaveAttribute('data-state', 'ready')
+        seen.push({ i, h: (await boxOf(card(page))).height, max: await card(page).evaluate((el) => (el as HTMLElement).style.maxHeight), row: (await listRow(page, i).innerText()).slice(0, 160), says: (await card(page).innerText()).slice(0, 420) })
+        await page.keyboard.press('Escape')
+        await listPrice(page, i).blur()
+      }
+      throw new Error('PROBE ' + JSON.stringify(seen))
     })
   })
 }
