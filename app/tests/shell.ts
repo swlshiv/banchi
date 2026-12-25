@@ -1097,6 +1097,100 @@ export async function covered(page: Page, controls: readonly Control[]): Promise
   return names
 }
 
+/** What the stack hides of one dialog or sheet, by kind. `outside` is its title, Close, stage buttons and foot buttons,
+ *  `undo` a receipt's Undo that a pointer cannot reach, `presses` the body's controls and `words` its text. */
+export type Hidden = { outside: string[]; undo: string[]; presses: string[]; words: string[] }
+
+/** The one reading of what the stack hides: `now` where it stands, `corner` where it would stand with no dialog open. */
+async function readHidden(panel: Locator): Promise<{ now: Hidden; corner: Hidden }> {
+  return panel.evaluate((root, standing) => {
+    const BODY = '.bn-overlay-body, .inv-dialog-body, .inv-sheet-body, .runs-composer-body'
+    const PRESS = 'button, a[href], input, select, textarea, summary, label, .bn-check, [role="button"], [role="radio"], [role="checkbox"], [role="option"]'
+    const body = root.querySelector(BODY)
+    const crosses = (a: DOMRect, b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+    const read = () => {
+      const toasts = [...document.querySelectorAll(standing)].map((el) => el.getBoundingClientRect())
+      const bounds = root.getBoundingClientRect()
+      const under = (node: Node, box: DOMRect) => {
+        const clip = body?.contains(node) ? body.getBoundingClientRect() : bounds
+        return box.width > 0 && box.height > 0 && toasts.some((t) => crosses(t, box) && crosses(t, clip) && crosses(box, clip))
+      }
+      const hidden: { outside: string[]; undo: string[]; presses: string[]; words: string[] } = { outside: [], undo: [], presses: [], words: [] }
+      ;[...root.querySelectorAll(`h2, .runs-stages li, ${PRESS}`)].forEach((el, i) => {
+        if (!el.checkVisibility({ visibilityProperty: true }) || !under(el, el.getBoundingClientRect())) return
+        const said = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)
+        const name = `${el.tagName.toLowerCase()} ${i} "${said}"`
+        if (!body?.contains(el)) hidden.outside.push(name)
+        else if (el.matches(PRESS)) hidden.presses.push(name)
+      })
+      document.querySelectorAll('.bn-toasts .bn-toast-receipt:not([data-leaving]) button.bn-toast-action').forEach((el, i) => {
+        const r = el.getBoundingClientRect()
+        if (!el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) hidden.undo.push(`Undo ${i + 1}`)
+      })
+      const words = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      const range = document.createRange()
+      for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+        const said = node.textContent?.trim() ?? ''
+        if (said === '') continue
+        range.selectNodeContents(node)
+        if ([...range.getClientRects()].some((box) => under(node as Node, box))) hidden.words.push(said.slice(0, 40))
+      }
+      return hidden
+    }
+    const now = read()
+    const stack = document.querySelector('.bn-toasts')!
+    const held = ['data-over', 'data-cell', 'style'].map((name) => [name, stack.getAttribute(name)] as const)
+    for (const [name] of held) stack.removeAttribute(name)
+    const corner = read()
+    for (const [name, value] of held) if (value !== null) stack.setAttribute(name, value)
+    return { now, corner }
+  }, STANDING)
+}
+
+/** One toast on the product's own stack: a `receipt` carries an Undo, anything else is a refusal that stays. */
+export async function raiseReceipt(page: Page): Promise<void> {
+  const before = await page.locator(STANDING).count()
+  await page.evaluate(async () => {
+    const kit = (await import('/src/kit/toast.tsx' as string)) as {
+      toast: (input: { kind: 'receipt'; title: string; ttlMs: number; action: { label: string; onPress: () => void } }) => number
+    }
+    kit.toast({ kind: 'receipt', title: 'Marked sold', ttlMs: 600_000, action: { label: 'Undo', onPress: () => ((window as unknown as { undone?: boolean }).undone = true) } })
+  })
+  await expect(page.locator(STANDING)).toHaveCount(before + 1)
+  await settleAnimations(page)
+}
+
+/** Raises `toasts` one at a time over `panel`, in the window the case has set, and after each one holds that the stack
+ *  hides no title, Close, stage or foot button, and no receipt's Undo and no press that the window's corner leaves free.
+ *  It starts from an empty stack and leaves one. */
+export async function toastsHideNothingTheyNeedNot(page: Page, panel: Locator, toasts: readonly ('receipt' | 'refusal')[]): Promise<void> {
+  const size = page.viewportSize()
+  await dismissToasts(page)
+  for (const [at, kind] of toasts.entries()) {
+    await (kind === 'receipt' ? raiseReceipt(page) : raiseRefusal(page))
+    const { now, corner } = await readHidden(panel)
+    const when = `at ${size?.width}x${size?.height} with ${toasts.slice(0, at + 1).join(', ')}`
+    expect.soft(now.outside, `the stack hides a title, Close, stage or foot button ${when}`).toEqual([])
+    /* The window's corner is a place only where it keeps off the title and the buttons. Where it does not, the stack
+     * stands somewhere else to keep them, and an Undo or a body press may be the price. */
+    if (corner.outside.length > 0) continue
+    expect.soft(now.undo, `the stack hides a receipt’s Undo that the window’s corner shows ${when}`).toEqual([])
+    expect
+      .soft(
+        now.presses.filter((press) => !corner.presses.includes(press)),
+        `the stack covers presses that the window’s corner leaves free ${when} (words under it: ${now.words.join(' | ')})`,
+      )
+      .toEqual([])
+  }
+  await dismissToasts(page)
+}
+
+/** The lists every dialog is read with: one, two and three refusals, then a receipt followed by one, two and three. */
+export async function everyStackHidesNothingItNeedNot(page: Page, panel: Locator): Promise<void> {
+  await toastsHideNothingTheyNeedNot(page, panel, ['refusal', 'refusal', 'refusal'])
+  await toastsHideNothingTheyNeedNot(page, panel, ['receipt', 'refusal', 'refusal', 'refusal'])
+}
+
 /** Where each control stands, read without scrolling anything. */
 export async function placesOf(controls: readonly Control[]): Promise<Record<string, string>> {
   const places: Record<string, string> = {}
@@ -1177,4 +1271,30 @@ export async function canBeScrolledClear(body: Locator, target: Locator): Promis
     },
     { el: element, standing: STANDING },
   )
+}
+
+/* A small picture loads a small file: the address of a drawn photograph names the width it needs on a screen
+ * of double density. `width=480` for a picture up to 240 px wide, `width=960` up to 480 px. A picture drawn wider,
+ * and the big view, name none. */
+const drawnWidth = (img: Locator) => img.evaluate((el) => (el as HTMLImageElement).offsetWidth)
+
+export async function expectSizedPhoto(img: Locator, what: string) {
+  await expect(img, what).toHaveAttribute('src', /\/photo\//)
+  await expect.poll(() => drawnWidth(img), { message: `${what}: the picture is drawn` }).toBeGreaterThan(0)
+  const drawn = await drawnWidth(img)
+  const src = (await img.getAttribute('src'))!
+  expect(drawn, `${what}: drawn ${drawn} px wide, past the widest size the app may ask for`).toBeLessThanOrEqual(480)
+  expect(new URL(src, 'http://photo.test').searchParams.get('width'), `${what}: drawn ${drawn} px wide`).toBe(drawn <= 240 ? '480' : '960')
+}
+
+/** A picture he can enlarge, or read small print on, keeps the whole file. */
+export async function expectWholePhoto(img: Locator, what: string) {
+  await expect(img, what).toHaveAttribute('src', /\/photo\//)
+  await expect(img, `${what}: asks for the whole file`).not.toHaveAttribute('src', /[?&]width=/)
+}
+
+/** A picture drawn past the widest small file, 480 px, keeps the whole file. */
+export async function expectWidePhoto(img: Locator, what: string) {
+  await expect.poll(() => drawnWidth(img), { message: `${what}: drawn past 480 px` }).toBeGreaterThan(480)
+  await expectWholePhoto(img, what)
 }

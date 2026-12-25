@@ -1,9 +1,9 @@
 // Protects: Review shows the photograph beside the choices and lets the owner resolve each card in the queue.
 // Governs: D23, D24, D28, D32, D77, D313, D218
-import { test, expect, type Page, type Locator } from '@playwright/test'
+import { test, expect, type Page, type Locator, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { iconTip } from './iconTooltip'
-import { sealEveryTest, settleAnimations, stubStore, canBeScrolledClear, dismissToasts, expectSealed, placesOf, sealPage, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, settleAnimations, stubStore, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSealed, raiseRefusal, expectSizedPhoto, expectWidePhoto, placesOf, sealPage, toastsComeAndKeepClear, type Control } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
 import { NO_FREE_FIELDS, cropPreviewPayload, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
@@ -527,14 +527,55 @@ test('the sheen loupe is absent until the pointer is on the photograph', async (
   await expect(page.locator('.review-inset')).toHaveCount(0)
 })
 
+const TALL = { width: 2560, height: 1440 }
+
+test('the Review card in a tall window keeps the whole file', async ({ page }) => {
+  await open(page)
+  const photo = page.locator('.review-photo')
+  await expectSizedPhoto(photo, 'the Review card at the desk')
+  await setViewport(page, TALL)
+  await expectWidePhoto(photo, 'the Review card in a tall window')
+})
+
+test('the next card is fetched ahead at the size the tall window draws', async ({ page }) => {
+  const asked: URL[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/photo/')) asked.push(url)
+  })
+  const paths = (width: string | null) =>
+    [...new Set(asked.filter((url) => url.searchParams.get('width') === width).map((url) => url.pathname))].sort()
+  await open(page)
+  await expect.poll(() => paths('960').length, { message: 'at the desk the card and the next one are fetched' }).toBe(2)
+  const both = paths('960')
+  await setViewport(page, TALL)
+  await expect.poll(() => paths(null), { message: 'in a tall window both are fetched whole' }).toEqual(both)
+})
+
+/** Takes over the requests for a whole photograph. A sized one goes to the stub under it. */
+async function onWholePhoto(page: Page, answer: (route: Route) => Promise<void>): Promise<void> {
+  await page.route(/\/photo\//, (route) =>
+    new URL(route.request().url()).searchParams.has('width') ? route.fallback() : answer(route),
+  )
+}
+
+const glassImage = (page: Page) => page.locator('.review-inset').evaluate((el) => getComputedStyle(el).backgroundImage)
+
 test('the sheen loupe paints native pixels, not a downscale', async ({ page }) => {
   await open(page)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await onWholePhoto(page, async (route) => {
+    await held
+    await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG })
+  })
   const photo = page.locator('.review-photo')
   await expect(photo).toBeVisible()
 
   await photo.hover({ position: { x: 120, y: 200 } })
   const inset = page.locator('.review-inset')
-  await expect(inset).toBeVisible()
+  await expect(inset, 'the glass stands before the whole file has come').toBeVisible()
+  expect(await glassImage(page), 'until then it shows the picture on screen').toMatch(/[?&]width=960/)
 
   /* `background-size: auto` paints the file at its natural size — that is the whole of the
      1:1 guarantee, and any other value is a second downscale wearing a magnifier. The
@@ -542,6 +583,12 @@ test('the sheen loupe paints native pixels, not a downscale', async ({ page }) =
      which the next case checks by moving the pointer rather than by naming a number here. */
   const size = await inset.evaluate((el) => getComputedStyle(el).backgroundSize)
   expect(size).toBe('auto')
+
+  /* The card on screen is a small file; the glass, where he reads small print, is the whole one. */
+  await expectSizedPhoto(photo, 'the Review card')
+  release()
+  await expect.poll(() => glassImage(page), { message: 'the zoom swaps in the whole file' }).not.toMatch(/[?&]width=/)
+  expect(await glassImage(page), 'the zoom asks for the whole file').toContain('/photo/')
 
   /* Centred on the pointer, which is what makes it a loupe rather than a fixed inset. Within
      a few px rather than exactly: the element is positioned by its 220px content box while
@@ -552,6 +599,29 @@ test('the sheen loupe paints native pixels, not a downscale', async ({ page }) =
   const frame = await photo.boundingBox()
   expect(Math.abs(box!.x + box!.width / 2 - (frame!.x + 120))).toBeLessThanOrEqual(4)
   expect(Math.abs(box!.y + box!.height / 2 - (frame!.y + 200))).toBeLessThanOrEqual(4)
+})
+
+test('a whole photograph that fails to load leaves the first picture in the loupe', async ({ page }) => {
+  await open(page)
+  let asked = 0
+  await onWholePhoto(page, async (route) => {
+    asked += 1
+    await route.fulfill({ status: 500, body: '' })
+  })
+  const photo = page.locator('.review-photo')
+  await expectSizedPhoto(photo, 'the Review card')
+
+  const failed = page.waitForResponse((response) => response.status() === 500)
+  await photo.hover({ position: { x: 120, y: 200 } })
+  await failed
+  await afterPaint(page)
+  await expect(page.locator('.review-inset'), 'the glass stands after the whole file failed').toBeVisible()
+  expect(await glassImage(page), 'it keeps the first picture').toMatch(/[?&]width=960/)
+
+  await page.mouse.move(2, 2)
+  await expect(page.locator('.review-inset')).toHaveCount(0)
+  await photo.hover({ position: { x: 120, y: 200 } })
+  await expect.poll(() => asked, { message: 'the next hover asks for the whole file again' }).toBeGreaterThan(1)
 })
 
 test('the loupe aims where the pointer is, so the aim is never a constant', async ({ page }) => {
@@ -1965,6 +2035,7 @@ test('the group press says what it is leaving behind', async ({ page }) => {
   /* An unstated remainder reads as "the queue is done", which is the one way this control
      can mislead now that it answers a subset. */
   await expect(page.locator('.review-group-left')).toContainText('1 more card is still in this list')
+  await expectSizedPhoto(page.locator('.review-group-photo').first(), 'the strip of Review')
   await expect(page.locator('.review-group'), 'the panel spells it the British way').not.toContainText(/catalogue/i)
 })
 
@@ -2363,7 +2434,7 @@ async function spendRoute(
 const PAST = [runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } })]
 
 /* The Identify dialog is the large one: it reaches the corner the toast stack stands in, in front of the press that spends. */
-async function openIdentify(page: Page): Promise<Locator> {
+async function openIdentify(page: Page, size: { width: number; height: number }): Promise<Locator> {
   await waiting(page, 12)
   await runsReads(page, PAST, keysOf(12))
   await paidWait(page, keysOf(12))
@@ -2371,6 +2442,8 @@ async function openIdentify(page: Page): Promise<Locator> {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cropPreviewPayload(true, 1200, 0)) }),
   )
   await open(page)
+  /* `open` sets its own desk size, so the case's size goes on after it. */
+  await setViewport(page, size)
   await page.getByRole('button', { name: 'Past Runs' }).click()
   await page.locator('.review-runs-sheet .runs-actions').getByRole('button', { name: /^Identify/ }).click()
   return page.locator('.runs-composer')
@@ -2399,8 +2472,8 @@ for (const size of [
   { width: 820, height: 800 },
 ]) {
   test(`refusal toasts that stay neither cover nor move the Identify dialog’s controls, at ${size.width}x${size.height}`, async ({ page }) => {
-    await setViewport(page, size)
-    const composer = await openIdentify(page)
+    const composer = await openIdentify(page, size)
+    expect(page.viewportSize(), 'the case does not run at the size it names').toEqual(size)
     const body = composer.locator('.runs-composer-body')
     const foot = composer.locator('.runs-composer-foot')
     await paidReading(composer)
@@ -2430,6 +2503,8 @@ for (const size of [
     const scrolled = await placesOf(inBody)
     await dismissToasts(page)
     expect.soft(await placesOf(inBody), 'dismissing the toasts moved a control of the dialog').toEqual(scrolled)
+    await body.evaluate((el) => (el.scrollTop = 0))
+    await everyStackHidesNothingItNeedNot(page, composer)
 
     /* The Cost stage, where the press that spends stands. */
     await body.evaluate((el) => (el.scrollTop = 0))
@@ -2446,6 +2521,33 @@ for (const size of [
     ])
     expect.soft(await placesOf(money), 'standing toasts moved the Spend button or resized the dialog').toEqual(moneyBefore)
     expect.soft(await canBeScrolledClear(body, spend), 'no scroll of the body gets the Spend button out from under a toast').toBe(true)
+    await everyStackHidesNothingItNeedNot(page, composer)
+  })
+}
+
+/* "Close without answering" is a short dialog of seven choices, centered, so its foot reaches the toast corner. */
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 1440, height: 800 },
+  { width: 1180, height: 820 },
+  { width: 820, height: 1180 },
+  { width: 820, height: 800 },
+]) {
+  test(`toasts hide nothing they need not of the Close without answering dialog, at ${size.width}x${size.height}`, async ({ page }) => {
+    await open(page)
+    await setViewport(page, size)
+    await page.keyboard.press('x')
+    const dialog = page.locator('.review-close')
+    await expect(dialog).toBeVisible()
+    await settleAnimations(page)
+    if (size.height <= 820 && size.width < 1440) {
+      const choices = await dialog.locator('.review-close-choice').all()
+      expect(choices, 'the dialog does not list its seven choices').toHaveLength(7)
+      await raiseRefusal(page)
+      expect.soft(await covered(page, choices.map((at, i): Control => [`choice ${i + 1}`, at])), 'one toast covers these choices').toEqual([])
+      await dialog.getByRole('button', { name: /Given away/ }).click({ trial: true, timeout: 3000 })
+    }
+    await everyStackHidesNothingItNeedNot(page, dialog)
   })
 }
 
@@ -2458,7 +2560,7 @@ test('where scrollbars take width, standing toasts move no control of the Identi
   try {
     const page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 900 }, timezoneId: 'America/Chicago', locale: 'en-US' })
     await sealPage(page)
-    const composer = await openIdentify(page)
+    const composer = await openIdentify(page, { width: 1440, height: 900 })
     await page.addStyleTag({ content: '* { scrollbar-width: auto !important; scrollbar-color: auto !important }' })
     const barWidth = await page.evaluate(() => {
       const probe = document.createElement('div')
@@ -2495,7 +2597,7 @@ test('where scrollbars take width, standing toasts move no control of the Identi
 
 test('a press that starts a run says so in the Identify dialog, and raises no toast that says it again', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  const composer = await openIdentify(page)
+  const composer = await openIdentify(page, { width: 1440, height: 900 })
   const spends = await spendRoute(page)
   await paidReading(composer)
   await composer.locator('.runs-composer-foot').getByRole('button', { name: /^Check cost/ }).click()
@@ -2511,7 +2613,7 @@ test('a press that starts a run says so in the Identify dialog, and raises no to
 
 test('a start that answers after the Identify dialog closed raises the “started” toast', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
-  const composer = await openIdentify(page)
+  const composer = await openIdentify(page, { width: 1440, height: 900 })
   let release = () => {}
   const hold = new Promise<void>((resolve) => (release = resolve))
   const spends = await spendRoute(page, { hold })
@@ -3564,13 +3666,16 @@ test.describe('the Review band sheets', () => {
     }
   }
 
+  /** A card name shaped as the server mints it (64 hex), so the screen builds a photo address from it. */
+  const cidOf = (box: number, index: number) => `${box}${String(index).padStart(3, '0')}`.padStart(64, 'a')
+
   async function seed(page: Page, over: Partial<Wire> = {}): Promise<Wire> {
     const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, games: {}, ...over }
     const keysOf = (fate: Fate, keys: string[]) => keys.filter((key) => wire.fates[key] === fate)
     const rowOf = (key: string, fate: Fate) => {
       const [box, index] = key.split('/').map(Number) as [number, number]
       const why = wire.why[key]
-      const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: `cid-${box}-${index}` }
+      const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: cidOf(box, index) }
       if (fate === 'paid') return { ...base, code: why?.code ?? null, candidates: why?.candidates ?? (why?.code ? CANDIDATES : []) }
       if (fate === 'matched' || fate === 'unadopted') {
         const said = { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
@@ -3748,7 +3853,7 @@ test.describe('the Review band sheets', () => {
         await expect(margin).toContainText('Name the rarity on the card. A claim settles the printing.')
         const row = margin.getByRole('listitem').first()
         await row.getByRole('link').or(row.getByRole('button')).first().click()
-        await expect(page).toHaveURL(/#\/inventory\?box=3&card=cid-3-4/)
+        await expect(page).toHaveURL(new RegExp(`#\\/inventory\\?box=3&card=${cidOf(3, 4)}`))
       })
 
       test('14. the sheet holds its rows while the count moves behind it, says so, and reads once on "Show it again"', async ({ page }) => {
@@ -3969,8 +4074,9 @@ test.describe('the Review band sheets', () => {
         const row = groups.nth(1).getByRole('listitem').first()
         await expect(row).toContainText('Starter')
         await expect(row.locator('img')).toHaveCount(1)
+        await expectSizedPhoto(row.locator('img'), 'a row of the sheet')
         await row.getByRole('link').or(row.getByRole('button')).first().click()
-        await expect(page).toHaveURL(/#\/inventory\?box=4&card=cid-4-1/)
+        await expect(page).toHaveURL(new RegExp(`#\\/inventory\\?box=4&card=${cidOf(4, 1)}`))
       })
     })
   }
