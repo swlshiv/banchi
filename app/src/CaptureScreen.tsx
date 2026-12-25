@@ -43,7 +43,6 @@ import {
   gotNoAnswer,
   unconfirmedLine,
   unconfirmedSaid,
-  unconfirmedWrite,
   closeSection,
   updateCard,
   cardAim,
