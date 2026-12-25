@@ -199,6 +199,34 @@ function twoCopyPlan(gone: ReadonlySet<string> = new Set()): WalkPlan {
   return walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: copies.length, copies })] })])
 }
 
+/** The copies the walk has sold and not undone, as `box/index`. `hooks` goes to `open`: a plan read off `sold` lists no
+ *  sold copy, as the server's does (`pipeline/walkplan.py` reads the copies on hand). A plan that still lists one reads to
+ *  the walk as a sale taken back on another screen, which drops that sale's receipt. */
+function followSales() {
+  const sold = new Set<string>()
+  const keysOf = (body: unknown) => (body as { targets: PullTarget[] }).targets.map((one) => `${one.box}/${one.index}`)
+  return {
+    sold,
+    hooks: {
+      onPull: (body: unknown) => keysOf(body).forEach((key) => sold.add(key)),
+      onUndo: (body: unknown) => keysOf(body).forEach((key) => sold.delete(key)),
+    },
+  }
+}
+
+/** `plan` with every box renamed. A case serves this from its Undo on, and waits for the screen to say the new name
+ *  (`undoReadDrawn`): the plan read the Undo sends, a moment later, has then landed and is drawn. */
+const RENAMED = 'Vintage'
+const renamedBoxes = (plan: WalkPlan): WalkPlan => ({
+  ...plan,
+  stops: plan.stops.map((stop) => ({
+    ...stop,
+    box_name: RENAMED,
+    takes: stop.takes.map((take) => ({ ...take, copies: take.copies.map((copy) => ({ ...copy, place: { ...copy.place, box_name: RENAMED } })) })),
+  })),
+})
+const undoReadDrawn = (page: Page) => expect(page.locator(VIEW), 'the plan read the Undo sends is drawn').toContainText(RENAMED)
+
 /** The place the plan's copy stands at for one pulled target, matched on box, index and capture id.
  *  A target the plan does not hold gets a place with no label, so a toast that reads it says so. */
 function placeOfTarget(plan: WalkPlan, target: PullTarget): Place {
@@ -582,7 +610,16 @@ test('the newest pull stays undoable well past the old twenty-second window', as
 /* -------------------------------------------------------------------------------------- 4 */
 
 test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold', async ({ page }) => {
-  const wire = await open(page)
+  const sales = followSales()
+  let undone = false
+  const wire = await open(page, {
+    plan: () => (undone ? renamedBoxes(twoCopyPlan(sales.sold)) : twoCopyPlan(sales.sold)),
+    onPull: sales.hooks.onPull,
+    onUndo: (body) => {
+      sales.hooks.onUndo(body)
+      undone = true
+    },
+  })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
 
   await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
@@ -600,7 +637,9 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
 
   /* THE OLDER RECEIPT REGAINS "NEWEST" ONCE IT IS THE ONLY ONE LEFT — a rank, and ranks are
      recomputed each time the set of receipts changes, exactly as a stack's own top does when
-     the item above it is popped. */
+     the item above it is popped. It is read after the Undo's own plan read is drawn, which is the last thing to
+     change it. */
+  await undoReadDrawn(page)
   await expect(rows.nth(0).getByRole('button', { name: 'Undo' })).toBeVisible()
 })
 
@@ -1123,15 +1162,28 @@ test('two sales from a fold where the stop wants one count one for it and one fo
   const gate = new Promise<void>((resolve) => {
     release = resolve
   })
-  const sold = new Set<string>()
-  const targetsOf = (body: unknown) => ((body as { targets?: PullTarget[] }).targets ?? []).map((one) => `${one.box}/${one.index}`)
+  let undone = false
+  const sales = followSales()
+  /* The server's plan after each write of the walk: with `b` sold one copy is still owed, at the last stop, and with `e`
+     sold too none is, so only the other card is walked. */
+  const [, middle, lastStop] = less.stops
+  const ref = { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 1 }
+  const atLast = { ...lastStop!, takes: [walkPlanTake({ wanted: 1, for: [ref], copies: [groupCopy('e', true), groupCopy('d', false)] })] }
+  const plan = (): WalkPlan => {
+    if (sales.sold.size === 2) return walkPlanOf([middle!])
+    if (sales.sold.size === 1) return walkPlanOf([middle!, atLast])
+    return elsewhere ? less : full
+  }
   await open(page, {
     holdReads: () => (holding ? gate : null),
-    plan: () => (elsewhere ? less : full),
-    orders: () => twoWanted((elsewhere ? 2 : 3) - sold.size, 3),
+    plan: () => (undone ? renamedBoxes(plan()) : plan()),
+    orders: () => twoWanted((elsewhere ? 2 : 3) - sales.sold.size, 3),
     cards: groupedCards(full),
-    onPull: (body) => targetsOf(body).forEach((key) => sold.add(key)),
-    onUndo: (body) => targetsOf(body).forEach((key) => sold.delete(key)),
+    onPull: sales.hooks.onPull,
+    onUndo: (body) => {
+      sales.hooks.onUndo(body)
+      undone = true
+    },
   })
   const agree = groupedAgrees(page)
   await agree('before the return read', /^Pick 2/, /^Pick 1/, ['3', '1'], 4)
@@ -1160,6 +1212,7 @@ test('two sales from a fold where the stop wants one count one for it and one fo
   await agree('after two sales from the first stop', /Picked/, /Picked/, ['', '1'], 1)
 
   await page.keyboard.press('u')
+  await undoReadDrawn(page)
   await agree('after the undo of the last sale', /Picked/, /^Pick 1/, ['1', '1'], 2)
 })
 
@@ -2811,9 +2864,14 @@ test('a return read that answers the plan already held still replaces the older 
   const next = page.locator(`${CURRENT_PICK} [data-copy-key="3/22"]`)
   await rows.nth(0).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(1)
+  /* The Undo plans the walk again, a moment later. The plan served here says 15 while the Undo's answer says 14, so that
+     read is lost on the way: a failed re-read keeps the held plan, and the return read below is the first to answer. */
+  await page.route(/\/orders\/walk-plan$/, (route) => route.abort('connectionreset'), { times: 1 })
+  const dropped = page.waitForEvent('requestfailed', (request) => request.url().endsWith('/orders/walk-plan'))
   await rows.nth(0).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(2)
   await expect(rows.nth(0).getByRole('button', { name: /^Mark Sold/ }), 'the Undo has landed').toBeVisible()
+  await dropped
   await expect(next, 'the Undo’s answer moves the next card up').toContainText('Card 14')
 
   const landed = page.waitForResponse(/\/orders\/walk-plan$/)
@@ -3003,7 +3061,17 @@ test('U after an undo reverses the sale still standing before it, the newest one
   /* `docs/specs/undo.md` §10: "Undoing the newest pull hands the rank back to the pull before it, if one still stands."
      Two sales stand, A then B on the next row. U takes B; the next U must take A, the newest sale still standing.
      Once B is undone, the pull before it is the newest standing pull, and the second U reverses A. */
-  const wire = await open(page, { plan: renumberPlan(), refreshed: renumbered })
+  const sales = followSales()
+  let undone = false
+  const wire = await open(page, {
+    plan: () => (undone ? renamedBoxes(renumberPlan(sales.sold)) : renumberPlan(sales.sold)),
+    refreshed: renumbered,
+    onPull: sales.hooks.onPull,
+    onUndo: (body) => {
+      sales.hooks.onUndo(body)
+      undone = true
+    },
+  })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
   const undos = () => undosOf(wire)
 
@@ -3023,6 +3091,8 @@ test('U after an undo reverses the sale still standing before it, the newest one
   })
   await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
 
+  /* A is still sold when the first U's plan read lands, and the second U is pressed on what that read left. */
+  await undoReadDrawn(page)
   await page.keyboard.press('u')
   await expect.poll(() => undos().length, 'the second U finds the sale still standing, A, and reverses it').toBe(2)
   expect(undos()[1]?.body, 'the second U names the refresh list the row’s own Undo names, so the copy after A takes its restored place').toEqual({
