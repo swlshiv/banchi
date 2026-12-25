@@ -20,6 +20,8 @@ function rengarStore(): InventoryStore {
   }
 }
 const withoutPouncing = (query: string) => ({ query, groups: [UNSEEN_PLAIN, UNSEEN_ALT] })
+/** Two names stay, so the walk draws copy rows and not the printing chooser. */
+const withoutAlternateArt = (query: string) => ({ query, groups: [UNSEEN_PLAIN, POUNCING] })
 
 /* INVENTORY SEARCH RESULTS. The screen shows the answer it had; the return reads `/search?q=rengar` again,
  * and the answer now names two cards. The toast shows, and all three rows stay drawn until the press. */
@@ -135,14 +137,15 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
         ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"read failed"}' })
         : route.fallback(),
     )
-    store.search = withoutPouncing
+    store.search = withoutAlternateArt
     failing = true
     const failed = page.waitForResponse(/\/search\?/)
     await returnToWindow(page)
     await failed
     await afterPaint(page)
     await expect(changedToast(page), 'a return whose read fails shows no toast').toHaveCount(0)
-    await expect(page.locator('.browse-row', { hasText: 'Rengar, Pouncing' }), 'the rows stay as they were').toHaveCount(1)
+    const alternate = page.locator('.browse-row', { hasText: 'Alternate Art' })
+    await expect(alternate, 'the rows stay as they were').toHaveCount(1)
 
     /* A FAILED ORDERS READ HIDES NOTHING THAT WAS READ. The copies read, and they differ, so the change is said and
        the press draws it. The mark the last good orders read drew stays. */
@@ -155,7 +158,7 @@ test.describe('the toast at 1440, against a control and a full stack', () => {
     await unread
     await expect(changedToast(page), 'a failed orders read hid that the copies changed in another window').toBeVisible()
     await showAgain(page).click()
-    await expect(page.locator('.browse-row', { hasText: 'Rengar, Pouncing' }), 'the press does not draw the copies that were read').toHaveCount(0)
+    await expect(alternate, 'the press does not draw the copies that were read').toHaveCount(0)
     await expect(claims, 'the failed return read took the mark away').not.toHaveCount(0)
   })
 
