@@ -13245,6 +13245,48 @@ test('one price: a row the rule cannot price says it has no price, stays behind,
   await typed.press('Tab')
   await expect(line).toContainText('Goes with the next send.')
   await expect(line, 'a row that goes is no problem').toHaveAttribute('data-tone', 'quiet')
+  /* A TYPED 0 SAYS NO NEW COPY GOES. The live copies still take the typed price, and the line says both. */
+  const copies = page.getByLabel(ZERO_QTY('Charmander'))
+  await copies.fill('0')
+  await expect(line).toHaveText('You set 0 copies to send. Live copies take this price too.')
+  await expect(line).toHaveAttribute('data-tone', 'quiet')
+  await copies.fill('1')
+  await expect(line).toContainText('Goes with the next send.')
+})
+
+test('one price: a row with no price at load and no live copy says a typed 0, with a typed price and while it waits for a tick', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const noLow = { market: '10.00', direct_low: null, low: null, low_with_shipping: null, now: null }
+  const wire = await open(page, {
+    decisions: { rule: 'markup:15', basis: 'market', sub_threshold: null, overrides: {} },
+    skus: (seen) => [
+      inGroup(
+        sku({ sku: 'nolow', name: 'Charmander', rule_price: sentPolicy(seen).rule === 'undercut:5' ? '9.50' : null, snap: noLow, presets: { market_match: '10.00', market_undercut_5: '9.50', low_undercut_1: null } }),
+        'needs_you',
+      ),
+    ],
+  })
+  await answerSavedCorpus(page, wire)
+  const line = rowByPriceField(page, 'Charmander').locator('.pricing-reason')
+  const typed = page.getByRole('textbox', { name: 'Price for Charmander', exact: true })
+  const copies = page.getByLabel(ZERO_QTY('Charmander'))
+  await typed.fill('12.00')
+  await typed.press('Tab')
+  await copies.fill('0')
+  await expect(line).toHaveText('You set 0 copies to send.')
+  await expect(line).toHaveAttribute('data-tone', 'quiet')
+  await copies.fill('1')
+  await expect(line).toHaveText('Goes with the next send.')
+
+  /* A RULE PRESS GIVES THE ROW A FIGURE, so under Needs You it waits for a tick. At a typed 0 it asks for none. */
+  await page.reload()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Pricing rule' }).getByRole('button', { name: 'Market −5%', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(line, 'precondition: the row waits for a tick').toHaveText('Tick it to send it.')
+  await copies.fill('0')
+  await expect(line).toHaveText('You set 0 copies to send.')
+  await expect(line).toHaveAttribute('data-tone', 'quiet')
 })
 
 /* A SAVED RULE READS THE FIGURES AGAIN, as a saved floor does: the server's live suggestion reads the rule, and so does a custom rule's
