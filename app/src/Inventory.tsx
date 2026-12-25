@@ -49,15 +49,15 @@ import {
 import { BoxBrowse, SAYS_BOXES_UNREAD, scrollWithin, type Row, type WalkTo } from './BoxBrowse'
 import { BoxShelf, ShelfSwitch, type InventoryView } from './BoxShelf'
 import { useViewParam } from './kit/viewState'
-import { CardLocations, GoToNow, hiddenCopies, layoutsOf, MarkSoldButton, OrdersUnreadNotice, UndoSaleButton, askFocusBack, clearFreshSale, markFreshSale, undoShownFor, type OrdersUnread } from './CardLocations'
+import { CardLocations, GoToNow, hiddenCopies, layoutsOf, MarkSoldButton, OrdersUnreadNotice, UndoSaleButton, clearFreshSale, markFreshSale, undoShownFor, type OrdersUnread } from './CardLocations'
 import { claimsBySku, type CopyClaim } from './orderBuyers'
 import { CANNOT_FOLLOW, inTopTenth, movedName, useMarketRead, type HeroFigures, type MovedWhere } from './CardHero'
 import { InventorySets } from './InventorySets'
 import { TakeOffLine } from './TakeOffLine'
 import { PositionBar } from './PositionBar'
 import { PositionLabel } from './PositionLabel'
-import { sayPlace } from './position'
-import { figureWrittenAt, RETIRE_REASONS, RETIRED, reasonWord, SOLD } from './cardState'
+import { hasNoBar, placeUnread, sayPlace } from './position'
+import { figureWrittenAt, isGone, RETIRE_REASONS, RETIRED, reasonWord, SOLD } from './cardState'
 import { useSearch } from './useSearch'
 import { useReadAgainWhenServerBack } from './useRead'
 import { holdUnload } from './useLeaveWarning'
@@ -170,20 +170,10 @@ const NOBODY: ReadonlyMap<string, CopyClaim> = new Map()
    its presses act on that screen's receipts and walk, so it goes with the screen. */
 const placeToasts = new Map<number, { readonly key: string; readonly cid: string; readonly here: boolean }>()
 
-/* The three states `store/master.py:TERMINAL_STATES` names — gone from the box, permanently.
-   `moved` is one of them and is not a retire reason: the card is fully sellable at a new key.
-
-   TAKES A NULLABLE STATE because a record may carry none, and an unknown state is not a
-   departure. */
-const GONE: ReadonlySet<string> = new Set(['sold', 'retired', 'moved'])
-function gone(state: string | null): boolean {
-  return state !== null && GONE.has(state)
-}
-
 /* A MOVE THE SERVER REFUSED, AS THE DIALOG SAYS IT. `final` is one every further press gets, `pick` is cleared by
-   choosing a section, and `wait` lasts as long as a paid run holds the card. The server's own sentence sits behind
-   "What the server said". */
-type MoveRefusal = { readonly kind: 'final' | 'pick' | 'wait'; readonly said: string; readonly failure: Failure }
+   choosing a section, and `again` is one a later press can clear: a paid run's hold, or any code not known to be
+   final. The server's own sentence sits behind "What the server said". */
+type MoveRefusal = { readonly kind: 'final' | 'pick' | 'again'; readonly said: string; readonly failure: Failure }
 
 const PICK_A_SECTION = 'Choose a section, then press Move.'
 const ALREADY_MOVED = 'This card was already moved. Press Cancel, then pick it where it is now.'
@@ -193,6 +183,8 @@ const FINAL_MOVE: Readonly<Record<string, string>> = {
   card_changed: 'This place holds a different card now. Press Cancel, then find it again.',
   card_not_found: 'That card is gone from this place. Press Cancel, then find it again.',
   box_not_found: 'That box is gone. Press Cancel, then press Move again.',
+  sections_invalid: 'That box\'s sections cannot be read. Press Cancel, then fix that box under Manage.',
+  cid_required: 'This screen did not say which card to move. Press Cancel, then reload the page.',
   /* The command that moves the photos is in the server's own sentence, so this one points to it and names none (D196). */
   photos_not_moved:
     'No card can move until the photos are moved once on the Mac. The command is under What the server said. Run it in Terminal on the Mac, then press Cancel and try again.',
@@ -205,10 +197,13 @@ function moveRefusal(failure: Failure, section: string): MoveRefusal {
     return { kind: 'pick', said: PICK_A_SECTION, failure }
   }
   /* One code covers a live read and a stopped one, which ends only when its claim is released on Runs. */
-  if (failure.code === 'card_being_read') return { kind: 'wait', said: 'A paid run holds this card. Press Move once it ends or you release it on Runs.', failure }
+  if (failure.code === 'card_being_read') return { kind: 'again', said: 'A paid run holds this card. Press Move once it ends or you release it on Runs.', failure }
   /* The published demo refuses every Move, and its own sentence is the whole answer. */
   if (failure.code === 'demo_read_only') return { kind: 'final', said: failure.message, failure }
-  return { kind: 'final', said: FINAL_MOVE[failure.code] ?? 'The store did not move this card. Press Cancel, then try again.', failure }
+  /* Move goes off only where a second press can never work. */
+  const dead = FINAL_MOVE[failure.code]
+  if (dead !== undefined) return { kind: 'final', said: dead, failure }
+  return { kind: 'again', said: 'The store did not move this card. Press Move to try again.', failure }
 }
 
 /** Whether the write just recorded can be taken back, out of the server's own answer. Absent
@@ -258,7 +253,7 @@ function loneCopy(row: Row): SearchCopy | null {
  *  drawing that sentence instead (`CardLocations.tsx:OwnerRows`, keyed off `sku === null`),
  *  which fixes the SKU-less bag on the search path in the same move. */
 function loneGroup(row: Row, copy: SearchCopy): SearchGroup {
-  const held = gone(row.card.state) ? 0 : 1
+  const held = isGone(row.card.state) ? 0 : 1
   return {
     sku: null,
     /* `skuOrName` proved the name is null or blank, and `_distinct` over one blank is empty. */
@@ -498,8 +493,9 @@ function report(failure: Failure): void {
 }
 
 /* THE ONE NAME OF A COPY'S PLACE in a dialog title, an alt text and the unconfirmed-write toast: its place label,
-   or its key when it has none. */
+   or its key when it is pooled. A copy whose place will not render has none to say, and its key is not one. */
 function copyPlaceName(copy: SearchCopy): string {
+  if (placeUnread(copy.place)) return 'place unknown'
   return sayPlace(copy.place.label ?? copy.key)
 }
 
@@ -699,10 +695,17 @@ function InventoryWalk({
   }, [reloads, ordersAsked])
   /* THE RETURN READ of the orders, beside the copies' own (`changedElsewhere.tsx`, D313): without it a copy that an
      order fetched elsewhere wants reads as free. */
-  useChangedElsewhere(async () => {
+  useChangedElsewhere(async (atPress) => {
     const held = claimsDrawn.current
     if (held === null) return null
-    const fresh = claimsBySku((await getOrders()).orders)
+    /* On the return a failed orders read says nothing and leaves the marks: a throw would hide a change the other reads
+       found. At the press it throws, so the press draws every answer or none. */
+    const payload = await getOrders().catch((err: unknown) => {
+      if (atPress) throw err
+      return null
+    })
+    if (payload === null) return null
+    const fresh = claimsBySku(payload.orders)
     if (claimsDrawn.current !== held || JSON.stringify([...fresh]) === JSON.stringify([...held])) return null
     return () => {
       if (claimsDrawn.current !== held) return
@@ -741,13 +744,13 @@ function InventoryWalk({
   /* A toast keeps the press it was posted with, so the view it is pressed on is read from here. */
   const standingView = useRef(view)
   standingView.current = view
-  /* `standing` is the card the walk stood on at the press. It is null for a press on By Set, where there is no walk
-     yet: the card the new walk lands on first then takes that place. */
-  const showRow = useRef<{ readonly key: string; standing: string | null } | null>(null)
+  /* `asks` picks the card whose row is wanted. `standing` is the card the walk stood on at the press. It is null for a
+     press on By Set, where there is no walk yet: the card the new walk lands on first then takes that place. */
+  const showRow = useRef<{ readonly asks: (copy: SearchCopy) => boolean; standing: string | null } | null>(null)
   const showCard = useCallback(
     (key: string, box: number) => {
       const fromSets = standingView.current === 'sets'
-      showRow.current = { key, standing: fromSets ? null : standingCopy.current }
+      showRow.current = { asks: (copy) => copy.key === key, standing: fromSets ? null : standingCopy.current }
       if (fromSets) {
         /* The last walk's copy is not on screen, so it is no sign of where the new walk stands. */
         setCurrentCopy(null)
@@ -757,10 +760,15 @@ function InventoryWalk({
     },
     [goToCard, onView],
   )
+  /* A By Set tile opens the walk through the address, and its card's row is brought into view as Show Card's is. */
+  const showTile = useCallback((cid: string) => {
+    showRow.current = { asks: (copy) => copy.cid === cid, standing: null }
+    setCurrentCopy(null)
+  }, [])
   useEffect(() => {
     const asked = showRow.current
     if (asked === null || currentCopy === null) return
-    if (currentCopy.key === asked.key) {
+    if (asked.asks(currentCopy)) {
       const row = document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')
       if (!(row instanceof HTMLElement)) return
       showRow.current = null
@@ -879,7 +887,7 @@ function InventoryWalk({
         key: copy.key,
         ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
         name: selected?.card.name ?? null,
-        place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
+        place: sayPlace(copy.place.label ?? (copy.place.located === false ? `pooled, ${copy.key}` : 'place unknown')),
       }
       try {
         const reversible = canTakeBack(
@@ -952,7 +960,7 @@ function InventoryWalk({
         key: copy.key,
         ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
         name: selected?.card.name ?? null,
-        place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
+        place: sayPlace(copy.place.label ?? (copy.place.located === false ? `pooled, ${copy.key}` : 'place unknown')),
       }
       try {
         const result = await afterWrite(async () => {
@@ -1493,7 +1501,7 @@ function InventoryWalk({
       className="inventory"
     >
       {view === 'sets' ? (
-        <InventorySets reloadToken={reloads} wanted={wanted} ordersUnread={ordersUnread} />
+        <InventorySets reloadToken={reloads} wanted={wanted} ordersUnread={ordersUnread} onOpenCard={showTile} />
       ) : (
       <BoxBrowse
         wanted={wanted}
@@ -1747,10 +1755,16 @@ function CopiesPanel({
   const stuck = group === null && (gaveUp || failure !== null)
   const ordersAbove = stuck && row.card.sku !== null ? ordersUnread : null
 
+  /* ONE CAUSE, SAID ONCE. A full disk or a damaged store fails the search and the orders read with one sentence, so
+     one notice names both reads and one press reads both. It lies on the dimmed copy, under the place line, so
+     nothing moves (D313). */
+  const fault = failure === null ? null : storeFaultSentence(failure)
+  const bothOrders = fault !== null && ordersAbove !== null && storeFaultSentence(ordersAbove.failure) === fault ? ordersAbove : null
+
   return (
     <section className="inventory-copies">
-      {failure === null ? null : <FailureNotice failure={failure} title="The search did not answer." onRetry={reload} busy={loading} retryLabel="Try Again" />}
-      {ordersAbove === null ? null : <OrdersUnreadNotice unread={ordersAbove} compact />}
+      {failure === null || bothOrders !== null ? null : <FailureNotice failure={failure} title="The search did not answer." onRetry={reload} busy={loading} retryLabel="Try Again" />}
+      {ordersAbove === null || bothOrders !== null ? null : <OrdersUnreadNotice unread={ordersAbove} compact />}
 
       {/* D313: a press changes what is on screen, never where the rest of it is. A re-read
           after `Mark sold` (`doSell`'s `afterWrite`) keeps `group` standing from the old
@@ -1783,36 +1797,52 @@ function CopiesPanel({
         <Loading rows={1} className="inventory-looking" label="Reading this card's copies" />
       ) : null}
 
-      {shown === null ? null : (
-        <div
-          className={group === null ? 'inventory-held' : 'inventory-list'}
-          aria-busy={group === null && !gaveUp ? 'true' : undefined}
-          inert={group === null}
-        >
-          <CardLocations
-            group={shown.group}
-            persona="owner"
-            sections={layouts}
-            currentKey={shown.key}
-            mark={markFor(row.card.game, row.card.rarity)}
-            glint={glint}
-            listedAt={group === null || shown.group.sku === null ? null : figureWrittenAt(listings[shown.group.sku])}
-            claims={wanted}
-            ordersUnread={ordersAbove === null ? ordersUnread : null}
-            onGoTo={group === null ? undefined : onGoTo}
-            onSell={onSell}
-            busyKey={busyKey}
-            soldKeys={soldKeys}
-            /* EVERY row draws its own controls, the copy the walk is standing on included —
-               and since D119 there is no second place they could be drawn. `false` is the row
-               form: a quiet `Mark sold` and an icon-only `Retire`. The `true` form survives at
-               one call site, the phone's sticky action bar, and is phone-only from here. */
-            renderAction={(copy) => renderAction(copy, false)}
-            hideSold={hideSold}
-            frozen={frozen}
+      {/* The wrapper stands in every state, so the list is never remounted when the one notice lies on it. */}
+      <div className={bothOrders === null ? 'inventory-slot' : 'inventory-stuck bn-narrow-column'}>
+        {failure === null || bothOrders === null ? null : (
+          <FailureNotice
+            failure={failure}
+            title="The search did not answer. Could not read your orders."
+            onRetry={() => {
+              reload()
+              bothOrders.onRetry()
+            }}
+            busy={loading || bothOrders.busy}
+            retryLabel="Try Again"
+            compact
           />
-        </div>
-      )}
+        )}
+        {shown === null ? null : (
+          <div
+            className={group === null ? 'inventory-held' : 'inventory-list'}
+            aria-busy={group === null && !gaveUp ? 'true' : undefined}
+            inert={group === null}
+          >
+            <CardLocations
+              group={shown.group}
+              persona="owner"
+              sections={layouts}
+              currentKey={shown.key}
+              mark={markFor(row.card.game, row.card.rarity)}
+              glint={glint}
+              listedAt={group === null || shown.group.sku === null ? null : figureWrittenAt(listings[shown.group.sku])}
+              claims={wanted}
+              ordersUnread={ordersAbove === null ? ordersUnread : null}
+              onGoTo={group === null ? undefined : onGoTo}
+              onSell={onSell}
+              busyKey={busyKey}
+              soldKeys={soldKeys}
+              /* EVERY row draws its own controls, the copy the walk is standing on included —
+                 and since D119 there is no second place they could be drawn. `false` is the row
+                 form: a quiet `Mark sold` and an icon-only `Retire`. The `true` form survives at
+                 one call site, the phone's sticky action bar, and is phone-only from here. */
+              renderAction={(copy) => renderAction(copy, false)}
+              hideSold={hideSold}
+              frozen={frozen}
+            />
+          </div>
+        )}
+      </div>
     </section>
   )
 }
@@ -1911,29 +1941,16 @@ function Action({
         {/* ICON, U IN THE TOOLTIP (ICONOGRAPHY): Undo is reversed by pressing it again, so it
             keeps no words in either sector — the row and the phone bar both read it from the
             sentence beside it. */}
-        {primary ? (
-          <IconButton
-            icon="undo"
-            label="Undo"
-            name={`Undo the sale at ${standing.place}`}
-            size="xl"
-            busy={waits ? 'queued' : busy}
-            disabled={busyKey !== null && !busy && !waits}
-            kbd={undoKeyOn ? UNDO_KEY_LABEL : undefined}
-            aria-describedby={waits ? noteId : undefined}
-            onClick={() => onUndo(standing)}
-          />
-        ) : (
-          <UndoSaleButton
-            saleKey={copy.key}
-            name={`Undo sale: ${standing.place}`}
-            busy={waits ? 'queued' : busy}
-            disabled={busyKey !== null && !busy && !waits}
-            kbd={undoKeyOn ? UNDO_KEY_LABEL : undefined}
-            describedBy={waits ? noteId : undefined}
-            onClick={() => onUndo(standing)}
-          />
-        )}
+        <UndoSaleButton
+          bar={primary}
+          saleKey={copy.key}
+          name={primary ? `Undo the sale at ${standing.place}` : `Undo sale: ${standing.place}`}
+          busy={waits ? 'queued' : busy}
+          disabled={busyKey !== null && !busy && !waits}
+          kbd={undoKeyOn ? UNDO_KEY_LABEL : undefined}
+          describedBy={waits ? noteId : undefined}
+          onClick={() => onUndo(standing)}
+        />
         {waits ? <QueuedNote id={noteId}>{sayQueued(queued.ahead)}</QueuedNote> : null}
       </span>
     )
@@ -1951,36 +1968,16 @@ function Action({
     <span className={primary ? 'inventory-copy-actions is-primary' : 'inventory-copy-actions'}>
       {/* MARK SOLD KEEPS ITS WORDS ONLY WHERE IT IS THE ONE PRIMARY IN ITS SECTOR, the phone's
           sticky action bar (ICONOGRAPHY). The row form is the icon vocabulary's own `sold`
-          glyph — a round seal, never confused with Retire's box. */}
-      {primary ? (
-        /* THE STICKY BAR'S PRESS ASKS FOR FOCUS BACK like the row's (`MarkSoldButton`): a sale the server
-           refuses as already made leaves no button here, and `OwnerRows` lands it on this copy's row. */
-        <Button
-          variant="primary"
-          size="lg"
-          icon="check"
-          busy={busy}
-          disabled={busyKey !== null && !busy}
-          onClick={(event) => {
-            askFocusBack(copy.key, 'sell', event.currentTarget)
-            onSell(copy)
-          }}
-        >
-          Mark Sold
-        </Button>
-      ) : (
-        /* THE ROW FORM'S OWN FLOOR RAISED TO `xl`, THE KIT'S LARGEST (the owner's Direction-B
-           build, 2026-09-25: "big icons"; the first round's `md` read as only slightly bigger).
-           `xl` is 40px, the kit's own defined ceiling — no new pixel value invented, and "40 or
-           more on a phone, comfortable on desktop" is met at the floor rather than past it. */
-        <MarkSoldButton
-          busy={busy}
-          disabled={busyKey !== null && !busy}
-          name={copy.place.label === null ? undefined : `Mark Sold: ${sayPlace(copy.place.label)}`}
-          saleKey={copy.key}
-          onClick={() => onSell(copy)}
-        />
-      )}
+          glyph — a round seal, never confused with Retire's box — at `xl`, the kit's largest
+          face, which is the 40px thumb floor. */}
+      <MarkSoldButton
+        bar={primary}
+        busy={busy}
+        disabled={busyKey !== null && !busy}
+        name={copy.place.label === null ? undefined : `Mark Sold: ${sayPlace(copy.place.label)}`}
+        saleKey={copy.key}
+        onClick={() => onSell(copy)}
+      />
       {/* ICON IN BOTH SECTORS (ICONOGRAPHY): Retire is reversible (Undo), so it never spends
           words. `archive` — a lidded box — reads as "put away" rather than "delete". */}
       <IconButton
@@ -2182,18 +2179,18 @@ function RetirePanel({
                  dialog is about to retire is the copy on screen, whatever has slid through
                  its slot since the search answered. */
               src={src ?? undefined}
-              alt={`The card stored at ${copyPlaceName(copy)}`}
+              alt={placeUnread(copy.place) ? 'The card' : `The card stored at ${copyPlaceName(copy)}`}
               onError={() => setBroken(true)}
             />
           )}
           <div className="inventory-retire-where">
             <div className="inventory-confirm-place">
-              {copy.place.label === null ? <span className="bn-mono">{copy.key}</span> : <PositionLabel label={copy.place.label} />}
+              {placeUnread(copy.place) ? 'Place unknown' : copy.place.label === null ? <span className="bn-mono">{copy.key}</span> : <PositionLabel label={copy.place.label} />}
             </div>
             {copy.place.box_name === null ? null : (
               <span className="inventory-confirm-boxname" data-typed>{copy.place.box_name}</span>
             )}
-            {copy.place.located === false || isDeparted(copy.place) ? null : (
+            {hasNoBar(copy.place) || isDeparted(copy.place) ? null : (
               <PositionBar place={copy.place} persona="owner" sections={sections} sectionDepth />
             )}
           </div>
