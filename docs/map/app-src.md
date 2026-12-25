@@ -41,7 +41,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Codes.tsx` — The code-card screen: read a box's QRs into the ledger, see the two lanes C11 tiers the pile into, and hand a lane's codes to a buyer against a named order.
   - Decisions: `D14`, `D70`, `D259`, `D218`, `D272`, `D271`, `D270`, `D172`, `D20`, `D24`, `D33`, `D56`
 - `app/src/DeletedBoxes.tsx` — Inventory's deleted boxes shelf (D134 point `5`), which replaced the tab.
-  - Decisions: `D134`, `D26`, `D31`, `D132`, `D196`, `D259`, `D313`
+  - Decisions: `D134`, `D26`, `D31`, `D132`, `D145`, `D196`, `D259`, `D313`
 - `app/src/Fulfillment.css` — The generous `24`-`64` end of the one system, two densities.
   - Decisions: `D275`, `D218`, `D212`, `D93`, `D97`, `D10`, `D313`, `D5`, `D329`, `D50`
 - `app/src/Fulfillment.tsx` — The Fulfiller's whole product: cards to pull in box-walk order, a photo confirm before each pull, and a one-tap mark-sold with an undo window.
@@ -80,12 +80,12 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D69`, `D274`, `D10`, `D58`, `D13`, `D27`, `D91`, `D193`, `D24`, `D296`, `D313`, `D171`, `D113`, `D218`, `D196`, `D203`, `D271`, `D304`, `D212`, `D123`, `D285`, `D132`, `D181`, `D270`, `D93`, `D97`, `D51`, `D259`, `D7`, `D28`, `D36`, `D39`, `D57`, `D61`, `D63`, `D103`, `D192`, `D195`, `D220`, `D221`, `D277`, `D284`, `D037`, `D73`
 - `app/src/OrdersHubStore.ts` — THE HUB'S MEMORY ACROSS A STAGE SWITCH.
   - Decisions: `D28`, `D57`, `D73`, `D97`, `D27`, `D61`, `D63`, `D69`, `D94`, `D313`
-- `app/src/OrdersMissing.tsx` — The walked orders' cards that no box holds, one row per order line with its stock picture, count and reason: the rows, the line-title parse and the region that draws them.
-  - Decisions: `D301`, `D313`
+- `app/src/OrdersMissing.tsx` — The walked orders' cards that no box holds, one row per SKU with its stock picture, count, reason and who wants it: the rows, the line-title parse and the region that draws them.
+  - Decisions: `D301`, `D313`, `D63`
 - `app/src/OrdersShipStage.tsx` — The SHIP stage of that hub: TCGplayer's Orders -> Export Shipping read into D61's three lanes, with the Pirate Ship import CSV as a download and a way to forget the batch.
   - Decisions: `D61`, `D73`, `D221`, `D218`, `D5`, `D69`, `D94`
-- `app/src/OrdersWalkPane.tsx` — The walk's own hook and list, over `docs/specs/order-walk-plan.md` §`13`: `useOrderWalk` re-fetches `POST /orders/walk-plan` LIVE whenever the walked set (the selected order plus every ticked one) changes, the same way selecting a box opens it, and `WalkList` draws the plan's boxes and sections, one row per physical pick (`here: true` copy).
-  - Decisions: `D212`, `D279`, `D304`, `D93`, `D97`, `D218`, `D58`, `D164`, `D313`, `D171`, `D57`, `D263`, `D195`, `D24`, `D301`, `D132`, `D181`, `D193`, `D220`, `D252`, `D260`, `D277`, `D278`, `D296`, `D329`, `D63`
+- `app/src/OrdersWalkPane.tsx` — The walk's own hook and list, over `docs/specs/order-walk-plan.md` §`13`: `useOrderWalk` re-fetches `POST /orders/walk-plan` LIVE whenever the walked set (the selected order plus every ticked one) changes, the same way selecting a box opens it, and `WalkList` draws the plan's boxes and sections, one row per physical pick (`here: true` copy). While the same buyers are walked, a re-read keeps the stops and copies and takes only their places and figures (`holdWalk`).
+  - Decisions: `D212`, `D279`, `D304`, `D93`, `D97`, `D218`, `D58`, `D164`, `D313`, `D171`, `D57`, `D263`, `D195`, `D24`, `D301`, `D132`, `D181`, `D193`, `D220`, `D252`, `D260`, `D277`, `D278`, `D296`, `D329`, `D63`, `D172`, `D259`
 - `app/src/PlaceNeighbors.css` — The one-line shape: a flex row that wraps rather than truncates, an arrow between the two names, no key column and no mono — undoing the borrow of `.card-locations-boxname`, whose `10px` uppercase tracked mono once made the only running English in the product a rectangle.
   - Decisions: `D58`, `D260`, `D218`, `D313`, `D31`, `D41`
 - `app/src/PlaceNeighbors.tsx` — D58's neighbors, RANKED rather than joined, as ONE LINE.
@@ -102,7 +102,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D313`, `D278`
 - `app/src/PriceFacts.tsx` — The block at the top of the product sheet and page: prices now, sales over `30` days with a sold-per-day chart, and the shelf.
   - Decisions: `D278`, `D313`, `D189`
-- `app/src/PriceHistory.tsx` — The two drawing helpers three screens share: `RANGE_LABEL` and `sparkSegments`, the spark geometry the row trend, the product view and Sales draw with.
+- `app/src/PriceHistory.tsx` — The two drawing helpers of the row trend: `RANGE_LABEL` and `sparkSegments`, its spark geometry.
   - Decisions: `D278`, `D277`, `D5`, `D8`, `D9`, `D22`, `D41`, `D86`, `D50`
 - `app/src/PriceMovers.css` — That panel, `--bn-*` only.
   - Decisions: `D278`, `D313`
@@ -124,10 +124,10 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D227`, `D278`, `D212`, `D41`, `D218`, `D94`
 - `app/src/ProductHistory.tsx` — `#/product`: one product's market history, with the owner's own sales marked on it.
   - Decisions: `D227`, `D278`, `D212`, `D313`, `D218`, `D50`, `D196`, `D219`
-- `app/src/PullConfirm.css` — Its three states, and why the key hint is absent by default.
+- `app/src/PullConfirm.css` — Its states, and why the key hint is absent by default.
   - Decisions: `D313`, `D5`
 - `app/src/PullConfirm.tsx` — Step `6`'s component: the pull modal's confirm button.
-  - Decisions: `D6`, `D5`
+  - Decisions: `D6`, `D5`, `D329`
 - `app/src/RailFrame.tsx` — The rail's own sticky frame, lifted out of `BoxBrowse.tsx` (lane A2b, the orders-a plan's component reuse map: "Inventory passes its box list and walk.
   - Decisions: `D289`, `D31`, `D97`, `D220`
 - `app/src/Revenue.css` — The summary band, podium, mix tile, board rows and product table's own layout, `--bn-*` only (D298's Direction B).
@@ -135,10 +135,10 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Revenue.tsx` — The Sales screen: the gross-revenue retrospective, with a summary band, a podium of the top printings and bar rows for the places below.
   - Decisions: `D214`, `D217`, `D298`, `D313`, `D284`, `D225`, `D278`, `D189`, `D236`, `D201`, `D285`, `D125`, `D89`, `D301`, `D219`, `D196`, `D50`, `D69`, `D86`, `D103`, `D105`, `D193`, `D277`
 - `app/src/ReviewBand.tsx` — THE REVIEW SUMMARY BAND, at the top of Review in the Identify strip's old slot: four counts, a health line, one paid press and the way back to Capture.
-  - Decisions: `D313`, `D291`
+  - Decisions: `D313`, `D291`, `D174`, `D73`
 - `app/src/ReviewBandSheet.css` — The band sheets' styles: group heads, pointer lines, rows with a `40` by `56` photo held from first paint, the held "count has moved" slot.
   - Decisions: `D313`
-- `app/src/ReviewBandSheet.tsx` — THE REVIEW BAND'S FOUR SHEETS (`docs/specs/identify-engine-pick.md`, section `10`): waiting for a paid look (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set) and the cards that need a set named (by box).
+- `app/src/ReviewBandSheet.tsx` — THE REVIEW BAND'S SIX SHEETS (`docs/specs/identify-engine-pick.md`, section `10`): waiting for a paid look (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set), matched but not filed (by set), the cards that need a set named (by box) and the set-aside cards (by whether each keeps a product). The not-filed sheet fetches each game's price list.
   - Decisions: `D313`, `D181`, `D196`
 - `app/src/ReviewQueue.css` — Its layout — a photo track sized from its own height beside a choice column in the tuned `656px` measure, with the worklist as a self-scrolling rail so `47` rows cost the page no height — and the price-driven type scale that makes the sort visible — name size and price size stepping down together, parked rows dimmed.
   - Decisions: `D13`, `D32`, `D313`, `D117`, `D291`, `D259`, `D28`, `D23`, `D162`, `D5`, `D9`, `D24`, `D29`, `D35`, `D37`, `D41`, `D50`, `D77`, `D123`, `D329`
@@ -151,7 +151,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/RunPanel.css` — The panel at owner density — the `4`-`16` end of the scale, mono on every number, and exactly one solid accent fill: the button that spends, drawn only once the estimate is on screen above it.
   - Decisions: `D291`, `D123`, `D117`, `D218`, `D28`, `D31`, `D32`, `D33`, `D38`, `D180`, `D50`, `D54`, `D65`, `D76`, `D86`
 - `app/src/RunPanel.tsx` — THE RUNS, AS MASTER AND DETAIL, on #/runs since D39 and in #/inventory's content column before it.
-  - Decisions: `D65`, `D76`, `D33`, `D313`, `D145`, `D207`, `D128`, `D180`, `D196`, `D1`, `D3`, `D9`, `D13`, `D16`, `D28`, `D31`, `D32`, `D39`, `D54`, `D56`, `D86`, `D73`
+  - Decisions: `D65`, `D76`, `D33`, `D313`, `D145`, `D207`, `D128`, `D180`, `D196`, `D1`, `D3`, `D9`, `D13`, `D16`, `D28`, `D31`, `D32`, `D39`, `D54`, `D56`, `D86`, `D73`, `D210`
 - `app/src/RunRescue.css` — The rescue sheet's own layout, `LiveReconcile.css`'s shape — width, padding, the thumb floor on a coarse pointer (D117).
   - Decisions: `D145`, `D210`, `D275`, `D117`
 - `app/src/RunRescue.tsx` — D145's repair, offered from `RunPanel.tsx`'s own header ONLY where `detail.box_former` is true — a run over a drawer D20 has since handed to another box.
@@ -161,11 +161,11 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Runs.tsx` — The runs sheet and the redirect from the old runs route: the box picker, the composer, the store-wide reconcile and the stale-listing markdown, with the run panel beneath them.
   - Decisions: `D39`, `D291`, `D56`, `D174`, `D5`, `D10`, `D13`, `D20`, `D27`, `D32`, `D33`, `D38`, `D87`, `D100`
 - `app/src/RunsComposer.tsx` — THE IDENTIFY COMPOSER: the one press in this product that spends money, as a staged dialog — which boxes, how each is read, what it costs, and a receipt.
-  - Decisions: `D33`, `D56`, `D32`, `D145`, `D174`, `D291`, `D180`, `D313`, `D275`, `D207`, `D39`, `D196`, `D183`, `D58`, `D172`, `D269`, `D13`, `D27`, `D65`, `D76`, `D277`, `D94`, `D91`, `D2`, `D73`
+  - Decisions: `D33`, `D56`, `D32`, `D145`, `D174`, `D291`, `D180`, `D313`, `D275`, `D207`, `D39`, `D196`, `D183`, `D58`, `D172`, `D269`, `D13`, `D27`, `D65`, `D76`, `D277`, `D94`, `D91`, `D2`, `D73`, `D210`
 - `app/src/RunsDrop.tsx` — The file controls, as controls that look like the product: a native file input cannot be styled to sit beside a kit button, so the input is visually hidden and its own <label> is the control — a label IS the accessible name of the input it wraps, so this costs nothing in reachability.
   - Decisions: `D5`, `D33`, `D94`
-- `app/src/RunsLog.tsx` — A command's stdout, verbatim, in a well that follows its tail (or opens at the top for a report read first), counts its lines, folds and copies.
-  - Decisions: `D33`, `D39`, `D94`
+- `app/src/RunsLog.tsx` — A command's stdout, verbatim, behind the closed "What the server said", in a well that follows its tail (or opens at the top for a report read first), counts its lines and copies.
+  - Decisions: `D33`, `D39`, `D94`, `D210`, `D269`
 - `app/src/RunsStage.tsx` — WHERE A RUN IS, in one vocabulary for the list, the run panel and Home.
   - Decisions: `D284`, `D33`, `D39`, `D180`, `D56`, `D94`
 - `app/src/SearchField.css` — The field at two densities.
@@ -177,20 +177,20 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/SendCard.css` — The send card's own rows: the press and its two quiet doors on one line that wraps as a unit, the download door, and the card lists under a notice.
   - Decisions: `D277`, `D313`, `D117`, `D273`
 - `app/src/SendCard.tsx` — THE SEND CARD on Pricing's send bar: one press from priced to live (D273).
-  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`
+  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`, `D100`
 - `app/src/Shipping.css` — The lane table and its chips, at owner density.
   - Decisions: `D197`, `D218`, `D117`, `D61`, `D38`, `D50`, `D69`
 - `app/src/Shipping.tsx` — The shipping route: points the route at the orders hub on its ship stage.
   - Decisions: `D61`, `D69`
 - `app/src/Slabs.css` — The Slabs screen's look: a fixed-width column set inside its own sideways-scrolling frame, so the header keeps its shape while the rows load and the page never scrolls sideways.
   - Decisions: `D320`, `D313`
-- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every expiry refusal on Orders, Pricing and Review's runs sheet draws it.
+- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every expiry refusal on Orders, Pricing and Review's runs and not-filed sheets draws it. `fetchStoppedSays` says why an orders fetch stopped where another press cannot fix it.
 - `app/src/Slabs.tsx` — The Slabs screen: one ledger of the owner's graded slabs, sorted by Card Ladder's estimate with a slab that never sold last.
   - Decisions: `D320`, `D313`, `D196`, `D218`, `D221`, `D275`
 - `app/src/SubmissionClaims.css` — That panel's own styles: the row's two columns and nothing else — the kit supplies the panel, the list, the pills and the buttons.
   - Decisions: `D174`, `D313`, `D117`, `D94`
 - `app/src/SubmissionClaims.tsx` — The panel on #/runs saying what a live send is holding, and the ONE way out of a stuck claim (D174).
-  - Decisions: `D174`, `D89`, `D50`, `D196`, `D313`, `D57`, `D207`, `D33`, `D39`, `D94`
+  - Decisions: `D174`, `D89`, `D50`, `D196`, `D313`, `D57`, `D207`, `D33`, `D39`, `D94`, `D73`, `D269`
 - `app/src/TakeOffLine.tsx` — The take-off line on a master-set retire receipt: Take It Off TCGplayer at the pull and the answer in the same place, drawn in the toast kit's changing line.
   - Decisions: `D100`, `D196`, `D313`
 - `app/src/afterWrite.ts` — The one home of re-reading after a write for a screen that registers its reads: `afterWrite` runs a write and starts the re-reads when it answers or is refused, merged to one in flight and one pending, never awaited. Each write names its kind (a sale, a kept tick, a price save or clear, a Refresh Now, a send), and a registered read answers only the kinds it touches. `corpusKind` names the kind a price write owes: one that answered lets its re-read take the digest, one refused or unanswered does not. `sendKind` names the kind a send owes: one that answered leaves the rest to the screen's own reload, one that did not reads all.
@@ -205,7 +205,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D125`, `D6`, `D32`, `D38`, `D183`
 - `app/src/cardNumber.ts` — ONE COMPOSER OF THE COLLECTOR NUMBER FOR EVERY SCREEN THAT DRAWS ONE (D67).
   - Decisions: `D67`, `D55`, `D3`, `D13`, `D25`, `D35`
-- `app/src/cardState.ts` — The card-state vocabulary and the age of a reading, with no component in it — `readingAgo`, `readingExact`, `stateTone`, `stateLabel`, and the `SOLD` / `RETIRED` words those two are written in (D26's two doors out).
+- `app/src/cardState.ts` — The card-state vocabulary and the age of a reading, with no component in it — `readingAgo`, `readingExact`, `figureWrittenAt`, `stateTone`, `stateLabel`, and the `SOLD` / `RETIRED` words those two are written in (D26's two doors out).
   - Decisions: `D26`, `D115`, `D196`, `D5`, `D31`, `D83`, `D92`
 - `app/src/csvUpload.ts` — The one FileReader every CSV upload in this app goes through, lifted out of RunPanel.tsx so #/runs and #/shipping cannot carry two encodings to disagree about.
   - Decisions: `D87`, `D33`, `D61`, `D69`
@@ -270,7 +270,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D270`, `D132`, `D296`, `D313`
 - `app/src/kit/highlight.tsx` — THE MATCH HIGHLIGHT (FLT-`08`: "no search result shows what matched").
   - Decisions: `D5`
-- `app/src/kit/index.tsx` — The primitives as components: Button, IconButton, Kbd, Pill, Chip, PageHeader, EmptyState, Notice, Segmented, Stat, Logo — plus three things that are not components and belong beside them.
+- `app/src/kit/index.tsx` — The primitives as components: Button, IconButton, Kbd, Pill, Chip, PageHeader, EmptyState, Notice, ServerSaid, Segmented, Stat, Logo — plus three things that are not components and belong beside them.
   - Decisions: `D288`, `D117`, `D50`, `D313`, `D309`, `D271`, `D269`, `D196`, `D300`, `D260`, `D221`, `D272`, `D5`, `D13`, `D27`, `D32`, `D94`, `D95`, `D125`, `D193`, `D329`
 - `app/src/kit/lockupGeometry.ts` — The lockup as static path data — 番地 and BANCHI OUTLINED, the bracket's arm and its two end discs, the block's dimensions and section `13`'s eleven settled parameters.
   - Decisions: `D102`
@@ -301,14 +301,16 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D273`
 - `app/src/main.tsx` — Mounts App, and fixes the stylesheet order: tokens, then base, then the kit — every later sheet resolves against tokens, and a screen sheet outranks the kit by arriving after it. In `vite dev` only, and only in a browser no test runner drives, it also mounts the Agentation note toolbar in a root of its own beside `#root`, aimed at this checkout's notes port, after starting React Grab (`devGrab.ts`) so React Grab's click shield sits first; `vite build` drops both. Decisions: D43.
   - Decisions: `D13`, `D94`, `D43`
-- `app/src/mixPivot.ts` — The Mix pivot's pure math: nine dimensions, eight measures, `pivot`, `optionCounts`, `priceBand` and `soldShare` (a SKU's refund-adjusted gross over its copies, from `salesOf`).
+- `app/src/mixPivot.ts` — The Mix pivot's pure math: nine dimensions, eight measures, `pivot`, `optionCounts`, `priceBand`, `soldShare` (a SKU's refund-adjusted gross split over its sold cards, for revenue) and `unitPrices` (what one copy sold for, for the price band and median).
   - Decisions: `D225`, `D214`
 - `app/src/money.ts` — A DOLLAR AMOUNT, SAID THE SAME WAY EVERYWHERE — `money` and `roundsToNothing`.
   - Decisions: `D221`, `D33`
 - `app/src/motion.ts` — Gate C's auto-capture: a pure MotionMachine (settle, novelty, card presence, deferring refractory) under a thin DOM sampler that feeds it one `64x36` luma grid per decoded frame.
   - Decisions: `D81`, `D131`, `D84`, `D144`, `D13`, `D19`
+- `app/src/orderBatch.ts` — One batch of the order fetch (every status, unmoved held orders skipped), stored and its buyers named: the step Orders loops and the Send card presses once (`D273`).
+  - Decisions: `D193`, `D273`
 - `app/src/orderBuyers.ts` — GROUPS `GET /orders`' flat rows BY PERSON, pure and no wire call of its own (`D193`).
-  - Decisions: `D193`, `D121`, `D304`, `D287`, `D13`, `D63`, `D69`, `D97`, `D285`
+  - Decisions: `D193`, `D121`, `D304`, `D287`, `D13`, `D63`, `D69`, `D97`, `D285`, `D212`, `D296`
 - `app/src/orderPaste.ts` — THE ONE PLACE IN THIS APP THAT DECIDES WHAT LEAVES THE BROWSER ABOUT A PURCHASE (D69, amended by `D193`). It reads a paste in this repo's field names or TCGplayer's.
   - Decisions: `D193`, `D69`, `D13`, `D63`
 - `app/src/orderReasons.ts` — The order-line vocabulary on this side of the wire — the six reasons pipeline/orders.py:LINE_REASONS enumerates, their human labels and their remedies.
@@ -364,5 +366,5 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/useRead.ts` — One read that says why it has nothing and can be asked again: the answer or the failure for one key, busy while a retry is out.
 - `app/src/useSearch.ts` — GET /search behind a debounce, with an out-of-order guard so a slow early answer cannot overwrite a fast later one; and `useQueryFilter`, a list the browser holds narrowed by the one matcher in `kit/match.ts`.
   - Decisions: `D13`, `D5`
-- `app/src/writeLine.ts` — The page's write line: one line per screen, at module level, that sends a screen's writes in the order they were pressed and one at a time. `queueWrite` takes a write and returns a job; `isQueued` and `cancel` act on a write still waiting; `writeOut` names the write now out; `writesInLine` counts the unanswered; `sayQueued` is the words beside a press that waits. The Orders walk, Inventory and Review each hold a line.
+- `app/src/writeLine.ts` — The page's write line: one line per screen, at module level, that sends a screen's writes in the order they were pressed and one at a time. `queueWrite` takes a write and returns a job; `isQueued` and `cancel` act on a write still waiting; `writeOut` names the write now out; `writesInLine` counts the unanswered; `writesAnswered` counts the answered; `lineDrained` settles when a line is empty; `sayQueued` is the words beside a press that waits. The Orders walk, Inventory and Review each hold a line.
   - Decisions: `D329`

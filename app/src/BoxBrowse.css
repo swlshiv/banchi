@@ -400,6 +400,14 @@
 .browse-row[aria-current='true'] .browse-row-name.is-unnamed { color: var(--bn-ink-3); }
 .browse-row-badge { display: inline-grid; place-items: center; color: var(--bn-warn); }
 .browse-row-badge.is-out { color: var(--bn-ink-3); }
+/* Who waits for this card, cut to leave a short card name whole. The narrow rail under 1280 has no room for both
+   names, so it draws the cart and the count, and keeps the buyer's name for a screen reader, the title and the pane. */
+.browse-row-wanted { max-width: 128px; min-width: 0; }
+.browse-row-wanted > .bn-icon { flex: none; }
+.browse-row-wanted > span:not(.bn-sr, .wanted-more) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; line-height: var(--bn-lh-snug); }
+@media (max-width: 1279px) {
+  .browse-row-wanted > span:not(.bn-sr, .wanted-more) { position: absolute; width: 1px; height: 1px; clip: rect(0 0 0 0); }
+}
 .browse-rowline.is-departed .browse-row { color: var(--bn-ink-3); }
 .browse-rowline.is-departed .browse-row-position { font-family: var(--bn-font-mono); font-weight: 500; }
 /* A DEPARTED ROW'S NUMBER IS THE PLACE IT LEFT, STRUCK THROUGH (the owner's ruling, 2026-09-23):

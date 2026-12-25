@@ -38,11 +38,12 @@ runs this will touch are the ones `cli/resolve.py:refuse_reallocated` refuses.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import shutil
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 from cli import resolve, runs
 from store import files
@@ -53,6 +54,9 @@ from store.session import Store
 # The manifest key naming the run this one was derived from. Read by `rescue` itself to spot
 # a repeat, and it is the only thing that makes a rescue run tellable from an ordinary one.
 RESCUED_FROM = "rescued_from"
+
+# The source run's own lock file, held while its rescue is looked for and written.
+RESCUE_LOCK = "rescue.lock"
 
 
 def _digests_in(payload: dict) -> Tuple[Dict[str, str], List[str], List[str]]:
@@ -228,6 +232,14 @@ def _empty_report() -> dict:
 
 
 def run(args, say) -> int:
+    # ONE WRITE OF A RUN'S RESCUE AT A TIME, ACROSS PROCESSES. The look for a rescue that already holds these
+    # cards and the write share the lock, so two presses at one moment cannot each find none and write one.
+    directory = runs.open_run(args.run_dir).directory
+    with files.exclusive(directory, name=RESCUE_LOCK) if args.write else contextlib.nullcontext():
+        return _rescue(args, say)
+
+
+def _rescue(args, say) -> int:
     as_json = bool(getattr(args, "json", False))
     report = _empty_report()
 
@@ -430,6 +442,26 @@ def run(args, say) -> int:
             "usage",
             "batch_ids",
             "collected",
+            # The source's compare, its send and how its own process ended are its acts too.
+            "reconciled",
+            "nothing_to_join",
+            "unconfirmed",
+            "may_be_billed",
+            "submitted",
+            "sent_cards",
+            "sent_games",
+            "retried",
+            "batches_before",
+            "batched",
+            "failed_reason",
+            "collect_started",
+            "sent_at",
+            "pressed",
+            # An open read and a create that never ended are the source's, or the rescue reads unfinished.
+            "read_open",
+            "paid_read_out",
+            "sending",
+            "in_flight",
             "capture_dir",
             "exports",
             "export",
@@ -490,7 +522,9 @@ def _carry_exports(source: runs.Run, rescued: runs.Run) -> Dict[str, dict]:
     for game, entry in recorded.items():
         if not isinstance(entry, dict) or not entry.get("path"):
             continue
-        origin = _export_file(source, Path(entry["path"]), entry.get("sha256"))
+        stored = Path(entry["path"])
+        # The stored path is a full path, so it goes stale when the store moves.
+        origin = stored if stored.is_file() else runs.recorded_digest_file(source, stored)
         if origin is None:
             continue
         target = rescued.path(origin.name)
@@ -500,21 +534,6 @@ def _carry_exports(source: runs.Run, rescued: runs.Run) -> Dict[str, dict]:
         carried["sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
         out[game] = carried
     return out
-
-
-def _export_file(source: runs.Run, stored: Path, sha256: object) -> Optional[Path]:
-    """The export the source recorded, or None when no file holds it.
-
-    The stored path is a full path, so it goes stale when the store moves. The file of that
-    name in the source run's folder stands in only with the recorded sha256, and after it the
-    file under `inventory/.exports/` that holds the same digest.
-    """
-    if stored.is_file():
-        return stored
-    beside = source.path(stored.name)
-    if beside.is_file() and runs.sha256_of(beside) == sha256:
-        return beside
-    return runs.recorded_digest_file(source, stored)
 
 
 def _few(keys: List[str], limit: int = 4) -> str:

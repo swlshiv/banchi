@@ -417,6 +417,50 @@ test('R11: a camera halt keeps its banner and Resume', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Resume captures/ })).toBeVisible()
 })
 
+/* A photograph already stored is refused by name (409 `photo_already_stored`). Sending the same frame again
+ * can never work, so the screen keeps no frame for Retry saving and the next card can be shot. */
+const alreadyStored = json(
+  { error: { code: 'photo_already_stored', message: 'That photograph is already stored as Box 3, Card 7.' } },
+  409,
+)
+
+for (const when of ['on the first send', 'on Retry saving']) {
+  test(`a photo the store already holds is let go ${when}`, async ({ page }) => {
+    await ready(page, true, true)
+    let posts = 0
+    await page.route(/\/capture$/, (route) => {
+      posts += 1
+      if (when === 'on Retry saving' && posts === 1) {
+        return route.fulfill(json({ error: { code: 'capture_failed', message: 'The capture failed.' } }, 500))
+      }
+      if (posts > (when === 'on Retry saving' ? 2 : 1)) {
+        return route.fulfill(json({
+          box: 5, index: 1, key: '5/1', label: 'Box 5, Card 1', section: 1, card: 1, section_div: '1', new_box: false,
+          created: true, photo: '/tmp/5-1.jpg', capture_id: null, place: { box_total: 1, located: true, label: 'Box 5, Card 1' },
+        }, 201))
+      }
+      return route.fulfill(alreadyStored)
+    })
+    await captureButton(page).click()
+    await expect.poll(() => posts).toBeGreaterThan(0)
+    if (when === 'on Retry saving') {
+      await expect(unsaved(page).first()).toBeVisible()
+      await page.getByRole('button', { name: 'Retry saving' }).first().click()
+    }
+    await expect.soft(page.getByText(/Box 3, Card 7\b/).first(), 'the card that has the photograph is named').toBeVisible()
+    await expect(unsaved(page), 'the frame is let go').toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Retry saving' })).toHaveCount(0)
+
+    // and the next card is shot, after Resume where the screen stopped captures
+    const resume = page.getByRole('button', { name: /^Resume captures/ })
+    if ((await resume.count()) > 0) await resume.click()
+    const sent = posts
+    await captureButton(page).click()
+    await expect.poll(() => posts, 'the next photo is sent').toBe(sent + 1)
+    await expect(unsaved(page)).toHaveCount(0)
+  })
+}
+
 test('R4: the not-saved notice says what was sent and what to press, with no mechanism word', async ({ page }) => {
   await held(page, (n) => n <= 2)
   const notice = unsaved(page)
@@ -809,10 +853,10 @@ for (const answer of ['lost', 'given'] as const) {
   })
 }
 
-/* Only a dealt card is grabbed while a save is out, so only here can a camera stop stand over such a photo. */
-test('a camera stop over a photo that cannot be sent names no resume', async ({ page }) => {
+/* Only a dealt card is grabbed while a save is out, so only here can a camera stop stand over a held photo. */
+async function cameraStopOverHeldPhoto(page: Page, code: string, word: string) {
   await ready(page, true)
-  const wire = await slowCapture(page, 100, () => true, failedSave('variant_invalid'))
+  const wire = await slowCapture(page, 100, () => true, failedSave(code))
   wire.hold()
   const start = control(page, 'Start dispenser')
   await expect(start).toBeEnabled({ timeout: 5_000 })
@@ -832,12 +876,22 @@ test('a camera stop over a photo that cannot be sent names no resume', async ({ 
   await sceneTo(page, CARD - 40)
   await expect.poll(() => page.evaluate(() => '__dropGrab' in window), { message: 'card 2 was not grabbed' }).toBe(true)
   wire.release()
-  await expect(unsaved(page)).toContainText('cannot be sent')
+  await expect(unsaved(page)).toContainText(word)
   await page.evaluate(() => (window as unknown as { __dropGrab: () => void }).__dropGrab())
   const stop = page.locator('.capture-halt')
   await expect(stop).toContainText('no frame came from the camera')
-  await expect(stop.locator('.capture-halt-message').first(), 'the stop names a resume there is none of').toHaveText(
-    'Set aside the card at the lens and check the camera feed.',
+  return stop.locator('.capture-halt-message').first()
+}
+
+test('a camera stop over a photo that cannot be sent names no resume', async ({ page }) => {
+  const said = await cameraStopOverHeldPhoto(page, 'variant_invalid', 'cannot be sent')
+  await expect(said, 'the stop names a resume there is none of').toHaveText('Set aside the card at the lens and check the camera feed.')
+})
+
+test('a camera stop over a held photo that can be sent asks for Retry saving before the next capture', async ({ page }) => {
+  const said = await cameraStopOverHeldPhoto(page, 'capture_failed', 'Press Retry saving.')
+  await expect(said, 'the stop sends the person to a capture that is off').toHaveText(
+    'The camera gave no photo. Resume captures, press Retry saving, then capture again.',
   )
 })
 
@@ -946,14 +1000,15 @@ for (const behind of [true, false]) {
     await expect.soft(note, 'under the stop the note leaves the card out').toContainText('The next card was not saved. Capture it after that S.')
     // Under the stop the banner is the one count. The lost card passed in front of the S, so it is not behind it.
     const stop = page.locator('.capture-halt')
-    await expect(stop.locator('.capture-halt-count')).toContainText('do what the note under Section says')
+    const order = '1 of them passed before S. Feed that one first, then do what the note under Section says for the rest.'
+    await expect.soft(stop.locator('.capture-halt-count'), 'the stop does not put the lost card and the S first').toContainText(order)
     await stop.getByRole('button', { name: 'Use the last section' }).click()
     await expect(stop).toHaveCount(0)
     await expect.soft(note, 'the answered stop miscounts the cards behind the S').toContainText(
       'The next card was not saved. Capture it after that S.',
     )
     const warn = page.locator('.capture-stage-warn')
-    await expect(warn).toContainText('Do what the note under Section says')
+    await expect(warn, 'the viewfinder does not put the lost card and the S first').toContainText(order)
     await expect(warn, 'the card can be fed before the lost one').not.toContainText('Press S again first')
     expect(wire.posts(), 'card 2 was sent').toBe(2)
     expect(writesMade.opened()).toBe(0)

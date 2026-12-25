@@ -75,7 +75,7 @@ The Playwright specs and unit tests of the app, and the helpers they share.
 - `app/tests/fontsReady.ts` — One helper, `settleFonts`, awaited after every `page.goto` in the seven specs that measure type — it said FOUR, and the three that joined since arrived with nothing reading the sentence.
   - Decisions: `D124`, `D16`, `D38`, `D50`
 - `app/tests/fulfillment.spec.ts` — All nine rows of the Fulfillment constraints table against the rendered view, with every contrast ratio computed from the colors the page actually painted rather than from a number published in docs/DESIGN.md.
-  - Decisions: `D5`, `D10`, `D13`, `D93`, `D115`, `D136`, `D212`, `D218`, `D7`, `D288`, `D259`, `D31`, `D193`, `D313`, `D28`, `D57`, `D21`, `D24`, `D41`, `D125`, `D73`, `D329`, `D192`
+  - Decisions: `D5`, `D10`, `D13`, `D93`, `D115`, `D136`, `D212`, `D218`, `D7`, `D288`, `D259`, `D31`, `D193`, `D313`, `D28`, `D57`, `D21`, `D24`, `D41`, `D125`, `D73`, `D329`, `D192`, `D279`
 - `app/tests/gallery.spec.ts` — The four row shapes `CardLocations` draws that no other spec reaches — the departed shell (`is-gone is-nobar`), the pooled one, the current one — which since D313 is an ORDINARY row carrying a bar, marked by a `Viewing` pill and a rail rather than by its shape — and the state cell's single pill — asserted against `#/gallery`'s own fixtures rather than a server.
   - Decisions: `D24`, `D68`, `D41`, `D313`, `D119`, `D269`, `D272`, `D6`, `D58`, `D93`
 - `app/tests/history-float.spec.ts` — The floating price-history card on `#/gallery`'s `history-float` section: opens by focus or by its door, sits above its row by default and below when there is no room, covers neither its row nor a price field, takes focus only in door mode, holds its size while history loads, and draws the product chart with the asking step line and the suggestion dot, in tokens and `.bn-money`.
@@ -228,6 +228,8 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D193`
 - `app/tests/unit/orders-ship-to-paste.unit.ts` — `orderPaste.ts` keeps a pasted order's `ship_to` name and drops anything but a string.
   - Decisions: `D193`, `D69`
+- `app/tests/unit/position-sentences.unit.ts` — The sentence of a sold copy whose section holds no card now: the section is empty, never that its part of the box is not recorded. The product's own functions are lifted from `position.ts`.
+  - Decisions: `D155`
 - `app/tests/unit/pricing-send-refusals.unit.ts` — Every refusal the Send press raises before TCGplayer is asked has its own sentence in SendCard, so none falls to the line that blames TCGplayer.
   - Decisions: `D196`
 - `app/tests/unit/slab-graders.unit.ts` — The grader list the Slabs screen offers (`src/slabGraders.ts`) equals `store/slabs.py` `GRADERS`, in order, read by running Python.

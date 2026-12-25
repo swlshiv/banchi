@@ -17,12 +17,12 @@ Argument parsing and sequencing for the four commands.
   - Decisions: `D172`, `D37`, `D167`, `D4`, `D183`, `D26`, `D88`, `D89`, `D162`, `D213`, `D239`, `D240`, `D242`, `D253`
   - Tested by: `harness/tests/t7/store_core.py`
 - `cli/cmd_emit.py` — Write ONE import CSV, `import.csv`; refuses while a price is unanswered.
-  - Decisions: `D86`, `D7`, `D277`, `D54`, `D59`, `D100`, `D243`, `D9`, `D10`, `D26`, `D253`, `D25`, `D58`, `D88`, `D99`, `D172`, `D174`, `D213`, `D37`
+  - Decisions: `D86`, `D7`, `D277`, `D54`, `D59`, `D100`, `D243`, `D9`, `D10`, `D26`, `D253`, `D25`, `D58`, `D88`, `D99`, `D172`, `D174`, `D213`, `D273`, `D37`
   - Tested by: `harness/tests/t7/emit_pricing.py`, `harness/tests/t7/one_list_wire.py`, `harness/tests/t7/send_markdown.py`
 - `cli/cmd_holdingsroster.py` — `banchi holdings-roster <csv>` — the owner's investment roster valued at this store's prices (D324).
   - Decisions: `D324`
 - `cli/cmd_identify.py` — Submit, wait, collect, cache.
-  - Decisions: `D36`, `D21`, `D23`, `D163`, `D125`, `D180`, `D174`, `D145`, `D172`, `D3`, `D1`, `D2`, `D33`, `D43`, `D63`, `D166`
+  - Decisions: `D36`, `D21`, `D23`, `D163`, `D125`, `D180`, `D174`, `D145`, `D172`, `D3`, `D1`, `D2`, `D33`, `D43`, `D63`, `D166`, `D188`
 - `cli/cmd_join.py` — Resolve identifications against the export; --dry-run previews.
   - Decisions: `D9`, `D99`, `D7`, `D87`, `D8`, `D11`, `D34`, `D115`, `D86`, `D180`, `D36`, `D137`, `D25`, `D59`, `D189`, `D88`, `D170`, `D3`, `D12`, `D16`, `D54`, `D58`, `D188`
   - Tested by: `harness/tests/t7/free_adopt.py`, `harness/tests/t7/second_look_counts.py`
@@ -30,9 +30,9 @@ Argument parsing and sequencing for the four commands.
   - Decisions: `D2`, `D33`, `D65`, `D88`, `D166`, `D170`, `D301`
 - `cli/cmd_pricearchive.py` — `archive sweep` builds a `Market` before it reads `rows_from_store(market=..., refusals=..., include_catalog=True)` (sold value first, sealed product folded in, then up to `CATALOG_SKUS_PER_PASS` Riftbound catalog SKUs, stalest first), prints any ledger SKU that could not be resolved to a subject, then previews: subject count, what the archive already holds, what is fresh enough to skip. A `--write` pass that hit an outage ends as failed.
   - Decisions: `D231`, `D254`, `D167`, `D43`, `D278`, `D86`, `D88`, `D219`, `D222`, `D224`
-- `cli/cmd_prices.py` — `banchi prices adopt` folds every run's legacy decisions.json into the corpus — previews unless given --write, newest-wins (under `--force` the run file wins over the store's answer), and NAMES the holds a price replaced rather than counting them — and RETIRES each folded file to decisions.json.adopted. A run file sets the store's policy only when the store has no prices.json. `lost_prices` is the refusal for a store that has priced before and has no `prices.json`, asked by `join`, `emit`, the background reader, `reprice apply`, a send and the pricing screen's routes; `start_prices_file` writes a new store's file before the store write of a join or a send, and `start_new_store_prices_file` at the end of the store write of a Review answer, a group answer or a master-set take-off, past its refusals; `prices defaults --write` accepts default settings there.
+- `cli/cmd_prices.py` — `banchi prices adopt` folds every run's legacy decisions.json into the corpus — previews unless given --write, newest-wins (under `--force` the run file wins over the store's answer), and NAMES the holds a price replaced rather than counting them — and RETIRES each folded file to decisions.json.adopted. A run file sets the store's policy only when the store has no prices.json. `lost_prices` is the refusal for a store that has priced before and has no `prices.json`, asked by `join`, `emit`, the background reader, `reprice apply`, a send, the pricing screen's routes and a `queue refresh` that would settle a card; `start_prices_file` writes a new store's file before the store write of a join or a send, and `start_new_store_prices_file` at the end of the store write of a Review answer, a group answer, a master-set take-off or a queue refresh, past its refusals; `prices defaults --write` accepts default settings there.
   - Decisions: `D86`, `D278`, `D9`
-- `cli/cmd_queue.py` — `banchi queue refresh` — re-resolve every OPEN queue entry against a current export, store-wide.
+- `cli/cmd_queue.py` — `banchi queue refresh` — re-resolve every OPEN queue entry against a current export, store-wide. `--json` adds one line naming what the pass could not do (a lost price file, no export for a game), which `POST /queues/refresh` turns into the Re-Check sheet's own sentences.
   - Decisions: `D25`, `D4`, `D9`, `D28`, `D35`, `D36`, `D37`, `D87`, `D137`
   - Tested by: `harness/tests/t7/undo_queues.py`
 - `cli/cmd_readings.py` — `banchi readings adopt` runs `pipeline/readings.py:collect` and folds the result into the `readings` table with `Readings.replace()` — a full clear-then-reinsert, on `--write`.

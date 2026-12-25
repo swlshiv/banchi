@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 
-import { describeFailure, fetchLiveExport, reconcileLive, type Failure, failureTone, unconfirmedWrite } from './server'
+import { describeFailure, fetchLiveExport, LIVE_READ_CODES, reconcileLive, type Failure, failureTone, unconfirmedWrite } from './server'
 import { readUpload } from './csvUpload'
+import { count } from './kit/dataRules'
 import { Button, Icon, Notice, Sheet } from './kit'
 import { toast } from './kit/toast'
 import { DropZone } from './RunsDrop'
@@ -34,10 +35,11 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
   /* HOW OLD THE STORE'S `live` READING IS. A live figure drawn with no age reads as a fact
      about the marketplace when it is a fact about the last time the store looked, and this
      sheet is where that look happens — so it is where the age is said.
-     THE STORE'S OWN READING TIME IS NOT ON THE WIRE on this branch: the field will be
-     `live_read_at` on `POST /pipeline/reconcile-live`'s answer. Until it lands, the only
-     reading this screen can date honestly is one it just took. */
-  const [readAt, setReadAt] = useState<string | null>(null)
+     THE STORE'S READING TIME COMES WITH AN ANSWER (`live_read_at`). Until one has landed it is unknown, which is
+     not the same as an answer that says no time is on record. */
+  const [readAt, setReadAt] = useState<string | null | undefined>(undefined)
+  /** What a preview would change, or a match left as it was, as the command counted it. */
+  const [counts, setCounts] = useState<NonNullable<Awaited<ReturnType<typeof reconcileLive>>['counts']> | null>(null)
   const held = useRef<Awaited<ReturnType<typeof readUpload>> | null>(null)
   /** The live export the SERVER holds, by name — the fetched counterpart to `held`'s bytes. */
   const fetchedName = useRef<string | null>(null)
@@ -60,9 +62,16 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
       setReport(answer.console)
       setWrote(answer.wrote)
       setRefused(answer.ok ? null : { exit: answer.exit_code, write })
+      setCounts(answer.counts ?? null)
+      if (answer.live_read_at !== undefined) setReadAt(answer.live_read_at)
+      else if (answer.wrote) setReadAt(new Date().toISOString())
       if (answer.wrote) {
-        setReadAt(new Date().toISOString())
-        toast({ kind: 'ok', title: 'Store reconciled', body: 'Live quantities written for every SKU in the store.' })
+        const left = (answer.counts?.held ?? 0) + (answer.counts?.kept ?? 0)
+        toast({
+          kind: 'ok',
+          title: 'Store reconciled',
+          body: left === 0 ? 'Live quantities written for every SKU in the store.' : `${count(left, 'listing')} left as ${left === 1 ? 'it was' : 'they were'}.`,
+        })
       }
     } catch (err) {
       setFailure(describeFailure(err))
@@ -89,6 +98,10 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
     },
     [send],
   )
+
+  /* A match leaves some listings as they were, so the store does not match TCGplayer for those. */
+  const heldBack = counts?.held ?? 0
+  const keptNewer = counts?.kept ?? 0
 
   /* THE KIT'S OWN SHEET (D275): focus lands inside on open, stays inside under Tab, and
      returns to the opener on close. Nothing closes it while a read or a write is in flight —
@@ -123,7 +136,13 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
 
           <p className="livecheck-age">
             <Icon name="clock" size={14} />
-            <span>{readAt === null ? 'Not checked yet.' : `Last checked ${whenLabel(readAt)}.`}</span>
+            <span>
+              {readAt === undefined
+                ? 'The time of the last check shows with the preview.'
+                : readAt === null
+                  ? 'No time is on record for the last check.'
+                  : `Last checked ${whenLabel(readAt)}.`}
+            </span>
           </p>
 
           {/* THE SAME DOCUMENT THE MARKDOWN SHEET FETCHES, AND THE SAME FILE (D104). An
@@ -179,7 +198,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
           ) : null}
 
           {failure === null ? null : (
-            <Notice tone={failureTone(failure)} code={failure.code}>
+            <Notice tone={failureTone(failure)} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code}>
               {failure.message}
             </Notice>
           )}
@@ -194,7 +213,15 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
                 >
                   {refused.write
                     ? MATCH_UNCONFIRMED.body
-                    : 'Read why below. Then fetch your live listings again, or drop a new export.'}
+                    : 'What the server said holds the reason. Then fetch your live listings again, or drop a new export.'}
+                </Notice>
+              ) : wrote && heldBack + keptNewer > 0 ? (
+                <Notice tone="warn" title="Some listings were left as they were">
+                  {heldBack > 0
+                    ? `${count(heldBack, 'listing')} ${heldBack === 1 ? 'was' : 'were'} published too recently for this export to show ${heldBack === 1 ? 'it' : 'them'}. `
+                    : null}
+                  {keptNewer > 0 ? `${count(keptNewer, 'listing')} ${keptNewer === 1 ? 'is' : 'are'} newer in the store than in this export. ` : null}
+                  Fetch your live listings again later, then match the store. Nothing was marked sold.
                 </Notice>
               ) : wrote ? (
                 <Notice tone="ok" title="The store now matches TCGplayer">
@@ -202,7 +229,12 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
                 </Notice>
               ) : (
                 <Notice tone="info" title="Preview — nothing written yet">
-                  Read what would change, then press Match the store below.
+                  {counts === null
+                    ? 'What the server said lists what would change.'
+                    : `The store would correct ${count(counts.copies, 'live copy', 'live copies')}${
+                        counts.recorded > 0 ? ` and record ${count(counts.recorded, 'listing')} it has not seen` : ''
+                      }.`}{' '}
+                  Press Match the store below to write it.
                 </Notice>
               )}
               <LogWell

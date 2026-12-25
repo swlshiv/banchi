@@ -223,6 +223,12 @@ export type Camera = {
   grabFrameJpeg(): Promise<string>
 }
 
+/** A refused frame in words written for the person. Anything else `grabFrameJpeg` throws is a browser's or the
+ *  encode worker's own words, which belong in the console. */
+export class CameraRefusal extends Error {}
+
+const ENCODE_FAILED_MESSAGE = 'The frame could not be encoded. Reload the page, then capture again.'
+
 function videoConstraints(deviceId: string): MediaStreamConstraints {
   return {
     audio: false,
@@ -760,7 +766,7 @@ export function useCamera(): Camera {
 
   const grabFrameJpeg = useCallback(async (): Promise<string> => {
     const video = videoRef.current
-    if (video === null) throw new Error('There is no camera preview to capture from.')
+    if (video === null) throw new CameraRefusal('There is no camera preview to capture from.')
 
     /* Belt and braces with the `ready` gate above, and the duplication is deliberate: the
      * cost of getting this wrong is a box of cards recorded against a photograph of the
@@ -773,10 +779,10 @@ export function useCamera(): Camera {
      * check passed and `drawImage` copied a stale card. */
     const track = trackRef.current
     if (track === null) {
-      throw new Error('No camera is open, so no photo was taken. Pick a camera, then capture.')
+      throw new CameraRefusal('No camera is open, so no photo was taken. Pick a camera, then capture.')
     }
     if (track.readyState !== 'live' || track.muted) {
-      throw new Error(SIGNAL_DEAD_CAPTURE_MESSAGE)
+      throw new CameraRefusal(SIGNAL_DEAD_CAPTURE_MESSAGE)
     }
 
     /* The track's own dimensions, never the element's CSS box. Drawing at the displayed
@@ -800,7 +806,7 @@ export function useCamera(): Camera {
       height === 0 ||
       video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
     ) {
-      throw new Error('The camera has not delivered a frame yet. Wait for the preview, then capture.')
+      throw new CameraRefusal('The camera has not delivered a frame yet. Wait for the preview, then capture.')
     }
 
     /* Two arms, the same JPEG bytes at the same quality; what differs is which thread
@@ -837,7 +843,7 @@ export function useCamera(): Camera {
       if (canvas.width !== outWidth) canvas.width = outWidth
       if (canvas.height !== outHeight) canvas.height = outHeight
       const context = canvas.getContext('2d')
-      if (context === null) throw new Error('This browser gave no canvas to capture into.')
+      if (context === null) throw new CameraRefusal('This browser gave no canvas to capture into.')
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.translate(outWidth / 2, outHeight / 2)
       context.rotate((turn * Math.PI) / 180)
@@ -861,8 +867,12 @@ export function useCamera(): Camera {
         worker.onmessage = (
           event: MessageEvent<{ ok: true; blob: Blob } | { ok: false; message: string }>,
         ) => {
-          if (event.data.ok) resolve(event.data.blob)
-          else reject(new Error(event.data.message))
+          if (event.data.ok) {
+            resolve(event.data.blob)
+            return
+          }
+          console.error('The encode worker refused the frame.', event.data.message)
+          reject(new CameraRefusal(ENCODE_FAILED_MESSAGE))
         }
         // A worker that failed is dropped: it answers no later job.
         worker.onerror = () => {
@@ -886,7 +896,7 @@ export function useCamera(): Camera {
         )
         blob = await answered
         if (blob === null) {
-          if (spare === null) throw new Error('The frame could not be encoded. Reload the page, then capture again.')
+          if (spare === null) throw new CameraRefusal(ENCODE_FAILED_MESSAGE)
           blob = await encodeOnPage(spare)
         }
       } finally {
@@ -895,7 +905,7 @@ export function useCamera(): Camera {
     } else {
       blob = await encodeOnPage(video)
     }
-    if (blob === null) throw new Error('The frame did not encode as JPEG.')
+    if (blob === null) throw new CameraRefusal(ENCODE_FAILED_MESSAGE)
 
     return await blobToBase64(blob)
   }, [])

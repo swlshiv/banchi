@@ -235,8 +235,10 @@
 .bn-toolbar > .bn-btn,
 .bn-toolbar > .bn-select { height: var(--bn-control-h); min-height: var(--bn-control-h); }
 .bn-toolbar > .bn-btn { --btn-h: var(--bn-control-h); }
-.bn-toolbar > .bn-seg { height: var(--bn-control-h); align-items: stretch; padding: 1px; }
-.bn-toolbar > .bn-seg > .bn-seg-item { height: auto; }
+.bn-toolbar > .bn-seg,
+.bn-toolbar > .mix-controls > .bn-seg { height: var(--bn-control-h); align-items: stretch; padding: 1px; }
+.bn-toolbar > .bn-seg > .bn-seg-item,
+.bn-toolbar > .mix-controls > .bn-seg > .bn-seg-item { height: auto; }
 @container bn-page (max-width: 640px) {
   .bn-toolbar > .bn-input,
   .bn-toolbar > .bn-input-wrap,
@@ -891,6 +893,7 @@ span.bn-slot { display: inline-block; }
   color: var(--bn-ink);
 }
 .bn-section-pick-item:hover { background: var(--bn-hover); }
+.bn-section-pick-item:disabled { opacity: var(--bn-disabled); }
 .bn-section-pick-item[aria-checked='true'] { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1px var(--bn-accent); }
 .bn-section-pick-main { display: flex; flex-direction: column; gap: var(--bn-0-5); flex: 1 1 auto; min-width: 0; }
 .bn-section-pick-num { font-size: var(--bn-fs-sm); font-weight: 700; }
@@ -1043,13 +1046,15 @@ span.bn-slot { display: inline-block; }
 /* THE NOTE HOLDS ITS LONGEST TEXT'S ROOM BY CONSTRUCTION (D313): `data-room`, the longest note the tile can carry,
    is laid out unseen in the same cell as the note, so the cell is as tall as that text wraps at this tile's width,
    in every state. Generated content stays out of the tile's text. */
-.bn-tile-note::before {
+/* `.bn-room` is the same room for any other words: its one child stands in the cell of `data-room`. */
+.bn-room { display: grid; grid-template-columns: minmax(0, 1fr); }
+.bn-tile-note::before, .bn-room::before {
   content: attr(data-room);
   visibility: hidden;
-  /* AT THE ACTION'S WEIGHT, so the room is never narrower than a note that carries one. */
-  font-weight: 600;
 }
-.bn-tile-note::before, .bn-tile-say { grid-area: 1 / 1; }
+/* AT THE ACTION'S WEIGHT, so the room is never narrower than a note that carries one. */
+.bn-tile-note::before { font-weight: 600; }
+.bn-tile-note::before, .bn-tile-say, .bn-room::before, .bn-room > * { grid-area: 1 / 1; }
 .bn-tile-say { display: block; min-width: 0; }
 /* THE ACTION IS A `Button` WORN AS A LINK IN THE NOTE'S OWN LINE, so a note that gains or loses it
    keeps its height (D313). */
@@ -1239,16 +1244,18 @@ span.bn-slot { display: inline-block; }
 /* "WHAT THE SERVER SAID" (D269): the machine's own words, one press away and never in
    plain view. On its own line under the sentence, indented to the text's edge. */
 .bn-notice-said { flex: 1 0 100%; order: 3; padding-left: calc(var(--bn-4) + var(--bn-3)); font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
-.bn-notice-said > summary {
+/* THE DISCLOSURE LOOK, for any `details` that opens over the server's words: a triangle and a dotted underline. */
+.bn-said > summary {
   display: inline-flex;
   align-items: center;
   gap: var(--bn-1);
+  color: var(--bn-ink-2);
   font-weight: 500;
   text-decoration: underline dotted;
   text-underline-offset: 0.2em;
   border-radius: var(--bn-r-xs);
 }
-.bn-notice-said > summary::before {
+.bn-said > summary::before {
   content: '';
   width: 0;
   height: 0;
@@ -1257,8 +1264,11 @@ span.bn-slot { display: inline-block; }
   border-color: transparent transparent transparent currentColor;
   transition: transform var(--bn-t-fast) var(--bn-ease);
 }
-.bn-notice-said[open] > summary::before { transform: rotate(90deg); }
-.bn-notice-said > summary:hover { color: var(--bn-ink); }
+.bn-said[open] > summary::before { transform: rotate(90deg); }
+.bn-said > summary:hover { color: var(--bn-ink); }
+/* Outside a notice there is no icon column to indent past. */
+.bn-notice-said.bn-said-alone { flex: none; order: 0; align-self: stretch; min-width: 0; padding-left: 0; }
+.bn-said-alone > :not(summary) { margin-top: var(--bn-2); }
 .bn-notice-said-body {
   display: flex;
   flex-direction: column;
@@ -1323,6 +1333,13 @@ span.bn-slot { display: inline-block; }
   margin-top: 0;
   box-shadow: var(--bn-shadow-3);
 }
+
+/* A NARROW COLUMN TAKES THE TWO-ROW FORM AT ANY WINDOW WIDTH (`.bn-narrow-column` on the column): in a 300px rail
+   one row leaves the sentence a word wide, under "What the server said". The rows are the ones below 1024 draws. */
+.bn-narrow-column .bn-notice-compact { grid-template-columns: auto minmax(0, 1fr) auto; }
+.bn-narrow-column .bn-notice-compact .bn-notice-text { grid-column: 2 / -1; min-height: 0; padding-block: 0; }
+.bn-narrow-column .bn-notice-compact .bn-notice-said { grid-column: 2; grid-row: 2; justify-self: start; }
+.bn-narrow-column .bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 2; }
 
 /* ---- the status slot (Page) ---------------------------------------------------------------
    AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
@@ -1651,8 +1668,9 @@ span.bn-slot { display: inline-block; }
    wrong shape. Measured before this was written — a 2160x3840 frame drawn into 360x452, which is
    a squashed card, not a cropped one, and it looked enough like a small card to pass a glance.
 
-   TWO CONSUMERS, BOTH OF THEM ONE PHOTOGRAPH RESOLVING ONCE: the Home hero and the pricing
-   worklist's row thumbnails. D125 briefly put this on four more screens — the box walk, the
+   THREE CONSUMERS, EACH PHOTOGRAPH OF THEIRS RESOLVING ONCE: the Home hero, the pricing
+   worklist's row thumbnails and the Sales thumbnails. D125 briefly put this on four more
+   screens — the box walk, the
    pricing drawer, the sell-confirm and the Fulfiller's pull preview — and the owner reverted it
    there on 2026-09-10, so the rules that existed only for those four (`aspect-ratio: auto` for an
    <img> that was its own window, `min-height` for a published painted-size floor) are gone with
@@ -1928,6 +1946,8 @@ img.bn-crop[data-cropped='true'] {
 .bn-set-group > .bn-label { display: flex; align-items: center; gap: var(--bn-2); }
 .bn-set-group-note { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--bn-ink-3); }
 .bn-set-group-danger > .bn-label { color: var(--bn-danger); }
+/* A refusal scrolled into view stops clear of the sheet's foot: flush against it, a part of a pixel stays cut. */
+.bn-set-reveal { scroll-margin-block: var(--bn-2); }
 
 /* the census */
 .bn-set-census {

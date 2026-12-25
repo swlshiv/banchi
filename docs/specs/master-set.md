@@ -48,12 +48,14 @@ Inside the Sets view, under the set picker:
 
 - **A filter, "Hide your master set"** (the kit toggle names what it hides). It lives in the URL, as `?master=open` (D285, filter,
   sort and search live in the URL). Off by default. On, it hides every collected row.
-- **Each tile carries one of three marks**, drawn by CSS and named in words, never a typed dot
+- **Each tile carries one of four marks**, drawn by CSS and named in words, never a typed dot
   (D218, a typed dot is a defect):
+  - **Wanted** and the buyer's name, for a row on hand whose SKU an open order still owes. It comes before
+    the two marks below, because a buyer waits.
   - **In master set**, for a collected row.
   - **Last copy**, for a row with `qty: 1` and not collected. This is the one the owner asked to
     see fast.
-  - No mark, for a row with two or more copies and not collected.
+  - No mark, for a row with two or more copies, not collected and not wanted.
 - **The set header adds one count**, "38 of 190 in your master set". The denominator is on-hand
   rows plus collected rows until section 6 lands. It is never shown as the set's printed size.
 - **Order stays printed order.** The filter narrows the grid. It never re-sorts it.
@@ -87,14 +89,16 @@ The press follows D100's phantom take-off exactly:
   `server/tcg_import.push_to_staged` with `listing=True` and a `take_off` mapping of exactly that
   size, then `move_to_live`. TCGplayer clamps a take-off at 0 (measured in D100), so a doubled
   press cannot go below zero.
-- **One outstanding per SKU**, as the hold take-off has it: until a live check settles it, the
-  press is absent and the receipt says the take-off is on its way.
+- **One outstanding per SKU**, as the hold take-off has it: until a live read past its wait
+  settles it, the press is absent and the receipt says the take-off is on its way. A live check
+  makes that read, and so does the next send.
 - **It writes a receipt** naming the card, the copies taken off and whether TCGplayer accepted
   them. A failed push leaves the retirement standing and says nothing went live.
 - **Undoing the retirement does not put the listing back.** The copy is on hand again and goes
-  out on the next ordinary send after the take-off settles. No gate holds it back: until the live
-  check settles, the copy still counts as sent, so a send in between adds nothing for it.
-  Harness cases prove both halves.
+  out on the next ordinary send after the take-off settles. No gate holds it back: until then the
+  copy still counts as sent, so a send inside the wait adds nothing for it. A send past the wait
+  settles the take-off by its own live read and adds the copy in the same press. Harness cases
+  prove each half.
 
 The press reaches TCGplayer, so it needs the seller session the sends already use. With none, the
 receipt says so and offers no press.

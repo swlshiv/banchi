@@ -256,18 +256,7 @@ def _bind_matched(writable, resolved) -> list:
                 if queued is not None:
                     disputed.append(queued)
                     continue
-                # A card with no stored read reads as its identity, which the bind replaces.
-                # Keep it, or the next join finds no reading (`cli/resolve.py` `card_reading`).
-                if card.read_name is None and (card.name or card.number):
-                    writable.inventory.record_identification(
-                        key,
-                        name=card.name or "",
-                        number=card.number,
-                        printed_total=card.printed_total,
-                        confidence=card.confidence,
-                        detected_finish=card.detected_finish,
-                        set_code=card.read_set_code,
-                    )
+                writable.inventory.keep_identity_as_read(key)
                 writable.inventory.bind_sku(
                     key,
                     match.sku,
@@ -277,6 +266,20 @@ def _bind_matched(writable, resolved) -> list:
                     expected_product_line=entry.get("product_line") or None,
                 )
     return disputed
+
+
+def standing_audit(held) -> frozenset:
+    """The `match audit` warnings no join and no queue refresh may release: only a person's answer
+    does, or the card being filed as the product the free reader picked (it was corrected another
+    way). A re-shoot drops one itself, with the photograph it was about (`do_reshoot`). `held` is a
+    store snapshot or the open writable session."""
+    from cli import cmd_match  # lazy: cmd_match imports this module
+
+    cards, rows = held.inventory.cards, held.skus.entries
+    return frozenset(
+        key for key, entry in held.review.entries.items()
+        if entry.reason == routing.FREE_READER_DISAGREES and key in cards and cmd_match._disagrees(cards[key], entry.read, rows)
+    )
 
 
 def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dict[Path, dict]):
@@ -301,6 +304,7 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
     added_main, added_parked, released = queues.apply_run(
         writable.review, writable.parked, main + disputed, parked,
         freed - {entry.position for entry in disputed},
+        standing_audit(writable),
     )
 
     # `live` is refreshed here and costs nothing new: the export's `Total Quantity` is
@@ -493,7 +497,7 @@ def record_join(run_dir, resolved, review_below, read: Optional[frozenset] = Non
     # ended since its last join is now joined over all of it (`pipeline_routes._phase`).
     ended = bool(run_dir.manifest.get("collected"))
     still = {} if ended else {
-        k: v for k, v in (run_dir.manifest.get("counts") or {}).items() if k in runs.OPEN_COUNTS
+        k: v for k, v in (run_dir.manifest.get("counts") or {}).items() if k in (*runs.OPEN_COUNTS, runs.FAILED_COUNT)
     }
     # A second-look card with no answer is in no queue, so the receipt needs it named to not call it settled.
     out = 0 if ended else int(run_dir.manifest.get("paid_read_out") or 0)

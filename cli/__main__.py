@@ -522,7 +522,8 @@ def build_parser() -> argparse.ArgumentParser:
     # ONE RUN OR SEVERAL (D86). `nargs="+"` rather than a `--runs` flag, because the argument
     # has always been the run and a send of one must keep reading exactly as it did — every
     # existing invocation, harness case and doc line is a list of one.
-    # `*` for one case: a send of kept suggestions alone names no run (`cmd_emit.run_prices_only`).
+    # `*` for a send that carries no new copy: named prices (typed, or kept suggestions) and held
+    # cards' take-offs need no run (`cmd_emit.run_prices_only`).
     emit.add_argument("run_dir", nargs="*")
     emit.add_argument(
         "--listed-only",
@@ -627,6 +628,7 @@ def build_parser() -> argparse.ArgumentParser:
         "(ghost cards of a buried box). Read-only.",
     )
     reconcile.add_argument("--out", help="with --phantoms: write the worklist CSV here")
+    reconcile.add_argument("--json", action="store_true", help="with --live: also print one line of JSON counts")
 
     # --------------------------------------------------------------------------- queue
     #
@@ -653,6 +655,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--write",
         action="store_true",
         help="apply the refresh. Previews without it.",
+    )
+    refreshing.add_argument(
+        "--json",
+        action="store_true",
+        help="also print machine-readable JSON lines. The prose is unchanged either way.",
     )
 
     # -------------------------------------------------------------------------- prices

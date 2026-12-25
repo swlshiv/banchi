@@ -31,7 +31,9 @@ photographs cannot be re-shot, so they exist in one place without this. One run 
                           the typed prices and ticks, the code ledger, the receipts and the runs. These CHANGE,
                           so a file whose size or mtime differs replaces its copy, and the replaced copy is
                           moved to `earlier/<YYYY-MM-DD>/` under the same path, over nothing kept before.
-                          Nothing is deleted. The line counts them as `answers=N`.
+                          Nothing is deleted. The line counts them as `answers=N`. A damaged `.json` or
+                          `.jsonl` file, or a `prices.json` that the app refuses (`damaged`), replaces no
+                          copy: it counts as a file that could not be copied.
 
 One file that cannot be read does not stop the run: the rest are copied and the run ends `failed` with the
 count. A source with no `photos/` tree fails. In a linked worktree the job refuses unless `DEST_ENV` is set.
@@ -63,7 +65,7 @@ their place. A snapshot copied over the store by hand is wrong: SQLite applies t
 snapshot sits in a folder named `inventory`, what else the backup holds beside it comes back too: a missing
 file is copied, a `prices.json` that differs is replaced (the old one goes beside the old store), a damaged
 `.json` or `.jsonl` file is replaced by a sound copy the same way, and every other file that differs is left
-as it is. Nothing is deleted.
+as it is. A damaged copy never replaces a sound file. Nothing is deleted.
 """
 import argparse
 import contextlib
@@ -210,7 +212,9 @@ def keep_earlier(dst, dest_root):
 
 def copy_answers(source_root, dest_root):
     """(copied, bad). Unlike a photograph these change, so a changed one replaces its copy and the replaced
-    copy is kept (`move_in`'s `keep_under`). Judged by `stat` alone, as `copy_tree` judges."""
+    copy is kept (`move_in`'s `keep_under`). Judged by `stat` alone, as `copy_tree` judges. A `damaged` source
+    file never replaces a copy, because a restore does not read `EARLIER`: the copy stays and the file counts
+    in `bad`. The copy itself is not opened."""
     copied = 0
     bad = []
     for src in answer_files(source_root, bad):
@@ -220,6 +224,9 @@ def copy_answers(source_root, dest_root):
             if dst.exists():
                 d = dst.stat()
                 if d.st_size == s.st_size and abs(d.st_mtime_ns - s.st_mtime_ns) < SLACK_NS:
+                    continue
+                if damaged(src):
+                    bad.append(src)
                     continue
             move_in(src, dst, keep_under=dest_root)
             copied += 1
@@ -519,14 +526,26 @@ def swap_in(staged, live, aside):
 
 
 def damaged(path):
-    """Whether the app refuses to read this file. Only the two kinds it parses are judged."""
+    """Whether the app refuses this file. `prices.json` is judged by the app's own price reader, with every
+    answer and every run's override: it can parse and still be refused. Any other `.json` or `.jsonl`
+    file is judged by whether it parses. A file that cannot be opened raises `OSError`."""
+    from pipeline import corpus
     from store import files
 
+    def read_prices(target):
+        book = corpus.Corpus.read(target)
+        for run_name in (None, *book.overrides):
+            book.for_run(run_name)
+
     read = {".json": files.read_json, ".jsonl": files.read_jsonl}.get(path.suffix)
+    if path.name == corpus.FILENAME:
+        read = read_prices
     try:
         if read:
             read(path)
-    except (files.StoreError, ValueError):
+    except OSError:
+        raise
+    except Exception:  # noqa: BLE001 - a wrong shape raises more than ValueError, and each one is a refusal
         return True
     return False
 
@@ -590,6 +609,9 @@ def restore(named, home):
                     "the one here is as it was" if prices.is_file() else
                     "none is here either, so join and emit refuse until it is restored or "
                     "`./banchi prices defaults --write` accepts defaults"))
+            elif prices.is_file() and damaged(held) and not damaged(prices):
+                print("prices           the backup's prices.json is damaged and was not brought back; "
+                      "the one here is as it was")
             elif not prices.is_file() or prices.read_bytes() != held.read_bytes():
                 if prices.is_file():
                     shutil.copy2(prices, aside / prices.name)

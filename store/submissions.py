@@ -65,6 +65,7 @@ original holder; that is a false live, which is the direction above.
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import subprocess
@@ -279,9 +280,62 @@ def _parse(key: str, record: dict) -> Optional["Submission"]:
     return built
 
 
+class UnreadableRows:
+    """A claim table's way past a live row that will not parse, shared by both claim tables.
+
+    Such a row still blocks every press (`live` raises), so a person has to be able to name it, release it and
+    put it back. `UNREADABLE_COLUMNS` are the indexed columns that say what it is, which survive its payload.
+    """
+
+    UNREADABLE_COLUMNS: Tuple[str, ...] = ()
+
+    def unreadable_rows(self) -> List[dict]:
+        """Each unreadable live claim as its key and `UNREADABLE_COLUMNS`. Call after `live(strict=False)`,
+        which fills `unreadable()`."""
+        bad = set(self.entries.dropped)
+        if not bad:
+            return []
+        return [
+            {"key": key, **dict(zip(self.UNREADABLE_COLUMNS, values))}
+            for key, values in self.entries.select(self.UNREADABLE_COLUMNS, state=STATE_LIVE)
+            if key in bad
+        ]
+
+    def release_unreadable(self, key: str, by: str) -> bool:
+        """Release a live claim that will not parse, keeping its raw payload for the way back.
+
+        The row stays as a tombstone (`state` released, `unreadable_was` the original text), so
+        `restore_unreadable` can put it back exactly. False when `key` is not an unreadable live row.
+        """
+        source = self.entries.source
+        text = source.get(key) if source is not None else None
+        if text is None or self.entries.get(str(key)) is not None:
+            return False
+        try:
+            record = json.loads(text)
+        except ValueError:
+            record = None
+        record = dict(record) if isinstance(record, dict) else {}
+        record.update(state=STATE_RELEASED, released_at=now(), released_by=str(by), unreadable_was=text)
+        return source.rewrite(key, STATE_RELEASED, json.dumps(record, sort_keys=True), STATE_LIVE)
+
+    def restore_unreadable(self, key: str) -> bool:
+        """Undo `release_unreadable`: the original row, live again. False for any other row."""
+        source = self.entries.source
+        text = source.get(key) if source is not None else None
+        try:
+            was = json.loads(text or "").get("unreadable_was")
+        except (ValueError, AttributeError):
+            was = None
+        if not isinstance(was, str):
+            return False
+        return source.rewrite(key, STATE_LIVE, was, STATE_RELEASED)
+
+
 @dataclass
-class Submissions:
+class Submissions(UnreadableRows):
     entries: "Rows" = field(default_factory=lambda: Rows(Submissions.ENTRIES))
+    UNREADABLE_COLUMNS = ("run", "started_at", "pid")
 
     # The `submissions` table (D88's shape): the claim whole in the payload, and the four
     # facts a person with the `sqlite3` CLI would ask for beside it. `keys` is NOT a column —
@@ -324,6 +378,26 @@ class Submissions:
         """Keys of live rows that will not parse, as of the last `live()` read."""
         return list(self.entries.dropped)
 
+    def unreadable_rows(self) -> List[dict]:
+        """`UnreadableRows.unreadable_rows`, each saying whether the process that wrote it still runs. A record
+        with a live holder is not released (D174). `pid` is a column and `proc_start` is read off the raw
+        payload where that is still JSON."""
+        rows = super().unreadable_rows()
+        for row in rows:
+            try:
+                was = json.loads(self.entries.source.get(row["key"]) or "")
+            except ValueError:
+                was = None
+            row["holder_alive"] = holder_alive(
+                Submission(
+                    receipt=row["key"],
+                    pid=row.pop("pid"),
+                    started_at=row["started_at"],
+                    proc_start=was.get("proc_start") if isinstance(was, dict) else None,
+                )
+            )
+        return rows
+
     def overlap(self, keys: Iterable[str]) -> List[Tuple["Submission", List[str]]]:
         """Every live claim holding any of `keys`, with the cards it and this press share.
 
@@ -344,6 +418,10 @@ class Submissions:
         return self.entries.get(str(receipt))
 
     # -------------------------------------------------------------------------- writing
+
+    def held_by_another(self, run: str, holder: int) -> List["Submission"]:
+        """The live claims of this run that a running process other than `holder` wrote."""
+        return [sub for sub in self.live() if sub.run == run and sub.pid != holder and holder_alive(sub)]
 
     def claim_or_refuse(
         self,
@@ -421,11 +499,7 @@ class Submissions:
         holder = int(pid if pid is not None else os.getpid())
         conflicts = [(sub, shared) for sub, shared in self.overlap(wanted) if not (resuming and sub.run == str(resuming))]
         if resuming:
-            conflicts += [
-                (sub, list(sub.keys))
-                for sub in self.live()
-                if sub.run == str(resuming) and sub.pid != holder and holder_alive(sub)
-            ]
+            conflicts += [(sub, list(sub.keys)) for sub in self.held_by_another(str(resuming), holder)]
         if conflicts:
             return None, conflicts
         if resuming:

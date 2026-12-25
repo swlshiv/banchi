@@ -150,7 +150,7 @@ const ts = (await import(pathToFileURL(TYPESCRIPT).href)).default
  * is the difference between an allowlist and a suppression — this one cannot be extended by
  * adding a line here, only by adding a line here AND making the source say why. */
 const NON_MUTATING = new Set([
-  'preflightRun', 'cropPreview', 'fetchOrders', 'previewOrders', 'previewReconcileBacklog',
+  'preflightRun', 'cropPreview', 'fetchOrders', 'previewOrders',
   'getInventoryCopies', 'fetchOrderPicks', 'walkPlan', 'waitingCards',
 ])
 const NON_MUTATING_CLAIM = /writes nothing|creates no run directory|creates nothing/i
@@ -219,8 +219,8 @@ const RECORDED = {
     // The claims panel's free count (D174): what a live send is holding.
     // It is the step that comes BEFORE the release below, which is why it is a read at all.
     'getSubmissions',
-    // `#/revenue`'s "then against now" (D225): the price-history archive first,
-    // `readings` (D189) as its fallback, no run and no on-hand inventory in the walk — a
+    // `#/revenue`'s "then against now" (D225): the newer of the price-history archive and
+    // `readings` (D189), no run and no on-hand inventory in the walk — a
     // plain read, unlike `getPriceHistory`/`getPriceTrends` above, so its "no boot
     // subscription needed" answer is the same read-only shape as every other entry here.
     'getSoldPrices',
@@ -248,7 +248,7 @@ const RECORDED = {
     'getInventorySets',
     'getPriceFacts', 'getPricesRefresh',        // spec 7b: the product sheet's prices and sales, and where Refresh now is
     'getSlabs', 'getSlabDetail',                // D320, My Slabs: the list, and one slab by grader and cert
-    'masterTakeOffState', 'getOwedTakeOffs',    // master-set.md section 5: where a pull's take-off stands, and the owed list
+    'getOwedTakeOffs',                          // master-set.md section 5: the owed take-offs
   ],
   writes: [
     'prepareMatch',                           // the free reader's one-time setup press
@@ -258,8 +258,9 @@ const RECORDED = {
     'undoStandDown', 'undoAnswer', 'answerReviewGroup', 'markSold', 'undoSale', 'retireCard',
     'undoRetire', 'createBox', 'updateBox', 'openSection', 'applyBoxClaims', 'removeCardInPlace',
     'deleteBox', 'releaseBoxListings', 'startRun', 'fetchExport', 'runStep',
+    'fetchGameExport',                        // one game's price list, from the not-filed sheet
     'ingestOrders', 'pullCopy', 'undoPull', 'readShippingExport', 'forgetShippingExport',
-    'moveCard', 'moveCards', 'putPricingCorpus', 'emitMerged', 'reconcileLive', 'reclaimBoxPhotos',
+    'moveCard', 'moveCards', 'putPricingCorpus', 'reconcileLive', 'reclaimBoxPhotos',
     'markdownListings', 'applyMarkdown',
     'masterTakeOff',                          // master-set.md section 5: a pull's TCGplayer take-off, one press
     // The mass-clear and its inverse (D168), recorded by the
@@ -278,12 +279,12 @@ const RECORDED = {
     // analysis. Grouped by the decision that landed them, each group on its own line, so two
     // branches adding writes in the same week conflict over neither.
     'refreshQueues',                                              // D167, the store-wide re-resolve
-    'pushMarkdown', 'rollbackMarkdown', 'publishMarkdown',        // D273, the two presses and the undo
     'fetchLiveExport',                                            // D104, the second document
     'fillLine', 'undoFill', 'declareLineKind',                    // D113, a line closes three ways
     'closeOrders', 'closeLines', 'reopenLines',   // D113, the stand-down and its inverse
     'fillShippingStamps',                                         // order-pipeline.md §3 T2b
     'releaseSubmission',                                          // D174, the stuck claim's way out
+    'collectRun',                                                 // a sent read's answers, saved later
     'nameOrders',                            // D193, the all-statuses
                                               // backfill naming a buyer the fetch found unnamed
     'reconcileBacklog',                      // D203, the one-time
@@ -303,20 +304,19 @@ const RECORDED = {
                                                // way `correctAnswer`/`undoCorrectAnswer` do
     'saleStillHere', 'undoMove', 'restoreLastClear', // undo.md UN-7, UN-14 and UN-11
     'restoreClear',                           // UN-11, one kept clear by its id ("Anytime, from a history")
-    'moveSections', 'undoSectionMove',        // D264, the box map's section move and its undo
-    'moveRange',                              // D264, one card or a range, the next slice
+    'undoSectionMove',                        // D264, the undo of a box map move
     'closeSection',                           // UN-15, S's own undo
     'releaseUnreadableClaim', 'restoreUnreadableClaim', // DEBT59, a stuck live claim's way out and back
+    'releaseUnreadableSubmission', 'restoreUnreadableSubmission', // the same, for a paid read's claim
     'startPricesRefresh',                     // spec 7b: Refresh now; the screen re-reads rows and strips when it ends
     'moveSectionsBatch',                      // D264, the Map's edit-mode Confirm: a whole
                                                // draft — sections and ranges — in one write
     'addSlab', 'removeSlab',                  // D320, My Slabs: file a slab by its cert, and take it off the list
     'sendSuggestions',                        // pricing-suggest wire: the one-list send; no .tsx calls it yet
   ],
-  // `previewReconcileBacklog` is the reconcile's press-nothing half and says so in its own
-  // docstring — "FREE and WRITES NOTHING" — which is what earns a place on this list.
-  // `getInventoryCopies` (DEBT27, site 1) is the same shape: a POST because the
-  // SKU list is too big for a query string, over `Store().read()` alone.
+  // `getInventoryCopies` (DEBT27, site 1) is a POST because the SKU list is too big for a query
+  // string, over `Store().read()` alone, and its own docstring says it writes nothing, which is
+  // what earns a place on this list.
   // `fetchOrderPicks` (2026-09-16, the orders-screen picks tier) is the same shape again:
   // a POST because an order key may legally carry a colon, over `Store().read()` alone —
   // `do_order_picks` never opens `Store().write()`.
@@ -326,7 +326,7 @@ const RECORDED = {
   // `waitingCards` (D291, Review's Identify strip) is a POST because a selection's `keys` term
   // can be a long tick list; `do_pipeline_waiting` scans sidecars and reads the store only.
   nonMutating: [
-    'preflightRun', 'cropPreview', 'fetchOrders', 'previewOrders', 'previewReconcileBacklog',
+    'preflightRun', 'cropPreview', 'fetchOrders', 'previewOrders',
     'getInventoryCopies', 'fetchOrderPicks', 'walkPlan', 'waitingCards',
   ],
   nonRequests: [
@@ -352,6 +352,8 @@ const RECORDED = {
     'isFinalUndoRefusal',
     // A pure classifier in app/src/server.ts: says whether an error means the server gave no answer at all. It makes no request.
     'gotNoAnswer',
+    // Reads the move-undo aim off a refusal already in hand. No request.
+    'moveInTheWay',
     // The words a write says when the server gave no answer (`failureGotNoAnswer`, `unconfirmed*`,
     // `noAnswerFailure`, `noAnswerToast`, `failureParts`): pure string and failure builders in app/src/server.ts, no request.
     'failureGotNoAnswer', 'unconfirmedWrite', 'unconfirmedLine', 'unconfirmedCopyWrite',
@@ -365,6 +367,8 @@ const RECORDED = {
     'previewUrl',
     // The `CardAim` off a row: what a card write is aimed with. An object, no request.
     'cardAim',
+    // The words for a Move whose section closed or filled. A string, no request.
+    'sectionGoneLine',
     // The sentence for what "This card is still here" did to its order, off the server's answer. A string, no request.
     'stillHereOrderNote',
   ],

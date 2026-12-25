@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { describeFailure, getBoxes, type Failure } from './server'
-import type { BoxRecord, RunSelection, RunSummary } from './types'
+import type { BoxRecord, BoxSummary, RunSelection, RunSummary } from './types'
+import { usePoll } from './usePoll'
 import { Button, Pill, ReloadButton } from './kit'
 import { LiveReconcile } from './LiveReconcile'
 import { RunPanel } from './RunPanel'
+import { cardsSent } from './RunsStage'
 import {
   NO_DRAFT,
   RunsComposer,
@@ -45,6 +47,9 @@ import './Runs.css'
  * `&box=` term, because nothing in this app links to one yet and building the two-way sync a
  * bookmarked narrowing would need is not this fix. */
 
+/** How long after a failed read of the boxes the next one is asked. */
+const RETRY_MS = 4000
+
 function inOrder(records: readonly BoxRecord[]): BoxRecord[] {
   return [...records].sort((a, b) => a.box - b.box)
 }
@@ -77,22 +82,25 @@ export function boxInHash(): number | null {
   return box >= 1 ? box : null
 }
 
-/** WHAT A CARD HAS COST TO IDENTIFY, ON THIS STORE'S OWN PAST RUNS: every recorded spend
- *  divided by every card those runs read. The "~$X" on Review's Identify strip (D291) is this
- *  times the waiting count. It is not a quote, and nothing is gated on it: the composer's free
- *  preflight is still the one figure the spend press is confirmed against. A store with no run
- *  that recorded a spend has no rate, and the strip then says no figure at all rather than a
- *  guess. Both figures are the server's (`usage.cost_usd`, `counts.cards_in`); this only
- *  divides them, and multiplies no token count by any rate. */
+/** WHAT A CARD HAS COST TO IDENTIFY, ON THIS STORE'S OWN PAST RUNS OF THE MODEL A PRESS NOW USES:
+ *  their recorded spend divided by the cards they sent to be read. The "~$X" on Review's Identify strip
+ *  (D291) is this times the waiting count. It is not a quote, and nothing is gated on it: the composer's
+ *  free preflight is still the one figure the spend press is confirmed against. A store with no run
+ *  that recorded a spend and what it sent has no rate, and the strip then says no figure at all rather
+ *  than a guess. All figures are the server's (`usage.cost_usd`, and the counts `cardsSent` reads); this
+ *  only divides them, and multiplies no token count by any rate. Never `counts.cards_in`: it also holds
+ *  cards answered without being sent. */
 export function perCardRate(runs: readonly RunSummary[]): number | null {
   let usd = 0
   let cards = 0
   for (const run of runs) {
+    /* An unfinished run's spend covers only the answers that are in, not every card it sent. */
+    if (run.current_model === false || !run.collected) continue
     const spent = run.usage.cost_usd
-    const read = run.counts.cards_in
-    if (typeof spent !== 'number' || spent <= 0 || typeof read !== 'number' || read <= 0) continue
+    const sent = cardsSent(run)
+    if (typeof spent !== 'number' || spent <= 0 || sent === null || sent <= 0) continue
     usd += spent
-    cards += read
+    cards += sent
   }
   return cards === 0 ? null : usd / cards
 }
@@ -134,6 +142,11 @@ export function RunsContent({
 
   /** The cards handed over from `#/inventory`'s mass-select, as position keys. */
   const [carried, setCarried] = useState<CarriedScope | null>(null)
+  /** The cards a run's Identify Again named. They stand in for the ticked cards while that composer is open,
+   *  and are never stored, so the inventory's own handoff is left as it was. */
+  const [named, setNamed] = useState<CarriedScope | null>(null)
+  const shownCarried = named ?? carried
+  const shownDraft = useMemo<SelectionDraft>(() => (named === null ? draft : { ...draft, start: 'ticked' }), [named, draft])
 
   const [composerOpen, setComposerOpen] = useState(() => compose || stateInHash())
   const started = useRef(false)
@@ -156,58 +169,56 @@ export function RunsContent({
    *  the composer uninvited and silently put back a selection they had just replaced. */
   const handoffApplied = useRef(false)
 
-  useEffect(() => {
-    let live = true
-    void (async () => {
-      try {
-        const answer = await getBoxes()
-        if (!live) return
-        setBoxes(answer.boxes)
-        setFailure(null)
-        if (handoffApplied.current) return
-        handoffApplied.current = true
+  /* A FAILED READ OF THE BOXES IS ASKED AGAIN until the server answers, so its banner goes when the
+     outage does. A good answer stops the asking. */
+  usePoll<BoxSummary>({
+    fn: () => getBoxes(),
+    restartKey: `${reloads}/${startedReads}`,
+    stopWhenNotLive: true,
+    isLive: () => false,
+    liveMs: RETRY_MS,
+    idleMs: RETRY_MS,
+    onError: (err) => setFailure(describeFailure(err)),
+    onData: (answer) => {
+      setBoxes(answer.boxes)
+      setFailure(null)
+      if (handoffApplied.current) return
+      handoffApplied.current = true
 
-        /* THE BOX CAPTURE NAMED, if the registry still holds it. It wins over a stale tick list:
-           it is the press the operator just made. A box the registry no longer holds falls
-           through to the ordinary start rather than to a guess. */
-        const named = boxInHash()
-        if (named !== null && answer.boxes.some((record) => record.box === named)) {
-          setDraft({ ...NO_DRAFT, start: 'drawers', boxes: [named] })
-          setComposerOpen(true)
-          return
-        }
-
-        /* THE HANDOFF IS VALIDATED AGAINST THE REGISTRY BEFORE IT IS DRAWN, AND PER KEY RATHER
-           THAN WHOLE. `CarriedScope` is a flat list of `box/index` keys, which is what lets a
-           tick list from `#/inventory` span drawers — dropping the whole handoff because ONE of
-           several drawers was deleted underneath it would be a narrowing the operator never
-           asked for in the one direction that costs them work. Keys in a departed drawer go,
-           the rest stay, and a handoff with nothing left goes the way it always did. */
-        const handoff = carriedScope()
-        if (handoff === null) return
-        const known = new Set(answer.boxes.map((record) => record.box))
-        const kept = handoff.keys.filter((key) => {
-          const at = parseKey(key)
-          return at !== null && known.has(at.box)
-        })
-        if (kept.length === 0) {
-          clearCarriedScope()
-          return
-        }
-        setCarried({ keys: kept })
-        /* ARRIVING WITH A TICK LIST SELECTS IT, which is what the handoff is for — and it is
-           the operator's own act one screen back, not a default this file invented. */
-        setDraft((held) => ({ ...held, start: 'ticked' }))
+      /* THE BOX CAPTURE NAMED, if the registry still holds it. It wins over a stale tick list:
+         it is the press the operator just made. A box the registry no longer holds falls
+         through to the ordinary start rather than to a guess. */
+      const named = boxInHash()
+      if (named !== null && answer.boxes.some((record) => record.box === named)) {
+        setDraft({ ...NO_DRAFT, start: 'drawers', boxes: [named] })
         setComposerOpen(true)
-      } catch (err) {
-        if (!live) return
-        setFailure(describeFailure(err))
+        return
       }
-    })()
-    return () => {
-      live = false
-    }
-  }, [reloads, startedReads])
+
+      /* THE HANDOFF IS VALIDATED AGAINST THE REGISTRY BEFORE IT IS DRAWN, AND PER KEY RATHER
+         THAN WHOLE. `CarriedScope` is a flat list of `box/index` keys, which is what lets a
+         tick list from `#/inventory` span drawers — dropping the whole handoff because ONE of
+         several drawers was deleted underneath it would be a narrowing the operator never
+         asked for in the one direction that costs them work. Keys in a departed drawer go,
+         the rest stay, and a handoff with nothing left goes the way it always did. */
+      const handoff = carriedScope()
+      if (handoff === null) return
+      const known = new Set(answer.boxes.map((record) => record.box))
+      const kept = handoff.keys.filter((key) => {
+        const at = parseKey(key)
+        return at !== null && known.has(at.box)
+      })
+      if (kept.length === 0) {
+        clearCarriedScope()
+        return
+      }
+      setCarried({ keys: kept })
+      /* ARRIVING WITH A TICK LIST SELECTS IT, which is what the handoff is for — and it is
+         the operator's own act one screen back, not a default this file invented. */
+      setDraft((held) => ({ ...held, start: 'ticked' }))
+      setComposerOpen(true)
+    },
+  })
 
   /* D39'S RE-CONSENT RULE, NARROWED AND NOT REPEALED. That entry drops the ticked selection
      whenever a scope is picked on `#/runs`, because a tick list surviving a deliberate choice is
@@ -238,21 +249,33 @@ export function RunsContent({
   const onDraft = useCallback(
     (patch: Partial<SelectionDraft>) => {
       setDraft((held) => ({ ...held, ...patch }))
-      if (patch.start !== undefined && patch.start !== 'ticked') dropCarried()
+      if (patch.start === undefined || patch.start === 'ticked') return
+      /* Leaving a run's named cards lets those go, and leaves the inventory's handoff alone. */
+      if (named !== null) setNamed(null)
+      else dropCarried()
     },
-    [dropCarried],
+    [dropCarried, named],
   )
+
+  const openComposer = useCallback((keys?: readonly string[]) => {
+    if (keys !== undefined && keys.length > 0) {
+      setNamed({ keys, fromRun: true })
+      /* A leftover game or date would narrow the cards the run names. */
+      setDraft((held) => ({ ...held, game: null, gameSaid: null, since: null }))
+    }
+    setComposerOpen(true)
+  }, [])
 
   const rows = useMemo(() => (boxes === null ? [] : inOrder(boxes)), [boxes])
 
   /** The draft as the wire reads it. ONE derivation, in the composer, so the pill on this page
    *  and the payload the money press sends cannot describe different cards. The box NAMES travel
    *  for the screen (D56) and are never sent. */
-  const selection = useMemo<RunSelection>(() => selectionOf(draft, carried), [draft, carried])
-  const answered = useMemo(() => startAnswered(draft, carried), [draft, carried])
+  const selection = useMemo<RunSelection>(() => selectionOf(shownDraft, shownCarried), [shownDraft, shownCarried])
+  const answered = useMemo(() => startAnswered(shownDraft, shownCarried), [shownDraft, shownCarried])
   const scopeLine = useMemo(
-    () => (answered ? selectionLine(draft, carried, boxes) : ''),
-    [answered, draft, carried, boxes],
+    () => (answered ? selectionLine(shownDraft, shownCarried, boxes) : ''),
+    [answered, shownDraft, shownCarried, boxes],
   )
 
   const onStarted = useCallback((run: string) => {
@@ -263,6 +286,7 @@ export function RunsContent({
 
   const closeComposer = useCallback(() => {
     setComposerOpen(false)
+    setNamed(null)
     if (compose && !started.current) onLeave?.()
   }, [compose, onLeave])
   const closeSync = useCallback(() => setSyncOpen(false), [])
@@ -298,7 +322,7 @@ export function RunsContent({
       {/* WHAT A LIVE SEND IS HOLDING, AND THE WAY OUT OF A STUCK CLAIM
           (D174). Above the run list rather than inside it, because it is a
           fact about the PRESS and not about any one run: a claim can outlive the run that made
-          it, and the refusal an operator meets — "watch that run, or release its claim" —
+          it, and the refusal an operator meets — "watch that run, or release its cards" —
           points at both halves of this screen. It draws NOTHING when nothing is claimed,
           which on a healthy store is always, so it costs the page no height at rest. */}
       <SubmissionClaims />
@@ -311,19 +335,20 @@ export function RunsContent({
         openRun={openRun}
         onOpenRun={setOpenRun}
         reloadTick={reloads}
-        onIdentify={() => setComposerOpen(true)}
+        onIdentify={openComposer}
+        onQueue={onLeave}
       />
 
       <RunsComposer
         open={composerOpen}
         onClose={closeComposer}
         selection={selection}
-        draft={draft}
+        draft={shownDraft}
         onDraft={onDraft}
         boxes={rows}
         boxesFailure={failure}
         onToggleBox={toggleBox}
-        carried={carried}
+        carried={shownCarried}
         onDropCarried={dropCarried}
         onStarted={onStarted}
       />

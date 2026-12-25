@@ -553,6 +553,26 @@ def place_within_box(view: "BoxView", box, index) -> str:
     return place_within_section(position.section, card)
 
 
+def places_as_they_stood(view: "BoxView", box, departed: Sequence[int]) -> List[str]:
+    """`place_within_box` for several cards that have left, `departed` in the box's order, each
+    named by where it stood: the ones listed in front of it still counted. Read one at a time,
+    two neighbors name one place, and a list of them then reads as one card said twice."""
+    out: List[str] = []
+    ahead: Dict[int, int] = {}
+    for index in departed:
+        try:
+            position = view.at(int(box), int(index))
+            section, card = position.section, position.was_card
+        except Exception:  # noqa: BLE001 — a refusal must not raise a second error
+            card = None
+        if card is None or int(index) not in (view.departed or ()):
+            out.append(place_within_box(view, box, index))
+            continue
+        out.append(place_within_section(section, card + ahead.get(section, 0)))
+        ahead[section] = ahead.get(section, 0) + 1
+    return out
+
+
 # --------------------------------------------------------------- pooled, not located
 #
 # The owner's ruling ("Code cards are pooled inventory, not located", docs/decisions/):
@@ -847,6 +867,10 @@ class IdentifiedCard:
     # paid read's confidence and whatever `review_below` says: the owner's flow never lists a
     # card on the paid read's word after the free reader could not accept it.
     second_look: Optional[MatcherPick] = None
+
+    # The name and number are the free reader's, copied off the one catalog row it picked, on a card
+    # that has no product yet. One signal: its name agreeing with its number releases no claim (D23).
+    one_signal: bool = False
 
     # D23's multi-select rarity claim: the exact `Rarity` cells the operator said this
     # card's stack holds, read off the capture sidecar by `cli/resolve.py`. A TUPLE, not a
@@ -3050,7 +3074,7 @@ def join_batch(
                 game=card.game,
                 # D23's cross-check released by two agreeing signals. The ladder decides
                 # what to do with it; this module decides what it IS.
-                name_corroborated=corroborated and not claim_splits_one_name(
+                name_corroborated=corroborated and not card.one_signal and not claim_splits_one_name(
                     card.rarity_claim, found.rows, catalog.rows_for_name(card.name)
                 ),
             )

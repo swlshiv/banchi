@@ -150,26 +150,27 @@ Which callers reach the rule:
 The drag names an exact gap: `before_card` or `section_end`. A body with no gap is refused,
 unless the destination box is empty. An empty box has one place, so a drop there is exact.
 
-**Both Map routes carry `layout_token` too.** The Map names its gap by a section NUMBER of
-`to_box` (`section_end`, `before`). An S after a middle section on the rig renumbers the later
-sections. A Map open on another device would then drop the cards into the new, empty section
-without a word. So each Map drop sends the `layout_token` of the box the Map drew. The server
-compares it with `to_box`'s token now. An empty box, and a new box, need no token, as their
-drop needs no gap.
+**Both routes carry `layout_token` too.** A gap is named by a section NUMBER of `to_box`
+(`section_end`, `before`). An S after a middle section on the rig renumbers the later sections.
+A call made from an older read of the box would then drop the cards into the new, empty section
+without a word. So each call sends the `layout_token` of `to_box` as its caller read it. The
+server compares it with `to_box`'s token now. An empty box, and a new box, need no token, as
+their drop needs no gap.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `layout_token` | string | `to_box`'s token from the `GET /boxes` the Map drew. Required when `to_box` has a section. |
+| `layout_token` | string | `to_box`'s token from the caller's `GET /boxes`. Required when `to_box` has a section. |
 
 | Status | Code | When |
 |---|---|---|
 | 400 | `section_required` | No `before_card` and no `section_end`, and `to_box` holds a record or a declared divider. Nothing moves. |
 | 400 | `layout_token_required` | `to_box` has a section, and the body has no `layout_token`. Nothing moves. |
-| 409 | `section_gone` | The token is not `to_box`'s token now. Nothing moves. The Map shows the server's sentence and reads the boxes again. |
+| 409 | `section_gone` | The token is not `to_box`'s token now. Nothing moves. |
 
-`app/src/BoxShelf.tsx` sends the token of the box it drew (`byBox`), through `moveRange` and
-`moveSections` in `app/src/server.ts`. `app/tests/boxmap.spec.ts` asserts the token in each
-sent body. It also asserts that a 409 makes the Map show the sentence and read the boxes again.
+`app/src/BoxShelf.tsx` sends its whole draft through `moveSectionsBatch` in `app/src/server.ts`,
+with the `content_digest` of each box it read for the draft, in place of one token per move.
+`app/tests/boxmap.spec.ts` asserts the digests in the sent body. It also asserts that a stale
+draft is refused whole and the Map reads the boxes again.
 
 Which callers send a gap:
 
@@ -354,15 +355,16 @@ pressed then, or one that raises the stop for an expired pick, is still owed, be
 placed the divider. The note under Section says that no section was started, asks first for the
 cards that passed before that S, and stays after the answer until an S lands or the box changes.
 A card saved there that the note did not ask for changes it: it then says that the cards saved
-since are in an old section. A card saved there that the note did ask for leaves the passed total
-and the number before that S. The screen cannot tell that card from the next one, so the note
-then also says to capture a card from before S that is not captured yet. In
-motion mode the refused card may still be at the lens, so the answer photographs it again. It
-does not when anything since the card's press could have put another card there: a motion
-fire, a stall, a START of the dispenser or a change of trigger. Nor does it when another box is
-on screen, or while an S has no answer: that S may have written its divider, so the note's reload
-comes first. The stop then counts the card with the others. A held photo that `Retry saving`
-sends into a refusal stays held. The answer re-aims it.
+since are in an old section. No saved card lowers the passed total or the number before that S,
+because the screen cannot tell a card set aside from the next one. The lines then ask only for
+the cards not fed yet, and the note says to capture a card from before S that is not captured
+yet. In motion mode the refused card may still be at the lens, so the answer photographs it
+again. It does not when anything since the card's press could have put another card there: a
+motion fire, a stall, a START of the dispenser or a change of trigger. Nor does it when another
+box is on screen, when the card was pressed after an owed S, or while an S has no answer: that S
+may have written its divider, so the note's reload comes first. A later press of S that starts no
+section keeps that note. The stop then counts the card with the others. A held photo that
+`Retry saving` sends into a refusal stays held. The answer re-aims it.
 
 **A re-space that lands DURING a capture that itself succeeds** is caught a different way. The
 response's own `layout_token` and `section_div` are read back. If the token moved, the pick is
@@ -428,7 +430,7 @@ Every path on `#/inventory` that moves a card into a box, with no exact drop spo
 owner to pick a destination section (Q3). The two Move-to-box routes (1.5) are the whole
 surface. `Inventory.tsx`'s `MovePanel` moves one copy, from its own row. `BoxOps.tsx`'s "Move
 to box" moves cards picked in its sheet, or the whole box. D83's range move and the merge are the
-same one write. The Map's own drag (`moveSections`, `moveRange`) already names an exact gap and
+same one write. The Map's own drag (`moveSectionsBatch`) already names an exact gap and
 is out of scope.
 
 - **The picker.** `kit/index.tsx:SectionPicker` is one kit primitive (`.bn-section-pick` in

@@ -210,9 +210,11 @@ A card that passes is recorded, or the screen says why not:
   photo. Those cards are captured again, in order. It offers `Reload Page` and no `Retry saving`.
   A page on the wrong address offers neither, because a reload does not move it. A stop banner
   over such a photo offers `Close`, not `Resume captures`: nothing can resume.
+- A held photo whose section moved is refused again until a section is chosen. So while a
+  section stop is up, the words ask for the section first, and `Retry saving` is off until then.
 - A failed read of the box list, the set list, the sitting or the newest card says so and
   offers `Ask again`. A held section pick whose box could not be read says `Box not read yet`
-  on the Section row and offers `Ask Again` there. A pick pressed while the list lags moves
+  on the Section row and offers `Ask again` there. A pick pressed while the list lags moves
   nothing, and the row says `Not changed` until the next pick or capture, or until a read shows
   that the pick is gone. The last section can still be picked then, with its next card as `?`.
 - Cards that pass behind an `S` that started no section, pressed or declined, are counted until
@@ -220,11 +222,30 @@ A card that passes is recorded, or the screen says why not:
   without the `S` does not end the count: the note then says where the saved cards are, and the
   viewfinder and a stop banner say to do what it says before they feed the counted cards again.
   The viewfinder also counts cards missed before the `S`, and says to feed those
-  first. A card saved as one of those leaves that number and the total, and an undo of it puts
-  it back. When none is left, the line no longer names them. Once the `S` lands, it says to feed
+  first. No saved card lowers either number, because the screen cannot tell which card it was:
+  the lines then ask only for the cards not fed yet. Once the `S` lands, it says to feed
   again the cards not fed yet and then press `Set aside`. While a stop banner is up, it states
   one total for its own cards and the viewfinder's, and the viewfinder warning is not drawn.
-  When the banner goes, its cards join that warning's count.
+  When the banner goes, its cards join that warning's count. A section stop banner that says
+  to feed cards from before the `S` first also says to choose a section before that.
+- An `S` with no answer may have written its divider. While a counted card from before it is
+  not set aside, the viewfinder, a stop banner and the note say to reload the page, pick the
+  old section, feed that card there, and then pick the new section, or press `S` if it is not
+  there. With a card already set aside, the note alone gives every step, and the viewfinder and
+  a stop banner send the person to it. With no card from before the `S`, and no counted card
+  behind it, they say to do what the note says first.
+- Once an `S` lands, a counted card from before it is not fed where the next card now goes. The
+  viewfinder and a stop banner say to pick its section, feed it, and then pick the new section.
+  Once a card has saved in that section, they add `if you have not`.
+- Each counted card keeps the section it passed in. The lines call the section just before the
+  new one `the section you were in`, and name any other by its number.
+- `Set aside` ends the counts and not the step: the note under Section still asks for a card
+  from before the `S`, and one that passed after it, if it is not fed yet. The viewfinder does
+  not call a later miss `before S` for them. After a later `S`, the note names each section by
+  its number and ends on the newest one. The question about a new section covers the note, so
+  while that step stands it comes only in the newest section, where the step ends.
+- A box change, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
+  later divider keeps it, and the cards from before the earlier `S` are still asked for.
 
 ### 5.6 — New section
 

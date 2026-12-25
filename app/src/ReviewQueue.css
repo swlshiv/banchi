@@ -76,11 +76,15 @@
 :root[data-theme='dark'] .review-well,
 :root[data-theme='dark'] .review-group-grid { box-shadow: var(--bn-shadow-2), inset 0 0 0 1px var(--bn-line-strong); }
 @media (max-width: 1199px) {
-  .review { --rv-photo-h: min(calc(100vh - 168px), 640px); --rv-band-h: 126px; }
-  /* The health line takes its own row, and the band is sized for that row always, so a short line and a long one give one height. */
-  .review .review-band { padding-block: var(--bn-2); gap: var(--bn-2); }
-  .review .review-band-foot { row-gap: var(--bn-1); }
-  .review-band-health { flex-basis: 100%; }
+  /* The band grows with the press's height, which is taller under a thumb. */
+  .review { --rv-photo-h: min(calc(100vh - 168px), 640px); --rv-band-h: calc(96px + var(--bn-control-h)); }
+  /* The health line takes its own row, and the band is sized for two of its lines always: the longest line wraps once,
+     and a short one gives the same height. The second line's room comes from the band's own spacing and from the gap
+     under the page head, so the card starts no lower. */
+  .review .bn-page-head { margin-bottom: var(--bn-3); }
+  .review .review-band { padding-block: var(--bn-1-5); gap: var(--bn-1-5); }
+  .review .review-band-foot { row-gap: 0; }
+  .review .review-band-health { flex-basis: 100%; min-block-size: 2lh; }
 }
 @media (max-width: 1023px) {
   .review { --rv-photo-h: min(calc(100vh - 216px), 620px); }
@@ -144,8 +148,15 @@
   min-block-size: 1lh;
   color: var(--bn-ink-3);
   font-size: var(--bn-fs-md);
+  line-height: var(--bn-lh-snug);
 }
-/* THE SET-NAMED LINE IS A BUTTON (`ReviewBandSheet.tsx`). Its face is one text line, so the health row keeps its height (D313);
+/* Beside the presses the line wraps in its own column and never pushes them out of the band: two of its lines fit
+   one press's height. Below this width it has a row of its own. */
+@media (min-width: 1200px) {
+  .review-band-foot { flex-wrap: nowrap; }
+  .review-band-health { flex: 1 1 0; min-inline-size: 0; }
+}
+/* A HEALTH LINE THAT IS A PRESS (the set-named line, a stopped run's lock). Its face is one text line, so the health row keeps its height (D313);
    the 40px thumb floor is a `::before` that grows the hit area only, as the kit's icon button does (D117). */
 .review-band-named {
   position: relative;
@@ -752,6 +763,33 @@
   border-top: 1px solid color-mix(in srgb, var(--bn-danger) 20%, transparent);
 }
 .review-refusal-actions { display: flex; justify-content: flex-end; gap: var(--bn-1-5); flex-wrap: wrap; }
+/* A group Undo that left cards behind: one sentence to a line in the one title. */
+.review-refusal-lines { display: flex; flex-direction: column; gap: var(--bn-1-5); }
+/* A REFUSAL LIES OVER WHAT IS UNDER IT, so it moves nothing when it comes or goes: under the tray's receipt or its
+   skipped notice, which each hold a control, else in its empty slot. It is opaque there, since it covers words. The
+   phone's tray is stuck to the window's foot with nothing under it, so the notice stays in its flow. With no card on
+   screen there is no tray, and the notice stands in the flow above the panel, so it covers no words. */
+.review-tray-over { scroll-margin-bottom: var(--bn-3); }
+/* The phone's tray sticks within the whole column, so no box stands between the two there. */
+.review-under { display: contents; }
+.review-tray-held { display: flex; flex-direction: column; gap: var(--bn-2); }
+.review-tray-held:empty { display: none; }
+.review-tray-over > .bn-notice-warn { background: linear-gradient(var(--bn-warn-tint), var(--bn-warn-tint)), var(--bn-surface); box-shadow: var(--bn-shadow-2); }
+.review-tray-over > .bn-notice-danger { background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); box-shadow: var(--bn-shadow-2); }
+/* The notice shares one grid cell with what it covers, so its height counts in the page's: the shell grows with it
+   and the nav rail stays. The second row takes all of the extra height, so nothing above that row's foot moves. The
+   notice's bottom margin leaves room to scroll it up from the window's foot. */
+@media (min-width: 768px) {
+  .review-under { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; row-gap: var(--bn-4); margin-top: calc(-1 * var(--bn-2)); }
+  .review-under > .review-tray { display: contents; }
+  .review-under .review-tray-held,
+  .review-under .review-tray-held:empty { display: flex; grid-area: 1 / 1; min-height: calc(var(--bn-control-h-sm) + var(--bn-4)); }
+  .review-under .review-tray-over { grid-area: 1 / 1 / 3; align-self: start; position: relative; z-index: 4; margin-bottom: var(--bn-6); scroll-margin-bottom: var(--bn-6); }
+  .review-under .review-tray:has(> .review-tray-held > *) > .review-tray-over { grid-area: 2 / 1; margin-top: calc(var(--bn-2) - var(--bn-4)); }
+  .review-under > .review-details { grid-area: 2 / 1; align-self: start; }
+}
+/* A stopped Undo is not a completed act: its mark takes the receipt's own ink. */
+.review-receipt.is-stopped .review-receipt-icon { color: inherit; }
 .review-tray-notice { animation: bn-receipt-in var(--bn-t-slow) var(--bn-ease-spring) both; }
 .review-tray-notice .bn-btn { margin-left: var(--bn-1-5); vertical-align: middle; }
 
@@ -1018,7 +1056,17 @@
   color: var(--rv-well-ink);
   font-size: var(--bn-fs-xs);
 }
-.review-group-pos { font-size: var(--bn-fs-xs); color: var(--rv-well-ink); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The listing each card is answered with, under its photograph. */
+.review-group-listing { display: flex; flex-direction: column; align-items: center; gap: var(--bn-0-5); min-width: 0; text-align: center; font-size: var(--bn-fs-xs); line-height: var(--bn-lh-snug); color: var(--rv-well-ink); }
+.review-group-name { font-size: var(--bn-fs-sm); font-weight: 600; color: var(--rv-well-ink-strong); overflow-wrap: anywhere; }
+.review-group-facts { display: flex; flex-wrap: wrap; justify-content: center; column-gap: var(--bn-2); }
+.review-group-number { font-family: var(--bn-font-mono); color: var(--rv-well-ink-strong); }
+/* The place sits on the well, so its ink follows the well and never the page. It wraps instead of being cut. */
+.review-group-pos { margin-top: auto; font-size: var(--bn-fs-xs); color: var(--rv-well-ink); text-align: center; }
+.review-group-pos .position-run-path,
+.review-group-pos .position-run-key { color: var(--rv-well-ink); }
+.review-group-pos .position-run-path b,
+.review-group-pos .position-run-num { color: var(--rv-well-ink-strong); }
 .review-group-bar {
   position: sticky;
   bottom: var(--bn-3);
@@ -1204,6 +1252,25 @@
 }
 .review-recheck-safe .bn-icon { flex: none; margin-top: var(--bn-0-5); color: var(--bn-ink-4); }
 .review-recheck-safe strong { color: var(--bn-ink-2); font-weight: 700; }
+
+/* One link for each run that holds moved cards. The whole row is the press. */
+.review-recheck-runs p { margin: 0; font-size: var(--bn-fs-md); color: var(--bn-ink-2); }
+.review-recheck-runs ul { list-style: none; margin: var(--bn-2) 0 0; padding: 0; border-block-start: 1px solid var(--bn-line); }
+.review-recheck-runs li { border-block-end: 1px solid var(--bn-line); }
+.review-recheck-runs a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--bn-3);
+  min-block-size: 40px;
+  padding: var(--bn-1);
+  font-size: var(--bn-fs-md);
+  color: var(--bn-ink);
+}
+.review-recheck-runs a:hover { box-shadow: inset 0 0 0 100vmax var(--bn-hover); }
+.review-recheck-runs a:focus-visible { outline-offset: -2px; }
+.review-recheck-runs a > span:first-child { text-decoration: underline; }
+.review-recheck-runs-count { flex: none; font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
 
 .review-recheck-status {
   display: flex;

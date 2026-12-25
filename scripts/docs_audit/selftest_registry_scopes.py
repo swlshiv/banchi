@@ -295,6 +295,25 @@ def _try_is_callable_cases(ok) -> None:
        "try.yml has no `workflow_call` trigger" if called is None else f"workflow_call takes {called}")
 
 
+_THROWAWAY = "(github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && ("
+
+
+def _on_the_lane_head(text: str) -> List[str]:
+    """The jobs of `try.yml` that a run by hand could start on a lane's own branch, where a red blocks its pull request."""
+    jobs = re.split(r"^  (?=[\w-]+:$)", text.split("\njobs:\n", 1)[-1], flags=re.M)[1:]
+    return [job.split(":", 1)[0] for job in jobs if not re.search(
+        r"^    if: \$\{\{ " + re.escape(_THROWAWAY) + r".*\) \}\}$", job, re.M)]
+
+
+def _try_stays_off_the_lane_head_cases(ok) -> None:
+    live = (ROOT / ".github" / "workflows" / "try.yml").read_text(encoding="utf-8")
+    ok(_THROWAWAY in live and not _on_the_lane_head(live),
+       "every job of try.yml skips a run by hand off a `tmp-run-` branch", str(_on_the_lane_head(live)))
+    ok("REFUSED, nothing ran" in live.split("\non:\n", 1)[0], "the run's title says that nothing ran")
+    open_job = live.replace(_THROWAWAY, "(", 1)
+    ok(_on_the_lane_head(open_job) == ["usage"], "a job with no such clause is named", str(_on_the_lane_head(open_job)))
+
+
 def _live_hang_line_cases(ok) -> None:
     """The six workflows with a run step hold the shared line itself. The row holds them equal to
     `checks.yml` and no more, so all six may hold an older form and pass it."""
@@ -469,6 +488,7 @@ def _draft_workflow_cases(ok) -> None:
 
 def run(ok) -> None:
     _try_is_callable_cases(ok)
+    _try_stays_off_the_lane_head_cases(ok)
     _live_hang_line_cases(ok)
     _draft_workflow_cases(ok)
     try:

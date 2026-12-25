@@ -26,7 +26,7 @@ bar is a plain stand-in.
    It Off TCGplayer", the same words as the retire receipt (ux-one-plain-name).
 3. **Several owed: one line, one press for all, and a fold.** Closed: the sentence, "Take All 6
    Copies Off", and "Show 5 Cards". Open (`#s=several`): the list floats over the worklist, one row
-   per card with its own press. This is the fold `MovesList` already draws on this card
+   per card with its own press. This is the fold `PricesList` already draws on this card
    (`.send-moves`), so the sticky bar keeps its height (D313). The toggle's two labels share one
    box (`.send-toggle`).
 4. **Several owed as an inline list (option L1).** Gain: every press in view without a fold. Loss:

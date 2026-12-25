@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { PositionLabel } from './PositionLabel'
 import type {
   AnswerResult,
@@ -11,9 +11,14 @@ import type {
   QueueRead,
   QueueSnapshot,
   RetireReason,
+  RetireResult,
   ServerStatus,
   StandDownReason,
+  StandDownResult,
   CardAim,
+  RunSummary,
+  MovedRun,
+  RefreshAnswer,
 } from './types'
 import type { Failure } from './server'
 import {
@@ -21,6 +26,7 @@ import {
   answerReview,
   answerReviewGroup,
   describeFailure,
+  failureGotNoAnswer,
   getQueues,
   getRuns,
   getRecentStatus,
@@ -31,6 +37,7 @@ import {
   neighborWords,
   placeParts,
   photoUrl,
+  type PhotoWidth,
   refreshQueues,
   retireCard,
   reviewCatalog,
@@ -41,6 +48,10 @@ import {
   failureTone,
   refusalToast,
   cardAim,
+  gotNoAnswer,
+  unconfirmedWrite,
+  PRICES_LOST_CODE,
+  PRICES_LOST_LINE,
 } from './server'
 import {
   Button,
@@ -58,6 +69,7 @@ import {
   Pill,
   QueuedNote,
   ReloadButton,
+  Retry,
   Sheet,
   Skeleton,
   Slot,
@@ -73,8 +85,12 @@ import { LogWell } from './RunsLog'
 import { RunsContent, boxInHash, perCardRate, runInHash, stateInHash } from './Runs'
 import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
+import { usePhotoWidth } from './cardCrop'
 import { money } from './money'
-import { sinceText } from './dates'
+import { count as nounCount } from './kit/dataRules'
+import { clockTime, sinceText } from './dates'
+import { runBoxLabel } from './runScope'
+import { whenLabel } from './RunsStage'
 import { SearchField } from './SearchField'
 import { ReviewBand } from './ReviewBand'
 import './ReviewQueue.css'
@@ -150,10 +166,12 @@ function candidateRarities(candidates: CandidateRow[]): string[] | null {
 }
 
 /* English for a short list, so a sentence can say "Rare or Epic" rather than printing an
- * array. Two is the common case and three is the ceiling this has ever drawn. */
-function orList(words: string[]): string {
+ * array. A list of cards takes "and". A card name can hold a comma, so such a list is parted by semicolons. */
+function orList(words: string[], last: 'or' | 'and' = 'or'): string {
   if (words.length <= 1) return words[0] ?? ''
-  return `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`
+  const head = words.slice(0, -1)
+  const tail = words[words.length - 1]
+  return words.some((word) => word.includes(',')) ? `${head.join('; ')}; ${last} ${tail}` : `${head.join(', ')} ${last} ${tail}`
 }
 
 function soleCondition(candidates: CandidateRow[]): string | null {
@@ -287,6 +305,21 @@ function sentence(entry: QueueEntryWire): Segment[] {
       ]
     }
 
+    case 'free_reader_disagrees': {
+      /* The filed card is named too: its listing is one of the choices below, and pressing it confirms the filing. */
+      const filedName = text(entry.filed?.name)
+      const filedNumber = entry.filed == null ? null : sharedCollectorNumber({ number: entry.filed.number, printed_total: entry.filed.printed_total })
+      return [
+        say('The free reader sees '),
+        ...(name === null ? [say('a card it could not name')] : [cardName(name)]),
+        ...(number === null ? [] : [say(' '), value(number)]),
+        say(' in this photograph, which is not the card it is filed as.'),
+        ...(filedName === null
+          ? []
+          : [say(' It is filed as '), cardName(filedName), ...(filedNumber === null ? [] : [say(' '), value(filedNumber)]), say('.')]),
+      ]
+    }
+
     case 'second_look_unsure':
       return [say('The free reader could not settle this card, and the paid read is '), claim(text(entry.confidence) ?? 'low', humanize(text(entry.confidence) ?? 'low')), say(' confidence, so it is held for you.')]
 
@@ -336,7 +369,11 @@ function sentence(entry: QueueEntryWire): Segment[] {
             : [say('The rarities claimed at capture match none of the listings '), value(number), say(' found. ')]
       return [
         ...head,
-        say('A confident misread number can land on real listings for a different card. Check against the photograph before answering.'),
+        say(
+          entry.read.free_reader === true
+            ? 'The free reader matched the picture to this listing. Check against the photograph before answering.'
+            : 'A confident misread number can land on real listings for a different card. Check against the photograph before answering.',
+        ),
       ]
     }
 
@@ -701,11 +738,42 @@ const STALE_CODES: ReadonlySet<string> = new Set([
   'group_not_uniform',
   'card_changed',
   'card_departed',
+  'card_not_found',
 ])
 
 /** Whether a refusal's sentence says which card: the server's card place ends `Card <n>` (`pipeline/join.py`). */
 function namesCardPlace(message: string): boolean {
   return /\bCard \d+/.test(message)
+}
+
+/* The closing words of the server's refusal for a card that is not the one the screen holds, which it names in
+ * `data.remedy`. Its other screens reload the page; this one draws "Reload the Queue". */
+function pageRemedy(failure: Failure): string | null {
+  const remedy = (failure.data as { remedy?: unknown } | undefined)?.remedy
+  return typeof remedy === 'string' && remedy !== '' && failure.message.includes(remedy) ? remedy : null
+}
+
+/** An Undo shows none of the cards it is taking back, so an aim refusal's words that point at the screen, which the
+ *  server names in `data.on_screen`, read as "now" there. */
+function saidOfUndo(failure: Failure, message: string): string {
+  const words = (failure.data as { on_screen?: unknown } | undefined)?.on_screen
+  return typeof words === 'string' && words !== '' ? message.replace(words, 'now') : message
+}
+
+/** A refused group says in `data.stale` whether a reload can help it: a listing that is not on file is no reason to. */
+function saidStale(failure: Failure): { stale?: boolean } {
+  const stale = (failure.data as { stale?: unknown } | undefined)?.stale
+  return typeof stale === 'boolean' ? { stale } : {}
+}
+
+/** A refusal as this screen says it: its remedy names the button under it, and a sentence that names no card takes the
+ *  card's place in front. The server's own sentence goes behind "What the server said". */
+function saidHere(failure: Failure, label: string | null): Failure {
+  const remedy = pageRemedy(failure)
+  if (remedy === null) return failure
+  const words = failure.message.replace(remedy, 'Reload the queue.')
+  const placed = label !== null && namesCardPlace(label) && !namesCardPlace(words)
+  return { ...failure, message: placed ? `${label}: ${words}` : words, detail: failure.message }
 }
 
 function isStale(err: unknown): boolean {
@@ -718,8 +786,11 @@ function canTakeBack(result: AnswerResult): boolean {
   return typeof origin === 'object' && origin !== null
 }
 
+/* The card at that place is another one, or none. An Undo goes past it and says what still stands. */
+const LOST_CARD_CODES: ReadonlySet<string> = new Set(['card_changed', 'card_not_found'])
+
 /* Refusals after which the undo control comes down, because pressing again answers identically. */
-const FINAL_UNDO_CODES: ReadonlySet<string> = new Set(['not_answered', 'not_in_queue', 'undo_too_late', 'answer_origin_unknown', 'card_departed'])
+const FINAL_UNDO_CODES: ReadonlySet<string> = new Set(['not_answered', 'not_in_queue', 'undo_too_late', 'answer_origin_unknown', 'card_departed', ...LOST_CARD_CODES])
 
 function isFinalRefusal(err: unknown): boolean {
   return err instanceof ServerError && FINAL_UNDO_CODES.has(err.code)
@@ -728,7 +799,9 @@ function isFinalRefusal(err: unknown): boolean {
 /** The screen's write line (`writeLine.ts`). */
 const LINE = 'review'
 
-type UndoTarget = CardAim & { position: string; label: string }
+/** `name` is the name Inventory holds for the card, as the server sent it with the write, so its search finds
+ *  it. Null where Inventory holds none: a notice then speaks by the place and sends nobody to search. */
+type UndoTarget = CardAim & { position: string; label: string; name: string | null }
 
 type Receipt = {
   key: string
@@ -741,6 +814,10 @@ type Receipt = {
    *  outcome still shows — "left in place" or "retired" — as a description, never as a
    *  second verb competing with `said`. Unset for an answer's own receipt. */
   outcome?: string
+  /** Set on a group answer, whose Undo walks more than one card. */
+  group?: boolean
+  /** Set once an Undo has taken part of a group back and left the rest. */
+  stopped?: boolean
   /** Which session counter this write moved, so an undo can move it back. */
   counts: 'answered' | 'closed'
   reverse: (at: CardAim) => Promise<unknown>
@@ -750,8 +827,9 @@ type Receipt = {
   undoable: boolean
 }
 
-/* `stale` is set where one notice carries several refusals, so no single code says whether the queue has moved on. */
-type Refusal = { failure: Failure; at: string | null; stale?: boolean }
+/* `stale` is set where one notice carries several refusals, so no single code says whether the queue has moved on.
+ * `lines` is that notice's sentences, drawn one to a line. */
+type Refusal = { failure: Failure; at: string | null; stale?: boolean; lines?: readonly string[] }
 
 type Tally = { answered: number; closed: number; skipped: number }
 
@@ -778,7 +856,7 @@ export function ReviewQueue() {
   const [grouping, setGrouping] = useState(false)
   const [closing, setClosing] = useState(false)
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
-  const [lookupFailed, setLookupFailed] = useState<string | null>(null)
+  const [lookupFailed, setLookupFailed] = useState<Failure | null>(null)
   /** The key of the card whose opening lookup has answered or failed. */
   const [lookupDone, setLookupDone] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
@@ -834,16 +912,15 @@ export function ReviewQueue() {
     setRunsOpen(true)
   }, [])
   const closeRuns = useCallback(() => setRunsOpen(false), [])
+  const openOneRun = useCallback((run: string) => openRuns(false, run), [openRuns])
 
-  /* THE STRIP: "Identify N cards, ~$X" (D291). N IS ONE LIST, AND EVERY HALF READS IT: the
-   * count, the estimate, the "Identify now" spend. The list is `POST /pipeline/waiting` over the
-   * composer's own opening selection (`openingSelection`): the ticked cards `#/inventory` handed
-   * over, when there are any, and otherwise every card photographed and not identified. The
-   * server answers the cards a spend would buy, with a photograph and held by no live claim, so
-   * the strip never offers a card the press would be refused, and after a spend it stops
-   * offering the cards that run claimed. `/status`'s `captured` is only the cheap gate on
-   * whether to ask at all. Nothing here is the composer's preflight, which decodes every
-   * waiting photograph and takes about a minute over five hundred cards. */
+  /* THE BAND'S LIST WHERE NO SITTING AND NO HANDOFF NAMES ONE (D291): `POST /pipeline/waiting` over
+   * the composer's own opening selection (`openingSelection`): the ticked cards `#/inventory` handed
+   * over, when there are any, and otherwise every card photographed and not identified. It takes the
+   * cards a spend would buy AND the ones a live claim holds, so the band can say that cards are being
+   * read or wait for a release. The band's press sends none of the held ones. `/status`'s `captured`
+   * is only the cheap gate on whether to ask at all. Nothing here is the composer's preflight, which
+   * decodes every waiting photograph and takes about a minute over five hundred cards. */
   const [status, setStatus] = useState<ServerStatus | null>(null)
   const [pending, setPending] = useState<readonly string[]>([])
   /* A REFUSAL TO COUNT IS SAID IN THE STRIP'S OWN PLACE, never a silent empty list. */
@@ -890,7 +967,8 @@ export function ReviewQueue() {
     void waitingCards(openingSelection(carried))
       .then((answer) => {
         if (!live) return
-        setPending(answer.keys)
+        /* Sorted as one list, so a card moving between held and free asks the band nothing new. */
+        setPending([...answer.keys, ...(answer.held ?? [])].sort())
         setPendingFailure(null)
       })
       .catch((err: unknown) => {
@@ -905,8 +983,8 @@ export function ReviewQueue() {
   const captured = pending.length
 
   /* "IDENTIFY NOW" (the owner's ruling, 2026-09-25): the paid run at once, with no pre-check and
-   * no confirm screen, over EXACTLY `pending`, sent as a `keys` selection (`sendOfKeys`, D180).
-   * A card captured in another tab after the strip read its list is not in it, so it cannot grow
+   * no confirm screen, over EXACTLY the keys the band names, sent as a `keys` selection (`sendOfKeys`,
+   * D180). A card captured in another tab after the band read its list is not in it, so it cannot grow
    * the spend. The server's one spend route still takes `confirm: true` (D33), and D174's claim
    * is still written by the command inside the transaction that decides which cards it buys, so
    * a second tab can never buy the same cards twice. THIS REF IS THE DOUBLE-PRESS GUARD ON THE
@@ -933,12 +1011,24 @@ export function ReviewQueue() {
       }
       setReloads((n) => n + 1)
     } catch (err) {
-      toast({ ...refusalToast(err, 'Nothing was paid for') })
+      if (gotNoAnswer(err)) {
+        /* THE RUN MAY HAVE STARTED AND BE SPENDING. The toast stays until it is dismissed. */
+        const said = unconfirmedWrite('start', 'The cards may have been sent and billed. Look in Past Runs before you press again.')
+        toast({
+          kind: 'refusal',
+          title: said.title,
+          body: said.body,
+          keep: true,
+          action: { label: 'Past Runs', onPress: () => openRuns(false) },
+        })
+      } else toast({ ...refusalToast(err, 'Nothing was paid for') })
+      /* The band counts again whatever came back, so the waiting figure is true. */
+      setReloads((n) => n + 1)
     } finally {
       spending.current = false
       setSpendBusy(false)
     }
-  }, [])
+  }, [openRuns])
 
   /* The run list is read only when there is a strip to price: a store with nothing waiting
      pays for no second read. */
@@ -1046,7 +1136,8 @@ export function ReviewQueue() {
   const groupOffer = useMemo((): { rows: Row[]; reason: string; left: number } | null => {
     const anchor = worklist[0]
     if (anchor === undefined) return null
-    if (anchor.entry.reason === 'name_disputed') return null
+    /* Each of these questions a filed or matched card one photograph at a time, so it never groups. */
+    if (anchor.entry.reason === 'name_disputed' || anchor.entry.reason === 'free_reader_disagrees') return null
     const only = anchor.entry.candidates[0]
     if (only === undefined || anchor.entry.candidates.length !== 1) return null
     const reason = anchor.entry.reason
@@ -1116,7 +1207,7 @@ export function ReviewQueue() {
           remember({
             key: position,
             reverse: how.kind === 'stand_down' ? undoStandDown : undoRetire,
-            targets: [{ ...cardAim(row.entry), position, label: row.entry.label }],
+            targets: [{ ...cardAim(row.entry), position, label: row.entry.label, name: (result as StandDownResult | RetireResult).name ?? null }],
             label: row.entry.label,
             dropped,
             at,
@@ -1127,7 +1218,7 @@ export function ReviewQueue() {
           })
         })
         .catch((err: unknown) => {
-          setRefusal({ failure: describeFailure(err), at: row.entry.label })
+          setRefusal({ failure: saidHere(describeFailure(err), row.entry.label), at: row.entry.label })
         })
         .finally(() => {
           busyRef.current = false
@@ -1173,7 +1264,7 @@ export function ReviewQueue() {
             remember({
               key: position,
               reverse: undoAnswer,
-              targets: [{ ...cardAim(row.entry), position, label: row.entry.label }],
+              targets: [{ ...cardAim(row.entry), position, label: row.entry.label, name: (result as AnswerResult).name ?? candidate.name }],
               label: row.entry.label,
               dropped,
               at,
@@ -1188,7 +1279,7 @@ export function ReviewQueue() {
         })
         .catch((err: unknown) => {
           if (!isStale(err)) restore(dropped)
-          setRefusal({ failure: describeFailure(err), at: row.entry.label })
+          setRefusal({ failure: saidHere(describeFailure(err), row.entry.label), at: row.entry.label })
         })
         .finally(() => {
           busyRef.current = false
@@ -1210,13 +1301,13 @@ export function ReviewQueue() {
       const walk = async () => {
         const reversed: string[] = []
         const finished: string[] = []
-        const failures: { label: string; failure: Failure }[] = []
+        const failures: { position: string; label: string; name: string | null; failure: Failure }[] = []
         for (const target of receipt.targets) {
           try {
             await receipt.reverse(cardAim(target))
             reversed.push(target.position)
           } catch (err: unknown) {
-            failures.push({ label: target.label, failure: describeFailure(err) })
+            failures.push({ position: target.position, label: target.label, name: target.name, failure: describeFailure(err) })
             if (isFinalRefusal(err)) {
               finished.push(target.position)
               continue
@@ -1240,12 +1331,15 @@ export function ReviewQueue() {
               const targets = standing.targets.filter((target) => !done.has(target.position))
               const first = targets[0]
               if (first === undefined) return []
+              if (targets.length === standing.targets.length) return [standing]
               return [
                 {
                   ...standing,
                   targets,
                   dropped: standing.dropped.filter((row) => !done.has(row.entry.position)),
-                  label: targets.length === 1 ? first.label : `${targets.length} still answered`,
+                  said: 'Undo stopped',
+                  stopped: true,
+                  label: targets.length === 1 ? first.label : `${targets.length} cards`,
                 },
               ]
             }),
@@ -1255,16 +1349,84 @@ export function ReviewQueue() {
              group came back, the sentence says so first, and says whose nothing it was. */
           const undone = new Set(reversed).size
           const said = (message: string) => (undone === 0 ? message : message.replace(/Nothing was (written|changed)\./, 'Nothing was $1 for that card.'))
-          const lead = undone === 0 ? '' : `${undone} ${undone === 1 ? 'answer was' : 'answers were'} undone. `
+          const cameBack = undone === 0 ? [] : [`${undone} ${undone === 1 ? 'answer was' : 'answers were'} undone.`]
+          /* A sentence that names a card's place names it as it is now. Any other sentence gets the row's own label. */
+          const placed = (label: string, message: string) => (namesCardPlace(message) ? said(message) : `${label}: ${said(message)}`)
+          const sent = failures.map(({ failure }) => failure.message).join(' ')
           const [first] = failures
-          if (first !== undefined && failures.length === 1) {
-            setRefusal({ failure: { ...first.failure, message: `${lead}${said(first.failure.message)}` }, at: first.label })
-          } else if (failures.length > 1) {
+          if (first === undefined) return
+          const one = failures.length === 1
+          if (failures.some(({ failure }) => LOST_CARD_CODES.has(failure.code))) {
+            /* What still stands is every card this walk did not take back: the refused and the never tried. A request
+               that got no answer may have written, so its card is in doubt and is said apart. */
+            const doubtful = failures.filter(({ failure }) => failureGotNoAnswer(failure))
+            const settled = new Set([...reversed, ...doubtful.map(({ position }) => position)])
+            for (const { position, failure } of failures) if (failure.code === 'not_answered') settled.add(position)
+            const still = receipt.targets.filter((target) => !settled.has(target.position))
+            const retry = receipt.targets.filter((target) => !done.has(target.position))
+            /* A card that has left the inventory takes no correction. */
+            const departed = new Set(failures.filter(({ failure }) => failure.code === 'card_departed').map(({ position }) => position))
+            const correctable = still.filter((target) => done.has(target.position) && !departed.has(target.position))
+            const calledBy = (card: { readonly name: string | null; readonly label: string }) => card.name ?? card.label
+            /* A name that several cards share is said once, with their count. */
+            const namesOf = (targets: readonly UndoTarget[], last: 'or' | 'and' = 'and') => {
+              const tally = new Map<string, number>()
+              for (const target of targets) tally.set(calledBy(target), (tally.get(calledBy(target)) ?? 0) + 1)
+              const shared = (n: number) => (last === 'or' ? `one of the ${n} cards named` : `${n} cards named`)
+              return orList([...tally].map(([name, n]) => (n === 1 ? name : `${shared(n)} ${name}`)), last)
+            }
+
+            const stands = receipt.counts === 'answered' ? 'answered' : receipt.outcome === 'retired' ? 'retired' : 'closed'
+            const several = correctable.length > 1
+            /* "That answer" reads as the card last named. A card to press Undo for is named after the ones that
+               stand, so beside one the answer is said by name. */
+            const whose =
+              correctable.length === still.length && retry.length === 0
+                ? several ? 'one of those answers is' : 'that answer is'
+                : `${several ? 'an' : 'the'} answer for ${namesOf(correctable, 'or')} is`
+            /* Inventory's search finds a card by the name it holds. A card with none is found in its box. */
+            const findIt = correctable.every((target) => target.name !== null) ? 'search for its name' : 'find it in its box'
+            const pointer =
+              stands === 'answered'
+                ? `If ${whose} wrong and the card is still in Inventory, ${findIt} there and correct it.`
+                : stands === 'retired'
+                  ? `If the card should come back and is still in Inventory, turn off In stock only there, ${findIt}, and press Bring this card back under Actions.`
+                  : `If the card should come back and is still in Inventory, ${findIt} there and press Bring Back to Review.`
+            const remedies = [
+              'Reload the queue.',
+              ...(retry.length === 0 ? [] : [`To undo ${namesOf(retry)}, press Undo.`]),
+              ...(correctable.length === 0 ? [] : [pointer]),
+            ]
+            const lines = [
+              ...cameBack,
+              /* Each line carries its card's name, which the lines below speak by. */
+              ...failures.map(({ label, name, failure }) => {
+                const remedy = pageRemedy(failure)
+                const message = remedy === null ? failure.message : failure.message.replace(` ${remedy}`, '')
+                const line = placed(label, saidOfUndo(failure, message))
+                return name === null || name === label ? line : `${name}: ${line}`
+              }),
+              /* A card can be gone from the store, so this says only that nothing took its act back. */
+              ...(still.length === 0 ? [] : [`Not undone: ${namesOf(still)}.`]),
+              ...doubtful.map((card) => `${calledBy(card)} may still be ${stands}.`),
+              remedies.join(' '),
+            ]
+            setRefusal({
+              failure: { ...first.failure, code: one ? first.failure.code : 'group_undo_incomplete', message: lines.join(' '), detail: sent },
+              at: one ? first.label : null,
+              stale: true,
+              lines,
+            })
+          } else if (one) {
+            const here = saidHere(first.failure, first.label)
+            setRefusal({ failure: { ...here, message: [...cameBack, said(here.message)].join(' ') }, at: first.label })
+          } else {
+            const each = failures.map(({ label, failure }) => placed(label, saidHere(failure, label).message))
             setRefusal({
               failure: {
                 code: 'group_undo_incomplete',
-                /* A sentence that names a card's place names it as it is now. Any other sentence gets the row's own label. */
-                message: `${lead}${failures.map(({ label, failure }) => (namesCardPlace(failure.message) ? said(failure.message) : `${label}: ${said(failure.message)}`)).join(' ')}`,
+                message: [...cameBack, ...each].join(' '),
+                detail: failures.some(({ failure }) => pageRemedy(failure) !== null) ? sent : undefined,
               },
               at: null,
               stale: failures.some(({ failure }) => STALE_CODES.has(failure.code)),
@@ -1314,6 +1476,7 @@ export function ReviewQueue() {
     const positions = new Set(offer.rows.map((row) => row.entry.position))
     const labels = new Map(offer.rows.map((row) => [row.entry.position, row.entry.label]))
     const aims = new Map(offer.rows.map((row) => [row.entry.position, cardAim(row.entry)]))
+    const names = new Map(offer.rows.map((row) => [row.entry.position, row.entry.candidates[0]?.name]))
 
     busyRef.current = true
     setBusy(true)
@@ -1351,11 +1514,13 @@ export function ReviewQueue() {
               ...cardAim({ box: member.box, index: member.index, cid: aims.get(member.position)?.cid }),
               position: member.position,
               label: labels.get(member.position) ?? member.position,
+              name: member.name ?? names.get(member.position) ?? null,
             })),
             label: `${result.count} cards: ${reasonLabel(result.reason)}`,
             dropped,
             at,
             said: `Answered all ${result.count} together`,
+            group: true,
             counts: 'answered',
             undoable: reversible,
           })
@@ -1367,7 +1532,8 @@ export function ReviewQueue() {
         setReasonFilter(null)
       })
       .catch((err: unknown) => {
-        setRefusal({ failure: describeFailure(err), at: `${positions.size} cards` })
+        const failure = describeFailure(err)
+        setRefusal({ failure: saidHere(failure, null), at: `${positions.size} cards`, ...saidStale(failure) })
       })
       .finally(() => {
         busyRef.current = false
@@ -1407,7 +1573,7 @@ export function ReviewQueue() {
         if (!canceled) setLookup(answer)
       })
       .catch((err: unknown) => {
-        if (!canceled) setLookupFailed(describeFailure(err).message)
+        if (!canceled) setLookupFailed(describeFailure(err))
       })
       .finally(() => {
         if (!canceled) setLookupDone(lookupKey)
@@ -1426,20 +1592,25 @@ export function ReviewQueue() {
       setLookupFailed(null)
       void reviewCatalog(current.entry.box, current.entry.index, query)
         .then(setLookup)
-        .catch((err: unknown) => setLookupFailed(describeFailure(err).message))
+        .catch((err: unknown) => setLookupFailed(describeFailure(err)))
     },
     [current],
   )
 
+  /* The well's width says which file the card is drawn from, for it and for the look-ahead. */
+  const [well, setWell] = useState<HTMLDivElement | null>(null)
+  const photoWidth = usePhotoWidth(well)
+
   /* The next card's photograph, fetched while this one is judged (D28). One card ahead. */
   const nextPhoto = useMemo(() => {
+    if (photoWidth === null) return null
     const next = worklist[1]
     if (next === undefined) return null
     if (next.entry.box < 1 || next.entry.photo === null) return null
     /* By name when the entry carries one, exactly as `QueuePhoto` renders it, or the prefetch
        warms a URL nothing asks for. */
-    return photoUrl(next.entry.box, next.entry.index, next.entry)
-  }, [worklist])
+    return photoUrl(next.entry.box, next.entry.index, next.entry, null, photoWidth)
+  }, [worklist, photoWidth])
 
   useEffect(() => {
     if (nextPhoto === null) return
@@ -1603,7 +1774,8 @@ export function ReviewQueue() {
   const activity = busy ? 'Writing…' : loading ? 'Reading the queues…' : null
 
   /* A REFUSAL IS SEEN WHERE THE PRESS WAS MADE. Below 900 the tray sits under every candidate row, so a new refusal is
-     scrolled into view. Nothing lies over the controls. The phone's tray is already stuck in view and stays as it is.
+     scrolled into view. It lies over what is under the tray, never over the controls above, so the notice is what is
+     scrolled to and not the tray's own slot. The phone's tray is already stuck in view and stays as it is.
      A refused card comes back and its catalog is read again, so the rows land after the refusal and push the tray down:
      the scroll is made again when they have landed, and then no more for that refusal. */
   const catalogComing = showCatalog && lookupDone !== lookupKey
@@ -1613,7 +1785,7 @@ export function ReviewQueue() {
     const slot = trayRef.current
     if (refusal === null || slot === null || seenRefusal.current === refusal) return
     if (!catalogComing) seenRefusal.current = refusal
-    if (getComputedStyle(slot).position !== 'sticky') slot.scrollIntoView({ block: 'nearest' })
+    if (getComputedStyle(slot).position !== 'sticky') (slot.querySelector('.review-tray-over') ?? slot).scrollIntoView({ block: 'nearest' })
   }, [refusal, catalogComing])
 
   const tray = (
@@ -1656,7 +1828,7 @@ export function ReviewQueue() {
                  `everyone.length`, the same number the Queue button's own badge shows
                  (D164's counter), so the two never disagree again. */
               <>
-                Progress <strong>{done}</strong> of <strong>{everyone.length}</strong>
+                Progress <strong>{done}</strong> of <strong>{total}</strong>
               </>
             )}
             {counts !== null && counts.parked > 0 ? <span className="review-progress-parked">{counts.parked} parked</span> : null}
@@ -1722,6 +1894,8 @@ export function ReviewQueue() {
         busy={spendBusy}
         carried={carried === null ? null : carried.keys}
         onRead={identifyNow}
+        onSetup={() => openRuns(true)}
+        onOpenRuns={() => openRuns(false)}
       />
 
       {!lens ? null : (
@@ -1738,7 +1912,8 @@ export function ReviewQueue() {
 
       {current === null && refusal !== null ? (
         <EmptyFrame className="review-lone">
-          <RefusalNotice refusal={refusal} onReload={reload} onDismiss={() => setRefusal(null)} disabled={disabled} />
+          {/* With no queue read there is nothing to go back to, so the notice asks again and cannot be put away. */}
+          <RefusalNotice refusal={refusal} onReload={reload} onDismiss={rows === null ? undefined : () => setRefusal(null)} disabled={disabled} />
         </EmptyFrame>
       ) : null}
 
@@ -1774,6 +1949,8 @@ export function ReviewQueue() {
             activity={activity}
             photoAbsent={photoAbsent === current.key}
             onPhotoAbsent={() => setPhotoAbsent(current.key)}
+            wellRef={setWell}
+            photoWidth={photoWidth}
             onChoose={(candidate) => answer(current, candidate)}
             onSkip={() => skip(current)}
             lookup={lookup}
@@ -1812,7 +1989,7 @@ export function ReviewQueue() {
         )}
       </div>
 
-      <QueueRefresh open={recheckOpen} onClose={closeRecheck} onWrote={reload} />
+      <QueueRefresh open={recheckOpen} onClose={closeRecheck} onWrote={reload} onOpenRun={openOneRun} />
 
       {/* D291: every Runs capability, reachable from here. Mounted only
           while open (`Sheet`'s own `useLeave`), so its GET /boxes and GET /pipeline/runs
@@ -1854,62 +2031,82 @@ function Tray({
 }) {
   return (
     <div className="review-tray" ref={slot}>
-      {refusal === null ? null : <RefusalNotice refusal={refusal} onReload={onReload} onDismiss={onDismiss} disabled={disabled} />}
-      {!allSkipped ? null : (
-        <Notice tone="info" title="Every waiting card has been skipped" className="review-tray-notice">
-          Skipping again only moves this one behind the rest.{' '}
-          {/* words="word-only-control" (rule 5): a press inside a sentence. */}
-          <Button size="sm" variant="quiet" kbd={CLEAR_KEY_LABEL} onClick={onClearSkips} disabled={disabled} words="word-only-control">
-            Clear skips
-          </Button>
-        </Notice>
-      )}
-      {receipt === null ? null : (
-        <div className="bn-receipt review-note review-receipt" role="status" key={receipt.key}>
-          <Icon name="check" size={16} className="review-receipt-icon" />
-          <span className="review-receipt-text">
-            <span className="review-receipt-said">{receipt.said}</span>
-            <span className="review-receipt-label">{receipt.label}</span>
-            {/* UX-255: the outcome, as a description beside the one act-verb — never a
-                second verb competing with "Closed". */}
-            {receipt.outcome === undefined ? null : <span className="review-receipt-outcome">{receipt.outcome}</span>}
-            {/* THE WORDS OF A QUEUED UNDO (D329), inside the text span that already takes the row's spare width: the Undo keeps its
-                place (D313), and the label gives way before the words do. */}
-            {queued?.key === receipt.key && receipt.undoable ? <QueuedNote id="review-queued-note">{sayQueued(queued.ahead)}</QueuedNote> : null}
-          </span>
-          {/* NO CLOCK (UN-5): the drain bar is gone, because this row does not fade with a
-              toast and there is no window left for it to count down. */}
-          {!receipt.undoable ? null : (
-            <IconButton
-              icon="undo"
-              label="Undo"
-              size="sm"
-              kbd={UNDO_KEY_LABEL}
-              onClick={() => onUndo(receipt)}
-              busy={queued?.key === receipt.key ? 'queued' : false}
-              disabled={disabled && queued?.key !== receipt.key}
-              aria-describedby={queued?.key === receipt.key ? 'review-queued-note' : undefined}
-            />
-          )}
+      {refusal === null ? null : (
+        <div className="review-tray-over">
+          <RefusalNotice refusal={refusal} onReload={onReload} onDismiss={onDismiss} disabled={disabled} />
         </div>
       )}
+      <div className="review-tray-held">
+        {!allSkipped ? null : (
+          <Notice tone="info" title="Every waiting card has been skipped" className="review-tray-notice">
+            Skipping again only moves this one behind the rest.{' '}
+            {/* words="word-only-control" (rule 5): a press inside a sentence. */}
+            <Button size="sm" variant="quiet" kbd={CLEAR_KEY_LABEL} onClick={onClearSkips} disabled={disabled} words="word-only-control">
+              Clear skips
+            </Button>
+          </Notice>
+        )}
+        {receipt === null ? null : (
+          <div className={receipt.stopped === true ? 'bn-receipt review-note review-receipt is-stopped' : 'bn-receipt review-note review-receipt'} role="status" key={receipt.key}>
+            {/* A STOPPED UNDO IS NOT A COMPLETED ACT, so it takes no check. */}
+            <Icon name={receipt.stopped === true ? 'info' : 'check'} size={16} className="review-receipt-icon" />
+            <span className="review-receipt-text">
+              <span className="review-receipt-said">{receipt.said}</span>
+              <span className="review-receipt-label">{receipt.label}</span>
+              {/* UX-255: the outcome, as a description beside the one act-verb — never a
+                  second verb competing with "Closed". */}
+              {receipt.outcome === undefined ? null : <span className="review-receipt-outcome">{receipt.outcome}</span>}
+              {/* THE WORDS OF A QUEUED UNDO (D329), inside the text span that already takes the row's spare width: the Undo keeps its
+                  place (D313), and the label gives way before the words do. */}
+              {queued?.key === receipt.key && receipt.undoable ? <QueuedNote id="review-queued-note">{sayQueued(queued.ahead)}</QueuedNote> : null}
+            </span>
+            {/* NO CLOCK (UN-5): the drain bar is gone, because this row does not fade with a
+                toast and there is no window left for it to count down. */}
+            {!receipt.undoable ? null : (
+              <IconButton
+                icon="undo"
+                label="Undo"
+                size="sm"
+                kbd={UNDO_KEY_LABEL}
+                onClick={() => onUndo(receipt)}
+                busy={queued?.key === receipt.key ? 'queued' : false}
+                disabled={disabled && queued?.key !== receipt.key}
+                aria-describedby={queued?.key === receipt.key ? 'review-queued-note' : undefined}
+              />
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
-function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Refusal; onReload: () => void; onDismiss: () => void; disabled: boolean }) {
+function RefusalNotice({ refusal, onReload, onDismiss, disabled }: { refusal: Refusal; onReload: () => void; onDismiss?: () => void; disabled: boolean }) {
   const stale = refusal.stale ?? STALE_CODES.has(refusal.failure.code)
+  const title =
+    refusal.lines === undefined ? (
+      refusal.failure.message
+    ) : (
+      <span className="review-refusal-lines">
+        {refusal.lines.map((line, at) => (
+          <Fragment key={at}>
+            {at === 0 ? null : ' '}
+            <span>{line}</span>
+          </Fragment>
+        ))}
+      </span>
+    )
   return (
-    <Notice tone={failureTone(refusal.failure)} title={refusal.failure.message} code={`${refusal.failure.code}${refusal.at === null ? '' : ` ${refusal.at}`}`} className="review-refusal review-note">
+    <Notice tone={failureTone(refusal.failure)} title={title} detail={refusal.failure.detail} code={`${refusal.failure.code}${refusal.at === null ? '' : ` ${refusal.at}`}`} className="review-refusal review-note">
       <span className="review-refusal-actions">
         {/* ICON-MAP (review): words, not an icon — this is the notice's own recovery, the
             one primary action beside Dismiss. words="only-primary" (rule 4). */}
-        {stale ? (
+        {stale || onDismiss === undefined ? (
           <Button size="sm" icon="refresh" kbd={RELOAD_KEY_LABEL} onClick={onReload} disabled={disabled} words="only-primary">
-            Reload the Queue
+            {onDismiss === undefined ? 'Try Again' : 'Reload the Queue'}
           </Button>
         ) : null}
-        <IconButton icon="x" label="Dismiss" size="sm" onClick={onDismiss} />
+        {onDismiss === undefined ? null : <IconButton icon="x" label="Dismiss" size="sm" onClick={onDismiss} />}
       </span>
     </Notice>
   )
@@ -1925,7 +2122,7 @@ function SessionList({ receipts, onUndo, disabled, limit }: { receipts: readonly
     <ul className="review-session-list">
       {shown.map((receipt, at) => (
         <li key={receipt.key} className="review-session-row">
-          <Icon name="check" size={14} className="review-session-icon" />
+          <Icon name={receipt.stopped === true ? 'info' : 'check'} size={14} className="review-session-icon" />
           <span className="review-session-text">
             <span className="review-session-said">{receipt.said}</span>
             <span className="review-session-label">{receipt.label}</span>
@@ -2027,6 +2224,21 @@ function LoadingCard() {
 
 // ------------------------------------------------------------------------------ the group
 
+/** The listing a group press answers its card with: the one row `answerGroup` sends. */
+function GroupListing({ listing }: { listing: CandidateRow | undefined }) {
+  if (listing === undefined) return null
+  return (
+    <span className="review-group-listing">
+      <span className="review-group-name">{listing.name}</span>
+      <span className="review-group-facts">
+        <span className="review-group-number">{listing.number}</span>
+        <span>{listing.condition}</span>
+      </span>
+      <span>{listing.set}</span>
+    </span>
+  )
+}
+
 function GroupConfirm({
   offer,
   activity,
@@ -2063,7 +2275,7 @@ function GroupConfirm({
           <p className="review-question-sub">{reasonLabel(offer.reason)}</p>
         </div>
         <p className="review-sentence">
-          Each card offers one row, for the same reason. One press answers each with its own row — the finish it was sorted and photographed as, all <span className="review-claim">Near Mint</span>, the catalogue's only grade.
+          Each card offers one row, for the same reason. One press answers each with its own row — the finish it was sorted and photographed as, all <span className="review-claim">Near Mint</span>, the catalog's only grade.
         </p>
         {/* WHAT THE PRESS IS NOT ANSWERING FOR. The group is a cluster rather than the whole
             worklist, so the operator has to be told the rest is still theirs — an unstated
@@ -2092,7 +2304,7 @@ function GroupConfirm({
               <img
                 className="review-group-photo"
                 /* By name (D172); the slot route only for an entry with no cid. */
-                src={photoUrl(row.entry.box, row.entry.index, row.entry) ?? undefined}
+                src={photoUrl(row.entry.box, row.entry.index, row.entry, null, 480) ?? undefined}
                 alt={`The card photographed at ${row.entry.label}`}
                 loading="lazy"
                 onError={() =>
@@ -2104,6 +2316,7 @@ function GroupConfirm({
                 }
               />
             )}
+            <GroupListing listing={row.entry.candidates[0]} />
             <span className="review-group-pos">
               <PositionLabel label={row.entry.label} flow="run" />
             </span>
@@ -2146,10 +2359,12 @@ type CardProps = {
   activity: string | null
   photoAbsent: boolean
   onPhotoAbsent: () => void
+  wellRef: (well: HTMLDivElement | null) => void
+  photoWidth: PhotoWidth | undefined | null
   onChoose: (candidate: CandidateRow) => void
   onSkip: () => void
   lookup: CatalogLookup | null
-  lookupFailed: string | null
+  lookupFailed: Failure | null
   typed: string
   onTyped: (text: string) => void
   onSearch: () => void
@@ -2170,6 +2385,8 @@ function Card({
   activity,
   photoAbsent,
   onPhotoAbsent,
+  wellRef,
+  photoWidth,
   onChoose,
   onSkip,
   lookup,
@@ -2206,7 +2423,7 @@ function Card({
   return (
     <section className="review-card">
       <div className="review-stage">
-        <Photo row={row} absent={photoAbsent} onAbsent={onPhotoAbsent} />
+        <Photo row={row} absent={photoAbsent} onAbsent={onPhotoAbsent} wellRef={wellRef} width={photoWidth} />
         <p className="review-next" title={next === null ? undefined : `${text(next.entry.read.name) ?? 'not identified'} ${priceText(next.entry.market)} ${reasonLabel(next.entry.reason)}`}>
           {next === null ? (
             <span className="review-next-empty">Last</span>
@@ -2327,9 +2544,11 @@ function Card({
           <ClosePanel open={closing} onChoice={onCloseChoice} onClose={onClose} disabled={busy} />
         </div>
 
-        {tray}
+        <div className="review-under">
+          {tray}
 
-        <Facts row={row} />
+          <Facts row={row} />
+        </div>
       </div>
     </section>
   )
@@ -2533,7 +2752,7 @@ function ClosePanel({
 
 export type CatalogPanelProps = {
   lookup: CatalogLookup | null
-  failed: string | null
+  failed: Failure | null
   typed: string
   onTyped: (text: string) => void
   onSearch: () => void
@@ -2594,8 +2813,11 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
         />
       </div>
 
-      {failed !== null ? (
-        <Notice tone="danger">{failed}</Notice>
+      {failed?.code === 'no_export_for_game' ? (
+        /* Trying again cannot answer this one, and its sentence is the remedy, so it stands in plain view. */
+        <Notice tone={failureTone(failed)}>{failed.message}</Notice>
+      ) : failed !== null ? (
+        <Retry title="The export rows did not load." detail={failed.message} onRetry={onSearch} busy={busy} />
       ) : lookup === null ? (
         /* AS MANY BARS AS THE LIST SHOWS BEFORE "Show more" (`MAX_KEYED_CANDIDATES`, the same
            constant `revealed` starts at), so the rows' first frame is the frame a full list
@@ -2707,15 +2929,17 @@ function Facts({ row }: { row: Row }) {
 
 // ------------------------------------------------------------------------------ the photo
 
+type PhotoProps = { row: Row; absent: boolean; onAbsent: () => void; width: PhotoWidth | undefined | null }
+
 /* D4: the stored capture beside the rows; the card never leaves its box. Four states in one
  * reserved frame (D28) so the rows never move: loaded, loading, failed, never existed. */
-function Photo(props: { row: Row; absent: boolean; onAbsent: () => void }) {
+function Photo({ wellRef, ...props }: PhotoProps & { wellRef: (well: HTMLDivElement | null) => void }) {
   const { entry } = props.row
   /* THE PLACE CHIP IS THE WELL'S SIBLING, NOT ITS CHILD: over the photograph on a desk, under it
      where the column is too narrow to spare the card's lower third (F4, `.review-photoblock`). */
   return (
     <div className="review-photoblock">
-      <div className="review-frame review-well">
+      <div ref={wellRef} className="review-frame review-well">
         <PhotoContent {...props} />
       </div>
       <PositionCaption label={entry.label} box={entry.box} cid={entry.cid} place={entry.place} />
@@ -2723,9 +2947,32 @@ function Photo(props: { row: Row; absent: boolean; onAbsent: () => void }) {
   )
 }
 
-function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; onAbsent: () => void }) {
+function PhotoContent({ row, absent, onAbsent, width }: PhotoProps) {
   const { entry } = row
   const [aim, setAim] = useState<LoupeAim | null>(null)
+  const [full, setFull] = useState<{ src: string; width: number; height: number } | null>(null)
+
+  /* BY NAME WHEN THE ROUTE DECORATED THE ENTRY WITH ONE (D172): `_queue_row` adds `cid` for an
+     addressable slot, so a revisit costs no request. An entry with none (box 0, no card at
+     the slot) keeps the slot route, whose digest ETag stays honest while the box shifts.
+     The card is drawn from a file of its size; the glass paints `whole`. */
+  const whole = photoUrl(entry.box, entry.index, entry)
+  const src = width === null ? null : photoUrl(entry.box, entry.index, entry, null, width)
+
+  /* The glass shows the picture on screen at once, and the whole file in its place when that has
+     come. That file is asked for once the pointer is on the card, and not before: a card nobody
+     zooms loads no large file. One that does not load leaves the first picture in the glass, and
+     the next hover asks again. */
+  const aimed = aim !== null
+  useEffect(() => {
+    if (!aimed || whole === null) return
+    const image = new Image()
+    image.onload = () => setFull({ src: whole, width: image.naturalWidth, height: image.naturalHeight })
+    image.src = whole
+    return () => {
+      image.onload = null
+    }
+  }, [aimed, whole])
 
   if (entry.box < 1) {
     return (
@@ -2734,40 +2981,39 @@ function PhotoContent({ row, absent, onAbsent }: { row: Row; absent: boolean; on
   }
 
   if (entry.photo === null) {
-    return <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={entry} />
+    return <AbsentPhoto sentence={noPhotoSentence(entry.cid, undefined)} entry={entry} />
   }
 
-  /* BY NAME WHEN THE ROUTE DECORATED THE ENTRY WITH ONE (D172): `_queue_row` adds `cid` for an
-     addressable slot, so a revisit costs no request. An entry with none (box 0, no card at
-     the slot) keeps the slot route, whose digest ETag stays honest while the box shifts. */
-  const src = photoUrl(entry.box, entry.index, entry)
-
-  if (src === null) {
+  if (whole === null) {
     return (
-      <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={isMovedCid(entry.cid) ? undefined : entry} />
+      <AbsentPhoto sentence={noPhotoSentence(entry.cid, undefined)} entry={isMovedCid(entry.cid) ? undefined : entry} />
     )
   }
 
   if (absent) return <AbsentPhoto sentence={ABSENT_SENTENCE} icon="alert" entry={entry} />
+
+  /* What the glass paints, at its natural size: the whole file once it is here. */
+  const glass =
+    aim === null || src === null ? null : full?.src === whole ? full : { src, width: aim.width, height: aim.height }
 
   return (
     <>
       <img
         key={row.key}
         className="review-photo"
-        src={src}
+        src={src ?? undefined}
         alt={`The card photographed at ${entry.label}`}
         onError={onAbsent}
         draggable={false}
         onPointerMove={(event) => setAim(loupeAim(event.currentTarget, event.clientX, event.clientY))}
         onPointerLeave={() => setAim(null)}
       />
-      {aim === null ? null : (
+      {aim === null || glass === null ? null : (
         <span
           className="review-inset"
           style={{
-            backgroundImage: `url(${src})`,
-            backgroundPosition: `${-aim.bx}px ${-aim.by}px`,
+            backgroundImage: `url(${glass.src})`,
+            backgroundPosition: `${LOUPE / 2 - aim.fx * glass.width}px ${LOUPE / 2 - aim.fy * glass.height}px`,
             left: `${aim.x + aim.ox - LOUPE / 2}px`,
             top: `${aim.y + aim.oy - LOUPE / 2}px`,
           }}
@@ -2881,14 +3127,16 @@ function PositionCaption({ label, box, cid, place }: { label: string; box?: numb
 }
 
 /* The 1:1 loupe (owner, 2026-08-24): hidden at rest, aimed by the pointer, painting the
- * stored frame at natural size. The <img> box IS the drawn image — no object-fit — so the
- * pointer maps to a natural pixel with no letterbox arithmetic. */
+ * stored frame at natural size once the whole file has come. The <img> box IS the drawn image —
+ * no object-fit — so the pointer's share of the box is its share of the frame, with no letterbox
+ * arithmetic. */
 const LOUPE = 220
 
 /* `x`/`y` are the pointer inside the <img>; `ox`/`oy` are the image's offset inside the well
    it is centred in, so the glass is positioned in the well's frame and stays centred on the
-   pointer. */
-type LoupeAim = { x: number; y: number; ox: number; oy: number; bx: number; by: number }
+   pointer. `fx`/`fy` are the pointer's share of the picture, 0 to 1, and `width`/`height` are the
+   natural size of the file on screen. */
+type LoupeAim = { x: number; y: number; ox: number; oy: number; fx: number; fy: number; width: number; height: number }
 
 function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): LoupeAim | null {
   const box = img.getBoundingClientRect()
@@ -2896,9 +3144,16 @@ function loupeAim(img: HTMLImageElement, clientX: number, clientY: number): Loup
   const y = clientY - box.top
   if (x < 0 || y < 0 || x > box.width || y > box.height) return null
   if (img.naturalWidth === 0 || img.naturalHeight === 0 || box.width === 0) return null
-  const nx = (x / box.width) * img.naturalWidth
-  const ny = (y / box.height) * img.naturalHeight
-  return { x, y, ox: img.offsetLeft, oy: img.offsetTop, bx: nx - LOUPE / 2, by: ny - LOUPE / 2 }
+  return {
+    x,
+    y,
+    ox: img.offsetLeft,
+    oy: img.offsetTop,
+    fx: x / box.width,
+    fy: y / box.height,
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+  }
 }
 
 // ------------------------------------------------------------------------- what is waiting
@@ -3040,6 +3295,40 @@ function Waiting({
 
 // ------------------------------------------------------- the store-wide re-check (a sheet)
 
+/** A run by its box and when it was made, with the time, so two runs of one day read apart. */
+function runName(row: RunSummary): string {
+  const at = row.created_at ?? row.updated_at
+  const when = whenLabel(at)
+  return `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}, ${clockTime(at)}`}`
+}
+
+/* What the last written re-check moved out of Review: how many cards, and the runs that hold them. Held outside
+   the sheet and the screen, so the links are still there on the next open, until the next re-check writes. */
+let lastMoved: { readonly total: number; readonly runs: readonly MovedRun[] } = { total: 0, runs: [] }
+
+/* One link for each run that holds cards a re-check counted. */
+function RunLinks({ rows, onOpen }: { readonly rows: readonly MovedRun[]; readonly onOpen: (run: string) => void }) {
+  /* The link stays a link, and a plain press opens the run over this sheet: following the address would draw Review
+     again and lose the other runs' links. A modified press is the browser's own. */
+  const openHere = (event: MouseEvent<HTMLAnchorElement>, run: string) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    onOpen(run)
+  }
+  if (rows.length === 0) return null
+  return (
+    <ul>
+      {rows.map((row) => (
+        <li key={row.run}>
+          <a href={`#/runs?run=${encodeURIComponent(row.run)}`} onClick={(event) => openHere(event, row.run)}>
+            <span>{runName(row)}</span> <span className="review-recheck-runs-count">{nounCount(row.left, 'card')}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /* EVERY WAITING CARD, PUT BACK THROUGH THE LADDER — `POST /queues/refresh`, reachable from
  * this screen's header because this is the screen the waiting cards are on.
  *
@@ -3060,26 +3349,37 @@ function Waiting({
  * door back out of an answer. It is on screen because the operator is being asked for a
  * store-wide write over the work they have just been doing by hand.
  *
- * A NON-ZERO EXIT IS AN ANSWER, NOT A CRASH. The command's own stdout is the only thing that
- * says what went wrong, so a refusal draws the console too, under a danger notice carrying
- * the exit code. What CANNOT be drawn is a request that never reached the command — that is a
+ * A NON-ZERO EXIT IS AN ANSWER, NOT A CRASH. Where the answer counts what it could not do (a lost
+ * price file, no export for a game), the sheet says the count and the next step in its own words,
+ * and the command's text stays behind "What the server said". Any other refusal draws the console
+ * under a danger notice carrying the exit code. A request that never reached the command is a
  * `Failure`, and it gets the message and the code it came with. */
 function QueueRefresh({
   open,
   onClose,
   onWrote,
+  onOpenRun,
 }: {
   readonly open: boolean
   readonly onClose: () => void
   /** The screen's own queue re-read, pressed once a write has landed. */
   readonly onWrote: () => void
+  /** Opens one run over this sheet, which stays with the other runs on it. */
+  readonly onOpenRun: (run: string) => void
 }) {
   const [busy, setBusy] = useState(false)
   const [report, setReport] = useState<string | null>(null)
   const [wrote, setWrote] = useState(false)
+  /** An Apply was answered without a refusal. It may have found nothing to write. */
+  const [applied, setApplied] = useState(false)
+  /** What the preview would change, as the command counted it. */
+  const [counts, setCounts] = useState<RefreshAnswer['counts']>(null)
+  const [moved, setMoved] = useState(lastMoved)
   /** The command's own exit code when it refused; null while it has not. */
   const [refused, setRefused] = useState<number | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
+  /** What the last answer could not do. */
+  const [held, setHeld] = useState<Pick<RefreshAnswer, 'lost' | 'no_export'>>({})
 
   const send = useCallback(
     async (write: boolean) => {
@@ -3087,14 +3387,19 @@ function QueueRefresh({
       setFailure(null)
       try {
         const answer = await refreshQueues({ write })
+        setHeld({ lost: answer.lost, no_export: answer.no_export })
         setReport(answer.console)
         setWrote(answer.ok && answer.wrote)
+        setApplied(write && answer.ok)
+        setCounts(answer.counts ?? null)
         setRefused(answer.ok ? null : answer.exit_code)
         if (answer.ok && answer.wrote) {
+          lastMoved = { total: answer.left ?? 0, runs: answer.runs ?? [] }
+          setMoved(lastMoved)
           toast({
             kind: 'ok',
             title: 'The queues were re-checked',
-            body: 'Every card that could be answered has left the queue.',
+            body: answer.left === 0 ? 'No card moved out of Review.' : 'Every card that could be placed has left Review. Each now has its product.',
           })
           onWrote()
         }
@@ -3121,15 +3426,29 @@ function QueueRefresh({
     asked.current = true
     setReport(null)
     setWrote(false)
+    setApplied(false)
+    setCounts(null)
     setRefused(null)
     setFailure(null)
+    setHeld({})
     void send(false)
   }, [open, send])
 
-  /* The press that writes exists only while there is a preview to have read and nothing has
-     been written yet. A refusal takes it away too: the write would refuse identically, and
-     the remedy is in the console rather than in a second press. */
-  const applyable = report !== null && !wrote && refused === null
+  /* The press that writes exists only while there is a preview to have read, it would change
+     something, and it has not been pressed. A refusal takes it away too: the write would refuse
+     identically, and the remedy is in the console rather than in a second press. */
+  const applyable = report !== null && !wrote && !applied && refused === null && counts?.touched !== 0
+  /* Cards of a count that no run holds, so no link reaches them. */
+  const unlinked = (total: number, runs: readonly MovedRun[]) => {
+    const rest = total - runs.reduce((sum, row) => sum + row.left, 0)
+    return rest > 0 ? ` ${rest} of them ${rest === 1 ? 'is' : 'are'} in no run.` : ''
+  }
+  /* The cards with no export are said once the price file is back: fetching one is refused while it is lost. */
+  const { lost } = held
+  const unread = lost === undefined ? held.no_export : undefined
+  /* A refusal that the notices below explain draws no console of its own. */
+  const explained = lost !== undefined || unread?.stopped === true
+  const tryAgain = () => void send(false)
 
   /* R2-dialog/R2-class (2026-09-27): this was a hand-rolled `<aside role="dialog">`, its own
      scrim and `useOverlayFocus`, duplicating the kit's own `Sheet` -- already imported in this
@@ -3160,13 +3479,16 @@ function QueueRefresh({
       }
     >
       <div className="review-recheck-body">
-        <span className="bn-eyebrow review-fact-multi">
+        <span className="bn-eyebrow">
           <span>Store-wide</span>
           <span>free</span>
         </span>
         <p className="review-recheck-says">
-          Re-resolves every waiting card against the current export. A card it can place
-          leaves the queue; the rest stay, often with a better reason.{' '}
+          Re-resolves every waiting card against the current export. A card it can place gets
+          its product and leaves Review, unless something it needs is missing.{' '}
+          {/* The line above the run links holds the steps once there are links to press. */}
+          {moved.total === 0 ? 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer. ' : null}
+          The rest stay, often with a better reason.{' '}
           <strong>Nothing is uploaded and nothing is identified</strong> — free, and safe to
           run again.
         </p>
@@ -3211,28 +3533,82 @@ function QueueRefresh({
           </Notice>
         )}
 
-        {report === null ? null : (
-          <>
-            {refused !== null ? (
-              <Notice tone="danger" title="The re-check refused" code={`exit ${refused}`}>
-                Stopped on its own. Output is below.
-              </Notice>
-            ) : wrote ? (
-              <Notice tone="ok" title="Re-checked">
-                Queues written and re-read. Your answers are untouched.
-              </Notice>
-            ) : (
-              <Notice tone="info" title="Preview — nothing written yet">
-                Read what would move, then apply it below.
-              </Notice>
-            )}
-            <LogWell
-              text={report}
-              label={wrote ? 'What the re-check printed' : 'What the preview printed'}
-              className="review-recheck-console"
-              maxHeight={360}
-            />
-          </>
+        {report === null ? null : lost !== undefined ? (
+          <Retry
+            title={`${nounCount(lost.held, 'card')} could be settled and ${lost.held === 1 ? 'stays' : 'stay'} in Review`}
+            code={PRICES_LOST_CODE}
+            detail={lost.message}
+            busy={busy}
+            retryLabel="Try Again"
+            onRetry={tryAgain}
+          >
+            {PRICES_LOST_LINE}
+          </Retry>
+        ) : explained ? null : refused !== null ? (
+          <Notice tone="danger" title="The re-check refused" code={`exit ${refused}`}>
+            It stopped on its own. What the server said holds the reason.
+          </Notice>
+        ) : wrote ? (
+          <Notice tone="ok" title="Re-checked">
+            Queues written and re-read. Your answers are untouched.
+          </Notice>
+        ) : applied ? (
+          <Notice tone="ok" title="Nothing to change">
+            {/* A card with no card list was not checked, so the sentence speaks of the others. */}
+            {unread === undefined ? 'Every waiting card' : 'Every other waiting card'} already reads this way, so nothing was written.
+          </Notice>
+        ) : (
+          <Notice tone="info" title="Preview — nothing written yet">
+            {counts == null
+              ? 'What the server said lists what would move. Apply it below.'
+              : counts.touched === 0
+                ? 'Nothing would change.'
+                : `${nounCount(counts.refreshed, 'card')} would get a fresh question and ${nounCount(counts.resolved, 'card')} would leave the queue. Apply it below.`}
+          </Notice>
+        )}
+
+        {report === null || unread === undefined ? null : (
+          <div className="review-recheck-runs">
+            <Notice
+              tone="warn"
+              title={`${nounCount(unread.total, 'card')} ${unread.total === 1 ? 'stays' : 'stay'} in Review with no card list`}
+              code={explained ? `exit ${refused}` : undefined}
+              detail={explained ? report : undefined}
+              action={
+                explained ? (
+                  <Button size="sm" icon="refresh" busy={busy} disabled={busy} onClick={tryAgain}>
+                    Try Again
+                  </Button>
+                ) : undefined
+              }
+            >
+              Banchi holds no TCGplayer card list for their game, so it could not check them. To get one,{' '}
+              {unread.runs.length === 0 ? 'open Runs, open a run of their game' : 'open each run below'}, open its Match step and press
+              Fetch from TCGplayer.{unlinked(unread.total, unread.runs)}
+            </Notice>
+            <RunLinks rows={unread.runs} onOpen={onOpenRun} />
+          </div>
+        )}
+
+        {/* Held back for the first read only, so it arrives with the preview's notice. */}
+        {moved.total === 0 || (busy && report === null) ? null : (
+          <div className="review-recheck-runs">
+            <p>
+              The last re-check moved {nounCount(moved.total, 'card')} out of Review.
+              {moved.runs.length === 0 ? '' : ' To price them, open each run below, open its Match step and press Fetch from TCGplayer.'}
+              {unlinked(moved.total, moved.runs)}
+            </p>
+            <RunLinks rows={moved.runs} onOpen={onOpenRun} />
+          </div>
+        )}
+
+        {report === null || explained ? null : (
+          <LogWell
+            text={report}
+            label={wrote ? 'What the re-check printed' : 'What the preview printed'}
+            className="review-recheck-console"
+            maxHeight={360}
+          />
         )}
       </div>
     </Sheet>

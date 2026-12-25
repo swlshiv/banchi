@@ -142,7 +142,7 @@ async function open(
     onHandStart?: Record<string, number>
     /** The card a reload's head read answers with (`GET /inventory/<box>`, the blind U's aim). A case
      *  that wants the undo drawn with no capture response behind it names that card here. */
-    head?: { box: number; index: number; cid: string }
+    head?: { box: number; index: number; cid: string; state?: string }
   } = {},
 ): Promise<Wire> {
   const wire: Wire = {
@@ -196,13 +196,13 @@ async function open(
     }),
   )
   if (options.head !== undefined) {
-    const { box, index, cid } = options.head
+    const { box, index, cid, state = 'captured' } = options.head
     await page.route(new RegExp(`/inventory/${box}$`), (route) =>
       route.request().method() === 'GET'
         ? route.fulfill({
             status: 200,
             contentType: 'application/json',
-            body: JSON.stringify({ version: 2, cards: { [`${box}/${index}`]: { box, index, cid, capture_id: null, state: 'captured' } }, listings: {} }),
+            body: JSON.stringify({ version: 2, cards: { [`${box}/${index}`]: { box, index, cid, capture_id: null, state } }, listings: {} }),
           })
         : route.fallback(),
     )
@@ -737,8 +737,9 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
 
 /* THE BLIND ARM, A MOVED CARD. After a reload the newest card is read from its box and the undo
  * aims by the cid that read gave (`CaptureScreen.tsx`'s `head`). A card that moved after the read
- * answers `card_changed`: the screen says so, the card stays in the strip, and the undo sent
- * carried that read cid in its query, never a blank one. */
+ * answers `card_moved`: the screen says so, the card stays in the strip, and the undo sent
+ * carried that read cid in its query, never a blank one. "Undo Move" then sends the move's own
+ * undo, aimed by what the refusal carried. */
 test('a blind U after a reload aims by the cid the box read gave, and a moved card is refused', async ({
   page,
 }) => {
@@ -757,9 +758,9 @@ test('a blind U after a reload aims by the cid the box read gave, and a moved ca
       contentType: 'application/json',
       body: JSON.stringify({
         error: {
-          code: 'card_changed',
-          message:
-            'Box 3, Section 1, Card 1 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.',
+          code: 'card_moved',
+          message: 'Box 3, Section 1, Card 1 was moved to 4/1. Press Undo Move to undo that move first.',
+          data: { undo_move: { box: 3, index: 1, cid: 'moved:read-cid-1' } },
         },
       }),
     })
@@ -769,10 +770,159 @@ test('a blind U after a reload aims by the cid the box read gave, and a moved ca
   await page.keyboard.press('u')
 
   await expect.poll(() => sent).toEqual(['?cid=read-cid-1'])
-  await expect(
-    page.getByText('holds a different card than the one on your screen'),
-  ).toBeVisible()
+  await expect(page.getByText('was moved to 4/1')).toBeVisible()
   await expect(rows(page), 'the refused card stays in the strip').toHaveCount(1)
+
+  const moveUndos: unknown[] = []
+  await page.route(/\/inventory\/3\/1\/move$/, (route) => {
+    moveUndos.push(route.request().postDataJSON())
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+  })
+  const undoMove = page.getByRole('button', { name: 'Undo Move' })
+  await expect(undoMove, 'the refusal offers the press it names').toBeVisible()
+  await undoMove.click()
+
+  await expect.poll(() => moveUndos).toEqual([{ undo: true, cid: 'moved:read-cid-1' }])
+  await expect(page.getByText('Move undone')).toBeVisible()
+})
+
+test('a blind head that is a moved card draws no row to undo', async ({ page }) => {
+  const read = page.waitForResponse(/\/inventory\/3$/)
+  const wire = await open(page, { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'moved:read-cid-1', state: 'moved' } })
+  await read
+  await afterPaint(page)
+  await expect(rows(page)).toHaveCount(0)
+  await page.keyboard.press('u')
+  await afterPaint(page)
+  expect(wire.deletes).toEqual([])
+})
+
+/* UNDO MOVE WITH NO ANSWER. The press may have undone the move, so the note counts no captures, and calls
+ * the strip current only where the read after it answered. */
+for (const reread of ['answers', 'fails'] as const) {
+  test(`Undo Move with no answer, where the read after it ${reread}`, async ({ page }) => {
+    await open(page, { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'read-cid-1' } })
+    await page.route(/\/inventory\/3\/1(\?.*)?$/, (route) => {
+      if (route.request().method() !== 'DELETE') return route.fallback()
+      return route.fulfill({
+        status: 409,
+        json: {
+          error: {
+            code: 'card_moved',
+            message: 'That card was moved. Press Undo Move to undo that move first.',
+            data: { undo_move: { box: 3, index: 1, cid: 'moved:read-cid-1' } },
+          },
+        },
+      })
+    })
+    await expect(rows(page)).toHaveCount(1)
+    await page.keyboard.press('u')
+    const undoMove = page.getByRole('button', { name: 'Undo Move' })
+    await expect(undoMove).toBeVisible()
+
+    await page.route(/\/inventory\/3\/1\/move$/, (route) => route.abort())
+    await page.route(/\/capture\/sitting$/, (route) =>
+      reread === 'fails' ? route.abort() : route.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }),
+    )
+    await undoMove.click()
+
+    const note = page.locator('.capture-undo-note')
+    await expect(note).toContainText('did not confirm the undo')
+    await expect(note).toContainText(
+      reread === 'fails' ? 'Reload the page to see what the store holds now.' : 'The strip shows what the store holds now.',
+    )
+    await expect(note).not.toContainText('Undid')
+    /* The strip leaves out a moved card, so U would take another one: the press that works stays. */
+    await expect(undoMove).toBeVisible()
+    if (reread === 'answers') await expect(note).toContainText('If the card is still moved, press Undo Move again.')
+  })
+}
+
+/* A PRESS WITH NO ANSWER may have gone through: the note says it is not confirmed and what to press, and counts nothing. */
+for (const [press, route, thing, again] of [
+  ['U', /\/inventory\/3\/2(\?.*)?$/, 'undo', 'press U again'],
+  ['Remove just this card', /\/inventory\/3\/2\/remove$/, 'removal', 'remove it again'],
+] as const) {
+  test(`${press} with no answer says it is not confirmed`, async ({ page }) => {
+    await open(page)
+    await shoot(page, 2)
+    await page.route(route, (asked) => asked.abort())
+    await page.route(/\/capture\/sitting$/, (asked) => asked.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }))
+    if (press === 'U') await page.keyboard.press('u')
+    else {
+      await drops(page).nth(0).click()
+      await page.getByRole('button', { name: 'Remove this card' }).click()
+    }
+    const note = page.locator('.capture-undo-note')
+    await expect(note).toContainText(`did not confirm the ${thing}`)
+    await expect(note).toContainText(again)
+    await expect(note).not.toContainText('Undid')
+  })
+}
+
+/* THE DIVIDER STAYS PENDING WHILE IT MAY STAND, so the next U takes no card in its place. */
+for (const read of ['shows the divider', 'fails', 'shows it gone'] as const) {
+  test(`a divider undo with no answer, where the read after it ${read}`, async ({ page }) => {
+    const wire = await open(page)
+    await shoot(page, 2)
+    await page.getByRole('button', { name: 'Section', exact: true }).click()
+    await expect(page.locator('.capture-refused, .capture-note-ok').last()).toContainText('Section')
+    let closes = 0
+    await page.route(/\/boxes\/3\/sections\?/, (asked) => {
+      if (asked.request().method() !== 'DELETE') return asked.fallback()
+      closes += 1
+      return asked.abort()
+    })
+    await page.route(/\/capture\/sitting$/, (asked) =>
+      read === 'fails' ? asked.abort() : asked.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }),
+    )
+    const spans = (read === 'shows it gone' ? ['1'] : ['1', '3']).map((div, at) => ({ section: at + 1, start: Number(div), end: Number(div), count: 1, name: null, div }))
+    await page.route(/\/boxes$/, (asked) => asked.fulfill({ json: { boxes: [{ ...BOX, sections_detail: spans }, BOX4] } }))
+
+    await page.keyboard.press('u')
+    const note = page.locator('.capture-undo-note')
+    await expect(note).toContainText('did not confirm the undo')
+    await expect(note).not.toContainText('Undid')
+    if (read === 'shows the divider') await expect(note).toContainText('The divider is still there, so press U again.')
+
+    await page.keyboard.press('u')
+    if (read !== 'shows it gone') await expect.poll(() => closes, 'the second U tries the divider again').toBe(2)
+    await afterPaint(page)
+    if (read === 'shows it gone') expect(closes, 'a divider that is gone is not tried again').toBe(1)
+    else expect(wire.deletes, 'no card is taken in the divider’s place').toEqual([])
+  })
+}
+
+test('a blocked removal over a move offers Undo Move, which sends that move’s undo', async ({ page }) => {
+  await open(page)
+  await shoot(page, 3)
+  await page.route(/\/inventory\/3\/2\/remove$/, (route) =>
+    route.fulfill({
+      status: 409,
+      json: {
+        error: {
+          code: 'renumber_blocked',
+          message: 'A moved card above it keeps its old place on record. Press Undo Move to undo that move first.',
+          data: { undo_move: { box: 3, index: 3, cid: 'moved:three' } },
+        },
+      },
+    }),
+  )
+  const moveUndos: unknown[] = []
+  await page.route(/\/inventory\/3\/3\/move$/, (route) => {
+    moveUndos.push(route.request().postDataJSON())
+    return route.fulfill({ json: {} })
+  })
+  await page.route(/\/capture\/sitting$/, (route) => route.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }))
+
+  await drops(page).nth(1).click()
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+
+  const undoMove = page.getByRole('button', { name: 'Undo Move' })
+  await expect(undoMove, 'the refusal offers the press it names').toBeVisible()
+  await undoMove.click()
+  await expect.poll(() => moveUndos).toEqual([{ undo: true, cid: 'moved:three' }])
+  await expect(page.getByText('Move undone')).toBeVisible()
 })
 
 /* UN-2's fix-after: once the sitting has ended, the ordinary
@@ -1080,7 +1230,7 @@ test('the odometer counts the sitting and says which drawers it went to', async 
 
   await shootInto(page, 4, 1, 2)
   await expect(captured).toHaveText('5')
-  /* THE DOT IS CSS NOW, NOT TYPED TEXT (D218) — `.capture-odo-drawer + .capture-odo-drawer::before`
+  /* THE DOT IS CSS NOW, NOT TYPED TEXT (D218) — `.capture-odo-drawer:not(:last-child)::after`
      draws it, so the two drawers' own text runs together with no separator character. */
   await expect(page.locator('.capture-odo-split')).toHaveText(
     'Where this sitting went: S key 3Next drawer 2',
@@ -1645,6 +1795,9 @@ test('a blocked removal reaches the operator as a sentence naming what blocked i
   // the operator" means on this screen (`describe()`, matched by every other refusal here).
   const refusal = page.locator('.capture-undo .capture-refused')
   await expect(refusal).toContainText('card 6 is sold')
+  // It was a removal, so the note says so and counts no undo.
+  await expect(refusal).toContainText('Not removed.')
+  await expect(page.locator('.capture-undo')).not.toContainText('Undid')
   await expect(page.locator('.capture-halt-code')).toHaveCount(0)
 
   // NO REGISTERED WORD FOR THE MECHANISM (D196): the sentence the operator reads never says
@@ -2141,15 +2294,46 @@ test('a newest card that cannot be read says so, and asking again brings its und
   await expect(rows(page)).toHaveCount(1)
 })
 
-const sittingRow = (index: number) => ({
-  box: 3, index, key: `3/${index}`, label: `Box 3, Section 1, Card ${index}`, section: 1, card: index,
-  new_box: index === 1, created: true, photo: `/tmp/3-${index}.jpg`, capture_id: null, place: { box_total: index },
+const sittingRow = (index: number, box = 3) => ({
+  box, index, key: `${box}/${index}`, label: `Box ${box}, Section 1, Card ${index}`, section: 1, card: index,
+  new_box: index === 1, created: true, photo: `/tmp/${box}-${index}.jpg`, capture_id: null, place: { box_total: index },
   captured_at: '2026-09-25T12:00:00+00:00', set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
 })
 const sittingOf = (cards: number) => ({
   status: 200,
   contentType: 'application/json',
   body: JSON.stringify({ open: true, gap_minutes: 30, cards: Array.from({ length: cards }, (_, i) => sittingRow(i + 1)) }),
+})
+
+test('at 820, a sitting over eleven named boxes shows every name whole and nothing scrolls sideways', async ({ page }) => {
+  const names = [
+    'S key', 'Violet uncommons', 'Paldea rares', 'Obsidian holos', 'Temporal reverses', 'Surging commons',
+    'Twilight rares', 'Shrouded holos', 'Stellar uncommons', 'Prismatic singles', 'Journey trainers',
+  ]
+  const boxes = names.map((name, at) => ({ ...BOX, box: at + 3, bid: at + 13, name }))
+  await page.route(/\/capture\/sitting$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ open: true, gap_minutes: 30, cards: boxes.map((each) => sittingRow(1, each.box)) }),
+    }),
+  )
+  await setViewport(page, { width: 820, height: 1180 })
+  await open(page, { boxes })
+  const drawers = page.locator('.capture-odo-drawer')
+  await expect(drawers).toHaveCount(names.length)
+  await expect(drawers.locator('[data-typed]')).toHaveText(names)
+  const cut = await drawers.evaluateAll((all) =>
+    all
+      .filter((el) => {
+        const box = el.getBoundingClientRect()
+        return box.left < 0 || box.right > document.documentElement.clientWidth
+      })
+      .map((el) => el.textContent),
+  )
+  expect.soft(cut, 'these boxes run off the screen').toEqual([])
+  const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(sideways, 'the page scrolls sideways').toBeLessThanOrEqual(1)
 })
 
 test('a sitting that cannot be read says so, and asking again brings the recent cards', async ({ page }) => {

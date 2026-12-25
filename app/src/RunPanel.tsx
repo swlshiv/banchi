@@ -2,33 +2,52 @@ import { byteSize } from './kit/dataRules'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 import {
+  collectRun,
   describeFailure,
   fetchExport,
   getExportScope,
   getRun,
   getRuns,
   getTcgSets,
-  matchRun,
+  gotNoAnswer,
+  noAnswerToast,
+  refusalToast,
   runStep,
   type Failure,
   failureTone,
+  unconfirmedWrite,
 } from './server'
 import type { ExportAsked, ExportFetched, ExportScope, RunDetail, RunSummary } from './types'
 import { usePoll } from './usePoll'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { readUpload } from './csvUpload'
-import { Button, EmptyState, Icon, IconButton, Loading, Money, Notice, Pill, Segmented, Select, Stat } from './kit'
+import { Button, EmptyState, Icon, IconButton, Loading, Money, Notice, Pill, Retry, Segmented, Select, ServerSaid, Stat } from './kit'
 import { toast } from './kit/toast'
-import { RunFiles } from './RunFiles'
+import { RunFiles, shownRunFiles } from './RunFiles'
 import { RunRescue } from './RunRescue'
 import { FileButton } from './RunsDrop'
 import { LogWell } from './RunsLog'
-import { COMMANDS, StageBar, StagePill, matchProblemSignedOut, matchProblemTitle, openCounts, runningFor, stageOf, whenLabel, type Command } from './RunsStage'
+import {
+  COMMANDS,
+  cardsSent,
+  StageBar,
+  StagePill,
+  durationWords,
+  matchProblemSignedOut,
+  matchProblemTitle,
+  minutesSince,
+  openCounts,
+  runningFor,
+  stageOf,
+  whenLabel,
+  type Command,
+} from './RunsStage'
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
-import { boxOf, runBoxLabel } from './runScope'
+import { boxOf, isFreeReaderRun, runPlaceLabel } from './runScope'
+import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
-import { matchWaiting, whileMatching } from './autoMatch'
-import { relativeDate } from './dates'
+import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
+import { absoluteDate, clockTime, relativeDate } from './dates'
 import './RunPanel.css'
 
 export { runningFor }
@@ -156,14 +175,56 @@ const NO_BOX_SAID = 'This run has no box on record.'
 
 /** What a run was over, in the fewest words that are true. */
 function scopeOf(row: RunSummary): string {
-  const label = runBoxLabel(row)
+  const label = runPlaceLabel(row)
   if (label === null) return NO_BOX_SAID
-  if (row.scope != null && !row.scope.whole_box) return `${label} (${row.scope.cards ?? '?'} cards)`
-  return label
+  if (row.scope != null) return row.scope.whole_box ? label : `${label} (${row.scope.cards ?? '?'} cards)`
+  /* With no scope box the run is named by where its cards stand now, and by how many it was sent over. */
+  return row.photographed == null ? label : `${label} (${cardsOf(row.photographed)})`
 }
 
-type BusyKey = 'join' | 'fetch' | 'exports' | 'staged'
-type Trouble = { readonly key: BusyKey | 'poll' | 'detail'; readonly failure: Failure }
+/** The head's first words: the ticked cards, the whole box, or for a run over no single box its card count.
+ *  Never "Whole box" for a run that names no scope. */
+function reachSaid(detail: RunDetail): string | null {
+  if (detail.scope != null) return detail.scope.whole_box ? 'Whole box' : `${count(detail.scope.cards)} ticked cards`
+  return detail.photographed == null ? null : cardsOf(detail.photographed)
+}
+
+/** The cards this run's read retired as empty slots, each a link to it on Inventory, where Put Back is. */
+function RetiredCards({ detail }: { readonly detail: RunDetail }) {
+  const keys = detail.retired_empty ?? []
+  if (keys.length === 0) return null
+  const one = keys.length === 1
+  return (
+    <Notice tone="warn" title={`${cardsOf(keys.length)} ${one ? 'was' : 'were'} retired as ${one ? 'an empty slot' : 'empty slots'}`}>
+      {one ? 'It has' : 'They have'} left stock. Open {one ? 'it' : 'each one'} on Inventory to put it back.
+      <span className="run-retired">
+        {keys.map((key) => {
+          const [box = '', index = ''] = key.split('/')
+          const cid = detail.retired_cids?.[key]
+          return (
+            <a key={key} href={`#/inventory?box=${box}${cid === undefined ? '' : `&card=${encodeURIComponent(cid)}`}`}>
+              {storeKeyText(Number(box), Number(index))}
+            </a>
+          )
+        })}
+      </span>
+    </Notice>
+  )
+}
+
+type BusyKey = 'join' | 'preview' | 'match' | 'fetch' | 'exports' | 'staged' | 'collect'
+/** What each press is called in a sentence about its failure. */
+const PRESS_WORDS: Record<BusyKey, string> = {
+  join: 'match',
+  preview: 'preview',
+  match: 'match',
+  fetch: 'fetch',
+  exports: 'match',
+  staged: 'comparison',
+  collect: 'collect',
+}
+/** A refused press. A failed READ is not one: the list and the open run each hold their own outage. */
+type Trouble = { readonly key: BusyKey; readonly failure: Failure }
 
 type StepState = 'done' | 'current' | 'live' | 'todo'
 
@@ -263,20 +324,29 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
 /** The Identify step's one line while the read is not finished, from the run's own counts. Null where
  *  the run recorded none. */
 function openSaid(detail: RunDetail): string | null {
-  const { read, out, unsent } = openCounts(detail)
+  const { read, out, unsent, failed } = openCounts(detail)
   const unconfirmed = detail.unconfirmed ?? 0
-  /* A card with no confirmed reply has no answer yet either. */
-  const waiting = read > 0 || out > 0 || unsent > 0 ? out + unconfirmed : 0
+  /* A card with no confirmed reply has no answer yet either. Once no claim holds it, it waits again. */
+  const waiting = read > 0 || out > 0 || unsent > 0 ? out + (detail.claim_held === true ? unconfirmed : 0) : 0
+  /* No answer still comes to a run that is past the keeping time, or that recorded no cards to collect. */
+  const stillOut = detail.answers_expired
+    ? 'never collected'
+    : detail.no_card_list
+      ? 'not collected'
+      : 'still out'
   const parts = (
     [
       [read, 'read'],
-      [waiting, 'still out'],
+      [failed, 'with no usable answer'],
+      [waiting, stillOut],
       [unsent, 'not sent'],
     ] as const
   )
     .filter(([n]) => n > 0)
     .map(([n, words], i) => `${n} ${i === 0 ? `card${n === 1 ? '' : 's'} ` : ''}${words}`)
   const counted = parts.join(', ')
+  /* A read on the Mac marks its cards unconfirmed while its send is in flight. */
+  if (unconfirmed > 0 && detail.read_elsewhere === true) return counted || 'Being read on the Mac'
   if (unconfirmed > 0) return counted ? `${counted}. The send was not confirmed` : 'The send was not confirmed'
   const released = detail.released ?? 0
   if (released > 0) {
@@ -286,6 +356,58 @@ function openSaid(detail: RunDetail): string | null {
   /* A batch of an open run can be uncollected with every card answered. */
   if (read > 0 && out === 0 && unsent === 0) return `${counted}, a batch not collected`
   return counted || null
+}
+
+/** The finished Identify step's one line. It stands beside the run's cost, so a card answered before
+ *  the run is never counted as one it read: where there are any, the line says what was sent, and
+ *  what the free reader matched. */
+function readSaid(detail: RunDetail): string {
+  const before = detail.already_answered ?? 0
+  if (before === 0) {
+    return detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
+  }
+  const matched = freeMatched(detail)
+  /* Where no batch count was recorded, the count worked out from the run's list holds the matched cards. */
+  const sent = detail.batched ?? Math.max(0, (cardsSent(detail) ?? 0) - matched)
+  return (
+    [
+      [sent, 'sent to be read'],
+      [matched, 'matched free'],
+      [before, 'already answered'],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, words], i) => `${n} ${i === 0 ? `card${n === 1 ? '' : 's'} ` : ''}${words}`)
+    .join(', ')
+}
+
+/** A step's answer, as the run panel keeps it. */
+type StepOut = {
+  readonly step: Command
+  readonly ok: boolean
+  readonly console: string
+  readonly preview: boolean
+  /** A compare that ran and found mismatches: not `ok`, and not a refusal. */
+  readonly differences: boolean
+  readonly sentence: string | null
+}
+
+/** A step's answer in two words, after its title. */
+const stepVerdict = (out: { readonly ok: boolean; readonly differences?: boolean }) =>
+  out.differences === true ? 'found differences' : out.ok ? 'finished' : 'refused'
+
+/** What a step's answer means, above the command's own words. */
+function stepSaid({ step, ok, preview, differences, sentence }: StepOut): string {
+  if (differences) return 'The comparison with TCGplayer ran and found differences. What the server said lists them.'
+  if (!ok) {
+    const what = preview ? 'The preview did not run.' : `${TITLES[step]} did not finish.`
+    if (sentence !== null) return `${what} ${sentence}`
+    return `${what} What the server said holds the reason.${preview ? '' : ' Fix what it names, then press it again.'}`
+  }
+  if (preview) return 'This was a preview, so nothing changed.'
+  if (step === 'join') return 'The match finished. Any card it sent to Review or parked is counted above.'
+  if (step === 'reconcile') return 'The comparison with TCGplayer is done.'
+  return 'The file is written.'
 }
 
 /** What the Identify step's heading says about money.
@@ -321,6 +443,14 @@ function identifyCost(detail: RunDetail, state: StepState): ReactNode {
       </Pill>
     )
   }
+  /* A RUN THAT SENT NOTHING SPENT NOTHING, and a collect spends nothing more than the send did. */
+  if (detail.phase === 'failed' || (state === 'live' && detail.collecting_since != null)) {
+    return (
+      <Pill icon="dollar" className="run-step-money">
+        {detail.phase === 'failed' ? 'Nothing spent' : 'Already paid'}
+      </Pill>
+    )
+  }
   if (usd != null) {
     return (
       <Pill icon="dollar" className="run-step-money">
@@ -338,6 +468,18 @@ function identifyCost(detail: RunDetail, state: StepState): ReactNode {
     return (
       <Pill tone="live" icon="dollar" className="run-step-money">
         Spending now
+      </Pill>
+    )
+  }
+  /* Every paid read is a batch. A finished run with none bought nothing: the free reader's own background run is one.
+   * A rescue run holds its source's answers and none of its batches, so it says nothing was spent only where the
+   * source was the free reader alone, with no card sent to a paid second look. */
+  const second = detail.manifest.second_look
+  const bought = Boolean(detail.manifest.rescued_from) && (!freeRun(detail) || (Array.isArray(second) && second.length > 0))
+  if (state === 'done' && detail.batch_ids.length === 0 && !bought) {
+    return (
+      <Pill icon="dollar" className="run-step-money">
+        Nothing spent
       </Pill>
     )
   }
@@ -361,22 +503,41 @@ function freeRun(detail: RunDetail): boolean {
   return flags?.engine === 'marqo-b'
 }
 
+/** How many cards the run's free reader matched. 0 for a paid run. */
+function freeMatched(detail: RunDetail): number {
+  return typeof detail.manifest.matched === 'number' ? detail.manifest.matched : 0
+}
+
 /** What the free reader did, as a sentence with its figures: matched, and sent to a second look. Where those cards
  *  went is said only from the run's own join record (`counts.second_look_*`, written by `cli/cmd_join.py`'s
  *  `record_join`). Before the join they wait to be matched. After it, "to review" is held and main together, the queue
  *  the "To review" figure counts, and the low-value queue takes Review's own words for it. A run joined before the
  *  record carried these counts says nothing about where. A clause at 0 is left out. A match of an open read names
- *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest. */
+ *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest.
+ *
+ *  THE SECOND LOOK IS ONLY WHAT WAS SENT. `manifest.second_look` is written before the send, so it can name a card
+ *  that no batch took (`not_sent`) or that a collect gave back (`left_waiting`). Those got no second look, and are
+ *  counted apart. */
 function matchReceipt(detail: RunDetail): string {
-  const matched = typeof detail.manifest.matched === 'number' ? detail.manifest.matched : 0
-  const second = Array.isArray(detail.manifest.second_look) ? detail.manifest.second_look.length : 0
+  const matched = freeMatched(detail)
+  const places = (value: unknown) => new Set(Array.isArray(value) ? (value as string[]) : [])
+  const notSent = places(detail.manifest.not_sent)
+  const givenBack = places(detail.manifest.left_waiting)
+  const passed = Array.isArray(detail.manifest.second_look) ? (detail.manifest.second_look as { key: string }[]) : []
+  const second = passed.filter(({ key }) => !notSent.has(key) && !givenBack.has(key)).length
+  const without = passed.length - second
+  /* The join's `paid_read_out` counts a card never sent, and not one a collect gave back. */
+  const neverSent = passed.filter(({ key }) => notSent.has(key) && !givenBack.has(key)).length
   const cards = (n: number) => `${n} card${n === 1 ? '' : 's'}`
-  if (second === 0) return `Matched ${cards(matched)}.`
+  if (passed.length === 0) return `Matched ${cards(matched)}.`
+  if (second === 0) return `Matched ${cards(matched)} free. ${cards(without)} ${without === 1 ? 'has' : 'have'} no second look yet.`
+  const rest = without === 0 ? '' : ` ${without} more ${without === 1 ? 'has' : 'have'} no second look yet.`
   const base = `Matched ${cards(matched)} free. ${cards(second)} got a second look from the paid read`
-  if (!detail.joined) return `${base}, waiting to be matched.`
-  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: out = 0 } = detail.counts
-  if (held === undefined || main === undefined) return `${base}.`
+  if (!detail.joined) return `${base}, waiting to be matched.${rest}`
+  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: unread = 0 } = detail.counts
+  if (held === undefined || main === undefined) return `${base}.${rest}`
   const review = held + main
+  const out = Math.max(0, unread - neverSent)
   const said = (
     [
       [review, 'to review'],
@@ -387,14 +548,293 @@ function matchReceipt(detail: RunDetail): string {
   )
     .filter(([n]) => n > 0)
     .map(([n, words]) => `${n} ${words}`)
-  return said.length === 0 ? `${base}.` : `${base}: ${said.join(', ')}.`
+  return `${said.length === 0 ? `${base}.` : `${base}: ${said.join(', ')}.`}${rest}`
 }
 
 /** Whether the figure beside the tokens is the run's own record or today's rates over it. */
 function costSaid(detail: RunDetail): string {
   return detail.usage.cost_backfilled === true
-    ? 'This run recorded the tokens it used but not what they cost, so this is what they cost at the rates in force now.'
+    ? 'These tokens at the prices of the model that read these cards'
     : 'What this run recorded it cost, at the rates in force when it ran.'
+}
+
+/** A run whose batch was sent and whose answers are not saved: the server's phase says it (`_phase`). */
+function cutOff(detail: RunDetail): boolean {
+  return detail.phase === 'identify'
+}
+
+const NO_REASON = 'The read stopped before anything was sent.'
+
+const theseCards = (n: number) => (n === 1 ? 'this card' : 'these cards')
+
+const cardsOf = (n: number) => `${count(n)} card${n === 1 ? '' : 's'}`
+
+/** Whether the server knows that no card of this run still waits for a read: a later one took them all. */
+const noneWaits = (detail: RunDetail) => detail.to_identify != null && detail.to_identify.length === 0
+
+const NONE_WAITS = 'None of this run’s cards waits for a read now.'
+
+/* What a run says when its answers can no longer be collected: past their keeping time, or sent with no card
+ * list. An answer already saved stays saved, partly or wholly, so then only the cards with none are named.
+ * `held` is said while a claim holds those cards and `free` once none does. `again` is whether any card is
+ * left to identify, and `finish` whether the run can be closed over its saved answers. */
+function goneSaid(detail: RunDetail): { held: string; free: string; again: boolean; finish?: boolean } {
+  const expired = detail.answers_expired === true
+  const saved = detail.saved_answers ?? 0
+  if (detail.answers_pending !== false && saved === 0) {
+    const one = cardsSent(detail) === 1
+    const why = !expired
+      ? 'This run did not record which cards it sent, so its answers cannot be collected here.'
+      : one
+        ? 'This card was sent more than 29 days ago, and its answer is no longer kept.'
+        : 'These cards were sent more than 29 days ago, and the answers are no longer kept.'
+    const them = one ? 'it' : 'them'
+    if (noneWaits(detail)) return { held: `${why} ${NONE_WAITS}`, free: `${why} ${NONE_WAITS}`, again: false }
+    return { held: `${why} Release ${them} above, then identify ${them} again.`, free: `${why} Identify ${them} again.`, again: true }
+  }
+  /* In a batch with no answer saved; no reply to the send, held or released since; never sent. */
+  const { out } = openCounts(detail)
+  const unsure = (detail.unconfirmed ?? 0) + (detail.billed_waiting ?? 0)
+  const unsent = detail.unsent ?? 0
+  const left = out + unsure + unsent
+  const sentOn = expired ? ' more than 29 days ago' : ''
+  const lost = expired
+    ? out === 1 ? 'its answer is no longer kept' : 'their answers are no longer kept'
+    : out === 1 ? 'its answer cannot be collected here' : 'their answers cannot be collected here'
+  const said = [
+    saved === 0
+      ? 'The answers that came back are saved.'
+      : saved === 1
+        ? 'The answer for 1 card is saved.'
+        : `The answers for ${cardsOf(saved)} are saved.`,
+    out > 0 ? `${cardsOf(out)} ${out === 1 ? 'was' : 'were'} sent${sentOn}, and ${lost}.` : '',
+    unsure > 0 ? `The send for ${cardsOf(unsure)} was not confirmed.` : '',
+    /* The age is said once. */
+    unsure > 0 && out === 0 && expired
+      ? `Answers are kept for 29 days, so none can be collected for ${unsure === 1 ? 'it' : 'them'} now.`
+      : '',
+    unsent > 0 ? `${cardsOf(unsent)} ${unsent === 1 ? 'was' : 'were'} never sent.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  /* PAST THE KEEPING TIME, the server offers a finish: it fetches nothing and gives the other cards back. */
+  if (expired && detail.collectable === true) {
+    const back = left === 0 ? '' : ` ${left === 1 ? 'The other card goes' : `The other ${count(left)} go`} back to waiting.`
+    const close = `${said} Finish This Run keeps the saved answers. It sends nothing new and costs nothing.${back}`
+    return { held: close, free: close, again: false, finish: true }
+  }
+  if (left === 0) return { held: said, free: said, again: false }
+  if (noneWaits(detail)) return { held: `${said} ${NONE_WAITS}`, free: `${said} ${NONE_WAITS}`, again: false }
+  const those = left === 1 ? 'that card' : `those ${count(left)}`
+  const again = unsent === 0 ? ' again' : ''
+  return {
+    held: `${said} Release ${left === 1 ? 'it' : 'them'} above, then identify ${those}${again}.`,
+    free: `${said} Identify ${those}${again}.`,
+    again: true,
+  }
+}
+
+/* What to do about a send that got no reply, while the run's claim holds its cards and after its release.
+ * It does not say "May be billed": the step's own money words say that at every width (`identifyCost`,
+ * `moneyLine`). */
+function unsureSaid(n: number, held: boolean, readSince: boolean): string {
+  if (readSince) return `The send was not confirmed. ${NONE_WAITS} The Anthropic console shows whether that send was billed.`
+  const release = held ? `release ${theseCards(n)} above, then ` : ''
+  return `The send was not confirmed. Check the Anthropic console for the batch. If it is not there, ${release}press Identify Again. If it is there, do not identify ${theseCards(n)} again.`
+}
+
+const ELSEWHERE_SAID = 'A read started on the Mac itself is still going on this run. This step updates when it ends.'
+
+/** What a finished run says of the cards a collect gave back with no answer. */
+function leftSaid(n: number): string {
+  return `${n} card${n === 1 ? ' of this run was' : 's of this run were'} not read and went back to waiting.`
+}
+
+/* THE IDENTIFY STEP'S ONE HELD PLACE FOR WHAT BECAME OF THE RUN. Every state a run can move to under the
+ * person shares one grid cell, so the block is as tall as its tallest state from the first paint and
+ * nothing below it moves. A hidden state is out of reach and unread (`.runs-became [data-off]`). */
+function RunBecame({
+  detail,
+  savedHere,
+  busy,
+  onCollect,
+  onIdentify,
+}: {
+  readonly detail: RunDetail
+  readonly savedHere: boolean
+  readonly busy: boolean
+  readonly onCollect: () => void
+  readonly onIdentify: (keys?: readonly string[]) => void
+}) {
+  const collecting = detail.live && detail.collecting_since != null
+  const off = (hidden: boolean) => (hidden ? { 'data-off': '', inert: true } : {})
+  /* IDENTIFY AGAIN OPENS ON THE CARDS IT NAMES, where the server says which of them still wait. */
+  const identify = () => onIdentify(detail.to_identify ?? undefined)
+
+  if (savedHere || collecting || cutOff(detail)) {
+    /* NOTHING TO COLLECT: the answers are past their keeping time, or the run never recorded its cards. The
+     * release is named, and the press waits for it, only while a claim holds them. */
+    const gone = detail.answers_expired === true || detail.no_card_list === true
+    if (!savedHere && !collecting && gone && detail.read_elsewhere !== true) {
+      const said = goneSaid(detail)
+      const held = detail.claim_held === true
+      return (
+        <div className="runs-became-block">
+          <div className="runs-became" role="status">
+            <p className="runs-step-lede" {...off(!held)}>
+              {said.held}
+            </p>
+            <p className="runs-step-lede" {...off(held)}>
+              {said.free}
+            </p>
+          </div>
+          {said.finish ? (
+            <Button variant="primary" busy={busy} disabled={busy} onClick={onCollect}>
+              Finish This Run
+            </Button>
+          ) : said.again ? (
+            <Button icon="zap" disabled={held} onClick={identify}>
+              Identify Again
+            </Button>
+          ) : null}
+        </div>
+      )
+    }
+    const unsent = detail.unsent ?? 0
+    const unsure = detail.unconfirmed ?? 0
+    const billed = detail.billed_waiting ?? 0
+    const back = unsent + billed
+    const left = detail.left_waiting ?? 0
+    const sent = cardsSent(detail)
+    const saved = detail.saved_answers ?? null
+    /* An unconfirmed card that no claim holds is waiting again: any press may read it, and pay twice. */
+    const freed =
+      unsure > 0 && detail.claim_held !== true
+        ? ` The send for ${cardsOf(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again and may be billed.`
+        : ''
+    const waited = minutesSince(detail.collecting_since)
+    const shown = savedHere
+      ? 'saved'
+      : collecting
+        ? waited >= 60 ? 'long' : 'waiting'
+        : detail.read_elsewhere
+          ? 'elsewhere'
+          : detail.collectable === false
+            ? 'held'
+            : detail.collect_stopped
+              ? 'stopped'
+              : detail.answers_pending === false ? 'finish' : 'offer'
+    const sentences: Record<string, string> = {
+      offer:
+        /* A first answer is saved while its second read is out, so a count of cards read says some are saved. */
+        `${sent === null ? 'These cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and ${
+          openCounts(detail).read > 0 ? 'not every answer is' : 'their answers are not'
+        } saved yet. ` +
+        (unsent > 0 ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. ` : '') +
+        (billed > 0
+          ? `The send for ${cardsOf(billed)} got no reply, so ${billed === 1 ? 'it' : 'they'} may be billed. `
+          : '') +
+        'Collecting sends nothing new and costs nothing more' +
+        (back > 0 ? `, so ${back === 1 ? 'that one goes' : `those ${count(back)} go`} back to waiting.` : '.') +
+        (freed ||
+          (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : '')),
+      held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
+      elsewhere: ELSEWHERE_SAID,
+      finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
+      stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
+      waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
+      long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.`,
+      saved: `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
+    }
+    const pressed = collecting || busy
+    return (
+      <div className="runs-became-block">
+        <div className="runs-became">
+          <div className="runs-became-state" {...off(shown === 'saved' || shown === 'held' || shown === 'elsewhere')}>
+            <Button variant="primary" busy={pressed} disabled={pressed} onClick={onCollect}>
+              Collect Answers
+            </Button>
+          </div>
+          <div className="runs-became-state" {...off(shown !== 'saved')}>
+            <Pill tone="ok" icon="check">
+              Answers saved
+            </Pill>
+          </div>
+        </div>
+        <div className="runs-became" role="status">
+          {Object.entries(sentences).map(([key, text]) => (
+            <p key={key} className="runs-step-lede" {...off(key !== shown)}>
+              {text}
+            </p>
+          ))}
+        </div>
+        <span className="bn-mono runs-batch">{detail.batch_ids.join(', ')}</span>
+      </div>
+    )
+  }
+
+  const failed = detail.phase === 'failed'
+  if (!failed && !detail.live) {
+    if (detail.collected && (detail.left_waiting ?? 0) > 0) {
+      return <p className="runs-step-lede">{leftSaid(detail.left_waiting ?? 0)}</p>
+    }
+    /* AN UNCONFIRMED SEND WITH NO BATCH says so here: the pill that says it is hidden on a narrow screen.
+       A release does not settle what the service took, so a released send keeps the same words and press. */
+    const unsure = detail.unconfirmed || detail.released || 0
+    if (!unsure || detail.collected) return null
+    const elsewhere = detail.read_elsewhere === true
+    const held = detail.claim_held === true
+    return (
+      <div className="runs-became-block">
+        <div className="runs-became" role="status">
+          <p className="runs-step-lede" {...off(!elsewhere)}>
+            {ELSEWHERE_SAID}
+          </p>
+          <p className="runs-step-lede" {...off(elsewhere || !held)}>
+            {unsureSaid(unsure, true, noneWaits(detail))}
+          </p>
+          <p className="runs-step-lede" {...off(elsewhere || held)}>
+            {unsureSaid(unsure, false, noneWaits(detail))}
+          </p>
+        </div>
+        {noneWaits(detail) ? null : (
+          <Button icon="zap" disabled={held || elsewhere} onClick={identify}>
+            Identify Again
+          </Button>
+        )}
+      </div>
+    )
+  }
+  /* The raw text of what stopped the run sits behind the disclosure. A running run holds the place. */
+  const why = failed ? detail.failed_reason : NO_REASON
+  return (
+    <div className="runs-became">
+      <p className="runs-step-lede" {...off(failed)}>
+        <span className="bn-dot bn-dot-live" /> {runningFor(detail)} — keeps running if you close this tab.
+      </p>
+      <div className="runs-became-state" {...off(!failed)}>
+        <Notice
+          tone="warn"
+          title={
+            maybeBilled(detail)
+              ? 'Nothing new was sent. An earlier send may be billed.'
+              : 'Nothing was sent, so nothing was spent.'
+          }
+          detail={why ?? undefined}
+        >
+          {noneWaits(detail)
+            ? `${NONE_WAITS} There is nothing to identify again.`
+            : ((failed ? detail.failed_sentence : null) ??
+              `${NO_REASON} ${why ? '' : 'The log below may say why. '}Press Identify Again.`)}
+        </Notice>
+        {noneWaits(detail) ? null : (
+          <Button icon="zap" onClick={identify}>
+            Identify Again
+          </Button>
+        )}
+      </div>
+    </div>
+  )
 }
 
 type RunPanelProps = {
@@ -406,13 +846,16 @@ type RunPanelProps = {
   readonly onOpenRun: (run: string | null) => void
   /** Bumped by the page's Reload; the list re-reads when it moves. */
   readonly reloadTick: number
-  readonly onIdentify: () => void
+  /** Opens the composer. With keys, on those cards alone. */
+  readonly onIdentify: (keys?: readonly string[]) => void
   /** The page's own read failure (the box registry). Drawn here, once, in the list's column,
    *  so an unreachable server is said one time on the screen rather than by every column. */
   readonly pageFailure: Failure | null
+  /** Closes the sheet this panel stands in, so a link to the queue under it shows the queue. */
+  readonly onQueue?: () => void
 }
 
-export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, pageFailure }: RunPanelProps) {
+export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, pageFailure, onQueue }: RunPanelProps) {
   const [runs, setRuns] = useState<readonly RunSummary[]>([])
   const [loaded, setLoaded] = useState(false)
   const [answered, setAnswered] = useState<RunDetail | null>(null)
@@ -421,6 +864,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
      not replace the open run's own. */
   const openRunNow = useRef(openRun)
   openRunNow.current = openRun
+  const runsNow = useRef(runs)
+  runsNow.current = runs
   const setDetail = useCallback((next: RunDetail | null) => {
     if (next === null || next.run === openRunNow.current) setAnswered(next)
   }, [])
@@ -445,6 +890,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   /* D76: the fetch's scope, as a lever. Read from the server, never recomputed. */
   const [scopeInfo, setScopeInfo] = useState<ExportScope | null>(null)
+  const [scopeFailed, setScopeFailed] = useState<Failure | null>(null)
+  const [scopeTry, setScopeTry] = useState(0)
   const [scopeGame, setScopeGame] = useState<string | null>(null)
   const [scopeChoice, setScopeChoice] = useState<ScopeChoice>('rule')
   const [scopeTicked, setScopeTicked] = useState<number[]>([])
@@ -452,16 +899,23 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   const [fetched, setFetched] = useState<ExportFetched | null>(null)
   const [fetchRefusal, setFetchRefusal] = useState<Failure | null>(null)
-  const [stepOut, setStepOut] = useState<{ step: Command; ok: boolean; console: string } | null>(null)
+  const [stepOut, setStepOut] = useState<StepOut | null>(null)
   const stepOutRef = useRef(stepOut)
   stepOutRef.current = stepOut
 
   const [busy, setBusy] = useState<BusyKey | null>(null)
   const [trouble, setTrouble] = useState<Trouble | null>(null)
+  const [listDown, setListDown] = useState<Failure | null>(null)
+  const [runDown, setRunDown] = useState<Failure | null>(null)
+  /** Runs whose answers a Collect pressed here brings in: their step stays open and says so. */
+  const [collectedHere, setCollectedHere] = useState<ReadonlySet<string>>(() => new Set())
+  const collectedHereRef = useRef(collectedHere)
+  collectedHereRef.current = collectedHere
 
   /* An expired TCGplayer sign-in stops the export fetch and the automatic match. One press answers each (`SignIn.tsx`). */
   const fetchExpired = fetchRefusal !== null && isSignInExpired(fetchRefusal.code) ? fetchRefusal : null
-  const stopped = detail?.phase === 'join' ? (detail.match_problem ?? null) : null
+  /* The server sends it for a run at the match step, and for one whose read is still open. */
+  const stopped = detail?.match_problem ?? null
   const matchSignedOut = stopped !== null && matchProblemSignedOut(stopped.code)
   const matchKey = matchSignedOut ? `${openRun}/${stopped.code}` : null
   /* ONE SIGN-IN PRESS FOR THE SHEET: a save pressed at the fetch answers the match too, so only one expiry notice stands. */
@@ -478,29 +932,33 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const [rescueOpen, setRescueOpen] = useState(false)
 
   /* ---------------------------------------------------------------------- the list */
+  const announced = useRef(false)
+  /* A GOOD READ OF THE LIST ENDS ITS OUTAGE: its banner goes and the next outage is announced again. */
+  const showRuns = useCallback((rows: RunSummary[]) => {
+    announced.current = false
+    setRuns(rows)
+    setLoaded(true)
+    setListDown(null)
+  }, [])
   const loadRuns = useCallback(async () => {
     try {
-      setRuns(await getRuns())
-      setLoaded(true)
+      showRuns(await getRuns())
     } catch (err) {
-      setTrouble({ key: 'poll', failure: describeFailure(err) })
+      announced.current = true
+      setListDown(describeFailure(err))
       setLoaded(true)
     }
-  }, [])
+  }, [showRuns])
 
   /* Re-read while on screen: fast while something is live, slow otherwise — `usePoll`'s own
-     live/idle pair (D207). The first failure is reported and later ones swallowed,
+     live/idle pair (D207). The first failure of an outage is reported and later ones swallowed,
      which `announced` still decides; what the shared hook adds is the pause while this tab
      is hidden and the backoff a run of failures gets, neither of which this poll had before. */
-  const announced = useRef(false)
   usePoll<RunSummary[]>({
     fn: getRuns,
-    onData: (rows) => {
-      setRuns(rows)
-      setLoaded(true)
-    },
+    onData: showRuns,
     onError: (err) => {
-      if (!announced.current) setTrouble({ key: 'poll', failure: describeFailure(err) })
+      if (!announced.current) setListDown(describeFailure(err))
       announced.current = true
       setLoaded(true)
     },
@@ -521,14 +979,24 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     })()
   }, [runs, loadRuns, openRun, setDetail])
 
+  /* A match that starts or ends moves what a row says (`autoMatch.ts`), so the list is drawn again. */
+  const [, setMatchesOut] = useState(matchesOut)
+  useEffect(() => onMatches(setMatchesOut), [])
+
   const retryMatch = () =>
-    guard('join', async () => {
+    guard('match', async () => {
       if (openRun === null) return
       signIn.reset()
       setAnsweredMatch(null)
       /* THE RE-READ IS `afterWrite`'S (D73): the open run, then the list, started whatever the Try again came to. */
-      const answer = await afterWrite(() => whileMatching(() => matchRun(openRun, true)))
+      const answer = await afterWrite(() => matchAgain(openRun))
       if (answer.ok) toast({ kind: 'ok', title: 'Matched', body: 'The next step is on the run.', ttlMs: 4000 })
+      else if (answer.reason === 'running') {
+        toast({ kind: 'status', title: 'This run is already being matched', body: 'The run updates when that match ends.' })
+      } else if (answer.reason === 'cut_off') {
+        const body = openRunNow.current === openRun ? 'Press Try again.' : ranElsewhere(openRun)
+        toast({ kind: 'refusal', title: 'The match stopped before it finished', body, ttlMs: 8000 })
+      }
     })
 
   const firstReload = useRef(true)
@@ -546,26 +1014,52 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     setFetched(null)
     setFetchRefusal(null)
     setOptionsOpen(false)
-    setTrouble((held) => (held !== null && held.key === 'poll' ? held : null))
+    setScopeFailed(null)
+    setTrouble(null)
+    setRunDown(null)
   }, [openRun])
 
   /* The detail poll runs only while a run is open, restarts on the spot when a DIFFERENT run
      is opened (`restartKey`, rather than waiting out whatever was left of the old run's
      timer), and stops the moment an answer reads not-live — the one-shot `loadRuns()` behind
-     it is what used to be the poll's own `else` branch. */
+     it is what used to be the poll's own `else` branch. A RUN THAT TURNS LIVE UNDER THE PERSON
+     (a Collect pressed here, read back by the write's own re-read) restarts it too. */
   useEffect(() => {
     if (openRun === null) setDetail(null)
   }, [openRun, setDetail])
+  /* The run that is open, and how many of its reads have answered: a failure that waited on the list's
+     read is dropped once either has moved. */
+  const openNow = useRef(openRun)
+  openNow.current = openRun
+  const runAnswers = useRef(0)
+  const openState = real ?? runs.find((row) => row.run === openRun)
+  const openIsLive = openState?.live === true || openState?.read_elsewhere === true
   usePoll<RunDetail>({
     enabled: openRun !== null,
-    restartKey: openRun,
+    restartKey: openIsLive ? `${openRun} live` : openRun,
     fn: () => getRun(openRun as string),
     onData: (next) => {
+      runAnswers.current += 1
       setDetail(next)
+      setRunDown(null)
       if (!next.live) void loadRuns()
     },
-    onError: (err) => setTrouble({ key: 'detail', failure: describeFailure(err) }),
-    isLive: (next) => next.live,
+    onError: (err) => {
+      const said = describeFailure(err)
+      if (announced.current) {
+        setRunDown(said)
+        return
+      }
+      /* ONE OUTAGE IS SAID IN ONE PLACE FROM ITS FIRST PAINT. The list is asked before the run's banner is
+         drawn, so an outage that takes both never draws here and then moves to the list's column. */
+      const asked = openRun
+      const answered = runAnswers.current
+      void loadRuns().then(() => {
+        if (openNow.current === asked && runAnswers.current === answered) setRunDown(said)
+      })
+    },
+    /* A read the app did not start ends with no press here, so it is watched too. */
+    isLive: (next) => next.live || next.read_elsewhere === true,
     stopWhenNotLive: true,
     liveMs: POLL_MS,
     idleMs: POLL_MS,
@@ -591,6 +1085,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     lastStep.current = step
     if (!changed && !moved) return
     if (!changed && stepOutRef.current !== null) return
+    /* NOTHING CLOSES UNDER THE PERSON who pressed Collect: the step holds its receipt. */
+    if (!changed && collectedHereRef.current.has(real.run)) return
     setOpenStep(step)
   }, [real])
 
@@ -606,15 +1102,18 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         const answer = await getExportScope(openRun, scopeGame === null ? {} : { game: scopeGame })
         if (!live) return
         setScopeInfo(answer)
+        setScopeFailed(null)
         if (scopeGame === null && answer.asked !== null) setScopeGame(answer.asked.game)
-      } catch {
-        if (live) setScopeInfo(null)
+      } catch (err) {
+        if (!live) return
+        setScopeInfo(null)
+        setScopeFailed(describeFailure(err))
       }
     })()
     return () => {
       live = false
     }
-  }, [openRun, scopeGame])
+  }, [openRun, scopeGame, scopeTry])
 
   useEffect(() => {
     const game = scopeGame ?? scopeInfo?.asked?.game ?? scopeInfo?.games[0]?.game ?? null
@@ -662,17 +1161,47 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const gameDisplay = (game: string): string => scopeInfo?.games.find((row) => row.game === game)?.display ?? game
 
   /* ------------------------------------------------------------------ the commands */
+  /** Which run a press was on, for a toast about one that is not open now. Many runs share a box, or are the free
+   *  reader's own, so it says when that run started too. */
+  const ranElsewhere = useCallback((run: string | null) => {
+    const row = runsNow.current.find((other) => other.run === run)
+    const place = row === undefined ? null : runPlaceLabel(row)
+    let name = place ?? 'another run'
+    if (row !== undefined && isFreeReaderRun(row)) name = 'a free reader run'
+    else if (row !== undefined && place !== null && boxOf(row) === null) name = `a run over ${place}`
+    const at = row?.created_at
+    const started = at ? ` That run started ${absoluteDate(at)} at ${clockTime(at)}.` : ''
+    return `It ran on ${name}, which is not open now.${started}`
+  }, [])
+
+  /* A PRESS THAT FAILED AFTER THE PERSON MOVED ON draws nothing on the run now open, so a toast says it. */
+  const sayElsewhere = useCallback(
+    (key: BusyKey, run: string | null, err: unknown) => {
+      const what = PRESS_WORDS[key]
+      /* A preview writes nothing, so there is no write to be unsure of. */
+      if (key !== 'preview' && gotNoAnswer(err)) {
+        toast({ ...noAnswerToast(err, () => unconfirmedWrite(what, ranElsewhere(run))), ttlMs: 8000 })
+        return
+      }
+      const said = refusalToast(err, `The ${what} did not run`)
+      toast({ ...said, body: `${said.body ?? ''} ${ranElsewhere(run)}`, ttlMs: 8000 })
+    },
+    [ranElsewhere],
+  )
+
   const guard = useCallback(async (key: BusyKey, work: () => Promise<void>) => {
     setBusy(key)
     setTrouble(null)
+    const run = openRunNow.current
     try {
       await work()
     } catch (err) {
-      setTrouble({ key, failure: describeFailure(err) })
+      if (openRunNow.current === run) setTrouble({ key, failure: describeFailure(err) })
+      else sayElsewhere(key, run, err)
     } finally {
       setBusy(null)
     }
-  }, [])
+  }, [sayElsewhere])
 
   /* EVERY STEP'S RE-READ (`afterWrite`, D73): the open run, then the list, started when a step is answered, whatever it
      came to. A step the server failed or refused may still have moved the run. */
@@ -685,25 +1214,41 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   })
 
   const settle = useCallback(
-    (step: Command, result: { ok: boolean; console: string }) => {
-      if (openRun === null) return
-      setStepOut({ step, ok: result.ok, console: result.console })
-      setOpenStep(step)
+    (step: Command, run: string, result: Awaited<ReturnType<typeof runStep>>) => {
+      /* A STEP ANSWERED AFTER THE PERSON MOVED ON DRAWS NOTHING ON THE RUN NOW OPEN. The toast names its run. */
+      const here = openRunNow.current === run
+      const differences = result.differences === true
+      if (here) {
+        const { ok, console: said, dry_run: preview, sentence = null } = result
+        setStepOut({ step, ok, console: said, preview, differences, sentence })
+        setOpenStep(step)
+      }
       toast({
-        kind: result.ok ? 'ok' : 'refusal',
-        title: `${TITLES[step]} ${result.ok ? 'finished' : 'refused'}`,
-        body: result.ok ? 'The answer is in the step below.' : 'The command said why — read it in the step.',
+        kind: differences ? 'status' : result.ok ? 'ok' : 'refusal',
+        title: `${TITLES[step]} ${stepVerdict(result)}`,
+        body: !here
+          ? ranElsewhere(run)
+          : differences || result.ok
+            ? 'The answer is in the step below.'
+            : 'The step below says what to do.',
         ttlMs: result.ok ? 4000 : 8000,
       })
     },
-    [openRun],
+    [ranElsewhere],
   )
 
+  const doCollect = () =>
+    guard('collect', async () => {
+      if (openRun === null) return
+      await afterWrite(() => collectRun(openRun))
+      setCollectedHere((held) => new Set(held).add(openRun))
+    })
+
   const doStep = (step: 'join' | 'emit' | 'reconcile', extra: Parameters<typeof runStep>[2] = {}) =>
-    guard(step === 'join' ? 'join' : 'staged', async () => {
+    guard(step !== 'join' ? 'staged' : extra.dryRun === true ? 'preview' : 'join', async () => {
       if (openRun === null) return
       const result = await afterWrite(() => runStep(openRun, step, extra))
-      settle(step, result)
+      settle(step, openRun, result)
     })
 
   /* One press, two calls: fetch the export, then join against it — only if it landed. */
@@ -718,13 +1263,25 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         /* Caught here rather than left to `guard`, because the refusal is drawn beside the
            control that earned it. A panel-wide banner would put the sentence a long way from
            the button. An expired sign-in alone carries a press. */
+        if (openRunNow.current !== openRun) {
+          sayElsewhere('fetch', openRun, err)
+          return
+        }
         setFetched(null)
         setFetchRefusal(describeFailure(err))
         return
       }
-      setFetched(answer)
-      const result = await afterWrite(() => runStep(openRun, 'join', { fetched: [answer.file], reviewBelowConfidence: reviewBelow }))
-      settle('join', result)
+      if (openRunNow.current === openRun) setFetched(answer)
+      let result: Awaited<ReturnType<typeof runStep>>
+      try {
+        result = await afterWrite(() => runStep(openRun, 'join', { fetched: [answer.file], reviewBelowConfidence: reviewBelow }))
+      } catch (err) {
+        /* The fetch landed, so a failure said elsewhere is the match's. */
+        if (openRunNow.current === openRun) throw err
+        sayElsewhere('join', openRun, err)
+        return
+      }
+      settle('join', openRun, result)
     })
 
   const joinWithExports = (files: File[]) =>
@@ -732,7 +1289,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       if (files.length === 0 || openRun === null) return
       const uploads = await Promise.all(files.map(readUpload))
       const result = await afterWrite(() => runStep(openRun, 'join', { exports: uploads, reviewBelowConfidence: reviewBelow }))
-      settle('join', result)
+      settle('join', openRun, result)
     })
 
   const compareStaged = (files: File[]) =>
@@ -741,7 +1298,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
       if (chosen === undefined || openRun === null) return
       const stagedExport = await readUpload(chosen)
       const result = await afterWrite(() => runStep(openRun, 'reconcile', { stagedExport }))
-      settle('reconcile', result)
+      settle('reconcile', openRun, result)
     })
 
   /* --------------------------------------------------------------------------- render */
@@ -818,6 +1375,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     const st = stepState(cmd)
     switch (cmd) {
       case 'identify':
+        if (st === 'live' && detail.collecting_since != null) return 'Waiting for the answers'
+        if (detail.phase === 'failed')
+          return maybeBilled(detail) ? 'Stopped. An earlier send may be billed' : 'Stopped before anything was sent'
         if (st === 'live') return `${runningFor(detail)} — identification takes minutes to hours`
         {
           /* A send that no card is held for any more may still be billed. A batch still out says so in its own words. */
@@ -826,14 +1386,15 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               ? `. ${detail.usage.cost_usd ? 'More may' : 'May'} be billed`
               : ''
           if (detail.phase === 'ready' || detail.phase === 'identify') {
-            const said = openSaid(detail) ?? (detail.phase === 'identify' ? 'Submitted, not yet collected' : null)
+            const uncollected = detail.answers_expired
+              ? 'Submitted, never collected'
+              : detail.no_card_list
+                ? 'Submitted, not collected'
+                : 'Submitted, not yet collected'
+            const said = openSaid(detail) ?? (detail.phase === 'identify' ? uncollected : null)
             if (said !== null) return `${said}${more}`
           }
-          if (st === 'done') {
-            const collected =
-              detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
-            return `${collected}${more}`
-          }
+          if (st === 'done') return `${readSaid(detail)}${more}`
         }
         return 'Reads each card from its photo'
       case 'join':
@@ -854,39 +1415,85 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     }
   }
 
-  const troubleFor = (keys: readonly Trouble['key'][]) =>
-    trouble !== null && keys.includes(trouble.key) ? (
-      <div className="runs-trouble">
-        <Notice tone={failureTone(trouble.failure)} code={trouble.failure.code}>
-          {trouble.failure.message}
-        </Notice>
-        <IconButton size="sm" icon="x" label="Dismiss" onClick={() => setTrouble(null)} />
-      </div>
-    ) : null
+  const banner = (said: Failure, dismiss: () => void, className = 'runs-trouble') => (
+    <div className={className}>
+      <Notice tone={failureTone(said)} code={said.code}>
+        {said.message}
+      </Notice>
+      <IconButton size="sm" icon="x" label="Dismiss" onClick={dismiss} />
+    </div>
+  )
+
+  const troubleFor = (keys: readonly BusyKey[]) =>
+    trouble !== null && keys.includes(trouble.key) ? banner(trouble.failure, () => setTrouble(null)) : null
 
   const result = (cmd: Command) =>
     stepOut === null || stepOut.step !== cmd ? null : (
-      <div className={`run-result${stepOut.ok ? '' : ' run-result-refused'}`}>
+      <div className={`run-result${stepOut.ok || stepOut.differences ? '' : ' run-result-refused'}`}>
         <div className="run-result-head">
-          <Pill tone={stepOut.ok ? 'ok' : 'danger'} icon={stepOut.ok ? 'check' : 'alert'}>
-            {TITLES[cmd]} {stepOut.ok ? 'finished' : 'refused'}
+          <Pill tone={stepOut.differences ? 'warn' : stepOut.ok ? 'ok' : 'danger'} icon={stepOut.ok ? 'check' : 'alert'}>
+            {TITLES[cmd]} {stepVerdict(stepOut)}
           </Pill>
           <IconButton size="sm" icon="x" label="Dismiss" onClick={() => setStepOut(null)} />
         </div>
+        <p className="runs-step-lede">{stepSaid(stepOut)}</p>
         <LogWell text={stepOut.console} label={`What ${TITLES[cmd]} printed`} />
       </div>
     )
 
+  /* THE AUTOMATIC MATCH'S PROBLEM IS THE RUN'S NEXT STEP (Q4): one sentence, the server's own words behind the
+     disclosure, and one door. */
+  const matchProblem = () => {
+    const problem = detail?.match_problem
+    if (problem == null) return null
+    const retry = (
+      <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
+        Try again
+      </Button>
+    )
+    if (matchProblemSignedOut(problem.code)) {
+      return !matchNotice ? null : (
+        <SignInNotice
+          signIn={signIn}
+          compact={false}
+          className="run-match-problem"
+          title="The TCGplayer sign-in has expired, so the cards were not matched."
+          code={problem.code}
+          detail={problem.message}
+          beside={retry}
+          again={retry}
+        />
+      )
+    }
+    return (
+      <Notice
+        tone="warn"
+        className="run-match-problem"
+        title={matchProblemTitle(problem.code)}
+        code={problem.code}
+        detail={problem.message}
+        action={retry}
+      />
+    )
+  }
+
   const toggleStep = (cmd: Command) => setOpenStep((held) => (held === cmd ? null : cmd))
   const pricingHref = openRun === null ? '#/pricing' : `#/pricing?run=${encodeURIComponent(openRun)}`
 
-  /* One failure on the screen: the page's, or failing that the list's own poll. While it stands
-     the list is not "empty" — it is unknown — and the detail column offers no second button. */
-  const failure = pageFailure ?? (trouble !== null && trouble.key === 'poll' ? trouble.failure : null)
+  /* One failure in the list's column: the page's, or failing that the list's own poll. While it stands
+     the list is not "empty" — it is unknown. */
+  const failure = pageFailure ?? listDown
+
+  /* The open run's own outage, drawn with the run. Where the list's column is beside it and says the same
+     sentence, this one is hidden (`runs-trouble-said`). Where the run covers the list, it is the only one. */
+  const runOutage =
+    runDown === null
+      ? null
+      : banner(runDown, () => setRunDown(null), runDown.message === failure?.message ? 'runs-trouble runs-trouble-said' : 'runs-trouble')
 
   const loadingPanel = (
     <div className="bn-panel runs-detail-panel runs-detail-loading" aria-busy="true">
-      {troubleFor(['detail'])}
+      {runOutage}
       <Loading shape="summary" rows={1} label="Reading the run" />
     </div>
   )
@@ -915,8 +1522,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               {pageFailure.message}
             </Notice>
           </div>
-        ) : (
-          troubleFor(['poll'])
+        ) : listDown === null ? null : (
+          banner(listDown, () => {
+            setListDown(null)
+            setRunDown((held) => (held?.message === listDown.message ? null : held))
+          })
         )}
         <div className="run-list">
           {!loaded ? (
@@ -929,7 +1539,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 title="No runs yet"
                 body="Identifying is the only step that spends money."
                 actions={
-                  <Button icon="zap" onClick={onIdentify}>
+                  <Button icon="zap" onClick={() => onIdentify()}>
                     Identify a box
                   </Button>
                 }
@@ -984,11 +1594,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               </Button>
               <div className="runs-detail-title">
                 <span className="bn-eyebrow">
-                  <span>
-                    {detail.scope != null && !detail.scope.whole_box
-                      ? `${count(detail.scope.cards)} ticked cards`
-                      : 'Whole box'}
-                  </span>
+                  {isFreeReaderRun(detail) || reachSaid(detail) === null ? null : <span>{reachSaid(detail)}</span>}
                   <span>{whenLabel(detail.created_at ?? detail.updated_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
@@ -999,8 +1605,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     title falls back to the raw id — the one case nothing better exists to
                     say — with the id still on the title attribute for a reader who needs
                     it. */}
-                <h2 className="runs-detail-h" title={runBoxLabel(detail) === null ? undefined : detail.run}>
-                  {runBoxLabel(detail) ?? NO_BOX_SAID}
+                <h2 className="runs-detail-h" title={runPlaceLabel(detail) === null ? undefined : detail.run}>
+                  {runPlaceLabel(detail) ?? NO_BOX_SAID}
                 </h2>
               </div>
               <div className="runs-detail-side">
@@ -1017,10 +1623,11 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
             </header>
 
 
-            {troubleFor(['detail'])}
+            {runOutage}
 
             {/* Inert while the row stands in, but the notice above is not: a failed read stays live. */}
             <div className="runs-detail-body" inert={loading}>
+            {loading ? null : <RetiredCards detail={detail} />}
             {!detail.joined ? null : (
               <div className="runs-figures">
                 <Stat value={count(detail.counts.cards_in)} label="Cards in" />
@@ -1030,6 +1637,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     <a
                       className="run-figure-link"
                       href="#/review"
+                      onClick={onQueue}
                       aria-label={`Answer ${count(detail.counts.queued_main)} in the review queue`}
                     >
                       {count(detail.counts.queued_main)}
@@ -1042,6 +1650,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     <a
                       className="run-figure-link"
                       href="#/review"
+                      onClick={onQueue}
                       aria-label={`See ${count(detail.counts.queued_parked)} parked in the review queue`}
                     >
                       {count(detail.counts.queued_parked)}
@@ -1064,6 +1673,16 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 open={shownStep === 'identify'}
                 onToggle={() => toggleStep('identify')}
               >
+                <RunBecame
+                  detail={detail}
+                  savedHere={collectedHere.has(detail.run) && detail.collected}
+                  busy={busy === 'collect'}
+                  onCollect={() => void doCollect()}
+                  onIdentify={onIdentify}
+                />
+                {troubleFor(['collect'])}
+                {/* A read still open has this step as its own, so what stopped the match of its saved cards stands here. */}
+                {detail.phase !== 'join' ? matchProblem() : null}
                 <div className="runs-kv-row">
                   {detail.usage.input_tokens != null ? (
                     <span className="bn-muted">
@@ -1077,22 +1696,21 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       where the figure belongs at any width: beside the tokens it was computed
                       from, with the one sentence the pill has no room for. */}
                   {moneyLine(detail, stepState('identify'), loading)}
-                  {detail.batch_ids.length > 0 ? (
+                  {detail.usage.cost_usd == null && detail.usage.input_tokens != null ? (
+                    <span className="bn-muted">Cost not known</span>
+                  ) : null}
+                  {detail.batch_ids.length > 0 && !cutOff(detail) && detail.collecting_since == null && !collectedHere.has(detail.run) ? (
                     <span className="bn-mono runs-batch">{detail.batch_ids.join(', ')}</span>
                   ) : null}
-                  {freeRun(detail) ? (
+                  {freeRun(detail) && (detail.collected || detail.joined) ? (
                     /* THE FREE READER'S RECEIPT: what it matched, and how many went to the second
-                       look. A second-look card is not a failure; where it sits is said only from the run's join record. */
+                       look. A second-look card is not a failure; where it sits is said only from the run's join record.
+                       Drawn once the answers are saved: before that the run says what became of it. */
                     <span className="bn-muted">
                       {matchReceipt(detail)}
                     </span>
                   ) : null}
                 </div>
-                {detail.live ? (
-                  <p className="runs-step-lede">
-                    <span className="bn-dot bn-dot-live" /> {runningFor(detail)} — keeps running if you close this tab.
-                  </p>
-                ) : null}
                 {loading ? null : detail.console.trim() === '' ? (
                   <p className="runs-step-lede">No log for this run.</p>
                 ) : (
@@ -1114,9 +1732,15 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 open={shownStep === 'join'}
                 onToggle={() => toggleStep('join')}
               >
-                <p className="runs-step-lede">
-                  Fixed a rarity on Inventory? Identify and match again. Both are free for cards already read.
-                </p>
+                {/* TRUE ONLY ONCE THE ANSWERS ARE SAVED AND BEFORE A FILE IS MADE: a claim correction drops
+                    the SKU a join bound, never the SKU of a copy that is out (`server/capture_server.py`
+                    `_unbind_join_match`). */}
+                {detail.phase !== 'join' && detail.phase !== 'emit' ? null : (
+                  <p className="runs-step-lede">
+                    Fixed a rarity or a finish on Inventory? Press Join again. It is free. A listing you chose yourself, or
+                    one whose copy may be at TCGplayer, does not change.
+                  </p>
+                )}
                 {scopeInfo !== null && scopeSentence !== null ? (
                   <p className="run-scope-says">
                     <Icon name="external" size={14} />
@@ -1124,8 +1748,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       Will ask TCGplayer for <strong>{scopeSentence.what}</strong>
                       {scopeSentence.why === null ? '.' : ` — ${scopeSentence.why}.`}
                       {/* WHAT IT WEIGHS, BEFORE THE PRESS (D65/D76). A widening is 137x on
-                          Pokemon and lands at 97% of the ceiling the fetch refuses at, which is
-                          not a figure an operator should meet by pressing. Drawn only where it
+                          Pokemon, which is not a figure an operator should meet by pressing. Drawn only where it
                           is the WIDE reading: a narrow measurement beside a widened scope
                           describes a different request, and showing it would reassure about
                           the wrong one. */}
@@ -1170,43 +1793,33 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   </Notice>
                 ) : null}
 
-                {/* THE AUTOMATIC MATCH'S PROBLEM IS THE RUN'S NEXT STEP (Q4): one sentence, the
-                    server's own words behind the disclosure, and one door. */}
-                {detail.phase === 'join' && detail.match_problem != null ? (
-                  matchProblemSignedOut(detail.match_problem.code) ? (
-                    !matchNotice ? null : <SignInNotice
-                      signIn={signIn}
-                      compact={false}
-                      className="run-match-problem"
-                      title="The TCGplayer sign-in has expired, so the cards were not matched."
-                      code={detail.match_problem.code}
-                      detail={detail.match_problem.message}
-                      beside={
-                        <Button size="sm" icon="refresh" busy={busy === 'join'} disabled={busy !== null} onClick={() => void retryMatch()}>
-                          Try again
-                        </Button>
-                      }
-                      again={
-                        <Button size="sm" icon="refresh" busy={busy === 'join'} disabled={busy !== null} onClick={() => void retryMatch()}>
-                          Try again
-                        </Button>
-                      }
-                    />
-                  ) : (
+                {scopeFailed === null ? null : (
+                  <Retry
+                    compact
+                    title="Banchi could not read what this fetch will ask for."
+                    code={scopeFailed.code}
+                    detail={scopeFailed.message}
+                    onRetry={() => setScopeTry((n) => n + 1)}
+                  />
+                )}
+
+                {detail.phase === 'join' ? matchProblem() : null}
+
+                {/* THE AUTOMATIC MATCH THAT ENDED WITH NOTHING RECORDED ON THE RUN (`autoMatch.ts`). */}
+                {detail.phase !== 'join' || detail.match_problem != null || matchFailure(detail.run) === null ? null : (
                   <Notice
                     tone="warn"
                     className="run-match-problem"
-                    title={matchProblemTitle(detail.match_problem.code)}
-                    code={detail.match_problem.code}
-                    detail={detail.match_problem.message}
+                    title="The cards were not matched yet."
+                    code={matchFailure(detail.run)?.code}
+                    detail={matchFailure(detail.run)?.message}
                     action={
-                      <Button size="sm" icon="refresh" busy={busy === 'join'} disabled={busy !== null} onClick={() => void retryMatch()}>
+                      <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
                         Try again
                       </Button>
                     }
                   />
-                  )
-                ) : null}
+                )}
 
                 <div className="run-actions">
                   <Button
@@ -1220,7 +1833,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   </Button>
                   <Button
                     icon="eye"
-                    busy={busy === 'join'}
+                    busy={busy === 'preview'}
                     disabled={busy !== null}
                     onClick={() => void doStep('join', { dryRun: true, reviewBelowConfidence: reviewBelow })}
                   >
@@ -1228,6 +1841,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   </Button>
                   <Button
                     icon="refresh"
+                    busy={busy === 'join'}
                     disabled={busy !== null}
                     onClick={() => void doStep('join', { reviewBelowConfidence: reviewBelow })}
                   >
@@ -1350,7 +1964,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   </div>
                 ) : null}
 
-                {troubleFor(['join', 'fetch', 'exports'])}
+                {troubleFor(['join', 'preview', 'match', 'fetch', 'exports'])}
 
                 {fetched === null ? null : (
                   /* THE RECEIPT. Reassurance, refusing nothing: what came down, how big it was,
@@ -1402,7 +2016,10 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                           covered by the wider ask.
                         </p>
                       )}
-                      <p className="run-receipt-file bn-mono">{fetched.file}</p>
+                      {/* A file name is machine text (D210). */}
+                      <ServerSaid className="bn-said-alone">
+                        <p className="run-receipt-file bn-mono">{fetched.file}</p>
+                      </ServerSaid>
                     </div>
                   </div>
                 )}
@@ -1479,10 +2096,15 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
             {/* THE RUN'S OWN FILES, CLOSED (UX-020). They are the record, not the job: the owner
                 opens them to check a run, never to do the next step. */}
+            {/* A run with no files draws no disclosure: it would open to nothing. While the row stands in, the files
+                are not known yet, so the line is held. */}
+            {/* A row names no files, so the stand-in draws this where the panel it keeps on screen did. */}
+            {shownRunFiles((loading ? answered?.files : detail.files) ?? [], 'run').length === 0 ? null : (
             <details className="runs-detail-files">
               <summary>Files</summary>
               <RunFiles run={detail.run} files={detail.files} only="run" />
             </details>
+            )}
             </div>
           </div>
         )}

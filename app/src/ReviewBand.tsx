@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getCaptureSitting, getMatchSweep, getMatchState, getQueues, getRuns } from './server'
 import type { MatchSweep, MatchSweepDetail } from './types'
 import { usePoll } from './usePoll'
-import { Button, Money, Stat } from './kit'
+import { useRereadOnWrite } from './afterWrite'
+import { Button, Money, Sheet, Stat } from './kit'
 import { BandSheet, sheetHeading, type BandSheetData } from './ReviewBandSheet'
 import { roundsToNothing } from './money'
 
@@ -13,7 +14,8 @@ import { roundsToNothing } from './money'
  * `usePoll`, about 3 s while a worker reads or the reader has cards to look at, and 20 s otherwise, over the keys-scoped sweep read.
  *
  * EVERY CARD IN SCOPE LANDS IN EXACTLY ONE COUNT. The server splits the unanswered ones (matched, paid, unread, unhinted);
- * a card that also has an open review row counts only in "waiting for you".
+ * a card that also has an open review row counts only in "waiting for you". Two kinds are in no count, and the health line
+ * names both: a free answer banked for a card that is not identified yet, and a set-aside card with no product.
  *
  * IT HOLDS ITS LOADED SIZE FROM THE FIRST PAINT (D313): the four figures sit in equal columns with the number above the
  * label, so a figure gaining a digit moves nothing; the health line and the press row always take their room. */
@@ -25,7 +27,7 @@ const COUNTS = [
   ['you', 'Waiting for You'],
 ] as const
 
-/* THREE COUNTS ABOVE ZERO AND THE SET-NAMED LINE OPEN A SHEET (`ReviewBandSheet.tsx`); "waiting for you" opens nothing, so it stays plain
+/* THREE COUNTS ABOVE ZERO AND THE SET-ASIDE, NOT-FILED AND SET-NAMED PARTS OF THE HEALTH LINE OPEN A SHEET (`ReviewBandSheet.tsx`); "waiting for you" opens nothing, so it stays plain
    (Review's rail is its list). A sheet's rows are a snapshot taken at open: `sigOf` is the signature of what the band counts now, so
    the sheet can tell when the count has moved. Its title count follows the band's live figure (D313's one exception). */
 
@@ -36,8 +38,11 @@ export function ReviewBand({
   rate,
   busy,
   onRead,
+  onSetup,
+  onOpenRuns,
 }: {
-  /** The cards a paid press would buy: captured, photographed, no identification, unclaimed. */
+  /** Every card that waits to be read: captured, photographed, no identification. The ones a run
+   *  holds are in it; the press leaves them out. */
   readonly waiting: readonly string[]
   /** The keys a selection handed to Review names, or null. */
   readonly carried: readonly string[] | null
@@ -48,6 +53,10 @@ export function ReviewBand({
   readonly busy: boolean
   /** Starts the paid look over exactly these keys. */
   readonly onRead: (keys: readonly string[]) => Promise<void>
+  /** Opens the place that holds Prepare, for the health line's "Needs setup". */
+  readonly onSetup: () => void
+  /** Opens the runs sheet, where a stopped run's cards are released. */
+  readonly onOpenRuns: () => void
 }) {
   /* undefined until the sitting answers: the band reads no scope before it knows which one it is. */
   const [sitting, setSitting] = useState<readonly string[] | null | undefined>(undefined)
@@ -93,7 +102,8 @@ export function ReviewBand({
     isLive: (answer) => {
       const left = (answer.paid ?? 0) + (answer.unread ?? 0)
       /* A reader that is switched on, set up, able to run and has cards it has not looked at is about to move the counts: keep the live pace. */
-      if (answer.running || (answer.on && answer.blocked == null && !needsSetup && (answer.unread ?? 0) > 0) || (pressed.current && runLive.current)) {
+      const reading = answer.on && answer.blocked == null && !needsSetup && answer.down !== true && answer.fault === undefined
+      if (answer.running || (reading && (answer.unread ?? 0) > 0) || (pressed.current && runLive.current)) {
         last.current = { left, alike: 0 }
         return true
       }
@@ -105,6 +115,8 @@ export function ReviewBand({
     enabled: keys !== null,
     restartKey: keys === null ? null : keys.join(','),
   })
+  /* A Start or a release in the runs sheet moves what is held: the band reads again at once (D73). */
+  useRereadOnWrite(async () => refresh())
 
   /* Open review rows in scope; with no named scope every open row counts. A card with one counts here and nowhere else.
      The parent's own queue read is the answer (`reviewKeys`), so a visit and an answered card cost no read here. Only the
@@ -151,19 +163,49 @@ export function ReviewBand({
     unread: sweep?.unread ?? 0,
     you: reviewing?.length ?? 0,
   }
-  const left = figures.paid
+  /* The figure keeps every waiting card. The press counts and sends only the ones no run holds. */
+  const free = useMemo(() => {
+    const held = new Set(sweep?.held_keys ?? [])
+    return (sweep?.paid_keys ?? []).filter((key) => !held.has(key))
+  }, [sweep])
+  const left = free.length
   const about = rate === null ? null : rate * left
-  const parts: string[] = []
+  /* WHY THE FIGURE AND THE PRESS DIFFER, or why there is no press at all: a held card is being read now, or its run
+     stopped and the hold waits for a release. The second is its own press, to where the release is. */
+  const stuck = loaded ? (sweep.stuck_keys?.length ?? 0) : 0
+  /* THE CAUSE OF A STOP IS BEHIND A PRESS: written out, it wraps the line past the room the band holds. */
+  const stopped = loaded && sweep.blocked == null && !needsSetup && sweep.on && sweep.down !== true ? sweep.fault : undefined
+  /* A fault that names games stops their cards only: the reader goes on with the other games. */
+  const stoppedGames = stopped === undefined ? undefined : sweep?.fault_games
+  const setup = loaded && (sweep.blocked != null || needsSetup)
+  const reader: string[] = []
   if (loaded) {
-    if (sweep.blocked != null || needsSetup) parts.push('Needs setup')
-    else if (sweep.running) parts.push('Matching now')
-    if (sweep.aside > 0) parts.push(`${sweep.aside} set aside`)
+    if (setup) reader.push('Needs setup')
+    /* Both clear by themselves: the server starts a reader that is not running, and a stopped one tries again. */
+    else if (sweep.on && sweep.down === true) reader.push('Free reader not running, starting again')
+    else if (stopped !== undefined && stoppedGames === undefined) reader.push('Stopped, trying again')
+    else {
+      if (sweep.running) reader.push('Matching now')
+      if (stoppedGames !== undefined) reader.push(`${stoppedGames} matching stopped, trying again`)
+    }
   }
+  const reading = loaded ? (sweep.paid_keys?.length ?? 0) - left - stuck : 0
+  const aside = loaded ? sweep.aside : 0
   const unhinted = loaded ? (sweep.unhinted ?? 0) : 0
-  const health = parts.length === 0 ? null : parts.join(', ')
+  const unadopted = loaded ? (sweep.unadopted ?? 0) : 0
+  /* The cause as it stood when pressed (D313); it outlives the close for the leave beat. */
+  const [why, setWhy] = useState<{ open: boolean; cause: string; games?: string }>({ open: false, cause: '' })
+  /* THE PARTS OF THE LINE THAT ARE PRESSES: each names cards, so each opens its sheet. */
+  const presses = (
+    [
+      ['aside', aside],
+      ['unadopted', unadopted],
+      ['unhinted', unhinted],
+    ] as const
+  ).filter(([, n]) => n > 0)
 
-  /* THE SHEETS. One read when a count is pressed, one more on "Show it again", and none when the poll ticks (D313). Matched rows
-     leave out a card that also waits on a review row, as the figure does. */
+  /* THE SHEETS. One read when a count is pressed, one more on "Show it again" or after a price list is fetched, and none when
+     the poll ticks (D313). Matched rows leave out a card that also waits on a review row, as the figure does. */
   const [sheet, setSheet] = useState<(BandSheetData & { sig: string; on: boolean }) | null>(null)
   const [shown, setShown] = useState(false)
   const [again, setAgain] = useState(false)
@@ -172,24 +214,29 @@ export function ReviewBand({
     if (answer === null) return ''
     if (kind === 'paid') return (answer.paid_keys ?? []).join(',')
     if (kind === 'matched') return (answer.matched_keys ?? []).filter((key) => !inReview.has(key)).join(',')
-    return String(kind === 'unread' ? (answer.unread ?? 0) : (answer.unhinted ?? 0))
+    return String(answer[kind] ?? 0)
   }
-  const openSheet = async (kind: MatchSweepDetail) => {
-    setShown(true)
+  /* The sheet's one read. It opens nothing and writes nothing over another count's sheet, so one that answers after
+     the person has closed the sheet, or opened another, moves nothing. */
+  const readSheet = async (kind: MatchSweepDetail) => {
     setAgain(true)
-    if (sheet === null || sheet.kind !== kind) setSheet({ kind, cards: null, failed: false, sig: '', on: false })
     try {
       const answer = await getMatchSweep([...(keys ?? [])], kind)
       /* The box number is the key's own first part: the wire need not repeat it. */
       const cards = (answer.cards ?? [])
         .filter((card) => kind !== 'matched' || !inReview.has(card.key))
         .map((card) => ({ ...card, box: Number(card.key.split('/')[0]) }))
-      setSheet({ kind, cards, failed: false, sig: sigOf(kind, answer), on: answer.on })
+      setSheet((now) => (now !== null && now.kind !== kind ? now : { kind, cards, failed: false, sig: sigOf(kind, answer), on: answer.on }))
     } catch {
-      setSheet((now) => (now !== null && now.kind === kind && now.cards !== null ? now : { kind, cards: null, failed: true, sig: '', on: false }))
+      setSheet((now) => (now !== null && (now.kind !== kind || now.cards !== null) ? now : { kind, cards: null, failed: true, sig: '', on: false }))
     } finally {
       setAgain(false)
     }
+  }
+  const openSheet = async (kind: MatchSweepDetail) => {
+    setShown(true)
+    if (sheet === null || sheet.kind !== kind) setSheet({ kind, cards: null, failed: false, sig: '', on: false })
+    await readSheet(kind)
   }
   const moved = sheet !== null && sheet.cards !== null && sheet.sig !== sigOf(sheet.kind, sweep)
   const press = (kind: 'matched' | 'paid' | 'unread') => ({
@@ -198,11 +245,60 @@ export function ReviewBand({
     disabled: !loaded,
   })
 
+  /* THE HEALTH LINE, in reading order, joined by one comma. A press stands right behind the words it belongs to. */
+  const line: (readonly [string, ReactNode])[] = []
+  if (reader.length > 0) line.push(['reader', reader.join(', ')])
+  if (setup) {
+    line.push([
+      'setup',
+      <button type="button" className="review-band-named" onClick={onSetup}>
+        Set Up Matching
+      </button>,
+    ])
+  }
+  if (stopped !== undefined) {
+    line.push([
+      'why',
+      <button
+        type="button"
+        className="review-band-named"
+        aria-haspopup="dialog"
+        aria-expanded={why.open}
+        onClick={() => setWhy({ open: true, cause: stopped, games: stoppedGames })}
+      >
+        Why It Stopped
+      </button>,
+    ])
+  }
+  if (reading > 0) line.push(['reading', `${reading} being read now`])
+  if (stuck > 0) {
+    line.push([
+      'stuck',
+      <button type="button" className="review-band-named" aria-haspopup="dialog" onClick={onOpenRuns}>
+        {stuck} held by a stopped run
+      </button>,
+    ])
+  }
+  for (const [kind, n] of presses) {
+    line.push([
+      kind,
+      <button
+        type="button"
+        className="review-band-named"
+        aria-haspopup="dialog"
+        aria-expanded={shown && sheet?.kind === kind}
+        onClick={() => void openSheet(kind)}
+      >
+        {sheetHeading(kind, n)}
+      </button>,
+    ])
+  }
+
   const read = async () => {
     pressed.current = true
     runLive.current = false
     last.current = { left: (sweep?.paid ?? 0) + (sweep?.unread ?? 0), alike: 0 }
-    await onRead(sweep?.paid_keys ?? [])
+    await onRead(free)
     refresh()
   }
 
@@ -222,21 +318,12 @@ export function ReviewBand({
       </div>
       <div className="review-band-foot">
         <span className="review-band-health" aria-live="polite">
-          {health}
-          {unhinted === 0 ? null : (
-            <>
-              {health === null ? null : ', '}
-              <button
-                type="button"
-                className="review-band-named"
-                aria-haspopup="dialog"
-                aria-expanded={shown && sheet?.kind === 'unhinted'}
-                onClick={() => void openSheet('unhinted')}
-              >
-                {sheetHeading('unhinted', unhinted)}
-              </button>
-            </>
-          )}
+          {line.map(([name, part], at) => (
+            <Fragment key={name}>
+              {at === 0 ? null : ', '}
+              {part}
+            </Fragment>
+          ))}
         </span>
         <span className="review-band-presses">
           <span className="review-band-slot">
@@ -262,12 +349,19 @@ export function ReviewBand({
         open={shown}
         onClose={() => setShown(false)}
         data={sheet}
-        figure={sheet === null ? 0 : sheet.kind === 'unhinted' ? unhinted : figures[sheet.kind]}
+        figure={sheet === null ? 0 : { ...figures, unhinted, unadopted, aside }[sheet.kind]}
         moved={moved}
         busy={again}
         readerOn={sheet?.on === true}
-        onAgain={() => sheet !== null && void openSheet(sheet.kind)}
+        onAgain={() => sheet !== null && void readSheet(sheet.kind)}
       />
+      <Sheet open={why.open} onClose={() => setWhy((now) => ({ ...now, open: false }))} title="Why It Stopped" icon="alert" className="review-band-sheet">
+        <p className="rbs-pointer">
+          {why.games === undefined
+            ? `The free reader stopped because ${why.cause}. The free reader tries again by itself.`
+            : `The free reader stopped matching ${why.games} cards because ${why.cause}. The free reader matches the other cards and tries these again by itself.`}
+        </p>
+      </Sheet>
     </section>
   )
 }

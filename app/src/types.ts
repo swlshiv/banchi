@@ -134,8 +134,8 @@ export type GameEntry = {
 
   /** MUST EVERY CARD OF THIS GAME NAME ITS SET BEFORE ITS EXPORT MAY BE FETCHED?
    *
-   *  `true` on a game whose whole TCGplayer category has been weighed and found too close
-   *  to the transport's own ceiling to widen into on a guess. D76 scopes an export to the
+   *  `true` on a game whose whole TCGplayer category has been weighed and found too wide
+   *  to widen into on a guess. D76 scopes an export to the
    *  sets the run's cards name and widens the moment they stop agreeing, so on such a game
    *  ONE unhinted card is the whole difference between a narrow fetch and a refused one.
    *  `server/pipeline_routes.py:_scope_for_run` refuses that run; this flag is why.
@@ -153,7 +153,7 @@ export type GameEntry = {
   /** What this game's whole category weighs, where anyone has measured it. Bytes, or absent.
    *
    *  The evidence for the flag above, carried so a sentence can quote a figure instead of
-   *  an adjective: Pokemon is 32,629,598 B, 97% of the 32 MB the download is refused past,
+   *  an adjective: Pokemon measured 32,629,598 B
    *  against 238,482 B for one set. Absent means nobody has weighed it — never zero. */
   export_category_bytes?: number
 
@@ -439,6 +439,10 @@ export type InventoryCard = {
    *  it became. Absent on a route mock and null on every other card. */
   moved_to?: string | null
 
+  /** On a tombstone with a `moved_to`: `"box/index"` where the card stands now, however many moves
+   *  on. Null where the links lead to no card. Absent on a route mock. */
+  stands_at?: string | null
+
   /** THE CATALOGUE'S OWN SET (D213), ALREADY ON THIS WIRE AND NEVER TYPED HERE UNTIL NOW.
    *  `server/capture_server.py:_card_row` and `do_inventory` both ship `asdict(card)`
    *  raw — `store/master.py:Card.set_name` has carried this field since schema 8, and it
@@ -653,6 +657,8 @@ export type Listing = {
   at: string | null
   staged_at: string | null
   live_as_of: string | null
+  /** When a box release last lowered `live` after that reading. `cardState.ts` `figureWrittenAt`. */
+  released_at?: string | null
   /** Copies sold HERE since `live_as_of`. A delta this store made, never a reading — see the
    *  block above. `reconcile --live` clears it when it adopts a reading taken after them. */
   sold_here: number
@@ -751,6 +757,8 @@ export type QueueRead = {
   /** The free reader's top pick, present only on a card it did not accept, whose paid answer is
    *  held here. Absent on every other entry. */
   matcher_pick?: { name: string | null; number: string | null; set: string | null; reason: string } | null
+  /** True when the free reader named the card: it matched a picture and read no number. Absent otherwise. */
+  free_reader?: boolean
 }
 
 /** One card waiting for a human. `store/queues.py:QueueEntry`, minus the two Python
@@ -797,6 +805,8 @@ export type QueueEntryWire = {
   place?: Place
   cid?: string | null
   capture_id?: string | null
+  /** DECORATED BY THE ROUTE on a `free_reader_disagrees` entry: what the card is filed as now. */
+  filed?: { name: string | null; number: string | null; printed_total: string | null } | null
 }
 
 /** `GET /queues`. Both queues, each already in `store/queues.py:sort_key` order. */
@@ -999,6 +1009,9 @@ export type DepartedCard = {
   left_at: string | null
   how: 'sold' | 'retired'
   box: number
+  /** The box's own never-reused id (D145): a number is handed to a later box. Null on a record
+   *  buried before the line carried it. */
+  bid?: number | null
   index: number
   box_name: string | null
   name: string | null
@@ -1047,6 +1060,8 @@ export type PhotoReclaimResult = {
   bytes: number
   keys: string[]
   already_reclaimed: number
+  /** Records whose photograph could not be read, so it was kept: no digest, no delete. */
+  unreadable?: string[]
 }
 
 /** Copies at each TCGplayer stage. Stages sitting at zero are omitted rather than sent as 0,
@@ -1197,6 +1212,9 @@ export type RetireResult = {
   /** What an undo of THIS call would put the card back to, or null when there is none. */
   restores_to: string | null
 
+  /** The name Inventory holds for the card, or null where it holds none. Optional: an older server sends none. */
+  name?: string | null
+
   /** Only on a `master_set` retirement: whether its live copy can come off TCGplayer. Null when
    *  the server could not read the state (the card's own GET says it again). */
   take_off?: MasterTakeOff | null
@@ -1238,6 +1256,10 @@ export type OwedTakeOff = MasterTakeOff & {
   /** The card at that position, which a press aims at. */
   cid?: string | null
 }
+
+/** One held card still for sale (`GET /pipeline/sends/owed`): the next send takes its copies off.
+ *  `copies` is the store's last reading of what is live; the send sizes the take-off off its own. */
+export type HeldTakeOff = { sku: string; name: string; copies: number }
 
 /** What `POST /inventory/<box>/<index>/take-off` answers: the card's state, and the receipt when a row went. */
 export type MasterTakeOffAnswer = { take_off: MasterTakeOff; send?: SendSummary }
@@ -1338,6 +1360,9 @@ export type StandDownResult = {
    *  `undone` under the same name, so one client shape reads either route. */
   undone: boolean
 
+  /** The name Inventory holds for the card, or null where it holds none. Sent on the recording direction only. */
+  name?: string | null
+
   /** The reason recorded, echoed back — on the reversal it is the reason being withdrawn. */
   reason: StandDownReason | null
 
@@ -1361,6 +1386,10 @@ export type AnswerResult = {
 
   /** What an undo of THIS call would put back, or null when it would be refused. */
   restores_to: AnswerOrigin | null
+
+  /** The name Inventory holds for the card after this call, or null where it holds none. Optional: an older
+   *  server sends none. */
+  name?: string | null
 }
 
 /** `POST /inventory/<box>/<index>/correct`, both directions (D252).
@@ -1469,6 +1498,8 @@ export type GroupAnswerRow = {
   restores_to: AnswerOrigin | null
   review_cleared: boolean
   parked_cleared: boolean
+  /** The name Inventory holds for the card after the answer, or null where it holds none. */
+  name?: string | null
 }
 
 /** What `POST /review/group-answer` answers. One direction only — the reversal is the
@@ -1855,29 +1886,6 @@ export type SectionDetail = {
   div?: string | null
 }
 
-/** What `POST /boxes/<box>/sections/move` answers (D264): the move's id for Undo, the
- *  physical instruction, and both boxes as `GET /boxes` draws them. */
-export type SectionMoveResult = {
-  move: string
-  box: number
-  to_box: number
-  /** The box a split made, or null. */
-  created: number | null
-  moved: number
-  /** Each moved section's new ordinal in the destination. */
-  landed: number[]
-  receipt: {
-    heading: string
-    steps: string[]
-    renumbered: string[]
-    /** How many moved cards open orders are owed, as a sentence, or null for none. */
-    owed: string | null
-    /** Which section the next capture joins, for each box whose last section moved. */
-    next_capture: string[]
-  }
-  boxes: BoxRecord[]
-}
-
 /** What `POST /boxes/sections/move-batch` answers (D264, the Map's edit-mode Confirm,
  *  2026-09-26): the whole draft's one move id for Undo, one combined physical instruction,
  *  and every box the draft touched, as `GET /boxes` draws them. `created` is the box a split
@@ -1935,25 +1943,6 @@ export type MoveBatchStep = SectionMoveBatchStep | RangeMoveBatchStep
 export type SectionMoveBatchInput = {
   digests: Record<string, string>
   moves: readonly MoveBatchStep[]
-}
-
-/** Where a section move lands: in front of a section of `toBox`, or at its near end (null). */
-export type SectionMoveTarget = {
-  toBox: number | 'new'
-  before: number | null
-  /** `toBox`'s `layout_token` as the map drew it: the server refuses a drop onto sections that
-   *  changed since (409 `section_gone`). Omitted for a new box. */
-  layoutToken?: string
-}
-
-/** Where a card or a range lands (D264): in front of a card of `toBox` (its stored index),
- *  or after the last card of one of its sections. */
-export type CardMoveTarget = {
-  toBox: number
-  beforeCard: CardAim | null
-  sectionEnd: number | null
-  /** `toBox`'s `layout_token` as the map drew it (see `SectionMoveTarget`). */
-  layoutToken?: string
 }
 
 /** What `POST /boxes/sections/undo` answers. */
@@ -2147,6 +2136,7 @@ export type RunPhase =
   | 'emit'
   | 'reconcile'
   | 'done'
+  | 'failed'
 
 /* ------------------------------------------------------------------- pricing (D86)
  *
@@ -2350,35 +2340,10 @@ export type RealizedPayload =
  *  concatenated (D278) — one range per call, one range on screen at a time. */
 export type HoldingsRange = 'month' | 'quarter' | 'semiannual' | 'annual'
 
-/** ONE BUCKET OF ONE SKU'S HOLDING. `value` is `market` times the SKU's TODAY quantity —
- *  never a past quantity, this store keeps none. `gap_before` is computed from the
- *  immediately preceding STORED point, never the calendar day before it: true means this
- *  point does not continue from the last one, and a screen must break its drawn line there,
- *  never interpolate. A `null` `value` is a real day the source answered with nothing — never
- *  a zero, never plotted. */
-export type HoldingsPoint = {
-  start: string
-  market: string | null
-  quantity: number
-  value: string | null
-  gap_before: boolean
-}
-
-/** ONE SKU'S SERIES over the requested range. `points` is ascending, oldest first.
- *  `latest_value` is null when every point is unpriced — never a zero. */
-export type HoldingsSeries = {
-  sku: string
-  name: string
-  quantity: number
-  latest_value: string | null
-  points: HoldingsPoint[]
-}
-
 /** ONE CALENDAR START'S PORTFOLIO TOTAL — an honest PARTIAL sum, never a rollup. It sums
  *  only the SKUs actually priced at this exact date; `priced_names` and `unpriced_names`
  *  state the coverage beside the figure so a smaller later total is never read as a loss.
- *  NEVER RECOMPUTE THIS BY SUMMING `HoldingsSeries[].points` — that second total could drift
- *  from the server's own partial-coverage sum, which is the only total this route offers. */
+ *  The server's partial-coverage sum is the only total this route offers. */
 export type HoldingsTotal = {
   start: string
   value: string
@@ -2411,7 +2376,9 @@ export type HoldingsValuePayload = {
    *  out of this change's fence. */
   at: string
   on_hand_names: number
-  series: HoldingsSeries[]
+  /** The whole held shelf at each SKU's newest price, the same for every range. `oldest` is the
+   *  date of the oldest price used, or null when no held SKU has one. */
+  headline: { value: string; priced_names: number; oldest: string | null }
   totals: HoldingsTotal[]
   unmarked: { names: number }
   sealed_excluded: { names: number; reason: string }
@@ -2960,6 +2927,25 @@ export type RunFile = {
   is_import: boolean
 }
 
+/** A run that holds cards a re-check counted, with how many of its cards the count holds. */
+export type MovedRun = RunSummary & { left: number }
+
+/** A re-check's answer. `counts` is what the command counted, null where it printed none. `left` and
+ *  `runs` answer a write. `lost` counts the cards held in Review because the typed-prices file is lost.
+ *  `no_export` counts the cards with no export for their game, and names the runs to fetch one from.
+ *  `stopped` says that no export at all could be read, so the pass ended there. */
+export type RefreshAnswer = {
+  ok: boolean
+  exit_code: number
+  wrote: boolean
+  console: string
+  counts?: { touched: number; refreshed: number; resolved: number } | null
+  left?: number
+  runs?: MovedRun[]
+  lost?: { held: number; message: string }
+  no_export?: { total: number; runs: MovedRun[]; stopped: boolean }
+}
+
 export type RunSummary = {
   run: string
   path: string
@@ -2967,6 +2953,9 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
+  /** Whether a claim of this run still holds cards: it can be released. Said of a send with no usable reply,
+   *  of expired answers and of a run with no card list; absent or false elsewhere. */
+  claim_held?: boolean
   /** How many cards' send got no usable reply and are not held for it: the run may be billed for them. */
   may_be_billed?: number
   /** Of those, how many have no answer saved, were released by the operator and no resume has taken up. */
@@ -3026,6 +3015,55 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
+  /** How many boxes the run's cards stand in now, sent for a run with no scope box where that is more
+   *  than one. */
+  boxes?: number
+  /** The places of the cards this run's read retired as empty slots, and their names by place. */
+  retired_empty?: string[]
+  retired_cids?: Record<string, string>
+  /** The places of this run's cards that still wait for a read, on a run that may ask for one. Null where the
+   *  server does not know, and on every other run. Optional because an older server sends no key. */
+  to_identify?: string[] | null
+  /** Cards this run answered, which picking it as a selection takes, a card that failed before the join
+   *  included. Null where the run has no answers file. */
+  answered?: number | null
+  /** Cards of a press that ended with nothing sent, which picking the run takes. Null for every other run,
+   *  and for one that sent nothing and recorded no cards (`phase` is `failed`). */
+  nothing_sent?: number | null
+  /** The read started, holds no answers, and may be billed: picking the run is refused. */
+  answers_not_in?: boolean
+  /** What was raised or printed where a run that sent nothing ended (`phase` is `failed`), and the
+   *  sentence the screen says for it. */
+  failed_reason?: string | null
+  failed_sentence?: string | null
+  /** Whether a collect can move this run now. False where only an unconfirmed send's claim holds it open,
+   *  and while another process reads it. */
+  collectable?: boolean
+  /** A read the app did not start is still going on this run. */
+  read_elsewhere?: boolean
+  /** Whether a sent batch has answers no save has written. */
+  answers_pending?: boolean
+  /** How many of the run's cards a batch holds, and how many a save has written an answer for. */
+  batched?: number | null
+  saved_answers?: number | null
+  /** When the collect now running was pressed; null or absent where none is. */
+  collecting_since?: string | null
+  /** A collect was pressed and ended before the answers were saved. */
+  collect_stopped?: boolean
+  /** The answers are older than the service keeps them, so there is nothing to collect. */
+  answers_expired?: boolean
+  /** A sent run that recorded no card list, so its answers cannot be collected. */
+  no_card_list?: boolean
+  /** How many of the run's cards were never sent: a collect leaves them waiting. Null or absent where the
+   *  run did not record it. */
+  unsent?: number | null
+  /** Cards whose send got no reply, released since and in no later batch: a collect leaves them waiting
+   *  too, and they may be billed. */
+  billed_waiting?: number
+  /** Cards a collect gave back to waiting with no answer. */
+  left_waiting?: number
+  /** Whether a paid press now would read with the model that read this run. Absent counts as true. */
+  current_model?: boolean
   /** What the model read, and what that cost.
    *
    *  `cost_usd` IS THE SERVER'S AND IS NEVER DERIVED HERE. `identify/cost.py` holds the only
@@ -3068,6 +3106,9 @@ export type RunDetail = RunSummary & {
   console: string
   files: RunFile[]
   manifest: Record<string, unknown>
+  /** Cards of this run it did not send, because their answers were saved before it. Null where the run
+   *  cannot say. */
+  already_answered?: number | null
 }
 
 /** What a run WOULD cost. Free, and creates no run directory at all — `identify --dry-run`
@@ -3112,28 +3153,42 @@ export type MatchSweep = {
   matched_here?: number
   /** Only on the keys-scoped read: named cards that wait for a paid look (tried by the free reader, not accepted, not set aside). */
   paid?: number
-  /** Only on the keys-scoped read: the named keys counted in `paid`. A paid press sends these and no others. */
+  /** Only on the keys-scoped read: the named keys counted in `paid`. A paid press sends no other card. */
   paid_keys?: string[]
+  /** Only on the polled keys-scoped read: the `paid_keys` a run holds. They stay in `paid`, and no press sends them. */
+  held_keys?: string[]
+  /** Only on the polled keys-scoped read: the `held_keys` whose run has stopped. They wait for a release. */
+  stuck_keys?: string[]
   /** Only on the keys-scoped read: the named keys that carry a free-reader row. `matched_here` is its length. */
   matched_keys?: string[]
   /** Only on the keys-scoped read: named Pokemon cards with no set hint. No reader can read them yet, so they are in no other count. */
   unhinted?: number
   /** Only on the keys-scoped read: named cards the free reader has not looked at yet (not set aside). */
   unread?: number
+  /** Only on the keys-scoped read: switched on, and no watcher runs. */
+  down?: boolean
+  /** Only on the keys-scoped read: what stopped the last read, in words that read after "because". */
+  fault?: string
+  /** Only on the keys-scoped read: the games whose cards alone `fault` stops. Absent, it stops the reader. */
+  fault_games?: string
+  /** Only on the keys-scoped read: named cards the reader matched that are not identified yet. */
+  unadopted?: number
   /** Only on the keys-scoped read: the watcher's state file names a worker. */
   worker?: boolean
-  /** Cards the reader set aside for crashing it alone: out of the free queue, never paid. */
+  /** Cards the reader set aside for a fault in their own photograph or data: out of the free queue, never paid. On the
+   *  keys-scoped read it counts a card that keeps its product too. */
   aside: number
   /** Only with `detail=`: the rows of that one count, in position order (`MatchSweepCard`). */
   cards?: MatchSweepCard[]
 }
 
 /** The counts the band's sheets open, and the `detail=` value that names each. */
-export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted'
+export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted' | 'unadopted' | 'aside'
 
 /** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`): the box name and the slot only, never a layout walk.
  *  `code` and `candidates` ride a paid row (null code: a mark made before reasons were kept); `name`, `set`, `number` and
- *  `accept` ride a matched row. */
+ *  `accept` ride a matched row and an unadopted one, and `game` (its name on screen) and `game_id` an unadopted one;`cause` ("" where none was kept), `has_product` and the card's own
+ *  `name`, `set` and `number` ride a set-aside one. */
 export type MatchSweepCard = {
   key: string
   box: number
@@ -3148,6 +3203,12 @@ export type MatchSweepCard = {
   set?: string
   number?: string
   accept?: string
+  game?: string
+  game_id?: string
+  /** `unadopted` only: today's whole price list of the card's game is on this Mac, so no fetch is offered. */
+  list_here?: boolean
+  cause?: string
+  has_product?: boolean
 }
 
 /** `GET /pipeline/match`: is the free reader prepared, and is a Prepare running. Free; the server
@@ -3164,6 +3225,8 @@ export type MatchState = {
   /** Stock photos read, printings with none, and sets covered. Absent until an index exists. */
   fingerprints?: number
   no_image?: number
+  /** Printings whose stock photo could not be read; they are asked again by themselves. */
+  unreadable?: number
   sets?: number
   running: boolean
   /** The reader's runtime cannot load, so Prepare is refused (409 runtime_missing). */
@@ -3174,6 +3237,10 @@ export type MatchState = {
     done: number
     total: number
     message: string
+    /** How many sets' card lists a finished Prepare could not read. Another press may read them. */
+    unresolved?: number
+    /** The sets not found in the card catalog by name, so their cards are not matched. */
+    absent?: string[]
   } | null
   /** Where the model file is fetched from, so the screen can say so before anything downloads. */
   model_url: string
@@ -3219,6 +3286,10 @@ export type SubmissionClaim = {
   sample: string[]
   capture_dir: string | null
   holder_alive: boolean
+  /** The run offers a Collect now: collect before a release. */
+  collectable?: boolean
+  /** A Collect of this run is running. */
+  collecting?: boolean
   /** True where no send of these cards was taken, so a release buys nothing twice. Absent reads false. */
   nothing_bought?: boolean
 }
@@ -3230,7 +3301,12 @@ export type SubmissionClaim = {
 export type SubmissionClaims = {
   claims: SubmissionClaim[]
   counts: { claims: number; keys: number; stale: number }
+  /** Live claims the server cannot read. Each blocks every press until released. Absent from an older server. */
+  unreadable?: UnreadableSubmission[]
 }
+
+/** A live claim the server cannot read. Only its indexed facts survive. */
+export type UnreadableSubmission = { key: string; run: string | null; started_at: string; holder_alive?: boolean }
 
 /** What a release did. `released: false` is an ordinary answer and not a failure — the claim
  *  was already released, which is what a replayed request and a stale screen both land on. */
@@ -3338,6 +3414,8 @@ export type RunPreflight = {
   ok: boolean
   exit_code: number
   selection: RunSelection
+  /** The position keys of the cards this quote counted. The press sends these and no others. */
+  keys: string[]
   /** What this press is over, in words, composed by the server so the report, the refusals and
    *  this screen cannot describe one press three ways. */
   sentence: string
@@ -3391,6 +3469,10 @@ export type RunStepResult = {
   step: 'join' | 'emit' | 'reconcile'
   run: string
   console: string
+  /** A refusal's own line for the screen, drawn in plain view. Null where the command's words stay in `console`. */
+  sentence?: string | null
+  /** A compare that ran and found mismatches. `ok` is false then too. */
+  differences?: boolean
   dry_run: boolean
   files: RunFile[]
   summary: RunSummary
@@ -3523,12 +3605,9 @@ export type ExportFetched = {
  *  MEASURED, NEVER ESTIMATED — the only thing that can size an export is an export, so this is
  *  null until the game has been fetched once at a scope that covers what is being asked for.
  *
- *  WHY IT IS ON THE WIRE AT ALL. `server/tcg_export.py:MAX_BYTES` is 32 MB and the fetch
- *  refuses past it. Measured 2026-09-12, the whole Pokemon category is 32,629,598 B —
- *  **97.24% of that cap**, 903 KB of headroom — against 238,482 B for the one set the owner's
- *  543 Pokemon cards all name. So a D76 widening is a 137x change in what comes back and lands
- *  two per cent short of a hard refusal, which is not a thing an operator should discover by
- *  pressing. `widened` says whether the figure is the WIDE one: a narrow reading drawn beside a
+ *  WHY IT IS ON THE WIRE AT ALL. `server/tcg_export.py:MAX_BYTES` is the size the fetch is
+ *  refused past. A D76 widening on Pokemon is a 137x change in what comes back (D166), which is
+ *  not a thing an operator should discover by pressing. `widened` says whether the figure is the WIDE one: a narrow reading drawn beside a
  *  widened scope is a measurement of a different request, and saying so is the difference
  *  between a preview and a reassurance. */
 export type ExportWidth = {
@@ -4113,18 +4192,6 @@ export type ClosedLine = { source: string; number: string; sku: string }
  *  true when the store already has that order, so only its refresh failed. */
 export type UnreadOrder = { source: string; number: string; reason: string; held?: boolean; remedy?: string }
 
-/** `POST /orders/reconcile-backlog` preview (`{preview: true}`) — `writes_nothing`, exactly as
- *  `POST /orders/fetch`'s own preview carries it. `breakdown` is grouped by the feed's own
- *  status string, largest first — the whole safety this route offers, since the predicate
- *  itself cannot tell a two-year-old order from a live one sharing its cutoff and its
- *  zero-recorded shape. */
-export type ReconcileBacklogPreview = {
-  cutoff: string
-  total: number
-  breakdown: { status: string | null; count: number }[]
-  writes_nothing: true
-}
-
 /** `POST /orders/reconcile-backlog` press. `closed` is exactly what `reopenLines` takes, so
  *  the receipt's undo needs no new mechanism. `reason` is always `shipped_elsewhere` — this
  *  route never asks for one. */
@@ -4643,11 +4710,8 @@ export type MarkdownSummary = {
   source: string | null
   skus: number
   files: string[]
-  /** What TCGplayer is holding staged for this markdown, or null for nothing sent.
-   *
-   *  IT IS ON THE SUMMARY SO A RELOAD HAS A WAY BACK. The push is a server write, and without
-   *  it on the list an operator who pushed and then reloaded would have rows staged at
-   *  TCGplayer with no control in this app able to publish them. */
+  /** The send's receipt for this markdown, or null for nothing sent. `published_at` is set once
+   *  it is live. */
   pushed?: MarkdownPush['pushed'] | null
 }
 
@@ -4885,7 +4949,7 @@ export type SendSummary = {
    *  card offers it again at the figure TCGplayer shows now (`price` is the one the button named).
    *  A listing row (new copies) is left out the same way and holds `copies`: it needs the run to go again. */
   prices_left: (
-    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' }
+    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' }
     | {
         sku: string
         name: string
@@ -4919,8 +4983,13 @@ export type SendSummary = {
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
   gone: string[]
   trimmed_copies: number
-  /** Copies this press took off TCGplayer for cards the owner holds (a negative row). 0 when none. */
+  /** Copies this press took off TCGplayer (a negative row), for cards the owner holds or for one
+   *  master-set pull. 0 when none. */
   taken_off: number
+  /** True when the take-off is a master-set pull's: its card was retired, and is not held. */
+  master_set_pull?: boolean
+  /** True when a check found one of those take-offs still for sale. */
+  take_lapsed?: boolean
   accepted: number | null
   /** Rows TCGplayer's own count turned away. The screen never says more went live than it took. */
   turned_away: number
@@ -4932,6 +5001,12 @@ export type SendSummary = {
   held: boolean
   /** Copies "Take them back" would return now. 0 until a live check has run past the wait. */
   takeable: number
+  /** Copies the check counts as sold because they sit in shipped orders with no pull recorded here,
+   *  and those orders: `names` is the cards on each. Absent where none. */
+  sold_unpulled?: number
+  sold_unpulled_orders?: { key: string; buyer: string | null; names: string[]; copies: number }[]
+  /** A missing copy waits on an order fetch, so none of it is offered back yet. */
+  awaiting_order_read?: boolean
   /** When taking these back becomes possible, while a check past the wait has not run yet. */
   take_back_after: string | null
   files: string[]
@@ -5053,7 +5128,7 @@ export type SalesFacts = {
 
 /** One step of the price refresh, as `inventory/price-refresh.json` records it. `last_ok_at` is the
  *  time "Prices as of" keeps drawing while a later try fails. */
-export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string }
+export type RefreshStep = { at: number; ok: boolean; last_ok_at?: number; message?: string; code?: string; fetched?: string }
 
 /** `GET /pipeline/prices/refresh`: where "Refresh now" is, and the note of how the last one ended. */
 export type PricesRefreshState = {
@@ -5062,16 +5137,23 @@ export type PricesRefreshState = {
   done: number
   total: number
   note: { at?: number; ok?: boolean; code?: string; message?: string; skipped?: { at: number; message: string; busy?: boolean }; steps?: Record<string, RefreshStep | undefined> } | null
+  /** Set where the server's last press was turned away: the note's own copy may be dropped by then. */
+  skipped?: { at: number; message: string }
 }
 
 /** `GET /pipeline/price-facts?sku=`: everything the product sheet says about one card's prices and
- *  sales, from local files. `days` are the newest 30: date, units, sales, low, high, market. */
+ *  sales, from local files. `days` are the newest 30: date, units, sales, low, high, market.
+ *  `market_now` is the newer of the reading and the archive, the figure price-now gives, and
+ *  `market_now_at` and `market_now_source` date it. */
 export type PriceFacts = {
   sku: string
   name: string | null
   at: number | null
   through: string | null
   prices: { market: string; low: string | null; low_with_shipping: string | null; direct_low: string | null } | null
+  market_now: string | null
+  market_now_at: number | null
+  market_now_source: 'archive' | 'live' | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
   days: [string, number, number, string | null, string | null, string | null][]
   /** The card's sales history was read, so no day with a sale means none sold. Absent on an older server. */
@@ -5083,7 +5165,10 @@ export type PriceFacts = {
  *  only `no_history` means the card has none, `unreadable` is a read the mirror or network
  *  refused, and `failed` counts chunks that raised. */
 export type TrendsPreloadNote = {
+  /** What a saved strip's age is judged against: the last whole read that saved one. */
   at: number
+  /** When the read these counts describe ran. A note saved before this field has `at` alone. */
+  read_at?: number
   ok: boolean
   asked: number
   read: number
@@ -5104,7 +5189,7 @@ export type MixCard = {
   set: string
   rarity: string
   finish: string
-  state: 'Sold' | 'On hand' | 'Not listed yet'
+  state: 'Sold' | 'On hand' | 'Not matched yet'
   box: string
   capturedWeek: string | null
   soldWeek: string | null

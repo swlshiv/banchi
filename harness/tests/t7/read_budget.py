@@ -358,7 +358,8 @@ BUDGET = {
     '/pipeline/price-now': {"status": 200, 'sql': 23, 'json_loads': 4, 'store_read': 2},
     '/pipeline/trends-saved': {"status": 200},
     '/pipeline/movers': {"status": 200, 'sql': 11, 'json_loads': 1, 'store_read': 1},
-    '/pipeline/price-facts': {"status": 200, 'sql': 12, 'json_loads': 13, 'store_read': 1},
+    # sql 13: a SKU with no saved strip reads the price archive once for one (`_archive_strip`).
+    '/pipeline/price-facts': {"status": 200, 'sql': 13, 'json_loads': 13, 'store_read': 1},
     '/pipeline/prices/refresh': {"status": 200},
     '/pipeline/holdings-value': {"status": 200, 'sql': 25, 'json_loads': 150, 'store_read': 1},
     '/pipeline/submissions': {"status": 200, 'sql': 11, 'store_read': 1},
@@ -395,7 +396,8 @@ BUDGET = {
     '_RUN_TRENDS_RE': {"status": 200, 'sql': 10, 'store_read': 1},
     '_PRODUCT_REALIZED_RE': {"status": 200},
     '_PRODUCT_HISTORY_RE': {"status": 409, 'sql': 16, 'json_loads': 153, 'store_read': 1},
-    '_RUN_SCOPE_RE': {"status": 200},
+    # One store read: each card's game and set as it claims them now, so the preview and the fetch ask for the same ones.
+    '_RUN_SCOPE_RE': {"status": 200, 'sql': 10, 'store_read': 1},
     '_RUN_ITEM_RE': {"status": 200, 'sql': 16, 'json_loads': 5, 'store_read': 1},
     '_SHIPPING_FILE_RE': {"status": 400},
     '/shipping/labels': {"status": 200, 'sql': 12, 'store_read': 1},
@@ -404,7 +406,7 @@ BUDGET = {
     '_SHIPPING_BATCH_LABELS_PDF_RE': {"status": 404},
     # 12 statements and one store open, shared by the selection and the claims. The card records are read for the record position.
     'POST /pipeline/waiting': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
-    'POST /inventory/copies': {"status": 200, 'sql': 45, 'json_loads': 28, 'places': 1, 'store_read': 1},
+    'POST /inventory/copies': {"status": 200, 'sql': 46, 'json_loads': 28, 'places': 1, 'store_read': 1},
     # 12 statements and one store open. `_places` reads the cards of the photographs the request listed, and `scope_block` reads records only for captures with no position.
     'POST /pipeline/preflight': {"status": 200, 'sql': 12, 'store_read': 1, 'read_sidecar': 21},
     # 15 statements and one store open. `_places` looks up the cards of the photographs by content name and by legacy position, one `IN` lookup per chunk.
@@ -438,7 +440,7 @@ KNOWN_OVER = {
     # One statement more at S and at 2S: the join binds the box 9 Articuno SKU at match (`cli/cmd_join.py` `_bind_matched`).
     # The growth stays 153.
     ('/pipeline/value', 'sql'): (218, 371),
-    ('POST /inventory/copies', 'sql'): (45, 69),
+    ('POST /inventory/copies', 'sql'): (46, 70),
 }
 
 # EXPLAIN QUERY PLAN `SCAN` allowed today, as `table` (no WHERE) or `table.column` (the WHERE
@@ -887,8 +889,9 @@ def _row(counts: dict) -> str:
     return "{" + ", ".join(f"{k!r}: {v}" for k, v in counts.items() if v) + "}"
 
 
-# `detail=paid` over three keys, measured on the build: equal at S and 2S.
-DETAIL_PAID_SQL = 7
+# `detail=paid` over three keys, measured on the build: equal at S and 2S. One of them is the
+# set-aside look, one select per chunk of keys.
+DETAIL_PAID_SQL = 8
 
 
 def _detail_read(checks: Checks, size: int) -> tuple:
@@ -1415,27 +1418,36 @@ def check_selection_forms_equal_the_scan(checks: Checks) -> None:
 
 
 def check_stray_photograph_takes_the_scan(checks: Checks) -> None:
-    """A photograph no card owns sends a drawer, id, section, game, keys or run term to the scan, and the answer is the scan's:
-    the stray is in it, because its sidecar claims card 3/1's position, a key of the run and of the keys term, and the scan
-    judges by the sidecar."""
+    """A photograph no card owns sends a drawer, id, section, game, keys or run term to the scan. A stray whose sidecar claims a
+    position a card holds (3/1, a key of the run and of the keys term) takes no part: the answer is the cards' own photographs,
+    one for each position. A stray at a position no card holds is still a card."""
     checks.note("")
-    checks.note("STRAY PHOTOGRAPH — one photograph no card owns sends a drawer, id, section, game, keys or run term to the scan")
+    checks.note("STRAY PHOTOGRAPH — a stray never takes a place a card holds, and one at a free place is still read")
+    free = _digest("9")
     with run_folder() as run, isolated_home(run):
         home = files.home()
         bids, keys = _clean_world(300)
         photos.write(STRAY, photograph())
         photos.write_sidecar(STRAY, photos.claims_payload(3, 1, {}))
         stray = str(photos.path(STRAY).relative_to(home))
+        photos.write(free, photograph())
+        photos.write_sidecar(free, photos.claims_payload(3, 999, {}))
+        free_view = ("3/999", str(photos.path(free).relative_to(home)))
+        checks.ok(photos.path(STRAY).is_file() and "3/1" in keys, "16. the fixture: the stray is on disk and claims a card's place")
         run_keys = _run_keys_of(keys)
         for payload in (
             {"box": [3]}, {"box": [3, 5]}, {"bid": [bids[3]]}, {"game": "pokemon"}, {"box": [3], "section": 1},
             {"keys": keys[:5]}, {"box": [3], "keys": keys[:5]}, {"run": RUN_NAME}, {"run": RUN_NAME, "box": [3]},
         ):
-            want = _full_scan(selection_mod.parse(dict(payload)), home, run_keys)
-            checks.equal([p for _, p in want if p == stray], [stray], f"16. the fixture: the scan keeps the stray for {payload}")
+            want = [view for view in _full_scan(selection_mod.parse(dict(payload)), home, run_keys) if view[1] != stray]
             got, counts = _resolve_counted(payload, run_keys)
+            seen = _view(got, home)
             checks.equal(counts["scan"], 1, f"16. {payload} with a stray photograph makes one sidecar.scan")
-            checks.equal(_view(got, home), want, f"16. {payload} with a stray photograph answers as the scan does")
+            checks.equal([p for _, p in seen if p == stray], [], f"16. {payload}: the stray on a card's place is not read")
+            checks.equal(sorted(key for key, _ in seen), sorted({key for key, _ in seen}), f"16. {payload}: no place is read twice")
+            checks.equal([v for v in seen if v != free_view], [v for v in want if v != free_view], f"16. {payload}: every card's own photograph is read")
+        got, _ = _resolve_counted({"box": [3]}, run_keys)
+        checks.ok(free_view in _view(got, home), "16. a stray at a place no card holds is still read")
 
 
 def check_no_store_takes_the_scan(checks: Checks) -> None:

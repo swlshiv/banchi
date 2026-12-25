@@ -2,11 +2,22 @@
 # `checks.yml` stays the proof before a merge, and no required check reads this workflow. Its red still counts: the merge tool
 # refuses a head that holds any red check or run, required or not. That covers a run started by hand and a job that
 # `lane-touched-tests.yml` calls here.
-# A person starts it by hand, and `lane-touched-tests.yml` calls it with the specs a draft edits.
+# `lane-touched-tests.yml` calls it with the specs a draft edits. A person starts it by hand, on a throwaway branch:
 #
-#   gh workflow run try.yml --ref <branch> -f specs='tests/orders.spec.ts' -f grep='undo'
-#   gh workflow run try.yml --ref <branch> -f harness='t7_store_and_seams check_send_review_r3'
-#   gh workflow run try.yml --ref <branch> -f make='docs-audit'
+#   branch="tmp-run-$(git rev-parse --short HEAD)-$$"
+#   git branch "$branch" "$(git commit-tree 'HEAD^{tree}' -p HEAD -m 'Throwaway: one run on GitHub')"
+#   git push origin "$branch"
+#   gh workflow run try.yml --ref "$branch" -f specs='tests/orders.spec.ts' -f grep='undo'
+#   gh workflow run try.yml --ref "$branch" -f harness='t7_store_and_seams check_send_review_r3'
+#   gh workflow run try.yml --ref "$branch" -f make='docs-audit'
+#
+# Once the run has ended, take the branch off the list. The archive copy comes first, or the shared guard refuses the delete:
+#   git push origin "$branch:refs/heads/archive/$branch" && git push origin --delete "$branch"
+#
+# WHY A THROWAWAY BRANCH. GitHub hangs a run's checks on the commit, so a red here would block the pull request whose head
+# that commit is. The branch needs a commit of its own for that reason: the same commit under a second name blocks too, and
+# nothing here can see it. On any other branch every job skips, the run ends `skipped`, and its title says REFUSED. A
+# refusal that ended red would itself be the red this keeps off the head.
 #
 # Each input is its own job. An input reaches the shell only through `env`, quoted, and is refused
 # before anything else runs when it holds a character it does not need.
@@ -17,7 +28,8 @@
 name: try
 
 run-name: >-
-  try ${{ github.ref_name }}:${{ inputs.specs && format(' specs {0}', inputs.specs) || '' }}${{
+  ${{ github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'tmp-run-')
+  && 'REFUSED, nothing ran. Start it on a tmp-run-* branch, see the top of try.yml. ' || '' }}try ${{ github.ref_name }}:${{ inputs.specs && format(' specs {0}', inputs.specs) || '' }}${{
   inputs.grep && format(' grep {0}', inputs.grep) || '' }}${{
   inputs.harness && format(' harness {0}', inputs.harness) || '' }}${{
   inputs.make && format(' make {0}', inputs.make) || '' }}
@@ -58,7 +70,10 @@ permissions:
 
 # No `concurrency` block: two runs on one branch never cancel each other.
 
+# A checkout that goes silent ends and tries again: `checks.yml` says why.
 env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_TIME: '600'
   # The characters `specs` and `harness` may hold.
   SAFE: '^[A-Za-z0-9 _./:-]+$'
 
@@ -73,7 +88,7 @@ defaults:
 jobs:
   usage:
     name: say how to call it
-    if: ${{ !inputs.specs && (inputs.grep || (!inputs.harness && !inputs.make)) }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && (!inputs.specs && (inputs.grep || (!inputs.harness && !inputs.make))) }}
     runs-on: ubuntu-latest
     steps:
       - name: Download claude-settings stable for the hang stop
@@ -88,11 +103,11 @@ jobs:
             echo "grep picks cases inside spec files: name them with -f specs=..., or leave grep out." | tee -a "$GITHUB_STEP_SUMMARY" >&2
             exit 1
           fi
-          echo "Name a suite: gh workflow run try.yml --ref <branch> with -f specs='tests/orders.spec.ts' (and -f grep='...'), -f harness='t7_store_and_seams check_name', or -f make='docs-audit'." | tee -a "$GITHUB_STEP_SUMMARY" >&2
+          echo "Name a suite: gh workflow run try.yml --ref <tmp-run-... branch> with -f specs='tests/orders.spec.ts' (and -f grep='...'), -f harness='t7_store_and_seams check_name', or -f make='docs-audit'." | tee -a "$GITHUB_STEP_SUMMARY" >&2
           exit 1
 
   specs:
-    if: ${{ inputs.specs != '' }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && (inputs.specs != '') }}
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
@@ -188,7 +203,7 @@ jobs:
           JS
 
   harness:
-    if: ${{ inputs.harness != '' && (inputs.specs != '' || inputs.grep == '') }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && (inputs.harness != '' && (inputs.specs != '' || inputs.grep == '')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Download claude-settings stable for the hang stop
@@ -292,7 +307,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   make:
-    if: ${{ inputs.make != '' && (inputs.specs != '' || inputs.grep == '') }}
+    if: ${{ (github.event_name != 'workflow_dispatch' || startsWith(github.ref_name, 'tmp-run-')) && (inputs.make != '' && (inputs.specs != '' || inputs.grep == '')) }}
     runs-on: ubuntu-latest
     steps:
       # One target name: no second word, no option and no variable assignment.

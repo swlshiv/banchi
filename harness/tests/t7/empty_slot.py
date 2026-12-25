@@ -1042,6 +1042,32 @@ def check_a_name_or_a_persons_answer_blocks_the_retire(checks: Checks) -> None:
                      "and the person's flags are left as they were")
 
 
+def check_run_summary_names_the_retired_cards(checks: Checks) -> None:
+    """What a run retired as empty slots is on its summary, off the manifest and not off the console.
+
+    INTERFACE ASSUMED: `retired_empty`, a list of position keys (`app/tests/run-panel.spec.ts` mocks it).
+    """
+    from cli import runs
+    from server import capture_server, pipeline_routes
+
+    checks.note("")
+    checks.note("RETIRED CARDS ARE SAID — the run summary names the cards its read retired")
+    with isolated_home() as home:
+        _store_captures(7, 2)
+        caps = _caps(Path(home) / "caps", 7, {1: DARK, 2: CARD})
+        code, _lines = _press(caps, reader=_reader({"7-001.jpg": 0.2}, []))
+        checks.equal(code, 0, "`identify --engine marqo-b` exits 0")
+        checks.equal(_retired_keys(["7/1", "7/2"]), ["7/1"], "control: the press retired one card")
+        run = runs.latest()
+        (run.directory / "console.log").write_text("")
+        checks.equal(pipeline_routes._summary(run.directory).get("retired_empty"), ["7/1"],
+                     "the summary names the retired card, with no console to read it off")
+        capture_server.do_retire(7, 1, {"cid": cid_at(7, 1), "undo": True})
+        checks.equal(_retired_keys(["7/1"]), [], "control: Put Back took the card off retired")
+        checks.equal(pipeline_routes._summary(run.directory).get("retired_empty"), [],
+                     "a card put back is no longer named as retired")
+
+
 def check_quote_counts_what_the_press_retires(checks: Checks) -> None:
     from store import master
 
@@ -1133,6 +1159,35 @@ def check_retired_empty_slot_owes_no_review_answer_until_undone(checks: Checks) 
         checks.equal((back or {}).get("state"), master.CAPTURED, "the undo puts the card back to captured")
         checks.equal(owed(), ["8/1", "8/2"], "and Review owes the card's question again")
 
+    checks.note("PUT BACK HOLDS: the next read does not retire the card again, until it is re-shot")
+    with isolated_home():
+        for _ in range(2):
+            capture_server.do_capture(capture_payload(7, game="misc"))
+        for index in (1, 2):
+            _dress_stored(7, index, DARK)
+        weak = _reader({"7/1": 0.2, "7/2": 0.2,**{photo_of(7, i).name: 0.2 for i in (1, 2)}}, [])
+        # card 2 left by a person's own word and was put back: that is no empty-slot retirement taken back
+        for undo in ({"reason": "lost"}, {"undo": True}):
+            capture_server.do_retire(7, 2, dict(undo, cid=cid_at(7, 2)))
+        _press(None, keys=["7/1"], reader=weak)
+        checks.equal(_state("7/1"), master.RETIRED, "(precondition) the press retires the dark card")
+        capture_server.do_retire(7, 1, {"cid": cid_at(7, 1), "undo": True})
+        _code, quoted = _press(None, keys=["7/1"], reader=weak, dry_run=True)
+        checks.ok(not any("1 would be retired" in line for line in quoted), "the quote does not count a card that was put back as one it would retire",
+                  "\n".join(line for line in quoted if "retired" in line))
+        _press(None, keys=["7/1"], reader=weak)
+        checks.equal((_state("7/1"), len(_retired("7/1"))), (master.CAPTURED, 1), "the next read leaves the card that was put back")
+        _press(None, keys=["7/2"], reader=weak)
+        checks.equal(_state("7/2"), master.RETIRED, "control: a card put back after another kind of retirement is still retired as an empty slot")
+        if _state("7/1") == master.RETIRED:  # a retired card cannot be re-shot
+            capture_server.do_retire(7, 1, {"cid": cid_at(7, 1), "undo": True})
+        before = len(_retired("7/1"))
+        capture_server.do_reshoot(7, 1, {"capture_id": "put-back-reshot", "cid": cid_at(7, 1),
+                                         "image": capture_payload(7)["image"]})
+        _dress_stored(7, 1, DARK)
+        _press(None, keys=["7/1"], reader=weak)
+        checks.equal((_state("7/1"), len(_retired("7/1"))), (master.RETIRED, before + 1), "control: a new photograph that is dark is retired again")
+
 
 def check_p99_histogram_matches_numpy(checks: Checks) -> None:
     """`match._p99_from_histogram` reads the 99th percentile off an 8-bit histogram and is exact against
@@ -1209,6 +1264,7 @@ CHECKS = (
     check_haiku_press_never_sends_an_empty_slot,
     check_dry_run_quote_leaves_the_empty_slot_out,
     check_dark_weak_retires_captured_card,
+    check_run_summary_names_the_retired_cards,
     check_dark_strong_stays_captured,
     check_bright_photograph_is_not_empty,
     check_dark_without_score_stays_in_main,

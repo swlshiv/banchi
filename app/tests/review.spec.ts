@@ -1,13 +1,13 @@
 // Protects: Review shows the photograph beside the choices and lets the owner resolve each card in the queue.
 // Governs: D23, D24, D28, D32, D77, D313, D218
-import { test, expect, type Page, type Locator } from '@playwright/test'
+import { test, expect, type Page, type Locator, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { iconTip } from './iconTooltip'
-import { sealEveryTest, settleAnimations, stubStore } from './shell'
+import { revealServerSaid, sealEveryTest, settleAnimations, stubStore, expectSizedPhoto, expectWidePhoto } from './shell'
 import { afterPaint, settleMotion } from './motionSettled'
 import type { Place } from '../src/types'
 import { NO_FREE_FIELDS, runRow, seedPopulatedReview, stubMatchState } from './routeFixtures'
-import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
+import{ describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { setViewport } from './phoneSwitch'
 
 /* THE REVIEW QUEUE, ASSERTED — AND UNTIL THIS FILE EXISTED, NOTHING ASSERTED IT AT ALL.
@@ -104,7 +104,9 @@ type Entry = {
     set: string
     rarity_claim?: string[]
     matcher_pick?: { name: string | null; number: string | null; set: string | null; reason: string } | null
+    free_reader?: boolean
   }
+  filed?: { name: string | null; number: string | null; printed_total: string | null } | null
   confidence: string
   first_seen: string
   age_days: number
@@ -209,18 +211,23 @@ type Sent = { method: string; url: string; body: unknown }
  *  answered for every case by the file's `beforeEach`, so each one that opens Review is sealed. `/capture/sitting` is the
  *  shell's own stub. A case steers the answer through the returned object, or registers its own routes, which win.
  *  `paidKeys` are the cards waiting for a paid look; `paid` is their count. */
-type BandSweep = { paidKeys: string[]; unread: number }
+/* `scoped` answers only about the keys the band asked, as the server does; without it every read gets every key. */
+type BandSweep = { paidKeys: string[]; unread: number; heldKeys: string[]; stuckKeys: string[]; scoped?: boolean; over?: Record<string, unknown> }
 
 async function stubBandReads(page: Page): Promise<BandSweep> {
   await stubMatchState(page)
-  const answer: BandSweep = { paidKeys: [], unread: 0 }
-  await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) =>
-    route.fulfill({
+  const answer: BandSweep = { paidKeys: [], unread: 0, heldKeys: [], stuckKeys: [] }
+  await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) => {
+    const query = new URL(route.request().url()).searchParams.get('keys') ?? ''
+    const asked = new Set(Array.from(query.matchAll(/[^,]+/g), (found) => found[0]))
+    const named = (keys: string[]) => (answer.scoped === true ? keys.filter((key) => asked.has(key)) : keys)
+    const paid = named(answer.paidKeys)
+    return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: answer.paidKeys.length, paid_keys: answer.paidKeys, unread: answer.unread }),
-    }),
-  )
+      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: paid.length, paid_keys: paid, held_keys: named(answer.heldKeys), stuck_keys: named(answer.stuckKeys), unread: answer.unread, ...answer.over }),
+    })
+  })
   return answer
 }
 
@@ -234,6 +241,8 @@ async function open(
   parked: Entry[] = [],
   catalogRows: Candidate[] = CATALOG_ROWS,
   holdAnswers: AnswerHold = () => null,
+  /* `true` is a server fault; an object is the refusal the route answers with. */
+  catalogFails: () => boolean | { status: number; code: string; message: string } = () => false,
 ): Promise<Sent[]> {
   const sent: Sent[] = []
 
@@ -256,6 +265,12 @@ async function open(
   await page.route(/\/catalog\?/, async (route) => {
     const request = route.request()
     sent.push({ method: request.method(), url: request.url(), body: null })
+    const fails = catalogFails()
+    if (fails) {
+      const { status, code, message } = fails === true ? { status: 500, code: 'internal', message: 'The server said no.' } : fails
+      await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) })
+      return
+    }
     const url = new URL(request.url())
     const q = url.searchParams.get('q') ?? ''
     const rows = q === '' || catalogRows.some((r) => r.name.toLowerCase().includes(q.toLowerCase()))
@@ -525,14 +540,55 @@ test('the sheen loupe is absent until the pointer is on the photograph', async (
   await expect(page.locator('.review-inset')).toHaveCount(0)
 })
 
+const TALL = { width: 2560, height: 1440 }
+
+test('the Review card in a tall window keeps the whole file', async ({ page }) => {
+  await open(page)
+  const photo = page.locator('.review-photo')
+  await expectSizedPhoto(photo, 'the Review card at the desk')
+  await setViewport(page, TALL)
+  await expectWidePhoto(photo, 'the Review card in a tall window')
+})
+
+test('the next card is fetched ahead at the size the tall window draws', async ({ page }) => {
+  const asked: URL[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.startsWith('/photo/')) asked.push(url)
+  })
+  const paths = (width: string | null) =>
+    [...new Set(asked.filter((url) => url.searchParams.get('width') === width).map((url) => url.pathname))].sort()
+  await open(page)
+  await expect.poll(() => paths('960').length, { message: 'at the desk the card and the next one are fetched' }).toBe(2)
+  const both = paths('960')
+  await setViewport(page, TALL)
+  await expect.poll(() => paths(null), { message: 'in a tall window both are fetched whole' }).toEqual(both)
+})
+
+/** Takes over the requests for a whole photograph. A sized one goes to the stub under it. */
+async function onWholePhoto(page: Page, answer: (route: Route) => Promise<void>): Promise<void> {
+  await page.route(/\/photo\//, (route) =>
+    new URL(route.request().url()).searchParams.has('width') ? route.fallback() : answer(route),
+  )
+}
+
+const glassImage = (page: Page) => page.locator('.review-inset').evaluate((el) => getComputedStyle(el).backgroundImage)
+
 test('the sheen loupe paints native pixels, not a downscale', async ({ page }) => {
   await open(page)
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await onWholePhoto(page, async (route) => {
+    await held
+    await route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG })
+  })
   const photo = page.locator('.review-photo')
   await expect(photo).toBeVisible()
 
   await photo.hover({ position: { x: 120, y: 200 } })
   const inset = page.locator('.review-inset')
-  await expect(inset).toBeVisible()
+  await expect(inset, 'the glass stands before the whole file has come').toBeVisible()
+  expect(await glassImage(page), 'until then it shows the picture on screen').toMatch(/[?&]width=960/)
 
   /* `background-size: auto` paints the file at its natural size — that is the whole of the
      1:1 guarantee, and any other value is a second downscale wearing a magnifier. The
@@ -540,6 +596,12 @@ test('the sheen loupe paints native pixels, not a downscale', async ({ page }) =
      which the next case checks by moving the pointer rather than by naming a number here. */
   const size = await inset.evaluate((el) => getComputedStyle(el).backgroundSize)
   expect(size).toBe('auto')
+
+  /* The card on screen is a small file; the glass, where he reads small print, is the whole one. */
+  await expectSizedPhoto(photo, 'the Review card')
+  release()
+  await expect.poll(() => glassImage(page), { message: 'the zoom swaps in the whole file' }).not.toMatch(/[?&]width=/)
+  expect(await glassImage(page), 'the zoom asks for the whole file').toContain('/photo/')
 
   /* Centred on the pointer, which is what makes it a loupe rather than a fixed inset. Within
      a few px rather than exactly: the element is positioned by its 220px content box while
@@ -550,6 +612,29 @@ test('the sheen loupe paints native pixels, not a downscale', async ({ page }) =
   const frame = await photo.boundingBox()
   expect(Math.abs(box!.x + box!.width / 2 - (frame!.x + 120))).toBeLessThanOrEqual(4)
   expect(Math.abs(box!.y + box!.height / 2 - (frame!.y + 200))).toBeLessThanOrEqual(4)
+})
+
+test('a whole photograph that fails to load leaves the first picture in the loupe', async ({ page }) => {
+  await open(page)
+  let asked = 0
+  await onWholePhoto(page, async (route) => {
+    asked += 1
+    await route.fulfill({ status: 500, body: '' })
+  })
+  const photo = page.locator('.review-photo')
+  await expectSizedPhoto(photo, 'the Review card')
+
+  const failed = page.waitForResponse((response) => response.status() === 500)
+  await photo.hover({ position: { x: 120, y: 200 } })
+  await failed
+  await afterPaint(page)
+  await expect(page.locator('.review-inset'), 'the glass stands after the whole file failed').toBeVisible()
+  expect(await glassImage(page), 'it keeps the first picture').toMatch(/[?&]width=960/)
+
+  await page.mouse.move(2, 2)
+  await expect(page.locator('.review-inset')).toHaveCount(0)
+  await photo.hover({ position: { x: 120, y: 200 } })
+  await expect.poll(() => asked, { message: 'the next hover asks for the whole file again' }).toBeGreaterThan(1)
 })
 
 test('the loupe aims where the pointer is, so the aim is never a constant', async ({ page }) => {
@@ -694,20 +779,22 @@ test('an Undo refused because the card has left says so, and the Undo comes down
   await expect(undo).toHaveCount(0)
 })
 
-/** A group of three answered, and its Undo refused for each card in `left` as a card that has gone, and for card `missing`
- *  as a card with no record. */
-async function undoGroupWithDeparted(page: Page, left: number[], missing?: number): Promise<void> {
-  await open(page, [uniform(1), uniform(2), uniform(3), TWO_ROW_ODD_ONE])
+type Reply = { status: number; contentType: string; body: string }
+
+/** A group of `cards` answered, and its Undo pressed. `reply` gives each card's reversal: a refusal, `lost` for a request
+ *  that gets no answer, or nothing to let it through. */
+async function undoGroup(page: Page, cards: Entry[], reply: (index: number) => Reply | 'lost' | undefined, beforeUndo?: () => Promise<void>): Promise<Sent[]> {
+  const sent = await open(page, [...cards, TWO_ROW_ODD_ONE])
   await page.route(/\/group-answer$/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        answered: ['2/1', '2/2', '2/3'],
-        count: 3,
+        answered: cards.map((card) => card.position),
+        count: cards.length,
         reason: 'rarity_claim_mismatch',
-        results: [1, 2, 3].map((index) => ({
-          position: `2/${index}`,
+        results: cards.map(({ position, index }) => ({
+          position,
           box: 2,
           index,
           review_cleared: true,
@@ -718,24 +805,59 @@ async function undoGroupWithDeparted(page: Page, left: number[], missing?: numbe
     }),
   )
   await page.route(/\/review\/2\/\d+\/answer$/, async (route) => {
-    const index = Number(/\/review\/2\/(\d+)\//.exec(route.request().url())?.[1])
-    if (index === missing) {
-      const error = { code: 'card_not_found', message: NO_CARD_SENTENCE }
-      return route.fulfill({ ...DEPARTED, status: 404, body: JSON.stringify({ error }) })
-    }
-    if (!left.includes(index)) return route.fallback()
-    const message = departedSentence(index)
-    await route.fulfill({ ...DEPARTED, body: JSON.stringify({ error: { code: 'card_departed', message } }) })
+    const given = reply(Number(/\/review\/2\/(\d+)\//.exec(route.request().url())?.[1]))
+    if (given === undefined) return route.fallback()
+    if (given === 'lost') return route.abort()
+    await route.fulfill(given)
   })
 
-  await page.getByRole('button', { name: /Answer all 3 together/i }).click()
+  await page.getByRole('button', { name: new RegExp(`Answer all ${cards.length} together`, 'i') }).click()
   await page.locator('.review-group-confirm').click()
+  await beforeUndo?.()
   await page.locator('.review-receipt').getByRole('button', { name: 'Undo' }).click()
+  return sent
 }
 
 const departedSentence = (index: number) => `Box 2, Section 1, Card ${index} has left the inventory (sold). Nothing was written.`
+const departedReply = (index: number): Reply => ({
+  ...DEPARTED,
+  body: JSON.stringify({ error: { code: 'card_departed', message: departedSentence(index) } }),
+})
+
+/* The closing words of an aim refusal, worded unlike the server's own: the screen reads them from `data.remedy`, so a
+ * copy of the server's words in the screen leaves these on it. */
+const AIM_REMEDY = 'Load the screen afresh and choose that card again.'
+/* The words that point at the screen, in `data.on_screen`, also unlike the server's own. */
+const AIM_ON_SCREEN = 'than the one you are looking at'
+
+/** The server's aim refusal. */
+function aimRefusal(code: 'card_changed' | 'card_not_found', said: string): Reply {
+  return {
+    status: code === 'card_changed' ? 409 : 404,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: { code, message: `${said} Nothing was changed. ${AIM_REMEDY}`, data: { remedy: AIM_REMEDY, on_screen: AIM_ON_SCREEN } } }),
+  }
+}
+
+const changedSaid = (index: number) => `Box 2, Section 1, Card ${index} holds a different card ${AIM_ON_SCREEN}.`
 /* The server's sentence for a card with no record names the box and no card. */
-const NO_CARD_SENTENCE = 'No card at that place in Box 2. Nothing was changed. Reload the page and pick the card again.'
+const NO_CARD_SAID = 'No card at that place in Box 2.'
+
+/** A group of three answered, and its Undo refused for each card in `left` as a card that has gone, and for card `missing`
+ *  as a card with no record. */
+async function undoGroupWithDeparted(page: Page, left: number[], missing?: number): Promise<void> {
+  await undoGroup(page, [uniform(1), uniform(2), uniform(3)], (index) => {
+    if (index === missing) return aimRefusal('card_not_found', NO_CARD_SAID)
+    return left.includes(index) ? departedReply(index) : undefined
+  })
+}
+
+/** Three cards of one group, each with its own name, so a sentence that names cards says which. */
+const namedCards = (): Entry[] =>
+  ['Alpha', 'Bravo', 'Charlie'].map((name, at) => {
+    const card = uniform(at + 1)
+    return { ...card, candidates: card.candidates.map((row) => ({ ...row, name })), read: { ...card.read, name } }
+  })
 
 test('a group Undo with one card that has left says how many answers were undone', async ({ page }) => {
   await undoGroupWithDeparted(page, [2])
@@ -746,51 +868,220 @@ test('a group Undo with one card that has left says how many answers were undone
 })
 
 test('a group Undo with two refusals puts the row label in front of the one that names no card', async ({ page }) => {
-  /* Card 2 is refused first: the walk goes on past a card that has left, and stops at any other refusal. */
+  /* Card 2 is refused first: the walk goes on past a card that has left. */
   await undoGroupWithDeparted(page, [2], 3)
 
   const refusal = page.locator('.review-refusal')
   const departed = departedSentence(2).replace('Nothing was written.', 'Nothing was written for that card.')
-  const noCard = NO_CARD_SENTENCE.replace('Nothing was changed.', 'Nothing was changed for that card.')
-  await expect(refusal.locator('.bn-notice-title')).toHaveText(`1 answer was undone. ${departed} ${uniform(3).label}: ${noCard}`)
+  const title = refusal.locator('.bn-notice-title')
+  await expect.soft(title).toContainText('Not undone: 2 cards named Ezreal, Dashing.')
+  await expect(title).toContainText(`1 answer was undone. Ezreal, Dashing: ${departed} Ezreal, Dashing: ${uniform(3).label}: No card at that place in Box 2.`)
+  await expect(title).toContainText('Nothing was changed for that card.')
+  await expect(title, 'the notice names a control the screen does not have').not.toContainText(AIM_REMEDY)
+  await expect(title).toContainText('Reload the queue.')
   await expect(refusal.getByRole('button', { name: /Reload the Queue/ })).toBeVisible()
 })
 
-test('a group Undo stopped by one changed card says that nothing was changed for that card alone', async ({ page }) => {
-  await open(page, [uniform(1), uniform(2), uniform(3), TWO_ROW_ODD_ONE])
-  await page.route(/\/group-answer$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        answered: ['2/1', '2/2', '2/3'],
-        count: 3,
-        reason: 'rarity_claim_mismatch',
-        results: [1, 2, 3].map((index) => ({
-          position: `2/${index}`,
-          box: 2,
-          index,
-          review_cleared: true,
-          parked_cleared: false,
-          restores_to: { sku: null, condition: null },
-        })),
-      }),
-    }),
-  )
-  /* The server's sentence for a place that holds another card. */
-  const message = 'Box 2, Section 1, Card 3 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
-  await page.route(/\/review\/2\/\d+\/answer$/, async (route) => {
-    if (!route.request().url().includes('/review/2/3/')) return route.fallback()
-    await route.fulfill({ ...DEPARTED, body: JSON.stringify({ error: { code: 'card_changed', message } }) })
+/** The reversals that reached the server, in the order sent. */
+const reversals = (sent: Sent[]) => sent.filter((s) => (s.body as { undo?: boolean } | null)?.undo === true).map((s) => new URL(s.url).pathname)
+
+test('a group Undo goes past a card that changed and a card that was sold, and each gets words it can act on', async ({ page }) => {
+  const sent = await undoGroup(page, namedCards(), (index) => {
+    if (index === 1) return aimRefusal('card_changed', changedSaid(1))
+    return index === 2 ? departedReply(2) : undefined
   })
 
-  await page.getByRole('button', { name: /Answer all 3 together/i }).click()
-  await page.locator('.review-group-confirm').click()
-  await page.locator('.review-receipt').getByRole('button', { name: 'Undo' }).click()
-
-  await expect(page.locator('.review-refusal .bn-notice-title')).toHaveText(
-    `2 answers were undone. ${message.replace('Nothing was changed.', 'Nothing was changed for that card.')}`,
+  await expect.poll(() => reversals(sent), 'the card behind the refused ones was never tried').toEqual(['/review/2/3/answer'])
+  const title = page.locator('.review-refusal .bn-notice-title')
+  await expect.soft(title, 'an Undo points at a screen that shows none of its cards').toContainText('holds a different card now.')
+  await expect(title).toContainText('1 answer was undone.')
+  await expect(title).toContainText('Nothing was changed for that card.')
+  await expect(title, 'the notice does not name the cards that were not undone').toContainText('Not undone: Alpha and Bravo.')
+  await expect(title, 'the correction is not offered for the changed card alone').toContainText(
+    'If the answer for Alpha is wrong and the card is still in Inventory, search for its name there and correct it.',
   )
+  await expect(title, 'the notice names a control the screen does not have').not.toContainText(AIM_REMEDY)
+  await expect(title).toContainText('Reload the queue.')
+  await expect(title, 'no card is left for Undo').not.toContainText('press Undo')
+  await expect(page.locator('.review-refusal').getByRole('button', { name: /Reload the Queue/ })).toBeVisible()
+  await expect(page.locator('.review-receipt', { hasText: 'all 3' }), 'the receipt still counts the undone cards').toHaveCount(0)
+})
+
+test('a group Undo that stops in the middle keeps the cards it can still try, and names every answer that stands', async ({ page }) => {
+  const icon = page.locator('.review-receipt .review-receipt-icon path')
+  let completed: string | null = null
+  const sent = await undoGroup(
+    page,
+    namedCards(),
+    (index) => {
+      if (index === 1) return aimRefusal('card_changed', changedSaid(1))
+      return index === 2 ? 'lost' : undefined
+    },
+    async () => {
+      completed = await icon.getAttribute('d')
+    },
+  )
+  expect(completed, 'no icon was read off the completed receipt').not.toBeNull()
+
+  const title = page.locator('.review-refusal .bn-notice-title')
+  await expect(page.locator('.review-receipt.is-stopped')).toBeVisible()
+  await expect.soft(icon, 'a stopped Undo wears the mark of a completed act').not.toHaveAttribute('d', completed!)
+  await expect(title, 'the card never tried is not named as answered').toContainText('Not undone: Alpha and Charlie.')
+  await expect(title, 'the card whose request got no answer is not said to be in doubt').toContainText('Bravo may still be answered.')
+  await expect(title).toContainText('To undo Bravo and Charlie, press Undo.')
+  const receipt = page.locator('.review-receipt.is-stopped')
+  await expect(receipt).toContainText('Undo stopped')
+  await expect(receipt).toContainText('2 cards')
+  await expect(receipt.getByRole('button', { name: 'Undo' })).toBeVisible()
+  expect(reversals(sent), 'the walk went on past a request that got no answer').toEqual([])
+})
+
+test('a group Undo that stops with one card left shows that card by its place', async ({ page }) => {
+  await undoGroup(page, namedCards(), (index) => {
+    if (index === 1) return aimRefusal('card_changed', changedSaid(1))
+    return index === 3 ? 'lost' : undefined
+  })
+
+  const receipt = page.locator('.review-receipt.is-stopped')
+  await expect(receipt).toContainText('Undo stopped')
+  await expect(receipt.locator('.review-receipt-label')).toHaveText(uniform(3).label)
+  /* The card to press Undo for is named last, so "that answer" would read as it and not as the card that stands. */
+  await expect(page.locator('.review-refusal .bn-notice-title')).toContainText(
+    'To undo Charlie, press Undo. If the answer for Alpha is wrong and the card is still in Inventory, search for its name there and correct it.',
+  )
+})
+
+test('a group Undo says a name that several cards share once, with their count', async ({ page }) => {
+  const named = (index: number, name: string): Entry => {
+    const card = uniform(index)
+    return { ...card, candidates: card.candidates.map((row) => ({ ...row, name })), read: { ...card.read, name } }
+  }
+  const cards = [...[1, 2, 3, 4, 5].map((index) => uniform(index)), named(6, 'Poro Herder'), named(7, 'Calm Rune')]
+  await undoGroup(page, cards, (index) => (index === 7 ? 'lost' : aimRefusal('card_changed', changedSaid(index))))
+
+  const title = page.locator('.review-refusal .bn-notice-title')
+  /* One name holds a comma, so a semicolon parts the two. */
+  await expect(title).toContainText('Not undone: 5 cards named Ezreal, Dashing; and Poro Herder.')
+  await expect(title).toContainText('If an answer for one of the 5 cards named Ezreal, Dashing; or Poro Herder is wrong')
+})
+
+/* A listing that is in no export is not a queue that has moved on, so only the server's `data.stale` can say. */
+test('a refused group offers the reload only when a reload can help it', async ({ page }) => {
+  await open(page, [uniform(1), uniform(2)])
+  let stale = true
+  await page.route(/\/group-answer$/, (route) =>
+    route.fulfill({
+      ...DEPARTED,
+      body: JSON.stringify({ error: { code: 'group_entry_refused', message: `Refused while stale is ${stale}.`, data: { stale } } }),
+    }),
+  )
+  await page.getByRole('button', { name: /Answer all 2 together/i }).click()
+  const refusal = page.locator('.review-refusal')
+  const reload = refusal.getByRole('button', { name: /Reload the Queue/ })
+
+  await page.locator('.review-group-confirm').click()
+  await expect(refusal).toContainText('stale is true')
+  await expect(reload).toBeVisible()
+
+  stale = false
+  await page.locator('.review-group-confirm').click()
+  await expect(refusal).toContainText('stale is false')
+  await expect(reload, 'a reload is offered that cannot help').toHaveCount(0)
+})
+
+test('a refusal with no card on screen stands above the panel and covers none of it', async ({ page }) => {
+  await open(page, [uniform(1)])
+  await page.route(/\/review\/2\/1\/answer$/, (route) => route.fulfill(aimRefusal('card_not_found', NO_CARD_SAID)))
+
+  await page.locator('.review-candidate').first().click()
+  const refusal = page.locator('.review-refusal')
+  const panel = page.locator('.review-done')
+  await expect(refusal).toBeVisible()
+  await expect(panel).toBeVisible()
+  await settleAnimations(page)
+
+  const notice = (await refusal.boundingBox())!
+  const under = (await panel.boundingBox())!
+  expect(notice.y + notice.height, 'the refusal lies over the panel').toBeLessThanOrEqual(under.y)
+})
+
+/* One card's Undo refused as another card, or as none: the same lines as a group, with the remedy that its own act has.
+ * `close` is the key in the close panel. `stored` is the name that the act's reply sends, which is not the name the
+ * photo was read as; null is a card that Inventory holds no name for, which no name search can find. */
+const SINGLE_UNDOS = [
+  {
+    act: 'an answer',
+    close: null,
+    url: /\/review\/2\/14\/answer$/,
+    stored: 'Munchlax',
+    refused: aimRefusal('card_changed', changedSaid(14)),
+    stands: 'Not undone: Munchlax.',
+    remedy: 'If that answer is wrong and the card is still in Inventory, search for its name there and correct it.',
+  },
+  {
+    act: 'a stand-down',
+    close: '1',
+    url: /\/review\/2\/14\/stand-down$/,
+    stored: 'Munchlax',
+    refused: aimRefusal('card_not_found', NO_CARD_SAID),
+    stands: 'Not undone: Munchlax.',
+    remedy: 'If the card should come back and is still in Inventory, search for its name there and press Bring Back to Review.',
+  },
+  {
+    act: 'a retirement',
+    close: '4',
+    url: /\/inventory\/2\/14\/retire$/,
+    stored: 'Munchlax',
+    refused: aimRefusal('card_changed', changedSaid(14)),
+    stands: 'Not undone: Munchlax.',
+    remedy: 'If the card should come back and is still in Inventory, turn off In stock only there, search for its name, and press Bring this card back under Actions.',
+  },
+  {
+    act: 'a stand-down on a card with no name',
+    close: '1',
+    url: /\/review\/2\/14\/stand-down$/,
+    stored: null,
+    refused: aimRefusal('card_not_found', NO_CARD_SAID),
+    stands: 'Not undone: Box 2 · Section 1 · Card 14.',
+    remedy: 'If the card should come back and is still in Inventory, find it in its box there and press Bring Back to Review.',
+  },
+] as const
+
+for (const single of SINGLE_UNDOS) {
+  test(`the Undo of ${single.act} refused for a lost card says what still stands and what to press`, async ({ page }) => {
+    await open(page)
+    await page.route(single.url, async (route) => {
+      const body = route.request().postDataJSON() as { undo?: boolean }
+      if (body.undo === true) return route.fulfill(single.refused)
+      const restores_to = single.close === null ? { sku: null, condition: null } : { state: 'identified' }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ restores_to, name: single.stored }) })
+    })
+
+    if (single.close === null) await page.locator('.review-candidate').first().click()
+    else {
+      await page.keyboard.press('x')
+      await expect(page.locator('.review-close')).toBeVisible()
+      await page.keyboard.press(single.close)
+    }
+    await page.locator('.review-receipt').getByRole('button', { name: 'Undo' }).click()
+
+    const title = page.locator('.review-refusal .bn-notice-title')
+    await expect(title).toContainText(single.stands)
+    await expect(title).toContainText(`Reload the queue. ${single.remedy}`)
+    await expect(title, 'the notice names a control the screen does not have').not.toContainText(AIM_REMEDY)
+    await expect(page.locator('.review-refusal').getByRole('button', { name: /Reload the Queue/ })).toBeVisible()
+    await expect(page.locator('.review-receipt').getByRole('button', { name: 'Undo' }), 'the Undo stayed up').toHaveCount(0)
+  })
+}
+
+/* A card with no record cannot be undone by a second press, and the screen is behind the store. */
+test('a group Undo that finds no record of a card offers the reload and takes its Undo down', async ({ page }) => {
+  await undoGroupWithDeparted(page, [], 3)
+
+  await expect(page.locator('.review-refusal')).toContainText('No card at that place')
+  await expect(page.locator('.review-refusal').getByRole('button', { name: /Reload the Queue/ }), 'no Reload the Queue button').toBeVisible()
+  await expect(page.locator('.review-receipt').getByRole('button', { name: 'Undo' }), 'the Undo stayed up').toHaveCount(0)
+  await expect(page.locator('.review-receipt', { hasText: 'all 3' }), 'the receipt still counts the undone cards').toHaveCount(0)
 })
 
 test('a refused answer is in view at 820 wide, where the card is one column', async ({ page }) => {
@@ -822,6 +1113,28 @@ test('a refused answer is in view at 820 wide, where the card is one column', as
       return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
     })
     expect(hit, `something lies over ${words}`).toBe(true)
+  }
+})
+
+test('a refusal does not lie over Clear skips', async ({ page }) => {
+  await open(page, [uniform(1)])
+  const error = { code: 'sku_unknown', message: 'That listing is in no export on this Mac. Nothing was written.' }
+  await page.route(/\/review\/2\/1\/answer$/, (route) => route.fulfill({ ...DEPARTED, body: JSON.stringify({ error }) }))
+  await page.keyboard.press('s')
+  await expect(page.locator('.review-tray-notice')).toContainText('Every waiting card has been skipped')
+  await page.locator('.review-candidate').first().click()
+  await expect(page.locator('.review-refusal')).toContainText('in no export')
+
+  const clear = page.getByRole('button', { name: /Clear skips/ })
+  for (const width of [820, DESK.width]) {
+    await setViewport(page, { width, height: DESK.height })
+    await settleAnimations(page)
+    await clear.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const hit = await clear.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })
+    expect(hit, `something lies over Clear skips at ${width} wide`).toBe(true)
   }
 })
 
@@ -1477,6 +1790,14 @@ test('the contradiction names both words, not just that there was one', async ({
      new one — two sentences saying the same thing differently is how a screen stops being
      read. */
   await expect(sentence).not.toContainText('rarities claimed at capture')
+  await expect(sentence).toContainText('A confident misread number')
+
+  /* The free reader matched a picture and read no number, so nothing was misread. */
+  const free = NAMED_CONTRADICTION.map((one) => ({ ...one, read: { ...one.read, free_reader: true } }))
+  await open(page, free) // a later route for /queues wins over the earlier one
+  await page.reload()
+  await expect(sentence).toContainText('The free reader matched the picture to this listing.')
+  await expect(sentence).not.toContainText('misread')
 })
 
 test('the claim is a chip, so it is on screen before the sentence is read', async ({ page }) => {
@@ -1687,6 +2008,29 @@ const TWO_ROW_ODD_ONE: Entry = {
   read: { name: 'Leona, Radiant Dawn', number: '61/298', set: '', rarity_claim: ['Epic'] },
 }
 
+/* A notice taller than all that lies under the tray. It must add to the page's height: one that only hangs past the
+ * shell's end scrolls the page further than the shell reaches, and the nav rail leaves with the shell. */
+test('a tall refusal at 820 wide is held by the page, and the nav rail stays', async ({ page }) => {
+  await openWide(page)
+  await setViewport(page, { width: 820, height: DESK.height })
+  const error = { code: 'sku_unknown', message: 'That row is not in the SKU list yet. Nothing was written. '.repeat(150) }
+  await page.route(/\/review\/\d+\/\d+\/answer$/, (route) => route.fulfill({ ...DEPARTED, body: JSON.stringify({ error }) }))
+
+  await page.locator('.review-catalog .review-candidate').first().click()
+  const refusal = page.locator('.review-refusal')
+  await expect(refusal).toContainText('not in the SKU list')
+  await settleAnimations(page)
+  expect((await refusal.boundingBox())!.height, 'the notice is too short to reach past the card').toBeGreaterThan(DESK.height)
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const rail = (await page.locator('.bn-side').boundingBox())!
+  /* A scroll to a fraction of a pixel leaves the rail a fraction above the window's head. */
+  expect(rail.y, 'the nav rail scrolled off with the end of the page').toBeGreaterThan(-1)
+  const shell = (await page.locator('.bn-shell').boundingBox())!
+  const notice = (await refusal.boundingBox())!
+  expect(notice.y + notice.height, 'the notice hangs past the shell').toBeLessThanOrEqual(shell.y + shell.height)
+})
+
 test('one two-row entry no longer suppresses the group press for every other card', async ({
   page,
 }) => {
@@ -1704,6 +2048,29 @@ test('the group press says what it is leaving behind', async ({ page }) => {
   /* An unstated remainder reads as "the queue is done", which is the one way this control
      can mislead now that it answers a subset. */
   await expect(page.locator('.review-group-left')).toContainText('1 more card is still in this list')
+  await expectSizedPhoto(page.locator('.review-group-photo').first(), 'the strip of Review')
+  await expect(page.locator('.review-group'), 'the panel spells it the British way').not.toContainText(/catalogue/i)
+})
+
+/* Two cards of one group with different listings: the press answers each with its own row, so each cell names it. */
+const OTHER_LISTING: Entry = {
+  ...entry(2, 'rarity_claim_mismatch', '1.00', [
+    { sku: '9200005', name: 'Poro Herder', set: 'Origins', number: '061/298', condition: 'Near Mint', market: '1.00', rarity: 'Rare' },
+  ]),
+  read: { name: 'Poro Herder', number: '061/298', set: '', rarity_claim: ['Epic'] },
+}
+
+test('the group panel shows each card the listing it will be answered with', async ({ page }) => {
+  await open(page, [uniform(1), OTHER_LISTING])
+  await page.getByRole('button', { name: /Answer all 2 together/i }).click()
+  const cells = page.locator('.review-group-cell')
+
+  await expect(cells.nth(0)).toContainText('Ezreal, Dashing')
+  await expect(cells.nth(0)).toContainText('082/221')
+  await expect(cells.nth(0)).toContainText('Foil')
+  await expect(cells.nth(1)).toContainText('Poro Herder')
+  await expect(cells.nth(1)).toContainText('061/298')
+  await expect(cells.nth(1), 'the non-foil listing reads as the foil one').not.toContainText('Foil')
 })
 
 test('a disputed name is never swept into a group, even a uniform one', async ({ page }) => {
@@ -1714,6 +2081,30 @@ test('a disputed name is never swept into a group, even a uniform one', async ({
   const disputed = (index: number): Entry => ({ ...NAME_DISPUTED[0]!, position: `2/${index}`, index })
   await open(page, [disputed(1), disputed(2), disputed(3)])
   await expect(page.getByRole('button', { name: /Answer all/i })).toHaveCount(0)
+})
+
+/* A `match audit` warning asks whether one filed card is the card in one photograph. */
+test('the free reader’s audit rows are never offered as a group', async ({ page }) => {
+  const audit = (index: number): Entry => ({ ...uniform(index), reason: 'free_reader_disagrees' })
+  await open(page, [audit(1), audit(2), audit(3)])
+  await expect(page.locator('.review-card')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Answer all/i })).toHaveCount(0)
+})
+
+test('an old audit row with no listing to choose says what the free reader saw and opens the search', async ({ page }) => {
+  /* The server serves no candidate without a SKU, so such a row arrives with none. */
+  const old: Entry = {
+    ...entry(61, 'free_reader_disagrees', '0.31', []),
+    read: { name: 'Death from Below', number: '186', set: '' },
+    filed: { name: 'Articuno', number: '161', printed_total: '159' },
+  }
+  await open(page, [old, uniform(2)])
+  const sentence = page.locator('.review-sentence')
+  await expect(sentence).toContainText('It is filed as Articuno 161/159.')
+  await expect(sentence).toContainText('The free reader sees')
+  await expect(sentence).toContainText('Death from Below')
+  await expect(sentence).toContainText('which is not the card it is filed as')
+  await expect(page.locator('.review-catalog')).toBeVisible()
 })
 
 /* ------------------------------------------------------------- D218: no typed interpunct */
@@ -1822,6 +2213,33 @@ async function contrastOf(page: Page, selector: string): Promise<number> {
 
 const ORDER_LINE_FLOOR = 4.5
 
+/* Every piece of text in a group cell, its place and whatever names its listing, against the ground under it. */
+for (const theme of ['light', 'dark'] as const) {
+  test(`the group panel's cells read ${ORDER_LINE_FLOOR}:1 in ${theme}`, async ({ page }) => {
+    await open(page, [uniform(1), uniform(2)])
+    await page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme)
+    await page.getByRole('button', { name: /Answer all 2 together/i }).click()
+    await expect(page.locator('.review-group-cell')).toHaveCount(2)
+    const words = await page.locator('.review-group-cell').first().evaluate((cell) =>
+      [...cell.querySelectorAll('*')]
+        .filter((el) => [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== ''))
+        .map((el, at) => {
+          el.setAttribute('data-probe', String(at))
+          return (el.textContent ?? '').trim()
+        }),
+    )
+    const slot = page.locator('.review-group-cell').first().locator('.review-group-pos .position-run-num')
+    await expect(slot, 'the cell draws no place').toHaveText('1')
+
+    const thin: string[] = []
+    for (const [at, word] of words.entries()) {
+      const ratio = await contrastOf(page, `[data-probe="${at}"]`)
+      if (ratio < ORDER_LINE_FLOOR) thin.push(`${word} ${ratio.toFixed(2)}`)
+    }
+    expect(thin, 'words under the contrast floor').toEqual([])
+  })
+}
+
 for (const theme of ['light', 'dark'] as const) {
   test(`the pill's order line reads ${ORDER_LINE_FLOOR}:1 in ${theme}: back, the neighbours, front`, async ({
     page,
@@ -1890,9 +2308,10 @@ function keysOf(n: number, box = 9): string[] {
 type Asked = { path: string; body: Record<string, unknown> | null }
 
 /** Every read the strip, the Runs sheet and its composer make, stubbed and recorded. The
- *  strip's list answers `keys`, and `later` replaces it once the case says so. The spend route
- *  is a 500 here, and a case that spends registers `spendRoute` over it. */
-async function runsReads(page: Page, runs: unknown[], keys: string[] = []): Promise<{ asked: Asked[]; answer: (next: string[]) => void }> {
+ *  strip's list answers `keys`, and `later` replaces it once the case says so. A key in `held`
+ *  is left out of `keys` and named in `held`, as the server answers a claimed card. The spend
+ *  route is a 500 here, and a case that spends registers `spendRoute` over it. */
+async function runsReads(page: Page, runs: unknown[], keys: string[] = [], held: string[] = []): Promise<{ asked: Asked[]; answer: (next: string[]) => void }> {
   const asked: Asked[] = []
   let current = keys
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
@@ -1902,7 +2321,9 @@ async function runsReads(page: Page, runs: unknown[], keys: string[] = []): Prom
     asked.push({ path, body: route.request().method() === 'POST' ? (route.request().postDataJSON() as Record<string, unknown>) : null })
   await page.route(/\/pipeline\/waiting$/, (route) => {
     record('/pipeline/waiting', route)
-    return route.fulfill(json({ keys: current, claimed: 0 }))
+    const locked = current.filter((key) => held.includes(key))
+    const free = current.filter((key) => !held.includes(key))
+    return route.fulfill(json({ keys: free, claimed: locked.length, ...(locked.length > 0 ? { held: locked } : {}) }))
   })
   await page.route(/\/pipeline\/runs$/, (route) => {
     record('/pipeline/runs', route)
@@ -1921,6 +2342,7 @@ async function runsReads(page: Page, runs: unknown[], keys: string[] = []): Prom
         ok: true,
         exit_code: 0,
         selection: { state: 'captured' },
+        keys: current,
         sentence: 'captured',
         scope: null,
         capture_dirs: ['/tmp/captures/cards'],
@@ -1966,13 +2388,31 @@ type Spend = { body: Record<string, unknown> }
  *  keeps the answer back until the case releases it. `refuse` answers D174's 409 instead. */
 async function spendRoute(
   page: Page,
-  opts: { cards?: number; hold?: Promise<void>; refuse?: boolean; after?: () => void } = {},
+  opts: { cards?: number; hold?: Promise<void>; refuse?: boolean; after?: () => void; lost?: 'dropped' | 500 } = {},
 ): Promise<Spend[]> {
   const spends: Spend[] = []
   await page.route(/\/pipeline\/identify$/, async (route) => {
     spends.push({ body: route.request().postDataJSON() as Record<string, unknown> })
     if (opts.hold !== undefined) await opts.hold
     opts.after?.()
+    /* THE REPLY IS LOST after the server had the press: a dropped connection, or a 5xx. */
+    if (opts.lost === 'dropped') {
+      await route.abort('connectionreset')
+      return
+    }
+    if (opts.lost === 500) {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          error: {
+            code: 'server_error',
+            message: 'Something went wrong inside the server. Try again, and if it repeats, restart the app on the Mac.',
+          },
+        }),
+      })
+      return
+    }
     if (opts.refuse === true) {
       await route.fulfill({
         status: 409,
@@ -1987,7 +2427,7 @@ async function spendRoute(
       return
     }
     await route.fulfill({
-      status: 200,
+      status: 202,
       contentType: 'application/json',
       body: JSON.stringify({
         started: [
@@ -2008,14 +2448,14 @@ async function spendRoute(
   return spends
 }
 
-const PAST = [runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } })]
+const PAST = [runRow({ counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 0.3 } })]
 
 /* THE BAND REPLACED THE IDENTIFY STRIP (identify-engine-pick.md section 8). Its one press reads "Read the N left, about $X",
  * N is the cards waiting for a paid look (the sweep's `paid`), and the press spends at once. The cases below are the
  * strip's own, re-pointed at the band. "Check first" and the ticked-handoff scope have no band equal and are gone. */
 
 /** The sweep says these keys wait for a paid look. Registered after the file's `beforeEach`, so it wins. */
-async function paidWait(page: Page, keys: string[]): Promise<{ paidKeys: string[] }> {
+async function paidWait(page: Page, keys: string[]): Promise<BandSweep> {
   const sweep = await stubBandReads(page)
   sweep.paidKeys = keys
   return sweep
@@ -2033,14 +2473,22 @@ test('the band shows no press while no card waits for a paid look', async ({ pag
 
 test('the press names the waiting count and this store’s own past cost per card', async ({ page }) => {
   await waiting(page, 12)
-  /* $0.30 over 100 cards is $0.003 a card, so 12 cards is about $0.036. The second run spent
-     nothing and the third read no cards: neither may move the rate. */
+  /* The rate is spend over the cards SENT: $0.60 over 200 is $0.003 a card, so 12 cards is about $0.036.
+     The first run held 250 cards and sent 100: the rest were answered already, or did not go. The second
+     does not record what its batch held, so its 150 photographed stand in, less the 30 never sent, the 10 whose
+     send may be billed and the 10 unconfirmed. */
   await runsReads(
     page,
     [
-      runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } }),
-      runRow({ run: 'b', counts: { cards_in: 50 }, usage: { cost_usd: 0 } }),
-      runRow({ run: 'c', counts: {}, usage: { cost_usd: 9 } }),
+      runRow({ counts: { cards_in: 250 }, photographed: 200, batched: 100, usage: { cost_usd: 0.2 } }),
+      runRow({ run: 'g', counts: { cards_in: 150 }, photographed: 150, unsent: 30, billed_waiting: 10, unconfirmed: 10, usage: { cost_usd: 0.4 } }),
+      /* None of the rest may move the rate: no spend, no record of a send, nothing sent, an unfinished
+         run whose spend covers only part of its send, and a run a press would not read with today. */
+      runRow({ run: 'b', counts: { cards_in: 50 }, photographed: 50, usage: { cost_usd: 0 } }),
+      runRow({ run: 'c', counts: { cards_in: 50 }, usage: { cost_usd: 9 } }),
+      runRow({ run: 'e', counts: { cards_in: 30 }, photographed: 0, usage: { cost_usd: 9 } }),
+      runRow({ run: 'f', collected: false, counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 3 } }),
+      runRow({ run: 'd', current_model: false, counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 3 } }),
     ],
     keysOf(12),
   )
@@ -2053,7 +2501,11 @@ test('the press names the waiting count and this store’s own past cost per car
 
 test('a store with no recorded spend draws the press with no figure rather than a guess', async ({ page }) => {
   await waiting(page, 1)
-  await runsReads(page, [runRow({ usage: {} })], keysOf(1))
+  await runsReads(
+    page,
+    [runRow({ photographed: 100, usage: {} }), runRow({ run: 'old', current_model: false, photographed: 100, usage: { cost_usd: 3 } })],
+    keysOf(1),
+  )
   await paidWait(page, keysOf(1))
   await open(page)
   await expect(press(page)).toHaveText(/^Read the 1 left$/i)
@@ -2127,10 +2579,101 @@ test('the press sends only the paid-look keys, never the unread ones', async ({ 
   const spends = await spendRoute(page, { cards: 2 })
   await open(page)
   await expect(press(page)).toContainText(/Read the 2 left/i)
+  await expect(page.locator('.review-band-health'), 'no run holds a card, so the line claims none').not.toContainText(/being read now|held by a stopped run/)
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(spends[0]?.body.keys, 'only the cards the sweep named as waiting for a paid look').toEqual(['9/4', '9/5'])
 })
+
+/* WHILE A PAID RUN IS OUT, ITS CARDS ARE NOT OFFERED AGAIN. The sweep names the cards a run holds (`held_keys`) beside the
+ * cards that wait for a paid look. The figure keeps every waiting card; the press counts and sends only the free ones. */
+test('the press counts and sends only the cards no run holds', async ({ page }) => {
+  await waiting(page, 5)
+  await runsReads(page, PAST, keysOf(5), keysOf(3))
+  const sweep = await paidWait(page, keysOf(5))
+  sweep.scoped = true
+  sweep.heldKeys = keysOf(3)
+  const spends = await spendRoute(page, { cards: 2 })
+  await open(page)
+
+  await expect(press(page)).toContainText(/Read the 2 left/i)
+  await expect(page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' })).toContainText('5')
+  await expect(page.locator('.review-band-health'), 'the line says why the press counts fewer than the figure').toContainText('3 being read now')
+  await press(page).click()
+  await expect.poll(() => spends.length).toBe(1)
+  expect(spends[0]?.body.keys, 'the held cards are not sent').toEqual(['9/4', '9/5'])
+})
+
+test('while a run holds every waiting card, the band offers no press that sends one', async ({ page }) => {
+  await waiting(page, 3)
+  await runsReads(page, PAST, keysOf(3), keysOf(3))
+  const sweep = await paidWait(page, keysOf(3))
+  sweep.scoped = true
+  sweep.heldKeys = keysOf(3)
+  await open(page)
+
+  await expect(page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' })).toContainText('3')
+  await expect(page.locator('.review-band-read:enabled')).toHaveCount(0)
+  await expect(page.locator('.review-band-health'), 'the line says why there is no press').toContainText('3 being read now')
+})
+
+/* A STOPPED RUN'S CARDS ARE NOT "BEING READ". The sweep names them (`stuck_keys`): the line says they are held, and is the
+ * way to the release. The band reads again at the release itself, well inside its 20 s idle poll. */
+test('a stopped run’s held cards lead to the release, and the press comes back', async ({ page }) => {
+  await waiting(page, 5)
+  await runsReads(page, PAST, keysOf(5))
+  const sweep = await paidWait(page, keysOf(5))
+  sweep.heldKeys = ['9/1', '9/2', '9/3']
+  sweep.stuckKeys = ['9/3']
+  const claim = { receipt: 'sub-dead-1', run: '2026-09-25-box9-01', pid: 4242, started_at: '2026-09-25T09:00:00+00:00', cards: 1, sample: ['9/3'], capture_dir: null, holder_alive: false, nothing_bought: true }
+  await page.route(/\/pipeline\/submissions$/, (route) => route.fulfill(routeJson({ claims: [claim], counts: { claims: 1, keys: 1, stale: 1 } })))
+  await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => {
+    sweep.heldKeys = ['9/1', '9/2']
+    sweep.stuckKeys = []
+    return route.fulfill(routeJson({ receipt: claim.receipt, run: claim.run, released: true, cards: 1, claims: [] }))
+  })
+  await open(page)
+
+  const health = page.locator('.review-band-health')
+  await expect(health, 'only the cards of a live run are being read').toContainText('2 being read now')
+  await expect(press(page)).toContainText(/Read the 2 left/i)
+  await health.getByRole('button', { name: '1 held by a stopped run' }).click()
+  const panel = page.locator('.claims')
+  await expect(panel, 'the held line opens the sheet where the release is').toBeVisible()
+  await panel.getByRole('button', { name: /^Release 1 card/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+
+  await expect(press(page), 'the released card is offered without waiting for the idle poll').toContainText(/Read the 3 left/i, { timeout: 5000 })
+  await expect(health).not.toContainText('held by a stopped run')
+})
+
+/* THE HEALTH LINE IS ONE LIST IN READING ORDER, joined by one comma. A press stands right behind its own words, so
+ * "Why It Stopped" follows the stop and never the count of cards being read. */
+for (const line of [
+  {
+    name: 'a stopped reader, a run’s cards, a stopped run’s hold and cards set aside',
+    held: ['9/1', '9/2', '9/3'],
+    over: { on: true, fault: 'it was busy for too long', aside: 2 },
+    says: 'Stopped, trying again, Why It Stopped, 2 being read now, 1 held by a stopped run, 2 Set Aside',
+  },
+  {
+    name: 'no health words, a stopped run’s hold and cards set aside',
+    held: ['9/3'],
+    over: { aside: 2 },
+    says: '1 held by a stopped run, 2 Set Aside',
+  },
+]) {
+  test(`the health line reads in order with ${line.name}`, async ({ page }) => {
+    await waiting(page, 5)
+    await runsReads(page, PAST, keysOf(5))
+    const sweep = await paidWait(page, keysOf(5))
+    sweep.heldKeys = line.held
+    sweep.stuckKeys = ['9/3']
+    sweep.over = line.over
+    await open(page)
+    await expect(page.locator('.review-band-health')).toHaveText(line.says)
+  })
+}
 
 /* AFTER A SPEND THE BAND STOPS OFFERING THOSE CARDS. The run claimed them, so the server's
  * list no longer holds them, and the band reads again once the press answers. */
@@ -2166,6 +2709,22 @@ test('a refused press says so in a toast and moves nothing', async ({ page }) =>
   expect(after?.y).toBe(before?.y)
   expect(after?.x).toBe(before?.x)
 })
+
+/* A LOST REPLY IS NOT A REFUSAL. The run may have started and be spending, so nothing on screen says that it did not. */
+for (const lost of ['dropped', 500] as const) {
+  test(`a paid press whose reply is lost (${lost}) never says nothing was paid for`, async ({ page }) => {
+    await waiting(page, 12)
+    await runsReads(page, PAST, keysOf(12))
+    await paidWait(page, keysOf(12))
+    const spends = await spendRoute(page, { lost })
+    await open(page)
+    await press(page).click()
+    const said = page.locator('.bn-toast')
+    await expect(said.first()).toBeVisible()
+    expect(spends.length, 'the press reached the server').toBe(1)
+    await expect(said.first()).not.toContainText(/nothing was (paid|saved|sent|started)|did not start|was not started/i)
+  })
+}
 
 /* THE BAND'S 3 s POLL ENDS WHEN A PRESS CHANGES NOTHING. A refused press leaves `paid + unread` as it was, so after
  * two answers alike the band is back on its slow pace; it must not poll at 3 s for as long as Review is open. */
@@ -2491,6 +3050,12 @@ test.describe('the Review summary band', () => {
     unhinted: number
     /** keys that carry a free-reader row AND an open review row */
     alsoReview: string[]
+    /** what stopped the last read, when it was not a photograph */
+    fault?: string
+    /** the games whose cards alone the fault stops; absent where it stops the reader */
+    fault_games?: string
+    /** matched cards that are not identified yet */
+    unadopted?: number
     /** runs when a spend lands, so a case can move the cards the way the server would */
     onSpend: (() => void) | null
   }
@@ -2547,7 +3112,7 @@ test.describe('the Review summary band', () => {
       if (wire.hold !== null) await wire.hold
       const count = (fate: Fate) => keys.filter((key) => wire.fates[key] === fate).length
       return route.fulfill(
-        json({ on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: wire.aside, matched_here: count('matched'), paid: count('paid'), matched_keys: keys.filter((key) => wire.fates[key] === 'matched'), unhinted: wire.unhinted, paid_keys: keys.filter((key) => wire.fates[key] === 'paid'), unread: count('unread') }),
+        json({ on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: wire.aside, matched_here: count('matched'), paid: count('paid'), matched_keys: keys.filter((key) => wire.fates[key] === 'matched'), unhinted: wire.unhinted, paid_keys: keys.filter((key) => wire.fates[key] === 'paid'), unread: count('unread'), fault: wire.fault, fault_games: wire.fault_games, unadopted: wire.unadopted }),
       )
     })
     await page.route(/\/queues$/, (route) =>
@@ -2557,7 +3122,7 @@ test.describe('the Review summary band', () => {
       route.fulfill(json({ keys: Object.keys(wire.fates).filter((key) => ['matched', 'paid', 'unread'].includes(wire.fates[key] ?? '')), claimed: 0 })),
     )
     /* $0.30 over 10 cards: $0.03 a card, so two paid cards read "about $0.06". */
-    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 10 }, usage: { cost_usd: 0.3 } })] })))
+    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 30 }, photographed: 10, usage: { cost_usd: 0.3 } })] })))
     await page.route(/\/photo\/\d+\/\d+/, (route) => route.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAAAAACw=', 'base64') }))
     await page.route(/\/review\/\d+\/\d+\/catalog/, (route) => route.fulfill(json({ box: 3, index: 8, game: 'pokemon', query: '', searched: false, rows: [], found: 0, truncated: false })))
     await page.route(/\/pipeline\/identify$/, (route) => {
@@ -2651,14 +3216,39 @@ test.describe('the Review summary band', () => {
         expect(sent, 'only the paid cards in the sitting, never 3/13').not.toContain('3/13')
       })
 
-      test('a long health line keeps the presses inside the band, clear of the photo, and the band the same height', async ({ page }) => {
-        const wire = await seed(page, { running: true, aside: 2, unhinted: 2 })
+      test('a stop that is not the store’s fault does not blame the store', async ({ page }) => {
+        /* the server's words for an error it cannot name (`store/files.py` `plain_cause`) */
+        await seed(page, { fault: 'something unexpected went wrong' })
         await setViewport(page, size)
         await openReview(page)
-        await expect(health(page)).toHaveText(/matching now/i)
+        /* a fault says stopped; only a pause the owner asks for says paused */
+        await expect(health(page)).toHaveText(/stopped, trying again/i)
+        await expect(health(page)).not.toHaveText(/paused/i)
+        await health(page).getByRole('button', { name: 'Why It Stopped' }).click()
+        await expect(page.getByRole('dialog')).toContainText('something unexpected went wrong')
+        await expect(page.getByRole('dialog')).toContainText('tries again by itself')
+        await expect(page.getByRole('dialog')).not.toContainText(/store could not be used/i)
+      })
+
+      const longLine = async (page: Page, thumb: boolean): Promise<void> => {
+        /* the longest line the band can say: one game's fault beside the run, cards not filed, set aside and with no set */
+        const wire = await seed(page, { running: true, aside: 2, unhinted: 2, fault: 'the Pokémon price list on this Mac could not be read', fault_games: 'Pokémon', unadopted: 128 })
+        await setViewport(page, size)
+        await openReview(page)
+        /* the band's height follows the press's, which the POINTER sets and not the width (`tokens.css`) */
+        expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the pointer this case measures under').toBe(thumb)
+        /* one game's fault does not say the reader stopped: it goes on with the other games */
+        await expect(health(page)).toHaveText(/matching now, Pokémon matching stopped, trying again/i)
+        await expect(health(page)).not.toHaveText(/paused/i)
+        await expect(health(page)).toHaveText(/128 matched but not filed/i)
         await expect(health(page)).toHaveText(/2 set aside/i)
         await expect(health(page)).toHaveText(/2 need a set named/i)
         await expect(press(page)).toBeVisible()
+        await health(page).getByRole('button', { name: 'Why It Stopped' }).click()
+        await expect(page.getByRole('dialog')).toContainText('stopped matching Pokémon cards because the Pokémon price list on this Mac could not be read')
+        await expect(page.getByRole('dialog')).toContainText('matches the other cards')
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
         await settleMotion(page)
         const boxes = () =>
           page.evaluate(() => {
@@ -2676,6 +3266,13 @@ test.describe('the Review summary band', () => {
         expect(inside(long.press), 'the press sits inside the band').toBe(true)
         expect(inside(long.back), 'Back to Capture sits inside the band').toBe(true)
         expect(inside(long.health), 'the health line sits inside the band').toBe(true)
+        /* inside the edge is not enough: a band too short for its press lets the press run into the band's own padding */
+        const under = await page.locator('.review-band').evaluate((el) => {
+          const style = getComputedStyle(el)
+          const floor = el.getBoundingClientRect().bottom - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom)
+          return floor - el.querySelector('.review-band-read')!.getBoundingClientRect().bottom
+        })
+        expect(under, 'the press runs into the padding under it: the band is too short').toBeGreaterThanOrEqual(-0.5)
         expect(long.clipped, 'no part of the health line is clipped or ellipsised').toBe(false)
         if (long.band !== null && long.photo !== null) {
           expect(long.band.bottom, 'nothing in the band reaches the photo').toBeLessThanOrEqual(long.photo.y + 0.5)
@@ -2685,11 +3282,28 @@ test.describe('the Review summary band', () => {
         wire.running = false
         wire.aside = 0
         wire.unhinted = 0
+        wire.fault = undefined
+        wire.fault_games = undefined
+        wire.unadopted = 0
         await expect(health(page)).not.toHaveText(/set aside/i, { timeout: 8_000 }) // keep: waits one 3s poll tick
         await settleMotion(page)
         const short = await boxes()
         expect(short.band!.height, 'the band changed height with a shorter health line').toBe(long.band!.height)
+      }
+
+      test('a long health line keeps the presses inside the band, clear of the photo, and the band the same height', async ({ page }) => {
+        await longLine(page, false)
       })
+
+      /* an iPad in portrait is 820 wide and all thumb: the press is taller there, so the band has to be too */
+      if (size.width === 820) {
+        test.describe('under a thumb', () => {
+          test.use({ hasTouch: true })
+          test('a long health line keeps the presses inside the band under a thumb', async ({ page }) => {
+            await longLine(page, true)
+          })
+        })
+      }
 
       test('the band holds its loaded size from first paint, and a count change moves nothing below it', async ({ page }) => {
         let release: () => void = () => undefined
@@ -2735,6 +3349,185 @@ test.describe('the Review summary band', () => {
       await expect(count(page, 'waiting for a paid look')).toHaveText(/3\s+waiting for a paid look/i)
       await expect(count(page, 'not (?:yet )?looked at(?: yet)?')).toHaveText(/3\s+not (?:yet )?looked at(?: yet)?/i)
       expect(new Set(wire.asked.at(-1)), 'the keys are the unidentified captured cards').toEqual(new Set(EVERY_OPEN.filter((key) => FATES[key] !== 'review')))
+    })
+
+    for (const [left, after] of [
+      [3, ' Each now has its product.'],
+      [0, ''],
+    ] as const) {
+      test(`Re-Check Every Waiting Card says which press prices what left Review, with ${left} gone`, async ({ page }) => {
+        await seed(page)
+        /* made on one day and written again on another: both are old enough to be said as a date */
+        const dated = { created_at: '2025-01-05T12:00:00+00:00', updated_at: '2025-03-20T12:00:00+00:00' }
+        const held = [
+          { ...runRow({ run: '2026-09-25-box3-01', box: 3, box_name: 'Band box', ...dated }), left: 2 },
+          { ...runRow({ run: '2026-09-25-box4-01', box: 4, box_name: 'Starter', ...dated }), left: 1 },
+        ]
+        await page.route(/\/queues\/refresh$/, (route) => {
+          const write = (route.request().postDataJSON() as { write: boolean }).write
+          const moved = write ? { left, runs: left === 0 ? [] : held } : {}
+          return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...moved }))
+        })
+        await openReview(page)
+        await page.getByRole('button', { name: 'Re-Check Every Waiting Card' }).click()
+        const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+        const steps = 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer.'
+        await expect(recheck).toContainText(steps)
+        await expect(recheck.getByRole('link'), 'before any write the sheet links no run').toHaveCount(0)
+        const dots = await recheck.locator('.review-recheck-body .bn-eyebrow').evaluate((el) =>
+          Array.from(el.children)
+            .flatMap((child) => ['::before', '::after'].map((part) => getComputedStyle(child, part).content))
+            .filter((content) => content !== 'none' && content !== 'normal'),
+        )
+        expect(dots, 'the eyebrow draws one separator between its two words').toHaveLength(1)
+        await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+        const toast = page.locator('.bn-toast', { hasText: 'The queues were re-checked' })
+        if (left === 0) {
+          await expect.soft(toast, 'no card moved, so the toast never says that cards left').not.toContainText(/has left Review/i)
+          await expect.soft(toast.locator('.bn-toast-body'), 'the toast says that no card moved').toContainText(/\bno (waiting )?cards?\b|\bnothing\b|\bnone\b/i)
+        } else {
+          await expect(toast).toContainText(`Every card that could be placed has left Review.${after}`)
+        }
+        await expect(toast, 'the toast names no run').not.toContainText(/Band box|Starter/)
+        if (left === 0) {
+          await expect(toast).not.toContainText('Fetch from TCGplayer')
+          await expect(recheck.getByRole('link')).toHaveCount(0)
+          await expect(recheck, 'with no run link, the sheet still says the steps').toContainText(steps)
+          return
+        }
+        await expect(recheck).toContainText('To price them, open each run below, open its Match step and press Fetch from TCGplayer.')
+        await expect.soft(recheck, 'the line above the links holds the steps alone').not.toContainText('To price it, open Runs')
+        const links = recheck.getByRole('link')
+        await expect(links).toHaveCount(2)
+        await expect.soft(links.nth(0), 'the run is dated by when it was made').toContainText('Jan 5')
+        await expect(links.nth(0)).toContainText('Band box')
+        await expect(links.nth(0)).toContainText('2 cards')
+        await expect(links.nth(0)).toHaveAttribute('href', '#/runs?run=2026-09-25-box3-01')
+        await expect(links.nth(1)).toContainText('Starter')
+        await expect(links.nth(1)).toContainText('1 card')
+        const opened = page.waitForRequest(/\/pipeline\/runs\/2026-09-25-box4-01$/)
+        await links.nth(1).click()
+        await opened
+        await expect(page.getByRole('dialog', { name: 'Runs', exact: true })).toBeVisible()
+        await expect(page, 'the press opened the run over Review, without leaving it').toHaveURL(/#\/review$/)
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog', { name: 'Runs', exact: true })).toHaveCount(0)
+        await expect(links, 'the other run is still there to open').toHaveCount(2)
+
+        /* closed and opened again: the last Re-Check's links are kept, over a fresh preview */
+        await recheck.getByRole('button', { name: 'Close' }).click()
+        await expect(recheck).toHaveCount(0)
+        await page.getByRole('button', { name: 'Re-Check Every Waiting Card' }).click()
+        await expect(recheck.getByRole('button', { name: 'Apply the refresh' })).toBeVisible()
+        await expect(links, 'reopened, the sheet still links the runs of the cards that moved').toHaveCount(2)
+        await expect.soft(recheck).not.toContainText('To price it, open Runs')
+      })
+    }
+
+    test('Re-Check links tell two runs of one day apart and count a moved card that no run holds', async ({ page }) => {
+      await seed(page)
+      /* one box, one day, five hours apart, one card each; the other two moved cards are in no run */
+      const at = (run: string, when: string) => ({ ...runRow({ run, box: 3, box_name: 'Band box', created_at: when, updated_at: when }), left: 1 })
+      const first = [at('2025-01-05-box3-01', '2025-01-05T10:00:00+00:00'), at('2025-01-05-box3-02', '2025-01-05T15:00:00+00:00')]
+      const second = [{ ...runRow({ run: '2025-01-06-box4-01', box: 4, box_name: 'Starter' }), left: 1 }]
+      let writes = 0
+      await page.route(/\/queues\/refresh$/, (route) => {
+        const write = (route.request().postDataJSON() as { write: boolean }).write
+        if (write) writes += 1
+        const moved = !write ? {} : writes === 1 ? { left: 4, runs: first } : { left: 1, runs: second }
+        return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...moved }))
+      })
+      await openReview(page)
+      const open = page.getByRole('button', { name: 'Re-Check Every Waiting Card' })
+      const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+      await open.click()
+      await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+      const links = recheck.getByRole('link')
+      await expect(links).toHaveCount(2)
+      const names = await links.allInnerTexts()
+      expect.soft(names[0], 'two runs of one day read differently').not.toBe(names[1])
+      for (const name of names) expect.soft(name, 'a run link says the hour').toMatch(/\b\d{1,2}(:\d{2})?\s?[ap]\.?m\b|\b\d{1,2}:\d{2}\b/i)
+      await expect.soft(recheck, 'the sheet gives the total that moved, the cards in no run included').toContainText(/\b4 cards\b/)
+
+      /* the next Re-Check's answer replaces the kept links */
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+      await expect(recheck.getByRole('link', { name: /Starter/ })).toHaveCount(1)
+      await expect(links, 'the older links are gone').toHaveCount(1)
+    })
+
+    test('over a lost price file, Re-Check says how many cards stay in Review and offers Try Again', async ({ page }) => {
+      await seed(page)
+      const message = 'prices.json is missing. If your backup holds it, make restore puts it back, or run prices defaults --write.'
+      const lost = { ok: false, exit_code: 1, wrote: false, console: 'THE PRINTED LOG', lost: { held: 6, message } }
+      const sent: boolean[] = []
+      /* the file goes missing after the first preview: the write and every later press are refused */
+      await page.route(/\/queues\/refresh$/, (route) => {
+        sent.push((route.request().postDataJSON() as { write: boolean }).write)
+        return route.fulfill(json(sent.length === 1 ? { ok: true, exit_code: 0, wrote: false, console: 'what would change' } : lost))
+      })
+      await openReview(page)
+      await page.getByRole('button', { name: 'Re-Check Every Waiting Card' }).click()
+      const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+      await expect.soft(recheck, 'the opening sentence does not promise that a placed card always leaves').toContainText('unless something it needs is missing')
+      await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+      const notice = recheck.locator('.bn-notice').filter({ hasText: '6 cards could be settled and stay in Review' })
+      await expect(notice, 'the sheet itself says how many cards could be settled and stay').toBeVisible()
+      await expect.soft(notice, 'and what happened to the price file, in plain words').toContainText('The file with your typed prices and the cards you keep off TCGplayer is missing')
+      await expect.soft(recheck.getByText('The re-check refused'), 'the generic refusal is not drawn beside it').toHaveCount(0)
+      await expect.soft(recheck.getByText('THE PRINTED LOG').filter({ visible: true }), 'the printed log is not drawn').toHaveCount(0)
+      await expect.soft(recheck.getByRole('button', { name: 'Apply the refresh' }), 'a refused write offers no second Apply').toHaveCount(0)
+      await expect.soft(recheck.getByText(message), 'the command and file names wait behind the disclosure').toBeHidden()
+      await notice.locator('summary', { hasText: 'What the server said' }).click()
+      await expect.soft(notice.getByText(message), 'the server text is one press away').toBeVisible()
+      await notice.getByRole('button', { name: 'Try Again' }).click()
+      await expect.poll(() => sent, 'Try Again asks for a preview, never a write').toEqual([false, true, false])
+    })
+
+    test('with no export for a game, Re-Check says how many cards stay in Review and links their runs', async ({ page }) => {
+      await seed(page)
+      const runs = [
+        { ...runRow({ run: '2026-09-25-box3-01', box: 3, box_name: 'Band box' }), left: 20 },
+        { ...runRow({ run: '2026-09-25-box4-01', box: 4, box_name: 'Starter' }), left: 15 },
+      ]
+      const answers = [
+        { ok: true, exit_code: 0, wrote: false, console: 'THE PRINTED PREVIEW', no_export: { total: 37, runs, stopped: false } },
+        { ok: false, exit_code: 1, wrote: false, console: 'THE STOPPED LOG', no_export: { total: 37, runs, stopped: true } },
+        { ok: false, exit_code: 1, wrote: false, console: 'ANOTHER REFUSAL', no_export: { total: 37, runs, stopped: false } },
+      ]
+      let asked = 0
+      await page.route(/\/queues\/refresh$/, (route) => route.fulfill(json(answers[Math.min(asked++, answers.length - 1)])))
+      await openReview(page)
+      const open = page.getByRole('button', { name: 'Re-Check Every Waiting Card' })
+      const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+      const notice = recheck.locator('.bn-notice').filter({ hasText: '37 cards stay in Review' })
+      const links = recheck.getByRole('link')
+
+      await open.click()
+      await expect(notice, 'the sheet itself says how many cards have no export and stay').toBeVisible()
+      await expect.soft(notice, 'and what to press').toContainText('open each run below, open its Match step and press Fetch from TCGplayer.')
+      await expect.soft(notice, 'the cards that no run holds are counted').toContainText('2 of them are in no run.')
+      await expect.soft(links, 'each run that holds those cards is linked').toHaveCount(2)
+      await expect.soft(links.nth(0)).toHaveAttribute('href', '#/runs?run=2026-09-25-box3-01')
+      await expect.soft(links.nth(0)).toContainText('20 cards')
+      await revealServerSaid(recheck)
+      await expect.soft(recheck.getByText('THE PRINTED PREVIEW'), 'a pass that ran still prints its preview').toBeVisible()
+
+      /* no export at all can be read: the command stops, and the notice says it all */
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect(notice.getByRole('button', { name: 'Try Again' })).toBeVisible()
+      await expect.soft(recheck.getByText('The re-check refused'), 'no generic refusal beside a notice that explains it').toHaveCount(0)
+      await expect.soft(recheck.getByText('THE STOPPED LOG').filter({ visible: true }), 'its printed log waits behind the disclosure').toHaveCount(0)
+      await notice.locator('summary', { hasText: 'What the server said' }).click()
+      await expect.soft(notice.getByText('THE STOPPED LOG')).toBeVisible()
+
+      /* a refusal for another reason still says that it refused */
+      await notice.getByRole('button', { name: 'Try Again' }).click()
+      await expect(recheck.getByText('The re-check refused'), 'another refusal is still said').toBeVisible()
+      await revealServerSaid(recheck)
+      await expect.soft(recheck.getByText('ANOTHER REFUSAL'), 'with what it printed').toBeVisible()
     })
 
     test('the health line says matching now while a worker runs', async ({ page }) => {
@@ -2896,7 +3689,7 @@ test.describe('the Review band sheets', () => {
     { width: 820, height: 1000 },
   ] as const
 
-  type Fate = 'matched' | 'paid' | 'unread' | 'review' | 'done' | 'unhinted'
+  type Fate = 'matched' | 'paid' | 'unread' | 'review' | 'done' | 'unhinted' | 'unadopted' | 'aside'
   type Why = { code: string | null; candidates?: { name: string; set: string; number: string }[] }
 
   const keyOf = (n: number): string => `3/${n}`
@@ -2931,6 +3724,10 @@ test.describe('the Review band sheets', () => {
     on: boolean
     running: boolean
     blocked: null | 'runtime_missing'
+    /** the game of a not-filed card, as `[id, name on screen]`; Pokemon where none is given */
+    games: Record<string, [string, string]>
+    /** the games whose whole list was downloaded today: `list_here` on each of their not-filed rows */
+    listsHere: string[]
   }
 
   function reviewEntry(key: string) {
@@ -2951,15 +3748,26 @@ test.describe('the Review band sheets', () => {
     }
   }
 
+  /** A card name shaped as the server mints it (64 hex), so the screen builds a photo address from it. */
+  const cidOf = (box: number, index: number) => `${box}${String(index).padStart(3, '0')}`.padStart(64, 'a')
+
   async function seed(page: Page, over: Partial<Wire> = {}): Promise<Wire> {
-    const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, ...over }
+    const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, games: {}, listsHere: [], ...over }
     const keysOf = (fate: Fate, keys: string[]) => keys.filter((key) => wire.fates[key] === fate)
     const rowOf = (key: string, fate: Fate) => {
       const [box, index] = key.split('/').map(Number) as [number, number]
       const why = wire.why[key]
-      const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: `cid-${box}-${index}` }
+      const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: cidOf(box, index) }
       if (fate === 'paid') return { ...base, code: why?.code ?? null, candidates: why?.candidates ?? (why?.code ? CANDIDATES : []) }
-      if (fate === 'matched') return { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
+      if (fate === 'matched' || fate === 'unadopted') {
+        const said = { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
+        const [game_id, game] = wire.games[key] ?? ['pokemon', 'Pokémon']
+        return fate === 'unadopted' ? { ...said, game, game_id, list_here: wire.listsHere.includes(game_id) } : said
+      }
+      /* the first card has no product and a kept cause; any other keeps its product */
+      if (fate === 'aside') return index === 1
+        ? { ...base, name: '', set: '', number: '', has_product: false, cause: 'ValueError: bad claim' }
+        : { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', has_product: true, cause: '' }
       return base
     }
     await page.route(/\/capture\/sitting$/, (route) =>
@@ -2982,10 +3790,11 @@ test.describe('the Review band sheets', () => {
         if (wire.hold !== null) await wire.hold
       } else wire.details.push(detail)
       const body: Record<string, unknown> = {
-        on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: 0,
+        on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: keysOf('aside', keys).length,
         matched_here: keysOf('matched', keys).length, matched_keys: keysOf('matched', keys),
         paid: keysOf('paid', keys).length, paid_keys: keysOf('paid', keys),
         unread: keysOf('unread', keys).length, unhinted: keysOf('unhinted', keys).length,
+        unadopted: keysOf('unadopted', keys).length,
       }
       if (detail !== null) {
         const fate = detail as Fate
@@ -2997,7 +3806,7 @@ test.describe('the Review band sheets', () => {
       route.fulfill(json({ review: Object.keys(wire.fates).filter((key) => wire.fates[key] === 'review').map(reviewEntry), parked: [] })),
     )
     await page.route(/\/pipeline\/waiting$/, (route) => route.fulfill(json({ keys: [], claimed: 0 })))
-    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 10 }, usage: { cost_usd: 0.3 } })] })))
+    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 30 }, photographed: 10, usage: { cost_usd: 0.3 } })] })))
     await page.route(/\/photo\/\d+\/\d+/, (route) => route.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAAAAACw=', 'base64') }))
     return wire
   }
@@ -3126,7 +3935,7 @@ test.describe('the Review band sheets', () => {
         await expect(margin).toContainText('Name the rarity on the card. A claim settles the printing.')
         const row = margin.getByRole('listitem').first()
         await row.getByRole('link').or(row.getByRole('button')).first().click()
-        await expect(page).toHaveURL(/#\/inventory\?box=3&card=cid-3-4/)
+        await expect(page).toHaveURL(new RegExp(`#\\/inventory\\?box=3&card=${cidOf(3, 4)}`))
       })
 
       test('14. the sheet holds its rows while the count moves behind it, says so, and reads once on "Show it again"', async ({ page }) => {
@@ -3176,6 +3985,173 @@ test.describe('the Review band sheets', () => {
         await expect(line).toBeFocused()
       })
 
+      for (const [on, needs, next] of [
+        [true, '', 'The free reader then files each card by itself.'],
+        [false, ', and the free reader on', 'Turn on the free reader (Background Match, under Rig on Capture) to file each card.'],
+      ] as const) {
+        test(`22. the not-filed sheet lists its cards and says what files them, with the reader ${on ? 'on' : 'off'}`, async ({ page }) => {
+          await seed(page, { on, fates: { '3/1': 'unadopted', '3/2': 'unadopted', '3/3': 'matched' }, sitting: ['3/1', '3/2', '3/3'], why: {} })
+          await openReview(page)
+          await loaded(page)
+          await openCount(page, /2 matched but not filed$/i)
+          await expect(sheet(page)).toHaveAccessibleName(/^2 matched but not filed$/i)
+          await expect(sheet(page).getByRole('listitem')).toHaveCount(2)
+          await expect(sheet(page).getByRole('listitem').first()).toContainText('Snorlax')
+          await expect(sheet(page).getByRole('group'), 'the group names the game that needs a price list').toHaveAccessibleName('Mega Evolution (Pokémon)')
+          await expect(sheet(page).locator('.rbs-pointer')).toHaveText(
+            `Each needs a TCGplayer price list of its whole game${needs}. Fetch a game’s list below if it is not here yet. ${next} If the set named on a card is wrong, press its row to correct it.`,
+          )
+          await expect(sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })).toBeEnabled()
+        })
+      }
+
+      /* the not-filed sheet's own press: two Pokemon cards and one Riftbound card wait for a price list */
+      /* built for each case: a case moves a card out of the fates it was given */
+      const waitingForLists = () => ({
+        fates: { '3/1': 'unadopted', '3/2': 'unadopted', '3/3': 'unadopted' } as Record<string, Fate>,
+        games: { '3/3': ['riftbound', 'Riftbound'] } as Record<string, [string, string]>,
+        sitting: ['3/1', '3/2', '3/3'],
+        why: {},
+      })
+
+      test('the not-filed sheet fetches one price list per game, says when it was not fetched, and reads the cards again', async ({ page }) => {
+        const wire = await seed(page, waitingForLists())
+        const sent: string[] = []
+        const refusal = (status: number, code: string, message: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) })
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) => {
+          sent.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`)
+          if (sent.length === 1) return route.fulfill(refusal(502, 'tcg_export_rejected', 'TCGplayer refused that download.'))
+          if (sent.length === 2) return route.abort()
+          if (sent.length === 3) return route.fulfill(refusal(502, 'tcg_session_expired', 'The sign-in has expired.'))
+          wire.fates['3/1'] = 'matched'
+          return route.fulfill(json({ ok: true, game: 'pokemon', rows: 10, reused: false }))
+        })
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        const pokemon = sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })
+        const riftbound = sheet(page).getByRole('button', { name: 'Fetch Riftbound Price List', exact: true })
+        await expect(riftbound).toBeEnabled()
+        await pokemon.click()
+        await expect(sheet(page)).toContainText('The Pokémon price list was not fetched.')
+        await expect(sheet(page)).toContainText('Press Fetch Pokémon Price List to try again.')
+        await pokemon.click()
+        await expect(sheet(page)).toContainText('The app got no answer about the Pokémon price list.')
+        await pokemon.click()
+        await expect(sheet(page)).toContainText('The TCGplayer sign-in has expired, so the Pokémon price list was not fetched.')
+        const reads = wire.details.length
+        await pokemon.click()
+        await expect(sheet(page)).toContainText('The Pokémon price list is here.')
+        await expect(sheet(page).getByRole('listitem'), 'the filed card left the sheet').toHaveCount(2)
+        await expect(sheet(page)).not.toContainText('price list was not fetched.')
+        await expect(pokemon).toHaveCount(0)
+        await expect(riftbound).toBeEnabled()
+        expect(sent).toEqual(Array<string>(4).fill('POST /pipeline/games/pokemon/export'))
+        expect(wire.details.length - reads, 'one read of the sheet after the fetch').toBe(1)
+      })
+
+      test('closing the not-filed sheet keeps a price list press and its failure, and the answer does not open it again', async ({ page }) => {
+        await seed(page, waitingForLists())
+        const release: Record<string, () => void> = {}
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, async (route) => {
+          const game = new URL(route.request().url()).pathname.split('/').at(-2) ?? ''
+          await new Promise<void>((done) => (release[game] = done))
+          if (game === 'pokemon') return route.fulfill(json({ ok: true, game, rows: 10, reused: false }))
+          return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_export_rejected', message: 'TCGplayer refused that download.' } }) })
+        })
+        await openReview(page)
+        await loaded(page)
+        const pokemon = sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })
+        const riftbound = sheet(page).getByRole('button', { name: 'Fetch Riftbound Price List', exact: true })
+        const open = () => openCount(page, /3 matched but not filed$/i)
+        const close = async () => {
+          await page.keyboard.press('Escape')
+          await expect(sheet(page)).toHaveCount(0)
+        }
+        /** Press one list's button, then close the sheet and open it again while the answer is still out. */
+        async function leaveAndReturn(button: Locator, game: string, held: Locator[]): Promise<void> {
+          await button.click()
+          await expect.poll(() => release[game]).toBeDefined()
+          await close()
+          await open()
+          for (const each of held) await expect(each, 'the press that is still out holds the buttons').toBeDisabled()
+          await close()
+        }
+
+        await open()
+        await leaveAndReturn(pokemon, 'pokemon', [pokemon, riftbound])
+        const read = page.waitForResponse(/detail=unadopted/)
+        release.pokemon!()
+        await (await read).finished()
+        await afterPaint(page)
+        await expect(sheet(page)).toHaveCount(0)
+        await open()
+        await expect(sheet(page)).toContainText('The Pokémon price list is here.')
+
+        /* Pokemon's list is here now, so its button is gone */
+        await leaveAndReturn(riftbound, 'riftbound', [riftbound])
+        const answered = page.waitForResponse(/\/pipeline\/games\/riftbound\/export$/)
+        release.riftbound!()
+        await (await answered).finished()
+        await afterPaint(page)
+        await expect(sheet(page)).toHaveCount(0)
+        await open()
+        await expect(sheet(page)).toContainText('The Riftbound price list was not fetched.')
+      })
+
+      test('a price list that was fetched before a reload is not offered again', async ({ page }) => {
+        await seed(page, { ...waitingForLists(), listsHere: ['pokemon'] })
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        await expect(sheet(page).getByRole('button', { name: 'Fetch Riftbound Price List', exact: true }), 'control: a list that is not here').toBeEnabled()
+        await expect(sheet(page)).toContainText('The Pokémon price list is here.')
+        await expect(sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })).toHaveCount(0)
+      })
+
+      test('a whole-game list over the download limit is not offered another press', async ({ page }) => {
+        await seed(page, waitingForLists())
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) =>
+          route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_export_too_large', message: 'The download passed 32 MB and was abandoned.' } }) }),
+        )
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
+        await expect(sheet(page)).toContainText('It is larger than this app downloads, so pressing again will not help.')
+        await expect(sheet(page)).not.toContainText('to try again')
+        /* and the sheet names a next step: something to do beyond the press that will not help */
+        const said = await sheet(page).locator('.rbs-lists .bn-notice-body').innerText()
+        const rest = said.replace('It is larger than this app downloads, so pressing again will not help.', '')
+        expect(rest, `no next step is named: ${said}`).toMatch(/\b(press|open|download|add|upload|fetch|go|choose|turn|join|name|set)\b/i)
+      })
+
+      test('the set-aside count opens a sheet with each card, by whether it keeps a product, and the cause behind a press', async ({ page }) => {
+        await seed(page, { fates: { '3/1': 'aside', '3/2': 'aside', '3/3': 'matched' }, sitting: ['3/1', '3/2', '3/3'], why: {} })
+        await openReview(page)
+        await loaded(page)
+        const line = band(page).locator('.review-band-health').getByRole('button', { name: /^2 set aside$/i })
+        await expect(line).toBeVisible()
+        await line.click()
+        await expect(sheet(page)).toHaveAccessibleName(/^2 set aside$/i)
+        const held = sheet(page).getByRole('group', { name: 'Stopped the free reader' })
+        const kept = sheet(page).getByRole('group', { name: 'Has a product, left its run' })
+        await expect(held.getByRole('listitem')).toHaveCount(1)
+        await expect(held).toContainText('The free reader leaves it until then.')
+        await expect(kept.getByRole('listitem')).toHaveCount(1)
+        await expect(kept).toContainText('Snorlax')
+        /* a corrected card whose product only a join gave stays set aside, and no row says which card that is */
+        await expect(kept.locator('.rbs-pointer')).toContainText(/\S/)
+        await expect(kept).not.toContainText(/It then leaves this list/i)
+        const said = held.locator('summary', { hasText: 'What the server said' })
+        await expect(said, 'the summary reads as a press').toHaveCSS('text-decoration-line', 'underline')
+        await expect(said).toHaveCSS('text-decoration-style', 'dotted')
+        await expect(held.getByText('ValueError: bad claim')).toBeHidden()
+        await held.getByText('What the server said').click()
+        await expect(held.getByText('ValueError: bad claim')).toBeVisible()
+        await expect(kept.getByText('What the server said')).toHaveCount(0)
+      })
+
       test('19. the set-named sheet groups by box, shows photo, box and slot, points to the fix, and a row goes to the card', async ({ page }) => {
         await seed(page, {
           fates: { '3/1': 'unhinted', '3/2': 'unhinted', '4/1': 'unhinted', '3/3': 'matched' },
@@ -3196,8 +4172,9 @@ test.describe('the Review band sheets', () => {
         const row = groups.nth(1).getByRole('listitem').first()
         await expect(row).toContainText('Starter')
         await expect(row.locator('img')).toHaveCount(1)
+        await expectSizedPhoto(row.locator('img'), 'a row of the sheet')
         await row.getByRole('link').or(row.getByRole('button')).first().click()
-        await expect(page).toHaveURL(/#\/inventory\?box=4&card=cid-4-1/)
+        await expect(page).toHaveURL(new RegExp(`#\\/inventory\\?box=4&card=${cidOf(4, 1)}`))
       })
     })
   }
@@ -3249,7 +4226,7 @@ test.describe('the Review band sheets', () => {
     })
 
     test('3. the no-reason pointer says a free read fills it in only while the reader is on', async ({ page }) => {
-      for (const [on, sentence] of [[true, 'A free read will fill it in.'], [false, 'Turn on the reader to fill it in.']] as const) {
+      for (const [on, sentence] of [[true, 'A free read will fill it in.'], [false, 'Turn on the free reader (Background Match, under Rig on Capture) to fill it in.']] as const) {
         await page.unrouteAll({ behavior: 'ignoreErrors' })
         await seed(page, { on, fates: { '3/1': 'paid' }, sitting: ['3/1'], why: { '3/1': { code: null } } })
         await openReview(page)
@@ -3492,4 +4469,138 @@ test('the Close the Queue tooltip goes when Escape closes the drawer under the p
   await page.keyboard.press('Escape')
   await expect(rail, 'Escape left the queue drawer open').toBeHidden()
   await expect(tip, 'the Close the Queue tooltip stayed on screen with no button under it').not.toHaveAttribute('data-tip-visible', /.*/)
+})
+
+/* ---------------------------------------- words and states that were false or led nowhere */
+
+test('progress counts the cards done out of all the cards, not out of those left', async ({ page }) => {
+  await open(page)
+  const progress = page.getByText(/^Progress \d+ of \d+/).first()
+  await expect(progress).toContainText(`Progress 0 of ${REVIEW.length}`)
+  await page.keyboard.press('1')
+  await expect(progress).toContainText(`Progress 1 of ${REVIEW.length}`)
+})
+
+test('a queue that did not load offers Try again, and no dismiss that leaves it loading', async ({ page }) => {
+  let fail = true
+  await page.route(/\/queues$/, (route) =>
+    route.fulfill(
+      fail
+        ? { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The server said no.' } }) }
+        : { status: 200, contentType: 'application/json', body: JSON.stringify({ review: REVIEW, parked: [] }) },
+    ),
+  )
+  await page.route(/\/photo\/\d+\/\d+/, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: PHOTO_SVG }))
+  await page.goto(VIEW_ROUTE)
+  const notice = page.locator('.review-refusal')
+  await expect(notice).toBeVisible()
+  await expect.soft(notice.getByRole('button', { name: 'Dismiss' }), 'Dismiss leaves an endless skeleton').toHaveCount(0)
+  const again = notice.getByRole('button', { name: /try again|reload the queue/i })
+  await expect(again, 'no way to ask again from the notice').toBeVisible()
+  fail = false
+  await again.click()
+  await expect(page.locator('.review-card')).toBeVisible()
+})
+
+test('a catalog lookup that failed offers Try again, and the press asks again', async ({ page }) => {
+  let fail = true
+  const sent = await open(page, NO_ROWS, [], CATALOG_ROWS, () => null, () => fail)
+  const lookups = () => sent.filter((call) => call.url.includes('/catalog?')).length
+  await expect(page.getByText('The server said no.').first()).toBeAttached()
+  const again = page.locator('main.review').getByRole('button', { name: /try again/i }).first()
+  await expect(again, 'the failed lookup has no retry').toBeVisible()
+  const before = lookups()
+  fail = false
+  await again.click()
+  await expect.poll(lookups).toBeGreaterThan(before)
+  await expect(page.getByText('Master Yi, Wuju Master (Overnumbered)')).toBeVisible()
+})
+
+test('a catalog search refused for want of an export says its remedy in plain view, with no Try again', async ({ page }) => {
+  const remedy = 'No export for this card’s game is saved on this Mac, so there is no catalog to search. Match a run of this game, then search again.'
+  await open(page, NO_ROWS, [], CATALOG_ROWS, () => null, () => ({ status: 409, code: 'no_export_for_game', message: remedy }))
+  const panel = page.locator('.review-catalog')
+  await expect(panel.getByText(remedy).locator('visible=true'), 'the remedy is not in plain view').toHaveCount(1)
+  await expect.soft(panel.getByRole('button', { name: /try again/i }), 'trying again cannot answer this refusal').toHaveCount(0)
+})
+
+test('Needs setup leads to the sheet that holds Prepare', async ({ page }) => {
+  await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ on: true, running: false, blocked: 'runtime_missing', aside: 0, matched: 0, matched_here: 0, paid: 0, paid_keys: [], unread: 2 }),
+    }),
+  )
+  await stubStore(page)
+  await page.route(/\/pipeline\/runs$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"runs":[]}' }))
+  await page.route(/\/pipeline\/submissions$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: '{"claims":[],"counts":{"claims":0,"keys":0,"stale":0}}' }),
+  )
+  await open(page)
+  const band = page.locator('.review-band')
+  await expect(band).toContainText(/needs setup/i)
+  const way = band.getByRole('button', { name: /set ?up|prepare/i }).or(band.getByRole('link', { name: /set ?up|prepare/i }))
+  await expect(way, '"Needs setup" leads nowhere').toBeVisible()
+  await way.click()
+  await expect(page.locator('.review-runs-sheet')).toBeVisible()
+})
+
+test('the shortcuts sheet does not say G needs every card left to ask one question', async ({ page }) => {
+  await open(page)
+  await page.keyboard.press('?')
+  const sheet = page.getByRole('dialog')
+  await expect(sheet).toContainText('Answer the whole group at once')
+  await expect(sheet).not.toContainText('every card left')
+})
+
+/** Re-Check, with the command's answer for a preview and for a write. `wrote` is the server's: true only
+ *  where the store changed. */
+async function openRecheck(page: Page, over: { ok?: boolean; wroteOnWrite?: boolean; console: string }) {
+  await page.route(/\/queues\/refresh$/, (route) => {
+    const write = Boolean((route.request().postDataJSON() as { write?: boolean }).write)
+    const ok = over.ok ?? true
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok, exit_code: ok ? 0 : 1, wrote: write && ok && (over.wroteOnWrite ?? true), console: over.console }),
+    })
+  })
+  await open(page)
+  await page.locator('.review-recheck-open').click()
+  const sheet = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+  await expect(sheet).toBeVisible()
+  return sheet
+}
+
+const WOULD = 'DRY RUN — nothing written. 2 entry(ies) would change.'
+
+for (const answer of [
+  { what: 'a preview', ok: true, console: WOULD },
+  { what: 'a refusal', ok: false, console: 'no export to resolve against.' },
+]) test(`what Re-Check printed for ${answer.what} sits behind What the server said`, async ({ page }) => {
+  const sheet = await openRecheck(page, answer)
+  const raw = sheet.getByText(answer.console).locator('visible=true')
+  await expect(sheet.locator('summary').filter({ hasText: 'What the server said' }).locator('visible=true').first()).toBeVisible()
+  await expect(raw, 'the raw output is in plain view').toHaveCount(0)
+  await expect(sheet).not.toContainText('Output is below')
+  await revealServerSaid(sheet)
+  await expect(raw.first()).toBeVisible()
+})
+
+test('the Re-Check eyebrow draws one separator between its two words', async ({ page }) => {
+  const sheet = await openRecheck(page, { console: WOULD })
+  const drawn = await sheet.locator('.bn-eyebrow').first().evaluate((el) =>
+    [el, ...el.querySelectorAll('*')].flatMap((node) => ['::before', '::after'].map((at) => getComputedStyle(node, at).content)).filter((content) => content.includes('·')).length,
+  )
+  expect(drawn, 'separators between Store-wide and free').toBe(1)
+})
+
+test('an Apply that wrote nothing never says the queues were written', async ({ page }) => {
+  const sheet = await openRecheck(page, { wroteOnWrite: false, console: 'nothing to write — every open entry already reads the way this pass resolves it.' })
+  const apply = sheet.getByRole('button', { name: 'Apply the refresh' })
+  await apply.click()
+  await expect(apply, 'the sheet still offers the Apply that was pressed').toHaveCount(0)
+  await expect(sheet).not.toContainText('Queues written')
+  await expect(sheet).not.toContainText('Preview — nothing written yet')
 })

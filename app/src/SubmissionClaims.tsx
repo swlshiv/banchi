@@ -2,18 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   describeFailure,
+  getRun,
   getSubmissions,
   gotNoAnswer,
   noAnswerToast,
   refusalToast,
   releaseSubmission,
+  releaseUnreadableSubmission,
+  restoreUnreadableSubmission,
   unconfirmedWrite,
   type Failure,
 } from './server'
-import type { SubmissionClaim } from './types'
+import type { SubmissionClaim, SubmissionClaims as ClaimsAnswer, UnreadableSubmission } from './types'
 import { usePoll } from './usePoll'
-import { Button, ConfirmSheet, Notice, Pill } from './kit'
-import { toast } from './kit/toast'
+import { afterWrite, useRereadOnWrite } from './afterWrite'
+import { Button, ConfirmSheet, IconButton, Notice, Pill, ServerSaid } from './kit'
+import { dismissToast, toast } from './kit/toast'
 import { clockTime } from './dates'
 import './SubmissionClaims.css'
 
@@ -24,7 +28,7 @@ import './SubmissionClaims.css'
  * component draws NOTHING when no claim is live, which is the state it is in almost always. A
  * route for that would be a nav item leading to an empty page. It belongs on `#/runs` because
  * that is where the press that makes a claim lives and where the run holding one is watched:
- * the refusal an operator meets says "watch that run, or release its claim", and both of those
+ * the refusal an operator meets says "watch that run, or release its cards", and both of those
  * are one screen.
  *
  * THE FREE COUNT COMES BEFORE THE CONTROL THAT FIRES, which is the box photo reclaim's shape
@@ -60,6 +64,16 @@ function cardCount(n: number): string {
   return `${n} card${n === 1 ? '' : 's'}`
 }
 
+/** A row's count and start. A collected row whose saved count is not read says no count. */
+function metaLine(claim: SubmissionClaim, cards: number | undefined): string {
+  return cards === undefined ? `Started ${started(claim.started_at)}` : `${cardCount(cards)} (started ${started(claim.started_at)})`
+}
+
+/** A claim with no run has no name on screen but its row's: the card count and the start time. */
+function sendNamed(claim: SubmissionClaim, article: 'The' | 'the'): string {
+  return `${article} send of ${metaLine(claim, claim.cards)}`
+}
+
 /** The held cards a bill may exist for. `mixed` says other held cards were never bought. */
 function billSentence(cards: number, mixed: boolean): string {
   const one = cards === 1
@@ -75,8 +89,86 @@ function freeSentence(cards: number, mixed: boolean): string {
     : `Nothing was bought for ${them}, so a release is safe.`
 }
 
+/** The cards of these claims, split by whether a bill may exist. The server says when nothing was bought;
+ *  without that word a bill may exist. */
+function heldByBill(claims: readonly SubmissionClaim[]) {
+  const cards = claims.reduce((sum, claim) => sum + claim.cards, 0)
+  const unbought = claims.reduce((sum, claim) => sum + (claim.nothing_bought === true ? claim.cards : 0), 0)
+  const bought = cards - unbought
+  return { cards, bought, unbought, mixed: unbought > 0 && bought > 0 }
+}
+
+/** The warning about the sends that are no longer running and still hold their cards. */
+function stuckSentence(claims: readonly SubmissionClaim[]): string {
+  const { cards, bought, unbought, mixed } = heldByBill(claims)
+  const sends = claims.length === 1 ? 'One of these sends is' : `${claims.length} of these sends are`
+  return [
+    `${sends} no longer running, and ${claims.length === 1 ? 'its' : 'their'} ${cards === 1 ? 'card stays' : 'cards stay'} held.`,
+    bought > 0 ? billSentence(bought, mixed) : '',
+    unbought > 0 ? freeSentence(unbought, mixed) : '',
+    claims.some((claim) => claim.collectable === true) ? "If a run offers Collect Answers, press it before you release that run's cards." : '',
+  ].filter(Boolean).join(' ')
+}
+
+/** The claims the server cannot read, each with its release, and the undo of the release just made. */
+function UnreadableClaims({
+  rows,
+  freed,
+  busy,
+  onRelease,
+  onUndo,
+}: {
+  readonly rows: readonly UnreadableSubmission[]
+  readonly freed: UnreadableSubmission | null
+  readonly busy: boolean
+  readonly onRelease: (row: UnreadableSubmission) => void
+  readonly onUndo: (row: UnreadableSubmission) => void
+}) {
+  return (
+    <>
+      {rows.map((row) => (
+        <Notice
+          key={row.key}
+          tone="warn"
+          title="Sending stopped"
+          action={
+            /* A running send is offered no release, the same as a readable claim with a live holder (D174). */
+            row.holder_alive === true ? undefined : (
+              <Button size="sm" icon="unlock" words="irreversible" busy={busy} disabled={busy} onClick={() => onRelease(row)}>
+                Release this record
+              </Button>
+            )
+          }
+        >
+          {`A send started ${started(row.started_at)} cannot be read, so its cards are unknown and no other send can start. ${
+            row.holder_alive === true
+              ? 'It is still running, so wait for it to stop.'
+              : 'Release it once you know that send has stopped.'
+          }`}
+        </Notice>
+      ))}
+      {freed === null ? null : (
+        <Notice
+          tone="ok"
+          title="Record released"
+          action={<IconButton icon="undo" label="Undo" busy={busy} disabled={busy} onClick={() => onUndo(freed)} />}
+        >
+          {rows.length === 0
+            ? 'Sending is open again. Undo puts the record back and stops sending.'
+            : 'Another record still cannot be read, so sending stays stopped. Undo puts this one back.'}
+        </Notice>
+      )}
+    </>
+  )
+}
+
 export function SubmissionClaims() {
   const [claims, setClaims] = useState<readonly SubmissionClaim[] | null>(null)
+  const [unreadable, setUnreadable] = useState<readonly UnreadableSubmission[]>([])
+  /** The unreadable record released here, while its Undo is offered. */
+  const [freed, setFreed] = useState<UnreadableSubmission | null>(null)
+  const [askingRecord, setAskingRecord] = useState<{ readonly row: UnreadableSubmission; readonly open: boolean } | null>(null)
+  const [writingRecord, setWritingRecord] = useState(false)
   const [failure, setFailure] = useState<Failure | null>(null)
   const [releasing, setReleasing] = useState<string | null>(null)
   /** The claim the release question is about. It stays set while the closed question leaves. */
@@ -90,6 +182,18 @@ export function SubmissionClaims() {
    *  it is and its action slot becomes its own receipt (D57's shape: the control becomes the
    *  way back), and the poll below drops it a beat later, away from the finger. */
   const [released, setReleased] = useState<ReadonlySet<string>>(() => new Set())
+  /** Claims a Collect let go while this panel was up, one per run. Their rows stay, reading Collected. */
+  const [collected, setCollected] = useState<readonly SubmissionClaim[]>([])
+  /** By run name, how many cards the run says it saved answers for. A claim counts what it held, which
+   *  takes in cards never sent. */
+  const [saved, setSaved] = useState<ReadonlyMap<string, number>>(() => new Map())
+  /** The runs seen being collected, by run name: a Collect takes a new claim of its own, so a receipt
+   *  that leaves says nothing. The run is collected once no claim of it is left. */
+  const collectingRuns = useRef(new Map<string, SubmissionClaim>())
+  /** The receipts released here, for `take`: a release is read back at once, and that read keeps their rows. */
+  const releasedNow = useRef(new Set<string>())
+  /** By receipt, the toast that says a release got no answer: a press that does answer takes it away. */
+  const unanswered = useRef(new Map<string, number>())
 
   /** Whether a read has EVER landed, in a ref rather than derived from `claims`.
    *
@@ -101,12 +205,53 @@ export function SubmissionClaims() {
    *  the warning. */
   const everLoaded = useRef(false)
 
+  /* Every answer lands here, so a claim a Collect ended is seen to leave. `polled` is the poll's own answer:
+     it alone drops the row of a release pressed here. */
+  const take = useCallback((answer: ClaimsAnswer, polled: boolean) => {
+    const next = answer.claims
+    setUnreadable(answer.unreadable ?? [])
+    const seen = collectingRuns.current
+    for (const claim of next) {
+      if (claim.run === null) continue
+      if (claim.collecting === true) seen.set(claim.run, claim)
+      /* Its holder ended and the claim stands: that Collect did not finish. */
+      else if (!claim.holder_alive) seen.delete(claim.run)
+    }
+    /* A claim with no run named yet may be the Collect's own, so nothing is judged done beside one. */
+    const unnamed = next.some((claim) => claim.run === null)
+    const done = unnamed ? [] : [...seen].filter(([run]) => !next.some((claim) => claim.run === run))
+    for (const [run] of done) {
+      seen.delete(run)
+      void getRun(run)
+        .then((detail) => {
+          const count = detail.saved_answers
+          if (typeof count === 'number') setSaved((held) => new Map(held).set(run, count))
+        })
+        .catch(() => {}) // unread: the row says no count
+    }
+    if (done.length > 0) {
+      setCollected((rows) => [
+        ...rows.filter((row) => !done.some(([run]) => run === row.run)),
+        ...done.map(([, claim]) => claim),
+      ])
+    }
+    everLoaded.current = true
+    setClaims((shown) => {
+      if (polled || shown === null) return next
+      const rows = [...next]
+      shown.forEach((claim, at) => {
+        const gone = !next.some((other) => other.receipt === claim.receipt)
+        if (gone && releasedNow.current.has(claim.receipt)) rows.splice(at, 0, claim)
+      })
+      return rows
+    })
+    setFailure(null)
+  }, [])
+
   const read = useCallback(async () => {
     try {
       const answer = await getSubmissions()
-      everLoaded.current = true
-      setClaims(answer.claims)
-      setFailure(null)
+      take(answer, false)
     } catch (err) {
       /* A claims read that fails is NOT drawn as a page failure. The run list next to this
          says the server is unreachable once, and a second statement of it here would be the
@@ -116,24 +261,24 @@ export function SubmissionClaims() {
          restart while the run list reported unreachable. */
       if (!everLoaded.current) setFailure(describeFailure(err))
     }
-  }, [])
+  }, [take])
+
+  /* A Collect pressed on the run turns this row's holder live, and a release here changes what the run
+     offers: read again after any write. */
+  useRereadOnWrite(read)
 
   /* THE POLL STOPS WHEN NOTHING IS HELD, which is the ordinary state — `stopWhenNotLive`
      (D207) is exactly this panel's own shape: one unconditional read on mount, and no
      more requests at all once the answer holds no claims. A timer running forever against a
      route that answers an empty list on a healthy store is the kind of cost nobody notices
      and nobody needs, which is the same argument this poll always made for itself. */
-  usePoll<{ claims: readonly SubmissionClaim[] }>({
+  usePoll<ClaimsAnswer>({
     fn: getSubmissions,
-    onData: (answer) => {
-      everLoaded.current = true
-      setClaims(answer.claims)
-      setFailure(null)
-    },
+    onData: (answer) => take(answer, true),
     onError: (err) => {
       if (!everLoaded.current) setFailure(describeFailure(err))
     },
-    isLive: (answer) => answer.claims.length > 0,
+    isLive: (answer) => answer.claims.length > 0 || (answer.unreadable?.length ?? 0) > 0,
     stopWhenNotLive: true,
     liveMs: POLL_MS,
     idleMs: POLL_MS,
@@ -160,12 +305,22 @@ export function SubmissionClaims() {
     async (claim: SubmissionClaim) => {
       setReleasing(claim.receipt)
       try {
-        const answer = await releaseSubmission(claim.receipt)
+        /* EVERY SCREEN READS AGAIN (`afterWrite`, D73): the run this claim held offers its Collect now. */
+        const answer = await afterWrite(async () => {
+          const done = await releaseSubmission(claim.receipt)
+          releasedNow.current.add(claim.receipt)
+          return done
+        })
         /* `answer.claims` IS DELIBERATELY NOT ADOPTED HERE. It is the correct list and it is
            the list this row has left — adopting it is what moved the page 156px under the
            operator's finger. The row is marked instead, and the next poll takes the server's
            answer whole. */
         setReleased((held) => new Set(held).add(claim.receipt))
+        const old = unanswered.current.get(claim.receipt)
+        if (old !== undefined) {
+          unanswered.current.delete(claim.receipt)
+          dismissToast(old)
+        }
         /* A RECEIPT, BECAUSE A RELEASE IS A WRITE WITH A FIGURE ON IT. `released: false` is
            the already-released answer and is a status rather than a receipt — nothing
            happened, so there is nothing to account for. */
@@ -174,55 +329,121 @@ export function SubmissionClaims() {
             ? {
                 kind: 'receipt',
                 title: `Released ${cardCount(answer.cards)}`,
-                body: `${answer.run ?? answer.receipt} no longer holds ${answer.cards === 1 ? 'it. Another send may buy it' : 'them. Another send may buy them'} now.`,
+                body: `${answer.run ?? sendNamed(claim, 'The')} no longer holds ${answer.cards === 1 ? 'it. Another send may buy it' : 'them. Another send may buy them'} now.`,
                 icon: 'unlock',
               }
             : {
                 kind: 'status',
-                title: `${answer.run ?? answer.receipt} was already released`,
+                title: `${answer.run ?? sendNamed(claim, 'The')} was already released`,
               },
         )
       } catch (err) {
-        /* A release with no answer may have landed. A second one releases nothing twice. */
-        toast(
+        /* A release with no answer may have landed. A second one releases nothing twice. `afterWrite` has asked for the
+           list again: it says whether the claim still stands. */
+        const id = toast(
           gotNoAnswer(err)
             ? noAnswerToast(err, () =>
-                unconfirmedWrite('release', `${claim.run ?? claim.receipt}. If its Release button is still there, press it again.`),
+                unconfirmedWrite(
+                  'release',
+                  `${claim.run ?? sendNamed(claim, 'The')}. If its Release button is still there, press it again. If its row is gone, those cards are no longer held.`,
+                ),
               )
             : refusalToast(err, 'That claim was not released'),
         )
-        // Re-read rather than guess: the list is what says whether the claim still stands.
-        await read()
+        if (gotNoAnswer(err)) unanswered.current.set(claim.receipt, id)
       } finally {
         setReleasing(null)
       }
     },
-    [read],
+    [],
   )
 
+  /* A record the server cannot read is released by its key, and the release is undone the same way. A press
+     with no answer may have landed: `afterWrite` reads the list again, which says which. */
+  const writeRecord = async (row: UnreadableSubmission, undo: boolean) => {
+    setWritingRecord(true)
+    try {
+      const answer = await afterWrite(() => (undo ? restoreUnreadableSubmission : releaseUnreadableSubmission)(row.key))
+      setFreed(undo ? null : row)
+      take(answer, false)
+    } catch (err) {
+      /* A RELEASE WITH NO ANSWER MAY HAVE LANDED, so its Undo is kept ready. The list read back says which: the
+         Undo shows only where the record is no longer listed. An Undo with no answer leaves `freed` as it is. */
+      if (!undo && gotNoAnswer(err)) setFreed(row)
+      const failed = undo ? 'That record was not put back' : 'That record was not released'
+      toast(
+        gotNoAnswer(err)
+          ? noAnswerToast(err, () => unconfirmedWrite(undo ? 'undo' : 'release', 'Look at this list before you press again.'))
+          : refusalToast(err, failed),
+      )
+    } finally {
+      setWritingRecord(false)
+    }
+  }
+
   if (failure !== null && claims === null) return null
-  if (claims === null || claims.length === 0) return null
+  /* THE SERVER'S LIST SAYS WHETHER A RECORD IS STILL HELD. One it lists is drawn with its release, whatever was
+     pressed here, and the Undo is offered only for one it no longer lists. */
+  const freedShown = freed !== null && !unreadable.some((row) => row.key === freed.key) ? freed : null
+  const recordsDrawn = unreadable.length > 0 || freed !== null
+  if (claims === null || (claims.length === 0 && collected.length === 0 && !recordsDrawn)) return null
+
+  const records = (
+    <>
+      <UnreadableClaims
+        rows={unreadable}
+        freed={freedShown}
+        busy={writingRecord}
+        onRelease={(row) => setAskingRecord({ row, open: true })}
+        onUndo={(row) => void writeRecord(row, true)}
+      />
+      <ConfirmSheet
+        open={askingRecord?.open === true}
+        onClose={() => setAskingRecord((held) => (held === null ? null : { ...held, open: false }))}
+        onConfirm={() => {
+          if (askingRecord === null || !askingRecord.open) return
+          setAskingRecord({ ...askingRecord, open: false })
+          void writeRecord(askingRecord.row, false)
+        }}
+        title="Release this record?"
+        confirmLabel="Release the Record"
+      >
+        <p>If that send is still running, or it already sent its cards, another send may buy them again. Look in the Anthropic console first.</p>
+      </ConfirmSheet>
+    </>
+  )
+
+  /* Only unreadable records: there is no card count to head the panel with. */
+  if (claims.length === 0 && collected.length === 0) {
+    return (
+      <section className="claims bn-panel" aria-labelledby="claims-heading">
+        <h2 className="claims-title" id="claims-heading">
+          {unreadable.length > 0 ? 'A send is stuck' : 'No send is stuck'}
+        </h2>
+        {records}
+      </section>
+    )
+  }
 
   /* THE FIGURES COUNT WHAT IS STILL HELD, never the rows on screen. A row kept for its
      receipt is not holding anything any more, and a headline that counted it would overstate
-     what is locked at the one moment the operator is watching it fall. */
+     what is held at the one moment the operator is watching it fall. */
   const standing = claims.filter((claim) => !released.has(claim.receipt))
   const stale = standing.filter((claim) => !claim.holder_alive)
   const held = standing.reduce((sum, claim) => sum + claim.cards, 0)
   /* THE NOTICE IS DRAWN OFF THE ROWS ON SCREEN, NOT OFF THE FIGURES, and that is the same
      rule as the row's own receipt one register up (D313). Basing it on `stale` unmounted it
      the instant the press landed and moved everything below the panel 75px — the notice is
-     about 75px tall. Its sentence stays TRUE of a just-released row, because that row's
-     holder is still gone; what has changed is that its cards are no longer held, which is
-     what the headline figure says. So the block leaves on the same poll that removes the row,
-     away from the finger. */
+     about 75px tall. So the block leaves on the same poll that removes the row, away from the
+     finger. Its WORDS are of the claims still held, and its room is that of the words over every
+     row on screen (`bn-room`). */
   const staleDrawn = claims.filter((claim) => !claim.holder_alive)
-  /* The server says when nothing was bought. Without that word a bill may exist. */
-  const unbought = staleDrawn.filter((claim) => claim.nothing_bought === true)
-  const staleCards = staleDrawn.reduce((sum, claim) => sum + claim.cards, 0)
-  const unboughtCards = unbought.reduce((sum, claim) => sum + claim.cards, 0)
-  const boughtCards = staleCards - unboughtCards
-  const mixed = unboughtCards > 0 && boughtCards > 0
+  const collecting = claims.some((claim) => claim.collecting === true)
+  const collectingCards = claims.reduce((sum, claim) => sum + (claim.collecting === true ? claim.cards : 0), 0)
+  const collectedCards = collected.reduce((sum, claim) => sum + claim.cards, 0)
+  const rows = [...claims, ...collected.filter((done) => !claims.some((claim) => claim.run === done.run))]
+  const done = new Set(collected.map((claim) => claim.receipt))
+  const { mixed } = heldByBill(staleDrawn)
 
   const closeQuestion = () => setAsking((held) => (held === null ? null : { ...held, open: false }))
 
@@ -231,7 +452,7 @@ export function SubmissionClaims() {
       <header className="claims-head">
         <h2 className="claims-title" id="claims-heading">
           {/* Read off the rows on screen, like the notice below, so a release moves nothing. */}
-          {staleDrawn.length > 0 ? 'Cards held by a send' : 'Cards claimed by a live send'}
+          {staleDrawn.length > 0 ? 'Cards held by a send' : 'Cards held by a running send'}
         </h2>
         {/* THE WORK, ON THE SCREEN. The count of rows and the count of CARDS are different
             facts and both are worth seeing: one claim over four hundred cards and four claims
@@ -248,36 +469,49 @@ export function SubmissionClaims() {
       </p>
 
       {staleDrawn.length > 0 ? (
-        <Notice tone="warn">
-          {staleDrawn.length === 1
-            ? 'One of these sends is'
-            : `${staleDrawn.length} of these sends are`}{' '}
-          no longer running, and {staleDrawn.length === 1 ? 'its' : 'their'}{' '}
-          {staleCards === 1 ? 'card stays' : 'cards stay'} held.
-          {boughtCards > 0 ? ` ${billSentence(boughtCards, mixed)}` : null}
-          {unboughtCards > 0 ? ` ${freeSentence(unboughtCards, mixed)}` : null}
+        <Notice tone={stale.length > 0 ? 'warn' : 'ok'}>
+          <span className="bn-room" data-room={stuckSentence(staleDrawn)}>
+            <span>{stale.length > 0 ? stuckSentence(stale) : 'The released cards are no longer held.'}</span>
+          </span>
+        </Notice>
+      ) : collecting ? (
+        <Notice>
+          This send is being collected. {collectingCards === 1 ? 'Its card stays' : 'Its cards stay'} held until
+          collecting is done.
+        </Notice>
+      ) : collected.length > 0 ? (
+        <Notice tone="ok">
+          Collecting is done, so {collectedCards === 1 ? 'this card is' : 'these cards are'} no longer held.
         </Notice>
       ) : null}
 
       <ul className="claims-list bn-list">
-        {claims.map((claim) => (
+        {rows.map((claim) => (
           <li className="claims-row" key={claim.receipt}>
             <div className="claims-what">
               <span className="claims-who">{claim.run ?? 'Starting up'}</span>
               <span className="claims-meta">
-                {cardCount(claim.cards)} (started {started(claim.started_at)})
+                {metaLine(claim, done.has(claim.receipt) ? saved.get(claim.run ?? '') : claim.cards)}
                 {/* With both kinds drawn, the row says which one the notice calls safe. */}
                 {mixed && !claim.holder_alive && claim.nothing_bought === true ? ', nothing bought' : null}
               </span>
               {/* Enough of the positions to recognise which selection this is — two or three
-                  is what tells a double-click from a drawer you had forgotten about. */}
+                  is what tells a double-click from a drawer you had forgotten about. A collected row lists
+                  none, because a claim can hold places that got no answer. Its line keeps its height. */}
               <span className="claims-sample">
-                {claim.sample.join(', ')}
-                {claim.cards > claim.sample.length ? ` and ${claim.cards - claim.sample.length} more` : ''}
+                {done.has(claim.receipt)
+                  ? '\u00a0'
+                  : `${claim.sample.join(', ')}${
+                      claim.cards > claim.sample.length ? ` and ${claim.cards - claim.sample.length} more` : ''
+                    }`}
               </span>
             </div>
             <div className="claims-act">
-              {released.has(claim.receipt) ? (
+              {done.has(claim.receipt) ? (
+                <Pill tone="ok" icon="check">
+                  Collected
+                </Pill>
+              ) : released.has(claim.receipt) ? (
                 /* THE CONTROL BECAME ITS OWN RESULT, in the slot it stood in (D57). The row
                    goes on the next poll, not under the finger. */
                 <Pill tone="ok" icon="check">
@@ -308,11 +542,12 @@ export function SubmissionClaims() {
           </li>
         ))}
       </ul>
-      <p className="claims-receipt">
-        {/* THE RECEIPT, ON SCREEN. It is what the release takes and what both refusals name,
-            so it is the one string that joins this panel to the sentence an operator met. */}
-        Receipts: {claims.map((claim) => claim.receipt).join(', ')}
-      </p>
+      {records}
+      {/* The receipts are what the release takes and what both refusals name. They are machine ids, so
+          they stand behind the closed disclosure (D269). */}
+      <ServerSaid className="bn-said-alone">
+        <p className="claims-receipt">Receipts: {rows.map((claim) => claim.receipt).join(', ')}</p>
+      </ServerSaid>
       <ConfirmSheet
         open={asking?.open === true}
         onClose={closeQuestion}

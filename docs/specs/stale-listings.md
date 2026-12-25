@@ -322,8 +322,8 @@ These are the lessons from driving TCGplayer's importer with real files.
 3. **A price change stages, and staging is total.** `Import To Staged` puts nothing in front of
    a buyer. Re-fetching the live export after an upload showed no change in any live price and
    no change in any live quantity. A separate `Move To Live` press changes what a buyer pays.
-   `POST /pipeline/markdowns/<stamp>/push` stages. `.../publish` moves live. `.../rollback`
-   discards a staged upload before it is published.
+   `POST /pipeline/markdowns/<stamp>/send` reads what is live, stages the file and moves it live.
+   `.../rollback` discards a staged upload before it is published.
 4. **The live export can be fetched.** It has every product line, and it matches the download
    that the owner takes by hand.
 5. **A push and a publish through this repo's routes changed a real price and reverted it.**
@@ -487,14 +487,17 @@ clock decides. It gains the rest of the price row.
 
 Two readers draw from it. Neither holds a second copy:
 
-- The T panel reads it through `GET /pipeline/price-facts?sku=`, a local read.
+- The T panel reads it through `GET /pipeline/price-facts?sku=`, a local read. The Market that the
+  T panel and the history card draw is `market_now` on the same reply: the newer of this reading and
+  the price archive, the figure Sales compares against. `market_now_at` and `market_now_source` date it.
 - The row keeps drawing `snap`, which step 3 made fresh. Its age is `snap_at`, a new field on each
   worklist row. It is the fetch time of the export the run was last joined against. That is the
   file's mtime, which is its fetch time by D104's own rule.
 
 **One time per card.** A Live tab "read again" also re-joins the open runs, by the owner's
-ruling. So the row and the T panel never show two times for one card. The Live press ends in
-the same steps 2 and 3 as a refresh, and it records the same `steps.<name>` notes.
+ruling. So the row and the T panel never show two read times for one card. Where `market_now` is
+not that read's figure, the T panel and the history card date Market apart. The Live press ends in the same steps 2
+and 3 as a refresh, and it records the same `steps.<name>` notes.
 
 ### Bug: the trend lines must draw at first paint
 
@@ -725,7 +728,7 @@ lowest first, then the default order.
 |---|---|
 | decision | `pipeline/reprice.py`: pure, no I/O, no `store` import, no network |
 | command | `cli/cmd_reprice.py`, wired in `cli/__main__.py` |
-| routes | `GET` and `POST /pipeline/markdowns`. `POST /pipeline/markdowns/<stamp>/apply` takes a `worklist` upload or `edits`, and an optional `revision`. It answers the SKUs `import.csv` carries, `published_at` once this mark-down is published, and `unconfirmed` while nobody has confirmed a send of it. Also `.../push`, `.../rollback`, `.../publish`, `.../send`, `GET .../file`, and D103's `GET .../table` (which names the SKUs `sent.csv` holds once published), `GET .../history?sku=` and `GET .../trends?sku=`. |
+| routes | `GET` and `POST /pipeline/markdowns`. `POST /pipeline/markdowns/<stamp>/apply` takes a `worklist` upload or `edits`, and an optional `revision`. It answers the SKUs `import.csv` carries, `published_at` once this mark-down is published, and `unconfirmed` while nobody has confirmed a send of it. Also `.../rollback`, `.../send`, `GET .../file`, and D103's `GET .../table` (which names the SKUs `sent.csv` holds once published), `GET .../history?sku=` and `GET .../trends?sku=`. |
 | refresh (7b) | `pipeline_routes.do_prices_refresh`, `POST` and `GET /pipeline/prices/refresh`, `GET /pipeline/price-facts?sku=`, `pipeline/readings.py`, `pipeline/pricerefresh.py`, `scripts/price-refresh-daily.py` |
 | lens | `app/src/pricingSource.ts`, the source seam and the adapter. The screen is `app/src/Pricing.tsx`, opened at `#/pricing?markdown=<stamp>`. |
 | output | `inventory/markdowns/<stamp>/`: `worklist.csv`, `report.txt`, `manifest.json`, `survey.json`, then `import.csv` and `receipt.txt`. A send keeps the rows it pushed in `sent.csv`, which a later apply leaves alone |

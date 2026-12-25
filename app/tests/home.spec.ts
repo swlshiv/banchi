@@ -2,7 +2,7 @@
 // Governs: D63, D91, D121, D218
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
-import { runRow } from './routeFixtures'
+import { pick, runRow } from './routeFixtures'
 
 import type { OrderRow, OrdersPayload, ResolvedLine, ResolvedOrder } from '../src/types'
 
@@ -440,9 +440,11 @@ test('the Review tile says "waiting", never a bare figure, when the queue is not
  * no market price. The owner's Q3 ruling sends the two and keeps the third on the list, so
  * Home says "send 2", names the price apart, and never says the run cannot be sent. The count
  * is Pricing's own bar rule, per SKU, never per run. */
-function mixedSku(sku: string, bucket: string, add: number) {
+function mixedSku(sku: string, bucket: string, add: number, group: 'at_rule' | 'needs_you' = 'at_rule') {
   return {
     sku,
+    /* The route names a group on every new copy (`worklist.new_copy_groups`); one under Needs You waits for a tick on Pricing. */
+    group,
     game: 'pokemon',
     name: `Card ${sku}`,
     bucket,
@@ -456,12 +458,12 @@ function mixedSku(sku: string, bucket: string, add: number) {
   }
 }
 
-/** One run: two priced copies, and one card with no market price. */
+/** One run: two priced copies, four copies that wait for a tick, and one card with no market price. */
 function mixedWorklist() {
   return {
     runs: [],
-    roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['1 card with no market price needs a price', 'never emitted'], owed: [{ code: 'needs_price', count: 1 }, { code: 'never_emitted', count: null }], open: true, unsent: 3 }],
-    skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1)],
+    roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['1 card with no market price needs a price', 'never emitted'], owed: [{ code: 'needs_price', count: 1 }, { code: 'never_emitted', count: null }], open: true, unsent: 7 }],
+    skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1), mixedSku('7004', 'listable', 4, 'needs_you')],
     written_at: {},
     skipped: [],
     asked: [],
@@ -477,6 +479,8 @@ test('a mixed run: Home sends the priced copies and names the unpriced card apar
   await expect(page.locator('main.home')).toBeVisible()
   const say = page.locator('.home-standing .home-standing-say')
   await expect(say).toContainText('send 2 copies to TCGplayer')
+  /* THE 4 COPIES THAT WAIT FOR A TICK ARE NOT READY, AND THEY ARE NAMED APART. */
+  await expect(page.locator('.home-standing-behind-lab').filter({ hasText: 'tick' }), 'the waiting copies are named').toHaveText('4 copies wait for a tick')
   await expect(page.locator('.home-standing')).toContainText('1 card needs a price')
   await expect(page.locator('.home-standing')).not.toContainText('before it can be sent')
   await expect(page.locator('.home-standing')).not.toContainText('before they can be sent')
@@ -510,6 +514,47 @@ test('every card needs a price: Home says price it, and counts no copy as ready'
   await expect(page.locator('.home-standing')).not.toContainText('before it can be sent')
 })
 
+/** One Needs You row of 4 copies, on a card TCGplayer lists, with what the server keeps of its tick. */
+async function openOneWaiting(page: Page, ticked: boolean | null): Promise<void> {
+  await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
+    json(route, {
+      runs: [],
+      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['never emitted'], owed: [{ code: 'never_emitted', count: null }], open: true, unsent: 4 }],
+      skus: [mixedSku('7004', 'listable', 4, 'needs_you')],
+      live: [{ sku: '7004', group: 'needs_you', asking: '1.00', price: '2.00', source: 'Suggested', ticked }],
+      written_at: {},
+      skipped: [],
+      asked: [],
+      threshold: '0.49',
+      floor: '0.49',
+    }),
+  )
+  await page.goto('/#/')
+  await expect(page.locator('main.home')).toBeVisible()
+}
+
+for (const [kept, what] of [
+  [null, 'every copy waits for a tick'],
+  [false, 'the kept tick is off'],
+] as const) {
+  test(`${what}: Home names them, and never calls them ready or the store clear`, async ({ page }) => {
+    await openOneWaiting(page, kept)
+    const standing = page.locator('.home-standing')
+    await expect(standing).toContainText(/\b4\b[^.]*\b(tick|waits?|waiting)\b/i)
+    await expect(standing).not.toContainText(/send 4|\bclear\b/i)
+    await expect(page.locator('a.home-stage[href="#/pricing"]')).not.toContainText('ready')
+  })
+}
+
+/* A TICK THE SERVER KEEPS ON THE LISTING'S SUGGESTION IS THE TICK PRICING SHOWS, so its copies go with the next send. */
+test('a kept tick on a Needs You card: Home counts its copies as ready, and none as waiting', async ({ page }) => {
+  await openOneWaiting(page, true)
+  await expect(page.locator('.home-standing .home-standing-say')).toContainText('send 4 copies to TCGplayer')
+  await expect(page.locator('.home-standing'), 'no copy waits').not.toContainText(/waits? for a tick/i)
+  await expect(page.locator('a.home-stage[href="#/pricing"]')).toContainText('4 ready')
+})
+
 /* THE OWNER'S RULING ("Screen shows $5.16"): a typed price on the `price` channel is
  * what the send lists at, even after the card's market went blank. So Home counts that copy as
  * ready and names no card that needs a price. The server's roster already agrees: it owes only
@@ -519,8 +564,8 @@ test('a typed price on a card whose market went blank counts as ready on Home', 
   await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
     json(route, {
       runs: [],
-      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['never emitted'], owed: [{ code: 'never_emitted', count: null }], open: true, unsent: 3 }],
-      skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1)],
+      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['never emitted'], owed: [{ code: 'never_emitted', count: null }], open: true, unsent: 4 }],
+      skus: [mixedSku('7001', 'listable', 1), mixedSku('7002', 'listable', 1), mixedSku('7003', 'no_market_data', 1), mixedSku('7004', 'listable', 1, 'needs_you')],
       written_at: {},
       skipped: [],
       asked: [],
@@ -532,12 +577,12 @@ test('a typed price on a card whose market went blank counts as ready on Home', 
     (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
     (route) =>
       route.request().method() === 'GET'
-        ? json(route, { corpus: { version: 1, policy: { rule: 'match', basis: 'market', sub_threshold: { flat: '0.49' } }, skus: { '7003': { value: '5.16' } } }, path: '/tmp/prices.json', revision: 'rev-1' })
+        ? json(route, { corpus: { version: 1, policy: { rule: 'match', basis: 'market', sub_threshold: { flat: '0.49' } }, skus: { '7003': { value: '5.16' }, '7004': { value: '30.00' } } }, path: '/tmp/prices.json', revision: 'rev-1' })
         : route.fallback(),
   )
   await page.goto('/#/')
   await expect(page.locator('main.home')).toBeVisible()
-  await expect(page.locator('.home-standing .home-standing-say')).toContainText('send 3 copies to TCGplayer')
+  await expect(page.locator('.home-standing .home-standing-say')).toContainText('send 4 copies to TCGplayer')
   await expect(page.locator('.home-standing')).not.toContainText('needs a price')
 })
 
@@ -646,11 +691,17 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
           counts: { cards_in: 12, skus: 9, queued_main: 0, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
           scope: { box: 9, whole_box: true, cards: null },
         }),
+        /* A run over no single box, whose cards stand in two boxes now. */
+        runRow({ run: '2026-09-18-two-boxes-01', updated_at: at, created_at: at, box: null, scope: null, boxes: 2 }),
       ],
     }),
   )
   await page.goto('/#/')
   await expect(page.locator('main.home')).toBeVisible()
+  await expect(
+    page.locator('a.home-run[title="2026-09-18-two-boxes-01"] .home-run-box'),
+    'a run over two boxes is titled by how many',
+  ).toHaveText('2 boxes')
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the run row').toBeVisible()
   const text = await row.innerText()
@@ -698,6 +749,75 @@ test('ux-wave1: an unjoined whole-box run row shows how many cards it photograph
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the whole-box run row').toBeVisible()
   expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+(cards?|photographed)\b/)
+})
+
+/* ONE COPY THAT SEVERAL ORDERS WANT. The resolver offers it to each of them, so no line is short: the shortage is the
+ * card's. Ada holds two orders over one copy and a third over a card with no copy. Ben and Cy share another card with
+ * one copy. The open orders owe 3 copies that no box holds, and 5 orders want one of those cards. */
+function sharedLedger(): OrdersPayload {
+  const wants = [
+    { number: 'ADA-1', buyer: 'Ada Lovelace', sku: '9192001', onHand: 1 },
+    { number: 'ADA-2', buyer: 'Ada Lovelace', sku: '9192001', onHand: 1 },
+    { number: 'ADA-3', buyer: 'Ada Lovelace', sku: '9192002', onHand: 0 },
+    { number: 'BEN-1', buyer: 'Ben Franklin', sku: '9192003', onHand: 1 },
+    { number: 'CY-1', buyer: 'Cy Hopper', sku: '9192003', onHand: 1 },
+  ]
+  const rows = wants.map(({ number, buyer }) => orderRow({ key: `TCGplayer:${number}`, number, buyer, wanted: 1 }))
+  const resolved: ResolvedOrder[] = wants.map(({ number, sku, onHand }) => {
+    const outstanding = onHand === 0 ? 1 : 0
+    const one: ResolvedLine = { ...resolvedLine(sku, outstanding), wanted: 1, owed: 1, on_hand: onHand, picks: onHand === 0 ? [] : [pick()] }
+    return { key: `TCGplayer:${number}`, number, complete: outstanding === 0, outstanding, lines: [one] }
+  })
+  return {
+    summary: '5 orders',
+    orders: rows,
+    resolution: {
+      orders: resolved,
+      counts: { resolved: 4, short: 0, no_copies_on_hand: 1, sku_unknown: 0, sku_unseen: 0, not_a_single: 0 },
+    },
+  }
+}
+
+test('a copy that several orders want is unfilled on Home, and its list holds every buyer who wants it', async ({ page }) => {
+  await page.route(/\/orders$/, (route) => json(route, sharedLedger()))
+  await page.route(/\/orders\/walk-plan$/, (route) => json(route, EMPTY_PLAN))
+  await page.goto('/#/')
+  await expect(page.locator('main.home')).toBeVisible()
+
+  const standing = page.locator('a.home-standing-row')
+  const tile = page.locator('a.home-stage[href="#/orders"]')
+  await expect(standing, 'control: the standing line is drawn').toBeVisible()
+  await expect(tile, 'control: the Orders tile has read the orders').toContainText('5 owed')
+  await expect.soft(standing, 'the standing line counts the shared copies').toContainText('3 unfilled across 5 orders', { timeout: 2000 })
+  await expect.soft(tile, 'the Orders tile counts them too').toContainText('3 unfilled', { timeout: 2000 })
+  await page.goto('/#/orders?show=flagged&show=noneleft&show=short')
+
+  const rows = page.locator('main.orders .orders-index-row')
+  await expect(rows.first(), 'control: the list is drawn').toBeVisible()
+  /* By name, not by position: a ready buyer leads, and Ben and Cy stay ready. */
+  await expect.soft(rows, 'the list holds as many buyers as Home counted').toHaveCount(3, { timeout: 2000 })
+  for (const buyer of ['Ben Franklin', 'Cy Hopper']) {
+    await expect.soft(rows.filter({ hasText: buyer }), `${buyer}, who shares a copy, is listed`).toHaveCount(1, { timeout: 2000 })
+    await expect.soft(rows.filter({ hasText: buyer }).locator('.orders-index-figure'), `${buyer}'s row says why it is listed`).toHaveText('shares a short card', { timeout: 2000 })
+  }
+  const ada = rows.filter({ hasText: 'Ada Lovelace' })
+  await expect.soft(ada.locator('.orders-index-figure'), 'her row counts the copy her own two orders share').toHaveText('2 unfilled in 3 orders', { timeout: 2000 })
+  await ada.click()
+  await expect(page.locator('.orders-panel-name'), 'control: the panel is Ada\u2019s').toHaveText('Ada Lovelace')
+  await expect(page.locator('.orders-panel-facts .bn-pill'), 'her pill counts the shared copy with the one no box holds').toHaveText('2 short', { timeout: 2000 })
+})
+
+test('the Capture tile names the newest box by its id, not by the highest number', async ({ page }) => {
+  // A freed box number is handed out again, so box 1 here is newer than box 9. Box 3 is newest and empty.
+  const box = (number: number, bid: number, name: string, cards: number) => ({
+    box: number, bid, name, sections: [], state: 'open', capacity: 100, fill: cards, next_index: cards + 1,
+    cards, on_hand: cards, sold: 0, retired: 0, moved: 0, listed: 0, sections_detail: [],
+  })
+  await page.route(/\/boxes$/, (route) =>
+    json(route, { boxes: [box(9, 20, 'Older drawer', 5), box(1, 31, 'Newer drawer', 2), box(3, 40, 'Empty drawer', 0)] }),
+  )
+  await page.goto('/#/')
+  await expect(page.locator('a.home-stage[href="#/capture"] .home-stage-note')).toContainText('Newer drawer')
 })
 
 /* A RESTART CUTS OFF WHATEVER WAS BEING READ. The new server's id arrives on the next status poll, which the
@@ -754,6 +874,58 @@ test('after a server restart, an open Home reads a cut-off pricing read again', 
   await expect(tile, 'the pricing figure stayed cut off after the restart').toContainText('to price, 2 ready')
   await expect(say, 'the standing line stayed cut off after the restart').toContainText('send 2 copies to TCGplayer')
 })
+
+/* A RESTART CUTS OFF A MATCH AND CAN FAIL THE NEXT READ OF THE RUNS, which leaves the old list drawn. Whether Home
+ * asks for the match again or not, it must not go on saying one is out, and the counts must be read. */
+for (const listRead of ['is refused', 'lands'] as const) {
+  test(`after a restart cuts a match off, an open Home reads the counts again when the run list ${listRead}`, async ({ page }) => {
+    let boot = 'boot-1'
+    let posted = 0
+    let refusedReads = 0
+    await page.route(/\/status$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'X-Banchi-Boot': boot, 'Access-Control-Expose-Headers': 'X-Banchi-Boot' },
+        body: JSON.stringify(statusWith(0)),
+      }),
+    )
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/pipeline\/pricing(\?|$)/, (route) => (boot === 'boot-1' ? route.fallback() : json(route, mixedWorklist())))
+    await page.route(
+      (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+      (route) => {
+        if (boot === 'boot-1' || route.request().method() !== 'GET') return route.fallback()
+        return json(route, { corpus: { version: 1, policy: { rule: 'match', basis: 'market', sub_threshold: { flat: '0.49' } }, skus: {} }, path: '/tmp/prices.json', revision: 'rev-1' })
+      },
+    )
+    await page.route(/\/pipeline\/runs$/, (route) => {
+      if (boot !== 'boot-1' && listRead === 'is refused') {
+        refusedReads += 1
+        return route.fulfill(REFUSED)
+      }
+      return json(route, { runs: [runRow()] })
+    })
+    /* The first ask is cut off by the restart. A later one, if Home makes it, is answered. */
+    await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
+      posted += 1
+      return posted === 1 ? route.abort() : json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
+    })
+    await page.goto('/#/')
+    const tile = page.locator('a.home-stage[href="#/pricing"]')
+    const note = tile.locator('.home-stage-note')
+    await expect.poll(() => posted).toBe(1)
+    await expect(note, 'the cut-off match left the tile waiting before the restart').toHaveText('nothing to price')
+
+    boot = 'boot-2'
+    const answered = page.waitForResponse(/\/status$/)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await answered
+    if (listRead === 'is refused') await expect.poll(() => refusedReads, { message: 'the run list was not read after the restart' }).toBeGreaterThan(0)
+    await expect(tile, 'the counts stay held after the restart, with no match out').toContainText('to price, 2 ready')
+    await expect(page.locator('.home-standing-say'), 'Home says cards are being matched while nothing is out').not.toContainText('matching cards')
+  })
+}
 
 /* `running` TOOK NOTHING: another tab or a price refresh holds the run's match, so it is still out. */
 test('a match someone else holds stays out on Home, is asked again, and the counts are read when it ends', async ({ page }) => {
