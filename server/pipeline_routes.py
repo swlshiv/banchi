@@ -2892,20 +2892,28 @@ def _still_waiting(manifest: dict, places: set, names: Dict[int, "BoxFacts"]) ->
     return places - done
 
 
-def _read_since(manifest: dict, names: Dict[int, "BoxFacts"]) -> Tuple[int, int]:
+def _read_since(manifest: dict, names: Dict[int, "BoxFacts"]) -> Tuple[int, int, int]:
     """Of the cards an unfinished run counts as never sent, and as out, how many wait no longer: a later
-    press read them. A card this run saved is in neither count, and an unconfirmed or billed one is counted
-    apart."""
+    press read them. The first figure is for `_unsent`, which takes in the cards a collect gave back. The
+    other two are for the open counts, which hold none of those and no `uncounted` place. A card this run
+    saved is in none of the three, and an unconfirmed or billed one is counted apart."""
     if not _cut_off(manifest):
-        return 0, 0
+        return 0, 0, 0
     sent = manifest.get("sent_cards") or {}
     written = manifest.get("written") or []
-    gone = set(sent) - _still_waiting(manifest, set(sent), names) - _maybe_out(manifest) - _billed_places(manifest)
+    billed = _billed_places(manifest)
+    gone = set(sent) - _still_waiting(manifest, set(sent), names) - _maybe_out(manifest) - billed
     gone = {place for place in gone if not run_files.written_before(written, sent[place])}
+    given_back = set(manifest.get("left_waiting") or [])
+    back = len(gone & given_back)
+    gone -= given_back | set(manifest.get("uncounted") or [])
     never = set(manifest.get("not_sent") or [])
     # A killed send names no card as not sent, so the ones with no batch are taken first.
-    unsent = len(gone & never) if never else min(len(gone), _unsent(manifest) or 0)
-    return unsent, len(gone) - unsent
+    unsent = (
+        len(gone & never) if never
+        else min(len(gone), max((_unsent(manifest) or 0) - len(given_back - billed), 0))
+    )
+    return unsent + back, unsent, len(gone) - unsent
 
 
 def _open_counts(manifest: dict, unsent_read: int, out_read: int) -> dict:
@@ -3056,7 +3064,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
                 key=claims.by_position,
             )
     unsent = _unsent(manifest) if _cut_off(manifest) else None
-    unsent_read, out_read = _read_since(manifest, names)
+    unsent_read, open_unsent_read, out_read = _read_since(manifest, names)
     return {
         "run": directory.name,
         "path": str(directory),
@@ -3132,7 +3140,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
         "to_identify": to_identify,
-        "counts": _open_counts(manifest, unsent_read, out_read),
+        "counts": _open_counts(manifest, open_unsent_read, out_read),
         # THE CARDS THIS RUN WAS SUBMITTED OVER, before any join gives `counts.cards_in`. None
         # on a run written before `identify` recorded `submitted`: unknown, never zero.
         "photographed": (

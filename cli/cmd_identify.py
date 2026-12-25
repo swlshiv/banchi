@@ -2444,6 +2444,7 @@ def _run(args, say) -> int:
             sending=False,
             resent=[],  # places in `may_be_billed` that a batch of this send has taken since
             left_waiting=[],  # places a collect gave back with no answer
+            uncounted=[],  # places no open count holds: a failed read, or a card gone before its save
             second_read_due={},
             written=[],
             # A matched run's read stays open: without it the earlier match reads as finishing this send.
@@ -2575,8 +2576,9 @@ def _run(args, say) -> int:
             billed_again = places & set(run_dir.manifest.get("may_be_billed") or [])
             if billed_again:
                 counted["resent"] = sorted(billed_again | set(run_dir.manifest.get("resent") or []))
-            if run_dir.manifest.get("left_waiting"):
-                counted["left_waiting"] = sorted(set(run_dir.manifest["left_waiting"]) - places)
+            for name in ("left_waiting", "uncounted"):
+                if run_dir.manifest.get(name):
+                    counted[name] = sorted(set(run_dir.manifest[name]) - places)
             on_submit(batch_id, **counted)
             # A card sent for a second read is counted as out until that read is in.
             read, out, unsent = open_counts()
@@ -3220,6 +3222,9 @@ def _run(args, say) -> int:
     if left_open:
         out_left = sum(1 for i in [*still_out, *waiting_on] if i.key in keep)
         _set_open_counts(run_dir, len(read_places), out_left, len(unsent_left), len(failed_places))
+        # A later press that reads one of these takes nothing off the cards still out
+        # (`server/pipeline_routes.py` `_read_since`).
+        run_dir.set(uncounted=sorted(failed_places | set(lost)))
         run_dir.set(read_open=True, paid_read_out=paid_read_out)  # the join's receipt does not call these settled
     else:
         _set_open_counts(run_dir, failed=0)
