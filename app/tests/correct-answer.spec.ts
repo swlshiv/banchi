@@ -438,7 +438,7 @@ async function correctAcrossSets(page: Page, box: () => Promise<void>): Promise<
   await page.evaluate(() => {
     ;(window as unknown as { warned?: boolean }).warned = false
   })
-  await page.getByRole('button', { name: 'Correct' }).click()
+  await page.getByRole('button', { name: 'Wrong card?' }).click()
   await page.getByRole('button', { name: /Adaptatron/ }).click()
   return { searched }
 }
