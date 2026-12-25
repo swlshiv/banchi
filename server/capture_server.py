@@ -16865,7 +16865,7 @@ def do_order_close(payload: dict) -> dict:
                         continue
                     if reason != order_store.CLOSE_ORDER_NOT_SHIPPING and not ledger.outstanding(key, line.sku):
                         # A line with no pulled copy was filled by hand: no card of it was sold here.
-                        skipped = dict(_closed_line(record, line.sku), copies=len(row.copies), by_hand=int(row.by_hand))
+                        skipped = _closed_line(record, line.sku)
                         if not row.copies:
                             filled.append(skipped)
                             continue
@@ -16895,7 +16895,7 @@ def do_order_close(payload: dict) -> dict:
             "said": said,
             "filled": filled,
             "kept": kept,
-            "to_put_back": to_put_back,
+            
             "not_reopened": not_reopened,
             "reason": reason or None,
             # What the press was FOR, recomputed after it: how many orders still owe.

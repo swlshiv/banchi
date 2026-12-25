@@ -391,13 +391,15 @@ const TWO_BOXES = {
 
 type BoxWrite = { url: string; body: Record<string, unknown> | null }
 
-/** The box writes, answered as the server answers them: a write that names another digest than the box's own is `box_changed`. */
-async function guardedBox(page: Page, store: InventoryStore, pattern: RegExp, method: string, writes: BoxWrite[]): Promise<void> {
-  await page.route(pattern, (route) => {
+/** The box writes, answered as the server answers them: a write that names another digest than the box's own is `box_changed`.
+ *  The refusal goes out when `hold` opens. */
+async function guardedBox(page: Page, store: InventoryStore, pattern: RegExp, method: string, writes: BoxWrite[], hold: ReturnType<typeof gate>): Promise<void> {
+  await page.route(pattern, async (route) => {
     const request = route.request()
     if (request.method() !== method) return route.fallback()
     const body = request.postDataJSON() as Record<string, unknown> | null
     writes.push({ url: request.url(), body })
+    await hold.promise
     const named = method === 'DELETE' ? new URL(request.url()).searchParams.get('content_digest') : body?.content_digest
     return named === store.digest
       ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"this case never sends a current digest"}' })
@@ -411,7 +413,10 @@ const OLD_PRESSES: readonly {
   title: string
   pattern: RegExp
   method: string
-  press: (page: Page) => Promise<void>
+  /** Sets the press up and answers the button that sends the write. */
+  press: (page: Page) => Promise<Locator>
+  /** What the person presses while the write is out: the busy button again, or a plain text of the sheet. */
+  meanwhile?: 'the button again' | '.bn-field-hint'
 }[] = [
   {
     title: 'Delete this box',
@@ -419,8 +424,9 @@ const OLD_PRESSES: readonly {
     method: 'DELETE',
     press: async (page) => {
       await page.getByRole('button', { name: /^Delete$/ }).click()
-      await page.getByRole('button', { name: 'Delete this box permanently' }).click()
+      return page.getByRole('button', { name: 'Delete this box permanently' })
     },
+    meanwhile: 'the button again',
   },
   {
     title: 'Move, whole box',
@@ -431,8 +437,9 @@ const OLD_PRESSES: readonly {
       await sheetOf(page).locator('.bn-field .bn-pick').click()
       await page.locator('.bn-pick-opt', { hasText: 'Spares' }).click()
       await sheetOf(page).locator('.bn-section-pick-item').first().click()
-      await sheetOf(page).getByRole('button', { name: 'Move', exact: true }).click()
+      return sheetOf(page).getByRole('button', { name: 'Move', exact: true })
     },
+    meanwhile: '.bn-field-hint',
   },
   {
     title: 'Claims, whole box',
@@ -442,7 +449,7 @@ const OLD_PRESSES: readonly {
       await page.getByRole('button', { name: /^Claims/ }).click()
       await page.locator('.boxops-claim-row', { hasText: /note/i }).getByRole('switch').check()
       await page.getByRole('textbox', { name: 'Note' }).fill('blue eyes')
-      await page.getByRole('button', { name: /^Apply to/ }).click()
+      return page.getByRole('button', { name: /^Apply to/ })
     },
   },
   {
@@ -452,8 +459,9 @@ const OLD_PRESSES: readonly {
     press: async (page) => {
       await page.getByRole('button', { name: /^Naming/ }).click()
       await sheetOf(page).getByRole('textbox').first().fill('Rares')
-      await page.getByRole('button', { name: 'Save names' }).click()
+      return page.getByRole('button', { name: 'Save names' })
     },
+    meanwhile: 'the button again',
   },
 ]
 
@@ -464,7 +472,8 @@ for (const old of OLD_PRESSES) {
     await page.route(/\/games$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ games: [], default: 'riftbound', products: [], product_game: null }) }))
     await page.route(/\/inventory\/2$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"version":2,"cards":{},"listings":{}}' }))
     await openInventory(page, store)
-    await guardedBox(page, store, old.pattern, old.method, writes)
+    const hold = gate()
+    await guardedBox(page, store, old.pattern, old.method, writes, hold)
     await page.getByRole('button', { name: 'Box 1, 3 captured', exact: true }).click()
     await expect(page.getByRole('list', { name: 'Captured cards, in box-walk order' }), 'box 1 is the box on screen').toBeVisible()
     await page.getByRole('button', { name: 'Manage', exact: true }).click()
@@ -473,9 +482,19 @@ for (const old of OLD_PRESSES) {
     // The other device: box 1 now holds five cards. Nothing tells this screen.
     store.digest = 'digest-now'
     store.boxes = { boxes: [{ ...TWO_BOXES.boxes[0]!, cards: 5, on_hand: 5, fill: 5, next_index: 6 }, TWO_BOXES.boxes[1]!] }
-    await old.press(page)
+    const send = await old.press(page)
+    const at = await rectOf(send, 'the button that sends the write')
+    await send.click()
 
     await expect.poll(() => writes.length, 'the press sends its write').toBe(1)
+    if (old.meanwhile === 'the button again') {
+      await expect(page.locator('.boxops-body button[aria-busy="true"]').first(), 'control: the sheet is busy with the write').toBeVisible()
+      // By place, not by locator: a busy button takes no pointer, so the press lands on what is under it.
+      await page.mouse.click((at.left + at.right) / 2, (at.top + at.bottom) / 2)
+    } else if (old.meanwhile !== undefined) {
+      await sheetOf(page).locator(old.meanwhile).first().click()
+    }
+    hold.open()
     const named = old.method === 'DELETE' ? new URL(writes[0]!.url).searchParams.get('content_digest') : writes[0]!.body?.content_digest
     expect(named, 'the write names the box as this screen read it').toBe('digest-read')
     await expect(page.getByText(/changed since/i).first(), 'the refusal says that the box changed').toBeVisible()

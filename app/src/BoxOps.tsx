@@ -361,7 +361,7 @@ export function BoxOps({
       const now = await getBoxes(undefined, { withDigest: true })
         .then((summary) => summary.boxes.find((one) => one.box === record.box) ?? null)
         .catch(() => undefined)
-      pressed.current = button
+      
       setStale({ press, read: record, now, open: true })
       return null
     }
@@ -690,7 +690,7 @@ export function BoxOps({
         className="inv-sheet-body boxops-body"
         /* Where the answer to a refused press stands. Safari gives a clicked button no focus, so it is read here. */
         onClickCapture={(event) => {
-          clicked.current = (event.target as Element).closest('button')
+          pressed.current = clicked.current = (event.target as Element).closest('button')
         }}
       >
         {editing === null ? (
