@@ -3365,8 +3365,14 @@ test('a downloaded file that takes held cards off says it takes them off, never 
   await page.getByRole('button', { name: 'Download' }).click()
   await page.getByRole('button', { name: 'Write the file' }).click()
   await expect(page.locator('.send-files a')).toBeVisible()
-  await expect(page.locator('.send-card')).toContainText(/takes 2 copies off TCGplayer/)
+  await expect(page.getByText(/takes 2 copies off TCGplayer/), 'said once, by the receipt').toHaveCount(1)
   await expect(page.locator('.send-card')).not.toContainText('came off')
+})
+
+test('a file of copies and take-offs says on a later visit that it takes copies off too', async ({ page }) => {
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [sendSummary({ ...writtenFile, state: 'written', taken_off: 2 })] }) })
+  await expect(page.locator('.send-unconfirmed')).toContainText('4 copies written, not confirmed at TCGplayer')
+  await expect(page.locator('.send-unconfirmed')).toContainText('This file also takes 2 copies off TCGplayer.')
 })
 
 test('a send that skipped cards no longer in the store says so in one sentence, and says nothing when none', async ({ page }) => {
@@ -3448,6 +3454,18 @@ test('a Fetch Orders press with nothing left to send keeps its answer on screen'
   await openForFetch(page, heldForOrders(), heldForOrders(whole), answer, [], undefined, NOTHING_LOADED)
   await page.locator('.send-short-check').getByRole('button', { name: 'Fetch Orders', exact: true }).click()
   await expect(page.locator('.send-standing'), 'the receipt says what the fetch found').toContainText('Orders fetched')
+})
+
+/* A CHECK SETTLES SUCH A RECEIPT TOO, and is a press like the fetch. */
+test('a Refresh press with nothing left to send keeps the answer of its check on screen', async ({ page }) => {
+  const unsure = sendSummary({ state: 'unknown', held: true, published_at: null, unknown: null })
+  await open(page, {
+    ...NOTHING_LOADED,
+    sends: (seen) => ({ ...SENDS_NONE, sends: [seen.some((call) => call.path === '/pipeline/live-check') ? checkedReceipt() : unsure] }),
+  })
+  await expect(page.locator('.send-unknown'), 'the bar stands on the send nobody confirmed').toBeVisible()
+  await page.locator('.send-act').getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(page.locator('.send-standing'), 'the receipt says what the check found').toContainText('Your last send is live.')
 })
 
 /* A TAKE-OFF ALONE HOLDS NO COPY, so its refusal speaks of the take-off: nothing found, already waiting, or still for sale. */
@@ -3540,6 +3558,16 @@ for (const [copies, tile, label, doing] of [
     await expect(page.locator('.send-card').getByRole('status').filter({ hasText: 'Checking' })).toHaveText(doing)
   })
 }
+
+test('a take-off beside a ticked price of a live listing is not worded as a take-off alone', async ({ page }) => {
+  await open(page, {
+    skus: [liveSku('8608459', 'Dunsparce')],
+    live: [{ ...listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41'), ticked: true }],
+    heldTakeOffs: [{ sku: '8608859', name: 'Articuno', copies: 3 }],
+  })
+  await expect(page.locator('[data-tile="held"]')).toContainText('This send takes off 3 copies.')
+  await expect(page.locator('.send-press'), 'the press names the price that goes too').toContainText(/^Send 1 Price\sChange/)
+})
 
 test('an unconfirmed take-off of one copy says it, not they', async ({ page }) => {
   const sent = sendSummary({ copies: 0, rows: 1, taken_off: 1, state: 'unknown', held: true, published_at: null, unknown: unclearUpload })
