@@ -1932,7 +1932,7 @@ export function SendCard({
      sale the press could only be refused, so it is disabled until one of them is there. */
   const empty = copies === 0 && priceChanges.length === 0 && listed.length === 0 && heldCopies === 0
   /* Only take-offs are owed: the press says how many copies come off. */
-  const takeOnly = heldCopies > 0 && copies === 0 && priceChanges.length === 0 && listed.length === 0 && liveMoves.length === 0
+  const takeOnly = heldCopies > 0 && copies === 0 && priceChanges.length === 0 && liveMoves.length === 0
   /* THE PRESS KEEPS ITS WORDS WHILE IT RUNS (D313: a press changes what is on the
      screen, never where the rest of it is). Its label named the live copies on two lines at a
      phone width and became one short line under the finger, so the sticky bar shrank and the

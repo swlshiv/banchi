@@ -3593,7 +3593,7 @@ test('a take-off beside a ticked price of a live listing is not worded as a take
     live: [{ ...listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41'), ticked: true }],
     heldTakeOffs: [{ sku: '8608859', name: 'Articuno', copies: 3 }],
   })
-  await expect(page.locator('[data-tile="held"]')).toContainText('This send takes off 3 copies.')
+  await expect(page.locator('.pricing-figures-parts'), 'the bar still counts the held copies').toContainText('3 copies still for sale')
   await expect(page.locator('.send-press'), 'the press names the price that goes too').toContainText(/^Send 1 Price\sChange/)
 })
 
