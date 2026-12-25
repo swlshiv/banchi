@@ -1602,7 +1602,7 @@ export function useOrderWalk({
         readWalk(keysSig).catch(() => {
           /* A failed return read leaves the plan held: the walk is stale, not dark. */
         })
-      }, 300)
+      }, 0)
     }
     window.addEventListener('focus', reread)
     document.addEventListener('visibilitychange', reread)
