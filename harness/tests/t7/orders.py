@@ -3186,6 +3186,35 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
                 f"{reason} over a line filled by hand: nothing moves, and no card is called pulled",
             )
 
+    # A SKIPPED LINE SAYS WHAT IT HOLDS (`copies` pulled, `by_hand`), so a screen can tell a card pulled before its
+    # read from one pulled since. A line with one copy pulled and the rest sent by hand is still listed under `pulled`.
+    with isolated_home():
+        _sold_to_order("part-pulled", "MIXED", "Ready to Ship", quantity=2)
+        aim = {"source": "TCGplayer", "number": "MIXED", "sku": "9191486"}
+        capture_server.do_order_fill(dict(aim, count=1, reason=order_store.FILL_SEALED))
+        capture_server.do_order_ingest(paste("HAND-2", line("sku-hand", 2)))
+        hand = {"source": "TCGplayer", "number": "HAND-2", "sku": "sku-hand"}
+        capture_server.do_order_fill(dict(hand, count=2, reason=order_store.FILL_SEALED))
+        pressed = capture_server.do_order_close({"lines": [aim, hand], "reason": order_store.CLOSE_NOT_SHIPPING})
+        checks.equal(
+            [(r.get("copies"), r.get("by_hand")) for r in pressed["pulled"] + pressed["filled"]],
+            [(1, 1), (0, 2)],
+            "each skipped line carries its pulled copies and its copies marked as sent",
+        )
+
+    # A WHOLE ORDER THAT IS NOT SHIPPING closes its pulled line, and names it to be put back with its pulled copies.
+    with isolated_home():
+        _sold_to_order("put-back", "BACK", "Ready to Ship", beside="sku-open")
+        pressed = capture_server.do_order_close({
+            "orders": [{"source": "TCGplayer", "number": "BACK"}],
+            "reason": "order_not_shipping",
+        })
+        checks.equal(
+            [(r.get("sku"), r.get("copies")) for r in pressed.get("to_put_back", [])],
+            [("9191486", 1)],
+            "the answer names the closed line that holds a pulled card, and no line that holds none",
+        )
+
 
 def check_order_line_sealed_from_title(checks: Checks) -> None:
     """A sold sealed box whose SKU left the `skus` table, on a paste with no condition cell,

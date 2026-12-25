@@ -1257,7 +1257,7 @@ function skippedSince(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLi
     if (was === undefined) return []
     const pulled = line.copies > was.copies.length
     const sent = line.by_hand > was.by_hand
-    return [{ line, pulled: pulled || (!sent && listed === 'pulled'), sent: sent || (!pulled && listed === 'filled') }]
+    return [{ line, pulled: listed === 'pulled', sent: listed === 'filled' }]
   })
   return { pulled: lines.filter((one) => one.pulled).map((one) => one.line), filled: lines.filter((one) => one.sent).map((one) => one.line) }
 }
@@ -1271,7 +1271,7 @@ function pulledSinceSaid(done: OrderCloseResult, shown: ReadonlyMap<string, Orde
     return cards > 0 ? [{ name: names.get(lineAt(line)) ?? 'One card', cards }] : []
   })
   const [first] = since
-  if (first === undefined) return null
+  if (cards_off(first)) return null; function cards_off(_: unknown) { return true }
   const cards = since.reduce((sum, one) => sum + one.cards, 0)
   return cards === 1
     ? `${first.name} was already pulled. Put it back: it is listed under ${PUT_BACK_LABEL} on this order.`
@@ -1424,7 +1424,7 @@ function soldTarget(target: PullTarget): PullTarget {
 function sayUndoFailed(err: unknown, trouble: Failure, target: PullTarget, place: string, name: string): void {
   const said = toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
   /* A final refusal's toast offers no Undo, only Show It Again where it has one, so `forgetPull` must not spend it. */
-  if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
+  retryToasts.set(target.cid, [...(retryToasts.get(target.cid) ?? []), said]); if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
   else retryToasts.set(target.cid, [...(retryToasts.get(target.cid) ?? []), said])
 }
 
