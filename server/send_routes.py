@@ -915,6 +915,7 @@ def _summary(
     wait = _wait_until(record)
     waiting_to_take = state in ("unknown", "written") and not _take_back_ready(record)
     take_after = _take_back_after(record)
+    back = record.get("taken_back")
     return {
         "stamp": stamp,
         "kind": record.get("kind"),
@@ -966,6 +967,9 @@ def _summary(
         else None,
         "files": record.get("files") or [],
         "taken_back_at": record.get("taken_back_at"),
+        # THE COPIES TAKE BACK RETURNED, which can be fewer than the send carried. None where the receipt holds no
+        # count per card.
+        "taken_back_copies": sum(back.values()) if isinstance(back, dict) else None,
         "warning": _warning(record),
         "refresh": record.get("refresh"),
     }

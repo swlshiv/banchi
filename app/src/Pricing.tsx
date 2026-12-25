@@ -3716,6 +3716,14 @@ export function Pricing() {
     }
     const host = node.closest<HTMLElement>('.pricing')
     if (host === null) return
+    /* WAS HIS LAST PRESS, KEY, WHEEL TURN OR FOCUS ON THE BAR? A timer or a resize can grow the bar while a price is typed
+       lower in the list, and the page must not leave that field. */
+    let atBar = false
+    const acted = (event: Event) => {
+      atBar = event.target instanceof Node && node.contains(event.target)
+    }
+    const acts = ['pointerdown', 'keydown', 'wheel', 'focusin'] as const
+    for (const act of acts) document.addEventListener(act, acted, { capture: true, passive: true })
     /* ALSO ON `document.body` (finding #9, the delta review round): the toast stack
        (`kit/toast.tsx`'s `Toaster`) mounts as a sibling of `.pricing`, not a descendant of it,
        so a variable set only on `host` never reaches it — a CSS custom property inherits
@@ -3730,8 +3738,9 @@ export function Pricing() {
       if (tall === node.hasAttribute('data-tall')) return
       const top = node.getBoundingClientRect().top
       node.toggleAttribute('data-tall', tall)
-      /* A BAR THAT WAS STUCK STAYS WHERE IT STOOD (D313): the page goes to it. */
-      if (tall && node.getBoundingClientRect().top < top) node.scrollIntoView({ block: 'start' })
+      /* A STUCK BAR THAT GROWS UNDER HIS OWN PRESS STAYS IN VIEW (D313): the page goes to it, so the answer is seen.
+         Otherwise the page stays put, and the bar scrolls away with no row moved. */
+      if (tall && atBar && node.getBoundingClientRect().top < top) node.scrollIntoView({ block: 'start' })
     }
     publish()
     const observer = new ResizeObserver(publish)
@@ -3740,6 +3749,7 @@ export function Pricing() {
     barUnwatch.current = () => {
       observer.disconnect()
       window.removeEventListener('resize', publish)
+      for (const act of acts) document.removeEventListener(act, acted, { capture: true })
     }
   }, [])
 
