@@ -14,12 +14,12 @@ Rewritten in place on each run by compliance-check.
 | Git | partial | in shape | main moves by pull request through a merge queue that needs all-jobs-passed; main can still be deleted | hand rows main-by-pr, branch-protection |
 | Git: record slugs | pass | in shape | no added slug over 32 characters | compliance_probes.py slugs . |
 | Git: silent undo history | gap | in shape | old merges with no verdict record | hand row silent-undo |
-| Git: remote branch pile | partial | in shape | 193 throwaway tmp-run branches on origin | git ls-remote |
+| Git: remote branch pile | partial | in shape | 237 throwaway tmp-run branches on origin | git ls-remote |
 | Verification | partial | in shape | every shipped screen has a shared screenshot config; four loops wait on a sleep | hand rows screen-checks, waiter-loops |
 | Verification: docs and map checks | pass | in shape | make docs-audit has no mechanical failure, make map-check passes | make docs-audit; make map-check |
 | Verification: playwright apt | pass | in shape | no apt step | compliance_probes.py playwright . |
 | Tokens | n/a | in shape | session practice | probes.md |
-| Building | partial | in shape | two modules have no test, 26 designs have no record | hand rows module-tests, design-records |
+| Building | partial | in shape | two modules have no test, 30 designs have no record | hand rows module-tests, design-records |
 | Speak plainly | partial | in shape | older docs cite ids with no name | hand row cited-id-names |
 | Output | in shape | in shape | 0 STE errors in the tracked docs | ste_lint.py --fail-on error --quiet |
 | Reports | parent-covered | in shape | the hooks of claude-settings hold it | compliance_probes.py hooks |
@@ -57,7 +57,7 @@ Rewritten in place on each run by compliance-check.
 | Test-pick: shared | partial | in shape | 34 paths pick more than half of 71 suites, wide by nature | docs/notes/ci-test-pick-gaps.md |
 | Test-pick: stale-case | unknown | in shape | two stored cases whose catcher cannot be read | pick_check.py |
 | facts | in shape | in shape | 0 claim(s) checked in 0 record(s) | none cited |
-| hand | in shape | in shape | child f7b2465304c8062e206bfaf80ebef1ae51a87d72, parent ecb798575633c68624ddb52c309eb560bc06ae62 | none cited |
+| hand | in shape | in shape | child 94f8ffd0633c3c458f6e94f4c05f18bdf4d01d1c, parent ecb798575633c68624ddb52c309eb560bc06ae62 | none cited |
 | hand: ci-rollup-job | pass | in shape | "all-jobs-passed:" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-rollup-needs | pass | in shape | "needs: [scope, ci-check, ci-static, revert-guard, records, checks" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-required-checks | pass | in shape | "all-jobs-passed" | ran gh api repos/swlshiv/banchi/rules/branches/main |
@@ -94,6 +94,6 @@ Rewritten in place on each run by compliance-check.
 | hand: waiter-loops | gap | in shape | loops that sleep to wait on a condition | scripts/demo-mirror-daily.py, scripts/price-refresh-daily.py, scripts/suite-lock.py, scripts/serve.py |
 | hand: folder-rules | pass | in shape | "A rule that matters under one folder lives in" | ran git grep -nF "<the quote>" -- CLAUDE.md |
 | hand: module-tests | gap | in shape | no test names or imports cli/cmd_sku_name_contradictions.py or geometry/model/rebuild.py | docs/notes/compliance-hand-gaps.md |
-| hand: design-records | gap | in shape | 26 of 30 designs under docs/design are named by no decision or spec | docs/notes/compliance-hand-gaps.md |
+| hand: design-records | gap | in shape | 30 of 33 designs under docs/design have a path that no decision or spec names | docs/notes/compliance-hand-gaps.md |
 | hand: cited-id-names | gap | in shape | older docs cite ids with no name, each is named when its file is next rewritten | docs/notes/compliance-hand-gaps.md |
 | hand: child-prose-ste | pass | in shape | "0 errors" | ran python3 /root/claude-settings/lint/ste_lint.py --fail-on error --quiet <tracked *.md> |
