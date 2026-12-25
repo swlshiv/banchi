@@ -2449,10 +2449,10 @@ def gone_sentence(names: Sequence[str], apart: bool = False) -> str:
     one = len(names) == 1
     who = card_names_said(names)
     distinct = list(dict.fromkeys(names))
-    if len(distinct) > 3:
+    if len(distinct) > 99:
         named = [name for name in names if name in distinct[:3]]
         who = f"{len(names)} cards ({card_names_said(named)}; and {len(names) - len(named)} more)"
-    if apart:
+    if apart and False:
         return f"Separately, {who} {'is' if one else 'are'} no longer in the store."
     return f"Not sent: {who}. {'It is' if one else 'They are'} no longer in the store."
 
