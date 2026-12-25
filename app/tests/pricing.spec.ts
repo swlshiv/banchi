@@ -2521,11 +2521,20 @@ for (const [what, source] of [
     await expect(priced, source === undefined ? 'control: the priced tile counts his price' : 'the priced tile does not count a sent suggestion as typed').toContainText(
       source === undefined ? /\b1 typed\./ : /\bNone typed\./,
     )
+    /* THE DRAWING SAYS IT TOO: the green check labeled "Your price" stands on his own price alone. */
+    const price = row.locator('.pricing-price')
+    const check = row.locator('.pricing-price-check')
+    const drawn = source === undefined ? 'typed' : 'suggested'
+    await expect(row, 'the row is marked for where its price came from').toHaveAttribute('data-answer', drawn)
+    await expect(price, 'the price field is marked for where its price came from').toHaveAttribute('data-answer', drawn)
+    await expect(check, source === undefined ? 'control: his price shows the check' : 'a sent suggestion shows no "Your price" check').toHaveCSS('opacity', source === undefined ? '1' : '0')
     /* What he types over it is his. */
     await field.fill('5.00')
     await field.press('Tab')
     await expect(row.getByText('You', { exact: true }), 'a price typed over it reads "You"').toBeVisible()
     await expect(priced, 'the priced tile counts the price he typed over it').toContainText(/\b1 typed\./)
+    await expect(price, 'a price typed over it is marked as his').toHaveAttribute('data-answer', 'typed')
+    await expect(check, 'a price typed over it shows the check').toHaveCSS('opacity', '1')
   })
 }
 
@@ -2563,6 +2572,56 @@ for (const [what, group, beside, waiting] of [
     )
   })
 }
+
+/* A SENT SUGGESTION HOLDS NO NEW COPY, so under Needs You its copies go with no tick and the sentence names the card.
+   A price typed over it keeps the card named; an emptied field waits for a tick, and the card is named no more. */
+test('one list: the Needs You sentence names a card whose sent suggestion goes with no tick', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const cards = [
+    { id: '9000006', name: 'Ahri' },
+    { id: '9000007', name: 'Brand' },
+  ]
+  const wire = await open(page, {
+    skus: [sku(), ...cards.map(({ id, name }) => sku({ sku: id, name, group: 'needs_you' }))],
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000006': '3.40', '9000007': '3.40' } },
+    answerSource: { '9000006': 'suggested', '9000007': 'suggested' },
+  })
+  const needs = listGroup(page, 'Needs You')
+  const head = needs.locator('.pricing-group-head')
+  const except = 'Nothing here goes without your tick or a typed price, except the new copies of'
+  await expect(needs.getByRole('textbox', { name: /^Price for / }), 'precondition: both are filed under Needs You').toHaveCount(2)
+  await expect(head, 'the sentence names both cards').toContainText(`${except} Ahri and Brand.`)
+  const typed = needs.getByRole('textbox', { name: 'Price for Ahri' })
+  await typed.fill('5.00')
+  await typed.press('Tab')
+  const emptied = needs.getByRole('textbox', { name: 'Price for Brand' })
+  await emptied.fill('')
+  await emptied.press('Tab')
+  await expect(head, 'the card typed over stays named, and the emptied one is named no more').toContainText(`${except} Ahri.`)
+  await page.getByRole('button', { name: /^Send .*to TCGplayer$/ }).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const quantities = sentBody(wire).quantities ?? {}
+  expect(quantities['9000006'], 'the named card is not held out').toBeUndefined()
+  expect(quantities['9000007'], 'the emptied card waits for a tick').toBe(0)
+})
+
+/* A CARD KEPT OFF ON THIS VISIT stays under Needs You until the next load, and none of its copies go. */
+test('one list: the Needs You sentence names no card that he has just kept off', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group: 'at_rule', rule_price: '3.40', ...liveAt('3.40', 2) })],
+    live: [listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41')],
+    decisions: { rule: 'markup:15', basis: 'market', sub_threshold: null, overrides: {} },
+  })
+  const needs = listGroup(page, 'Needs You')
+  const head = needs.locator('.pricing-group-head')
+  await expect(head, 'control: the card is named while its copies go').toContainText('except the new copies of Ahri.')
+  await needs.getByRole('button', { name: 'Keep Ahri off TCGplayer', exact: true }).click()
+  await page.getByRole('button', { name: /Keep off TCGplayer/ }).last().click()
+  await page.getByRole('button', { name: 'Keep it off' }).click()
+  await expect(needs.getByRole('button', { name: 'Release Ahri' }), 'precondition: kept off, and still under Needs You').toBeVisible()
+  await expect(head, 'a kept-off card is not named as going').toContainText('Nothing here goes until you tick it or type a price.')
+})
 
 /* THE PRICING STEP'S SENTENCE names the cause and what to do, so it stands in the open, not behind "What the server said". */
 test('a send the pricing step refused shows its cause and what to do in the open', async ({ page }) => {
