@@ -1767,7 +1767,7 @@ test('after an S whose answer is lost and a failed read, no tile and no confirm 
   await expect(rows(page)).toHaveCount(7)
 
   const older = await confirmWords(page, 2)
-  expect.soft(older, 'the confirm names the section from before S').not.toMatch(/Section 2\b/)
+  expect.soft(older, 'the confirm names the section from before S').not.toMatch(/Section 2\b/i)
 
   await removeRow(page, 2) // an older card of the last section
   await expect(rows(page)).toHaveCount(6)
@@ -1776,14 +1776,14 @@ test('after an S whose answer is lost and a failed read, no tile and no confirm 
   const last = page.locator('.capture-last .capture-label')
   await expect.soft(last, 'Last capture names card 4, and the store holds card 3').not.toContainText('4')
   expect.soft(await confirmWords(page, 0), 'the confirm of the newest card names another place').not.toMatch(
-    /Card 4\b|Section 2\b/,
+    /Card 4\b|Section 2\b/i,
   )
 
   wire.down = false
   await page.getByRole('button', { name: 'Ask again' }).click()
   await expectPlaces(page, places)
   await expect(last, 'Last capture does not name the store\'s card').toContainText('3')
-  expect(await confirmWords(page, 0), 'the confirm does not name the store\'s place').toContain('Section 3, Card 3')
+  expect(await confirmWords(page, 0), 'the confirm does not name the store\'s place').toMatch(/Section 3, Card 3\b/i)
 })
 
 /** Presses `key` and waits for the sitting read that follows it, whatever it answers. */
