@@ -7,6 +7,7 @@ import type { IconName } from './kit'
  * import it" — see its own header). */
 import { boxTitle } from './kit/dataRules'
 import { missingCopies, openCopiesOwed, UNFILLABLE_FACETS } from './orderBuyers'
+import { serverGroup } from './pricingSource'
 import type {
   EmptySend,
   OrdersPayload,
@@ -139,17 +140,23 @@ export function rowShare(
   return { ready: row.add_to_quantity, needsPrice: false }
 }
 
-/** The worklist's ready copies and the rows that owe a price, by `rowShare`. ONE COUNT FOR
- *  HOME'S LINE AND HOME'S TILE, so the two cannot differ (R4). */
-export function sendCounts(pricing: PricingWorklist, book: PricingCorpus): { ready: number; needsPrice: number } {
+/** The worklist's ready copies, its copies that wait for a tick, and the rows that owe a price,
+ *  by `rowShare`. ONE COUNT FOR HOME'S LINE AND HOME'S TILE, so the two cannot differ (R4). A new
+ *  copy under Needs You with no typed price is not sent until the owner ticks it on Pricing, so it
+ *  is not counted as ready. A tick the server keeps on its listing's suggestion is that tick. */
+export function sendCounts(pricing: PricingWorklist, book: PricingCorpus): { ready: number; needsPrice: number; waiting: number } {
   let ready = 0
   let needsPrice = 0
+  let waiting = 0
+  const ticked = new Set((pricing.live ?? []).filter((one) => one.ticked === true).map((one) => one.sku))
   for (const row of pricing.skus ?? []) {
-    const share = rowShare(row, corpusAnswer(book, row))
-    ready += share.ready
+    const answer = corpusAnswer(book, row)
+    const share = rowShare(row, answer)
+    if (serverGroup(row) === 'needs_you' && typeof answer !== 'string' && !ticked.has(row.sku)) waiting += share.ready
+    else ready += share.ready
     if (share.needsPrice) needsPrice += 1
   }
-  return { ready, needsPrice }
+  return { ready, needsPrice, waiting }
 }
 
 /** What a run owes, read off its CODES and never its sentences (R4, the coordinator's ruling):
@@ -205,12 +212,13 @@ export function emptySendTitle(empty: EmptySend): string {
 
 /** HOME'S PRICING TILE NOTE, beside `runsOwingPrice`'s figure. Here rather than in `Home.tsx`
  *  so the harness's send matrix reads the same words the tile draws (R6). */
-export function pricingTileNote(runsToPrice: number, readyCopies: number | null): string {
+export function pricingTileNote(runsToPrice: number, readyCopies: number | null, waiting = 0): string {
   const runs = runsToPrice === 1 ? 'run' : 'runs'
   if (runsToPrice === 0) {
     if (readyCopies !== null && readyCopies > 0) {
       return `${readyCopies.toLocaleString()} ready`
     }
+    if (waiting > 0) return `${waiting.toLocaleString()} ${waiting === 1 ? 'waits' : 'wait'} for a tick`
     return 'nothing to price'
   }
   return readyCopies !== null && readyCopies > 0 ? `${runs} to price, ${readyCopies} ready` : `${runs} to price`
@@ -456,9 +464,13 @@ export function standing(input: StandingInput): Standing | null {
     }
   }
 
+  const waiting = counts === null ? 0 : counts.waiting
+  const waitingLabel = waiting === 1 ? 'copy waits for a tick' : 'copies wait for a tick'
+
   /* 4a — ready copies wait on the send, which is one press on Pricing (`D273`). A card that
          owes a price does not stop it (Q3), so it is named behind the line, never in front. */
   if (readyCopies > 0) {
+    add(waiting, waitingLabel, waiting > 0)
     add(needsPrice, needsPrice === 1 ? 'card needs a price' : 'cards need a price', needsPrice > 0)
     add(blocked, blocked === 1 ? 'run needs its floor price' : 'runs need their floor price', blocked > 0)
     return {
@@ -477,6 +489,7 @@ export function standing(input: StandingInput): Standing | null {
 
   /* 4b — nothing is ready, and a price is owed. */
   if (needsPrice > 0 || blocked > 0) {
+    add(waiting, waitingLabel, waiting > 0)
     return {
       key: 'price',
       tone: 'warn',
@@ -494,7 +507,23 @@ export function standing(input: StandingInput): Standing | null {
     }
   }
 
-  /* 4c — a file written by hand and never found at TCGplayer (the owner's Q8 ruling). */
+  /* 4c — nothing is ready and nothing owes a price, and new copies wait for a tick. */
+  if (waiting > 0) {
+    return {
+      key: 'tick',
+      tone: 'warn',
+      icon: 'send',
+      lead: 'Waiting on you',
+      say: [t(' — '), n(waiting), t(` ${waitingLabel}.`)],
+      href: '#/pricing',
+      kbd: ',P',
+      behind,
+      problem,
+      running: live !== null && live.length > 0,
+    }
+  }
+
+  /* 4d — a file written by hand and never found at TCGplayer (the owner's Q8 ruling). */
   if (unconfirmed !== null && unconfirmed > 0) {
     return {
       key: 'unconfirmed',

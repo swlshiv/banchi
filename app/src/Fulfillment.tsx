@@ -57,6 +57,7 @@ import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOve
 import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
 import { UNNAMED_BOX } from './kit/data'
 import { useSearch } from './useSearch'
+import { usePhotoWidth } from './cardCrop'
 import './Fulfillment.css'
 
 /* The Fulfiller's screen — D5's second persona: a retired, non-technical relative who fills
@@ -1325,7 +1326,14 @@ export function Fulfillment() {
   /** Search groups whose "more copies" disclosure he has opened, by group key. */
   const [openMore, setOpenMore] = useState<string[]>(restored.hand?.more ?? [])
   /** The photo he tapped, so focus comes back to it when the big photo closes. */
-  const photoBtn = useRef<HTMLButtonElement>(null)
+  const photoBtn = useRef<HTMLButtonElement | null>(null)
+  /* His card's picture is as wide as the page lets it be, so the file it asks for is read off it. */
+  const [photoBox, setPhotoBox] = useState<HTMLButtonElement | null>(null)
+  const photoWidth = usePhotoWidth(photoBox)
+  const holdPhotoBtn = useCallback((node: HTMLButtonElement | null) => {
+    photoBtn.current = node
+    setPhotoBox(node)
+  }, [])
   /** The zoomed photo itself — on the kit's own layer stack (`kit/overlay.tsx`), so it and the
    *  "?" sheet's `Modal` share one Escape and one z-order even though neither is portalled from
    *  the other's own call. */
@@ -2311,6 +2319,7 @@ export function Fulfillment() {
        pick does not; see `Sellable.cid`. He is looking at a photograph to decide whether the
        card in his hand is the card on the screen, so it had better be this card's. */
     const src = previewUrl(chosen.box, chosen.index, chosen)
+    const drawn = photoWidth === null ? null : previewUrl(chosen.box, chosen.index, chosen, null, photoWidth)
     const missing = src === null || photoMissing === chosen.key
     const forOrder = chosen.order
 
@@ -2335,7 +2344,7 @@ export function Fulfillment() {
             ) : (
               <>
                 <button
-                  ref={photoBtn}
+                  ref={holdPhotoBtn}
                   className="ff-photo-btn"
                   type="button"
                   aria-label="Show the photo bigger"
@@ -2348,7 +2357,7 @@ export function Fulfillment() {
                     key={chosen.key}
                     className="fulfillment-photo"
                     data-ready={photoReady === chosen.key ? 'true' : 'false'}
-                    src={src ?? undefined}
+                    src={drawn ?? undefined}
                     alt={`The card in ${sayPlace(chosen.place)}`}
                     onLoad={() => setPhotoReady(chosen.key)}
                     onError={() => setPhotoMissing(chosen.key)}

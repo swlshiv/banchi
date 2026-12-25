@@ -1,10 +1,10 @@
 // Protects: Sales sorts, filters, cross-filters, drills down and deep-links over the orders payload, on a fixed fake clock, and its Mix view (`#/revenue?lens=mix`) keeps its state in the URL, fires no request on a press and shows its empty states. Its prior comparison window ends where the current window starts, so no sale counts in both.
 // Governs: D278, D201, D214, D217, D225, D196, D298
-import { test, expect, type Page, type Route } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { readFileSync, existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, expectSizedPhoto } from './shell'
 
 import type { OrderLineProgress, OrderLineWire, OrderRow, OrdersPayload } from '../src/types'
 import { setViewport } from './phoneSwitch'
@@ -867,6 +867,77 @@ test('a sold row with no own photo draws the stock photo, not the plain tile (F2
   const thumb = page.locator('.revenue-podium .revenue-tile').first().locator('.bn-thumb')
   await expect(thumb.locator('img')).toHaveAttribute('src', STOCK_URL)
   await expect(thumb).not.toHaveAttribute('data-missing', 'true')
+})
+
+/** Whether the window shows the card from its top edge to its bottom edge, for a drawn picture of the frame's own shape
+ *  and a card whose box runs from 741 to 2250 of its 3840. */
+const wholeCard = (img: Locator) =>
+  img.evaluate((el) => {
+    const photo = el.getBoundingClientRect()
+    const win = el.parentElement!.getBoundingClientRect()
+    const near = (got: number, want: number) => Math.abs(got - want) < 0.03
+    return {
+      cardTopAtWindowTop: near((photo.top + (photo.height * 741) / 3840 - win.top) / win.height, 0),
+      cardBottomAtWindowBottom: near((photo.top + (photo.height * 2250) / 3840 - win.top) / win.height, 1),
+    }
+  })
+
+test('a sold row with his own photo asks for a file of the size the row draws', async ({ page }) => {
+  /* The drawn picture has the frame's own shape, so the crop's numbers land on it. */
+  await page.route(/\/photo\//, (route) =>
+    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="216" height="384"/>' }),
+  )
+  /* The card is half the frame's width, so the photograph is drawn twice as wide as the tile's art. */
+  await page.route(/\/pipeline\/crop-preview$/, (route) =>
+    json(route, { sample: { frame: [2160, 3840], rect: [540, 741, 1620, 2250], crop_refused: null } }),
+  )
+  await stub(page, generalOrders())
+  await page.route(/\/skus\/photos\?/, (route) => json(route, { photos: { '9100001': { box: 3, index: 7, cid: 'a'.repeat(64), capture_id: 'cap-7' } } }))
+  await setViewport(page, { width: 820, height: 900 })
+  await open(page)
+  const tile = page.locator('.revenue-podium .revenue-tile').first()
+  const img = tile.locator('.bn-thumb img')
+  await expect(img, 'a tile on screen asks for its crop and draws it').toHaveAttribute('data-cropped', 'true')
+  const art = await tile.locator('.revenue-tile-art').evaluate((el) => el.clientWidth)
+  expect(art, 'the art box alone is a small picture').toBeLessThanOrEqual(240)
+  expect(art * 2, 'the cropped photograph is not').toBeGreaterThan(240)
+  await expect(img, 'the tile asks for the width its crop draws').toHaveAttribute('src', /[?&]width=960(&|$)/)
+  await expectSizedPhoto(img, 'a row of Sales')
+  await expect
+    .poll(() => wholeCard(img), { message: 'the podium window shows the card from its top edge to its bottom edge' })
+    .toEqual({ cardTopAtWindowTop: true, cardBottomAtWindowBottom: true })
+})
+
+test('a board thumbnail of his own photo draws the whole card', async ({ page }) => {
+  /* The drawn picture has the frame's own shape, so the crop's numbers land on it. */
+  await page.route(/\/photo\//, (route) =>
+    route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="216" height="384"/>' }),
+  )
+  /* The card's box has a card's own shape, 63 by 88. */
+  await page.route(/\/pipeline\/crop-preview$/, (route) =>
+    json(route, { sample: { frame: [2160, 3840], rect: [540, 741, 1620, 2250], crop_refused: null } }),
+  )
+  /* The podium holds the top three, so a fourth printing that sold for less is a board row. */
+  await stub(page, [
+    ...generalOrders(),
+    orderRow({
+      number: 'ORD-1006',
+      placed_at: '2026-09-12T11:00:00+00:00',
+      status: 'Shipped',
+      lines: [line({ sku: '9400004', name: 'Eevee', quantity: 1, unit_price: '1.00' })],
+    }),
+  ])
+  await page.route(/\/skus\/photos\?/, (route) => json(route, { photos: { '9400004': { box: 3, index: 8, cid: 'b'.repeat(64), capture_id: 'cap-8' } } }))
+  await setViewport(page, { width: 820, height: 900 })
+  await open(page)
+  const img = page.locator('.revenue-board .bn-thumb img')
+  /* A row asks for its crop when it comes near the viewport. */
+  await page.locator('.revenue-board li').scrollIntoViewIfNeeded()
+  await expect(img, 'a board row on screen asks for its crop and draws it').toHaveAttribute('data-cropped', 'true')
+  await expectSizedPhoto(img, 'a board row of Sales')
+  await expect
+    .poll(() => wholeCard(img), { message: 'the board window shows the card from its top edge to its bottom edge' })
+    .toEqual({ cardTopAtWindowTop: true, cardBottomAtWindowBottom: true })
 })
 
 test('a sold row with no photo of either kind still draws the plain tile', async ({ page }) => {
