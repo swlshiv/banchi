@@ -9,7 +9,7 @@ import { PullConfirm } from './PullConfirm'
 import { PositionBar } from './PositionBar'
 import { hasNoBar, placePartsOf, placeUnread, placeWithoutCardOf, sayPlace, sectionCountOf, type Persona } from './position'
 import { collectorNumber } from './cardNumber'
-import { Button, Icon, IconButton, Notice, Pill, type Busy, type LogoVariant } from './kit'
+import { Button, Icon, IconButton, Notice, NoticePress, Pill, type Busy, type LogoVariant } from './kit'
 import type { CopyClaim } from './orderBuyers'
 import { RANK_IS_CURRENT, ranksAsLive, ranksAsShown, type FrozenRank } from './frozenRank'
 import './CardLocations.css'
@@ -99,22 +99,21 @@ export function OrdersUnreadNotice({
     <Notice
       tone="warn"
       compact={compact}
+      tight
       title={prices ? 'Could not read your orders or prices.' : 'Could not read your orders.'}
       detail={prices?.failure.message}
       code={prices?.failure.code}
       action={
-        <Button
-          size="sm"
-          icon="refresh"
+        <NoticePress
           busy={busy}
-          disabled={busy}
-          onClick={() => {
+          title="Try Again"
+          onPress={() => {
             unread.onRetry()
             prices?.onRetry()
           }}
         >
           Try Again
-        </Button>
+        </NoticePress>
       }
     >
       {storeFaultSentence(unread.failure) ?? (prices ? storeFaultSentence(prices.failure) : null)}

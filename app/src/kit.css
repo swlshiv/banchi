@@ -1334,6 +1334,13 @@ span.bn-slot { display: inline-block; }
 .bn-narrow-column .bn-notice-compact .bn-notice-said { grid-column: 2; grid-row: 2; justify-self: start; }
 .bn-narrow-column .bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 2; }
 
+/* IN A TIGHT ROOM (`.bn-notice-tight`, under 480px of its container) a notice with a sentence to say keeps the sentence
+   whole, and its press draws the mark alone. The word stays the button's name. */
+@container (max-width: 479px) {
+  .bn-notice-tight:has(.bn-notice-body) .bn-notice-action .bn-btn { width: var(--btn-h); padding: 0; }
+  .bn-notice-tight:has(.bn-notice-body) .bn-notice-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
 /* ---- the status slot (Page) ---------------------------------------------------------------
    AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
    what the one-line notice above draws at this tier. */

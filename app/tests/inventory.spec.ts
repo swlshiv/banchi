@@ -4,7 +4,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest, expectSizedPhoto, expectWholePhoto, settleAnimations } from './shell'
-import { ordersBody, owedByTwo, TWO_BUYERS_SAID, type OwedOrder } from './inventoryWire'
+import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
 import { heldFocus } from './focusHeld'
@@ -1649,6 +1649,34 @@ test('a walk row for an owed card names who waits', async ({ page }) => {
   expect(await cardName.evaluate((el) => el.scrollWidth - el.clientWidth), 'the mark cuts the card name at 820').toBeLessThanOrEqual(0)
 })
 
+/** A code card as the server sends one: its game has no place (`pipeline/games.py`, `located: false`), so a copy that
+ *  left the box says so by its state alone. */
+function codeCard(index: number, state: string): ReturnType<typeof card> {
+  const held = card({ index, state, name: 'Booster Code', sku: 'CODE-1', section: 1, sectionStart: 1, sectionEnd: 3, game: 'pokemon_code' })
+  const place = {
+    located: false, label: null, box: 2, index, slot: null, section: null, card: null, box_name: null, section_name: null,
+    section_start: null, section_end: null, box_total: 0, fraction: null, neighbors: null, section_gaps: null,
+    game: 'pokemon_code', game_display: 'Pokémon code cards',
+  }
+  return { ...held, place: place as unknown as typeof held.place }
+}
+
+test('a walk row for a code card that left the box wears no Wanted mark', async ({ page }) => {
+  const cards: Cards = { ...CARDS, '2/6': codeCard(6, 'identified'), '2/7': codeCard(7, 'sold'), '2/8': codeCard(8, 'retired'), '2/9': codeCard(9, 'moved') }
+  await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, {
+    owed: [{ number: '90201', lines: [{ sku: 'CODE-1', outstanding: 1 }] }],
+  })
+  await setViewport(page, { width: 1440, height: 900 })
+  await page.locator('.browse-boxcell', { hasText: 'Pooled' }).click()
+  await expandAll(page)
+  const rows = page.locator('.browse-rowline')
+  await expect(rows, 'the fixture draws no four code cards').toHaveCount(4)
+  await expect(rows.nth(0).locator('.browse-row-wanted'), 'the code card still in the box wears no mark').toHaveCount(1)
+  for (const [at, state] of [[1, 'sold'], [2, 'retired'], [3, 'moved']] as const) {
+    await expect(rows.nth(at).locator('.browse-row-wanted'), `a ${state} code card says Wanted`).toHaveCount(0)
+  }
+})
+
 for (const [what, owed] of [
   ['a canceled order', [{ number: '90201', open: false, lines: [{ sku: '8937370', outstanding: 1 }] }]],
   ['a line that needs nothing more', [{ number: '90201', lines: [{ sku: '8937370', outstanding: 0 }, { sku: '8937300', outstanding: 1 }] }]],
@@ -1689,6 +1717,28 @@ test('a failed orders read says so with Try Again, and the press brings the Want
   await expect(page.locator('.card-locations-owner .card-locations-claim')).toHaveCount(2)
   await expect(again).toHaveCount(0)
 })
+
+/* THE ORDERS NOTICE STANDS ON A COPY ROW, AND A FULL DISK OR A DAMAGED STORE SAYS THERE WHAT TO DO. It has no fold to
+   open, so words that are cut are lost. The plain failure is the control. */
+for (const width of [1440, 820]) {
+  for (const [code, status, message, words] of [
+    ['store_unavailable', 503, 'The store did not answer.', 'Could not read your orders.'],
+    ['disk_full', 507, "The Mac's disk is full. Free some space, then check what was saved and try again.", 'Free some space, then check what was saved and try again.'],
+    ['store_damaged', 500, "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup.", 'restore the store from a backup'],
+  ] as const) {
+    test(`an orders read that failed as ${code} can be read whole on the copy row at ${width}`, async ({ page }) => {
+      await open(page)
+      await page.route(/\/orders$/, (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) }))
+      await setViewport(page, { width, height: 900 })
+      await page.reload()
+      const copies = page.locator('.card-locations-owner')
+      await expect(copies.getByRole('button', { name: /^try again$/i }), 'the failed orders read offers no Try Again').toHaveCount(1)
+      await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+      await settleMotion(page)
+      expect(await unreadableWords(copies, words), 'the words that say what happened or what to do cannot be read').toBe('')
+    })
+  }
+}
 
 test('a copy sold here since the reading is drawn beside it, and headroom follows', async ({
   page,
@@ -13047,6 +13097,8 @@ for (const [code, status, message, said, final] of [
   ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, release the claim on Runs, then move it. Nothing was moved.`, /^A paid run holds this card\. Press Move once it ends or you release it on Runs\.$/, false],
   ['photos_not_moved', 409, 'Some photographs are still filed by box and card number, so removing or moving a card would give cards the wrong photograph. Run ./banchi cards photos --write in Terminal, in the app\'s folder, and follow what it says, then try again. Nothing was changed.', /^No card can move until the photos are moved once on the Mac\. .*Run it in Terminal on the Mac, then press Cancel and try again\.$/, true],
   ['demo_read_only', 409, 'Not in this demo.', /^Not in this demo\.$/, true],
+  /* The server's own answer says to try again, so a second press can work. */
+  ['card_unnamed', 409, `${PLACE} has no card ID on file, so it cannot be checked. Nothing was changed. Try again, and if it repeats, restart the app on the Mac.`, /\S/, false],
 ] as const) {
   test(`a Move refused as ${code} says why in the dialog, and Move is ${final ? 'off' : 'still there to press'}`, async ({ page }) => {
     await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
@@ -13134,6 +13186,22 @@ test('with the copies search and the orders read both failed, the orders Try Aga
   await panel.locator('.bn-notice', said).locator('button', { hasText: 'Try Again' }).click()
   await sent
 })
+
+/* BOTH READS OF THE PANEL FAIL FOR ONE CAUSE, and what to do about it is said once. */
+for (const fault of [BOX_READ_FAULTS[1]!, BOX_READ_FAULTS[2]!]) {
+  test(`the copies search and the orders read both failed as ${fault.code} say what to do once`, async ({ page }) => {
+    await open(page)
+    const answer = { status: fault.status, contentType: 'application/json', body: JSON.stringify({ error: { code: fault.code, message: fault.message } }) }
+    await page.route(/\/search(\?|$)/, (route) => route.fulfill(answer))
+    await page.route(/\/orders$/, (route) => route.fulfill(answer))
+    await page.reload()
+    const panel = page.locator('.inventory-copies')
+    await expect(panel.getByRole('button', { name: /^try again$/i }), 'the panel does not draw both failed reads').not.toHaveCount(0)
+    await expect(panel.getByText('The search did not answer.'), 'the copies search has not failed').toHaveCount(1)
+    await expect(panel.getByText(/your orders/i).first(), 'the failed orders read is not said').toBeVisible()
+    await expect(panel.getByText(fault.message).filter({ visible: true }), 'the sentence that says what to do').toHaveCount(1)
+  })
+}
 
 test('a failed copies search does not also say the search left the card out', async ({ page }) => {
   await failedCopies(page)

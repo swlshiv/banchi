@@ -8,8 +8,10 @@ view, and `p=` for a later moment.
 
 - `inventory.html#s=wanted` (also `in=sets`)
 - `inventory.html#s=unread` (also `in=sets`; moments `p=busy`, `p=read`)
-- `inventory.html#s=refused` (moment `p=pick`). Add `c=<code>` for any one sentence of items 9 and 10, such as
-  `c=card_sold`.
+- `inventory.html#s=refused` (moment `p=pick`). Add `c=<code>` for one sentence of items 9 and 10. The codes that
+  work are `card_moved`, `card_changed`, `card_not_found`, `card_sold`, `card_retired`, `box_not_found`, `other`,
+  `section_gone`, `section_required` and `card_being_read`. Any other code draws the sentence of the moment:
+  `card_moved`, or `section_gone` at `p=pick`.
 - `inventory.html#s=nomap`
 
 Themes: `light`, `dark`, `abyssal-bloom`, `carnival-midway`. Sizes: 1440 and 820 wide. The frame heights (900 and
@@ -103,7 +105,8 @@ No item needs the owner.
    | `card_not_found` | That card is gone from this place. Press Cancel, then find it again. |
    | `box_not_found` | That box is gone. Press Cancel, then press Move again. |
    | `demo_read_only` | The server's own sentence, because no further press works in the demo. |
-   | any other 4xx | The store did not move this card. Press Cancel, then try again. |
+   | `sections_invalid` | That box's sections cannot be read. Press Cancel, then fix that box under Manage. |
+   | `cid_required` | This screen did not say which card to move. Press Cancel, then reload the page. |
 
    The server's sentence and code sit behind "What the server said". It carries a raw store key.
    Gain: the reason is at the press, and the dialog keeps its size.
@@ -117,6 +120,7 @@ No item needs the owner.
     | `section_gone` | That section is gone. Choose another, then press Move. | Off until a section is picked |
     | `section_required`, `section_invalid`, `layout_token_required` | Choose a section, then press Move. | Off until a section is picked |
     | `card_being_read` | A paid run holds this card. Press Move once it ends or you release it on Runs. | On |
+    | any other 4xx | The store did not move this card. Press Move to try again. | On |
 
     A section pick clears the notice, and the Box press shows again. The list of sections keeps its height when the
     fresh read has fewer of them, so the dialog does not shrink.
