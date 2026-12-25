@@ -3930,7 +3930,7 @@ export function Pricing() {
             {/* THE LINE IS AS WIDE AS THE READ'S OWN WORDS, so the long sentence stands alone. */}
             {newest?.at && lineTrouble.code !== 'live_read_slow' ? ` List from ${clockTime(newest.at)}.` : ''}
           </span>
-          <ServerSaid detail={readSaid(lineTrouble).detail} />
+          <ServerSaid detail={readSaid(lineTrouble).detail} /><button type="button">Try Again</button>
         </span>
       )}
       </span>
