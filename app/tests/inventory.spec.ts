@@ -7462,30 +7462,31 @@ test('the header holds one worded primary and the filter bar one line, at 390 an
   }
 })
 
+/** A good `/pipeline/value` answer for `TWO_BOXES`: the second box is worth more than the first. */
+const TWO_BOXES_VALUES = {
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify({
+    at: '2026-09-24T00:00:00+00:00',
+    basis: 'market',
+    threshold: '0.49',
+    sources: [],
+    boxes: [
+      { box: 2, name: 'ME01 commons', cards: 7, valued: 5, unpriced: 2, under_cutoff: 2, at_or_over: 3, total: '12.50', per_card: '2.50', top: null },
+      { box: 7, name: 'ME01 spares', cards: 40, valued: 30, unpriced: 10, under_cutoff: 5, at_or_over: 25, total: '340.00', per_card: '11.33', top: null },
+    ],
+    unrankable: { total: 0, never_identified: 0, read_nothing: 0, no_reading: 0, by_box: {} },
+    totals: { cards: 47, valued: 35, value: '352.50', under_cutoff: 7, at_or_over: 28 },
+  }),
+}
+
 test('the value sort ranks boxes by their own dollar total, high to low by default', async ({
   page,
 }) => {
   /* The owner's ruling, 2026-09-24: the value list (D277, `#/pricing?band=`) becomes an
    * Inventory sort through the shared `SortControl`, fetched lazily off the same aggregates
    * `ValueBands.tsx` reads — `GET /pipeline/value`'s per-box `total`, never re-derived here. */
-  await page.route(/\/pipeline\/value\?/, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        at: '2026-09-24T00:00:00+00:00',
-        basis: 'market',
-        threshold: '0.49',
-        sources: [],
-        boxes: [
-          { box: 2, name: 'ME01 commons', cards: 7, valued: 5, unpriced: 2, under_cutoff: 2, at_or_over: 3, total: '12.50', per_card: '2.50', top: null },
-          { box: 7, name: 'ME01 spares', cards: 40, valued: 30, unpriced: 10, under_cutoff: 5, at_or_over: 25, total: '340.00', per_card: '11.33', top: null },
-        ],
-        unrankable: { total: 0, never_identified: 0, read_nothing: 0, no_reading: 0, by_box: {} },
-        totals: { cards: 47, valued: 35, value: '352.50', under_cutoff: 7, at_or_over: 28 },
-      }),
-    })
-  })
+  await page.route(/\/pipeline\/value\?/, (route) => route.fulfill(TWO_BOXES_VALUES))
 
   await open(page, TWO_BOXES, STORE)
 
@@ -7501,6 +7502,46 @@ test('the value sort ranks boxes by their own dollar total, high to low by defau
   await expect(
     page.locator('.browse-boxcell', { hasText: 'ME01 spares' }).locator('.browse-boxcell-meta'),
   ).toContainText('$340')
+})
+
+/* A SORT WHOSE READ FAILED SAYS SO AND KEEPS ITS NAME: the notice asks again, and a good read sorts the boxes. */
+test('the value sort says so when the values could not be read', async ({ page }) => {
+  let down = true
+  let reads = 0
+  await page.route(/\/pipeline\/value\?/, async (route) => {
+    reads += 1
+    if (!down) return route.fulfill(TWO_BOXES_VALUES)
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server could not price the boxes.' } }),
+    })
+  })
+  await open(page, TWO_BOXES, STORE)
+  const names = page.locator('.browse-boxcell .browse-boxcell-name')
+  await expect(names).toHaveText(['ME01 commons', 'ME01 spares'])
+
+  await page.locator('.browse-filterbar .bn-filterbar-trigger:visible').click()
+  await page.locator('.bn-filterbar-popover .bn-pick', { hasText: /^Sort/ }).click()
+  await page.locator('.bn-pick-opt', { hasText: 'Value' }).click()
+  await page.keyboard.press('Escape')
+
+  const notice = page.locator('.bn-notice:visible', { hasText: 'Could not read the box values.' })
+  await expect(notice, 'the sort failed and no notice says that the values could not be read').toBeVisible()
+
+  await page.locator('.browse-filterbar .bn-filterbar-trigger:visible').click()
+  await expect(
+    page.locator('.bn-filterbar-popover .bn-pick', { hasText: /^Sort/ }),
+    'the control dropped the sort that was picked',
+  ).toContainText('Value')
+  await page.keyboard.press('Escape')
+
+  down = false
+  const asked = reads
+  await notice.getByRole('button', { name: 'Try Again' }).click()
+  await expect.poll(() => reads, { message: 'Try Again asked for nothing' }).toBeGreaterThan(asked)
+  await expect(names, 'a good second read left the boxes unsorted').toHaveText(['ME01 spares', 'ME01 commons'])
+  await expect(notice, 'the values were read and the notice stayed').toHaveCount(0)
 })
 
 test('the Inventory box row reads on hand, and never stored', async ({ page }) => {

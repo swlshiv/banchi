@@ -111,16 +111,13 @@
     POST   /pipeline/markdowns             which live listings are not selling, and what each
                                            would be re-priced to. FREE; `write` makes the
                                            worklist and uploads it nowhere
-    POST   /pipeline/markdowns/<stamp>/push    that import file into TCGplayer's STAGED copy,
-                                               which no buyer can see
-    POST   /pipeline/markdowns/<stamp>/publish move that staged upload LIVE — the one route
-                                               here that changes what a buyer pays
-    POST   /pipeline/markdowns/<stamp>/apply   the edited worklist back; `write` produces the
+    POST   /pipeline/markdowns/<stamp>/apply  the edited worklist back; `write` produces the
                                            price-only import CSV. Every row it writes carries
                                            `Add to Quantity` 0, so it cannot move a quantity
     GET    /pipeline/markdowns/<stamp>/file    the worklist to edit, and the import to upload
-    POST   /pipeline/markdowns/<stamp>/send    reads what is live, then that push and that
-                                               publish, in one press
+    POST   /pipeline/markdowns/<stamp>/send    reads what is live, then pushes that import file
+                                               and publishes it, in one press
+    POST   /pipeline/markdowns/<stamp>/rollback    discard a staged upload that is not live
     POST   /pipeline/send                  THE ONE PRESS for listings: reads what is live,
                                            writes the file behind the double-send guard, sends
                                            it and makes it live. `download` stops at the file
@@ -789,18 +786,11 @@ _RUN_STEP_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/([a-z]+)$")
 # path reads first, for whoever is following this list rather than the regex engine.
 _MARKDOWN_FILE_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/file$")
 _MARKDOWN_APPLY_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/apply$")
-# THE TWO THAT REACH TCGPLAYER AND CHANGE SOMETHING THERE. Separate patterns and separate
-# handlers, never one route taking "which": `push` changes the operator's own staged copy,
-# which no buyer can see, and `publish` changes what a buyer pays. A single route with a mode
-# flag is one typo away from doing the second when it meant the first, and the whole reason
-# 2026-09-06's accidental upload was survivable is that those two are not one press.
-_MARKDOWN_PUSH_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/push$")
-_MARKDOWN_PUBLISH_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/publish$")
 # The undo for a push, and only before it is published. Narrower than the portal's own
 # control on purpose: `clearstagedinventory` empties the whole staged channel and takes no id.
 _MARKDOWN_ROLLBACK_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/rollback$")
-# ONE PRESS, `D273`: the live read, the push and the publish of one
-# mark-down. The two routes above stay, and this one calls them in order.
+# ONE PRESS, `D273`: the live read, the push and the publish of one mark-down. No route pushes
+# or publishes without that read.
 _MARKDOWN_SEND_RE = re.compile(r"^/pipeline/markdowns/([0-9]{8}-[0-9]{6})/send$")
 # A written file's copies back on the list (the owner's Q8 ruling). A send stamp, the same shape.
 # THE SHAPE IS `send_routes.STAMP_SHAPE`, never a copy of it: a copy typed here missed the random
@@ -18241,24 +18231,6 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 # push and the publish below, in order. A failed publish rolls the push back.
                 return self._json(
                     HTTPStatus.OK, send_routes.do_markdown_send(match.group(1), self._body())
-                )
-            match = _MARKDOWN_PUSH_RE.match(path)
-            if match:
-                # INTO STAGED, WHICH NO BUYER CAN SEE. Refuses without `confirm`, and pushes
-                # the FILE on disk rather than re-deriving rows from the corpus — what is
-                # uploaded has to be what the operator can open and diff.
-                return self._json(
-                    HTTPStatus.OK,
-                    pipeline_routes.do_markdown_push(match.group(1), self._body()),
-                )
-            match = _MARKDOWN_PUBLISH_RE.match(path)
-            if match:
-                # **THE ONLY ROUTE IN THIS SERVER THAT CHANGES WHAT A BUYER PAYS.** It takes no
-                # upload id: that is read off the push receipt on disk, so a replayed or
-                # mistyped body cannot publish an upload this markdown never made.
-                return self._json(
-                    HTTPStatus.OK,
-                    pipeline_routes.do_markdown_publish(match.group(1), self._body()),
                 )
             match = _MARKDOWN_ROLLBACK_RE.match(path)
             if match:

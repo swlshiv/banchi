@@ -27,7 +27,9 @@ export function LogWell({
   const [open, setOpen] = useState(true)
   /* A closed disclosure has no layout, so the log is scrolled once it is shown. */
   const [shown, setShown] = useState(false)
-  const [copied, setCopied] = useState<'yes' | 'no' | null>(null)
+  const [copied, setCopied] = useState(false)
+  /* The log a failed copy was pressed on, by its label, so the words do not stand over another report. */
+  const [failedOn, setFailedOn] = useState<string | null>(null)
 
   useEffect(() => {
     if (box.current !== null) box.current.scrollTop = fromTop ? 0 : box.current.scrollHeight
@@ -37,14 +39,15 @@ export function LogWell({
   const lines = text.replace(/\n$/, '').split('\n').length
 
   const copy = async () => {
+    setFailedOn(null)
     try {
       await navigator.clipboard.writeText(text)
-      setCopied('yes')
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1600)
     } catch {
-      /* Refused, or absent over plain http. The text is still selectable in the well. */
-      setCopied('no')
+      /* A plain-http address has no clipboard and a browser may refuse it. */
+      setFailedOn(label)
     }
-    window.setTimeout(() => setCopied(null), 1600)
   }
 
   return (
@@ -54,11 +57,19 @@ export function LogWell({
           <button type="button" className="runslog-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             <Icon name="chevronDown" size={14} className="runslog-chev" />
             <span className="runslog-label">{label}</span>
-            <span className="runslog-lines">{copied === 'no' ? 'Not copied' : `${lines} line${lines === 1 ? '' : 's'}`}</span>
+            <span className="runslog-lines">
+              {lines} line{lines === 1 ? '' : 's'}
+            </span>
           </button>
-          <IconButton size="sm" icon={copied === 'yes' ? 'check' : copied === 'no' ? 'alert' : 'copy'} label="Copy" name={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} />
+          {/* IN THE HEAD, BESIDE THE PRESS: it covers no control, and the head keeps its height. */}
+          {failedOn === label ? (
+            <span className="runslog-failed" role="alert">
+              Not copied. Select the text by hand.
+            </span>
+          ) : null}
+          <IconButton size="sm" icon={copied ? 'check' : 'copy'} label="Copy" name={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} />
           <span className="bn-sr" role="status">
-            {copied === 'yes' ? 'Copied' : copied === 'no' ? 'The clipboard refused. Select the text to copy it.' : ''}
+            {copied ? 'Copied' : ''}
           </span>
         </div>
         {open ? (
