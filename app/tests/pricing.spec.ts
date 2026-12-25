@@ -2911,7 +2911,7 @@ test('send card: every receipt’s unpulled copies share one line, one row for e
   ]
   await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
   await expect(page.locator('.send-short-check').first(), 'the open receipts are drawn').toBeVisible()
-  await expect(page.locator('.send-standing'), 'only the three receipts with a press are drawn').toHaveCount(3)
+  await expect(page.locator('.send-card > .send-standing'), 'only the three receipts with a press are drawn').toHaveCount(3)
   const line = unpulledLine(page, 8)
   await expect(line, 'one line says the copies of every receipt, drawn, not drawn and taken back').toHaveCount(1)
   await expect(
@@ -13702,18 +13702,22 @@ test('send card: a file with copies still held says that some of them are back',
   await expect(warned).toContainText('Some of its copies are back on the list.')
 })
 
-/* THE CHECK FOUND 36 OF THE FILE'S COPIES, so Take Back returned fewer than the file carried. */
-for (const [found, says, never] of [
-  [36, 'Some of its copies are back on the list.', /(?<!of )Its copies are back/],
-  [0, 'Its copies are back on the list.', /Some of its copies/],
+/* FEWER BACK THAN THE FILE CARRIED reads "some". `back` is the server's count of returned copies, and it wins over
+   what the check found. A receipt with no count goes by the found figure. */
+for (const [found, back, says, never] of [
+  [36, null, 'Some of its copies are back on the list.', /(?<!of )Its copies are back/],
+  [0, null, 'Its copies are back on the list.', /Some of its copies/],
+  [0, 1037, 'Some of its copies are back on the list.', /(?<!of )Its copies are back/],
+  [0, 1040, 'Its copies are back on the list.', /Some of its copies/],
 ] as const) {
-  test(`send card: a taken-back file with ${found} of 1,040 copies found says how many of its copies are back`, async ({ page }) => {
+  test(`send card: a taken-back file with ${found} of 1,040 copies found${back === null ? '' : ` and ${back} returned`} says how many of its copies are back`, async ({ page }) => {
     const taken = sendSummary({
       kind: 'download',
       state: 'taken_back',
       published_at: null,
       copies: 1040,
       taken_back_at: '2026-09-24T12:20:00+00:00',
+      taken_back_copies: back,
       warning: 'old_file',
       check: { export: 'live.csv', found, expected: 1040, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 1040, found }] },
     })
@@ -13817,3 +13821,36 @@ test('send card: a box of names takes a keyboard stop and draws its edge only wh
   await expect(long, 'control: it takes a keyboard stop').toHaveAttribute('tabindex', '0')
   expect(await edge(long), 'control: it draws its edge').not.toBe('rgba(0, 0, 0, 0)')
 })
+
+/* A SHORTER WINDOW MAKES THE BAR TALL, so it stops sticking. The page follows it only when the person's last press,
+   key, wheel turn or focus was on the bar. */
+for (const at of ['a price field', 'the bar'] as const) {
+  test(`send card: a bar that turns tall while the person is at ${at}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 1600 })
+    const names = ['Dunsparce', 'Articuno', 'Pikachu', 'Eevee', 'Wattrel', 'Ditto', 'Thievul']
+    const sends = ['150000', '140000', '130000'].map((time) => shortReceipt({ stamp: `20260924-${time}`, check: shortRows(names) }))
+    const skus = Array.from({ length: 100 }, (_, i) => sku({ sku: String(9100000 + i), name: `Card ${i}` }))
+    await open(page, { skus, sends: () => ({ ...SENDS_NONE, sends }) })
+    await expect(page.locator('.send-card > .send-short-check'), 'the receipts are drawn').toHaveCount(3)
+    const bar = page.locator('.pricing-bar')
+    const price = page.getByRole('textbox', { name: 'Price for Card 40', exact: true })
+    await price.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    await price.focus()
+    if (at === 'the bar') await bar.click({ position: { x: 4, y: 4 } })
+    const barBefore = (await settledBox(bar))!
+    expect(barBefore.height, 'precondition: a window of 700 is too short for this bar').toBeGreaterThan(700 - 128)
+    expect(barBefore.y, 'precondition: the bar is stuck at the top').toBeLessThan(60)
+    await expect(bar, 'precondition: in the tall window the bar sticks').not.toHaveAttribute('data-tall')
+    const priceBefore = (await settledBox(price))!
+    await setViewport(page, { width: 1440, height: 700 })
+    await expect(bar, 'precondition: the bar turned tall').toHaveAttribute('data-tall')
+    if (at === 'a price field') {
+      expect((await settledBox(price))!.y, 'the price being typed stays where it was').toBeCloseTo(priceBefore.y, 0)
+      await expect(price, 'and keeps the keyboard').toBeFocused()
+    } else {
+      const after = (await settledBox(bar))!
+      expect(after.y, 'the bar the person pressed stays in view').toBeGreaterThanOrEqual(-1)
+      expect(after.y, 'at the top of the window').toBeLessThan(60)
+    }
+  })
+}

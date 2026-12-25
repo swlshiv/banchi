@@ -1567,7 +1567,7 @@ function TakenBackWarning({
   /* FEWER BACK THAN THE SEND CARRIED reads "some": copies found, or on an open order, stay out. A receipt with no
      count per card has only what its check found to go by. */
   const returned = send.taken_back_copies ?? null
-  const some = partly || (returned === null ? (send.check?.found ?? 0) > 0 : returned < send.copies)
+  const some = partly || (returned === null ? (send.check?.found ?? 0) > 0 : returned <= send.copies)
   const back = answered ? '' : ` ${some ? 'Some of its' : 'Its'} copies are back on the list.`
   const head =
     send.warning === 'rolled_back'
