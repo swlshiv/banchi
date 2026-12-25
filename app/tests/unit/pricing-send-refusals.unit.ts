@@ -43,8 +43,8 @@ const UNKNOWN = 'zz_not_a_code'
  * (`ast`) walks every function `send_routes.do_send` can reach in `send_routes.py` and `pipeline_routes.py`, and takes the code
  * argument of each refusal. A code held in a module constant is resolved. Any other code that is not a literal is listed as
  * unread, and a case below holds that list to the ones with a reason. The walk stops at two functions whose own codes never
- * reach the card: `refresh_before_send` answers a failed `do_prices_refresh` as `prices_stale`, and `_fetch_live` answers a
- * failed `do_live_export` as `live_check_failed` or a sign-in code. */
+ * reach the card: `refresh_before_send` answers a failed `do_prices_refresh` as `prices_stale` or a sign-in code, and
+ * `_fetch_live` answers a failed `do_live_export` as `live_check_failed` or a sign-in code. */
 const READER = `
 import ast, json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
@@ -95,7 +95,8 @@ const UNREAD = [
   '_rollback_then: code', // the same
   '_push_and_publish: failed.code', // TCGplayer's own tcg_* code
   '_push_and_publish: refusal.code', // the same
-  "_fetch_live: refusal.code if refusal.code in tcg_session.DEAD else 'live_check_failed'", // a sign-in code, or live_check_failed
+  "_fetch_live: refusal.code if refusal.code in tcg_session.SIGN_IN_CODES else 'live_check_failed'", // a sign-in code, or live_check_failed
+  'refresh_before_send: signed_out', // a sign-in code of the refresh's failed step
 ]
 
 /* The codes whose sentence must not say "nothing was sent", or words it another way. */
@@ -183,4 +184,15 @@ test('the reader finds the real function past comment openers in strings, a temp
   expect(read('x')).toBe('// not a comment/* not a block*/')
   expect(read('y')).toBe('real')
   expect(() => functionNamed('const refusalTitle = 1', 'refusalTitle')).toThrow(/found 0/)
+})
+
+/* `tcg_session.SIGN_IN_CODES` and `needsSignIn` are one list in two languages: a code the server keeps and the app does not
+ * know draws no press. */
+test('the app draws the sign-in press for every code the server keeps as a sign-in refusal', () => {
+  const py = 'import json,sys; sys.path.insert(0, sys.argv[1]); from server import tcg_session; print(json.dumps(tcg_session.SIGN_IN_CODES))'
+  const kept = JSON.parse(execFileSync(existsSync(VENV) ? VENV : 'python3', ['-c', py, ROOT], { encoding: 'utf8' })) as string[]
+  const needsSignIn = runInNewContext(
+    [lifted(SERVER, 'isSignInExpired', 'function'), lifted(SERVER, 'NO_SIGN_IN_CODES', 'const'), lifted(SERVER, 'needsSignIn', 'function'), 'needsSignIn'].join('\n'),
+  ) as (code: string) => boolean
+  expect(kept.filter((code) => !needsSignIn(code)), 'codes the server keeps and the app draws no press for').toEqual([])
 })

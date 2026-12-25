@@ -1,7 +1,7 @@
 // Protects: Every claim control on the Capture screen (box, game, set hint, finish, rarity) works in a real browser.
 // Governs: D3, D10, D27, D65, D313, D142, D145, D218
 import { expect, test } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
 import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { phoneOff, setViewport } from './phoneSwitch'
@@ -816,6 +816,27 @@ test('an expired session says so where the suggestions would have been', async (
   const hint = page.getByLabel(/set hint/i)
   await hint.fill('sv09')
   await expect(hint).toHaveValue('sv09')
+})
+
+test('a set list stopped by an expired sign-in offers the sign-in press, and is asked again after a save', async ({ page }) => {
+  let saves = () => 0
+  let asked = 0
+  await page.route(/\/tcg\/sets/, async (route) => {
+    asked += 1
+    const body =
+      saves() === 0
+        ? { game: 'pokemon', sets: [], aliases: {}, reason: 'tcg_session_expired' }
+        : { game: 'pokemon', sets: [{ name: 'SV09: Journey Together', id: '4242' }], aliases: {}, reason: null }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await open(page)
+  saves = await stubSignIn(page)
+  await page.keyboard.press('h')
+  const field = page.locator('.capture-open')
+  await expect(field, 'control: the list says why it is empty').toContainText('TCGplayer session has expired')
+  await expect(field.getByRole('button', { name: SIGN_IN_PRESS }), 'the set field offers the sign-in press').toBeVisible()
+  await signInThenTriedAgain(field, saves, () => asked, /try again/i)
+  await expect(field, 'the reason goes once the list is read').not.toContainText('TCGplayer session has expired')
 })
 
 // ------------------------------- the vocabulary is drawn as a RULE, not only offered (D65)

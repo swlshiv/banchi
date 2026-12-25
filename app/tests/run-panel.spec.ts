@@ -3689,6 +3689,23 @@ test('a scope that could not be decided is drawn beside the press, not inside th
   await expect(page.locator('.bn-notice').filter({ hasText: 'has to name its set' })).toHaveCount(1)
 })
 
+test('a scope an expired sign-in stopped offers the sign-in press, and is asked again after a save', async ({ page }) => {
+  let saves = () => 0
+  let asked = 0
+  await open(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/scope/, async (route) => {
+    asked += 1
+    const body = { ...REFUSED_SCOPE, reason: 'tcg_session_expired', message: 'The saved session has expired.' }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  saves = await stubSignIn(page)
+  await openRun(page)
+  const panel = page.locator('.bn-notice').filter({ hasText: 'the sets for this run could not be checked' })
+  await expect(panel, 'the refusal says the sign-in expired').toContainText('The TCGplayer sign-in has expired')
+  await expect(panel.getByRole('button', { name: SIGN_IN_PRESS }), 'and offers the sign-in press').toBeVisible()
+  await signInThenTriedAgain(page.locator('body'), saves, () => asked, /try again/i)
+})
+
 test('a scope that WAS decided keeps its complaint inside the well', async ({ page }) => {
   /* THE OTHER SIDE OF THE PARTITION, and the arm that keeps the one above honest: a notice
      hoisted for every message would have emptied the well and reversed the owner's ruling by

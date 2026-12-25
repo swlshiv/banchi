@@ -4252,6 +4252,19 @@ test.describe('the Review band sheets', () => {
         expect(wire.details.length - reads, 'one read of the sheet after the fetch').toBe(1)
       })
 
+      test('the not-filed sheet offers the sign-in press where a price list fetch met no saved sign-in', async ({ page }) => {
+        await seed(page, waitingForLists())
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) =>
+          route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_cookie_missing', message: 'TCGplayer is not signed in on this Mac.' } }) }),
+        )
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
+        await expect(sheet(page)).toContainText('No TCGplayer sign-in is saved, so the Pokémon price list was not fetched.')
+        await expect(sheet(page).getByRole('button', { name: /Use Chrome.s Sign-in/i })).toBeVisible()
+      })
+
       test('closing the not-filed sheet keeps a price list press and its failure, and the answer does not open it again', async ({ page }) => {
         await seed(page, waitingForLists())
         const release: Record<string, () => void> = {}
