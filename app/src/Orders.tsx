@@ -5064,10 +5064,10 @@ function ManagePanel({
   const order = editing === null ? undefined : group.orders.find((one) => one.key === editing)
   /* THE ORDER AS IT STOOD WHEN A HAND FILL WAS PRESSED. A fill refused because the line was already closed is followed
      by a read that drops the line, or its whole order, from the resolution, and the answer stays where the press was. */
-  const [atPress, setAtPress] = useState<{ readonly answer: ResolvedOrder; readonly recorded: number } | null>(null)
+  const [atPress, setAtPress] = useState<{ readonly answer: ResolvedOrder; readonly recorded: number; readonly back: ReadonlySet<string> } | null>(null)
   const fill: FillHandler = (pressedOrder, line, count, reason) => {
     const answer = answers.get(pressedOrder.key)
-    setAtPress(answer === undefined ? null : { answer, recorded: pressedOrder.recorded })
+    setAtPress(answer === undefined ? null : { answer, recorded: pressedOrder.recorded, back: backSkus })
     onFill(pressedOrder, line, count, reason)
   }
 
@@ -5085,6 +5085,9 @@ function ManagePanel({
       was === null || refused === undefined
         ? answerNow
         : { ...was.answer, lines: was.answer.lines.map((line) => answerNow?.lines.find((now) => now.sku === line.sku) ?? line) }
+    /* The legend reads each line as the presses under it do (`foundAgain`), and after a refused one as it was pressed. */
+    const legend =
+      was === null || refused === undefined ? { lines: liveLinesOf(order, answers), back: backSkus } : { lines: was.answer.lines, back: was.back }
     /* A whole-order stand-down also closes the lines already filled. Reopened, such a line would still owe nothing, so
        there is nothing to offer. */
     const stoodDown = order.progress.flatMap((row) => {
@@ -5102,8 +5105,8 @@ function ManagePanel({
             onBack()
           }}
         >
-          {/* A stood-down line offers no press. After a refused one the legend stays as it was pressed. */}
-          <StandDownLegend lines={was === null || refused === undefined ? liveLinesOf(order, answers) : was.answer.lines} />
+          {/* A stood-down line offers no press. */}
+          <StandDownLegend lines={legend.lines.map((line) => foundAgain(line, legend.back))} />
           <OrderDetail
             order={order}
             answer={drawn}
