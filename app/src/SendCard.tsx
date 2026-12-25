@@ -1329,7 +1329,7 @@ function TakenBackWarning({
       }
     >
       {stagedFile
-        ? `Do not upload the file written at ${clockTime(send.at)}. If it still waits in TCGplayer’s Staged list, do not publish it there. ${back}`
+        ? `Do not upload the file written at ${clockTime(send.at)}. If TCGplayer still holds it unpublished, do not publish it there. ${back}`
         : send.warning === 'staged'
           ? STAGED_WARNING
           : send.warning === 'rolled_back'

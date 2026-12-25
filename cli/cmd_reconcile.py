@@ -65,10 +65,9 @@ def _card_counts(inventory):
         elif master.state_is_on_hand(state):
             hand[sku] = hand.get(sku, 0) + 1
     # THE SALES A BOX DELETE BURIED are sales still, and their cards are gone from the walk above.
-    for sku, listing in inventory.listings.items():
-        if listing.buried_sales:
-            seen.add(sku)
-            sold[sku] = sold.get(sku, 0) + len(listing.buried_sales)
+    for sku, buried in inventory.buried_sales().items():
+        seen.add(sku)
+        sold[sku] = sold.get(sku, 0) + len(buried)
     return sold, hand, seen
 
 
@@ -442,8 +441,7 @@ def phantom_worklist(inventory, rows, taken_at: int):
             for c in inventory.positions_for_sku(sku)
             if c.state == master.SOLD and not ghost(c)
         ]
-        listing = inventory.listings.get(sku)
-        sold += listing.buried_times if listing is not None else []
+        sold += [at for _capture_id, at in inventory.buried_sales().get(sku, ())]
         # `sales_before`'s own test, over REAL sales only: it would count a ghost's sale too.
         before = [at for at in sold if master.newer_stamp(taken, at) is True]
         sold_since[sku] = len(sold) - len(before)

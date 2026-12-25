@@ -72,7 +72,7 @@ import hashlib
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from typing import (
-    TYPE_CHECKING, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union,
+    TYPE_CHECKING, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union,
 )
 
 # `Skus` (`store/skus.py`) IS A TYPE-CHECKING-ONLY IMPORT, NEVER A RUNTIME ONE.
@@ -144,6 +144,9 @@ MOVED = "moved"
 # The event a whole box leaving the store writes. One home: `server/capture_server.py`,
 # `cli/resolve.py`, `cli/cmd_rescue.py` and `server/pipeline_routes.py` all read it.
 BOX_DELETED = "box_deleted"
+# The history line that keeps a departed card's record whole when its box is deleted (D134).
+# `Inventory.buried_sales` counts the sales on these lines.
+BURIED = "buried"
 
 # THE HISTORY EVENT A RECLAIMED PHOTOGRAPH WRITES (D89). An event and not a state: the card
 # stays `sold`, and what changed is that the bytes behind `photo` are gone. Not a member of
@@ -1307,16 +1310,6 @@ class Listing:
     # counts them as out. The live check (`server/send_routes._live_check`) writes it; the
     # absent key of a row written before this field reads as zero.
     held_copies: int = 0
-    # EACH SOLD COPY WHOSE CARD RECORD A BOX DELETE REMOVED (D134), as `{"capture_id", "at"}`.
-    # The sale still happened, so it counts against what was sent exactly as while the card
-    # stood. THE ONE HOME of those sales for every count: `Inventory.sales` reads them beside
-    # the sold cards. The capture id is what keeps an order's pull and its sale one copy.
-    buried_sales: List[Dict[str, Optional[str]]] = field(default_factory=list)
-
-    @property
-    def buried_times(self) -> List[Optional[str]]:
-        """When each of `buried_sales` sold."""
-        return [sale["at"] for sale in self.buried_sales]
 
     @classmethod
     def from_record(cls, record: dict) -> "Listing":
@@ -1334,11 +1327,6 @@ class Listing:
         known = _known(cls, record)
         if "live_as_of" not in record:
             known["live_as_of"] = record.get("at")
-        # A sale kept as its time alone has no capture id to read.
-        known["buried_sales"] = [
-            sale if isinstance(sale, dict) else {"capture_id": None, "at": sale}
-            for sale in known.get("buried_sales") or []
-        ]
         return cls(**known)
 
     @property
@@ -1812,6 +1800,15 @@ def _known(cls, record: dict) -> dict:
     return {k: v for k, v in record.items() if k in cls.__annotations__}
 
 
+def _sales_on(lines: Iterable[dict]) -> Dict[str, List[Tuple[Optional[str], Optional[str]]]]:
+    """SKU -> (capture id, when) for each sold copy a `buried` line among `lines` keeps."""
+    sales: Dict[str, List[Tuple[Optional[str], Optional[str]]]] = {}
+    for line in lines:
+        if line.get("event") == BURIED and line.get("state") == SOLD and line.get("sku"):
+            sales.setdefault(line["sku"], []).append((line.get("capture_id"), line.get("state_at")))
+    return sales
+
+
 @dataclass
 class Inventory:
     """The master record. Written through `store.session`, one transaction per session.
@@ -1853,6 +1850,12 @@ class Inventory:
     # so unlike `box_ids_issued` it travels one way only and `store/session.py` does not
     # write it back.
     photos_relocated: Optional[str] = None
+    # READS THE COMMITTED `buried` HISTORY LINES. `store/session.py` binds it to the database. A
+    # memory-backed inventory has none but the ones in its own `events`.
+    read_buried: Callable[[], Sequence[dict]] = field(default=tuple, repr=False, compare=False)
+    _committed_sales: Optional[Dict[str, List[Tuple[Optional[str], Optional[str]]]]] = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         # A caller handing in a plain dict gets the same mapping the default gives.
@@ -4206,15 +4209,27 @@ class Inventory:
             return 0
         return sum(1 for at in self.sale_stamps(sku) if newer_stamp(as_of, at) is True)
 
+    def buried_sales(self) -> Mapping[str, Sequence[Tuple[Optional[str], Optional[str]]]]:
+        """SKU -> (capture id, when) for each sold copy whose card record a box delete removed.
+
+        THE ONE HOME of those sales is the `buried` history line (D134). Every box delete writes
+        one for each sold card, so a sale counts whenever its box was deleted, and whether or not
+        its SKU had a listing then. The capture id keeps an order's pull and its sale one copy."""
+        if self._committed_sales is None:
+            self._committed_sales = _sales_on(self.read_buried())
+        # `events` holds what this session has buried and not yet committed.
+        pending = _sales_on(self.events)
+        if not pending:
+            return self._committed_sales
+        skus = {*self._committed_sales, *pending}
+        return {sku: self._committed_sales.get(sku, []) + pending.get(sku, []) for sku in skus}
+
     def sales(self, sku: str) -> List[Tuple[Optional[str], Optional[str]]]:
-        """(capture id, when) for each sold copy of this SKU: the sold cards, and the sales a
-        box delete buried (`Listing.buried_sales`). THE ONE COUNT of what has sold, so a delete
-        cannot change a figure built on it."""
-        entry = self.listings.get(sku)
-        buried = entry.buried_sales if entry is not None else []
-        return [(c.capture_id, c.state_at) for c in self.positions_for_sku(sku) if c.state == SOLD] + [
-            (sale["capture_id"], sale["at"]) for sale in buried
-        ]
+        """(capture id, when) for each sold copy of this SKU: the sold cards, and `buried_sales`.
+        THE ONE COUNT of what has sold, so a delete cannot change a figure built on it."""
+        return [
+            (c.capture_id, c.state_at) for c in self.positions_for_sku(sku) if c.state == SOLD
+        ] + list(self.buried_sales().get(sku, ()))
 
     def sale_stamps(self, sku: str) -> List[Optional[str]]:
         """When each sold copy of this SKU sold (`sales`)."""

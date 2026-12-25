@@ -1342,7 +1342,7 @@ BOX_DELETED = master.BOX_DELETED
 # unlike `box_deleted`'s summary, this is the retained record itself and not a duplicate of
 # one, so it carries the record whole rather than a count. Inventory's Deleted boxes shelf reads these lines
 # merged with the sold/retired/moved records still standing in boxes nobody has deleted.
-BURIED = "buried"
+BURIED = master.BURIED
 
 # THE NINTH ROUTE-WRITTEN EVENT (D34): the operator stated that TCGplayer holds nothing for
 # the SKUs a box's cards belong to, and every listing stage on them was zeroed. Box-level
@@ -4127,7 +4127,12 @@ def _unbind_join_match(snapshot, key: str, changed) -> None:
     if not set(changed) & set(JOIN_CLAIM_FIELDS):
         return
     listing = snapshot.inventory.listings.get(card.sku)
-    out = run_resolve._out_for(listing, None, run_resolve._rows_for(snapshot.inventory, [card.sku])[card.sku])[0] or 0
+    out = run_resolve._out_for(
+        listing,
+        None,
+        run_resolve._rows_for(snapshot.inventory, [card.sku])[card.sku],
+        snapshot.inventory.buried_sales().get(card.sku, ()),
+    )[0] or 0
     others = [
         other for other in snapshot.inventory.cards.where(sku=card.sku)
         if master.is_on_hand(other) and master.position_key(other.box, other.index) != key
@@ -4573,6 +4578,36 @@ def _listing_hold(snapshot, card: master.Card) -> List[Tuple[str, int]]:
     if not card.sku:
         return []
     return _would_go_short(snapshot, [card]).get(card.sku, [])
+
+
+def _held_once_undone(snapshot, card: master.Card, undone: Sequence[master.Card]) -> bool:
+    """Whether the listing hold will still refuse `card` once each sale and retirement in `undone`
+    is taken back: `_listing_hold`'s rule, over detached copies of the listing and of its SKU's
+    rows as they will read then. Nothing is written."""
+    inventory = snapshot.inventory
+    entry = inventory.listings.get(card.sku) if card.sku else None
+    if entry is None:
+        return False
+    trial = replace(entry)
+    back = set()
+    for other in undone:
+        if other.sku != card.sku:
+            continue
+        back.add(other.key)
+        # Undoing a sale can put a sent copy back on the listing's count.
+        if other.state == master.SOLD:
+            trial.sale(undone=True, at=other.state_at)
+    rows = {
+        card.sku: [
+            row._replace(state=master.IDENTIFIED) if row.key in back else row
+            for row in run_resolve._rows_for(inventory, [card.sku])[card.sku]
+        ]
+    }
+    view = replace(inventory, listings={card.sku: trial})
+    down = snapshot.stood_down()
+    shelf = _unsent_of_held(view, [card.sku], by_sku=rows)
+    backed = _unsent_of_held(view, [card.sku], by_sku=rows, down=down)
+    return bool(_goes_short({card.sku: [card.key]}, down, shelf, backed))
 
 
 def _would_go_short(snapshot, leaving: Iterable[master.Card]) -> Dict[str, List[Tuple[str, int]]]:
@@ -5283,15 +5318,23 @@ def _blocked_remedy(
 
 
 def _undo_then_delete(
-    store: Store, inventory: master.Inventory, box: int, index: int, act: str
+    snapshot, store: Store, box: int, index: int, act: str
 ) -> Tuple[str, Optional[dict]]:
     """How the remove refusal of a sold or retired card ends, and its data. Every card after it
     that blocks the delete is named, and only an act that leads to the delete is offered. A move
     that can still be taken back goes first, because undoing a sale or a retirement would keep it."""
+    inventory = snapshot.inventory
     above = [card for at, _key, card in inventory.records_in(box) if at > int(index)]
     blockers = [card for card in above if card.state in master.TERMINAL_STATES]
     if_so = "If it is back in the box, " if act == "retirement" else "If the sale was a mistake, "
+    undone = [inventory.cards[master.position_key(box, index)]]
+    undone += [card for card in blockers if card.state in (master.SOLD, master.RETIRED)]
+    # The listing hold refuses the delete even after every undo, so no press leads to it.
+    held = _held_once_undone(snapshot, undone[0], undone)
+    listed = "because its product is listed on TCGplayer. Retire it if it leaves the box."
     if not blockers:
+        if held:
+            return f"{if_so}undo the {act}. This card stays even then, {listed}", None
         return f"{if_so}undo the {act} first, then delete the card.", None
     named, stood = _said_blockers(inventory, box, index, blockers)
     moves, stuck = _moves_that_unwind(store, inventory, above)
@@ -5300,6 +5343,8 @@ def _undo_then_delete(
             f"Cards after it block the delete: {named}. The move of {stood[stuck[0].key]} cannot be undone "
             f"from here, so this card stays, even if the {act} is undone. Retire it if it leaves the box."
         ), None
+    if held:
+        return f"Cards after it block the delete: {named}. This card stays even if all of that is undone, {listed}", None
     data = _move_undo_aim(moves[0]) if moves else None
     if any(card.state in (master.SOLD, master.RETIRED) for card in blockers):
         way = (
@@ -5367,7 +5412,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
         inventory = snapshot.inventory
         card = inventory.aimed_card(box, index, payload.get("cid"))
         if card.state == master.SOLD:
-            way, data = _undo_then_delete(store, inventory, box, index, "sale")
+            way, data = _undo_then_delete(snapshot, store, box, index, "sale")
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_sold",
@@ -5376,7 +5421,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 data=data,
             )
         if card.state == master.RETIRED:
-            way, data = _undo_then_delete(store, inventory, box, index, "retirement")
+            way, data = _undo_then_delete(snapshot, store, box, index, "retirement")
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_retired",
@@ -7114,13 +7159,14 @@ def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
         unbacked = stood_elsewhere.get(sku, 0) if any(key not in down for key in keys_here[sku]) else 0
         spare = sum(elsewhere.get(sku, {}).values()) - unbacked
         cards = run_resolve._rows_for(inventory, [sku])[sku]
+        buried = inventory.buried_sales().get(sku, ())
         trial = replace(entry)
         gave: Dict[str, int] = {}
         # One copy at a time off a detached copy, until what is out fits on the other shelves.
         for budget in range(copies_here[sku] + unbacked + 1):
             trial = replace(entry)
             gave = trial.release(budget)
-            if (run_resolve._out_for(trial, None, cards)[0] or 0) <= spare:
+            if (run_resolve._out_for(trial, None, cards, buried)[0] or 0) <= spare:
                 break
         after = {stage: before[stage] - gave.get(stage, 0) for stage in master.LISTING_STAGES}
         rows.append(
@@ -7134,7 +7180,7 @@ def _release_plan(snapshot, box: int) -> Tuple[List[dict], dict]:
                 # THE FIELD THE WHOLE PREFLIGHT EXISTS FOR. A release bounded by this box's
                 # copies can leave more out than the other boxes hold, and the box stays
                 # refused, and the screen says so before the press.
-                "still_held": (run_resolve._out_for(trial, None, cards)[0] or 0) > spare,
+                "still_held": (run_resolve._out_for(trial, None, cards, buried)[0] or 0) > spare,
                 "also_in_boxes": [
                     {"box": at, "copies": n}
                     for at, n in sorted(elsewhere.get(sku, {}).items())
@@ -7607,11 +7653,6 @@ def do_delete_box(box: int) -> dict:
         holders = _holder_map(snapshot.ledger)  # once, not one ledger walk per card (D88)
         _unlink_moves_into(inventory, {card_key: card for _at, card_key, card in holds})
         for at, card_key, card in holds:
-            # A SALE OUTLIVES ITS CARD RECORD (`Listing.buried_sales`): it still counts against
-            # what was sent, so no copy is offered or held back because its drawer went.
-            listing = inventory.listings.get(card.sku) if card.sku and card.state == master.SOLD else None
-            if listing is not None:
-                listing.buried_sales = [*listing.buried_sales, {"capture_id": card.capture_id, "at": card.state_at}]
             photo = own_photo_for(inventory, card)
             if card.state in master.TERMINAL_STATES:
                 # THE CARD'S NAME IS THE DIGEST, SO THIS RARELY READS A FILE ANY MORE. The
