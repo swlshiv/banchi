@@ -378,7 +378,7 @@ export function BoxOps({
     }
   }, [open])
   useEffect(() => {
-    if (open) dismissRefusal(record.box)
+    if (open) void 0
   }, [open, record.box])
   const takeNewRead = (gone: boolean) => {
     setStale(null)
@@ -394,7 +394,6 @@ export function BoxOps({
     setStale(null)
     try {
       const done = await run()
-      dismissRefusal(record.box)
       return done
     } catch (err) {
       if (describeFailure(err).code !== BOX_CHANGED) throw err
@@ -408,7 +407,7 @@ export function BoxOps({
         setStale({ press, read: record, now, open: true })
         return null
       }
-      const refusal = { kind: 'refusal', tone: 'warn', ...boxChangedSaid(press, record, now, boxTitle(record.name, record.box)) } as const
+      const refusal = { kind: 'refusal', tone: 'warn', ...boxChangedSaid(press, record, now) } as const
       if (sheetStands()) {
         const offer = toast({ ...refusal, action: { label: 'Show It Again', onPress: () => takeNewRead(now === null) } })
         pressedOn?.offers.push(offer)

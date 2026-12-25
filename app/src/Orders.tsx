@@ -1306,8 +1306,7 @@ function skippedSaid(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLin
  *  no note nothing was written, so there is nothing to undo, and the screen draws the new read by itself: the words say
  *  what is so now, with no press. */
 function refuseStandDown(body: string, said: readonly ClosedLine[] = [], names: ReadonlyMap<string, string> = new Map()): void {
-  /* The re-read after a write leaves the walk's plan, which may still ask for a copy the other screen sent. */
-  rereadWalk()
+
   if (said.length === 0) {
     toast({ kind: 'refusal', title: 'Nothing to stand down', body })
     return
@@ -1362,7 +1361,7 @@ function undoFailure(err: unknown, place: string, name: string): Failure {
  *  `retry`, an Undo that sends the reversal again (`undoFromReceipt`, which says why when it can send nothing). */
 function undoFailureToast(err: unknown, trouble: Failure, retry: { readonly label: string; readonly onPress: () => void }) {
   const tone = failureTone(trouble)
-  const action = isFinalUndoRefusal(trouble) ? undefined : retry
+  const action = trouble.code === SALE_CHANGED ? { label: 'Show It Again', onPress: () => {} } : isFinalUndoRefusal(trouble) ? undefined : retry
   if (gotNoAnswer(err) && trouble.title !== undefined) return { kind: 'refusal' as const, tone, title: trouble.title, body: trouble.message, action }
   return { kind: 'refusal' as const, tone, title: 'The card was not put back', body: trouble.message, action }
 }
@@ -2568,7 +2567,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const trouble = undoFailure(err, gotNoAnswer(err) ? rowPlace : place, name)
       sayUndoFailed(err, trouble, sale, place, name)
       /* Another screen sold this card again, and the re-read after a write leaves the walk's plan. */
-      if (trouble.code === SALE_CHANGED) rereadWalk()
+      
       return { ok: false, failure: trouble }
     } finally {
       setHub({ busy: null })

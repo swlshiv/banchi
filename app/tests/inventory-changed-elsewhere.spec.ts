@@ -561,6 +561,8 @@ const LATE: readonly {
   offers: boolean
   /** Manage is closed once the toast is up, in place of the press. */
   closesAfter?: true
+  /** A later write on the box lands from the open sheet, in place of the press. */
+  savesAfter?: true
 }[] = [
   { after: 'Cancel', leave: cancelDelete, offers: true },
   { after: 'Cancel, with Manage closed once the toast is up', leave: cancelDelete, offers: true, closesAfter: true },
@@ -568,6 +570,16 @@ const LATE: readonly {
   {
     after: 'Manage was closed and opened again',
     offers: false,
+    leave: async (page) => {
+      await closeManage(page)
+      await manageOf(page).click()
+      await expect(sheetOf(page).getByRole('button', { name: 'Rename' }), 'the sheet is open again').toBeVisible()
+    },
+  },
+  {
+    after: 'Manage was closed and opened again, with a later write landing from it',
+    offers: false,
+    savesAfter: true,
     leave: async (page) => {
       await closeManage(page)
       await manageOf(page).click()
@@ -597,9 +609,24 @@ for (const late of LATE) {
 
     const said = page.locator('.bn-toast', { hasText: 'Nothing was deleted.' })
     await expect(said, 'one toast says that nothing was deleted').toHaveCount(1)
+    await expect.soft(said, 'the toast can stand over another box, so it names its own').toContainText('Box 1 changed since you opened it.')
     await expect(page.locator('.boxops-stale'), 'no popover stands with nothing to stand at').toHaveCount(0)
     const offer = said.getByRole('button', { name: 'Show It Again' })
     await expect(offer, 'the press is offered only to the opening of Manage that was pressed on').toHaveCount(late.offers ? 1 : 0)
+    if (late.savesAfter) {
+      const saves: string[] = []
+      await page.route(/\/boxes\/1$/, (route) => {
+        if (route.request().method() !== 'PUT') return route.fallback()
+        saves.push(route.request().url())
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(store.boxes) })
+      })
+      await page.getByRole('button', { name: /^Naming/ }).click()
+      await sheetOf(page).getByRole('textbox').first().fill('Rares')
+      await page.getByRole('button', { name: 'Save names' }).click()
+      await expect.poll(() => saves.length, 'control: the later write went out').toBe(1)
+      await expect(said, 'a later write on the box takes the refusal away').toHaveCount(0)
+      return
+    }
     if (late.closesAfter) {
       await closeManage(page)
       await expect(offer, 'a closed sheet takes the press with it').toHaveCount(0)
@@ -608,7 +635,10 @@ for (const late of LATE) {
       await expect(page.getByRole('button', { name: 'Box 1, 5 captured', exact: true }), 'the box screen draws the box as it is now').toBeAttached()
     }
 
-    if ((await sheetOf(page).count()) === 0) await manageOf(page).click()
+    if ((await sheetOf(page).count()) === 0) {
+      await manageOf(page).click()
+      await expect(said, 'opening Manage again takes the refusal away').toHaveCount(0)
+    }
     /* A Delete panel that is still open already shows the count. */
     const confirm = page.locator('.boxops-confirm')
     if ((await confirm.count()) === 0) await page.getByRole('button', { name: /^Delete$/ }).click()
