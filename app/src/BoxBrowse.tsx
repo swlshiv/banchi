@@ -1176,7 +1176,7 @@ export function BoxBrowse({
     searchGroups.length > 1 &&
     /* A CARD CHOSEN BY NAME IS ONE CARD: its printings show in the walk, and the pane chip
        ("2 printings, change") opens the printing chooser. */
-    ((multiGroup && resolvedCard === null) || pickerAsked === query || topTierIsTied(searchGroups))
+    ((multiGroup && resolvedCard === null && results?.groups.length === 0) || pickerAsked === query || topTierIsTied(searchGroups))
 
   /* THE GROUPS EVERY BOX-WALK COMPUTATION BELOW READS, IN PLACE OF `results.groups` DIRECTLY.
    * Empty while the chooser is showing — which is what makes clicking a box a no-op then: the
