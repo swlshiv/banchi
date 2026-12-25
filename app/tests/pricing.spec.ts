@@ -3003,6 +3003,7 @@ test('send card: Escape closes the older sends and gives the focus to their pres
   const show = page.getByRole('button', { name: 'Show 1 More Send', exact: true })
   const list = page.locator('.send-older-list')
   await show.click()
+  await expect(list.locator('.send-names-all').first(), 'the box of names has an edge').toHaveCSS('border-top-width', '1px')
   await list.getByRole('button', { name: /^Take 1 copy back$/i }).focus()
   await page.keyboard.press('Escape')
   await expect(list, 'Escape closes the list').toBeHidden()

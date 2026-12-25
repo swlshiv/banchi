@@ -2265,9 +2265,9 @@ def _settle(directory: Path, caught: BaseException) -> None:
 
       - the press already wrote its outcome (`_fail`, `_unknown`, a refusal that removed its
         directory): nothing to do, and the caller re-raises what was raised;
-      - it counted no copy (still deciding, with no claim or a claim at 0 copies): the claim and
-        the directory go, as a refusal's do, and the caller re-raises the original refusal — a
-        step that timed out before the count is its own answer;
+      - it counted no copy and takes none off (still deciding, with no claim, or a claim of price
+        changes alone): the claim and the directory go, as a refusal's do, and the caller re-raises
+        the original refusal — a step that timed out before the count is its own answer;
       - otherwise it is UNKNOWN (`_unknown`): the copies stay counted, the claim stays, and
         the check past the wait resolves it. Never "sending", and never a take-back on a guess.
     """
@@ -2283,7 +2283,7 @@ def _settle(directory: Path, caught: BaseException) -> None:
         readable = True
     except Exception:  # noqa: BLE001 — a store that cannot be read is no proof of "nothing"
         claim, readable = None, False
-    if readable and phase == PHASE_DECIDING and (claim is None or not _counted_a_copy(claim)):
+    if readable and phase == PHASE_DECIDING and (claim is None or _prices_alone(claim, directory)):
         if claim is not None:
             _release(stamp, "stopped")
         shutil.rmtree(directory, ignore_errors=True)
@@ -3387,6 +3387,15 @@ def _counted_a_copy(claim) -> bool:
     return any(int(n) > 0 for n in claim.skus.values())
 
 
+def _prices_alone(claim, directory: Path) -> bool:
+    """Does this claim hold price changes and nothing else? The written file tells them from a
+    take-off. A file that cannot be read may hold one."""
+    written = sorted(directory.glob("import*.csv"))
+    if _counted_a_copy(claim) or len(written) != 1:
+        return False
+    return _takes_and_prices(written[0]).get("taken_off") == {}
+
+
 def _close_uncounted(now: datetime) -> None:
     """A press that stopped while deciding, with no copy counted, sent nothing: close it as failed
     and release its claim, so no check reads its 0 of 0 copies as live. The claim is read under the
@@ -3431,18 +3440,21 @@ def _settle_old_takes(live_now: Dict[str, int]) -> None:
     now = store_clock.now()
     with _CHECK:  # the live check's own lock: both rewrite whole receipts
         lowered: Dict[str, int] = {}
-        old: List[Tuple[str, dict]] = []
+        settling: List[Tuple[str, dict]] = []
+        lapsed: List[Tuple[str, dict]] = []
         for stamp, record in _receipts():
             wait = _wait_until(record)
             if _uncertain(record) or (wait is not None and now < wait) or not _outstanding_takes([(stamp, record)]):
                 continue
-            for sku, n in _settle_takes(record, live_now).items():
+            gone = _settle_takes(record, live_now)
+            for sku, n in gone.items():
                 lowered.setdefault(sku, n)
-            old.append((stamp, record))
-        # THE STORE FIRST, THEN THE RECEIPTS, as in `_live_check`.
-        _lower_takes(lowered, live_now)
-        for stamp, record in old:
-            _write(sends_dir() / stamp, record)
+            (settling if gone else lapsed).append((stamp, record))
+        # A RECEIPT THAT SETTLED A TAKE IS WRITTEN WITH THE STORE, as in `_live_check`.
+        _lower_takes(lowered, live_now, settling)
+        for stamp, record in lapsed:
+            with files.exclusive(Store().directory):
+                _write_check(sends_dir() / stamp, record)
 
 
 def _changed_holds(skus, reading: Reading) -> Dict[str, int]:
