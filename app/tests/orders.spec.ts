@@ -9727,21 +9727,27 @@ test('the Already Sent It legend does not say the copy left through a sale', asy
   await expect(legend.locator('dt', { hasText: 'Already Sent It' }).locator('+ dd'), 'true of a retired card too').toHaveText('The copy was already sent. Nothing is marked sold twice.')
 })
 
-/* The plan lists copies of the card the orders read calls gone, so its line offers no press. A refused hand fill keeps the
-   legend as it was pressed, also when the next read drops no line. */
-test('a card the walk finds again is named by no stand-down legend, before and after a refused hand fill', async ({ page }) => {
+/* A gone line offers no press when the plan lists copies of its card again, or when it is already stood down. A refused
+   hand fill keeps the legend as it was pressed, also when the next read drops no line. */
+for (const gonePressless of [
+  { title: 'a card the walk finds again is named by no stand-down legend, before and after a refused hand fill', stoodDown: false },
+  { title: 'a line already stood down is named by no stand-down legend, before and after a refused hand fill', stoodDown: true },
+]) test(gonePressless.title, async ({ page }) => {
+  const { stoodDown } = gonePressless
   const sunrise = { ...line().line, sku: SIBLING_SKU, name: 'Sunrise' }
   const row = order().progress[0]!
+  const goneRow = stoodDown ? { ...row, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' as const } : row
   let filled = false
   const orders = (): OrdersPayload => {
     const gone = line({ reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, sold: 3, picks: [] })
     const unseen = line({ sku: SIBLING_SKU, reason: 'sku_unseen', fulfilled: filled ? 1 : 0, outstanding: filled ? 0 : 1, on_hand: 0, picks: [], line: sunrise })
     return payloadOf(
-      [order({ wanted: 2, lines: [gone.line, sunrise], progress: [row, { ...row, sku: SIBLING_SKU }] })],
+      [order({ wanted: 2, lines: [gone.line, sunrise], progress: [goneRow, { ...row, sku: SIBLING_SKU }] })],
       [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: filled ? 1 : 2, lines: [gone, unseen] }],
     )
   }
-  await open(page, { orders, walkPlan: threeCopyPlan() })
+  /* A stood-down line is owed nothing, so its plan lists no copy and the walk has no row to wait for. */
+  await open(page, { orders, walkPlan: stoodDown ? walkPlanOf([]) : threeCopyPlan() })
   await page.route(/\/orders\/fill$/, async (route) => {
     filled = true
     await route.fulfill({
@@ -9750,18 +9756,21 @@ test('a card the walk finds again is named by no stand-down legend, before and a
       body: JSON.stringify({ error: { code: 'over_fulfilled', message: 'That line is already filled.' } }),
     })
   })
-  await walkTakesKeys(page)
+  if (!stoodDown) await walkTakesKeys(page)
   await openManage(page)
   const sheet = page.locator('.orders-manage-sheet')
   const gonePress = sheet.locator('.orders-manage-legend dt', { hasText: 'Already Sent It' })
   const byHand = sheet.locator('.orders-manage-legend dt', { hasText: 'Shipped These by Hand' })
   await expect(byHand, 'control: the legend explains the press that is drawn').toBeVisible()
-  await expect.soft(gonePress, 'the legend names no press for the card found again').toHaveCount(0, { timeout: 2000 })
+  await expect.soft(gonePress, 'the legend names no press for the gone line').toHaveCount(0, { timeout: 2000 })
+
+  const linePresses = sheet.locator('.orders-line').getByRole('button', { name: /^(Already Sent It|It Isn.t Shipping)$/ })
+  await expect(linePresses, 'control: no line draws either press').toHaveCount(0)
 
   await sheet.getByRole('button', { name: /by hand/i }).click()
   await expect(sheet.locator('.bn-notice'), 'control: the sheet says the refusal').toHaveCount(1)
   await expect(byHand, 'control: the legend stays as it was pressed').toBeVisible()
-  await expect.soft(gonePress, 'after the refusal it still names no press for that card').toHaveCount(0, { timeout: 2000 })
+  await expect.soft(gonePress, 'after the refusal it still names no press for the gone line').toHaveCount(0, { timeout: 2000 })
 })
 
 /* A FINAL REFUSAL SPENDS EVERY UNDO OF THAT SALE: the earlier failed undo's toast stays on screen, and its Undo could only
