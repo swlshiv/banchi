@@ -39,11 +39,11 @@ async function pricedShelf(page: Page): Promise<void> {
       contentType: 'application/json',
       body: JSON.stringify({
         range: 'month',
-        width_days: 30,
+        width_days: 1,
         history_begins: '2026-08-01',
         at: '2026-09-19T00:00:00+00:00',
         on_hand_names: 10,
-        series: [],
+        headline: { value: '120.00', priced_names: 9, oldest: '2026-08-01' },
         totals: [
           { start: '2026-08-01', value: '100.00', priced_names: 8, unpriced_names: 2, gap_before: false },
           { start: '2026-09-01', value: '120.00', priced_names: 9, unpriced_names: 1, gap_before: false },

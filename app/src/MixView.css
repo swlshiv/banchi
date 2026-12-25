@@ -1,8 +1,8 @@
 /* THE MIX VIEW (Sales' `lens=mix`). Tokens only. Every control is a kit control, at the large
-   control height so a thumb or a pointer lands on it (`--bn-control-h-lg`, 40px). */
+   control height so a thumb or a pointer lands on it (`--bn-control-h-lg`, 40px), except the
+   Sales and Mix switch, which keeps its height on Sales. */
 
 .mix-controls {
-  --bn-control-h: var(--bn-control-h-lg);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -11,6 +11,8 @@
   width: 100%;
 }
 .mix-controls[data-held] { opacity: 0.6; }
+/* The large height is for Mix's own controls. The Sales and Mix switch keeps the height it has on Sales. */
+.mix-controls > :not(.bn-seg) { --bn-control-h: var(--bn-control-h-lg); }
 
 /* ONE GRID OF EQUAL CELLS FOR BOTH BLOCKS, so every row's edges line up and a control never
    resizes with its value: a label and a value truncate inside the cell (D195, D313). The filters

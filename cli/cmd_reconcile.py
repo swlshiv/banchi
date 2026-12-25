@@ -114,7 +114,7 @@ def _settlement(rows, listings, as_of: str):
     already agrees but whose counted sales this file supersedes.
 
     THE THIRD BUCKET IS D115's, and the preview needs it for the reason it needs the other
-    two: `observe_live` returns `CLEARED` there and WRITES — it empties `sold_here` and
+    two: `observe_live` returns `CLEARED` there and WRITES — it lowers `sold_here` and
     advances `live_as_of` — so a preview that counted it as "nothing to do" would promise a
     no-op and then move a figure on screen. It moves no COPIES, which is why it is counted
     apart from `adopt` rather than folded into it."""
@@ -128,8 +128,9 @@ def _settlement(rows, listings, as_of: str):
         stored = max(0, int(listing.live))
         offered = max(0, int(row.live))
         if offered == stored:
-            if listing.sales_pending(as_of) != max(0, int(listing.sold_here)):
-                caught_up.append((row.sku, max(0, int(listing.sold_here))))
+            covered = max(0, int(listing.sold_here)) - listing.sales_pending(as_of)
+            if covered:
+                caught_up.append((row.sku, covered))
             continue
         if listing.live_reading(offered, as_of) == stored:
             kept.append((row.sku, stored, listing.live_observed_at, offered))
@@ -272,7 +273,7 @@ def run_live(args, say) -> int:
         if caught_up:
             say(f"                 {len(caught_up)} SKU(s) carry sales counted here that this "
                 f"file already reflects;")
-            say("                 their counters would be cleared. No copy moves — the "
+            say("                 their counters would drop those sales. No copy moves — the "
                 "figure on screen was")
             say("                 already right, and what changes is that the store stops "
                 "subtracting them twice.")
@@ -321,7 +322,7 @@ def run_live(args, say) -> int:
             elif verdict == master.CLEARED:
                 # THE FIGURE AGREED AND THE FILE STILL TAUGHT US SOMETHING (D115): it was
                 # taken after sales this store had counted against the older reading, so
-                # those sales are now in the reading and the counter is emptied. No copy
+                # those sales are now in the reading and leave the counter. No copy
                 # moved, which is why it is counted apart from `moved` — but a figure on
                 # screen did, so it may not be silent either. D59's rule.
                 caught_up_count += 1

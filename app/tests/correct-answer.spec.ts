@@ -127,7 +127,8 @@ function undoneBody() {
   }
 }
 
-async function open(page: Page, card: typeof CARD & { stood_down?: boolean } = CARD): Promise<void> {
+/** `more` registers a case's own routes before the page loads, so they answer the first reads too. */
+async function open(page: Page, card: Record<string, unknown> = CARD, more: () => Promise<void> = async () => {}): Promise<void> {
   await page.route(/\/status$/, async (route) => {
     await route.fulfill({
       status: 200,
@@ -202,6 +203,7 @@ async function open(page: Page, card: typeof CARD & { stood_down?: boolean } = C
     })
   })
 
+  await more()
   await page.goto(VIEW_ROUTE)
   await settleFonts(page)
   await expect(page.locator('.browse-hero-name')).toHaveText('Thievul')
@@ -370,4 +372,103 @@ test('Bring Back to Review in a stale tab says that the card is no longer closed
 
   await expect(note).toHaveCount(0)
   await expect(pill).toHaveCount(0)
+})
+
+/* A CORRECTION MOVES THE CARD TO ANOTHER SET, AND THE HEAD IS READ AGAIN. The server's correction writes the new SKU, name,
+ * number and `set_name`, and leaves `set_hint`, the claim typed at the shutter. */
+const BEFORE = { ...CARD, set_hint: 'SV9', set_name: 'Journey Together' }
+const AFTER = { ...BEFORE, sku: '8925897', name: 'Adaptatron', number: '056', printed_total: '298', number_display: '056/298', set_name: 'Origins' }
+
+const groupOf = (card: typeof BEFORE) => ({
+  sku: card.sku,
+  names: [card.name],
+  number: card.number,
+  printed_total: card.printed_total,
+  game: card.game,
+  number_display: card.number_display,
+  set_hint: card.set_hint,
+  set: card.set_name,
+  rarity: null,
+  condition: card.condition,
+  listed: { pushed: 0, staged: 0, live: 0 },
+  sold_here: 0,
+  live_as_of: null,
+  on_hand: 1,
+  listable: 1,
+  rank: 0,
+  copies: [{ key: '2/1', state: 'identified', state_at: card.state_at, has_photo: true, capture_id: 'cap-1', cid: null, place: card.place }],
+})
+
+/** Opens the card, and corrects it with the reads answering as the store would: the card's new row, and a search that finds
+ *  it under its new SKU alone. `box` holds the box read after the write. */
+async function correctAcrossSets(page: Page, box: () => Promise<void>): Promise<{ searched: string[] }> {
+  let corrected = false
+  const searched: string[] = []
+  await open(page, BEFORE, async () => {
+    await page.route(/\/search\?/, async (route) => {
+      const q = new URL(route.request().url()).searchParams.get('q') ?? ''
+      const card = corrected ? AFTER : BEFORE
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ query: q, groups: q === card.sku ? [groupOf(card)] : [] }) })
+      if (corrected) searched.push(q)
+    })
+    await page.route(/\/inventory(\/\d+)?$/, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      if (corrected) await box()
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ version: corrected ? 3 : 2, cards: { '2/1': corrected ? AFTER : BEFORE }, boxes: {}, listings: {} }),
+      })
+    })
+    await page.route(/\/review\/2\/1\/catalog\?/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ box: 2, index: 1, game: 'riftbound', query: 'Thievul', rows: [{ sku: AFTER.sku, name: AFTER.name, set: 'Origins', number: '056/298', condition: 'Near Mint', market: '0.12' }], found: 1, truncated: false }),
+      }),
+    )
+    await page.route(/\/inventory\/2\/1\/correct$/, async (route) => {
+      corrected = true
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...correctedBody(), card: AFTER }) })
+    })
+  })
+  /* The old card's search has answered and nothing warns, so a warning from here on is the correction's. */
+  await expect(page.locator('.card-locations').first()).toBeVisible()
+  await expect(page.getByText('The search did not return')).toHaveCount(0)
+  await page.evaluate(() => {
+    ;(window as unknown as { warned?: boolean }).warned = false
+  })
+  await page.getByRole('button', { name: 'Correct' }).click()
+  await page.getByRole('button', { name: /Adaptatron/ }).click()
+  return { searched }
+}
+
+test('after a correction the head of the card does not show the old set beside the new name', async ({ page }) => {
+  await correctAcrossSets(page, async () => {})
+
+  await expect(page.locator('.browse-hero-name')).toHaveText('Adaptatron')
+  await expect(page.locator('.browse-hero-parts')).toContainText('056/298')
+  await expect(page.locator('.browse-hero-parts'), 'the head shows the set the card was corrected out of').not.toContainText('SV9')
+})
+
+test('after a correction the search never says that it did not return the card', async ({ page }) => {
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.body?.textContent?.includes('The search did not return')) (window as unknown as { warned?: boolean }).warned = true
+    }).observe(document, { subtree: true, childList: true, characterData: true })
+  })
+  /* The box read is the slower of the two, so the search of the old SKU answers first. */
+  const { searched } = await correctAcrossSets(page, () => held)
+
+  await expect.poll(() => searched.length, 'the write was followed by no search').toBeGreaterThan(0)
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  release()
+  await expect(page.locator('.browse-hero-name')).toHaveText('Adaptatron')
+  await expect.poll(() => searched).toContain(AFTER.sku)
+
+  expect(await page.evaluate(() => (window as unknown as { warned?: boolean }).warned ?? false), 'the warning was drawn').toBe(false)
 })
