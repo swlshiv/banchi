@@ -1131,14 +1131,24 @@ export function ClaimEditor({
   const showsProduct = productGame !== null && key === productGame && productList.length > 0
   const picked = productList.find((candidate) => candidate.key === product) ?? null
   const isArmed = (field: ClaimField) => armed.includes(field)
-  const arm = (field: ClaimField, on: boolean) =>
+  /* The rows that typing switched on. A press on a switch makes the row the person's own. */
+  const [armedByTyping, setArmedByTyping] = useState<readonly ClaimField[]>([])
+  const arm = (field: ClaimField, on: boolean) => {
+    setArmedByTyping((held) => held.filter((f) => f !== field))
     setArmed((held) =>
       on ? [...held.filter((f) => f !== field), field] : held.filter((f) => f !== field),
     )
-  /* Typing in a text field switches its row on, so Apply never ignores what was typed. */
+  }
+  /* Typing in a text field switches its row on, so Apply never ignores what was typed. Erasing the text switches such
+     a row off again: an empty field is a request to clear only on a row the person switched on. */
   const typed = (field: ClaimField, set: (next: string) => void) => (next: string) => {
     set(next)
-    arm(field, true)
+    if (next.trim() === '') {
+      if (armedByTyping.includes(field)) arm(field, false)
+    } else if (!isArmed(field)) {
+      arm(field, true)
+      setArmedByTyping((held) => [...held, field])
+    }
   }
 
   /* A ROW THAT IS NOT DRAWN IS NOT ARMED. Arm Product against the code-card game, change the
