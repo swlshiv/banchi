@@ -2640,8 +2640,8 @@ test('a stopped run’s held cards lead to the release, and the press comes back
   await health.getByRole('button', { name: '1 held by a stopped run' }).click()
   const panel = page.locator('.claims')
   await expect(panel, 'the held line opens the sheet where the release is').toBeVisible()
-  await panel.getByRole('button', { name: /^Release 1 card/ }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+  await panel.getByRole('button', { name: /^Unlock 1 card/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Unlock/ }).click()
 
   await expect(press(page), 'the released card is offered without waiting for the idle poll').toContainText(/Read the 3 left/i, { timeout: 5000 })
   await expect(health).not.toContainText('held by a stopped run')
