@@ -13578,18 +13578,40 @@ for (const [press, raise, target] of [
   })
 }
 
-/* A faded toast keeps a blank box, which over a dialog would lift the standing toasts over more of it. */
-test('a new refusal over the Move dialog drops the blank box of a receipt that expired', async ({ page }) => {
+/* A faded toast keeps a blank box, which over a dialog would lift the standing toasts over more of it. The box goes with
+ * the next toast. Until then it keeps its row, also when the dialog grows with no press, so no refusal moves. */
+test('a receipt that expired over the Retire dialog keeps its row as the dialog grows, until a new refusal drops it', async ({ page }) => {
   await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
-  await setViewport(page, { width: 1024, height: 768 })
-  await openCopyDialog(page, 'Move', 9)
+  await setViewport(page, { width: 820, height: 1180 })
+  const dialog = await openCopyDialog(page, 'Retire', 9)
   await settleAnimations(page)
-  await raiseReceipt(page, 5000)
-  await raiseRefusal(page)
-  await page.clock.runFor(6000)
+  await raiseReceipt(page, 60_000)
+  for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+  await expect(page.locator('.bn-toasts .bn-toast-receipt'), 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
+  await page.clock.runFor(61_000)
   await expect(page.locator('.bn-toasts .bn-toast[data-leaving]'), 'the receipt did not expire and keep its box').toHaveCount(1)
+  await settleAnimations(page)
+
+  const refusal: Control[] = [['the newest refusal', page.locator('.bn-toasts .bn-toast-refusal').last()]]
+  const before = await placesOf(refusal)
+  const close = (await page.locator('.bn-toasts .bn-toast-close').last().boundingBox())!
+  const height = (await dialog.boundingBox())!.height
+  /* What a late read does: the body gains a line, and no one has pressed anything. */
+  await dialog.locator('.inv-dialog-body').evaluate((body) => {
+    const line = document.createElement('p')
+    line.style.height = '40px'
+    line.textContent = 'One more line, read after the dialog opened.'
+    body.append(line)
+  })
+  await afterPaint(page)
+  await settleAnimations(page)
+  expect((await dialog.boundingBox())!.height, 'the dialog did not grow, so the stack had no cause to move').toBeGreaterThan(height)
+  expect.soft(await placesOf(refusal), 'the refusal moved with no press').toEqual(before)
+  await page.mouse.click(close.x + close.width / 2, close.y + close.height / 2)
+  await expect(page.locator('.bn-toasts .bn-toast-refusal:not([data-leaving])'), 'a press on the place of its X did not close the refusal').toHaveCount(2)
+
   await raiseRefusal(page)
-  await expect(page.locator('.bn-toasts .bn-toast'), 'the expired receipt’s blank box still stands in the stack').toHaveCount(2)
+  await expect(page.locator('.bn-toasts .bn-toast'), 'a blank box still stands in the stack').toHaveCount(3)
 })
 
 test('the stack goes back to the free corner when the window grows, and a dismissed toast leaves the next in its place', async ({ page }) => {
