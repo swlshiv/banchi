@@ -375,7 +375,7 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
             # ADOPTED reading: a kept one moved nothing, so nothing went live.
             newly_live = quantity - before
             if newly_live > 0 and listing.staged > 0:
-                listing.bump(master.STAGED, -min(listing.staged, newly_live))
+                listing.land(min(listing.staged, newly_live))
     return added_main, added_parked, released, moved_live, kept_live
 
 

@@ -1232,10 +1232,14 @@ class Listing:
     # WHEN THE OLDEST SEND STILL COUNTED IN THE CLAIM WENT OUT IN A FILE (`push`). None is a row
     # with no send stamped. `claim_since` is what reads it.
     pushed_at: Optional[str] = None
-    # [WHEN, COPIES, SEND STAMP, LIVE THEN] FOR EACH LATER SEND ON THAT CLAIM (`push`): an order
-    # placed before one cannot have bought the copies it added. The stamp is None for a file no
-    # send claimed. `store/orders.py` `Bought.taken_from` reads it.
+    # [WHEN, COPIES, SEND STAMP, LIVE, WHEN READ] FOR EACH LATER SEND ON THAT CLAIM (`push`). The
+    # stamp is None for a file no send claimed. `cli/resolve.py` `_claim_out` and, for a claim with
+    # no `first_reading`, `store/orders.py` `Bought.taken_from` read it.
     later_sends: List[List[Any]] = field(default_factory=list)
+    # [LIVE, WHEN READ] FOR THE FIRST SEND OF THE CLAIM (`push`): the copies TCGplayer showed live
+    # beside what that send added. WHEN READ is None for a reading the send itself took. None is a
+    # claim that recorded no reading.
+    first_reading: Optional[List[Any]] = None
     # WHEN THE `live` READING WAS TAKEN — not when this record was touched. The export
     # file's mtime for `join` and `reconcile --live` (a fetch's mtime is its fetch time, an
     # upload's is the file's own), and `now()` for a settled take-off, which this process read
@@ -1656,20 +1660,31 @@ class Listing:
             self.staged_at = self.at
         return value
 
-    def push(self, copies: int, send: Optional[str] = None) -> int:
+    def push(self, copies: int, send: Optional[str] = None, live: Optional[int] = None) -> int:
         """`copies` more go out in a file for TCGplayer, under the send claim `send` where one holds
-        them. The one writer of `pushed_at`: an undo that puts a claim back uses `bump`, which leaves
-        the stamps as they were.
+        them. `live` is the live figure the send was sized on, and None takes the stored reading. The
+        one writer of `pushed_at`: an undo that puts a claim back uses `bump`, which leaves the
+        stamps as they were.
 
         ONLY A SEND THAT STARTS A CLAIM STAMPS IT. An order placed between two sends can have
         bought a copy of the first, so a claim that already holds copies keeps its stamp, or its
         lack of one, and the send is added to `later_sends`."""
         starts = self.held == 0
         value = self.bump(PUSHED, copies)
+        reading = [self.live, self.live_observed_at] if live is None else [max(0, int(live)), None]
         if copies > 0 and starts:
-            self.pushed_at, self.later_sends = self.at, []
+            self.pushed_at, self.first_reading, self.later_sends = self.at, reading, []
         elif copies > 0:
-            self.later_sends = [*self.later_sends, [self.at, int(copies), send, self.live_estimate]]
+            self.later_sends = [*self.later_sends, [self.at, int(copies), send, *reading]]
+        return value
+
+    def land(self, copies: int) -> int:
+        """`copies` staged ones now read as live. They leave the claim, and the first reading takes
+        them, so what the claim and that reading hold together does not move."""
+        before = int(self.staged)
+        value = self.bump(STAGED, -copies)
+        if self.first_reading is not None:
+            self.first_reading = [self.first_reading[0] + before - value, self.first_reading[1]]
         return value
 
     def unpush(self, copies: int, send: Optional[str]) -> int:
@@ -1679,11 +1694,11 @@ class Listing:
         value = self.bump(PUSHED, -copies)
         if send:
             left, kept = int(copies), []
-            for at, added, sent, live in self.later_sends:
+            for at, added, sent, *reading in self.later_sends:
                 gone = min(left, added) if sent == send else 0
                 left -= gone
                 if added > gone:
-                    kept.append([at, added - gone, sent, live])
+                    kept.append([at, added - gone, sent, *reading])
             self.later_sends = kept
         return value
 
