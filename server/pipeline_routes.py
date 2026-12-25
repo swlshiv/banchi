@@ -5735,14 +5735,17 @@ def do_queue_refresh(payload: dict) -> dict:
     an origin header for no gain.
 
     STDOUT VERBATIM, like every other command on this server (D33). The command's own report
-    names what it would change, what it refuses and why, and a structured summary here would
-    be a second description of it to keep in step.
+    names what it would change, what it refuses and why.
 
     A WRITE ALSO ANSWERS `left`, how many cards left Review, and `runs`, the runs that hold them, each
     with its own `left`, so the screen can link each run to open. Read off the queues before and after:
     a released entry is gone, and an answered or moved one is not.
+
+    WHAT THE PASS COULD NOT DO COMES AS FIGURES TOO, off the command's `--json` line, because the screen
+    says it in its own words: `lost`, the cards a lost price file holds, and `no_export`, the cards with
+    no export for their game and the runs to fetch one from.
     """
-    argv = [str(BANCHI), "queue", "refresh"]
+    argv = [str(BANCHI), "queue", "refresh", "--json"]
     write = bool(payload.get("write"))
     before: set = set()
     if write:
@@ -5750,19 +5753,32 @@ def do_queue_refresh(payload: dict) -> dict:
         held = Store().read()
         before = {key for queue in (held.review, held.parked) for key, entry in queue.entries.items() if not entry.cleared_by_human}
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
+    said = json_line(console, "queue_refresh") or {}
+    console = "".join(line for line in console.splitlines(keepends=True) if not line.startswith('{"queue_refresh"'))
     answer = {"ok": code == 0, "exit_code": code, "wrote": write and code == 0, "console": console}
-    if answer["wrote"]:
-        after = Store().read()
-        left = before - set(after.review.entries) - set(after.parked.entries)
-        cards = after.inventory.cards
-        names = _box_names()
-        moved = Counter(cards[key].run for key in left if key in cards and cards[key].run)
-        answer["left"] = len(left)
-        answer["runs"] = [
-            {**_summary(files.runs_dir() / run, names), "left": moved[run]}
-            for run in sorted(moved)
+    if said.get("lost"):
+        answer["lost"] = {"held": said["held"], "message": said["lost"]}
+    no_export = said.get("no_export") or []
+    if not (answer["wrote"] or no_export):
+        return answer
+    after = Store().read()
+    cards = after.inventory.cards
+    names = _box_names()
+
+    def holding(keys) -> List[dict]:
+        counts = Counter(cards[key].run for key in keys if key in cards and cards[key].run)
+        return [
+            {**_summary(files.runs_dir() / run, names), "left": counts[run]}
+            for run in sorted(counts)
             if (files.runs_dir() / run / run_files.MANIFEST).is_file()
         ]
+
+    if no_export:
+        answer["no_export"] = {"total": len(no_export), "runs": holding(no_export), "stopped": said["no_file"]}
+    if answer["wrote"]:
+        left = before - set(after.review.entries) - set(after.parked.entries)
+        answer["left"] = len(left)
+        answer["runs"] = holding(left)
     return answer
 
 
@@ -7091,6 +7107,35 @@ def _not_a_price(sku: str, value: object) -> PipelineRefusal:
     )
 
 
+def _refuse_bad_holds(previous: "corpus.Corpus", book: "corpus.Corpus") -> None:
+    """Refuse a new or changed hold that `Decisions.parse` would refuse at the send, where it stops every send of the card.
+
+    A hold already on disk as it stands passes: the screen sends the whole document back, so refusing it here would refuse
+    every price save until the record was mended by hand.
+    """
+    for sku, answer in book.answers.items():
+        before = previous.answers.get(sku)
+        if not isinstance(answer.value, dict) or (before is not None and before.value == answer.value):
+            continue
+        try:
+            decisions.Decisions.parse({"overrides": {sku: answer.value}})
+        except decisions.MalformedDecisions as said:
+            files.log_cause("a kept-off card's record", said)
+            raise PipelineRefusal(
+                HTTPStatus.BAD_REQUEST,
+                "corpus_invalid",
+                "The alert price or note on a card kept off TCGplayer cannot be read, so nothing was saved. Type the "
+                "alert price as a number, like 1.50, or leave it empty.",
+            ) from None
+
+
+#: Why a press offered against an older revision of the price file is refused: the save, the clear, the restore and the send say it.
+_MOVED_SINCE_READ = (
+    "The pricing file changed since this screen read it — another tab, an edit on disk, a price refresh, or an earlier "
+    "save that got no answer."
+)
+
+
 def do_pricing_corpus_write(payload: dict) -> dict:
     """`PUT /pricing` — replace the corpus.
 
@@ -7103,7 +7148,9 @@ def do_pricing_corpus_write(payload: dict) -> dict:
     price, because a screen could otherwise write a document that makes `emit` answer with a
     traceback an hour later. All three are `ValueError`s and the `except` below is what turns
     them into a 400 naming the value rather than a 500 naming a line number. A stored answer is left
-    alone: `Decisions.parse` runs at the moment one is used, where its refusal names the SKU.
+    alone: `Decisions.parse` is the one parser for what an answer means and it runs at the
+    moment one is used, where its refusal names the SKU. A new or changed hold is parsed first
+    (`_refuse_bad_holds`), so a bad one is never written.
     """
     # THE STALE-WRITE REFUSAL. Absent means "did not read one", which is the terminal user
     # editing the file and PUTting it back, and it is allowed — the guard is for a client that
@@ -7159,12 +7206,12 @@ def do_pricing_corpus_write(payload: dict) -> dict:
                 raise PipelineRefusal(
                     HTTPStatus.CONFLICT,
                     "corpus_moved",
-                    "The pricing file changed since this screen read it — another tab, or "
-                    "an edit on disk. Reload before saving, or this write would revert it.",
+                    f"{_MOVED_SINCE_READ} Reload before saving, or this write would revert it.",
                 )
         previous = corpus.Corpus()
         with contextlib.suppress(decisions.MalformedDecisions, ValueError):
             previous = corpus.Corpus.read()
+        _refuse_bad_holds(previous, book)  # first: a bad hold is named as one, never as a bad price
         _refuse_unreadable_prices(previous, book)
         corpus.stamp_answers(previous, book, master.now())
 
@@ -7206,9 +7253,7 @@ def _clear_revision_guard(payload: dict) -> None:
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "corpus_moved",
-                "The pricing file changed since this screen read it — another tab, or an edit "
-                "on disk. Reload before clearing, or this would act on answers you have not "
-                "seen.",
+                f"{_MOVED_SINCE_READ} Reload first, or this would act on answers you have not seen.",
             )
 
 
@@ -7530,9 +7575,10 @@ def do_pricing_restore(payload: dict) -> dict:
 def do_pricing_ticks(payload: dict) -> dict:
     """`POST /pricing/ticks` — keep the ticks the owner pressed on suggestions, and forget some.
 
-    `ticks` is `{sku: {price, on, group}}`: `price` is the suggested price the press was made against,
+    `ticks` is `{sku: {price, on, group, asking}}`: `price` is the suggested price the press was made against,
     `on` is the press, so an untick is kept too, and `group` is the group the row sat in when it was
-    pressed (`needs_you` or `suggested`): a tick holds only while the row is still in that group. `drop` is a list of SKUs whose kept tick goes (the
+    pressed (`needs_you` or `suggested`): a tick holds only while the row is still in that group. `asking` is the price
+    TCGplayer showed then: a tick kept without it holds nothing. `drop` is a list of SKUs whose kept tick goes (the
     price typed over a suggestion was cleared). Both are optional. The write is one step under the
     store lock, beside `prices.json` and apart from it (`corpus.TICKS_FILENAME` says why), so it moves
     no revision and the screen's autosave is never refused for a tick.
@@ -7556,12 +7602,15 @@ def do_pricing_ticks(payload: dict) -> dict:
     for sku, row in raw.items():
         try:
             price = tcgcsv.parse_price(str(row.get("price") or "")) if isinstance(row, dict) else None
+            asked = row.get("asking") if isinstance(row, dict) else None
+            asking = None if asked in (None, "") else tcgcsv.parse_price(str(asked))
         except (ArithmeticError, ValueError):
             price = None
         if (
             not str(sku).isdigit()
             or price is None
             or price <= 0
+            or (asking is not None and asking <= 0)
             or not isinstance(row.get("on"), bool)
             or row.get("group") not in worklist.TICKABLE_GROUPS
         ):
@@ -7572,6 +7621,8 @@ def do_pricing_ticks(payload: dict) -> dict:
                 "for on, and the group the row sat in when it was pressed.",
             )
         keep[str(sku)] = {"price": tcgcsv.format_price(price), "on": row["on"], "group": row["group"]}
+        if asking is not None:
+            keep[str(sku)]["asking"] = tcgcsv.format_price(asking)
     if not all(isinstance(sku, str) and sku.isdigit() for sku in drop):
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "ticks_invalid", "The drop list holds TCGplayer ids.")
     with files.exclusive(files.inventory_dir()):

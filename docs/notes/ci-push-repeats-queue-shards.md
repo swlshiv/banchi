@@ -1,0 +1,1 @@
+- ci-push-repeats-queue-shards: A push to main runs the five `ci-check` shards again on a tree the merge queue run already proved (run median 558 s over 10 runs). No session waits on it, and minutes are free on a public repository. Decision D136 keeps those shards on every push to main. Seen: 2026-12-25 x1

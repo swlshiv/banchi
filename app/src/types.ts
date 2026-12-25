@@ -439,6 +439,10 @@ export type InventoryCard = {
    *  it became. Absent on a route mock and null on every other card. */
   moved_to?: string | null
 
+  /** On a tombstone with a `moved_to`: `"box/index"` where the card stands now, however many moves
+   *  on. Null where the links lead to no card. Absent on a route mock. */
+  stands_at?: string | null
+
   /** THE CATALOGUE'S OWN SET (D213), ALREADY ON THIS WIRE AND NEVER TYPED HERE UNTIL NOW.
    *  `server/capture_server.py:_card_row` and `do_inventory` both ship `asdict(card)`
    *  raw — `store/master.py:Card.set_name` has carried this field since schema 8, and it
@@ -1004,6 +1008,9 @@ export type DepartedCard = {
   left_at: string | null
   how: 'sold' | 'retired'
   box: number
+  /** The box's own never-reused id (D145): a number is handed to a later box. Null on a record
+   *  buried before the line carried it. */
+  bid?: number | null
   index: number
   box_name: string | null
   name: string | null
@@ -1052,6 +1059,8 @@ export type PhotoReclaimResult = {
   bytes: number
   keys: string[]
   already_reclaimed: number
+  /** Records whose photograph could not be read, so it was kept: no digest, no delete. */
+  unreadable?: string[]
 }
 
 /** Copies at each TCGplayer stage. Stages sitting at zero are omitted rather than sent as 0,
@@ -1246,6 +1255,10 @@ export type OwedTakeOff = MasterTakeOff & {
   /** The card at that position, which a press aims at. */
   cid?: string | null
 }
+
+/** One held card still for sale (`GET /pipeline/sends/owed`): the next send takes its copies off.
+ *  `copies` is the store's last reading of what is live; the send sizes the take-off off its own. */
+export type HeldTakeOff = { sku: string; name: string; copies: number }
 
 /** What `POST /inventory/<box>/<index>/take-off` answers: the card's state, and the receipt when a row went. */
 export type MasterTakeOffAnswer = { take_off: MasterTakeOff; send?: SendSummary }
@@ -2842,14 +2855,14 @@ export type LiveListing = {
   source: 'Rule' | 'Live' | 'Suggested'
   reason: string
   /** The tick the owner pressed on this suggestion, kept by the server: `true` or `false` while the kept tick
-   *  still holds against today's suggested price, `null` (or absent, on a bundle that predates it) when none
+   *  still holds against today's suggested and asking prices, `null` (or absent, on a bundle that predates it) when none
    *  does and the group's own start applies. */
   ticked?: boolean | null
 }
 
-/** What `POST /pricing/ticks` keeps, per SKU: the suggested price the press was made against, the press, and
- *  the group the row sat in when it was pressed (a tick holds only while the row is still in that group). */
-export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, 'at_rule'> }
+/** What `POST /pricing/ticks` keeps, per SKU: the suggested and asking prices the press was made against, the press,
+ *  and the group the row sat in when it was pressed (a tick holds only while the row is still in that group). */
+export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, 'at_rule'>; asking?: string }
 
 /** WHICH DRAWER THIS RUN'S CARDS TURNED OUT TO BE IN — derived from the cards, never from the
  *  path, and `null` on the run where they are in more than one.
@@ -2913,8 +2926,22 @@ export type RunFile = {
   is_import: boolean
 }
 
-/** A run that holds cards a re-check moved out of Review, with how many of its cards left. */
+/** A run that holds cards a re-check counted, with how many of its cards the count holds. */
 export type MovedRun = RunSummary & { left: number }
+
+/** A re-check's answer. `lost` counts the cards held in Review because the typed-prices file is lost.
+ *  `no_export` counts the cards with no export for their game, and names the runs to fetch one from.
+ *  `stopped` says that no export at all could be read, so the pass ended there. */
+export type RefreshAnswer = {
+  ok: boolean
+  exit_code: number
+  wrote: boolean
+  console: string
+  left?: number
+  runs?: MovedRun[]
+  lost?: { held: number; message: string }
+  no_export?: { total: number; runs: MovedRun[]; stopped: boolean }
+}
 
 export type RunSummary = {
   run: string
@@ -4896,7 +4923,7 @@ export type SendSummary = {
    *  card offers it again at the figure TCGplayer shows now (`price` is the one the button named).
    *  A listing row (new copies) is left out the same way and holds `copies`: it needs the run to go again. */
   prices_left: (
-    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' }
+    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' }
     | {
         sku: string
         name: string
@@ -4924,16 +4951,22 @@ export type SendSummary = {
     export: string
     found: number
     expected: number
-    missing: { sku: string; name: string; sent: number; found: number }[]
+    /** `offered_elsewhere`: another receipt of the card offers the Take Back first. */
+    missing: { sku: string; name: string; sent: number; found: number; offered_elsewhere?: boolean }[]
   } | null
   trimmed: SendTrim[]
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
   gone: string[]
   trimmed_copies: number
-  /** Copies this press took off TCGplayer for cards the owner holds (a negative row). 0 when none. */
+  /** Copies this press took off TCGplayer (a negative row), for cards the owner holds or for one
+   *  master-set pull. 0 when none. */
   taken_off: number
   /** The cards those copies are of, by name, where the receipt holds one. */
   taken_off_names?: readonly string[]
+  /** True when the take-off is a master-set pull's: its card was retired, and is not held. */
+  master_set_pull?: boolean
+  /** True when a check found one of those take-offs still for sale. */
+  take_lapsed?: boolean
   accepted: number | null
   /** Rows TCGplayer's own count turned away. The screen never says more went live than it took. */
   turned_away: number
@@ -4945,6 +4978,9 @@ export type SendSummary = {
   held: boolean
   /** Copies "Take them back" would return now. 0 until a live check has run past the wait. */
   takeable: number
+  /** Those copies by card. A card here may read as all found on this receipt: the copies short are
+   *  then another send's. */
+  offered?: { sku: string; name: string; copies: number }[]
   /** Copies the check counts as sold because they sit in shipped orders with no pull recorded here,
    *  and those orders: `names` is the cards on each. Absent where none. */
   sold_unpulled?: number
@@ -4957,7 +4993,8 @@ export type SendSummary = {
   taken_back_at: string | null
   /** What a TAKEN-BACK receipt still warns about, until the owner dismisses it: `staged`, an
    *  upload that may still wait in TCGplayer's Staged list; `old_file`, a downloaded file still
-   *  on the Mac. Either, published or uploaded now, would list the copies twice. */
+   *  on the Mac. Either, published or uploaded now, would list the copies twice. A `download` that
+   *  reads `staged` may do both. */
   warning: 'staged' | 'old_file' | 'rolled_back' | null
 }
 

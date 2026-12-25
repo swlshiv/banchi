@@ -27,6 +27,7 @@ import type {
   PlaceNeighbor,
   QueueSnapshot,
   MasterTakeOffAnswer,
+  HeldTakeOff,
   OwedTakeOff,
   RetireReason,
   RetireResult,
@@ -87,7 +88,7 @@ import type {
   RunStepResult,
   TcgSets,
   RunSummary,
-  MovedRun,
+  RefreshAnswer,
   IngestResult,
   OrderIngestOrder,
   OrderName,
@@ -319,6 +320,15 @@ export const ALREADY_SOLD = 'already_sold'
 export const SALE_BUILT_ON = 'sale_built_on'
 /** A pull refused because another client already pulled that copy (`_ledger_pull`). */
 export const COPY_ALREADY_PULLED = 'copy_already_pulled'
+/** A capture whose photograph is byte for byte one already stored (`do_capture`). Nothing was
+ *  written, and the same frame can never save. */
+export const PHOTO_ALREADY_STORED = 'photo_already_stored'
+/** The move a refusal names as standing in the way, where the server says that move's undo still
+ *  goes through: the aim for `undoMove`. Reads a thrown error or a `describeFailure` answer. */
+export function moveInTheWay(refusal: unknown): CardAim | null {
+  const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
+  return (data as { readonly undo_move?: CardAim } | null | undefined)?.undo_move ?? null
+}
 /** Did the server answer an undo with a refusal (a 4xx) rather than fail or time out? The same press can clear a
  *  network failure, a 5xx, or a busy store (a `retry` failure), so those keep the pull for another try. Any other
  *  refusal drops the pull from the screen's undo list, whatever its code. */
@@ -479,6 +489,7 @@ const PRICES_UNREADABLE_LINE =
   'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
 const SCREEN_LINES: Readonly<Record<string, string>> = {
   [PRICES_LOST_CODE]: PRICES_LOST_LINE,
+  corpus_moved: 'The file with your typed prices changed since this screen read it. Read the prices again, then try once more.',
   corpus_unreadable: PRICES_UNREADABLE_LINE,
   order_seller_key_missing: SELLER_KEY_LINE,
   setting_unusable:
@@ -2030,11 +2041,13 @@ export async function masterTakeOff(at: CardAim): Promise<MasterTakeOffAnswer> {
   return (await cardWrite('inventory', at, '/take-off', { confirm: true })) as MasterTakeOffAnswer
 }
 
-/** Every master_set take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`).
- *  Opens no socket on the server. An entry leaves once it is sent and settled, the listing
- *  matches, or the retirement is undone. */
-export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[] }> {
-  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[] }
+/** Every take-off still owed, for the Pricing send card (`GET /pipeline/sends/owed`). Opens no
+ *  socket on the server. `owed` is the master_set pulls, each with its own press; an entry leaves
+ *  once it is sent and settled, the listing matches, or the retirement is undone.
+ *  `held_take_offs` is the held cards still for sale, which the next send takes off, and
+ *  `held_unfiled` the ones no send can, their game having no list; the demo answers neither. */
+export async function getOwedTakeOffs(): Promise<{ owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }> {
+  return (await request('/pipeline/sends/owed')) as { owed: OwedTakeOff[]; held_take_offs?: HeldTakeOff[]; held_unfiled?: HeldTakeOff[] }
 }
 
 // ------------------------------------------------------------------ search, and the boxes
@@ -2125,10 +2138,10 @@ export async function getBoxes(
       params.set(key, value ?? '')
     }
   }
-  /* THE MAP'S EDIT-LAYOUT SNAPSHOT ONLY (D264, the strict review's finding, 2026-09-27): a
-   *  per-box `content_digest` over its cards, not only its dividers, so the batch Confirm's
-   *  freshness check can see a card arriving or leaving between the draft and the write.
-   *  Every other caller of this route omits it and pays nothing for it. */
+  /* THE MAP ONLY (D264): a per-box `content_digest` over its cards, not only its dividers. The
+   *  batch Confirm's freshness check sees by it a card that arrived or left between the draft
+   *  and the write, and the Map's read after an Undo with no answer sees by it that the boxes
+   *  stand as before. Every other caller of this route omits it and pays nothing for it. */
   if (opts?.withDigest) params.set('with_digest', '1')
   const query = params.toString()
   return (await request(`/boxes${query ? `?${query}` : ''}`, NO_CACHE)) as BoxSummary
@@ -2961,16 +2974,14 @@ export async function reconcileLive(
  * and `release` refuses to drop one, so D28's undo stays the only door back out of an answer.
  *
  * A write also answers `left`, how many cards left Review, and `runs`, the runs that hold them,
- * each with its own `left`.
+ * each with its own `left`. `RefreshAnswer` says what a pass could not do.
  */
-export async function refreshQueues(
-  options: { write?: boolean } = {},
-): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: MovedRun[] }> {
+export async function refreshQueues(options: { write?: boolean } = {}): Promise<RefreshAnswer> {
   return (await request('/queues/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ write: Boolean(options.write) }),
-  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; left?: number; runs?: MovedRun[] }
+  })) as RefreshAnswer
 }
 
 /* ------------------------------------------------- the stale-listing markdown (D100) */
@@ -3088,6 +3099,8 @@ export async function sendCopies(
     prices?: readonly PriceChange[]
     /** The live copies the button said listing rows move (round 7). */
     moves?: readonly LiveMove[]
+    /** The digest of the typed prices the screen read. The send refuses `corpus_moved` when they were saved since. */
+    revision?: string
   } = {},
 ): Promise<SendAnswer> {
   return (await request('/pipeline/send', {
@@ -3095,6 +3108,7 @@ export async function sendCopies(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       runs,
+      ...(options.revision === undefined ? {} : { revision: options.revision }),
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
       ...quantitiesClaim(options.quantities),
@@ -3113,8 +3127,8 @@ export async function sendCopies(
  * limit on the live price it reads itself (refused `suggestion_past_cap`).
  * **This changes what buyers pay.**
  */
-export async function sendSuggestions(prices: readonly PriceChange[]): Promise<SendAnswer> {
-  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })) })
+export async function sendSuggestions(prices: readonly PriceChange[], revision?: string): Promise<SendAnswer> {
+  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision })
 }
 
 /** The owner has read what the check after the wait found of one mark-down. */
