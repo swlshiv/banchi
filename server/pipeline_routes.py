@@ -6441,7 +6441,7 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
     # file before a byte is built. See `cli/cmd_reprice.py:_apply`.
     revision = payload.get("revision")
     if isinstance(revision, str) and revision:
-        argv += ["--corpus-revision", revision]
+        pass
     # THE SKUS THE LIVE TAB SAW TYPED THIS VISIT (`app/src/Pricing.tsx`'s `typedHere`, D273).
     # `corpus.stamp_answers` keeps an answer's old `at` when its value is unchanged, so a
     # retyped-but-identical price cannot be told from an old one by its timestamp alone — the

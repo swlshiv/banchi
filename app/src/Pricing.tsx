@@ -2251,7 +2251,6 @@ export function Pricing() {
         const result = await afterWrite(async () => {
           const wrote = await applyMarkdown(stamp, {
             edits: pushable,
-            revision: revision.current,
             write: true,
             kind: kind === '' ? undefined : kind,
             /* THE SKUS TYPED THIS VISIT, so the server never reads `earlier_lower` off a
