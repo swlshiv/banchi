@@ -2604,6 +2604,21 @@ def check_master_take_off(checks: Checks) -> None:
             "NO OVER-LIST: after the settle the ordinary send adds the one copy the undo put back, not two",
         )
 
+    with _case(checks, "undo, then a send past the wait"), send_portal() as portal, synced_home():
+        run_dir = _settled_live(checks, portal)
+        retire(3)
+        stamp = (press(3).get("take_off") or {}).get("stamp")
+        capture_server.do_retire(3, 3, {"undo": True, "cid": cid_at(3, 3)})
+        _age_receipt(stamp)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        portal["rows"].clear()
+        refused = _route_refusal(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+        checks.equal(
+            (refused, _portal_rows(portal)),
+            (None, {ARTICUNO_SKU: "1"}),
+            "A SEND PAST THE WAIT SETTLES THE TAKE-OFF BY ITS OWN READ, with no live check, and adds the one copy the undo put back",
+        )
+
     # ------------------------------------------------ a re-press of rows already sent says the retirement stands
     with _case(checks, "already sent"), send_portal() as portal, synced_home():
         _settled_live(checks, portal)
@@ -6924,6 +6939,25 @@ def check_send_review_r5(checks: Checks) -> None:
         checks.ok(
             "not live" in said.lower() and "already at tcgplayer" not in said.lower(),
             f"and the sentence says the card is not live, never that TCGplayer has its copies. Said: {said}",
+        )
+
+    with _case(checks, "price-only words, beside an outstanding take-off"), send_portal() as portal, synced_home():
+        run_dir = all_live(portal)
+        book = corpus.Corpus.read()
+        book.answers[ARTICUNO_SKU] = corpus.Answer(value={"withheld": "keeping"})
+        book.write()
+        checks.equal(
+            _route_refusal(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True})), None, "the held card's take-off goes"
+        )
+        portal["live"] = _live_export_priced({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 0}, {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "9.99"})
+        typed(DUNSPARCE_SKU, "12.00")
+        code, said = _refusal_text_route(
+            lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True, "prices": [{"sku": DUNSPARCE_SKU, "price": "12.00", "was": "9.99"}]})
+        ) or (None, "")
+        checks.equal(code, "not_live", f"a price for a sold-out card is refused as not live. Said: {said}")
+        checks.ok(
+            "a take-off is already outstanding" in said,
+            f"AND THE REFUSAL STILL NAMES THE TAKE-OFF THAT WAITS. Said: {said}",
         )
 
     # ------------- a second press over a downloaded file says where the copies are

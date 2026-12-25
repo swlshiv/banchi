@@ -1952,7 +1952,7 @@ def _send(payload: dict, directories: Sequence[Path], download: bool, refreshed:
     live_name, live_path = _fetch_live(step)
     _reconcile(live_path, step)
     live_before = _live_quantities(live_path, step)
-    _settle_old_takes(live_before)
+    pass
     payload, moved, left_out = _refuse_past_cap(payload, live_path, step, drawn)
     payload, held = _leave_out_held(payload, directories, live_before)
     # A HELD SKU'S SUGGESTION IS NOT IN THE FILE, so it is named under `held` alone (`left_out` rows
