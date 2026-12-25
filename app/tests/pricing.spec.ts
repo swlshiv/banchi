@@ -2995,6 +2995,47 @@ test('send card: a sign-in that stops Fetch Orders on an older send closes the o
   await expect(list, 'and the list is closed off it').toBeHidden()
 })
 
+/* UNDER LONG RECEIPTS OR IN A SHORT WINDOW THE OPEN LIST COVERS THE PRESS THAT OPENED IT, so that press is not the only
+   way to close it. */
+test('send card: Escape closes the older sends and gives the focus to their press, and a press outside closes them too', async ({ page }) => {
+  const sends = ['150000', '140000', '130000', '120000'].map((time) => shortReceipt({ stamp: `20260924-${time}` }))
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  const show = page.getByRole('button', { name: 'Show 1 More Send', exact: true })
+  const list = page.locator('.send-older-list')
+  await show.click()
+  await list.getByRole('button', { name: /^Take 1 copy back$/i }).focus()
+  await page.keyboard.press('Escape')
+  await expect(list, 'Escape closes the list').toBeHidden()
+  await expect(show, 'and its press has the focus').toBeFocused()
+  await show.click()
+  await list.getByText('An earlier send is not all there yet.').click()
+  await expect(list, 'control: a press inside the list leaves it open').toBeVisible()
+  await page.getByRole('heading', { level: 1 }).click()
+  await expect(list, 'a press outside the list closes it').toBeHidden()
+})
+
+test('send card: a Take Back that fails says so alone, without the answer of the press before it', async ({ page }) => {
+  const [first, second] = [shortReceipt({ stamp: '20260924-150000', takeable: 2 }), shortReceipt({ stamp: '20260924-140000' })]
+  const taken = sendSummary({ ...first, state: 'taken_back', takeable: 0, taken_back_at: '2026-09-24T15:20:00+00:00' })
+  const back = '/pipeline/sends/20260924-150000/take-back'
+  const wire = await open(page, { sends: (seen) => ({ ...SENDS_NONE, sends: [seen.some((r) => r.path === back) ? taken : first, second] }) })
+  await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, async (route) => {
+    const path = new URL(route.request().url()).pathname
+    wire.push({ method: 'POST', path, body: route.request().postDataJSON() })
+    await route.fulfill(
+      path === back
+        ? { status: 200, contentType: 'application/json', body: JSON.stringify({ send: taken, moved: 2 }) }
+        : { status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'already_taken_back', message: 'Nothing changed.' } }) },
+    )
+  })
+  const answer = page.locator('.send-took-back')
+  await page.getByRole('button', { name: /^Take 2 copies back$/i }).click()
+  await expect(answer, 'the first press is answered').toContainText('2 copies back on the list')
+  await page.getByRole('button', { name: /^Take 1 copy back$/i }).click()
+  await expect(page.locator('.send-undo-failure'), 'the second press says that it failed').toContainText('These copies are already back.')
+  await expect(answer, 'and the first answer is gone').toHaveCount(0)
+})
+
 /* THE SERVER OFFERS A COPY ON A RECEIPT IT READS AS `checked` TOO: a newer receipt of the same card
    can absorb a shortfall that its own copies cover. */
 test('send card: a checked receipt that still offers copies has its Take Back button', async ({ page }) => {
@@ -3458,7 +3499,7 @@ for (const [kind, warning, said, folded] of [
   [
     'download',
     'staged',
-    ['Do not upload the file written at', 'If it still waits in TCGplayer’s Staged list, do not publish it there.'],
+    ['Do not upload the file written at', 'may still wait in TCGplayer’s Staged list. Do not publish it there.'],
     'Do not upload or publish the file.',
   ],
 ] as const) {
