@@ -16624,7 +16624,8 @@ def do_order_close(payload: dict) -> dict:
     and under `filled` where it was filled by hand alone. "Shipped elsewhere" over a pulled line is still
     remembered (`Ledger.say_shipped`). The exception is
     `order_not_shipping`, which names filled lines so their cards are held back (D113). Every close
-    answers `closed`, the `{source, number, sku}` it moved: the Undo sends those back as `lines`. An undo has no
+    answers `closed`, the `{source, number, sku}` it moved, and `said`, the pulled lines it newly
+    marked as shipped elsewhere: the Undo sends both back as `lines`. An undo has no
     ceiling of its own, because it must take back whatever one press closed. A line that has left
     its order since is named in `not_reopened`, and the others are reopened.
     """
@@ -16770,6 +16771,7 @@ def do_order_close(payload: dict) -> dict:
         lines = 0
         closed: List[dict] = []
         pulled: List[dict] = []
+        said: List[dict] = []
         filled: List[dict] = []
         kept: List[dict] = []
         for key, sku in aimed:
@@ -16792,8 +16794,8 @@ def do_order_close(payload: dict) -> dict:
                             filled.append(_closed_line(record, line.sku))
                             continue
                         pulled.append(_closed_line(record, line.sku))
-                        if reason == order_store.CLOSE_SHIPPED_ELSEWHERE:
-                            ledger.say_shipped(key, line.sku)
+                        if reason == order_store.CLOSE_SHIPPED_ELSEWHERE and ledger.say_shipped(key, line.sku):
+                            said.append(_closed_line(record, line.sku))
                         continue
                     changed = ledger.close_line(key, line.sku, reason)
                     if changed:
@@ -16812,6 +16814,7 @@ def do_order_close(payload: dict) -> dict:
             "lines": int(lines),
             "closed": closed,
             "pulled": pulled,
+            "said": said,
             "filled": filled,
             "kept": kept,
             "not_reopened": not_reopened,

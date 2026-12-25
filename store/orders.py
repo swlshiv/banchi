@@ -1483,13 +1483,20 @@ class Ledger:
         del line
         return True
 
-    def say_shipped(self, key: str, sku: Any) -> None:
-        """Keep that "Shipped elsewhere" was pressed over a line that is not stood down (`never_shipped`)."""
+    def say_shipped(self, key: str, sku: Any) -> bool:
+        """Keep that "Shipped elsewhere" was pressed over a line that is not stood down (`never_shipped`).
+
+        Returns whether this press is the one that marked it, so its Undo takes back no earlier press's mark."""
         self._line_or_raise(key, sku)
-        self.progress(key, sku).shipped_said = True
+        row = self.progress(key, sku)
+        if row.shipped_said:
+            return False
+        row.shipped_said = True
+        return True
 
     def reopen_line(self, key: str, sku: Any) -> bool:
-        """Undo a stand-down. Returns whether anything moved.
+        """Undo a stand-down. Returns whether a stand-down was reversed. A line that is not stood down
+        loses only its `say_shipped` mark, which is the Undo of a press that closed nothing on it.
 
         `close_line`'s reversal and nothing wider — it cannot touch a count, so reopening a
         line that was also hand-filled leaves the fill exactly where it was. Reversing THAT
@@ -1499,7 +1506,12 @@ class Ledger:
         offered is the screen's business.
         """
         row = self.fulfilment.get(str(key), {}).get(str(sku).strip())
-        if row is None or not row.closed:
+        if row is None:
+            return False
+        if not row.closed:
+            if row.shipped_said:
+                row.shipped_said = False
+                self._drop_if_empty(key, sku)
             return False
         if row.closed_reason == CLOSE_SHIPPED_ELSEWHERE:
             # The press that stood this line down also marked the order's pulled lines (`say_shipped`),

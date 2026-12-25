@@ -4146,6 +4146,8 @@ export type OrderCloseResult = {
   closed?: ClosedLine[]
   /** The lines a close left alone because they owe nothing and a copy of each was pulled. */
   pulled?: ClosedLine[]
+  /** The pulled lines this "Shipped elsewhere" press newly marked. Its Undo sends them back with `closed`. */
+  said?: ClosedLine[]
   /** The lines a close left alone because they were filled by hand alone: no card of them was pulled. */
   filled?: ClosedLine[]
   /** The lines a close left alone because they were stood down already, each with the reason it keeps. */

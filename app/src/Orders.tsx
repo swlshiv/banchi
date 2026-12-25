@@ -113,6 +113,7 @@ import {
   unconfirmedSale,
   unconfirmedSaleUndo,
   unconfirmedStandDown,
+  unconfirmedWrite,
   cardAim,
   saleStillHere,
   stillHereOrderNote,
@@ -1275,9 +1276,33 @@ function skippedSaid(done: OrderCloseResult, shown: ReadonlySet<string>, names: 
   }
 }
 
-/** A stand-down that moved nothing because another screen got there first: nothing to undo, and the way to see it. */
-function refuseStandDown(body: string): void {
-  toast({ kind: 'refusal', title: 'Nothing to stand down', body, action: SHOW_IT_AGAIN })
+/** A stand-down that moved nothing because another screen got there first. "Already Shipped" over a pulled line still
+ *  notes the press (`said`), which a later cancel reads: then the toast says so, and its Undo takes the note back. With
+ *  no note nothing was written, so there is nothing to undo, only the way to see it. */
+function refuseStandDown(body: string, said: readonly ClosedLine[] = [], names: ReadonlyMap<string, string> = new Map()): void {
+  if (said.length === 0) {
+    toast({ kind: 'refusal', title: 'Nothing to stand down', body, action: SHOW_IT_AGAIN })
+    return
+  }
+  const undo = () => {
+    void (async () => {
+      try {
+        await reopenAndSay(said, names)
+      } catch (err) {
+        const trouble = noAnswerToast(err, () => unconfirmedWrite('undo', 'Press Try Again to take the note back.'))
+        toast({ ...trouble, icon: 'alert', action: { label: 'Try Again', onPress: undo } })
+      }
+    })()
+  }
+  const orders = new Set(said.map((line) => `${line.source}:${line.number}`)).size
+  toast({
+    kind: 'receipt',
+    icon: 'info',
+    title: 'Nothing to stand down',
+    body: `${body} ${orders === 1 ? 'The order is' : 'The orders are'} noted as already shipped.`,
+    ttlMs: UNDO_WINDOW_MS,
+    action: { label: 'Undo', onPress: undo },
+  })
 }
 
 /** A backlog press's answer to the same (`onStandDown`): how many of its orders were left whole as they were. */
@@ -2617,9 +2642,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         if (!live.current) return
         const left = ordersLeft(done, shown)
         const how = (done.filled ?? []).some((line) => shown.has(`${line.source}:${line.number}/${line.sku}`)) ? 'pulled, sent or closed' : 'pulled or closed'
+        const said = done.said ?? []
         if (done.moved === 0) {
-          if (left === 0) sayNothingToStandDown('Those orders are already closed.')
-          else refuseStandDown(`Those orders are already ${how}.`)
+          if (left === 0 && said.length === 0) sayNothingToStandDown('Those orders are already closed.')
+          else refuseStandDown(`Those orders are already ${how}.`, said, names)
           return
         }
         const receipt = `Stood down ${countOf(done.moved, 'order')}`
@@ -2635,7 +2661,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             onPress: () => {
               void (async () => {
                 try {
-                  await reopenAndSay(done.closed ?? [], names)
+                  await reopenAndSay([...(done.closed ?? []), ...said], names)
                 } catch (err) {
                   toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
                 }
@@ -2711,10 +2737,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const skipped = done === null ? null : skippedSaid(done, new Set(aim.map((line) => `${line.source}:${line.number}/${line.sku}`)), names, 'order')
         if (done === null || done.moved === 0) {
           if (skipped === null) sayNothingToStandDown('Every line of this order is already closed.')
-          else refuseStandDown(skipped.alone)
+          else refuseStandDown(skipped.alone, done?.said, names)
         } else {
-          /* A line another screen got to first is not this press's to reopen. */
-          const stood = skipped === null ? aim : (done.closed ?? [])
+          /* A line another screen got to first is not this press's to reopen. A pulled line it noted is. */
+          const stood = skipped === null ? aim : [...(done.closed ?? []), ...(done.said ?? [])]
           toast({
             kind: 'receipt',
             icon: 'check',
@@ -2884,7 +2910,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
                       try {
                         const again = await afterWrite(() => closeLines(aim, reason))
                         const skipped = skippedSaid(again, new Set([`${order.source}:${order.number}/${sku}`]), new Map(), 'line')
-                        if (skipped !== null) refuseStandDown(skipped.alone)
+                        if (skipped !== null) refuseStandDown(skipped.alone, again.said)
                       } catch (err) {
                         toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
                       }
