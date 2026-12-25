@@ -1030,9 +1030,10 @@ def _check_no_bare_delete_promise(checks: Checks) -> None:
                 def remove(at: int = refused):
                     return capture_server.do_remove_card(3, at, {"cid": cid_at(3, at)})
 
-                said = _said(
-                    checks, lambda: capture_server.do_delete_card(3, refused, cid_at(3, refused)), f"{label} refuses"
-                )
+                def undo(at: int = refused):
+                    return capture_server.do_delete_card(3, at, cid_at(3, at))
+
+                said = _said(checks, undo, f"{label} refuses")
                 if above is None:
                     checks.ok(bool(promise.search(said)), f"{label}: the Inventory delete is offered", said)
                     answers(checks, remove, f"{label}: scope: and that delete goes through")
