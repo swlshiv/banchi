@@ -433,6 +433,8 @@ type Mood = {
   holdSold?: (undo: boolean, key: string) => Promise<void> | null
   /** An order sale's answer waits for this, when it gives a promise. */
   holdPull?: () => Promise<void> | null
+  /** An order undo's answer waits for this, when it gives a promise. */
+  holdPullUndo?: () => Promise<void> | null
   /** The order pull's answer when it refuses or fails. Unset, every pull succeeds as it always has. */
   pull?: PullAnswer
   /** `GET /orders` is held until this settles: the orders are unread. */
@@ -883,7 +885,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
     const target = sent?.targets?.[0]
     const key = target === undefined ? '' : `${target.box}/${target.index}`
     wire.push({ method: request.method(), url: request.url(), undo, number: sent?.number })
-    const held = undo ? null : (mood.holdPull?.() ?? null)
+    const held = (undo ? mood.holdPullUndo?.() : mood.holdPull?.()) ?? null
     if (held !== null) await held
     const refused = mood.pull?.(undo, key, states, sent?.number ?? '') ?? null
     if (refused !== null) {
@@ -3980,6 +3982,46 @@ test('a reload while a second sale waits says that it was not sold', async ({ pa
   expect(sales(wire).filter((call) => call.url.includes('/inventory/1/3/')), 'the waiting sale was sent').toHaveLength(0)
 })
 
+/* He has already pressed again, and that sale waits its turn: nothing may tell him to press it, beside the queued mark or
+ * on the screen he comes back to. */
+for (const where of ['beside the queued mark', 'after he leaves and comes back'] as const) {
+  test(`a failed sale pressed again while an undo is out never says mark it sold again, ${where}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const undo = gate()
+    let presses = 0
+    await openList(page, wire, {
+      holdSold: (isUndo) => (isUndo ? undo.promise : null),
+      sold: (isUndo, key, states) => {
+        if (!isUndo && key === '3/7' && (presses += 1) === 1) return refuses('box_locked', 'Refused.')
+        return soldModel(isUndo, key, states)
+      },
+    })
+    await openCard(page, 'Iono')
+    await sellOpenCard(page)
+    await expect(receiptOrRow(page, 'Iono')).toContainText('Marked sold.')
+    await openCard(page, 'Charizard ex')
+    await sellOpenCard(page)
+    const action = view(page).locator('.ff-action')
+    await expect(action, 'control: with nothing pressed again, the words say to press').toContainText(/mark it sold again/i)
+    await page.locator('.ff-undo').click()
+    await expect.poll(() => reversals(wire).length, 'the undo is out and held').toBe(1)
+    await action.getByRole('button', { name: 'Mark it sold' }).click()
+    await expect(action, 'the second press does not wait for the undo').toContainText(/waits for the .*undo to save/i)
+
+    if (where === 'after he leaves and comes back') {
+      await leaveAndReturn(page)
+      await expect(action, 'the waiting sale is not drawn as waiting').toContainText(/waits for the .*undo to save/i)
+    }
+    await expect(view(page), 'he is told to press a sale that he has pressed already').not.toContainText(
+      /mark it sold again|press mark it sold/i,
+    )
+
+    undo.release()
+    await expect(receiptOrRow(page, 'Charizard ex'), 'the second press did not sell the card').toContainText('Marked sold.')
+    expect(sales(wire).filter((call) => call.url.includes('/inventory/3/7/')), 'the second press was not sent once').toHaveLength(2)
+  })
+}
+
 /* The screen has no link away, so this is a typed address: the screen unmounts, the write line does not. */
 async function leaveScreen(page: Page): Promise<void> {
   await page.route(/\/boxes(\?.*)?$/, (route) =>
@@ -4088,6 +4130,36 @@ for (const second of ['saves', 'is refused'] as const) {
     }
     await expect(view(page).locator('[data-busy="queued"]'), 'a queued mark outlived its write').toHaveCount(0)
     expect(sales(wire), 'a sale was sent twice').toHaveLength(2)
+  })
+}
+
+/* The Undo belongs to a screen he has left. Its refusal still has to reach the screen he is on. */
+for (const answered of ['while he is away', 'after he is back'] as const) {
+  test(`an Undo refused ${answered} is said on the screen he comes back to, and keeps its Undo`, async ({ page }) => {
+    const wire: Wire[] = []
+    const held = gate()
+    await openList(page, wire, {
+      holdSold: (undo) => (undo ? held.promise : null),
+      // A 503, so the Undo stays one he can press again. A 4xx is final and draws none.
+      sold: (undo, key, states) => (undo ? busy() : soldModel(undo, key, states)),
+    })
+    await openCard(page, 'Iono')
+    await sellOpenCard(page)
+    await page.locator('.ff-undo').click()
+    await expect.poll(() => reversals(wire).length, 'the undo is out and held').toBe(1)
+    await leaveScreen(page)
+    if (answered === 'while he is away') {
+      await answerWhileAway(page, IONO_KEY, held.release)
+      await comeBack(page)
+    } else {
+      await comeBack(page)
+      await answerWhileAway(page, IONO_KEY, held.release)
+    }
+    const row = receiptOrRow(page, 'Iono')
+    await expect(row, 'nothing says that the card did not come back').toContainText(/did not come back|press undo again/i)
+    await expect(row.getByRole('button', { name: /^Undo/ }), 'the Undo he is told to press is gone').toBeVisible()
+    await expect(view(page), 'a refused Undo is said as done').not.toContainText('Sale undone')
+    expect(reversals(wire), 'the screen sent the Undo again by itself').toHaveLength(1)
   })
 }
 
@@ -4749,6 +4821,68 @@ test('two cards somebody else sold share one box under the receipt, in sight wit
     .toBeLessThanOrEqual(0)
   const drawn = await sheet.evaluate((el) => el.clientHeight)
   expect(drawn, 'the words fit under the ordinary cap here, so this case proves nothing').toBeGreaterThan(height / 2)
+})
+
+/* A card somebody else sold leaves no other record, so its box is the last one the fold may hide. */
+test('the box of the cards sold elsewhere is drawn above the box of a failed sale', async ({ page }) => {
+  await openList(page, [], {
+    sold: (undo, key, states) => {
+      if (key === IONO_KEY) return refuses('box_locked', 'Refused.')
+      if (key !== '3/7') return soldModel(undo, key, states)
+      states[key] = 'sold'
+      return refuses('already_sold', 'Already sold.')
+    },
+  })
+  await openCard(page, 'Charizard ex')
+  await sellOpenCard(page)
+  await expect(view(page).locator('.ff-receipt')).toContainText('Already sold.')
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await expect(view(page).locator('.ff-receipt .ff-receipt-name')).toHaveText('Iono')
+  await openCard(page, 'Pidgeot ex')
+  await sellOpenCard(page)
+  await expect(view(page).locator('.ff-receipt .ff-receipt-name')).toHaveText('Pidgeot ex')
+
+  const elsewhere = saidUnder(page).filter({ hasText: SOLD_ELSEWHERE })
+  const failed = saidUnder(page).filter({ hasText: 'Iono' })
+  await expect(elsewhere).toHaveCount(1)
+  await expect(failed).toHaveCount(1)
+  await settleLayout(page)
+  expect(
+    (await boxOf(elsewhere)).y,
+    'the card sold elsewhere is drawn under the failed sale, so it goes below the fold first',
+  ).toBeLessThan((await boxOf(failed)).y)
+})
+
+/* The receipt's rise is a movement, not more sheet: a scroll bar that always shows would flash for it. */
+test('a receipt that rises into the sheet adds nothing to scroll', async ({ page }) => {
+  await openList(page, [])
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await expect(view(page).locator('.ff-receipt')).toContainText('Marked sold.')
+  await settleLayout(page)
+  await settleMotion(page)
+  const read = await page.locator('.ff-sheet').evaluate((sheet: HTMLElement) => {
+    const said = sheet.querySelector('.ff-receipt-said')!
+    const rest = said.getBoundingClientRect().top
+    // Every animation in the sheet starts again and is held, so each moment is read on its own clock.
+    const all = [sheet, ...sheet.querySelectorAll<HTMLElement>('*')]
+    for (const el of all) el.style.animationName = 'none'
+    void sheet.offsetHeight
+    for (const el of all) el.style.animationName = ''
+    void sheet.offsetHeight
+    const running = sheet.getAnimations({ subtree: true })
+    for (const one of running) one.pause()
+    const moments = [0, 40, 80, 140, 200].map((at) => {
+      for (const one of running) one.currentTime = at
+      return { over: sheet.scrollHeight - sheet.clientHeight, low: said.getBoundingClientRect().top - rest }
+    })
+    for (const one of running) one.finish()
+    return moments
+  })
+  expect(read[0]!.low, 'the receipt no longer rises into its place').toBeGreaterThan(1)
+  expect(Math.max(...read.map((moment) => moment.over)), 'the sheet can be scrolled while the receipt rises').toBeLessThanOrEqual(0)
 })
 
 /* Card A answers "already sold" while card B waits behind it. A's words stand under whatever B comes to. */
@@ -6733,6 +6867,57 @@ test('a changed-list refusal does not tell him to press Pull once the copy is pu
   await expect(said, 'the words name a button that is not there').not.toContainText('press Pull')
 })
 
+/* The words outlive the screen on a receipt. They name the step that the copy's cell offers: its Pull, or its "Mark it
+ * sold" once he has pressed Pull. A copy that a later read took off Cards to Pull keeps the words that send it back. */
+for (const move of ['leaves', 'reloads'] as const) {
+  for (const state of [
+    'with the copy not pulled still say press Pull',
+    'after he pressed Pull again name Mark it sold only while its button is drawn',
+    'after he pressed Pull again and the order is canceled still say to put the card back',
+  ] as const) {
+    test(`a changed-list refusal he ${move} ${state}`, async ({ page }) => {
+      await setViewport(page, { width: 1440, height: 2000 })
+      const mood: Mood = { ...OWING, pull: () => refuses('over_fulfilled', 'Filled.') }
+      await openList(page, [], mood)
+      const read = page.waitForResponse(/\/inventory$/)
+      await sellCopy(page, ASKED_FOR)
+      await read
+      await settleLayout(page)
+      const copy = copyCard(page, ASKED_FOR)
+      await expect(copy.locator('.ff-trouble'), 'the refusal is not said on its copy').toContainText('The list has changed')
+      if (state !== 'with the copy not pulled still say press Pull') {
+        await copy.getByRole('button', { name: 'Pull' }).click()
+        await expect(copy).toContainText('Pulled.')
+      }
+      const canceled = state === 'after he pressed Pull again and the order is canceled still say to put the card back'
+      if (canceled) {
+        mood.orders = NO_ORDERS
+        mood.plan = EMPTY_PLAN
+      }
+      if (move === 'leaves') await leaveAndReturn(page)
+      else await reloadScreen(page)
+
+      const said = view(page).locator('.ff-trouble, .ff-receipt', { hasText: 'The list has changed' })
+      await expect(said.first(), 'the refusal is no longer said').toBeVisible()
+      if (canceled) {
+        await expect(said.first(), 'he is not told to put the card back').toContainText('put that card back where you found it')
+      } else if (state === 'with the copy not pulled still say press Pull') {
+        await expect(copy.getByRole('button', { name: 'Pull' })).toBeVisible()
+        await expect(said.first(), 'the words no longer name the button he needs').toContainText(/press pull/i)
+      } else {
+        await expect(copy.getByRole('button', { name: 'Mark it sold' }), 'the fixture lost the pulled copy').toBeVisible()
+        await expect(said.first(), 'the words do not name the next step').toContainText('Mark it sold again.')
+        await expect(view(page), 'the words name a button that is not there').not.toContainText(/press pull/i)
+
+        await searchBox(page).fill('Pidgeot')
+        await expect(copy, 'the search did not hide the copy').toHaveCount(0)
+        await expect(said.first(), 'the refusal is no longer said').toBeVisible()
+        await expect(view(page), 'the words name a button that is not there').not.toContainText(/mark it sold|press pull/i)
+      }
+    })
+  }
+}
+
 test('a lost sale with the orders not loading either names no missing button and draws one red box', async ({ page }) => {
   const mood: Mood = { ...OWING }
   mood.sold = () => {
@@ -6775,6 +6960,46 @@ test("after an Undo of an order's sale, a plain sale waits while the orders are 
   await expectNoSaleUntilOrders(action, wire.slice(2))
 
   held.release()
+  await action.getByRole('button', { name: 'Mark it sold' }).click()
+  await expect.poll(() => wire.length, 'the second sale reaches the server').toBe(3)
+  expect(wire[2]!.number, 'the sale did not name the order that asked').toBe(ORDER_NUMBER)
+})
+
+test('an Undo of an order\'s sale answered after he left and came back makes a plain sale wait for the orders', async ({
+  page,
+}) => {
+  const wire: Wire[] = []
+  const undo = gate()
+  const mood: Mood = { ...OWING, holdPullUndo: () => undo.promise }
+  // The sale fills the only order, and the Undo opens it again.
+  mood.pull = (isUndo) => {
+    mood.orders = isUndo ? ONE_OPEN_ORDER : NO_ORDERS
+    mood.plan = isUndo ? ONE_OPEN_ORDER_PLAN : EMPTY_PLAN
+    return null
+  }
+  await openList(page, wire, mood)
+  await openCard(page, 'Charizard ex')
+  const filled = page.waitForResponse(/\/orders$/)
+  await sellOpenCard(page)
+  await filled
+  await settleLayout(page)
+  await view(page).locator('.ff-receipt').getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => wire.length, 'the Undo is out and held').toBe(2)
+  await leaveAndReturn(page)
+
+  const orders = gate()
+  mood.ordersHeld = orders.promise
+  const landed = page.waitForResponse(/\/inventory$/)
+  undo.release()
+  await landed
+  await settleLayout(page)
+  await openCard(page, 'Charizard ex')
+  await page.getByRole('button', { name: 'Pull' }).click()
+  await expect(view(page)).toContainText('Pulled.')
+  const action = view(page).locator('.ff-action')
+  await expectNoSaleUntilOrders(action, wire.slice(2))
+
+  orders.release()
   await action.getByRole('button', { name: 'Mark it sold' }).click()
   await expect.poll(() => wire.length, 'the second sale reaches the server').toBe(3)
   expect(wire[2]!.number, 'the sale did not name the order that asked').toBe(ORDER_NUMBER)
@@ -7076,7 +7301,7 @@ test('his own sales taken back elsewhere leave no row, no receipt and no Undo, a
 })
 
 for (const lostBy of ['the network', 'a reload while it was out'] as const) {
-  test(`a lost reply whose card then reads on hand is not said again after a reload, lost to ${lostBy}`, async ({ page }) => {
+  test(`a lost reply whose card then reads on hand is still said after a reload, until he closes it, lost to ${lostBy}`, async ({ page }) => {
     const wire: Wire[] = []
     const reloaded = lostBy === 'a reload while it was out'
     const never = () => new Promise<void>(() => undefined)
@@ -7096,7 +7321,11 @@ for (const lostBy of ['the network', 'a reload while it was out'] as const) {
     }
     await settleLayout(page)
     await reloadScreen(page)
-    await expect(view(page), 'the old lost sale came back').not.toContainText(/did not confirm|not confirmed/i)
+    await expect(saidAnywhere(page), 'the reload dropped the words, or says them twice').toHaveCount(1)
+    await expect(saidAnywhere(page)).toContainText('Charizard ex')
+    await page.getByRole('button', { name: 'Dismiss this receipt' }).click()
+    await reloadScreen(page)
+    await expect(view(page), 'the closed words came back').not.toContainText(/did not confirm|not confirmed/i)
   })
 }
 
@@ -7131,6 +7360,46 @@ for (const hidden of ['below the fold', 'behind the receipt sheet'] as const) {
     await expect(view(page).locator('.ff-receipt'), 'a later read dropped the words of a card on hand').toContainText(
       NOT_CONFIRMED,
     )
+  })
+}
+
+/** Is the control whole in the window with nothing over its middle? */
+const pressable = (control: Locator): Promise<boolean> =>
+  control.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return box.top >= 0 && box.bottom <= window.innerHeight && at !== null && (el === at || el.contains(at))
+  })
+
+for (const where of ['on Cards to Pull', 'on the card'] as const) {
+  test(`a Pull just above the receipt sheet leaves Mark it sold clear of it, ${where}`, async ({ page }) => {
+    await setViewport(page, { width: 820, height: 600 })
+    await openList(page, [], { ...OWING })
+    await openCard(page, 'Iono')
+    await sellOpenCard(page)
+    await expect(view(page).locator('.ff-sheet')).toContainText('Iono')
+    if (where === 'on the card') await openCard(page, 'Charizard ex')
+    const place = where === 'on the card' ? view(page).locator('.ff-action') : copyCard(page, ASKED_FOR)
+    const pull = place.getByRole('button', { name: 'Pull' })
+    await expect(pull).toBeVisible()
+    await settleLayout(page)
+    await settleMotion(page)
+    await pull.evaluate((el) => {
+      const sheet = document.querySelector('.ff-sheet')!.getBoundingClientRect()
+      window.scrollBy({ top: el.getBoundingClientRect().bottom - (sheet.top - 4), behavior: 'instant' })
+    })
+    const gap = await pull.evaluate(
+      (el) => document.querySelector('.ff-sheet')!.getBoundingClientRect().top - el.getBoundingClientRect().bottom,
+    )
+    expect(Math.abs(gap - 4), 'the fixture did not put Pull just above the sheet').toBeLessThanOrEqual(2)
+    expect(await pressable(pull), 'the fixture covered Pull itself').toBe(true)
+    // Both boxes are in window coordinates: a second tap lands on the same spot of the screen, scrolled page or not.
+    const spot = (await pull.boundingBox())!
+    await pull.click()
+    await expect(place).toContainText('Pulled.')
+    const sale = place.getByRole('button', { name: 'Mark it sold' })
+    await expect.poll(() => pressable(sale), 'Mark it sold is behind the receipt sheet').toBe(true)
+    expect(overlaps(spot, (await sale.boundingBox())!), 'Mark it sold took the spot of Pull, so a second tap sells').toBe(false)
   })
 }
 
