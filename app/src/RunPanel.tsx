@@ -340,17 +340,31 @@ function sentenceBills(detail: RunDetail, savedHere: boolean): boolean {
   return state === 'offer' && cutOff(detail) && (detail.billed_waiting ?? 0) > 0 && !detail.usage.cost_usd
 }
 
+/** Whether the step already says that a send was not confirmed: its own line (`openSaid`), or the body's sentence
+ *  (`RunBecame`, `goneSaid`). A read on the Mac says neither. */
+function notConfirmedSaid(detail: RunDetail, savedHere: boolean): boolean {
+  if (savedHere || detail.collected || detail.read_elsewhere === true) return false
+  const unconfirmed = detail.unconfirmed ?? 0
+  if (detail.phase === 'ready') return (unconfirmed || detail.released || 0) > 0
+  if (!cutOff(detail)) return false
+  if (unconfirmed > 0) return true
+  /* A run that can no longer be collected counts a card with no reply as not confirmed, beside its saved answers. */
+  const answerSaved = detail.answers_pending === false || (detail.saved_answers ?? 0) > 0
+  return becameState(detail, savedHere) === 'gone' && (detail.billed_waiting ?? 0) > 0 && answerSaved
+}
+
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
  *  pill says are drawn here only where the pill is hidden (`.runs-money-narrow`). A failed run's
  *  notice stands in the same body and says them, and so does a sentence about cards with no reply
- *  (`sentenceBills`), so this line then leaves them out. */
+ *  (`sentenceBills`), so this line then leaves them out. With no cost to show, the line is those words
+ *  alone, so it also goes where the step says the send was not confirmed (`notConfirmedSaid`). */
 function moneyLine(detail: RunDetail, state: StepState, loading: boolean, savedHere: boolean): ReactNode {
   const usd = detail.usage.cost_usd
   const unsure = maybeBilled(detail)
   const saidByBody = detail.phase === 'failed' || sentenceBills(detail, savedHere)
   const saidByPill = billOpen(detail, state) ? 'runs-money-narrow' : undefined
   if (unsure && !usd) {
-    if (saidByBody) return null
+    if (saidByBody || notConfirmedSaid(detail, savedHere)) return null
     return <span className={saidByPill ? `bn-muted ${saidByPill}` : 'bn-muted'}>May be billed</span>
   }
   if (usd == null) return null
@@ -380,8 +394,11 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean, savedH
 function openSaid(detail: RunDetail): string | null {
   const { read, out, unsent, failed } = openCounts(detail)
   const unconfirmed = detail.unconfirmed ?? 0
-  /* A card with no confirmed reply has no answer yet either. Once no claim holds it, it waits again. */
-  const waiting = read > 0 || out > 0 || unsent > 0 ? out + (detail.claim_held === true ? unconfirmed : 0) : 0
+  const elsewhere = detail.read_elsewhere === true
+  /* A read on the Mac marks its cards unconfirmed while its send is in flight, so there they are out while its claim
+     holds them. Anywhere else a card with no confirmed reply is said on its own, never as out too. */
+  const inFlight = elsewhere && detail.claim_held === true ? unconfirmed : 0
+  const waiting = read > 0 || out > 0 || unsent > 0 ? out + inFlight : 0
   /* No answer still comes to a run that is past the keeping time, or that recorded no cards to collect. */
   const stillOut = detail.answers_expired
     ? 'never collected'
@@ -399,9 +416,13 @@ function openSaid(detail: RunDetail): string | null {
     .filter(([n]) => n > 0)
     .map(([n, words], i) => `${n} ${i === 0 ? `card${n === 1 ? '' : 's'} ` : ''}${words}`)
   const counted = parts.join(', ')
-  /* A read on the Mac marks its cards unconfirmed while its send is in flight. */
-  if (unconfirmed > 0 && detail.read_elsewhere === true) return counted || 'Being read on the Mac'
-  if (unconfirmed > 0) return counted ? `${counted}. The send was not confirmed` : 'The send was not confirmed'
+  if (unconfirmed > 0 && elsewhere) return counted || 'Being read on the Mac'
+  /* The counts before it name cards, so the number then stands alone. */
+  if (unconfirmed > 0) {
+    return counted
+      ? `${counted}. The send for ${count(unconfirmed)} was not confirmed`
+      : `The send for ${cardsOf(unconfirmed)} was not confirmed`
+  }
   const released = detail.released ?? 0
   if (released > 0) {
     const freed = `${released} card${released === 1 ? '' : 's'} unlocked with no answer`
@@ -1773,9 +1794,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 All runs
               </Button>
               <div className="runs-detail-title">
-                <span className="bn-eyebrow">
+                <span className="bn-eyebrow runs-detail-eyebrow">
                   {isFreeReaderRun(detail) || reachSaid(detail) === null ? null : <span>{reachSaid(detail)}</span>}
-                  <span>{runWhen(detail.run, detail.created_at)}</span>
+                  <span className="runs-detail-when">{runWhen(detail.run, detail.created_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
                   ) : null}

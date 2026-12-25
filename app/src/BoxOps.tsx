@@ -1439,9 +1439,9 @@ function PlainInput({
 export function joinAgainSaid(n: number, runs: readonly JoinAgainRun[] = []): string | null {
   if (n === 0) return null
   const waits = `${count(n, 'card waits', 'cards wait')} for Join Again.`
-  if (runs.length > 1) return `${waits} Open Runs lists the runs that wait first. Press Join Again under Match in each.`
+  if (runs.length > 1) return `${waits} Open Runs shows the waiting runs at the top. Press Join Again under Match in each.`
   const whose = n === 1 ? 'its run' : runs.length === 1 ? 'their run' : 'each run'
-  return `${waits} Open ${whose} on Runs and press it under Match.`
+  return `${waits} Open ${whose} on Runs and press Join Again under Match.`
 }
 
 /** The one press on that receipt. One run opens with its Match step open. More than one opens the list. */

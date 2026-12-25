@@ -204,6 +204,15 @@
   overflow-wrap: anywhere;
 }
 .runs-detail-side { flex: none; display: flex; align-items: center; gap: var(--bn-2); margin-top: var(--bn-1); }
+/* The run's day and age are one piece, which never breaks inside. In a narrow panel it has a line of its own, under
+   the other facts, so the head is as tall at "1 minute ago" as at "2 minutes ago". No separator stands at a line's end. */
+.runs-detail-when { white-space: nowrap; }
+@container (max-width: 640px) {
+  .runs-detail-eyebrow { display: flex; flex-wrap: wrap; }
+  .runs-detail-eyebrow > .runs-detail-when { order: 1; flex-basis: 100%; }
+  .runs-detail-eyebrow.bn-eyebrow > .runs-detail-when::after,
+  .runs-detail-eyebrow > :first-child:nth-last-child(2)::after { content: none; }
+}
 
 /* the stepper */
 .runs-stepper {
