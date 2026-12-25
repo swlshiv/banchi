@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { sealEveryTest, stubStore, expectSizedPhoto } from './shell'
+import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto } from './shell'
 import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -971,6 +971,7 @@ test('a refused copy leaves the label of the run log whole, and Copy inside its 
   await open(page)
   await openRun(page)
   await page.locator('.runs-step').first().locator('.runs-step-head').click()
+  await revealServerSaid(page.locator('.runs-detail-panel'))
   await page.getByRole('button', { name: 'Copy what identify printed' }).click()
   const head = page.locator('.runslog-head').filter({ has: page.getByRole('alert') })
   await expect(head).toContainText('Not copied. Select the text by hand.')
@@ -1010,6 +1011,29 @@ test('a run that predates the recorded figure does not warn about money already 
   await expect(page.locator('.run-step-money')).toHaveText('Already paid')
   await expect(page.locator('.run-step-money')).not.toHaveClass(/bn-pill-warn/)
 })
+
+test('the free reader’s own background run does not say it was paid for', async ({ page }) => {
+  /* A RUN THE BACKGROUND READER MADE (`cli/cmd_match.py` `_write_chunk`): joined, no batch, never
+     `collected`, no usage, and a manifest that names no engine. */
+  await open(page, { detail: { phase: 'emit', collected: false, joined: true, batch_ids: [], usage: {}, manifest: { joined: true } } })
+  await openRun(page)
+  await expect(page.locator('.run-step-money')).toHaveText(/free|nothing spent/i)
+  await expect(page.locator('.run-step-money')).not.toHaveText(/already paid/i)
+})
+
+/* A RESCUE RUN holds its source's answers and none of its batches, so what was spent is the source's. */
+for (const [title, engine, secondLook, says] of [
+  ['a rescue run of a paid read does not say nothing was spent', 'claude-haiku', [], 'Already paid'],
+  ['a rescue run of a free read with a paid second look does not say nothing was spent', 'marqo-b', ['3/1'], 'Already paid'],
+  ['a rescue run of a free read alone says nothing was spent', 'marqo-b', [], 'Nothing spent'],
+] as const) {
+  test(title, async ({ page }) => {
+    const manifest = { rescued_from: '2026-08-23-box3', flags: { engine }, second_look: secondLook }
+    await open(page, { detail: { phase: 'join', collected: false, joined: false, batch_ids: [], usage: {}, manifest } })
+    await openRun(page)
+    await expect(page.locator('.run-step-money')).toHaveText(says)
+  })
+}
 
 test('the warning survives for the one state that has not spent anything', async ({ page }) => {
   /* A CHILD THAT DIED BEFORE IT SUBMITTED — `phase: 'ready'` is a manifest with no batch ids
@@ -1116,12 +1140,19 @@ for (const line of [
     over: { counts: { cards_read: 5 }, unconfirmed: 3, claim_held: true },
     says: '5 cards read, 3 still out. The send was not confirmed',
   },
+  {
+    run: 'with a card whose read failed',
+    over: { counts: { cards_read: 2, cards_failed: 1, cards_out: 1 }, photographed: null },
+    says: '2 cards read, 1 with no usable answer, 1 still out',
+    row: '2 of 4 read',
+  },
 ]) {
   test(`the step line of an open run ${line.run} says what still comes`, async ({ page }) => {
     const fields = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a'], usage: {}, ...line.over }
     await open(page, { runs: [runRow(fields)], detail: fields })
     await openRun(page)
-    await expect(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText(line.says)
+    await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText(line.says)
+    if ('row' in line) await expect.soft(page.locator('.run-row'), 'the failed card is one of the run’s').toContainText(line.row ?? '')
   })
 }
 
@@ -1486,7 +1517,7 @@ test('the estimate and the card count are on screen before the confirm is', asyn
      screens. Behind a press since the rebuild, which the owner ruled on: the disclosures stay
      collapsed. What this asserts is that it is REACHABLE and unedited, which is the half D33
      was ever about. */
-  await page.getByRole('button', { name: 'What the preflight printed' }).click()
+  await revealServerSaid(page.locator('.runs-composer'))
   await expect(page.locator('.run-console').first()).toContainText('estimated cost  $0.42')
   /* It follows its tail, where this command's figures are. Only the live check's report opens at its top. */
   await expect
@@ -1697,11 +1728,14 @@ test('this run\'s own receipts download here; the import CSVs do not', async ({ 
 
 test('a run row names the drawer, and takes the name from the server', async ({ page }) => {
   const own = runRow({ run: '2026-08-24-match-sweep-01', box: undefined, box_name: undefined, scope: null })
+  /* The free reader's run whose cards all stand in one box now: the server names that box on it. */
+  const inOneBox = runRow({ run: '2026-08-24-match-sweep-02', box: 12, box_name: 'codes', scope: null })
   await open(page, {
     runs: [
       runRow({ run: '2026-08-24-box12-01', box: 12, box_name: 'codes', phase: 'emit' }),
       runRow(),
       own,
+      inOneBox,
     ],
   })
 
@@ -1730,6 +1764,7 @@ test('a run row names the drawer, and takes the name from the server', async ({ 
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...own, console: '', files: [], manifest: {} }) }),
   )
   await expect(rowScope(own.run)).toHaveText('Free reader run')
+  await expect(rowScope(inOneBox.run), 'a free reader run is not named for the box its cards stand in').toHaveText('Free reader run')
   await page.locator(`.run-row[title="${own.run}"]`).click()
   await expect(page.locator('.runs-detail-title')).toContainText(/\S/)
   await expect(page.locator('.runs-detail-title')).not.toContainText('Whole box')
@@ -2347,16 +2382,37 @@ for (const [name, state] of [
   })
 }
 
-test('a press that died before sending reads failed, never waiting', async ({ page }) => {
-  const why = 'No key is set on this Mac.'
-  const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {} }
-  await open(page, { runs: [runRow(died)], detail: died })
-  const row = page.locator('.run-row').first()
-  await expect(row).toContainText(/failed/i)
-  await expect(row).not.toContainText(/pending|unknown|matching/i)
-  await openRun(page)
-  await expect(page.locator('.runs-detail-panel')).toContainText(why)
-})
+for (const at of [
+  { waiting: 'not known', to_identify: null },
+  { waiting: 'two', to_identify: ['9/1', '9/2'] },
+  { waiting: 'none', to_identify: [] },
+]) {
+  test(`a press that died before sending reads failed, never waiting, with cards waiting ${at.waiting}`, async ({ page }) => {
+    const why = 'No key is set on this Mac.'
+    const died = { phase: 'failed', failed_reason: why, collected: false, batch_ids: [], live: false, pid: null, usage: {}, to_identify: at.to_identify }
+    const wire = await open(page, { runs: [runRow(died)], detail: died })
+    const row = page.locator('.run-row').first()
+    await expect(row).toContainText(/failed/i)
+    await expect(row).not.toContainText(/pending|unknown|matching/i)
+    await openRun(page)
+    const panel = page.locator('.runs-detail-panel')
+    const again = panel.getByRole('button', { name: 'Identify Again' })
+    if (at.to_identify === null) {
+      await expect(panel).toContainText(why)
+      await expect(again).toHaveCount(1)
+    } else if (at.to_identify.length === 0) {
+      await expect.soft(panel).toContainText('None of this run’s cards waits for a read now. There is nothing to identify again.')
+      await expect(again).toHaveCount(0)
+    } else {
+      await again.click()
+      await expect(page.locator('.runs-composer-note'), 'the composer opens on everything').toContainText('2 cards of this run in Box 9')
+      await expect(page.locator('.run-quote')).toBeVisible()
+      await page.locator('.run-button-money').click()
+      await expect.poll(() => wire.some((call) => call.path === '/pipeline/identify')).toBe(true)
+      expect((wire.find((call) => call.path === '/pipeline/identify')?.body as Record<string, unknown>).keys).toEqual(at.to_identify)
+    }
+  })
+}
 
 /* Every state a sent, unfinished run draws. `collect` is what its one button does there. */
 const WAITING = { ...CUT_OFF, batched: 2, unsent: 0, answers_pending: true, collectable: true }
@@ -2490,6 +2546,30 @@ for (const state of [
     collect: 'hidden',
     again: 'none',
   },
+  /* Past the keeping time with answers saved, the server offers a finish, which fetches nothing. */
+  {
+    name: 'expired with saved answers that can be finished',
+    over: { answers_expired: true, answers_pending: true, saved_answers: 5, counts: { cards_read: 5, cards_out: 3 }, claim_held: false, collectable: true },
+    says: /^The answers for 5 cards are saved\. 3 cards were sent more than 29 days ago, and their answers are no longer kept\. Finish This Run keeps the saved answers\. It sends nothing new and costs nothing\. The other 3 go back to waiting\.$/,
+    collect: 'hidden',
+    again: 'none',
+    finish: true,
+  },
+  /* A later read took every card of the run, so nothing asks to identify them again. */
+  {
+    name: 'expired with every card read since',
+    over: { answers_expired: true, claim_held: false, to_identify: [] },
+    says: /^These cards were sent more than 29 days ago, and the answers are no longer kept\. None of this run’s cards waits for a read now\.$/,
+    collect: 'hidden',
+    again: 'none',
+  },
+  {
+    name: 'expired with saved answers and the other cards read since',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 5, unsent: 1, claim_held: false, collectable: false, to_identify: [] },
+    says: /^The answers for 5 cards are saved\. 1 card was never sent\. None of this run’s cards waits for a read now\.$/,
+    collect: 'hidden',
+    again: 'none',
+  },
   { name: 'elsewhere', over: { collectable: false, read_elsewhere: true }, says: /A read started on the Mac itself is still going/, collect: 'hidden' },
 ] as const) {
   test(`a sent run in the ${state.name} state says what became of it`, async ({ page }) => {
@@ -2502,6 +2582,14 @@ for (const state of [
     if (state.collect === 'hidden') await expect(collect).toHaveCount(0)
     else if (state.collect === 'busy') await expect(collect).toBeDisabled()
     else await expect(collect).toBeEnabled()
+    if ('finish' in state) {
+      await page.route(/\/pipeline\/runs\/[^/]+\/collect$/, (route) =>
+        route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify(runRow(fields)) }),
+      )
+      const asked = page.waitForRequest(/\/collect$/)
+      await panel.getByRole('button', { name: 'Finish This Run' }).click()
+      expect((await asked).postDataJSON()).toEqual({ confirm: true })
+    }
     if (!('again' in state)) return
     const again = panel.getByRole('button', { name: 'Identify Again' })
     if (state.again === 'none') {
@@ -2579,15 +2667,24 @@ for (const at of [
     cards: 1,
     says: `${UNSURE}press Identify Again. If it is there, do not identify this card again.`,
   },
+  {
+    name: 'once a later read took the card',
+    held: false,
+    cards: 1,
+    to_identify: [] as string[],
+    says: 'The send was not confirmed. None of this run’s cards waits for a read now. The Anthropic console shows whether that send was billed.',
+  },
 ]) {
   test(`an unconfirmed send draws the Identify Again button that its sentence names, ${at.name}`, async ({ page }) => {
-    const unsure = { collected: false, batch_ids: [], phase: 'ready', unconfirmed: at.cards, claim_held: at.held, usage: {} }
+    const unsure = { collected: false, batch_ids: [], phase: 'ready', unconfirmed: at.cards, claim_held: at.held, usage: {}, to_identify: at.to_identify }
     await open(page, { runs: [runRow(unsure)], detail: unsure })
     await openRun(page)
     const panel = page.locator('.runs-detail-panel')
     await expect(panel.getByText(at.says, { exact: true }).filter({ visible: true })).toHaveCount(1)
     const again = panel.getByRole('button', { name: 'Identify Again' })
-    if (at.held) {
+    if ('to_identify' in at) {
+      await expect(again).toHaveCount(0)
+    } else if (at.held) {
       await expect(again).toBeDisabled()
     } else {
       await again.click()
@@ -3863,8 +3960,8 @@ test('a live send says what it is holding, and is NOT offered a release', async 
   await expect(panel).toBeVisible()
   /* THE FIGURE IS THE CARDS, NOT THE ROWS. One claim over fourteen cards and fourteen claims
      over one card each are the same row count and completely different situations. */
-  await expect(panel).toContainText('14 cards locked by 1 send')
-  await expect(panel).toContainText('Cards locked by a running send')
+  await expect(panel).toContainText('14 cards held by 1 send')
+  await expect(panel).toContainText('Cards held by a running send')
   await expect(panel).toContainText('2026-09-12-box3-01')
   /* The row's own pill: the heading says "a running send" too. */
   await expect(panel.getByText('Running', { exact: true })).toBeVisible()
@@ -3879,7 +3976,7 @@ test('a live send says what it is holding, and is NOT offered a release', async 
 test('a send whose holder is gone keeps its cards, says so, and offers the way out', async ({ page }) => {
   await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: '2026-09-12-box7-01' })] })
   const panel = page.locator('.claims')
-  await expect(panel).toContainText('3 cards locked by 1 send')
+  await expect(panel).toContainText('3 cards held by 1 send')
   await expect(panel.getByText('Holder gone')).toBeVisible()
   /* THE SENTENCE HAS TO SAY WHY THE CARDS ARE STILL HELD, because a dead holder looks like a
      bug until you know a killed send has already been billed. */
@@ -3903,7 +4000,7 @@ test('a claim with no send says a release is safe, in singular words for one car
   })
   const panel = page.locator('.claims')
   const notice = panel.locator('.bn-notice')
-  await expect.soft(notice).toContainText('its card stays locked. Nothing was bought for it, so a release is safe.')
+  await expect.soft(notice).toContainText('its card stays held. Nothing was bought for it, so a release is safe.')
   await expect.soft(notice).not.toContainText('billed')
   await expect.soft(notice).not.toContainText('Collect')
   await panel.getByRole('button', { name: /^Release 1 card/ }).click()
@@ -3912,7 +4009,10 @@ test('a claim with no send says a release is safe, in singular words for one car
   /* Nothing was bought for this claim, so the question names no bill. */
   await expect.soft(ask).not.toContainText(/billed/i)
   await ask.getByRole('button', { name: /^Release/ }).click()
-  await expect.soft(page.getByText('no longer locks it. Another send may buy it now.')).toBeVisible()
+  await expect.soft(page.getByText('no longer holds it. Another send may buy it now.')).toBeVisible()
+  /* The list is read again only at the next poll, so the warning is written from the claims still held. */
+  await expect.soft(notice, 'the warning does not say the released card is free').toContainText('The released cards are no longer held.')
+  await expect.soft(notice, 'the warning still calls the released card held').not.toContainText('stays held')
 })
 
 test('with both kinds of claim stuck, the notice and the row say which one is safe', async ({ page }) => {
@@ -4032,9 +4132,9 @@ test('the release names its receipt and confirms, and the page does not move und
   }).toEqual({ panel: beforePanel, shape: beforeShape, rows: beforeRows })
 
   /* THE HEADLINE COUNTS WHAT IS STILL HELD, never the rows on screen — a row kept for its
-     receipt is holding nothing, and counting it would overstate the lock at the one moment
+     receipt is holding nothing, and counting it would overstate what is held at the one moment
      the operator is watching it fall. */
-  await expect(panel).toContainText('14 cards locked by 1 send')
+  await expect(panel).toContainText('14 cards held by 1 send')
 
   const release = wire.filter((call) => call.path.endsWith('/release'))
   expect(release).toHaveLength(1)
@@ -4168,11 +4268,13 @@ for (const failed of [
   { how: 'a lost reply', fault: 'lost' as const, mayHaveWritten: true },
   { how: 'a 500', fault: 500, mayHaveWritten: true },
   { how: 'a 409', fault: 409, mayHaveWritten: false },
+  { how: 'a command that stopped with no reason', answer: { ...RESCUE_CHECK, ok: false, exit_code: 1, reason: null }, mayHaveWritten: true },
 ]) {
   test(`rebind: after ${failed.how}, the notice says only what is known about the write`, async ({ page }) => {
     const wire: Wire[] = []
     await open(page, { detail: { box_former: true, box_bid: 1 } })
-    await rescueStub(page, wire, [RESCUE_CHECK, { fault: failed.fault }, { ...RESCUE_CHECK, already_rescued: 'box3-rescue-01' }])
+    const second = 'answer' in failed ? failed.answer : { fault: failed.fault }
+    await rescueStub(page, wire, [RESCUE_CHECK, second, { ...RESCUE_CHECK, already_rescued: 'box3-rescue-01' }])
     await openRun(page)
     await page.getByRole('button', { name: 'Rebind' }).click()
 
@@ -4188,25 +4290,32 @@ for (const failed of [
     }
     await expect(notice).toBeVisible()
     await expect.soft(notice, 'a write with no answer is said to have written nothing').not.toContainText('nothing was written')
+    await expect.soft(notice, 'a write that may have landed is said not to have run').not.toContainText('did not run')
     await expect.soft(notice).toContainText('The store did not confirm the rebind')
+    if ('answer' in failed) await expect.soft(notice).toContainText('Look for a new run in the list before you press Rebind these cards again.')
     await rebind.click()
     await expect(sheet.getByText(/Already rebound —/), 'the second press does not find the run that was written').toBeVisible()
   })
 }
 
 /* The free check writes nothing and knows nothing of an earlier rebind, which may have landed. */
-test('rebind: a check that fails says the check did not run, and nothing about a rebind', async ({ page }) => {
-  const wire: Wire[] = []
-  await open(page, { detail: { box_former: true, box_bid: 1 } })
-  await rescueStub(page, wire, [{ fault: 500 }])
-  await openRun(page)
-  await page.getByRole('button', { name: 'Rebind' }).click()
+for (const check of [
+  { how: 'fails', answer: { fault: 500 }, says: 'The check did not run' },
+  { how: 'stops with no reason', answer: { ...RESCUE_CHECK, ok: false, exit_code: 1, reason: null }, says: 'The check did not finish' },
+]) {
+  test(`rebind: a check that ${check.how} speaks of the check, and nothing about a rebind`, async ({ page }) => {
+    const wire: Wire[] = []
+    await open(page, { detail: { box_former: true, box_bid: 1 } })
+    await rescueStub(page, wire, [check.answer])
+    await openRun(page)
+    await page.getByRole('button', { name: 'Rebind' }).click()
 
-  const notice = page.locator('.rescue-sheet .bn-notice')
-  await expect(notice).toBeVisible()
-  await expect.soft(notice, 'a failed check speaks of a rebind that did not run').not.toContainText(/rebind did not run|nothing was written/)
-  await expect(notice).toContainText('The check did not run')
-})
+    const notice = page.locator('.rescue-sheet .bn-notice')
+    await expect(notice).toBeVisible()
+    await expect.soft(notice, 'a failed check speaks of a rebind that did not run').not.toContainText(/rebind did not run|nothing was written/i)
+    await expect(notice).toContainText(check.says)
+  })
+}
 
 /* THE SAME FOR A RELEASE: only a refusal says that the claim was not released. */
 for (const failed of [
@@ -4215,14 +4324,15 @@ for (const failed of [
   { how: 'a 409', fault: 409, mayHaveReleased: false },
 ]) {
   test(`release: after ${failed.how}, the toast says only what is known about the claim`, async ({ page }) => {
-    await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: '2026-09-12-box7-01' })] })
+    /* A claim with no run has no name on screen but its row's: the card count and the start time. */
+    await open(page, { claims: [claimRow({ holder_alive: false, cards: 3, run: null })] })
     await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => answerFault(route, { fault: failed.fault }))
     await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/ }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
 
     const said = page.locator('.bn-toast')
     if (!failed.mayHaveReleased) {
-      await expect(said, 'a refused release is not said to be refused').toContainText('That lock was not released')
+      await expect(said, 'a refused release is not said to be refused').toContainText('That claim was not released')
       return
     }
     await expect(said).toBeVisible()
@@ -4230,6 +4340,27 @@ for (const failed of [
       /was not released|nothing was written/,
     )
     await expect(said).toContainText('The store did not confirm the release')
+    const named = /[Tt]he send of 3 cards \(started [^)]+\)/
+    await expect.soft(said, 'the message does not name the send as its row does').toContainText(named)
+    await expect.soft(said, 'the message names a receipt the row never shows').not.toContainText('sub-')
+    await expect.soft(said).toContainText('If its row is gone, those cards are no longer held.')
+
+    /* THE SECOND PRESS IS ANSWERED: released by it, or already released by the first. */
+    const released = failed.fault === 'lost'
+    await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ receipt: 'sub-20260912T090000-aaaaaa', run: null, released, cards: released ? 3 : 0, claims: [] }),
+      }),
+    )
+    await page.locator('.claims').getByRole('button', { name: /^Release 3 cards/ }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+    const answered = said.filter({ hasText: released ? 'Released 3 cards' : 'was already released' })
+    await expect.soft(answered, 'the answered press does not name the send').toContainText(named)
+    /* A dismissed toast keeps its box, marked as leaving, while a newer one stands. */
+    const standing = page.locator('.bn-toast:not([data-leaving])').filter({ hasText: 'did not confirm the release' })
+    await expect(standing, 'the old message stays beside the answer').toHaveCount(0)
   })
 }
 
@@ -4352,7 +4483,11 @@ test('a finished reading is matched with nobody pressing anything', async ({ pag
   await expect(page.locator('.run-row').first()).toContainText('Matching')
 })
 
-test('a match that stopped is the run\'s next step, with one door, and is not asked again by itself', async ({
+for (const at of [
+  { read: 'finished', over: {} },
+  { read: 'still open', over: { phase: 'identify', collected: false, batch_ids: ['msgbatch_a'], counts: { cards_read: 1, cards_out: 1 }, usage: {} } },
+]) {
+test(`a match that stopped is the run's next step, with one door, and is not asked again by itself, its read ${at.read}`, async ({
   page,
 }) => {
   const problem = {
@@ -4361,13 +4496,14 @@ test('a match that stopped is the run\'s next step, with one door, and is not as
     step: 'fetch',
   }
   const wire = await open(page, {
-    runs: [runRow({ match_problem: problem })],
-    detail: { match_problem: problem },
+    runs: [runRow({ ...at.over, match_problem: problem })],
+    detail: { ...at.over, match_problem: problem },
     match: () => ({ ran: true, ok: true, summary: runRow({ phase: 'emit' }) }),
   })
-  /* THE PILL SAYS WHAT IS IN THE WAY, in two words. */
-  await expect(page.locator('.run-row').first()).toContainText('Needs sets')
+  /* THE PILL SAYS WHAT IS IN THE WAY, in two words. An open read's pill counts its cards instead. */
+  if (at.read === 'finished') await expect(page.locator('.run-row').first()).toContainText('Needs sets')
   await openRun(page)
+  if (at.read !== 'finished') await identifyStep(page)
   const notice = page.locator('.run-match-problem')
   await expect(notice).toContainText('Some cards need a set before they can be matched.')
   /* A PROBLEM THAT STANDS IS NOT ASKED AGAIN WITHOUT A PRESS: TCGplayer is asked nothing. */
@@ -4376,6 +4512,7 @@ test('a match that stopped is the run\'s next step, with one door, and is not as
   await expect.poll(() => matchPosts(wire).length).toBe(1)
   expect(matchPosts(wire)[0]?.body).toEqual({ retry: true })
 })
+}
 
 test('a Try again on a stopped match counts as a match that is out, on Home too', async ({ page }) => {
   let release!: () => void
@@ -5389,6 +5526,34 @@ test('a joined free run settles what neither queue holds: second-look total less
   )
 })
 
+for (const at of [
+  {
+    name: 'one card never sent',
+    over: { manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(3), not_sent: ['9/3'] } },
+    says: 'Matched 30 cards free. 2 cards got a second look from the paid read, waiting to be matched. 1 more has no second look yet.',
+  },
+  {
+    name: 'every card given back unanswered',
+    over: { manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(2), left_waiting: ['9/1', '9/2'] } },
+    says: 'Matched 30 cards free. 2 cards have no second look yet.',
+  },
+  {
+    name: 'a held card never sent, once joined',
+    over: {
+      joined: true,
+      counts: joinedCounts({ held: 1, main: 1, parked: 0, out: 1 }),
+      manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(3), not_sent: ['9/3'] },
+    },
+    says: 'Matched 30 cards free. 2 cards got a second look from the paid read: 2 to review. 1 more has no second look yet.',
+  },
+]) {
+  test(`a free run counts apart the cards with no second look, ${at.name}`, async ({ page }) => {
+    await open(page, { detail: at.over })
+    await openFreeRun(page)
+    await expect(page.locator('.runs-detail-panel span.bn-muted', { hasText: 'no second look' })).toHaveText(at.says)
+  })
+}
+
 test('a joined free run whose join wrote no second-look counts ends at the paid read', async ({ page }) => {
   await open(page, {
     detail: {
@@ -5450,6 +5615,521 @@ test('a run of only empty slots says so in one sentence, with no join, file or c
   await expect(page.locator('.runs-detail-side .bn-pill .bn-icon path[d="M5 12l5 5 9-10"]')).toHaveCount(1)
 })
 
+/* ---------------------------------------- every control does what it says, and a run says what it did */
+
+/** A raw line no sentence of the screen would hold, so where it shows says where the raw text is. */
+const RAW = 'batch msgbatch_01RawLine  290470 tokens'
+
+/** The raw text is not on screen until "What the server said" is pressed, and is there once it is. */
+async function expectRawBehindFold(page: Page, scope: string, raw: string) {
+  const shown = page.locator(scope).getByText(raw).locator('visible=true')
+  const fold = page.locator(scope).locator('summary').filter({ hasText: 'What the server said' }).locator('visible=true')
+  await expect(fold.first(), 'there is a closed "What the server said" to open').toBeVisible()
+  await expect(shown, 'the raw text is in plain view').toHaveCount(0)
+  await revealServerSaid(page.locator(scope))
+  await expect(shown.first(), 'the raw text is reachable behind the fold').toBeVisible()
+}
+
+test('the Identify log sits behind What the server said', async ({ page }) => {
+  await open(page, { detail: { console: RAW } })
+  await openFreeRun(page)
+  await expectRawBehindFold(page, '.runs-detail-panel', RAW)
+})
+
+test('what a step printed sits behind What the server said, and a refusal is not explained only by it', async ({ page }) => {
+  await open(page, { detail: { console: '' } })
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: false, exit_code: 1, step: 'join', run: runRow().run, console: RAW, dry_run: true, files: [], summary: runRow() }),
+    }),
+  )
+  await openRun(page)
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await expect(page.locator('.run-result')).toBeVisible()
+  await expect.soft(page.getByText('read it in the step'), 'the toast sends the person to raw output').toHaveCount(0)
+  await expectRawBehindFold(page, '.run-result', RAW)
+})
+
+test('what the preflight printed sits behind What the server said', async ({ page }) => {
+  await open(page, { consoleLead: `${RAW}\n` })
+  await atReading(page)
+  await checkCost(page)
+  await expectRawBehindFold(page, '.runs-composer', RAW)
+})
+
+test('a claim receipt id sits behind What the server said', async ({ page }) => {
+  await open(page, { claims: [claimRow({ holder_alive: false })] })
+  await expect(page.locator('.claims-row')).toHaveCount(1)
+  await expectRawBehindFold(page, '.claims', 'sub-20260912T090000-aaaaaa')
+})
+
+test('a Review count on a joined run closes the Runs sheet over the queue', async ({ page }) => {
+  await open(page, { detail: { joined: true, counts: { cards_in: 40, skus: 30, queued_main: 3, queued_parked: 1 } } })
+  await openRun(page)
+  await page.getByRole('link', { name: 'Answer 3 in the review queue' }).click()
+  await expect(page.locator('.review-runs-sheet'), 'the Runs sheet still covers the queue').toBeHidden()
+})
+
+test('the preview arrows wrap, and never ask for a card before the first', async ({ page }) => {
+  const wire = await open(page)
+  await atReading(page)
+  const offsets = () => wire.filter((row) => row.path === '/pipeline/crop-preview').map((row) => (row.body as { offset?: number }).offset ?? 0)
+  await expect(page.locator('.run-preview-count')).toHaveText(/card 1 of 543/)
+  const asked = offsets().length
+  await page.getByRole('button', { name: 'The card before this one' }).click()
+  await expect.poll(() => offsets().length, 'the press asked for a preview').toBeGreaterThan(asked)
+  /* The last ask is polled: an ask for the card already shown can still arrive after the press. */
+  await expect.poll(() => offsets().at(-1), 'left of the first card is the last card').toBe(542)
+  await page.getByRole('button', { name: 'The card after this one' }).click()
+  await expect(page.locator('.run-preview-count')).toHaveText(/card 1 of 543/)
+})
+
+test('a half-typed Max edge is not sent, and the range is said in plain words', async ({ page }) => {
+  await page.clock.install()
+  const wire = await open(page)
+  await atReading(page)
+  await page.getByRole('button', { name: 'Custom' }).click()
+  const edge = page.getByRole('spinbutton', { name: 'Max edge' })
+  await edge.fill('9')
+  await page.clock.runFor(1000)
+  const composer = page.locator('.runs-composer')
+  await expect(composer, 'the low end of the range is not said').toContainText(/\b256\b/)
+  await expect(composer, 'the high end of the range is not said').toContainText(/\b4,?096\b/)
+  await edge.fill('900')
+  const edges = () => wire.filter((row) => row.path === '/pipeline/crop-preview').map((row) => (row.body as { max_edge: number }).max_edge)
+  await expect.poll(() => edges().at(-1)).toBe(900)
+  expect(edges().filter((value) => value < 256 || value > 4096), 'a Max edge outside 256 to 4096 was sent').toEqual([])
+  /* Typed key by key, so 500 is in the box on the way to 5000. */
+  await edge.fill('')
+  await edge.pressSequentially('5000')
+  await page.clock.runFor(1000)
+  await expect.soft(page.getByRole('button', { name: 'Check cost' }), 'Check cost is offered over 5000').toBeDisabled()
+  const sent = wire.map((row) => (row.body as { max_edge?: number } | null)?.max_edge)
+  expect.soft(sent.filter((value) => value === 500), 'a prefix of the typed number was sent').toEqual([])
+})
+
+test('Join again does not spin the Preview button, and its answer does not claim every card matched', async ({ page }) => {
+  const wire = await open(page)
+  const held = gate()
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
+    wire.push({ method: 'POST', path: new URL(route.request().url()).pathname, body: null })
+    await held.wait
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, exit_code: 0, step: 'join', run: runRow().run, console: 'joined', dry_run: false, files: [], summary: runRow() }),
+    })
+  })
+  await openRun(page)
+  await page.getByRole('button', { name: 'Join again' }).click()
+  await expect.poll(() => wire.filter((row) => row.path.endsWith('/join')).length).toBe(1)
+  try {
+    await expect(page.getByRole('button', { name: 'Preview' }), 'Preview spins for another button').not.toHaveAttribute('data-busy', 'true')
+  } finally {
+    held.open()
+  }
+  /* A match that sent cards to Review or parked them still ends ok. */
+  await expect(page.locator('.run-result .runs-step-lede'), 'the sentence after a match').toHaveText('The match finished. Any card it sent to Review or parked is counted above.')
+})
+
+test('a run with no files draws no Files disclosure', async ({ page }) => {
+  await open(page, { detail: { files: [] } })
+  await openRun(page)
+  await expect(page.locator('.runs-steps')).toBeVisible()
+  await expect(page.locator('.runs-detail-files'), 'Files opens to nothing').toHaveCount(0)
+})
+
+/* The server sends `scope: null` and `box: null` for a run over more than one box. */
+test('a run over no single box is never headed Whole box, and says its card count', async ({ page }) => {
+  const several = { scope: null, box: null, photographed: 12 }
+  await open(page, { runs: [runRow(several)], detail: several })
+  await openRun(page)
+  const head = page.locator('.runs-detail-head')
+  await expect(head).toBeVisible()
+  await expect.soft(head, 'headed Whole box with no scope').not.toContainText('Whole box')
+  /* By element: the head's parts sit side by side, so its joined text puts no space between them. */
+  await expect.soft(head.locator('.bn-eyebrow > span').first(), 'the card count is not said').toHaveText(/^12 cards$/)
+})
+
+/* INTERFACE ASSUMED for the server's answer to a run with no scope box: `boxes`, the number of boxes its cards
+   stand in now, sent where that is more than one. `harness/tests/t7/emit_pricing.py` pins the same name. */
+test('a run whose cards stand in several boxes says how many, in the list and the panel', async ({ page }) => {
+  const spread = { scope: null, box: null, boxes: 2, photographed: 12 }
+  await open(page, { runs: [runRow(spread)], detail: spread })
+  await expect.soft(page.locator('.run-row').first(), 'the list row').toContainText(/\b2 (boxes|drawers)\b/)
+  await expect.soft(page.locator('.run-row').first()).not.toContainText('no box on record')
+  await openRun(page)
+  await expect.soft(page.locator('.runs-detail-h'), 'the panel head').toHaveText(/^2 (boxes|drawers)$/)
+  await expect.soft(page.locator('.runs-detail-head')).not.toContainText('no box on record')
+})
+
+/* INTERFACE ASSUMED: `retired_empty`, the position keys this run's read retired as empty slots.
+   `harness/tests/t7/empty_slot.py` pins the same name. */
+test('a run that retired empty slots says how many and links each to its card on Inventory', async ({ page }) => {
+  await open(page, { detail: { retired_empty: ['9/1', '9/3'] } })
+  await openRun(page)
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel.locator('.runs-steps')).toBeVisible()
+  await expect.soft(panel, 'the panel does not say the cards were retired').toContainText(/\b2\b[^.]*\bretired\b|\bretired\b[^.]*\b2\b/i)
+  await expect(panel.locator('a[href^="#/inventory?box=9"]').locator('visible=true'), 'one link for each retired card').toHaveCount(2)
+})
+
+test('control: a run that retired nothing says nothing about retired cards', async ({ page }) => {
+  await open(page, { detail: { retired_empty: [] } })
+  await openRun(page)
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel.locator('.runs-steps')).toBeVisible()
+  await expect(panel).not.toContainText(/retired/i)
+  await expect(panel.locator('a[href^="#/inventory?box="]')).toHaveCount(0)
+})
+
+test('the line over the run list names a picked run and game in words, never by id or key', async ({ page }) => {
+  await open(page)
+  await page.route(/\/games$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ games: [{ key: 'riftbound', display: 'Riftbound' }] }) }),
+  )
+  await openComposer(page)
+  await page.locator('.runs-starts').getByRole('button', { name: /previous run/i }).click()
+  await page.locator('.bn-pick', { hasText: 'Run' }).first().click()
+  await page.getByRole('listbox', { name: 'Run' }).getByRole('option', { name: /Box 9/ }).click()
+  await page.locator('.bn-pick', { hasText: 'Game' }).click()
+  await page.getByRole('listbox', { name: 'Game' }).getByRole('option', { name: 'Riftbound' }).click()
+  const line = page.locator('.runs-scope')
+  await expect(line).toContainText(/the cards of/i)
+  await expect.soft(line, 'the raw run id').not.toContainText('2026-08-24-box9-01')
+  await expect.soft(line, 'the box of the picked run').toContainText('Box 9')
+  await expect.soft(line, 'the raw game key').not.toContainText('riftbound')
+  await expect.soft(line, 'the game by its name').toContainText('Riftbound')
+})
+
+test('a games read that failed is said, or asked again when the dialog opens again', async ({ page }) => {
+  await open(page)
+  let asked = 0
+  await page.route(/\/games$/, (route) => {
+    asked += 1
+    return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The server said no.' } }) })
+  })
+  await openComposer(page)
+  await expect.poll(() => asked).toBeGreaterThan(0)
+  const before = asked
+  const said = page.locator('.runs-composer').getByText(/games?\b[^.]*(could not|did not|not be read)/i)
+  if ((await said.count()) > 0) return
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.runs-composer')).toBeHidden()
+  /* Not `openComposer`: a reopened dialog keeps its quote's stage, so that helper's wait does not apply. */
+  await page.locator('.runs-actions').getByRole('button', { name: /^Identify/ }).click()
+  await expect(page.locator('.runs-composer')).toBeVisible()
+  await expect.poll(() => asked, 'no word of the failed games read, and it is not asked again').toBeGreaterThan(before)
+})
+
+test('a scope that could not be read says so beside Fetch, with Try again', async ({ page }) => {
+  await open(page)
+  let fail = true
+  await page.route(/\/pipeline\/runs\/[^/]+\/scope/, (route) =>
+    fail
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The server said no.' } }) })
+      : route.fallback(),
+  )
+  await openRun(page)
+  await expect(fetchButton(page)).toBeVisible()
+  const again = page.locator('.runs-detail-panel').getByRole('button', { name: /try again/i })
+  await expect(again, 'the sentence vanished with no word and no way to ask again').toBeVisible()
+  fail = false
+  await again.click()
+  await expect(page.locator('.run-scope-says')).toContainText('Will ask TCGplayer for')
+})
+
+test('a Copy the clipboard refuses says so', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('refused')) }, configurable: true })
+  })
+  await open(page, { detail: { console: RAW } })
+  await openFreeRun(page)
+  await revealServerSaid(page.locator('.runs-detail-panel'))
+  const well = page.locator('.runs-detail-panel .runslog').first()
+  await well.getByRole('button', { name: /^Copy/ }).click()
+  await expect
+    .poll(() => well.evaluate((el) => el.outerHTML), { message: 'the refused Copy says nothing' })
+    .toMatch(/could ?n[o']t|not copied|copy failed|refused/i)
+})
+
+test('a step answered after the person moved on draws nothing on the run now open', async ({ page }) => {
+  const first = runRow({ run: '2026-08-24-box9-01' })
+  const second = runRow({ run: '2026-08-24-box12-01', box: 12, box_name: 'codes', scope: { box: 12, whole_box: true, cards: null } })
+  await open(page, { runs: [first, second] })
+  await answerRuns(page, { [first.run]: detailOf(first), [second.run]: detailOf(second) }, () => undefined)
+  const held = gate()
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
+    await held.wait
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, exit_code: 0, step: 'join', run: first.run, console: RAW, dry_run: true, files: [], summary: first }),
+    })
+  })
+  await page.locator(`.run-row[title="${first.run}"]`).click()
+  await expectLive(page, 'Box 9')
+  const asked = page.waitForRequest(/\/join$/)
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await asked
+  await page.locator(`.run-row[title="${second.run}"]`).click()
+  await expectLive(page, 'codes')
+  held.open()
+  await expect(page.getByText(/Match finished/).first(), 'the answer landed').toBeVisible()
+  await expect(page.locator('.run-result'), 'the other run’s result is drawn on this run').toHaveCount(0)
+})
+
+/* The route's own answer while another caller holds the run's match lock (`do_run_match`). */
+test('a Try again while that match is already running says so', async ({ page }) => {
+  const { wire } = await openStoppedMatch(page, {
+    match: () => ({ ran: false, reason: 'running', summary: runRow({ match_problem: STOPPED_MATCH }) }),
+  })
+  await page.locator('.run-match-problem').getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => matchPosts(wire).length).toBe(1)
+  await expect(page.getByText(/already|still (running|matching|being matched)/i).first(), 'the press did nothing and said nothing').toBeVisible()
+  await expect(page.getByText('The next step is on the run.')).toHaveCount(0)
+})
+
+test('an automatic match that got no answer never reads Matching, and is asked again', async ({ page }) => {
+  await page.clock.install()
+  let answers = false
+  await open(page)
+  let posts = 0
+  await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
+    posts += 1
+    return answers
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ran: true, ok: true, summary: runRow({ phase: 'emit' }) }) })
+      : route.abort()
+  })
+  /* The route above is newer than the page's first ask, so load again with it in place. */
+  await page.reload()
+  await expect.poll(() => posts, 'the match was asked with nobody pressing').toBeGreaterThan(0)
+  const row = page.locator('.run-row').first()
+  await expect(row, 'the row reads Matching while nothing runs').not.toContainText('Matching')
+  const before = posts
+  answers = true
+  await page.clock.runFor(65_000)
+  await expect.poll(() => posts, 'the match that got no answer was never asked again').toBeGreaterThan(before)
+})
+
+/* ---------------------------------------------------- a run says what a press came to */
+
+const stepBody = (over: Record<string, unknown>) =>
+  JSON.stringify({ ok: false, exit_code: 1, step: 'join', run: runRow().run, console: 'the report', dry_run: false, files: [], summary: runRow(), ...over })
+
+test('a compare that ran and found differences is not said to have failed', async ({ page }) => {
+  await open(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/reconcile$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: stepBody({ step: 'reconcile', differences: true, sentence: null }) }),
+  )
+  await openRun(page)
+  await page.locator('.runs-step-head', { hasText: 'Compare' }).click()
+  await page
+    .locator('.runs-step', { hasText: 'For a file you uploaded by hand' })
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'staged.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') })
+  const result = page.locator('.run-result')
+  await expect(result).toBeVisible()
+  await expect.soft(result.locator('.runs-step-lede'), 'the sentence').toContainText(/ran and found differences/)
+  await expect.soft(result, 'a compare that ran reads as one that did not').not.toContainText(/did not finish|refused/)
+  await expect.soft(page.getByText('Compare found differences').last(), 'the toast').toBeVisible()
+  await expect.soft(page.getByText('Compare refused'), 'the toast calls it refused').toHaveCount(0)
+})
+
+const PRICES_SENTENCE = 'Typed prices are missing. See Pricing.'
+
+for (const press of [
+  { name: 'Match', said: /Match did not finish\./ },
+  { name: 'Preview', said: /The preview did not run\./ },
+]) {
+  test(`a refused ${press.name} says the server's own sentence in plain view`, async ({ page }) => {
+    const wire = await open(page)
+    await routeFetch(page, wire, { status: 200, body: fetchedBody() })
+    await page.route(/\/pipeline\/runs\/[^/]+\/join$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: stepBody({ sentence: PRICES_SENTENCE, dry_run: press.name === 'Preview' }) }),
+    )
+    await openRun(page)
+    await (press.name === 'Preview' ? page.getByRole('button', { name: 'Preview' }) : fetchButton(page)).click()
+    const said = page.locator('.run-result .runs-step-lede')
+    await expect(said).toContainText(press.said)
+    await expect.soft(said, 'the sentence that names Pricing is hidden').toContainText(PRICES_SENTENCE)
+    await expect.soft(said, 'a press that refuses the same way again is asked for').not.toContainText(/press it again/i)
+  })
+}
+
+for (const end of [
+  { name: 'refused', status: 409, body: { error: { code: 'run_busy', message: 'The server said no.' } } },
+  { name: 'cut off by a restart', status: 200, body: { ran: false, reason: 'cut_off' } },
+  { name: 'failed by the server', status: 503, body: { error: { code: 'store_unavailable', message: 'The server said no.' } } },
+]) {
+  test(`a Try again that is ${end.name} leaves the run reading Not matched`, async ({ page }) => {
+    await open(page)
+    let posts = 0
+    await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
+      posts += 1
+      /* The first ask is the one with nobody pressing, and it gets no answer. */
+      const answer = posts === 1 ? { status: 503, body: { error: { code: 'store_unavailable', message: 'The server said no.' } } } : end
+      return route.fulfill({ status: answer.status, contentType: 'application/json', body: JSON.stringify(answer.body) })
+    })
+    await page.reload()
+    const row = page.locator('.run-row').first()
+    await expect(row).toContainText('Not matched')
+    await openRun(page)
+    const notice = page.locator('.run-match-problem')
+    const before = posts
+    await notice.getByRole('button', { name: 'Try again' }).click()
+    await expect.poll(() => posts, 'the press reached the server').toBeGreaterThan(before)
+    await expect(row, 'the row reads Matching while nothing runs').toContainText('Not matched')
+    await expect.soft(notice, 'the notice that says it was not matched is gone').toContainText('not matched')
+    if (end.name === 'cut off by a restart') {
+      await expect.soft(page.getByText('The match stopped before it finished').first(), 'the press said nothing').toBeVisible()
+    }
+  })
+}
+
+const SAID_NO = { error: { code: 'run_busy', message: 'The server said no.' } }
+
+for (const late of [
+  /* Each press is made on a run of another kind, because the toast names each kind its own way. */
+  {
+    press: 'Preview',
+    path: 'join',
+    status: 409,
+    said: /The preview did not run/,
+    ran: { run: '2026-08-24-match-sweep-1' },
+    heading: 'Free reader run',
+    named: /It ran on a free reader run, which is not open now\./,
+  },
+  {
+    press: 'fetch',
+    path: 'export',
+    status: 409,
+    said: /The fetch did not run/,
+    ran: { run: '2026-08-24-box9-01', box: null, scope: null, boxes: 2 },
+    heading: '2 boxes',
+    named: /It ran on a run over 2 boxes, which is not open now\./,
+  },
+  {
+    press: 'match after its fetch',
+    path: 'join',
+    status: 503,
+    said: /did not confirm the match/,
+    ran: { run: '2026-08-24-box9-01' },
+    heading: 'Box 9',
+    named: /It ran on Box 9, which is not open now\./,
+  },
+]) {
+  test(`a ${late.press} that fails after another run is opened is said, and names its run`, async ({ page }) => {
+    const first = runRow({ ...late.ran, created_at: '2026-08-24T14:05:00Z' })
+    const second = runRow({ run: '2026-08-24-box12-01', box: 12, box_name: 'codes', scope: { box: 12, whole_box: true, cards: null } })
+    const wire = await open(page, { runs: [first, second] })
+    await routeFetch(page, wire, { status: 200, body: fetchedBody() })
+    await answerRuns(page, { [first.run]: detailOf(first), [second.run]: detailOf(second) }, () => undefined)
+    const held = gate()
+    await page.route(new RegExp(`/pipeline/runs/[^/]+/${late.path}$`), async (route) => {
+      await held.wait
+      await route.fulfill({ status: late.status, contentType: 'application/json', body: JSON.stringify(SAID_NO) })
+    })
+    await page.locator(`.run-row[title="${first.run}"]`).click()
+    await expectLive(page, late.heading)
+    const asked = page.waitForRequest(new RegExp(`/${late.path}$`))
+    await (late.press === 'Preview' ? page.getByRole('button', { name: 'Preview' }) : fetchButton(page)).click()
+    await asked
+    await page.locator(`.run-row[title="${second.run}"]`).click()
+    await expectLive(page, 'codes')
+    held.open()
+    await expect(page.getByText(late.said).first(), 'the failure is said nowhere').toBeVisible()
+    await expect.soft(page.getByText(late.named).first(), 'the run it ran on').toBeVisible()
+    /* The browser runs in America/Chicago (playwright.config.ts), so 14:05 UTC reads 9:05 AM. */
+    await expect.soft(page.getByText(/That run started Aug 24, 2026 at 9:05\s+AM\./).first(), 'when that run started').toBeVisible()
+    await expect.soft(page.locator('.run-result'), 'the other run’s failure is drawn on this run').toHaveCount(0)
+  })
+}
+
+/** Submission records the store cannot read, answered as the server answers them: a release takes the row off the
+ *  list and a restore puts it back. -> the writes the page sent. */
+async function stuckRecords(page: Page, holders: boolean[], lost: readonly string[] = []) {
+  const rows = holders.map((holder_alive, at) => ({ key: `bad-${at + 1}`, run: null, started_at: '2026-09-12T09:00:00+00:00', holder_alive }))
+  const gone = new Set<string>()
+  const writes: { path: string; body: unknown }[] = []
+  await open(page)
+  const answer = () =>
+    JSON.stringify({ claims: [], counts: { claims: 0, keys: 0, stale: 0 }, unreadable: rows.filter((row) => !gone.has(row.key)) })
+  await page.route(/\/pipeline\/submissions$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: answer() }))
+  await page.route(/\/pipeline\/submissions\/unreadable\/[^/]+\/(release|restore)$/, (route) => {
+    const [, key, verb] = new URL(route.request().url()).pathname.match(/unreadable\/([^/]+)\/(release|restore)$/) ?? []
+    writes.push({ path: `${key}/${verb}`, body: route.request().postDataJSON() })
+    if (verb === 'release') gone.add(key ?? '')
+    else gone.delete(key ?? '')
+    /* A lost reply: the write landed, and its answer never arrives. */
+    if (lost.includes(verb ?? '')) return route.abort('connectionreset')
+    return route.fulfill({ status: 200, contentType: 'application/json', body: answer() })
+  })
+  await page.reload()
+  await expect(page.locator('.claims')).toBeVisible()
+  return writes
+}
+
+async function releaseFirstRecord(page: Page) {
+  await page.locator('.claims').getByRole('button', { name: 'Release this record' }).first().click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release the Record' }).click()
+  await expect(page.locator('.claims').getByText('Record released')).toBeVisible()
+}
+
+test('an unreadable send record is released on a confirm, put back by Undo, and not called stuck between', async ({ page }) => {
+  const writes = await stuckRecords(page, [false])
+  const panel = page.locator('.claims')
+  const heading = panel.locator('#claims-heading')
+  await expect(heading).toHaveText('A send is stuck')
+  await releaseFirstRecord(page)
+  expect(writes).toEqual([{ path: 'bad-1/release', body: { confirm: true } }])
+  await expect.soft(heading, 'headed stuck after the only record was released').toHaveText('No send is stuck')
+  await expect.soft(panel).toContainText('Sending is open again.')
+  await panel.getByRole('button', { name: 'Undo' }).click()
+  await expect.soft(panel.getByRole('button', { name: 'Release this record' }), 'the record is back').toHaveCount(1)
+  await expect.soft(heading).toHaveText('A send is stuck')
+  expect(writes.map((write) => write.path), 'Undo restores the record').toEqual(['bad-1/release', 'bad-1/restore'])
+})
+
+test('a release with no answer that landed still offers Undo', async ({ page }) => {
+  const writes = await stuckRecords(page, [false], ['release'])
+  const panel = page.locator('.claims')
+  await panel.getByRole('button', { name: 'Release this record' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release the Record' }).click()
+  await expect(page.locator('.bn-toast').filter({ hasText: 'did not confirm' })).toBeVisible()
+  await panel.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => writes.map((write) => write.path)).toEqual(['bad-1/release', 'bad-1/restore'])
+})
+
+test('an Undo with no answer that landed shows the record it put back', async ({ page }) => {
+  await stuckRecords(page, [false], ['restore'])
+  const panel = page.locator('.claims')
+  await releaseFirstRecord(page)
+  await panel.getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('.bn-toast').filter({ hasText: 'did not confirm' })).toBeVisible()
+  await expect.soft(panel.getByRole('button', { name: 'Release this record' }), 'the restored record is hidden').toHaveCount(1)
+  await expect.soft(panel.locator('#claims-heading'), 'sending is called open while it is refused').toHaveText('A send is stuck')
+  await expect.soft(panel.getByRole('button', { name: 'Undo' }), 'Undo stays for a record that is listed').toHaveCount(0)
+})
+
+test('releasing one of two unreadable records does not say sending is open', async ({ page }) => {
+  await stuckRecords(page, [false, false])
+  const panel = page.locator('.claims')
+  await releaseFirstRecord(page)
+  await expect.soft(panel, 'sending is called open with a record still unreadable').not.toContainText('Sending is open again')
+  await expect.soft(panel).toContainText('sending stays stopped')
+  await expect.soft(panel.locator('#claims-heading')).toHaveText('A send is stuck')
+})
+
+test('an unreadable record whose send still runs is offered no release', async ({ page }) => {
+  await stuckRecords(page, [true])
+  const panel = page.locator('.claims')
+  await expect(panel).toContainText('cannot be read')
+  await expect.soft(panel.getByRole('button', { name: /Release/ }), 'a running send is offered a release').toHaveCount(0)
+  await expect.soft(panel).toContainText('It is still running, so wait for it to stop.')
+})
 /* THE LIST'S OWN ERROR BANNER BELONGS TO THE OUTAGE: a good read takes it down, and the next outage puts it
    back. A refused press is a different banner, and a good read of the list leaves it. */
 /** A server restart under an open live run: the list read, the run's own read and `/status` all get no answer.

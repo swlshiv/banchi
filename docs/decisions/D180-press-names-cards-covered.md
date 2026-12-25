@@ -107,7 +107,7 @@ Its re-consent rule stands. A tick list that survives a deliberate choice is a f
 
 ### D65 and D76 hold, and the denominator changes
 
-The export-scope argument is untouched, and so is the unanimity rule. A hint narrows only when every card of that game carries one and every hint resolves. The denominator changes. It was the cards in the drawer. It is now the cards being joined. D170 already guards the widening this would otherwise have worried about. An unhinted Pokemon card refuses the fetch with the width on it, because that category is 903 KB from `MAX_BYTES`.
+The export-scope argument is untouched, and so is the unanimity rule. A hint narrows only when every card of that game carries one and every hint resolves. The denominator changes. It was the cards in the drawer. It is now the cards being joined. D170 already guards the widening this would otherwise have worried about. An unhinted Pokemon card refuses the fetch with the width on it, because that category is 137x the one set.
 
 ### `_busy_run` is deleted
 
