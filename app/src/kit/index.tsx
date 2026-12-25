@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type {
   ButtonHTMLAttributes, CSSProperties, ReactNode, Ref,
   FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, TouchEvent as ReactTouchEvent,
@@ -863,6 +863,11 @@ export function EmptyState({
 }
 
 /* ---- Notice ---------------------------------------------------------------------------- */
+/** Inside this, the server's words open as a named region that takes the focus, so the keyboard scrolls them. A surface
+ *  that sticks to the window needs it, because page scroll does not bring the end of a long answer into view. The
+ *  surface's own stylesheet gives the region its height (`app/src/Pricing.css` `.pricing-bar`). */
+export const SaidRegion = createContext(false)
+
 /** THE ONE CLOSED "What the server said" (D269): the only place raw machine text may stand, closed until pressed.
  *  `Notice` draws it for its `code` and `detail`, and a notice whose failure belongs to one line of its body draws
  *  it in that line. A command's log or a receipt id outside a notice passes itself as `children`, with
@@ -880,6 +885,7 @@ export function ServerSaid({
   readonly className?: string
   readonly onToggle?: (open: boolean) => void
 }) {
+  const region = useContext(SaidRegion)
   if (!code && !detail && !children) return null
   return (
     <details
@@ -889,7 +895,7 @@ export function ServerSaid({
       <summary>What the server said</summary>
       {children}
       {code || detail ? (
-        <div className="bn-notice-said-body">
+        <div className="bn-notice-said-body" {...(region ? { role: 'region', 'aria-label': 'What the server said', tabIndex: 0 } : {})}>
           {detail ? <div>{detail}</div> : null}
           {code ? <code className="bn-notice-code">{code}</code> : null}
         </div>
@@ -1735,7 +1741,7 @@ export type { OverlayLayerOptions } from './overlay'
    Screens import these from here, never from `./data` or `./sheets` directly. */
 export {
   Money, MONEY_CLASS, Count, FilterCount, PickPanel, Select, FilterChips, ClearAll, SortControl, StatusBadge, STATUS_TONES, CardLine, CardThumb, BoxLabel, Sep,
-  ProductLink, OrderLink, Location, boxesMostRecentFirst,
+  ProductLink, OrderLink, Location, boxesMostRecentFirst, countText,
 } from './data'
 export type {
   BoxRecency, StatusKind, StatusTone, CardThumbSize, PickOption, FilterFacet, FilterValue, SortOption, SortValue,
