@@ -2857,14 +2857,14 @@ export type LiveListing = {
   source: 'Rule' | 'Live' | 'Suggested'
   reason: string
   /** The tick the owner pressed on this suggestion, kept by the server: `true` or `false` while the kept tick
-   *  still holds against today's suggested price, `null` (or absent, on a bundle that predates it) when none
+   *  still holds against today's suggested and asking prices, `null` (or absent, on a bundle that predates it) when none
    *  does and the group's own start applies. */
   ticked?: boolean | null
 }
 
-/** What `POST /pricing/ticks` keeps, per SKU: the suggested price the press was made against, the press, and
- *  the group the row sat in when it was pressed (a tick holds only while the row is still in that group). */
-export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, 'at_rule'> }
+/** What `POST /pricing/ticks` keeps, per SKU: the suggested and asking prices the press was made against, the press,
+ *  and the group the row sat in when it was pressed (a tick holds only while the row is still in that group). */
+export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, 'at_rule'>; asking?: string }
 
 /** WHICH DRAWER THIS RUN'S CARDS TURNED OUT TO BE IN — derived from the cards, never from the
  *  path, and `null` on the run where they are in more than one.
@@ -4952,7 +4952,8 @@ export type SendSummary = {
     export: string
     found: number
     expected: number
-    missing: { sku: string; name: string; sent: number; found: number }[]
+    /** `offered_elsewhere`: another receipt of the card offers the Take Back first. */
+    missing: { sku: string; name: string; sent: number; found: number; offered_elsewhere?: boolean }[]
   } | null
   trimmed: SendTrim[]
   /** Cards the run held that the store no longer has, by last-known name: skipped, not sent. */
@@ -4976,6 +4977,9 @@ export type SendSummary = {
   held: boolean
   /** Copies "Take them back" would return now. 0 until a live check has run past the wait. */
   takeable: number
+  /** Those copies by card. A card here may read as all found on this receipt: the copies short are
+   *  then another send's. */
+  offered?: { sku: string; name: string; copies: number }[]
   /** Copies the check counts as sold because they sit in shipped orders with no pull recorded here,
    *  and those orders: `names` is the cards on each. Absent where none. */
   sold_unpulled?: number
@@ -4988,7 +4992,8 @@ export type SendSummary = {
   taken_back_at: string | null
   /** What a TAKEN-BACK receipt still warns about, until the owner dismisses it: `staged`, an
    *  upload that may still wait in TCGplayer's Staged list; `old_file`, a downloaded file still
-   *  on the Mac. Either, published or uploaded now, would list the copies twice. */
+   *  on the Mac. Either, published or uploaded now, would list the copies twice. A `download` that
+   *  reads `staged` may do both. */
   warning: 'staged' | 'old_file' | 'rolled_back' | null
 }
 
