@@ -8192,6 +8192,8 @@ def do_product_realized(sku: str) -> dict:
         "configured": True,
         "file": os.path.basename(path),
         "product_id": product_id,
+        # With no saved market no sale is matched, so the screen must not say the file holds none.
+        "no_saved_market": not buckets,
         "left_out": left_out,
         **realized.compare(mine, buckets, condition),
     }

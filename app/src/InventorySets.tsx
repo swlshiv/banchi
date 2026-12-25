@@ -52,9 +52,11 @@ function qtyOf(cards: readonly SetGroupCard[]): number {
  *  `qParam` — which lands on whichever box the search finds a match in, exactly as
  *  typing the name would. The card's own name is what a person reads at the drawer, so
  *  it is the first choice; the SKU and the composed number are what is left when even
- *  that is blank. */
-function openInWalk(card: SetGroupCard): void {
+ *  that is blank. `onOpenCard` hears the card the walk is aimed at, so the screen can bring its
+ *  row into view. */
+function openInWalk(card: SetGroupCard, onOpenCard: (cid: string) => void): void {
   if (card.box !== null) {
+    if (card.cid !== null) onOpenCard(card.cid)
     patchViewQuery({ view: null, set: null, master: null, box: String(card.box), card: card.cid })
     return
   }
@@ -93,10 +95,10 @@ function SetCardImage({ url }: { readonly url: string | null }) {
 /** One tile — the image, then the composed number, the name, the copy count and the market
  *  price. NO LOCATION: the owner's own ruling, 2026-09-26 — a box or a shelf is what opening
  *  the card answers, never what the tile itself says. */
-function SetCardTile({ card, market, claim }: { readonly card: SetGroupCard; readonly market: string | null; readonly claim: CopyClaim | null }) {
+function SetCardTile({ card, market, claim, onOpenCard }: { readonly card: SetGroupCard; readonly market: string | null; readonly claim: CopyClaim | null; readonly onOpenCard: (cid: string) => void }) {
   const mark = markOf(card)
   return (
-    <button type="button" className="sets-tile" onClick={() => openInWalk(card)}>
+    <button type="button" className="sets-tile" onClick={() => openInWalk(card, onOpenCard)}>
       <SetCardImage url={card.image_url} />
       {/* THE MARK HAS ITS OWN LINE, THE HEIGHT OF A PILL, ON EVERY TILE: a tile with no mark keeps
           the empty line, so a tile's height never depends on its mark (D313). */}
@@ -153,12 +155,15 @@ export function InventorySets({
   reloadToken = 0,
   wanted,
   ordersUnread,
+  onOpenCard,
 }: {
   readonly reloadToken?: number
   /** What the open orders still owe, by SKU. */
   readonly wanted: ReadonlyMap<string, CopyClaim>
   /** The orders could not be read, so no tile is known to be free. */
   readonly ordersUnread: OrdersUnread | null
+  /** A tile was pressed: the card the walk is about to open on. */
+  readonly onOpenCard: (cid: string) => void
 }) {
   const [report, setReport] = useState<Awaited<ReturnType<typeof getInventorySets>> | null>(null)
   const [failure, setFailure] = useState<Failure | null>(null)
@@ -349,6 +354,7 @@ export function InventorySets({
                   card={card}
                   market={card.sku === null ? null : prices[card.sku]?.market ?? null}
                   claim={card.sku === null || card.qty === 0 ? null : (wanted.get(card.sku) ?? null)}
+                  onOpenCard={onOpenCard}
                 />
               ))
             )}
