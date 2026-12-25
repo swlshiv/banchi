@@ -4805,7 +4805,7 @@ def _departed_places(inventory: master.Inventory, box: int, cards: Sequence[mast
 
 def _with_name(card: master.Card, place: str) -> str:
     """A card as a refusal names it: where it stands or stood, and its name where it has one."""
-    return f"{place} ({card.name})" if card.name else place
+    return f"{card.name} at {place}" if card.name else place
 
 
 def _said_blockers(
