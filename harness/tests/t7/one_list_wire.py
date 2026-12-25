@@ -2244,11 +2244,13 @@ def check_send_long_refusals_give_a_count(checks: Checks) -> None:
         checks.equal(code, want, f"control, {label}: refused for this reason")
         checks.ok(re.search(r"\b200\b", said) is not None, f"{label}: the refusal gives the count", said[:200])
         checks.ok(1 <= len(named) <= 10, f"{label}: it names a few cards, not every one", f"{len(named)} named")
+        checks.ok("suggested" not in said, f"{label}: a price he typed is not called suggested", said[:200])
 
     with _case(checks, "send: 200 stale readings"):
         drawn = SimpleNamespace(readings=SimpleNamespace(entries={
             sku: Reading("2.00", _yesterday_at(), "live-x.csv", KIND_LIVE, names[sku]) for sku in skus}))
-        payload = {"runs": [], "prices": [{"sku": sku, "price": "2.00", "was": "2.00", "source": "suggested"} for sku in skus]}
+        # Typed rows: a press with no run checks them too.
+        payload = {"runs": [], "prices": [{"sku": sku, "price": "2.00", "was": "2.00"} for sku in skus]}
         judge("stale readings", lambda: send_routes._refuse_stale_readings(payload, drawn, "sent"), "readings_stale")
     with run_folder() as run, isolated_home(run), _case(checks, "send: 200 prices past the limit"):
         source = tcgcsv.read_export(FIXTURE_EXPORT)
