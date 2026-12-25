@@ -3,6 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { pick, runRow } from './routeFixtures'
+import { setViewport } from './phoneSwitch'
 
 import type { OrderRow, OrdersPayload, ResolvedLine, ResolvedOrder } from '../src/types'
 
@@ -1291,14 +1292,28 @@ test('each run is dated by when it was made, not by the last save of its file', 
   await expect(meta.nth(1)).toContainText(/Sep 0?2\b|\b2 Sep/)
 })
 
+/** The lines behind the standing line that run past their own box, where an ellipsis hides them and a thumb cannot
+ *  reach the hover title. */
+const cutLines = (page: Page) =>
+  page.locator('.home-standing-behind-lab').evaluateAll((labels) =>
+    labels
+      .filter((label) => {
+        const box = label.closest('p')!.getBoundingClientRect()
+        return [...label.getClientRects()].some((r) => r.right > box.right + 1 || r.bottom > box.bottom + 1)
+      })
+      .map((label) => label.textContent),
+  )
+
 /* A refused run list is said with its press, whatever leads the line. On the second read the first list landed, the
  * match ended, and the old list is still in hand, so the line must not rank on it. */
-for (const [which, lead] of [
-  ['second', 'nothing'],
-  ['second', 'copies to send'],
-  ['first', 'copies to send'],
+for (const [which, lead, prices] of [
+  ['second', 'nothing', 'read'],
+  ['second', 'copies to send', 'read'],
+  ['first', 'copies to send', 'read'],
+  ['first', 'copies to send', 'unread'],
 ] as const) {
-  test(`a ${which} read of the run list that fails is said as unread, with ${lead} leading, and Try Again reads it again`, async ({ page }) => {
+  const also = prices === 'unread' ? ' and the typed prices unread too' : ''
+  test(`a ${which} read of the run list that fails is said as unread, with ${lead} leading${also}, and Try Again reads it again`, async ({ page }) => {
     let matched = false
     let mended = false
     await page.route(/\/orders$/, (route) => json(route, emptyOrders))
@@ -1312,13 +1327,25 @@ for (const [which, lead] of [
       matched = true
       return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
     })
+    if (prices === 'unread')
+      await page.route(
+        (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+        (route) => (mended ? route.fallback() : route.fulfill(REFUSED)),
+      )
     await page.goto('/#/')
     const said = page.locator('.home-standing')
     if (lead === 'copies to send') await expect(said).toContainText('send 2 copies')
     await expect(said, 'the failed read of the run list is not said').toContainText(/run list could not be read/i)
+    if (prices === 'unread') await expect(said, 'the failed read of the typed prices is not said').toContainText(/typed prices could not be read/i)
+    for (const width of [820, 1440]) {
+      await setViewport(page, { width, height: 1000 })
+      await expect.poll(() => cutLines(page), { message: `at ${width} wide a line behind the standing line is cut` }).toEqual([])
+      await expect(said.getByRole('button', { name: 'Try Again' }), `at ${width} wide Try Again is not on screen`).toBeInViewport()
+    }
     mended = true
     await said.getByRole('button', { name: 'Try Again' }).click()
     await expect(said, 'Try Again did not read the run list again').not.toContainText(/run list/i)
+    await expect(said, 'Try Again left a read unread').not.toContainText(/could not be read/i)
     await expect(said).toContainText(lead === 'copies to send' ? 'send 2 copies' : 'Clear')
   })
 }
