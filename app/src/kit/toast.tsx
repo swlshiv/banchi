@@ -191,8 +191,9 @@ export type ToastLineState = {
 
 /** A line inside a toast that changes in place. Every state sits in one grid cell and only
  *  `current` shows, so the toast has its tallest state's box from the first paint and nothing
- *  under it moves when the words change (D313). */
-export function ToastLine({ current, states }: { readonly current: string; readonly states: Readonly<Record<string, ToastLineState>> }) {
+ *  under it moves when the words change (D313). `press` is one press under every state: the same
+ *  element throughout, so a press begun while one state shows still lands when another does. */
+export function ToastLine({ current, states, press }: { readonly current: string; readonly states: Readonly<Record<string, ToastLineState>>; readonly press?: ReactNode }) {
   return (
     <div className="bn-toast-line">
       {Object.entries(states).map(([key, state]) => (
@@ -204,6 +205,7 @@ export function ToastLine({ current, states }: { readonly current: string; reado
           {state.press}
         </div>
       ))}
+      {press}
     </div>
   )
 }

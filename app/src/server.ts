@@ -1102,8 +1102,8 @@ export function writeMark(): number | null {
   return writesOut > 0 ? null : writeGen
 }
 
-/** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, and it
- *  is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
+/** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, holds
+ *  no unload, and is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
 function request(path: string, init?: RequestInit, reads = false, asFile = false): Promise<unknown> {
   if (DEMO) return send(path, init)
   const method = init?.method?.toUpperCase() ?? 'GET'
@@ -1364,11 +1364,15 @@ export async function getInventoryCopies(
   skus: readonly string[],
   captures: readonly string[] = [],
 ): Promise<Pick<Inventory, 'cards' | 'listings'>> {
-  return (await request('/inventory/copies', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(captures.length === 0 ? { skus } : { skus, captures }),
-  })) as Pick<Inventory, 'cards' | 'listings'>
+  return (await request(
+    '/inventory/copies',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(captures.length === 0 ? { skus } : { skus, captures }),
+    },
+    true,
+  )) as Pick<Inventory, 'cards' | 'listings'>
 }
 
 /**
@@ -2721,22 +2725,22 @@ export async function releaseBoxListings(box: number): Promise<ListingReleaseRes
  * screen and the figure in the run's log are the same string produced by the same code.
  */
 export async function preflightRun(send: RunSend): Promise<RunPreflight> {
-  return (await request('/pipeline/preflight', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(onTheWire(send)),
-  })) as RunPreflight
+  return (await request(
+    '/pipeline/preflight',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(onTheWire(send)) },
+    true,
+  )) as RunPreflight
 }
 
 /** The cards a spend over this selection would buy: photographed, and held by no live claim.
  *  FREE, decodes nothing, and writes nothing. Review's Identify strip counts, prices and spends this one list
  *  (D291), so the press can never buy a card the strip did not name. */
 export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number }> {
-  return (await request('/pipeline/waiting', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(onTheWire({ selection })),
-  })) as { keys: string[]; claimed: number }
+  return (await request(
+    '/pipeline/waiting',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(onTheWire({ selection })) },
+    true,
+  )) as { keys: string[]; claimed: number }
 }
 
 /** ONE PRESS IN THE SHAPE THE ROUTE READS, and the selection is the payload rather than a field
@@ -4338,11 +4342,11 @@ export async function getStockMix(): Promise<StockMixPayload> {
  * number may legally carry a colon, `fetchOrders`'s own reason for its shape.
  */
 export async function fetchOrderPicks(keys: readonly string[]): Promise<OrderPicksPayload> {
-  return (await request('/orders/picks', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ keys }),
-  })) as OrderPicksPayload
+  return (await request(
+    '/orders/picks',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys }) },
+    true,
+  )) as OrderPicksPayload
 }
 
 /**
@@ -4357,11 +4361,15 @@ export async function fetchOrderPicks(keys: readonly string[]): Promise<OrderPic
  * WRITE-SHAPED BUT WRITES NOTHING, no lock, one snapshot — `fetchOrderPicks`'s own reason.
  */
 export async function walkPlan(keys: readonly string[], cost?: string): Promise<WalkPlan> {
-  return (await request('/orders/walk-plan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cost === undefined ? { keys } : { keys, cost }),
-  })) as WalkPlan
+  return (await request(
+    '/orders/walk-plan',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cost === undefined ? { keys } : { keys, cost }),
+    },
+    true,
+  )) as WalkPlan
 }
 
 /**
@@ -4503,11 +4511,15 @@ export async function nameOrders(names: readonly OrderName[]): Promise<NamesResu
  * `fetchOrders` takes is drawn from this and from nothing in this file.
  */
 export async function previewOrders(range?: string): Promise<OrdersPreview> {
-  return (await request('/orders/fetch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(range === undefined ? { preview: true } : { preview: true, range }),
-  })) as OrdersPreview
+  return (await request(
+    '/orders/fetch',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(range === undefined ? { preview: true } : { preview: true, range }),
+    },
+    true,
+  )) as OrdersPreview
 }
 
 /* One route in both directions — `POST /orders/pull`, with `{"undo": true}` to reverse — and

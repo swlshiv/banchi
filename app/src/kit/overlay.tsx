@@ -322,8 +322,8 @@ export function useOverlayLayer(ref: RefObject<HTMLElement | null>, { active, on
       if (!trap || !isTop(root)) return
       const target = event.target
       if (target instanceof Node && root.contains(target)) return
-      // A toast sits above every layer and may be pressed; everything else is behind.
-      if (target instanceof HTMLElement && target.closest('.bn-toasts') !== null) return
+      // A toast may be pressed; everything else is behind.
+      if (inToasts(target)) return
       const items = focusables(root)
       ;(items[0] ?? root).focus({ preventScroll: true })
     }
@@ -340,6 +340,45 @@ export function useOverlayLayer(ref: RefObject<HTMLElement | null>, { active, on
  *  owns its own Escape. Prefer `useOverlayLayer`, which also joins the stack. */
 export function useFocusTrap(ref: RefObject<HTMLElement | null>, active = true): void {
   useOverlayLayer(ref, { active })
+}
+
+/* ---- the toast stack --------------------------------------------------------------------------- */
+
+/** A toast sits above every layer, so a press or focus in the stack never leaves a layer. */
+const inToasts = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.bn-toasts') !== null
+
+/** The narrowest a toast stack is drawn beside a panel. With less room it goes to the top left. */
+const TOASTS_MIN_ROOM = 240
+/** The open panels on the right that the toast stack stands clear of, oldest first. */
+const clearOf: HTMLElement[] = []
+
+function standToasts(): void {
+  const panel = clearOf[clearOf.length - 1]
+  if (panel === undefined) {
+    delete document.body.dataset['bnToasts']
+    document.body.style.removeProperty('--toasts-aside')
+    return
+  }
+  document.body.dataset['bnToasts'] = panel.offsetLeft >= TOASTS_MIN_ROOM ? 'beside' : 'top'
+  document.body.style.setProperty('--toasts-aside', `${document.documentElement.clientWidth - panel.offsetLeft}px`)
+}
+
+/** A STANDING TOAST COVERS NO PRESS OF A PANEL ON THE RIGHT: while `active`, the stack stands left of `ref`
+ *  (kit.css, `data-bn-toasts`). `left` is the panel's own, for one that is placed after it mounts. The
+ *  drawer comes from the left and moves nothing. */
+function useToastsClear(ref: RefObject<HTMLElement | null>, active: boolean, left?: number): void {
+  useLayoutEffect(() => {
+    const panel = ref.current
+    if (!active || panel === null || panel.classList.contains('bn-drawer')) return
+    clearOf.push(panel)
+    standToasts()
+    window.addEventListener('resize', standToasts)
+    return () => {
+      clearOf.splice(clearOf.lastIndexOf(panel), 1)
+      if (clearOf.length === 0) window.removeEventListener('resize', standToasts)
+      standToasts()
+    }
+  }, [ref, active, left])
 }
 
 /* ---- focus given back ------------------------------------------------------------------------ */
@@ -582,6 +621,7 @@ function OverlayFrame({ kind, role = 'dialog', dismissible = true, open, onClose
   useOverlayLayer(panel, { active: live, onEscape: dismissible ? onClose : undefined, scrim })
   useScrollLock(mounted)
   useFirstFocus(panel, live)
+  useToastsClear(panel, kind === 'sheet' && mounted)
   if (!mounted) return null
   const base = kind === 'sheet' ? 'bn-sheet bn-overlay' : 'bn-dialog bn-overlay'
   return createPortal(
@@ -725,7 +765,7 @@ function floorY(): number {
 }
 
 /** A small panel under the control that opened it. Arrow keys move between `.bn-menu-item`s. Not blocking: no scrim, and the page stays
- *  live. Escape, a press outside, focus leaving it, or Tab past its last item closes it, and
+ *  live. Escape, a press outside (a toast aside), focus leaving it, or Tab past its last item closes it, and
  *  focus goes back to the control. It opens ABOVE the control when there is no room below, and
  *  shifts to stay inside the viewport and above the phone's tab bar. */
 export function Popover({
@@ -736,6 +776,7 @@ export function Popover({
   role = 'dialog',
   children,
   className,
+  toastsClear = false,
 }: {
   readonly open: boolean
   readonly onClose: () => void
@@ -745,6 +786,8 @@ export function Popover({
   readonly role?: 'dialog' | 'menu'
   readonly children?: ReactNode
   readonly className?: string
+  /** The toast stack stands clear of this panel while it is open. For one that ends in its own presses. */
+  readonly toastsClear?: boolean
 }) {
   const { mounted, leaving } = useLeave(open)
   const panel = useRef<HTMLDivElement>(null)
@@ -753,6 +796,7 @@ export function Popover({
   useReturnFocus(open, anchor)
   useOverlayLayer(panel, { active: live, onEscape: onClose, trap: false })
   useFirstFocus(panel, live)
+  useToastsClear(panel, toastsClear && mounted && at !== null, at?.left)
   useLayoutEffect(() => {
     if (!mounted) return
     const place = () => {
@@ -795,7 +839,7 @@ export function Popover({
      * every layer in the stack, so a popover opened inside a `Sheet` treated the whole Sheet as
      * "inside" and never closed on a press elsewhere in it. */
     const outside = (target: EventTarget | null) => {
-      if (!(target instanceof Node)) return false
+      if (!(target instanceof Node) || inToasts(target)) return false
       if (panel.current?.contains(target) === true || anchor.current?.contains(target) === true) return false
       const at = panel.current === null ? -1 : stack.indexOf(panel.current)
       const above = at < 0 ? [] : stack.slice(at + 1)

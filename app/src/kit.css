@@ -1717,6 +1717,10 @@ img.bn-crop[data-cropped='true'] {
 @media (max-width: 639px) {
   .bn-toasts { right: var(--bn-3); left: var(--bn-3); width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
+/* A SHEET, OR A PANEL THAT ASKS FOR IT, IS OPEN ON THE RIGHT (`kit/overlay.tsx` `useToastsClear`): the stack stands
+   left of it, so a standing toast covers none of its presses. With too little room there it goes to the top left. */
+body[data-bn-toasts='beside'] .bn-toasts { right: calc(var(--toasts-aside) + var(--bn-4)); left: auto; width: min(380px, calc(100vw - var(--toasts-aside) - 2 * var(--bn-4))); }
+body[data-bn-toasts='top'] .bn-toasts { top: calc(var(--bn-3) + env(safe-area-inset-top)); right: auto; bottom: auto; left: var(--bn-4); width: min(380px, calc(100vw - 2 * var(--bn-4))); }
 .bn-toast {
   position: relative;
   display: flex;
@@ -1777,7 +1781,8 @@ img.bn-crop[data-cropped='true'] {
 /* A line inside a toast that changes in place (`ToastLine`): every state in one grid cell, so the
    toast keeps the tallest state's box. A press inside it is the toast's own action button; while
    it runs its words go clear and a ring turns in their place, so it keeps its box. */
-.bn-toast-line { display: grid; margin-top: var(--bn-2); font-size: var(--bn-fs-sm); }
+.bn-toast-line { display: grid; row-gap: var(--bn-2); margin-top: var(--bn-2); font-size: var(--bn-fs-sm); }
+.bn-toast-line > .bn-toast-action { justify-self: start; }
 .bn-toast-line-state { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); }
 .bn-toast-line-state[data-off] { visibility: hidden; }
 .bn-toast-line-text { display: flex; align-items: flex-start; gap: var(--bn-1-5); }

@@ -4372,7 +4372,7 @@ export function Pricing() {
                 {panel}
               </Sheet>
             ) : (
-              <Popover open onClose={closeHold} anchor={holdAnchor} label={`Hold ${sku.name}`} className="pricing-holdpop">
+              <Popover open onClose={closeHold} anchor={holdAnchor} label={`Hold ${sku.name}`} className="pricing-holdpop" toastsClear>
                 {panel}
               </Popover>
             )

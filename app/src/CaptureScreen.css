@@ -1740,8 +1740,9 @@
   body:has(.capture-shell) .bn-toast { grid-area: 1 / 1; max-height: var(--cap-toast-h); overflow-y: auto; padding-top: var(--bn-2); padding-bottom: var(--bn-2); }
   body:has(.capture-shell) .bn-toast-line { margin-top: var(--bn-1); }
   body:has(.capture-shell) .bn-toast-line-state { flex-direction: row; align-items: center; }
-  /* The newer-build offer's two lines differ in length: its Reload holds the row's end, so it does not move. */
-  body:has(.capture-shell) .build-offer .bn-toast-action { margin-inline-start: auto; }
+  /* The newer-build offer on one row: its words, then Reload at the row's end, where it does not move. */
+  body:has(.capture-shell) .build-offer .bn-toast-line { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--bn-2); align-items: center; }
+  body:has(.capture-shell) .build-offer .bn-toast-action { grid-area: 1 / 2; }
   /* The halt's buttons stay pressable while a toast stands: it is fixed under the toast's slot, so no scroll
      carries it beneath the toast. Left and right stay `auto`, which keeps the page's own column (`100cqi`), and a
      halt taller than the window scrolls inside. */

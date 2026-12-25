@@ -13,17 +13,18 @@ import { useUnsavedWork } from './useLeaveWarning'
 let offered: string | null = null
 let offer: number | null = null
 
-/** The line says so while something waits on the person. Both states sit in one box, so the press does not move. */
+/** The line says so while something waits on the person. Both lines share one Reload: the press that leaves a
+ *  typed price box stores it, which changes the line, and the same press must still reload. */
 function OfferLine() {
   const waits = useUnsavedWork()
-  const press = <ToastPress onPress={() => window.location.reload()}>Reload</ToastPress>
   return (
     <div className="build-offer">
       <ToastLine
         current={waits ? 'unsaved' : 'ready'}
+        press={<ToastPress onPress={() => window.location.reload()}>Reload</ToastPress>}
         states={{
-          ready: { text: 'This page still runs the old one.', press },
-          unsaved: { tone: 'warn', icon: 'alert', text: 'Not saved yet. Reload asks first.', press },
+          ready: { text: 'This page still runs the old one.' },
+          unsaved: { tone: 'warn', icon: 'alert', text: 'Not saved yet. Reload asks first.' },
         }}
       />
     </div>
