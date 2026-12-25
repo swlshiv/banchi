@@ -4273,8 +4273,12 @@ span.pricing-thumb { cursor: default; }
 .send-unread > * { margin-block: calc(-1 * var(--bn-0-5)); }
 .send-act .send-unread > .send-why { line-height: var(--bn-lh-tight); }
 .send-unread > .send-why .bn-money { line-height: 1; }
+.send-act:not(:last-child) .send-unread { margin-top: calc(var(--bn-0-5) - var(--bn-2)); margin-bottom: calc(-1 * var(--bn-2)); }
+/* A send's reason on a card's row takes two lines under the field. */
+.pricing-stayed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; flex: none; margin-top: calc(-1 * var(--bn-0-5)); line-height: var(--bn-lh-tight); white-space: normal; }
 @container bn-page (max-width: 899px) {
   .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  .send-act:not(:last-child) .send-unread { margin-block: calc(-1 * var(--bn-1)) 0; }
   .send-unread > * { margin-block: 0; }
   .send-act .send-unread > .send-why { line-height: var(--bn-lh-snug); }
 }
@@ -4408,6 +4412,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       '<section class="pricing-group">' + CARDS.map(function (c, i) {
         var v = o.values && o.values[i] !== undefined ? o.values[i] : c.price
         var note = o.note && o.note.at === i ? '<span class="pricing-state pricing-state-warn pricing-refusal' + (o.note.mark ? ' mk-new' : '') + '">' + o.note.text + '</span>' : ''
+        if (o.stayed && o.stayed[i]) note = '<span class="pricing-state pricing-state-warn pricing-stayed mk-new">Not sent: ' + o.stayed[i] + '</span>'
         var typed = o.answer && o.answer[i] ? o.answer[i] : 'typed'
         return '<div class="pricing-row" data-m="row' + i + '">' +
           '<div class="pricing-id"><span class="pricing-name-line"><span class="pricing-name">' + c.name + '</span></span><span class="pricing-meta"><span class="pricing-cond">Near Mint</span><span class="pricing-set">' + c.set + '</span></span></div>' +
@@ -4595,6 +4600,14 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       newText: 'No file, no link, each card named.', newTags: ['no link', 'each card named'],
       rest: function () { return shell(readBar(two)) },
       now: function () { return shell(readBar({ n: 2, title: 'No file was written. Both prices were refused.', fold: REFUSED_TWO, mark: 'new' })) } },
+
+    { g: '1 Sent and refused', id: 'reload', tab: 'After a reload', head: 'Read view: a reload still says what was not sent',
+      why: 'Until the later check speaks, the line repeats the press, and each card left out says why on its row, in words short enough for two lines.',
+      todayText: 'Nothing says a price was left out.', todayTags: ['silent'],
+      today: function () { return shell(readBar({ n: 0, says: 'These prices went live at 2:25 PM. Your next price starts a new read.' })) },
+      newText: 'The press\u2019s line again, and the reason on the card\u2019s row. The list holds the full words.', newTags: ['result line', 'reason on the row'],
+      rest: function () { return shell(readBar({ n: 0, says: 'These prices went live at 2:25 PM. Your next price starts a new read.' })) },
+      now: function () { return shell(readBar({ n: 0, title: 'TCGplayer took 1 price. 2 cards were left out.', fold: MOVED_TWO, mark: 'new' }), { list: { stayed: { 1: money('$12.00') + ' now, not ' + money('$11.60'), 2: money('$5.40') + ' now, not ' + money('$6.55') } } }) } },
 
     { g: '2 The later check', id: 'check-live', tab: 'All live', head: 'Send card: the later check found every price change live',
       why: 'A price change sent without a clear answer is checked after the wait. The result takes its own row under the presses.',

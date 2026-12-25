@@ -45,33 +45,36 @@ const known = (value: string | null | undefined): value is string => value !== n
 
 const money = (value: string | null | undefined): ReactNode => (known(value) ? <Money value={Number(value)} /> : null)
 
-/** Why one card's price did not go, in the owner's words. Never the server's sentence or code. */
-export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: string | null): ReactNode {
+/** Why one card's price did not go, in the owner's words. Never the server's sentence or code. `inRow` is the price
+ *  column of a card's row, which holds two short lines: a reason too long for them is said shorter there. */
+export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: string | null, inRow = false): ReactNode {
   switch (row.why) {
     case 'not_live':
     case 'sold_out':
       return 'no copy is live now'
     case 'already':
     case 'unchanged':
-      return 'TCGplayer already shows this price'
+      return inRow ? 'already at this price' : 'TCGplayer already shows this price'
     case 'below_floor':
       return known(floor) ? <>under the {money(floor)} floor</> : 'under the floor'
     case 'held':
-      return 'kept off TCGplayer after this read'
+      return inRow ? 'kept off after this read' : 'kept off TCGplayer after this read'
     case 'priced_after':
-      return known(row.kept) ? <>priced after this read, {money(row.kept)} kept</> : 'priced after this read'
+      if (!known(row.kept)) return 'priced after this read'
+      return inRow ? <>{money(row.kept)} saved after this read</> : <>priced after this read, {money(row.kept)} kept</>
     case 'price_cleared':
-      return 'its saved price was cleared after this read'
+      return inRow ? 'saved price cleared' : 'its saved price was cleared after this read'
     case 'earlier_lower':
-      return 'a lower price from an earlier visit'
-    case 'live_moved':
-      return known(row.live) ? (
+      return inRow ? 'lower, from an earlier visit' : 'a lower price from an earlier visit'
+    case 'live_moved': {
+      if (!known(row.live)) return 'TCGplayer changed its price'
+      const now = (
         <>
-          TCGplayer shows {money(row.live)} now{known(row.shown) ? <>, not {money(row.shown)}</> : null}
+          {money(row.live)} now{known(row.shown) ? <>, not {money(row.shown)}</> : null}
         </>
-      ) : (
-        'TCGplayer changed its price'
       )
+      return inRow ? now : <>TCGplayer shows {now}</>
+    }
     case 'unreadable':
       return 'the saved price is not a price'
     case 'duplicate':
@@ -85,10 +88,10 @@ export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floo
 const LONG_NAME = 32
 const longName = (row: { readonly name: string; readonly sku: string }): boolean => (row.name || row.sku).length > LONG_NAME
 
-/** A card's name in a result line, cut with an ellipsis and whole in its title. */
+/** A card's name in a result line. Only a name whose result folds is cut, so every cut name is whole in a list. */
 function CardName({ row }: { readonly row: { readonly name: string; readonly sku: string } }) {
   return (
-    <span className="send-card-name" title={row.name || row.sku} data-typed>
+    <span className={longName(row) ? 'send-card-name' : undefined} title={row.name || row.sku} data-typed>
       {row.name || row.sku}
     </span>
   )

@@ -11,7 +11,7 @@ Add a hash to the file. With no `s`, all states show.
 
 | Group | `s` |
 |---|---|
-| 1 Sent and refused | `part`, `part-one`, `refused-all`, `moved`, `fewer`, `turned-away`, `file-part`, `file-none` |
+| 1 Sent and refused | `part`, `part-one`, `refused-all`, `moved`, `fewer`, `turned-away`, `file-part`, `file-none`, `reload` |
 | 2 The later check | `check-live`, `check-some`, `check-staged`, `check-stale`, `check-readview` |
 | 3 A closed read | `closed`, `closed-typed`, `held`, `held-staged` |
 | 4 A failed or empty read | `sheet-failed`, `sheet-file`, `sheet-empty`, `readagain`, `stale-failed`, `new-read-failed` |
@@ -39,21 +39,28 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    screen's own fold (`app/src/SendCard.tsx` `SuggestionNotes`, `.send-moves`). The list floats.
    Gain: nothing moves, and the pattern is known. Loss: with several cards the names are one press
    away. A result's list opens under the whole bar, so it covers none of the bar's presses. Pick:
-   closed. A name over 32 characters is cut in the line, and its result folds.
+   closed. A name over 32 characters is cut in the line, and its result folds. A shorter name is
+   never cut.
 4. **Owner words for each reason.** Never `pipeline/reprice.py` `EDIT_SENTENCE` or a server code.
+   A card's row holds two lines 112px wide, so a longer reason has row words of its own
+   (`app/src/markdownResult.tsx` `why`). The list and the line keep the full words.
 
-   | Code | Words in the list |
-   |---|---|
-   | `not_live`, `sold_out` | no copy is live now |
-   | `already`, `unchanged` | TCGplayer already shows this price |
-   | `below_floor` | under the $0.49 floor |
-   | held after the read | kept off TCGplayer after this read |
-   | priced after the read | priced after this read, $6.80 kept |
-   | `earlier_lower` | a lower price from an earlier visit |
-   | `live_moved` | TCGplayer shows $12.00 now, not $11.60 |
-   | `unreadable` | the saved price is not a price |
-   | `duplicate` | listed twice |
-   | `not_in_worklist`, `not_this_store` | not in this read |
+   | Code | Words in the list | Words on the row, where they differ |
+   |---|---|---|
+   | `not_live`, `sold_out` | no copy is live now | |
+   | `already`, `unchanged` | TCGplayer already shows this price | already at this price |
+   | `below_floor` | under the $0.49 floor | |
+   | held after the read | kept off TCGplayer after this read | kept off after this read |
+   | priced after the read | priced after this read, $6.80 kept | $6.80 saved after this read |
+   | price cleared after the read | its saved price was cleared after this read | saved price cleared |
+   | `earlier_lower` | a lower price from an earlier visit | lower, from an earlier visit |
+   | `live_moved` | TCGplayer shows $12.00 now, not $11.60 | $12.00 now, not $11.60 |
+   | `unreadable` | the saved price is not a price | |
+   | `duplicate` | listed twice | |
+   | `not_in_worklist`, `not_this_store` | not in this read | |
+
+   The two lines were worked out from the bundled fonts' letter widths, up to $9,999.99. They were
+   not measured in a browser.
 
 5. **Moved prices offer "Read Again", not a resend.** The server compares a mark-down with the price
    the read showed (`server/send_routes.py` `_markdown_judge`), so a resend from the same read is
@@ -72,8 +79,10 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    send first." follows every press, so it resizes and moves none. Where the page has no room for that
    sentence beside them, it takes a line of its own and pushes what is under the presses down.
    Gain: a timer can draw the result without moving a button or a row. Loss: the row is blank at rest.
-   A normal notice would push the list. Pick: the reserved row, 28px with its gap at 900px of page and
-   wider. At 1280x900 the first price box then ends near 888 (computed, not measured).
+   A normal notice would push the list. Pick: the reserved row. At 900px of page and wider, where a
+   block follows, it sits 2px under the presses and takes the card's gap below it, so it adds 18px
+   to the bar. At 1280x900, with six checked sends on the card, the first price box then ends at 899:
+   a browser read 909 without the 10px this saves, and 899 is that figure less 10, not a new read.
 9. **On the read's own view, the result takes the reserved line.** With no bar at all (nothing to
    send and nothing owed), the builder swaps it into the read line, as item 12 does. That case is
    not drawn.
@@ -107,8 +116,8 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
     the first sent at 2:25 PM. Check their prices on TCGplayer."
 18. **A reload says what did not go.** Until the check speaks, the read's line repeats the press:
     "TCGplayer took 8 prices. Iono was left out: under the $0.14 floor." The card's row says "Not
-    sent: under the $0.14 floor" where "Down from" stood, on two lines, until its price changes, it
-    is erased, or a later send takes it. The mockup draws neither.
+    sent: under the $0.14 floor" where "Down from" stood, on two lines, in the row words of item 4,
+    until its price changes, it is erased, or a later send takes it. The mockup draws both (`reload`).
 
 ## One order for each shared line
 
