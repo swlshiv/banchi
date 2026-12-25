@@ -6688,8 +6688,9 @@ for (const link of ['broken', 'cleared by a delete'] as const) {
     if (link === 'broken') {
       const told = toastSaying(page, 'This press did not move Inteleon.')
       await expect(told, 'the second press does not say the moves cannot be followed').toContainText(
-        "This press moved nothing. Banchi cannot follow this card's moves from here.",
+        "Banchi cannot follow this card's moves from here.",
       )
+      await expect(told, 'the toast says twice that nothing moved').not.toContainText('moved nothing')
       await expect(tryAgain(page)).toHaveCount(0)
       await told.getByRole('button', { name: 'Search by Name' }).click()
       await expect(page.getByRole('searchbox'), 'the search was not made for the card’s name').toHaveValue('Inteleon')
@@ -6794,28 +6795,39 @@ for (const [press, code, how] of [
   })
 }
 
-test('the box sheet’s Move refused for a sold card names it and leads there', async ({ page }) => {
-  const { cards } = await openAimed(page)
-  await page.route(/\/inventory\/2\/move$/, async (route) => {
-    cards['2/6'] = card({ index: 6, at: 4, state: 'sold', name: 'Inteleon', sku: '8937373', section: 2, sectionStart: 4, sectionEnd: 5 })
-    await route.fulfill({
-      status: 409,
-      json: { error: { code: 'card_sold', message: 'This card is sold. Undo the sale first.', data: { left: { how: 'sold', box: 2, index: 6, cid: '', name: 'Inteleon' } } } },
+for (const gone of [
+  { what: 'a sold card', how: 'sold', name: 'Inteleon', says: 'It is sold.', leads: /Box 2, Section 2, Card / },
+  { what: 'a sold card with no name', how: 'sold', name: null, says: 'It is sold.', leads: /Box 2, Section 2, Card / },
+  { what: 'a card that already moved', how: 'moved', name: 'Inteleon', says: 'It has already moved. Show the card to see where it is.', leads: /^Box 7, Section 1, Card 41$/ },
+] as const) {
+  test(`the box sheet’s Move refused for ${gone.what} names it and leads there`, async ({ page }) => {
+    const { cards } = await openAimed(page)
+    await page.route(/\/inventory\/2\/move$/, async (route) => {
+      const moved = gone.how === 'moved'
+      cards['2/6'] = moved
+        ? ({ ...inteleon({ index: 6, at: 4, state: 'moved', section: 2, sectionStart: 4, sectionEnd: 5 }), moved_to: '7/41' } as Cards[string])
+        : card({ index: 6, at: 4, state: 'sold', name: 'Inteleon', sku: '8937373', section: 2, sectionStart: 4, sectionEnd: 5 })
+      if (moved) cards['7/41'] = inteleon(IN_SPARES)
+      const left = { how: gone.how, box: moved ? 7 : 2, index: moved ? 41 : 6, cid: '', name: gone.name }
+      await route.fulfill({
+        status: 409,
+        json: { error: { code: `card_${gone.how}`, message: 'The server’s own words.', data: { left } } },
+      })
     })
-  })
-  await openBoxOps(page)
-  await page.getByRole('button', { name: /^Move,/ }).click()
-  await page.locator('.bn-field .bn-pick').click()
-  await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
-  await page.locator('.bn-section-pick-item').click()
-  await page.locator('.boxops-sheet').getByRole('button', { name: 'Move', exact: true }).click()
+    await openBoxOps(page)
+    await page.getByRole('button', { name: /^Move,/ }).click()
+    await page.locator('.bn-field .bn-pick').click()
+    await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
+    await page.locator('.bn-section-pick-item').click()
+    await page.locator('.boxops-sheet').getByRole('button', { name: 'Move', exact: true }).click()
 
-  const told = standingToasts(page).filter({ hasText: 'because of Inteleon.' })
-  await expect(told, 'the refusal does not name the card that left').toContainText('It is sold.')
-  await expect(page.locator('.boxops-sheet'), 'the sheet stays over the card').toHaveCount(0)
-  await told.getByRole('button', { name: 'Show Card' }).click()
-  await expect(currentIdentity(page), 'Show Card did not land on the card').toHaveAttribute('aria-label', /Box 2, Section 2, Card /)
-})
+    const told = standingToasts(page).filter({ hasText: `because of ${gone.name ?? 'a card with no name'}.` })
+    await expect(told, 'the refusal does not say what happened to the card').toContainText(gone.says)
+    await expect(page.locator('.boxops-sheet'), 'the sheet stays over the card').toHaveCount(0)
+    await told.getByRole('button', { name: 'Show Card' }).click()
+    await expect(currentIdentity(page), 'Show Card did not land on the card').toHaveAttribute('aria-label', gone.leads)
+  })
+}
 
 test('UN-14 back — Try Again pressed while another Undo is out waits for it, then undoes its own move', async ({ page }) => {
   const { cards } = await openAimed(page)
@@ -7850,7 +7862,8 @@ for (const late of [
     await expect(told, 'nothing says the card was not moved back').toBeVisible()
     await afterPaint(page)
     if (late.unread) {
-      await expect(told, 'the toast gives no next step').toContainText('This press moved nothing. Search for the card to see where it is.')
+      await expect(told, 'the toast gives no next step').toContainText('Undo could not read where it is now. Search for the card to see where it is.')
+      await expect(told, 'the toast says twice that nothing moved').not.toContainText('moved nothing')
       await expect(standingTryAgain(page), 'a toast with no screen under it offers a press').toHaveCount(0)
     }
 

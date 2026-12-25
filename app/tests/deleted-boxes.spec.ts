@@ -3,6 +3,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
+import { setViewport } from './phoneSwitch'
 import { sealEveryTest } from './shell'
 
 /* THE DELETED BOXES SHELF, AND `#/inventory`'S "MOVED FROM" (D134 point 5, amended by the owner's
@@ -172,10 +173,7 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
   test('the shelf is reached while the boxes are unread', async ({ page }) => {
     let failing = true
     await openInventory(page, DEPARTED, {
-      boxesRoute: (route) =>
-        failing
-          ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
-          : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOXES) }),
+      boxesRoute: (route) => (failing ? boxesFail(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOXES) })),
     })
     await expect(page.getByText('Could not read your boxes')).toBeVisible()
     const shelf = page.getByRole('button', { name: 'Records from deleted boxes' })
@@ -209,6 +207,32 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     release()
     // "Moved from" is a fact of the box's own card, which no record of a deleted box draws.
     await expect(page.getByText('Moved from', { exact: true })).toBeVisible()
+  })
+
+  test('a search carried by the address opens no box while the boxes are unread', async ({ page }) => {
+    const answered = page.waitForResponse(/\/search\?/)
+    await openInventory(page, DEPARTED, { hash: '?q=eevee', boxesRoute: boxesFail })
+    await answered
+    await expect(page.getByText('Could not read your boxes')).toBeVisible()
+    const shelf = page.getByRole('button', { name: 'Records from deleted boxes' })
+    await expect(shelf, 'the search left the deleted boxes for a box that was never read').toBeVisible()
+    await shelf.click()
+    await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Eevee' }), 'a card of an unread box is drawn').toHaveCount(0)
+  })
+
+  test('the phone bar offers no Search while the boxes are unread', async ({ page }) => {
+    await setViewport(page, { width: 390, height: 844 })
+    let failing = true
+    await openInventory(page, DEPARTED, {
+      boxesRoute: (route) => (failing ? boxesFail(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOXES) })),
+    })
+    const bar = page.locator('.browse-mobilebar')
+    await expect(bar).toBeVisible()
+    await expect(bar.getByRole('button', { name: 'Search' }), 'a Search is offered over boxes that were never read').toHaveCount(0)
+    failing = false
+    await page.getByRole('button', { name: 'Try Again', exact: true }).click()
+    await expect(bar.getByRole('button', { name: 'Search' }), 'Try Again did not bring Search back').toBeVisible()
   })
 
   test('a late answer moves nothing: the screen waits for it before drawing the rail (D313)', async ({ page }) => {
@@ -413,10 +437,13 @@ function searchAnswer(query: string): { query: string; groups: unknown[] } {
   return { query, groups: [] }
 }
 
+const boxesFail = (route: Route) =>
+  route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+
 async function openInventory(
   page: Page,
   departedRows: unknown[] = [],
-  options: { boxes?: unknown; boxesRoute?: (route: Route) => unknown; graveyard?: (route: Route) => unknown } = {},
+  options: { boxes?: unknown; boxesRoute?: (route: Route) => unknown; graveyard?: (route: Route) => unknown; hash?: string } = {},
 ): Promise<void> {
   // Inventory reads the burial lines for its Deleted boxes shelf, so every case answers `GET /graveyard`.
   await page.route(
@@ -459,7 +486,7 @@ async function openInventory(
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ orders: [], updated_at: null }) }),
   )
 
-  await page.goto('/#/inventory')
+  await page.goto(`/#/inventory${options.hash ?? ''}`)
   await settleFonts(page)
   await expect(page.locator('main').first()).toBeVisible()
 }
