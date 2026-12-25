@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { sealEveryTest, stubStore, expectSizedPhoto } from './shell'
+import { sealEveryTest, stubStore, expectSizedPhoto, offerNewerBuild, offerReload, pageBuiltFrom } from './shell'
 import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -5294,4 +5294,25 @@ test('a good read of the run list leaves a refused press on screen', async ({ pa
   await expect.poll(() => reads).toBeGreaterThan(before)
   await afterPaint(page)
   await expect(refusal).toBeVisible()
+})
+
+/* This sheet is nearly as wide as an 820 window, so the toast stack has no room beside it. */
+test('at 820, the standing offer over the Runs sheet stands at the top, whole, and its Reload can be pressed', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  await setViewport(page, { width: 820, height: 900 })
+  await open(page)
+  await expect(page.locator(VIEW)).toBeVisible()
+  await offerNewerBuild(page)
+  await settleMotion(page)
+
+  const box = (await page.locator('.bn-toasts .bn-toast').filter({ has: offerReload(page) }).boundingBox())!
+  expect.soft(box.y + box.height, 'the offer lies over the lower half of the sheet').toBeLessThan(450)
+  expect.soft(box.x, 'the offer starts left of the window').toBeGreaterThanOrEqual(0)
+  expect.soft(box.x + box.width, 'the offer runs past the window').toBeLessThanOrEqual(820)
+  const press = (await offerReload(page).boundingBox())!
+  const hit = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x!, y!)?.closest('.bn-toasts button')?.textContent ?? '',
+    [press.x + press.width / 2, press.y + press.height / 2],
+  )
+  expect(hit, "something covers the offer's Reload").toBe('Reload')
 })
