@@ -494,6 +494,13 @@ function sectionRow(page: Page) {
   return page.locator('.capture-section-slot .capture-row').first()
 }
 
+/** While a stop asks which section to use, the Section row draws no section as chosen and no next number. */
+async function expectRowNotChosen(page: Page): Promise<void> {
+  await expect.soft(sectionRow(page), 'the Section row does not ask for a section').toContainText('Choose a section')
+  await expect.soft(sectionRow(page), 'the Section row draws a section as chosen').not.toContainText(/Section\s*\d+ of \d+/)
+  await expect.soft(sectionRow(page), 'the Section row draws a next card number').not.toContainText(/next card \d/)
+}
+
 /** Every capture POST this page sends, in order. Registered before the press under test, so a
  *  capture that goes out is seen, and the array stays empty when none does. */
 function capturePosts(page: Page): unknown[] {
@@ -901,6 +908,7 @@ test('a re-space under the pick halts and offers to keep the section by ordinal 
   await expect(page.locator('.capture-halt')).toContainText('section 2 (Rares) changed after a re-space')
   await expect(page.locator('.capture-halt')).toContainText('Nothing was written')
   await expect(page.getByRole('button', { name: 'Resume captures' })).toHaveCount(0)
+  await expectRowNotChosen(page)
   await page.getByRole('button', { name: 'Keep Rares' }).click()
 
   // The pick is re-armed at the SAME ordinal (its div would differ after a real re-space;
@@ -2467,6 +2475,7 @@ test('U on an S whose pick has since expired brings no pick back without the sto
   const posts = capturePosts(page)
   await page.keyboard.press('c')
   await expect(halted(page), 'U stamped the old pick fresh').toContainText('your section pick expired')
+  await expectRowNotChosen(page)
   expect(posts).toEqual([])
 })
 
@@ -2542,9 +2551,17 @@ test('under a section stop a held photo waits for the section, and the words and
   const retry = page.getByRole('button', { name: 'Retry saving' })
   const notice = page.locator('.capture-unsaved')
   await expect(notice).toContainText('Press Retry saving.')
+  const undoNote = page.locator('.capture-undo-note')
+  // With no section stop, U waits on the save and says so.
+  await page.keyboard.press('u')
+  await expect(undoNote).toContainText('Retry saving first')
   wire.bumpToken()
   await retry.click()
   await expect(halted(page)).toContainText('changed after a re-space')
+  await expect.soft(page.getByText('Retry saving first', { exact: true }), 'the line under Section names a press that is off').toHaveCount(0)
+  await page.keyboard.press('u')
+  await expect.soft(undoNote, 'U names a press that is off').not.toContainText('Retry saving first')
+  await expect.soft(undoNote, 'U does not say that a section comes first').toContainText(/choose a section/i)
   const steps = 'Choose a section, then press Retry saving.'
   await expect.soft(notice, 'the notice names a press that is refused again').toContainText(steps)
   await expect.soft(page.getByText(`A photo is not saved. ${steps}`).first(), 'Setup names a press that is refused again').toBeAttached()
@@ -2585,6 +2602,46 @@ test('a photo the store already holds leaves a section stop up, and the stop cou
   await page.getByRole('button', { name: 'Keep Rares' }).click()
   await expect(halted(page)).toHaveCount(0)
   await captureLands(page, posts)
+})
+
+test('under a section stop a photo held for a full disk still names the full disk', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/capture$/, async (route) => {
+    await gate
+    return route.fulfill({
+      status: 507,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'disk_full', message: "The Mac's disk is full. Free some space, then check what was saved and try again." } }),
+    })
+  })
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  await storePick(page, { ageMs: HALF_AN_HOUR_AND_MORE })
+  await page.keyboard.press('s')
+  await expect(halted(page)).toContainText('your section pick expired')
+  release()
+  const notice = page.locator('.capture-unsaved')
+  await expect(notice).toContainText(/choose a section/i)
+  await expect.soft(notice, 'the full disk is not named').toContainText(/disk .*full/i)
+  await expect.soft(notice, 'nothing says to free space').toContainText(/free .*space/i)
+})
+
+test('key mode: a card refused at a section stop is asked for in front of the S pressed under that stop', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  wire.bumpToken()
+  await page.keyboard.press('c')
+  await expect(halted(page)).toContainText('Nothing was written')
+  await page.keyboard.press('s')
+  const note = sectionNoteLine(page)
+  await expect.soft(note, 'the note under the stop does not ask for the refused card').toContainText('card from before S')
+  await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
+  await expect(halted(page)).toHaveCount(0)
+  await expect(note, 'after Keep the note does not ask for the refused card').toContainText(/card from before S|passed before S/)
 })
 
 test('a fire declined while the refused card was saving means that card is counted, not taken again', async ({ page }) => {
@@ -3704,6 +3761,21 @@ test('a card that stalled before the S is counted in front of its divider', asyn
   )
 })
 
+test('a card counted in one box is not asked for in another without naming its box', async ({ page }) => {
+  await open(page, { six: 'undeclared' })
+  await pickRares(page)
+  await motionOn(page)
+  await stallOne(page)
+  await expect(stageWarn(page), 'the box on screen is the one, so no box is to be picked').not.toContainText(/pick/i)
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  await expect.soft(stageWarn(page), 'the warning names no box').toContainText(/Box 5|Sub-box test/)
+  await expect.soft(stageWarn(page), 'the warning does not say to pick that box first').toContainText(/pick/i)
+  await pickBox(page, 5)
+  await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
+  await expect(stageWarn(page), 'back on its box the warning still asks for a box').not.toContainText(/pick/i)
+})
+
 /* An S with no answer may have written its divider, and a reload drops the screen's lines. So each line gives
  * every step, with the card from before S fed in the old section before the new one is picked. */
 const NEW_AFTER = 'Then pick the new section if it is there, or press S if it is not'
@@ -3923,6 +3995,13 @@ test('a card set aside keeps its step in view when the pause would ask for a new
     await expect(capture).toBeEnabled()
   }
   await page.clock.runFor(10_000)
+  await afterPaint(page)
+  await expect.soft(page.getByText('Start a new section?'), 'in the newest section the question covers a step that still stands').toBeHidden()
+  await expect.soft(sectionNoteLine(page), 'the step for the card set aside is covered').toBeVisible()
+  // The person says the steps are done, and the question comes back.
+  const done = page.locator('.capture-section-cell').getByRole('button', { name: 'Done', exact: true })
+  await expect(done, 'the kept step has no press that ends it').toBeVisible()
+  await done.click()
   await expect(page.getByText('Start a new section?'), 'the question stays away for the rest of the box').toBeVisible()
 })
 
@@ -4009,6 +4088,16 @@ test('Set aside after a refused S, with no card behind it, keeps the step for th
   await expect(sectionNoteLine(page), 'Set aside dropped the step for the card in front of the S').toContainText(
     'Feed the card from before S if you have not, before you press S.',
   )
+  // The card is fed. The screen cannot know that it is the one asked for, so only the person's press ends the step.
+  const posts = capturePosts(page)
+  await feed(page, CARD - 40)
+  await expect.poll(() => posts.length).toBe(1)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await expect(sectionNoteLine(page)).toContainText('card from before S')
+  const done = page.locator('.capture-section-cell').getByRole('button', { name: 'Done', exact: true })
+  await expect(done, 'the kept step has no press that ends it').toBeVisible()
+  await done.click()
+  await expect(sectionNoteLine(page), 'the finished step stays on screen').not.toContainText('card from before S')
 })
 
 test('once a card saves in the old section, the line asks for the card from before S only if it was not fed', async ({ page }) => {
@@ -4322,28 +4411,38 @@ test('an S pressed under a camera stop does not put the cards that stop holds af
   await expect(sectionNoteLine(page)).toContainText('The next card was not saved')
 })
 
-test('a card that stalls while an S is owed is asked for after S, through a change of trigger', async ({ page }) => {
-  await open(page)
-  await pickRares(page)
-  await motionOn(page)
-  const release = await failS(page, 'refused')
-  await release()
-  await expect(sectionNoteLine(page)).toContainText('The store is busy')
-  await stallOne(page)
-  await expect.soft(stageWarn(page), 'the stalled card can be fed before the S').toContainText(
-    'Set it aside. Press S again first, then feed it again.',
-  )
-  await expect.soft(sectionNoteLine(page), 'the note counts no stall').not.toContainText('not saved')
-  await page.getByRole('button', { name: /Trigger/ }).click()
-  await page.getByRole('button', { name: 'key', exact: true }).click()
-  await expect(page.locator('.capture-trigger')).toHaveAttribute('data-trigger', 'manual:c')
-  await expect(stageWarn(page), 'the carried stall moved in front of the S').toContainText(
-    '1 card passed and was not saved. Set it aside. Press S again first, then feed it again.',
-  )
-  await expect(sectionNoteLine(page), 'the note does not count the carried stall').toContainText(
-    'The next card was not saved. Press S, then capture that card.',
-  )
-})
+for (const act of ['a change of trigger', 'Set aside'] as const) {
+  test(`a card that stalls while an S is owed is asked for after S, through ${act}`, async ({ page }) => {
+    await open(page)
+    await pickRares(page)
+    await motionOn(page)
+    const release = await failS(page, 'refused')
+    await release()
+    await expect(sectionNoteLine(page)).toContainText('The store is busy')
+    await stallOne(page)
+    await expect.soft(stageWarn(page), 'the stalled card can be fed before the S').toContainText(
+      'Set it aside. Press S again first, then feed it again.',
+    )
+    await expect.soft(sectionNoteLine(page), 'the note counts no stall').not.toContainText('not saved')
+    if (act === 'Set aside') {
+      await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+      await expect(stageWarn(page)).toHaveCount(0)
+      await expect(sectionNoteLine(page), 'Set aside forgot the card that stalled behind the S').toContainText(
+        'Press S, then capture that card.',
+      )
+      return
+    }
+    await page.getByRole('button', { name: /Trigger/ }).click()
+    await page.getByRole('button', { name: 'key', exact: true }).click()
+    await expect(page.locator('.capture-trigger')).toHaveAttribute('data-trigger', 'manual:c')
+    await expect(stageWarn(page), 'the carried stall moved in front of the S').toContainText(
+      '1 card passed and was not saved. Set it aside. Press S again first, then feed it again.',
+    )
+    await expect(sectionNoteLine(page), 'the note does not count the carried stall').toContainText(
+      'The next card was not saved. Press S, then capture that card.',
+    )
+  })
+}
 
 /* A PRESS THAT FAILS SAYS SO. The switch writes one store row, so a refused write changed nothing and a lost
    reply may have changed it: the row then shows what the store holds. */
