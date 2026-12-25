@@ -4043,6 +4043,39 @@ test('a match that stopped is the run\'s next step, with one door, and is not as
   expect(matchPosts(wire)[0]?.body).toEqual({ retry: true })
 })
 
+test('the sign-in choice on a stopped match keeps its four presses on one row at 1440', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  /* Two profiles of one name. Longer names than these do not fit one row, and then they wrap. */
+  const profiles = [
+    { label: 'Work (Profile 4)', folder: 'Profile 4' },
+    { label: 'Work (Profile 5)', folder: 'Profile 5' },
+  ]
+  await open(page, { runs: [runRow({ match_problem: problem })], detail: { match_problem: problem } })
+  await page.route(/\/session\/save$/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'needs_profile', message: 'Choose the Chrome profile of the store.', data: { state: 'profiles', profiles } } }),
+    }),
+  )
+  await openRun(page)
+  const notice = page.locator('.run-match-problem')
+  await notice.getByRole('button', { name: /Use Chrome.s Sign-in/i }).click()
+  await expect(notice.getByRole('group', { name: 'Chrome profile' }), 'control: the choice is drawn').toBeVisible()
+  await expectPressesReach(
+    page,
+    notice,
+    [...profiles.map((one) => one.label), 'Use Chrome’s Sign-in', 'Use a Copied Header'],
+    'the stopped match at 1440',
+  )
+  const icon = (await notice.locator('> .bn-icon').boundingBox())!
+  const row = (await notice.locator('.bn-notice-action').boundingBox())!
+  expect.soft(Math.round(row.x - icon.x), 'the presses take no indent (px past the icon)').toBe(0)
+  const tops = await notice.getByRole('button').evaluateAll((buttons) => buttons.map((one) => Math.round(one.getBoundingClientRect().top)))
+  expect.soft(new Set(tops).size, `the four presses are on one row (their tops: ${tops.join(', ')})`).toBe(1)
+})
+
 test('a Try again on a stopped match counts as a match that is out, on Home too', async ({ page }) => {
   let release!: () => void
   const held = new Promise<void>((done) => (release = done))
