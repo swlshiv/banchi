@@ -1773,6 +1773,37 @@ def check_send_suggestion_with_new_copies(checks: Checks) -> None:
                 checks.equal(_rows(portal).get(ARTICUNO_SKU, ("", ""))[0], "1", f"{label}: Articuno's new copy goes")
                 checks.equal(_answer_for(DUNSPARCE_SKU), None, f"{label}: and no price is saved for Dunsparce")
 
+    # A CARD LEFT OUT FOR ITS TICK WAITS THE SAME WAY: its new copy and the move of its live one.
+    for label, market, value_line in (
+        ("a tick taken off, 2.06", "2.06", None),
+        ("a tick taken off, 2.20", "2.20", None),
+        ("a tick dropped in Needs you, 2.06", "2.06", "2.00"),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"send: suggestion with new copies, {label}"):
+                names = _adding_world(checks, portal, runs_count=2)
+                _seed_send_suggestions()
+                _market_reading(DUNSPARCE_SKU, market, "2.40")
+                dropped = value_line is not None
+                if dropped:
+                    book = corpus.Corpus.read()
+                    book.value_line = value_line
+                    book.write()
+                tick = {"price": market, "asking": "2.50", "on": dropped, "group": "needs_you" if dropped else "suggested"}
+                pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: tick}})
+                checks.ok(DUNSPARCE_SKU in corpus.read_ticks(), f"precondition ({label}): the press on the tick is kept")
+                if dropped:
+                    pipeline_routes.do_pricing_ticks({"ticks": {}, "drop": [DUNSPARCE_SKU]})
+                body = _adding_send(names, market, **({"ticked": True} if dropped else {}))
+                outcome = _outcome(lambda body=body: send_routes.do_send(body), any_error=True)
+                checks.ok(outcome[0] == "answered", f"{label}: the rest of the press still goes", f"refused: {outcome[1]}")
+                if outcome[0] == "answered":
+                    checks.equal([(m["sku"], m.get("why")) for m in outcome[1].get("left_out") or []],
+                                 [(DUNSPARCE_SKU, "unticked")], f"{label}: Dunsparce is named under `left_out`")
+                checks.equal(_rows(portal).get(DUNSPARCE_SKU), None, f"{label}: no new copy is added and no live copy moves")
+                checks.equal(_rows(portal).get(ARTICUNO_SKU, ("", ""))[0], "1", f"{label}: Articuno's new copy goes")
+
     for label, ticked in (("no kept tick", False), ("a kept tick", True)):
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()

@@ -54,6 +54,7 @@ from harness.tests.t7.one_list_wire import (  # noqa: E402
     _rows,
     _seed_send_suggestions,
     _set_listing,
+    _typed,
     _write_live,
 )
 from harness.tests.t7.send_markdown import _case, _live_export_priced, _seed_sync, send_portal  # noqa: E402
@@ -636,6 +637,43 @@ def check_send_ticked_flag_needs_a_kept_tick(checks: Checks) -> None:
                              f"{label}: the send that goes names the row left out, and why")
 
 
+def check_send_refusal_after_a_lapsed_tick_names_the_card(checks: Checks) -> None:
+    """A press that left a card out for its tick, and was then refused for another card, names the one left out under
+    `left_out`. The next read unticks its box, and nothing else would say so."""
+    checks.note("")
+    checks.note("SEND, REFUSED AFTER A LAPSED TICK — the refusal of another card still names the one left out")
+    dunsparce = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
+    articuno = {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _served() as port:
+        _seed_sync()
+        with _case(checks, "send: past the cap beside a lapsed tick"):
+            _past_cap_world(checks, portal)
+            _seed_send_suggestions()
+            _only_live_export({DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1}, {DUNSPARCE_SKU: "3.00", ARTICUNO_SKU: "22.03"})
+            status, _ = _press(port, {ARTICUNO_SKU: {"price": "24.00", "asking": "22.03", "on": False, "group": SUGGESTED}})
+            checks.equal(status, 200, "precondition: Articuno's untick is kept")
+            code, refusal = _sent_or_refused([_past_cap_row(), articuno])
+            checks.equal(code, "suggestion_past_cap", "control: Dunsparce, past the cap, refuses the press")
+            left = (getattr(refusal, "data", None) or {}).get("left_out") or []
+            checks.equal([(one["sku"], one.get("why")) for one in left], [(ARTICUNO_SKU, "unticked")],
+                         "the cap's refusal names Articuno under left_out")
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _served() as port:
+        _seed_sync()
+        with _case(checks, "send: a moved price beside a lapsed tick"):
+            run_dir = _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            _only_live_export({DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1}, {DUNSPARCE_SKU: "2.50", ARTICUNO_SKU: "22.03"})
+            status, _ = _press(port, {DUNSPARCE_SKU: {"price": "2.06", "asking": "2.50", "on": False, "group": SUGGESTED}})
+            checks.equal(status, 200, "precondition: Dunsparce's untick is kept")
+            _typed(ARTICUNO_SKU, "30.00")
+            moved = {"sku": ARTICUNO_SKU, "price": "30.00", "was": "25.99"}
+            code, refusal = _sent_or_refused([moved, dunsparce], runs=[run_dir.name])
+            checks.equal(code, "price_refused", "control: Articuno's price, moved at TCGplayer, refuses the press")
+            left = (getattr(refusal, "data", None) or {}).get("left_out") or []
+            checks.equal([(one["sku"], one.get("why")) for one in left], [(DUNSPARCE_SKU, "unticked")],
+                         "the price refusal names Dunsparce under left_out")
+
+
 def _sent_or_refused(prices: list, runs: tuple = ()) -> tuple:
     """`("answered", answer)`, or the refusal's code with the refusal itself, so a case reads its words and its data."""
     try:
@@ -669,6 +707,7 @@ CHECKS = (
     check_group_flip_does_not_carry_a_tick,
     check_send_ticked_flag_needs_a_kept_tick,
     check_send_drops_a_tick_whose_suggestion_is_gone,
+    check_send_refusal_after_a_lapsed_tick_names_the_card,
     check_ticks_are_kept_and_read_back,
     check_ticks_drop_removes_and_empty_file_goes,
     check_ticks_corrupt_file_reads_as_none,
