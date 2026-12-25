@@ -7094,6 +7094,35 @@ def _corpus_revision() -> str:
     return corpus.revision()
 
 
+def _refuse_bad_holds(previous: "corpus.Corpus", book: "corpus.Corpus") -> None:
+    """Refuse a new or changed hold that `Decisions.parse` would refuse at the send, where it stops every send of the card.
+
+    A hold already on disk as it stands passes: the screen sends the whole document back, so refusing it here would refuse
+    every price save until the record was mended by hand.
+    """
+    for sku, answer in book.answers.items():
+        before = previous.answers.get(sku)
+        if not isinstance(answer.value, dict) or (before is not None and before.value == answer.value):
+            continue
+        try:
+            decisions.Decisions.parse({"overrides": {sku: answer.value}})
+        except decisions.MalformedDecisions as said:
+            files.log_cause("a kept-off card's record", said)
+            raise PipelineRefusal(
+                HTTPStatus.BAD_REQUEST,
+                "corpus_invalid",
+                "The alert price or note on a card kept off TCGplayer cannot be read, so nothing was saved. Type the "
+                "alert price as a number, like 1.50, or leave it empty.",
+            ) from None
+
+
+#: Why a press offered against an older revision of the price file is refused: the save, the clear, the restore and the send say it.
+_MOVED_SINCE_READ = (
+    "The pricing file changed since this screen read it — another tab, an edit on disk, a price refresh, or an earlier "
+    "save that got no answer."
+)
+
+
 def do_pricing_corpus_write(payload: dict) -> dict:
     """`PUT /pricing` — replace the corpus.
 
@@ -7105,9 +7134,10 @@ def do_pricing_corpus_write(payload: dict) -> dict:
     raises on a rule or basis outside the enum, and on a `threshold` that is not a positive
     price, because a screen could otherwise write a document that makes `emit` answer with a
     traceback an hour later. All three are `ValueError`s and the `except` below is what turns
-    them into a 400 naming the value rather than a 500 naming a line number. A per-SKU answer is left
+    them into a 400 naming the value rather than a 500 naming a line number. A per-SKU price is left
     alone: `Decisions.parse` is the one parser for what an answer means and it runs at the
-    moment one is used, where its refusal names the SKU.
+    moment one is used, where its refusal names the SKU. A new or changed hold is parsed here
+    (`_refuse_bad_holds`), so a bad one is never written.
     """
     # THE STALE-WRITE REFUSAL. Absent means "did not read one", which is the terminal user
     # editing the file and PUTting it back, and it is allowed — the guard is for a client that
@@ -7163,12 +7193,12 @@ def do_pricing_corpus_write(payload: dict) -> dict:
                 raise PipelineRefusal(
                     HTTPStatus.CONFLICT,
                     "corpus_moved",
-                    "The pricing file changed since this screen read it — another tab, or "
-                    "an edit on disk. Reload before saving, or this write would revert it.",
+                    f"{_MOVED_SINCE_READ} Reload before saving, or this write would revert it.",
                 )
         previous = corpus.Corpus()
         with contextlib.suppress(decisions.MalformedDecisions, ValueError):
             previous = corpus.Corpus.read()
+        _refuse_bad_holds(previous, book)
         corpus.stamp_answers(previous, book, master.now())
 
         corpus.drop_unrun_clears(previous)  # while the file still shows which clears never ran
@@ -7209,9 +7239,7 @@ def _clear_revision_guard(payload: dict) -> None:
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "corpus_moved",
-                "The pricing file changed since this screen read it — another tab, or an edit "
-                "on disk. Reload before clearing, or this would act on answers you have not "
-                "seen.",
+                f"{_MOVED_SINCE_READ} Reload first, or this would act on answers you have not seen.",
             )
 
 
@@ -7533,9 +7561,10 @@ def do_pricing_restore(payload: dict) -> dict:
 def do_pricing_ticks(payload: dict) -> dict:
     """`POST /pricing/ticks` — keep the ticks the owner pressed on suggestions, and forget some.
 
-    `ticks` is `{sku: {price, on, group}}`: `price` is the suggested price the press was made against,
+    `ticks` is `{sku: {price, on, group, asking}}`: `price` is the suggested price the press was made against,
     `on` is the press, so an untick is kept too, and `group` is the group the row sat in when it was
-    pressed (`needs_you` or `suggested`): a tick holds only while the row is still in that group. `drop` is a list of SKUs whose kept tick goes (the
+    pressed (`needs_you` or `suggested`): a tick holds only while the row is still in that group. `asking` is the price
+    TCGplayer showed then: a tick kept without it holds nothing. `drop` is a list of SKUs whose kept tick goes (the
     price typed over a suggestion was cleared). Both are optional. The write is one step under the
     store lock, beside `prices.json` and apart from it (`corpus.TICKS_FILENAME` says why), so it moves
     no revision and the screen's autosave is never refused for a tick.
@@ -7559,12 +7588,15 @@ def do_pricing_ticks(payload: dict) -> dict:
     for sku, row in raw.items():
         try:
             price = tcgcsv.parse_price(str(row.get("price") or "")) if isinstance(row, dict) else None
+            asked = row.get("asking") if isinstance(row, dict) else None
+            asking = None if asked in (None, "") else tcgcsv.parse_price(str(asked))
         except (ArithmeticError, ValueError):
             price = None
         if (
             not str(sku).isdigit()
             or price is None
             or price <= 0
+            or (asking is not None and asking <= 0)
             or not isinstance(row.get("on"), bool)
             or row.get("group") not in worklist.TICKABLE_GROUPS
         ):
@@ -7575,6 +7607,8 @@ def do_pricing_ticks(payload: dict) -> dict:
                 "for on, and the group the row sat in when it was pressed.",
             )
         keep[str(sku)] = {"price": tcgcsv.format_price(price), "on": row["on"], "group": row["group"]}
+        if asking is not None:
+            keep[str(sku)]["asking"] = tcgcsv.format_price(asking)
     if not all(isinstance(sku, str) and sku.isdigit() for sku in drop):
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "ticks_invalid", "The drop list holds TCGplayer ids.")
     with files.exclusive(files.inventory_dir()):
