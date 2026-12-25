@@ -1269,9 +1269,11 @@ const NOT_SHIPPING_LABEL = "It Isn't Shipping"
 const STOOD_DOWN_ORDER_RECEIPT = 'Stood down 1 order'
 const STAND_DOWN_ORDER_LABEL = 'Stand down this order'
 /* A STAND-DOWN ENDS THE HOLD ON THE COPIES AN ORDER STILL OWED, open or shipped, so a press on an order that owes
-   copies says that they can be sent. */
-const SENDABLE_AGAIN = 'Its copies can be sent again.'
-const THEIR_COPIES_SENDABLE = 'Their copies can be sent again.'
+   copies says that. It never says that they can be sent: TCGplayer may still count them. */
+const ITS_COPIES_NOT_HELD = 'Its copies are no longer held for this order.'
+const THEIR_COPIES_NOT_HELD = 'Their copies are no longer held for these orders.'
+/** The sentence for this many stood-down orders. */
+const notHeldOf = (orders: number): string => (orders === 1 ? ITS_COPIES_NOT_HELD : THEIR_COPIES_NOT_HELD)
 const STAND_DOWN_REASON_LABEL: Readonly<Record<OrderCloseReason, string>> = { not_shipping: 'Cancelled or Refunded', order_not_shipping: 'Cancelled or Refunded', shipped_elsewhere: 'Already Shipped' }
 
 /** The label of a hand fill's button: "Shipped This by Hand" (a figure of 1 reads "This"), "Already Sent It" for a copy sold apart. */
@@ -2569,7 +2571,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: `${done.still_open} still open. Nothing was marked sold. ${THEIR_COPIES_SENDABLE}`,
+          body: `${done.still_open} still open. Nothing was marked sold. ${notHeldOf(done.moved)}`,
           ttlMs: UNDO_WINDOW_MS,
           action: {
             label: 'Undo',
@@ -2653,7 +2655,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             kind: 'receipt',
             icon: 'check',
             title: STOOD_DOWN_ORDER_RECEIPT,
-            body: `${done.still_open} still open. Nothing was marked sold.${copiesOwedOf(order) > 0 ? ` ${SENDABLE_AGAIN}` : ''}`,
+            body: `${done.still_open} still open. Nothing was marked sold.${copiesOwedOf(order) > 0 ? ` ${ITS_COPIES_NOT_HELD}` : ''}`,
             ttlMs: UNDO_WINDOW_MS,
             action: {
               label: 'Undo',
@@ -2704,7 +2706,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: `${done.still_open} still open. Nothing was marked sold. ${THEIR_COPIES_SENDABLE}`,
+          body: `${done.still_open} still open. Nothing was marked sold. ${notHeldOf(done.moved)}`,
           ttlMs: UNDO_WINDOW_MS,
           action: {
             label: 'Undo',
@@ -2749,7 +2751,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: 'Nothing was marked sold and no copy is claimed to have gone.',
+          body: `Nothing was marked sold and no copy is claimed to have gone.${line.outstanding > 0 ? ` ${ITS_COPIES_NOT_HELD}` : ''}`,
           ttlMs: UNDO_WINDOW_MS,
           action: {
             label: 'Undo',
@@ -3142,7 +3144,7 @@ function BacklogPrompt({
       </h3>
       <p>
         TCGplayer says {joinPhrases(statuses.map((status) => `“${status}”`))}, and here they still owe copies. Standing down
-        marks nothing sold. {THEIR_COPIES_SENDABLE}
+        marks nothing sold. {notHeldOf(candidates.length)}
       </p>
       {answer}
       <div className="orders-standdown-row">
@@ -3221,7 +3223,7 @@ function ReconcileBacklogPanel({
       <h3 className="bn-section-title" id={`${fieldId}-title`}>
         Stand down old orders
       </h3>
-      <p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold. {THEIR_COPIES_SENDABLE}</p>
+      <p>Closes open orders with nothing recorded, placed before the date. Nothing is marked sold. {notHeldOf(candidates.length)}</p>
       <div className="bn-field orders-reconcile-cutoff">
         <label className="bn-field-label" htmlFor={fieldId}>
           Placed before
@@ -5118,9 +5120,9 @@ function ManagePanel({
           {/* A SHIPPED ORDER THAT STILL OWES COPIES holds them off every send, and its cards may still be owned: it
               takes "Already Shipped" and no other stand-down. Pull and Mark Sold would both take a card out of stock.
               An order that owes copies, open or shipped, holds them, and the press ends the hold, so the note says
-              that they can go out again. An open order with every copy pulled frees none. */}
+              that they are no longer held. An open order with every copy pulled holds none. */}
           {order.open || (order.terminal && !isCanceled(order.status) && copiesOwedOf(order) > 0) ? (
-            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={copiesOwedOf(order) > 0 ? `Marks nothing sold. ${SENDABLE_AGAIN}` : 'Marks nothing sold'} danger>
+            <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note={copiesOwedOf(order) > 0 ? `Marks nothing sold. ${ITS_COPIES_NOT_HELD}` : 'Marks nothing sold'} danger>
               {(
                 [
                   ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],
