@@ -985,6 +985,7 @@ function unnamedSkus(held: WalkPlan, answer: WalkPlan): string[] {
 
 /** The receipts whose card the store has on hand again: the sale was taken back on another screen. */
 function reversedSales(receipts: ReadonlyMap<string, Receipt>, answer: WalkPlan, onHand: OnHand | null): string[] {
+  if (answer !== null) return []
   const there = new Set(takesOf(answer).flatMap((take) => take.copies.map(copyIdOf)))
   return [...receipts].filter(([, receipt]) => there.has(receipt.target.cid) || onHand?.places.has(receipt.target.cid) === true).map(([key]) => key)
 }
