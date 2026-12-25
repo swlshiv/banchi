@@ -1512,6 +1512,8 @@ export function Pricing() {
   useLeaveWarning(dirty || saving)
 
   const queued = runs.find((row) => row.run === run)?.counts?.queued_main ?? 0
+  /* The failed batch list stands for the Review warning alone, which is drawn only with one batch loaded. */
+  const queuedUnread = run === null ? null : runsRead.failure
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
@@ -4103,12 +4105,12 @@ export function Pricing() {
           {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
         </Retry>
       )}
-      {runsRead.failure === null ? null : (
+      {queuedUnread === null ? null : (
         <Retry
           compact
           title="Banchi could not read which cards wait in Review."
-          code={runsRead.failure.code}
-          detail={runsRead.failure.message}
+          code={queuedUnread.code}
+          detail={queuedUnread.message}
           busy={runsRead.busy}
           retryLabel="Try Again"
           onRetry={runsRead.retry}
@@ -4122,7 +4124,7 @@ export function Pricing() {
      preset's note is said in the sheet that was pressed. So an empty slot would only be a band of
      nothing above the list. */
   const hasStatus =
-    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveFailure !== null || runsRead.failure !== null
+    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveFailure !== null || queuedUnread !== null
 
   /* ------------------------------------------------------------------------ the empty states */
 
