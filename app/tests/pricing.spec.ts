@@ -2066,7 +2066,7 @@ for (const [what, others, title] of [
     await expect(ticked, 'control: with no refusal the suggestion note says to send again').toHaveText(`${taken} Check it in your list and send again.`)
     await page.locator('.send-press').click()
     await expect.poll(() => sendPosts(wire).length).toBe(2)
-    await expect(page.locator('.send-failure'), 'control: the standing refusal is drawn').toBeVisible()
+    await expect(page.locator('.send-failure:not(.send-resend)'), 'control: the standing refusal is drawn').toBeVisible()
     await expect.soft(ticked, "under the refusal the last send's suggestion note says nothing about sending again").toHaveText(taken)
     await expect
       .soft(notice.locator('.bn-notice-title'), "under the refusal the last send's left-out notice says nothing about sending again")

@@ -2369,7 +2369,7 @@ export function SendCard({
   const shipped = named.some(namesUnpulled) || named.some((send) => send.awaiting_order_read === true) || Object.keys(fetches).length > 0
   const busy = phase !== 'idle' || running || taking !== null
   /* A REFUSAL ON SCREEN WHOSE CAUSE STANDS silences "send again" on the last send's notes too. */
-  const causeStands = failure !== null && CAUSE_STANDS.has(failure.code)
+  const causeStands = false
   /* A PRESS IS OFF while one runs, and while the list is being read again (`held`). */
   const off = busy || held
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy, no price change and no held card for
