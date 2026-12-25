@@ -4071,6 +4071,10 @@ def check_identify_preflight_stage(checks: Checks) -> None:
             def answered_before(run_dir):
                 return pipeline_routes.do_pipeline_run(run_dir.name).get("already_answered")
 
+            checks.equal(
+                pipeline_routes.do_pipeline_run(run_dirs[-1].name).get("no_answer"), ["4/3", "4/4"],
+                "NO ANSWER: the run detail names the places it saved with no answer",
+            )
             checks.equal(answered_before(run_dirs[0]), 0, "ALREADY ANSWERED: the run that paid for both cards skipped none")
             checks.equal(answered_before(run_dirs[-1]), 2, "ALREADY ANSWERED: the second press sent neither card, so both")
             second_run = runs.open_run(run_dirs[-1])
@@ -11902,10 +11906,13 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
     def reasons(key: str) -> list:
         return [e["reason"] for e in open_question(key)]
 
-    def held_counts(run_dir) -> tuple:
-        """The run list's row: its cards Review holds, and those of them that no join has answered."""
-        row = next(r for r in pipeline_routes.do_pipeline_runs()["runs"] if r["run"] == run_dir.name)
-        return row.get("in_review"), row.get("in_review_unjoined")
+    def in_review(run_dir) -> object:
+        """The worklist's row for a loaded batch: how many of its cards Review holds off a send."""
+        rows = pipeline_routes.do_pipeline_worklist([run_dir.name])["runs"]
+        return next(r for r in rows if r["run"] == run_dir.name).get("in_review")
+
+    def answer() -> None:
+        capture_server.do_review_stand_down(3, 1, {"reason": "not_listing", "cid": cid_at(3, 1)})
 
     def claim(body: dict) -> None:
         capture_server.do_put_card(3, 1, {**body, "cid": cid_at(3, 1)})
@@ -11921,8 +11928,11 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             join(run_dir)
             claim(wrong)
             checks.equal(_held_card("3/1").sku, None, f"{label}: the card lost its product (control)")
+            checks.equal(in_review(run_dir), 1, f"{label}: the worklist counts the question a claim opened, with no join")
+            polled = next(r for r in pipeline_routes.do_pipeline_runs()["runs"] if r["run"] == run_dir.name)
             checks.equal(
-                held_counts(run_dir), (1, 1), f"{label}: the run list counts it in Review, not joined since the claim"
+                sorted({"in_review", "in_review_unjoined"} & set(polled)), [],
+                f"{label}: the polled run list carries no Review count",
             )
             listing = (open_question("3/1") or [{}])[0].get("listing_off") or {}
             checks.equal(
@@ -11944,7 +11954,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                 (entry.get("reason"), entry.get("candidates")), ("claim_changed", []),
                 f"{label}: it stays in Review with no row offered",
             )
-            checks.equal(held_counts(run_dir), (1, 0), f"{label}: the join has answered the claim change")
+            checks.equal(in_review(run_dir), 1, f"{label}: it still counts after the join")
             with quiet() as said:
                 code = cli_entry.main(["queue", "refresh", "--write"])
             checks.equal(code, 0, f"{label}: the queue refresh runs (control)")
@@ -11957,6 +11967,8 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                 (code, _held_card("3/1").sku) == (0, None),
                 f"{label}: after the join a send goes through and leaves the card out", f"{code}: {text}",
             )
+            answer()
+            checks.equal((reasons("3/1"), in_review(run_dir)), ([], 0), f"{label}: an answered question is not counted")
 
     # A CHANGED GAME ALONE IS NOT SAID TO BE ANOTHER CLAIM: that question already speaks of the game.
     with isolated_home():
@@ -11989,7 +12001,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             checks.ok(_held_card("3/1").sku is not None, f"{label}: a join bound the card (control)")
             claim(emptied)
             checks.equal(_held_card("3/1").sku, None, f"{label}: the listing comes off")
-            checks.equal(held_counts(run_dir)[1], 0, f"{label}: a send leaves it out, so none waits for a join")
+            checks.equal(in_review(run_dir), 1, f"{label}: the worklist counts the card")
             _code, text = send(run_dir)
             checks.ok(_held_card("3/1").sku is None, f"{label}: a send before a join does not list it", text)
             checks.ok(
@@ -12006,6 +12018,11 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         join(first)
         second = waiting_run(photo=99)
         join(second)
+        # Card 3/3 was captured after the first batch was read, so only the second batch holds it.
+        capture_server.do_put_card(3, 3, {"variant": "reverse_holo", "cid": cid_at(3, 3)})
+        checks.equal(
+            (in_review(first), in_review(second)), (0, 1), "several runs: a card of another batch is not counted"
+        )
         claim({"variant": None})
         checks.equal(_held_card("3/1").sku, None, "several runs: the listing comes off (control)")
         with quiet() as said:
@@ -12025,7 +12042,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             disputed.read = {"name": "Pikachu", "number": "025", "printed_total": "159"}
             snapshot.review.upsert(disputed)
         checks.equal(_held_card("3/1").sku, normal, "the card with a disputed name keeps its listing (control)")
-        checks.equal(held_counts(run_dir), (1, 0), "a disputed name: the listed card counts as held by Review")
+        checks.equal(in_review(run_dir), 1, "a disputed name: the listed card counts as held by Review")
 
     # A WARNING THAT NO JOIN ASKS STAYS THE CARD'S QUESTION through a claim, a join, a refresh and a send.
     def warn(reason: str) -> None:
@@ -12044,7 +12061,7 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             join(run_dir)
             warn(reason)
             checks.equal(reasons("3/1"), [reason], f"{reason}: the warning is open (control)")
-            checks.equal(held_counts(run_dir), (0, 0), f"{reason}: a warning on a listed card does not hold it off a send")
+            checks.equal(in_review(run_dir), 0, f"{reason}: a warning on a listed card does not hold it off a send")
             claim({"variant": "reverse_holo"})
             checks.equal(_held_card("3/1").sku, None, f"{reason}: the card lost its product (control)")
             checks.equal(reasons("3/1"), [reason], f"{reason}: the question still stands after the correction")

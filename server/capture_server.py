@@ -4223,7 +4223,7 @@ def _mark_again(snapshot, card, claimed) -> None:
         if held is None or not held.claim_off:
             continue
         held.claim_off = {
-            **held.claim_off, "fields": sorted(claimed | set(held.claim_off.get("fields") or ())), "joined": False,
+            **held.claim_off, "fields": sorted(claimed | set(held.claim_off.get("fields") or ())),
         }
         if held.reason == routing.CLAIM_CHANGED:
             held.read = run_resolve.claim_changed_entry(card).read

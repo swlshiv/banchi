@@ -302,7 +302,7 @@ def _answer_claims(writable, resolved) -> None:
             if not entry.claim_off or entry.claim_off.get("joined") or entry.position not in processed:
                 continue
             card = writable.inventory.cards.get(entry.position)
-            if card is None or resolve.claims_of(card) != resolved.claims_read.get(entry.position):
+            if card is None:
                 continue
             entry.claim_off = {**entry.claim_off, "joined": True}
             queue.entries[entry.position] = entry

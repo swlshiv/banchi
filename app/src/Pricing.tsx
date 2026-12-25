@@ -1523,7 +1523,7 @@ export function Pricing() {
 
   useLeaveWarning(dirty || saving)
 
-  const queued = run === null ? 0 : (work?.runs[0]?.in_review ?? 0)
+  const queued = (work?.runs[0]?.in_review ?? 0)
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
