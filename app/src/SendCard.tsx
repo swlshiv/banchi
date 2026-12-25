@@ -1535,7 +1535,7 @@ function TakenBackWarning({
         : 'Do not upload the old file.'
   /* NO TIME WHILE THE RECEIPT STILL HOLDS SOME COPIES: only those taken back are on the list. */
   const partly = send.taken_back_at === null
-  const back = `${partly ? 'Some of its' : 'Its'} copies are back on the list.`
+  const back = `${partly ? 'Its' : 'Its'} copies are back on the list.`
   const head =
     send.warning === 'rolled_back'
       ? `Upload rolled back at ${clockTime(send.taken_back_at)}.`
@@ -2536,7 +2536,7 @@ export function SendCard({
           title={`${count(tookBack.moved, 'copy', 'copies')} back on the list`}
           action={<IconButton icon="x" label="Close" onClick={() => setTookBack(null)} />}
         >
-          {short.length === 0 ? `The next send offers ${tookBack.moved === 1 ? 'it, unless the card is held' : 'them, except a held card'}.` : <NotTakenBack left={short} />}
+          {short.length === 0 ? `The next send offers ${tookBack.moved === 1 ? 'them, except a held card' : 'them, except a held card'}.` : <NotTakenBack left={short} />}
         </Notice>
       )}
 
