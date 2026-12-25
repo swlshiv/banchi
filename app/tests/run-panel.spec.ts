@@ -1180,12 +1180,12 @@ for (const left of [
   { what: 'every card read and a batch not collected', counts: { cards_read: 2 } },
 ]) {
   test(`an open run with ${left.what} says beside its cost that more may be billed`, async ({ page }) => {
+    test.slow() // each soft check that fails waits out its whole cap
     const partly = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a', 'msgbatch_b'], counts: left.counts, usage: { cost_usd: 0.004 } }
     await open(page, { runs: [runRow(partly)], detail: partly })
     await openRun(page)
-    await expect.soft(page.locator('.run-step-money')).toHaveText('More may be billed')
+    await expectSaysBilledOnce(page, 'More may be billed')
     /* At 820 the head's pill is hidden, so the body has to say it. */
-    await setViewport(page, { width: 820, height: 1180 })
     const step = await identifyStep(page)
     await expect.soft(step.locator('.runs-kv-row').getByText(/more may be billed/).filter({ visible: true })).toHaveCount(1)
   })
@@ -1218,6 +1218,28 @@ for (const at of [
     test.slow() // each soft check that fails waits out its whole cap
     const died = { phase: 'failed', collected: false, batch_ids: [], may_be_billed: 1, counts: {}, usage: at.usage }
     await open(page, { runs: [runRow(died)], detail: died })
+    await openRun(page)
+    await expectSaysBilledOnce(page, at.pill)
+  })
+}
+
+/* A card with no reply that waits again may be billed, with no other sign of it; and a run with nothing to count yet
+ * still says so while its step is closed. */
+for (const at of [
+  {
+    name: 'a card with no reply that waits again',
+    fields: { phase: 'identify', collected: false, batch_ids: ['msgbatch_a'], billed_waiting: 1, counts: { cards_read: 1, cards_unsent: 1 }, usage: { cost_usd: 0.15 } },
+    pill: 'More may be billed',
+  },
+  {
+    name: 'no line of its own yet',
+    fields: { phase: 'ready', collected: false, batch_ids: [], may_be_billed: 1, counts: {}, usage: {} },
+    pill: 'May be billed',
+  },
+]) {
+  test(`a run with ${at.name} says once that it may be billed, open and closed`, async ({ page }) => {
+    test.slow() // each soft check that fails waits out its whole cap
+    await open(page, { runs: [runRow(at.fields)], detail: at.fields })
     await openRun(page)
     await expectSaysBilledOnce(page, at.pill)
   })
@@ -2501,13 +2523,13 @@ for (const state of [
   {
     name: 'held',
     over: { collectable: false, unconfirmed: 1, answers_pending: false },
-    says: /then [Uu]nlock .* above and collect here to finish this run\. If the batch is there, do not identify this card again\./,
+    says: /was not confirmed\. Check the Anthropic console, then [Uu]nlock .* above and collect here to finish this run\. If the batch is there, do not identify this card again\./,
     collect: 'hidden',
   },
   {
     name: 'offer',
     over: { batched: 1, unsent: 1, billed_waiting: 1 },
-    says: /1 card was sent, and their answers are not saved yet\. 1 more was never sent\. The send for 1 card got no reply, so it may be billed\. Collecting sends nothing new and costs nothing more, so those 2 go back to waiting\./,
+    says: /1 card was sent, and their answers are not saved yet\. 1 more was never sent\. The send for 1 card got no reply\. Collecting sends nothing new and costs nothing more, so those 2 go back to waiting\./,
     collect: 'ready',
   },
   { name: 'finish', over: { answers_pending: false }, says: /Collect Answers finishes this run/, collect: 'ready' },
@@ -2521,25 +2543,25 @@ for (const state of [
   {
     name: 'offer with a released unconfirmed card',
     over: { unconfirmed: 1, claim_held: false },
-    says: /costs nothing more\. The send for 1 card was not confirmed\. It is waiting again and may be billed\./,
+    says: /costs nothing more\. The send for 1 card was not confirmed\. It is waiting again\./,
     collect: 'ready',
   },
   {
     name: 'offer with an unconfirmed card still held',
     over: { unconfirmed: 3, claim_held: true },
-    says: /costs nothing more\. The send for 3 cards was not confirmed, so they may be billed too\./,
+    says: /costs nothing more\. The send for 3 cards was not confirmed\./,
     collect: 'ready',
   },
   {
     name: 'finish with three released cards',
     over: { answers_pending: false, unconfirmed: 3, claim_held: false },
-    says: /Collect Answers finishes this run\. .*The send for 3 cards was not confirmed\. They are waiting again and may be billed\./,
+    says: /Collect Answers finishes this run\. .*The send for 3 cards was not confirmed\. They are waiting again\./,
     collect: 'ready',
   },
   {
     name: 'stopped with a released card',
     over: { collect_stopped: true, unconfirmed: 1, claim_held: false },
-    says: /Press Collect Answers again\. The send for 1 card was not confirmed\. It is waiting again and may be billed\./,
+    says: /Press Collect Answers again\. The send for 1 card was not confirmed\. It is waiting again\./,
     collect: 'ready',
   },
   {
@@ -2872,6 +2894,8 @@ for (const at of [
   /* The claims poll is eight seconds apart. */
   await expect(row).toContainText('Collected', { timeout: 20_000 })
   await expect.soft(notice).toContainText(`Collecting is done, so ${at.after} no longer locked.`)
+  await expect.soft(page.locator('#claims-heading'), 'headed locked after every send was collected').toHaveText('Cards unlocked')
+  await expect.soft(page.locator('.claims-head .bn-pill'), 'the pill counts locks after every send was collected').toHaveText('Cards unlocked')
   await expect(row, 'no count is shown before the saved count is read').not.toContainText(/\d+ cards?\b/)
   /* A claim can hold places that got no answer, so a collected row names none. */
   await expect(row).not.toContainText(places)
@@ -4179,6 +4203,10 @@ test('a claim with no send says a release is safe, in singular words for one car
   })
   const panel = page.locator('.claims')
   const notice = panel.locator('.bn-notice')
+  const heading = panel.locator('#claims-heading')
+  const pill = panel.locator('.claims-head .bn-pill')
+  await expect.soft(heading, 'a send that stands (control)').toHaveText('Cards locked by a send')
+  await expect.soft(pill, 'a send that stands is counted (control)').toHaveText('1 card locked by 1 send')
   await expect.soft(notice).toContainText(/its card stays locked\. Nothing was bought for it, so (an unlock|unlocking it) is safe\./i)
   await expect.soft(notice).not.toContainText('billed')
   await expect.soft(notice).not.toContainText('Collect')
@@ -4190,6 +4218,8 @@ test('a claim with no send says a release is safe, in singular words for one car
   await expect.soft(ask).not.toContainText(/billed/i)
   await ask.getByRole('button', { name: /^Unlock/ }).click()
   await expect.soft(page.getByText(/Another send may buy it now\./)).toBeVisible()
+  await expect.soft(heading, 'headed locked after the only send was unlocked').toHaveText('Cards unlocked')
+  await expect.soft(pill, 'the pill still counts locks after the only send was unlocked').toHaveText('Cards unlocked')
   /* The list is read again only at the next poll, so the warning is written from the claims still held. */
   await expect.soft(notice, 'the warning does not say the unlocked card is free').toContainText('That card is unlocked, so a new send may read it.')
   await expect.soft(notice, 'the warning still calls the unlocked card locked').not.toContainText('stays locked')

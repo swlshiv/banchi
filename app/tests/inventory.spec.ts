@@ -4405,11 +4405,14 @@ test('the box claim sends only the switched-on fields, over only the cards picke
 })
 
 /* A claim a join reads takes the listing off a card, so the receipt says how many wait and where to join them. */
-test('a box claim that leaves cards waiting for Join Again says so on its receipt', async ({ page }) => {
+for (const at of [
+  { runs: ['2026-09-12-box2-01'], whose: 'Open their run on Runs' },
+  { runs: ['2026-09-12-box2-01', '2026-09-13-box2-01'], whose: 'Open each run on Runs' },
+]) test(`a box claim that leaves cards waiting for Join Again says so on its receipt, with a press to each of ${at.runs.length} run(s)`, async ({ page }) => {
   await open(page)
   await page.route(/\/inventory\/\d+$/, async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback()
-    const body = { box: 2, eligible: 3, applied: 3, unchanged: 0, skipped_terminal: 0, skipped: [], sidecars_rewritten: 3, join_again: 2 }
+    const body = { box: 2, eligible: 3, applied: 3, unchanged: 0, skipped_terminal: 0, skipped: [], sidecars_rewritten: 3, join_again: 2, join_again_runs: at.runs }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   })
   await openBoxOps(page)
@@ -4420,7 +4423,10 @@ test('a box claim that leaves cards waiting for Join Again says so on its receip
   const receipt = page.locator('.boxops-receipt')
   await expect(receipt).toContainText('3 cards changed')
   await expect(receipt, 'the receipt does not say that cards wait for a join').toContainText(/\b2 cards\b.*Join Again/i)
-  await expect(receipt, 'the receipt does not say where to join them').toContainText(/\bRuns\b|\brun\b/)
+  await expect(receipt, 'the receipt does not say where to join them').toContainText(at.whose)
+  const presses = receipt.getByRole('link', { name: /^Open Run of / })
+  await expect(presses, 'the receipt has no press to each run').toHaveCount(at.runs.length)
+  for (const [n, run] of at.runs.entries()) await expect(presses.nth(n)).toHaveAttribute('href', `#/runs?run=${run}`)
 })
 
 /* The sentence the server gives when a ticked place holds another card (`server/capture_server.py`'s `_aim_refusal`, with a sample place). */
@@ -13552,6 +13558,29 @@ test('the claims receipt names the card and its place, in the editor’s own wor
   await expect(said, 'the receipt does not name the place').toContainText('Card 1')
   await expect(said, 'the receipt shows the store key').not.toContainText(/\b2\/1\b/)
   await expect(said, 'the receipt shows a field’s internal name').not.toContainText(/setHint|rarityClaim/)
+})
+
+test('the claims receipt of a card that waits for Join Again has a press that opens its run', async ({ page }) => {
+  await open(page)
+  const run = '2026-09-12-box2-01'
+  await page.route(/\/inventory\/2\/1$/, (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 2, index: 1, key: '2/1', join_again: 1, join_again_runs: [run] }) })
+      : route.fallback(),
+  )
+  /* The runs screen is not this case's subject: its reads are refused here, so none reaches a server. */
+  await page.route(/\/pipeline\//, (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }),
+  )
+  await openCorrectClaims(page)
+  await page.locator('.boxops-claim-row', { hasText: 'Set Hint' }).getByRole('switch').check()
+  await page.getByRole('textbox', { name: 'Set Hint' }).fill('ME02')
+  await page.getByRole('button', { name: /^Apply/ }).click()
+
+  const said = page.locator('.bn-toast', { hasText: 'Claims written' })
+  await expect(said).toContainText('1 card waits for Join Again')
+  await said.getByRole('button', { name: /^Open Run of / }).click()
+  await expect(page, 'the press did not open the run').toHaveURL(new RegExp(`#/runs\\?run=${run}$`))
 })
 
 const pickPhoto = (page: Page) =>
