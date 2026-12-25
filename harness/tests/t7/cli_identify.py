@@ -10656,7 +10656,7 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             given_back = runs.latest().manifest.get("left_waiting") or []
             checks.equal(len(given_back), 1, f"{label}: the collect gave the never-sent card back (control)")
 
-            def never_sent() -> tuple:
+            def never_sent(first=first) -> tuple:
                 row = pipeline_routes._summary(first)
                 return row.get("unsent"), (row.get("counts") or {}).get("cards_unsent", 0)
 
@@ -10695,7 +10695,7 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             if per_batch != 1:
                 _release_claims()
 
-            def cards_out() -> int:
+            def cards_out(first=first) -> int:
                 return (pipeline_routes._summary(first).get("counts") or {}).get("cards_out", 0)
 
             checks.equal(
