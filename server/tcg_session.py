@@ -56,10 +56,14 @@ class SessionProblem(Exception):
     """A refusal with a fixed sentence. `code` names it; `exit_code` is the command's exit status
     (2 when the owner must choose, 1 otherwise). The message never carries a value."""
 
-    def __init__(self, code: str, message: str, exit_code: int = 1, choices: Sequence[Profile] = ()):
+    def __init__(
+        self, code: str, message: str, exit_code: int = 1, choices: Sequence[Profile] = (), unread: bool = False
+    ):
         super().__init__(message)
         self.code = code
         self.exit_code = exit_code
+        #: A cookie file the refusal did not read may hold the sign-in, so it cannot say Chrome holds none.
+        self.unread = unread
         #: The profiles the owner is asked to choose between, each as `(label, folder)`. The label is
         #: what he reads; the folder is what picks it, since two profiles may share a name.
         self.choices = tuple((_label(profile), profile.folder) for profile in choices)
@@ -191,8 +195,33 @@ def has_login(profile: Profile, now: Optional[float] = None) -> bool:
     return any(row[1] == TICKET and _live(row, now_us) for row in _rows(profile.database))
 
 
+def shown_name(profile: Profile, everything: Sequence[Profile]) -> str:
+    """What a save calls the profile it took: its name, or the label a choice draws where another of
+    `everything` has that name."""
+    name = profile.names()[-1]
+    shared = sum(other.names()[-1].casefold() == name.casefold() for other in everything) > 1
+    return _label(profile) if shared else name
+
+
+def _signed_in(candidates: Sequence[Profile], now: Optional[float]) -> Tuple[List[Profile], Optional[SessionProblem]]:
+    """Those of `candidates` that hold a ticket, and the refusal of a cookie file that could not be read."""
+    signed_in: List[Profile] = []
+    unreadable: Optional[SessionProblem] = None
+    for profile in candidates:
+        try:
+            if has_login(profile, now):
+                signed_in.append(profile)
+        except SessionProblem as problem:
+            # Only a broken cookie file is passed over. A file this Mac may not open stops the read.
+            if problem.code != "chrome_db_unreadable":
+                raise
+            unreadable = problem
+    return signed_in, unreadable
+
+
 def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = None, usual: str = "") -> Profile:
     """The one profile to read. With `wanted`, the folder it names, else the display name (any case).
+    A named profile that holds no ticket is refused, and the refusal's choices are those that do.
 
     Without it, the only profile that holds a ticket, when that is a sure answer. Otherwise it is a
     refusal that lists the choices and exits 2, because the right one is the owner's to say: a
@@ -210,7 +239,7 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
             label = ", ".join(_label(p) for p in picked)
             raise SessionProblem(
                 "ambiguous_profile",
-                f"More than one Chrome profile has that name: {label}. Run again with --profile and a folder name.",
+                f"More than one Chrome profile has that name: {label}.",
                 exit_code=2,
                 choices=picked,
             )
@@ -223,19 +252,13 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
             )
         profile = picked[0]
         if not has_login(profile, now):
-            raise SessionProblem("no_chrome_login", f"Chrome profile {profile.names()[-1]!r} holds no TCGplayer sign-in.")
+            others, unreadable = _signed_in([p for p in everything if p != profile], now)
+            why = f"Chrome profile {profile.names()[-1]!r} holds no TCGplayer sign-in."
+            if unreadable is not None:
+                why += " Another profile's cookie file could not be read, and it may hold one."
+            raise SessionProblem("no_chrome_login", why, choices=others, unread=unreadable is not None)
         return profile
-    signed_in: List[Profile] = []
-    unreadable: Optional[SessionProblem] = None
-    for profile in everything:
-        try:
-            if has_login(profile, now):
-                signed_in.append(profile)
-        except SessionProblem as problem:
-            # Only a broken cookie file is passed over. A file this Mac may not open stops the read.
-            if problem.code != "chrome_db_unreadable":
-                raise
-            unreadable = problem
+    signed_in, unreadable = _signed_in(everything, now)
     if not signed_in:
         if unreadable is not None:
             raise unreadable
@@ -250,8 +273,8 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
         why = f"More than one Chrome profile holds a TCGplayer sign-in: {label}."
     else:
         return signed_in[0]
-    ways = "Run again with --profile NAME, or copy the store's header and run with --clipboard."
-    raise SessionProblem("needs_profile", f"{why} {ways}", exit_code=2, choices=signed_in)
+    # The sentence says only why it asks: the screens show it, and they have no command to run.
+    raise SessionProblem("needs_profile", why, exit_code=2, choices=signed_in)
 
 
 def keychain_password() -> bytes:
