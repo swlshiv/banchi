@@ -48,6 +48,9 @@ The brief asks for one version per state, so no item has an option to hide.
 - **The backlog presses** (`app/src/Orders.tsx` `onStandDown` and `onReconcileBacklog`) follow items 2 to 4. Their line
   reads "1 order was already pulled or closed, and was left as it is." With nothing left, their
   body "Those orders are already closed." becomes "Those orders are already pulled or closed."
+- **The whole order's "Cancelled or Refunded"** skips no pulled line: its pulled cards do not ship, so the line is stood
+  down and its cards are listed under Put Back. Item 2's line reads "Hollow Heron was already pulled. Put it back: it is
+  listed under Put Back on this order." Item 3 does not apply to it.
 - **One line's stand-down** (`app/src/Orders.tsx` `LineStandDown`) follows the same three rules.
 - The check has one home on the server, `store/orders.py` `Ledger.close_line` and
   `server/capture_server.py` `do_order_close`. The answer names the skipped pulled lines under

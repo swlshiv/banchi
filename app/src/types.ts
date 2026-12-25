@@ -4146,19 +4146,24 @@ export type OrderCloseResult = {
   /** The lines a close moved, which its Undo sends back. Empty on an undo. */
   closed?: ClosedLine[]
   /** The lines a close left alone because they owe nothing and a copy of each was pulled. */
-  pulled?: ClosedLine[]
+  pulled?: SkippedLine[]
   /** The pulled lines this "Shipped elsewhere" press newly marked. Its Undo sends them back with `closed`. */
   said?: ClosedLine[]
   /** The lines a close left alone because they were filled by hand alone: no card of them was pulled. */
-  filled?: ClosedLine[]
+  filled?: SkippedLine[]
   /** The lines a close left alone because they were stood down already, each with the reason it keeps. */
   kept?: (ClosedLine & { reason: OrderCloseReason | null })[]
+  /** The lines a whole order's "not shipping" closed that hold pulled cards, with how many: each is to be put back. */
+  to_put_back?: (ClosedLine & { copies: number })[]
   /** The lines an undo could not reopen, because they have left their order since. Empty on a close. */
   not_reopened?: ClosedLine[]
 }
 
 /** One order line a close moved. */
 export type ClosedLine = { source: string; number: string; sku: string }
+
+/** One line a close left alone because it owes nothing: the cards pulled for it, and the copies marked as sent. */
+export type SkippedLine = ClosedLine & { copies: number; by_hand: number }
 
 /** An order a fetch or an ingest could not take, and why, in a sentence for the screen. `held` is
  *  true when the store already has that order, so only its refresh failed. */

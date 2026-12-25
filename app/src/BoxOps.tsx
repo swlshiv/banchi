@@ -346,8 +346,12 @@ export function BoxOps({
    * `content_digest` this sheet drew. Refused, the sheet stays as it was read, and the answer stands at the pressed
    * button (nothing on the sheet moves) until Show It Again. `now` is the box read after the refusal, for the count. */
   const [stale, setStale] = useState<{ press: BoxPress; read: BoxRecord; now: BoxRecord | null | undefined; open: boolean } | null>(null)
+  const clicked = useRef<HTMLElement | null>(null)
   const pressed = useRef<HTMLElement | null>(null)
   const guarded: Guarded = async (press, run) => {
+    /* The button that sent this write, read before the request goes out: it takes no pointer while busy, so a second
+       press of it, or one on plain text, lands on no button and would leave the answer with nowhere to stand. */
+    const button = clicked.current
     setStale(null)
     try {
       return await run()
@@ -357,6 +361,7 @@ export function BoxOps({
       const now = await getBoxes(undefined, { withDigest: true })
         .then((summary) => summary.boxes.find((one) => one.box === record.box) ?? null)
         .catch(() => undefined)
+      pressed.current = button
       setStale({ press, read: record, now, open: true })
       return null
     }
@@ -685,7 +690,7 @@ export function BoxOps({
         className="inv-sheet-body boxops-body"
         /* Where the answer to a refused press stands. Safari gives a clicked button no focus, so it is read here. */
         onClickCapture={(event) => {
-          pressed.current = (event.target as Element).closest('button')
+          clicked.current = (event.target as Element).closest('button')
         }}
       >
         {editing === null ? (

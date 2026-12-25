@@ -16692,9 +16692,12 @@ def do_order_close(payload: dict) -> dict:
 
     A CLOSE LEAVES A CLOSED LINE AS IT WAS, and names it under `kept` with the reason it holds. A line
     that owes nothing is not stood down either. It is named under `pulled` where a copy of it was pulled,
-    and under `filled` where it was filled by hand alone. "Shipped elsewhere" over a pulled line is still
+    and under `filled` where it was filled by hand alone. Each of those carries what it holds now
+    (`copies` pulled, `by_hand`), so the screen can say what changed since it read the line: a line with
+    a pulled copy may have been finished by hand. "Shipped elsewhere" over a pulled line is still
     remembered (`Ledger.say_shipped`). The exception is
-    `order_not_shipping`, which names filled lines so their cards are held back (D113). Every close
+    `order_not_shipping`, which names filled lines so their cards are held back (D113). The lines it
+    closes that hold pulled cards are answered under `to_put_back`, with their `copies`. Every close
     answers `closed`, the `{source, number, sku}` it moved, and `said`, the pulled lines it newly
     marked as shipped elsewhere: the Undo sends both back as `lines`. An undo has no
     ceiling of its own, because it must take back whatever one press closed. A line that has left
@@ -16845,6 +16848,7 @@ def do_order_close(payload: dict) -> dict:
         said: List[dict] = []
         filled: List[dict] = []
         kept: List[dict] = []
+        to_put_back: List[dict] = []
         for key, sku in aimed:
             record = ledger.orders.get(key)
             # `None` is every line of the order; a SKU is exactly that one. The two scopes are
@@ -16861,16 +16865,19 @@ def do_order_close(payload: dict) -> dict:
                         continue
                     if reason != order_store.CLOSE_ORDER_NOT_SHIPPING and not ledger.outstanding(key, line.sku):
                         # A line with no pulled copy was filled by hand: no card of it was sold here.
+                        skipped = dict(_closed_line(record, line.sku), copies=len(row.copies), by_hand=int(row.by_hand))
                         if not row.copies:
-                            filled.append(_closed_line(record, line.sku))
+                            filled.append(skipped)
                             continue
-                        pulled.append(_closed_line(record, line.sku))
+                        pulled.append(skipped)
                         if reason == order_store.CLOSE_SHIPPED_ELSEWHERE and ledger.say_shipped(key, line.sku):
                             said.append(_closed_line(record, line.sku))
                         continue
                     changed = ledger.close_line(key, line.sku, reason)
                     if changed:
                         closed.append(_closed_line(record, line.sku))
+                        if reason == order_store.CLOSE_ORDER_NOT_SHIPPING and row.copies:
+                            to_put_back.append(dict(_closed_line(record, line.sku), copies=len(row.copies)))
                 if changed:
                     lines += 1
                     touched = True
@@ -16888,6 +16895,7 @@ def do_order_close(payload: dict) -> dict:
             "said": said,
             "filled": filled,
             "kept": kept,
+            "to_put_back": to_put_back,
             "not_reopened": not_reopened,
             "reason": reason or None,
             # What the press was FOR, recomputed after it: how many orders still owe.

@@ -1237,23 +1237,64 @@ const SHOW_IT_AGAIN = {
   },
 }
 
+/** A line's address, as the close route answers with it. */
+const lineAt = (line: ClosedLine) => `${line.source}:${line.number}/${line.sku}`
+
+/** The lines this screen showed, each as it read it, by address. */
+function linesShown(orders: readonly OrderRow[], which: (row: OrderLineProgress) => boolean): ReadonlyMap<string, OrderLineProgress> {
+  return new Map(orders.flatMap((order) => order.progress.filter(which).map((row) => [lineAt({ source: order.source, number: order.number, sku: row.sku }), row] as const)))
+}
+
+/** The shown lines that now owe nothing, by what another screen did since: a card pulled, or a copy marked as sent. The
+ *  server's two lists split on whether any card was ever pulled, so a line pulled before this screen's read and finished
+ *  by hand after it comes under `pulled`. The line's counts say which grew. Where neither did, the server's list holds. */
+function skippedSince(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLineProgress>) {
+  const lines = [
+    ...(done.pulled ?? []).map((line) => ({ line, listed: 'pulled' })),
+    ...(done.filled ?? []).map((line) => ({ line, listed: 'filled' })),
+  ].flatMap(({ line, listed }) => {
+    const was = shown.get(lineAt(line))
+    if (was === undefined) return []
+    const pulled = line.copies > was.copies.length
+    const sent = line.by_hand > was.by_hand
+    return [{ line, pulled: pulled || (!sent && listed === 'pulled'), sent: sent || (!pulled && listed === 'filled') }]
+  })
+  return { pulled: lines.filter((one) => one.pulled).map((one) => one.line), filled: lines.filter((one) => one.sent).map((one) => one.line) }
+}
+
+/** A whole order stood down as not shipping holds its pulled cards back (`to_put_back`). The cards pulled since this
+ *  screen read the order were never shown, so the press says so. Null where there are none. */
+function pulledSinceSaid(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLineProgress>, names: ReadonlyMap<string, string>): string | null {
+  const since = (done.to_put_back ?? []).flatMap((line) => {
+    const was = shown.get(lineAt(line))
+    const cards = was === undefined ? 0 : line.copies - was.copies.length
+    return cards > 0 ? [{ name: names.get(lineAt(line)) ?? 'One card', cards }] : []
+  })
+  const [first] = since
+  if (first === undefined) return null
+  const cards = since.reduce((sum, one) => sum + one.cards, 0)
+  return cards === 1
+    ? `${first.name} was already pulled. Put it back: it is listed under ${PUT_BACK_LABEL} on this order.`
+    : `${cards} cards were already pulled. Put them back: they are listed under ${PUT_BACK_LABEL} on this order.`
+}
+
 /** What a stand-down left as it was because another screen got there first (`pulled`, `filled`, `kept`), of the lines
  *  this screen showed as open. `beside` rides the receipt of a press that moved something, `alone` is the refusal of one that did
  *  not. Null where the press found the lines as this screen showed them. */
-function skippedSaid(done: OrderCloseResult, shown: ReadonlySet<string>, names: ReadonlyMap<string, string>, what: 'order' | 'line') {
-  const at = (line: ClosedLine) => `${line.source}:${line.number}/${line.sku}`
-  const pulled = (done.pulled ?? []).filter((line) => shown.has(at(line)))
-  const filled = (done.filled ?? []).filter((line) => shown.has(at(line)))
-  const kept = (done.kept ?? []).filter((line) => shown.has(at(line)))
+function skippedSaid(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLineProgress>, names: ReadonlyMap<string, string>, what: 'order' | 'line') {
+  const { pulled, filled } = skippedSince(done, shown)
+  const kept = (done.kept ?? []).filter((line) => shown.has(lineAt(line)))
   if (pulled.length === 0 && filled.length === 0 && kept.length === 0) return null
-  const named = (lines: readonly ClosedLine[]) => lines.map((line) => names.get(at(line)) ?? 'One card')[0]
+  const named = (lines: readonly ClosedLine[]) => lines.map((line) => names.get(lineAt(line)) ?? 'One card')[0]
   const pulledSaid = pulled.length === 0 ? null : pulled.length === 1 ? `${named(pulled)} was already pulled, so it stays sold.` : `${pulled.length} lines were already pulled, so they stay sold.`
   const filledSaid = filled.length === 0 ? null : filled.length === 1 ? `${named(filled)} was already marked as sent, so it was not stood down.` : `${filled.length} lines were already marked as sent, so they were not stood down.`
   const keptSaid = kept.length === 0 ? null : kept.length === 1 ? `${named(kept)} was already stood down, so it keeps its first reason.` : `${kept.length} lines were already stood down, so they keep their first reason.`
   const reasons = [...new Set(kept.map((line) => line.reason))]
   const [reason] = reasons
   const allPulled = what === 'order' ? 'Every copy of this order was pulled in another window. Those cards stay sold.' : 'This card was pulled in another window, so it stays sold.'
-  const allFilled = what === 'order' ? 'Every copy of this order was marked as sent in another window.' : 'This line was marked as sent in another window, so it was not stood down.'
+  /* A card pulled before stays pulled: the other screen sent only the rest. */
+  const sentAll = filled.some((line) => line.copies > 0) ? 'The rest of this order was marked as sent in another window.' : 'Every copy of this order was marked as sent in another window.'
+  const allFilled = what === 'order' ? sentAll : 'This line was marked as sent in another window, so it was not stood down.'
   const allKept =
     reasons.length === 1 && reason
       ? `This ${what} was already stood down in another window as ${STAND_DOWN_REASON_LABEL[reason]}. That reason stays.`
@@ -1296,11 +1337,10 @@ function refuseStandDown(body: string, said: readonly ClosedLine[] = [], names: 
 }
 
 /** A backlog press's answer to the same (`onStandDown`): how many of its orders were left whole as they were. */
-function ordersLeft(done: OrderCloseResult, shown: ReadonlySet<string>): number {
-  const at = (line: ClosedLine) => `${line.source}:${line.number}/${line.sku}`
+function ordersLeft(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLineProgress>): number {
   const order = (line: ClosedLine) => `${line.source}:${line.number}`
   const closed = new Set((done.closed ?? []).map(order))
-  const skipped = [...(done.pulled ?? []), ...(done.filled ?? []), ...(done.kept ?? [])].filter((line) => shown.has(at(line)) && !closed.has(order(line)))
+  const skipped = [...(done.pulled ?? []), ...(done.filled ?? []), ...(done.kept ?? [])].filter((line) => shown.has(lineAt(line)) && !closed.has(order(line)))
   return new Set(skipped.map(order)).size
 }
 
@@ -1383,8 +1423,9 @@ function soldTarget(target: PullTarget): PullTarget {
 /** A reversal failed: its toast says so. A final refusal drops the pull, because a second press gets the same answer. */
 function sayUndoFailed(err: unknown, trouble: Failure, target: PullTarget, place: string, name: string): void {
   const said = toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
-  retryToasts.set(target.cid, [...(retryToasts.get(target.cid) ?? []), said])
+  /* A final refusal's toast offers no Undo, only Show It Again where it has one, so `forgetPull` must not spend it. */
   if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
+  else retryToasts.set(target.cid, [...(retryToasts.get(target.cid) ?? []), said])
 }
 
 /** The newest pull that still stands, unless its reversal is already queued or out. While it is held `U` waits, so it
@@ -2629,11 +2670,11 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const names = lineNames(rows, rawCards)
       try {
         const aim = rows.map((row) => ({ source: row.source, number: row.number }))
-        const shown = new Set(rows.flatMap((row) => row.progress.filter((line) => line.closed_at == null && line.outstanding > 0).map((line) => `${row.source}:${row.number}/${line.sku}`)))
+        const shown = linesShown(rows, (line) => line.closed_at == null && line.outstanding > 0)
         const done = await afterWrite(() => closeOrders(aim, reason))
         if (!live.current) return
         const left = ordersLeft(done, shown)
-        const how = (done.filled ?? []).some((line) => shown.has(`${line.source}:${line.number}/${line.sku}`)) ? 'pulled, sent or closed' : 'pulled or closed'
+        const how = skippedSince(done, shown).filled.length > 0 ? 'pulled, sent or closed' : 'pulled or closed'
         const said = done.said ?? []
         if (done.moved === 0) {
           if (left === 0 && said.length === 0) sayNothingToStandDown('Those orders are already closed.')
@@ -2720,24 +2761,24 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       setBusy('close')
       setFailure(null)
       try {
-        const aim = order.progress
-          .filter((row) => row.closed_at == null && (reason === 'order_not_shipping' || row.outstanding > 0))
-          .map((row) => ({ source: order.source, number: order.number, sku: row.sku }))
+        const shown = linesShown([order], (row) => row.closed_at == null && (reason === 'order_not_shipping' || row.outstanding > 0))
+        const aim = [...shown.values()].map((row) => ({ source: order.source, number: order.number, sku: row.sku }))
         const names = lineNames([order], rawCards)
         const done = aim.length === 0 ? null : await afterWrite(() => closeLines(aim, reason))
         if (!live.current) return
-        const skipped = done === null ? null : skippedSaid(done, new Set(aim.map((line) => `${line.source}:${line.number}/${line.sku}`)), names, 'order')
+        const skipped = done === null ? null : skippedSaid(done, shown, names, 'order')
         if (done === null || done.moved === 0) {
           if (skipped === null) sayNothingToStandDown('Every line of this order is already closed.')
           else refuseStandDown(skipped.alone, done?.said, names)
         } else {
           /* A line another screen got to first is not this press's to reopen. A pulled line it noted is. */
           const stood = skipped === null ? aim : [...(done.closed ?? []), ...(done.said ?? [])]
+          const beside = [skipped?.beside, pulledSinceSaid(done, shown, names)].filter(Boolean).join(' ')
           toast({
             kind: 'receipt',
             icon: 'check',
             title: STOOD_DOWN_ORDER_RECEIPT,
-            body: `${done.still_open} still open. Nothing was marked sold.${skipped === null ? '' : ` ${skipped.beside}`}`,
+            body: `${done.still_open} still open. Nothing was marked sold.${beside === '' ? '' : ` ${beside}`}`,
             ttlMs: UNDO_WINDOW_MS,
             action: {
               label: 'Undo',
@@ -2834,7 +2875,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
           sayNothingToStandDown(first.reason === null ? 'This line is already stood down.' : `This line is already stood down as ${STAND_DOWN_REASON_LABEL[first.reason]}. That reason stays.`)
           return
         }
-        const skipped = skippedSaid(done, new Set([`${order.source}:${order.number}/${line.sku}`]), names, 'line')
+        const skipped = skippedSaid(done, linesShown([order], (row) => row.sku === line.sku), names, 'line')
         if (skipped !== null) {
           refuseStandDown(skipped.alone)
           return
@@ -2901,7 +2942,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
                     void (async () => {
                       try {
                         const again = await afterWrite(() => closeLines(aim, reason))
-                        const skipped = skippedSaid(again, new Set([`${order.source}:${order.number}/${sku}`]), new Map(), 'line')
+                        const skipped = skippedSaid(again, linesShown([order], (row) => row.sku === sku), new Map(), 'line')
                         if (skipped !== null) refuseStandDown(skipped.alone, again.said)
                       } catch (err) {
                         toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
