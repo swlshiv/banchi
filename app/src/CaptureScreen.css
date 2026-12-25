@@ -993,8 +993,9 @@
   font-size: var(--bn-fs-sm);
   color: var(--vf-ink-2);
 }
-/* The box keeps its whole name and the Tuning readout gives way first. A long name is held to half the foot. */
-.capture-foot-box { display: flex; align-items: center; gap: var(--bn-2); max-width: 50%; flex: none; overflow: hidden; }
+/* The box keeps its whole name and the Tuning readout gives way first. A long name stops at 60% of the foot,
+   which leaves the Tuning press its room. */
+.capture-foot-box { display: flex; align-items: center; gap: var(--bn-2); max-width: 60%; flex: none; overflow: hidden; }
 .capture-foot-box > .capture-foot-next { flex: none; }
 .capture-foot-box > .bn-icon { color: var(--vf-ink-3); flex: none; }
 .capture-foot-box-name { font-weight: 600; color: var(--vf-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
