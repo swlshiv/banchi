@@ -2923,8 +2923,10 @@ async function openForFetch(
   newer: readonly unknown[] = [],
   /* What the fetched receipt reads once a live check is in the wire. Default: `after`. */
   checked: unknown = after,
+  opening: Opening = {},
 ): Promise<Wire[]> {
   const wire = await open(page, {
+    ...opening,
     sends: (seen) => {
       const read = (path: string) => seen.some((r) => r.path === path)
       const receipt = read('/pipeline/live-check') ? checked : read('/orders/fetch') ? after : before
@@ -3437,6 +3439,15 @@ test('an unreadable send record alone keeps the send bar, before and after its r
   await page.getByRole('button', { name: 'Release this record' }).click()
   await page.getByRole('button', { name: 'Release it anyway' }).click()
   await expect(page.locator('.send-released').getByRole('button', { name: /put the record back|undo/i }), 'the Undo stays on the bar').toBeVisible()
+})
+
+/* THE BAR MAY STAND ON A RECEIPT THAT WAITS ON THE ORDERS ALONE. The fetch settles it, and its answer stays on screen. */
+test('a Fetch Orders press with nothing left to send keeps its answer on screen', async ({ page }) => {
+  const whole = { state: 'checked', awaiting_order_read: false, check: { export: 'live.csv', found: 3, expected: 3, missing: [] } } as const
+  const answer = { status: 200, body: { orders: [], names: [], remaining: 0, unread: [] } }
+  await openForFetch(page, heldForOrders(), heldForOrders(whole), answer, [], undefined, NOTHING_LOADED)
+  await page.locator('.send-short-check').getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+  await expect(page.locator('.send-standing'), 'the receipt says what the fetch found').toContainText('Orders fetched')
 })
 
 /* A TAKE-OFF ALONE HOLDS NO COPY, so its refusal speaks of the take-off: nothing found, already waiting, or still for sale. */

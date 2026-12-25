@@ -1614,12 +1614,14 @@ const isWarned = (send: SendSummary): boolean => (send.state === 'taken_back' ||
 /** A last send that is not all there. Take-offs alone draw no receipt for it. */
 const isShort = (send: SendSummary | undefined): boolean => send !== undefined && send.state === 'short' && holds(send) !== 'takes'
 
+const NO_FETCHES: Readonly<Record<string, OrderFetch>> = {}
+
 /** Does a receipt the card draws still ask something of him? The screen keeps the send bar for it
- *  when nothing else waits to send. */
+ *  when nothing else waits to send. A fetch of this visit is a press, and `onPress` keeps the bar for it. */
 export function receiptWaiting(sends: readonly SendSummary[]): boolean {
   const newest = sends[0]
   return (
-    openReceipts(sends).length > 0 ||
+    openReceipts(sends, NO_FETCHES).length > 0 ||
     sends.some(isWarned) ||
     isShort(newest) ||
     isShort(sends.find((send) => send.kind === 'send')) ||
@@ -1993,6 +1995,8 @@ export function SendCard({
     const rows = fetches[stamp]?.rows ?? send.check?.missing ?? []
     const locked = (fetches[stamp]?.locked ?? false) || incomplete
     const set = (next: OrderFetch) => setFetches((was) => ({ ...was, [stamp]: next }))
+    /* The bar may stand on this receipt alone, and the answer is drawn here. */
+    onPress()
     set({ phase: 'busy', rows, locked })
     try {
       const batch = await afterWrite(() => fetchOrderBatch({ storeOrders: (orders) => ingestOrders(orders), nameBuyers: (names) => nameOrders(names) }))
