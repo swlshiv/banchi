@@ -3532,12 +3532,13 @@ export function Pricing() {
           const fetched = await fetchLiveExport()
           answer = await markdownListings(null, { ...options, fetched: fetched.fetched })
         }
-        /* The command refuses inside a 200, and it made no new read: the sheet stays open and says so. */
+        /* The command refuses inside a 200, and it made no new read: the sheet stays open and says so. The server has
+           already refused an unreadable file by its own code, so this refusal never blames the file. */
         if (!answer.ok) {
           setLiveFailure({
             kind: 'refusal',
             code: 'reprice_refused',
-            message: file === null ? 'The new prices were not worked out, and nothing was written.' : 'This price file was not read, and nothing was written.',
+            message: 'The new prices were not worked out, and nothing was written.',
             said: answer.console,
           })
           return

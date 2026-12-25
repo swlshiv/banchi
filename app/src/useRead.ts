@@ -61,7 +61,8 @@ export function describeReadFailure(err: unknown): Failure {
   return serverDidNotAnswer(failure) ? { ...failure, kind: 'retry' } : failure
 }
 
-/** Reads once for each `key`, and again on `retry`. `ready` holds the read back until it turns true. */
+/** Reads once for each `key`, and again on `retry`. `ready` holds the read back until it turns true: a read held
+ *  back has no ask out, so it is never busy. */
 export function useRead<T>(read: () => Promise<T>, key: string | number = '', ready = true): Read<T> {
   /* `again` is the ask this answer is for, so a press reads busy on its own frame. */
   const [result, setResult] = useState<{ readonly key: string | number; readonly again: number; readonly data: T | null; readonly failure: Failure | null } | null>(null)
@@ -90,5 +91,5 @@ export function useRead<T>(read: () => Promise<T>, key: string | number = '', re
   const asked = useRef(again)
   asked.current = again
   const put = useCallback((data: T) => setResult({ key: current.current, again: asked.current, data, failure: null }), [])
-  return { data: mine?.data ?? null, failure: mine?.failure ?? null, loading: mine === null, busy: mine !== null && mine.again !== again, retry, put }
+  return { data: mine?.data ?? null, failure: mine?.failure ?? null, loading: mine === null, busy: ready && mine !== null && mine.again !== again, retry, put }
 }

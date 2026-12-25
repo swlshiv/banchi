@@ -5,6 +5,7 @@ import { usePoll } from './usePoll'
 import { useRereadOnWrite } from './afterWrite'
 import { Button, Money, Sheet, Stat, UnreadLine } from './kit'
 import { BandSheet, sheetHeading, type BandSheetData } from './ReviewBandSheet'
+import { useRead } from './useRead'
 import { roundsToNothing } from './money'
 
 /* THE REVIEW SUMMARY BAND (`docs/specs/identify-engine-pick.md`, section 8). It sits where the Identify strip sat.
@@ -51,8 +52,9 @@ export function ReviewBand({
   readonly reviewKeys: readonly string[] | null
   /** This store's past cost per card, or null when it has none. */
   readonly rate: number | null
-  /** A read the band stands on that failed, or null. `count`: the list of waiting cards is what is unknown. */
-  readonly unread: { readonly words: string; readonly count: boolean; readonly busy: boolean; readonly onRetry: () => void } | null
+  /** The parent's reads that failed. `count`: the list of every waiting card is unknown. `cost`: the past cost is.
+   *  `onRetry` asks the failed ones again. */
+  readonly unread: { readonly count: boolean; readonly cost: boolean; readonly busy: boolean; readonly onRetry: () => void }
   readonly busy: boolean
   /** Starts the paid look over exactly these keys. */
   readonly onRead: (keys: readonly string[]) => Promise<void>
@@ -61,17 +63,11 @@ export function ReviewBand({
   /** Opens the runs sheet, where a stopped run's cards are released. */
   readonly onOpenRuns: () => void
 }) {
-  /* undefined until the sitting answers: the band reads no scope before it knows which one it is. */
-  const [sitting, setSitting] = useState<readonly string[] | null | undefined>(undefined)
-  useEffect(() => {
-    let live = true
-    void getCaptureSitting()
-      .then((answer) => live && setSitting(answer.open ? answer.cards.map((card) => card.key) : null))
-      .catch(() => live && setSitting(null))
-    return () => {
-      live = false
-    }
-  }, [])
+  /* undefined until the sitting answers: the band reads no scope before it knows which one it is. A read that failed
+     stays undefined, since it does not say that no sitting is open. */
+  const sittingRead = useRead(getCaptureSitting)
+  const sat = sittingRead.data
+  const sitting = useMemo(() => (sat === null ? undefined : sat.open ? sat.cards.map((card) => card.key) : null), [sat])
   const [needsSetup, setNeedsSetup] = useState(false)
   useEffect(() => {
     let live = true
@@ -85,8 +81,23 @@ export function ReviewBand({
 
   /* The keys the scope names, or null when the scope is every waiting card. */
   const named = carried ?? sitting ?? null
-  /* The scope is every waiting card and that list was not read: no count of it is true, not even zero. */
-  const uncounted = missed !== null && missed.count && carried === null && sitting === null
+  /* No count of the scope is true, not even zero, while the scope itself was not read, or while the scope is every
+     waiting card and that list was not read. A handoff and a sitting name their own cards. */
+  const sittingUnread = carried === null && sitting === undefined && sittingRead.failure !== null
+  const uncounted = sittingUnread || (missed.count && carried === null && sitting === null)
+  /* The one sentence for a read the band stands on that failed, in the order it matters: the scope, the count, then
+     the past cost that prices the press. */
+  const unreadWords = sittingUnread
+    ? 'The capture sitting was not read.'
+    : uncounted
+      ? 'The waiting cards were not counted.'
+      : missed.cost && (carried !== null || sitting !== undefined)
+        ? 'The cost of a paid look was not read.'
+        : null
+  const retryUnread = () => {
+    if (sittingUnread) sittingRead.retry()
+    missed.onRetry()
+  }
   const keys = useMemo(() => (uncounted ? null : carried !== null ? carried : sitting === undefined ? null : (sitting ?? waiting)), [uncounted, carried, sitting, waiting])
   const [sweep, setSweep] = useState<MatchSweep | null>(null)
   /* After a press, runs are reading: poll at the live pace until nothing is left to read. */
@@ -311,9 +322,10 @@ export function ReviewBand({
     <section className="review-band" aria-label="Where this sitting stands">
       <div className="review-band-counts">
         {COUNTS.map(([id, label]) => {
-          /* "Waiting for You" comes off the review queues, so it stands when the waiting list was not read. */
-          const unknown = uncounted && id !== 'you'
-          const answered = loaded || (uncounted && id === 'you' && reviewing !== null)
+          /* "Waiting for You" comes off the review queues, so it stands when the waiting list was not read. With the
+             sitting unread, which rows are in scope is unknown too. */
+          const unknown = uncounted && (id !== 'you' || sittingUnread)
+          const answered = loaded || (uncounted && !unknown && reviewing !== null)
           return (
             <Stat
               key={id}
@@ -334,10 +346,10 @@ export function ReviewBand({
               {part}
             </Fragment>
           ))}
-          {missed === null ? null : (
+          {unreadWords === null ? null : (
             <>
               {line.length === 0 ? null : ' '}
-              <UnreadLine words={missed.words} onRetry={missed.onRetry} busy={missed.busy} />
+              <UnreadLine words={unreadWords} onRetry={retryUnread} busy={sittingRead.busy || missed.busy} />
             </>
           )}
         </span>

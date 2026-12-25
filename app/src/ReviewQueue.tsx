@@ -1017,9 +1017,11 @@ export function ReviewQueue() {
   }, [openRuns])
 
   /* The run list is read only when there is a strip to price: a store with nothing waiting
-     pays for no second read. */
-  const waiting = captured > 0
-  const runsRead = useRead(getRuns, '', waiting)
+     pays for no second read. A count that failed does not say that nothing waits, since a sitting
+     or a handoff names its own cards. */
+  const statusUnread = statusRead.failure !== null && status === null
+  const priced = captured > 0 || statusUnread || pendingFailure !== null
+  const runsRead = useRead(getRuns, '', priced)
   const rate = useMemo(() => (runsRead.data === null ? null : perCardRate(runsRead.data)), [runsRead.data])
   const retryStatus = statusRead.retry
   const retryRuns = runsRead.retry
@@ -1029,22 +1031,17 @@ export function ReviewQueue() {
     retryRuns()
   }, [reloads, retryStatus, retryRuns])
 
-  /* What the band could not read, in the order it matters: the count, then the past cost that prices the press. */
-  const countUnread = (statusRead.failure !== null && status === null) || pendingFailure !== null
-  const costUnread = waiting && runsRead.failure !== null && runsRead.data === null
-  const bandUnread =
-    !countUnread && !costUnread
-      ? null
-      : {
-          words: countUnread ? 'The waiting cards were not counted.' : 'The cost of a paid look was not read.',
-          count: countUnread,
-          busy: statusRead.busy || runsRead.busy,
-          onRetry: () => {
-            if (statusRead.failure !== null) retryStatus()
-            if (runsRead.failure !== null) retryRuns()
-            if (pendingFailure !== null) setCountTry((n) => n + 1)
-          },
-        }
+  /* What this screen could not read for the band. The band says it, since only the band knows its scope. */
+  const bandUnread = {
+    count: statusUnread || pendingFailure !== null,
+    cost: priced && runsRead.failure !== null && runsRead.data === null,
+    busy: statusRead.busy || runsRead.busy,
+    onRetry: () => {
+      if (statusRead.failure !== null) retryStatus()
+      if (runsRead.failure !== null) retryRuns()
+      if (pendingFailure !== null) setCountTry((n) => n + 1)
+    },
+  }
 
   useEffect(() => {
     let live = true
