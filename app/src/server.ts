@@ -362,10 +362,14 @@ export function failureGotNoAnswer(failure: { readonly status?: number }): boole
 
 const isRefusalStatus = (status: number | undefined): boolean => status !== undefined && status >= 400 && status < 500
 
-/** DID A READ GET NO ANSWER AT ALL: no connection, or something in front of the server replied for it. A refusal, and a
- *  5xx the server named, are answers. Not `gotNoAnswer`, which asks whether a WRITE may have happened. */
+/** The statuses a proxy replies with when it cannot reach the server. */
+const GATEWAY_STATUSES: ReadonlySet<number> = new Set([502, 503, 504])
+
+/** DID A READ GET NO ANSWER AT ALL: no connection, or a gateway in front of the server replied that it could not reach
+ *  it. Every other reply is an answer, with or without an error body. Not `gotNoAnswer`, which asks whether a WRITE may
+ *  have happened. */
 export function serverDidNotAnswer(failure: { readonly status?: number; readonly code?: string }): boolean {
-  return failure.status === 0 || failure.code === 'http_error'
+  return failure.status === 0 || (failure.code === 'http_error' && GATEWAY_STATUSES.has(failure.status ?? 0))
 }
 
 /** WHAT ANY WRITE THAT GOT NO ANSWER OWES (`gotNoAnswer`), IN ONE FORM: a title that says the store did not confirm the write, and a
@@ -1134,6 +1138,7 @@ function request(path: string, init?: RequestInit, reads = false, asFile = false
       writeGen += 1
       openReads.clear()
       pricingTables.clear()
+      heldPrices.clear()
       floatHistories.clear()
       floatFacts.clear()
       lastStatus = null
@@ -2996,12 +3001,36 @@ export async function getPricing(name: string): Promise<PricingPayload> {
 /** Drops every kept table: a person pressed Reread, so the next ask goes to the server. */
 export function forgetPricing(): void {
   pricingTables.clear()
+  heldPrices.clear()
   floatHistories.clear()
   floatFacts.clear()
 }
 
 const PRICING_TABLE_TTL_MS = 5 * 60_000
 const pricingTables = new Map<string, { at: number; table: PricingPayload }>()
+
+/* THE STORE'S HELD MARKET FOR CARDS WITH NO RUN, which have no run table. One read answers every SKU asked with it,
+ * kept until a write and for as long as a run table is. */
+const heldPrices = new Map<string, { at: number; price: string | null }>()
+
+/** The reading the store holds for a SKU, never an archive figure: the band draws the same figure for a card with a run.
+ *  A `live` answer with no `reading` of its own is that reading. */
+const readingOf = (entry: SoldPriceEntry | undefined): string | null =>
+  entry === undefined ? null : (entry.reading ?? (entry.source === 'live' ? entry.market : null))
+
+/** `sku`'s held market. When it is not kept yet, the one read asks for it and every SKU in `alongside` not kept either. */
+export async function getHeldPrice(sku: string, alongside: readonly string[]): Promise<string | null> {
+  const fresh = (one: string): boolean => {
+    const held = heldPrices.get(one)
+    return held !== undefined && Date.now() - held.at < PRICING_TABLE_TTL_MS
+  }
+  if (fresh(sku)) return heldPrices.get(sku)!.price
+  const ask = [...new Set([sku, ...alongside])].filter((one) => !fresh(one)).sort()
+  const gen = writeGen
+  const found = await getSoldPrices(ask)
+  if (gen === writeGen) for (const one of ask) heldPrices.set(one, { at: Date.now(), price: readingOf(found[one]) })
+  return readingOf(found[sku])
+}
 
 /** What the live check counted. A preview counts what it would correct and record. A write also counts
  *  the listings it left as they were: `held`, published too recently, and `kept`, newer in the store. */
@@ -3803,7 +3832,7 @@ export async function getPriceTrends(run: string, skus: string[] = []): Promise<
  *  bucket (D219), its own calendar day as `at`; `source: 'live'` is a
  *  `readings` (D189) row, its own fetch/join moment as `at`. The two ages mean different
  *  things and neither is converted into the other. */
-export type SoldPriceEntry = { market: string; at: number; source: 'archive' | 'live' }
+export type SoldPriceEntry = { market: string; at: number; source: 'archive' | 'live'; reading?: string }
 
 /** `sku -> SoldPriceEntry`, for exactly the SKUs asked. A SKU neither table has ever priced
  *  is simply ABSENT, never a `null` — `do_pipeline_price_now`'s own contract, D277's

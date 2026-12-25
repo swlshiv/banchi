@@ -224,6 +224,8 @@ const RECORDED = {
     // plain read, unlike `getPriceHistory`/`getPriceTrends` above, so its "no boot
     // subscription needed" answer is the same read-only shape as every other entry here.
     'getSoldPrices',
+    // The box band's held market for cards with no run: `getSoldPrices` for one box, kept until a write.
+    'getHeldPrice',
     // D192: the per-box read replacing the whole-store
     // `getInventory` on `#/inventory`, and the lean top-K deck read for Home's hero.
     'getInventoryBox', 'getRecentCards', 'getCaptureHistory',
