@@ -185,6 +185,34 @@ def check_price_refresh_note(checks: Checks) -> None:
         if saved is not None:
             os.environ["TCGPLAYER_STORE_COOKIE"] = saved
 
+    # A STEP'S MESSAGE IS DRAWN ON `#/pricing`, so it never names a run by its folder. Three places write one: the
+    # catalog fetch, the join of an open run, and the match of a waiting run.
+    name = "2026-08-30-box3-01"
+    said = "TCGplayer did not answer."
+    for step, label, patched in (
+        ("catalog", "a refused catalog fetch", {"_game_catalog": (None, said)}),
+        ("join", "a join that failed", {"do_pipeline_step": {"ok": False, "console": said}}),
+        ("join", "a waiting run's match that failed", {
+            "_open_runs": ({}, []), "_waiting_runs": [name],
+            "do_run_match": {"ran": True, "ok": False, "problem": {"message": said}},
+        }),
+    ):
+        answers = {
+            "do_live_export": {"live_rows": 0}, "_open_runs": ({}, [name]), "_run_games": ["pokemon"],
+            "_game_catalog": ("export.csv", ""), "do_pipeline_step": {"ok": True, "console": ""},
+            "_waiting_runs": [], **patched,
+        }
+        with isolated_home(), mock.patch.multiple(
+            pipeline_routes, **{key: mock.MagicMock(return_value=value) for key, value in answers.items()}
+        ):
+            pipeline_routes.do_prices_refresh(history=None)
+            noted = _step_note(step)
+        checks.ok(
+            noted.get("ok") is False and said in str(noted.get("message")),
+            f"precondition: {label} marks the {step} step failed and keeps the reason", str(noted),
+        )
+        checks.ok(name not in str(noted.get("message")), f"{label} does not name the run's folder", str(noted))
+
     checks.equal(
         daily_path_reaches(SCRIPT.read_text()), (True, {"do_prices_refresh"}), FENCE_LABEL,
     )

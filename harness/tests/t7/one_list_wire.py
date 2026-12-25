@@ -299,6 +299,18 @@ def check_worklist_carries_live_listings(checks: Checks) -> None:
                 "the live-only reverse is carried too, with no run row under it, at its asking price",
             )
 
+            # A box delete keeps a sold card's sale on the listing (`Listing.buried_sales`): it is still the last sale.
+            _set_listing(ARTICUNO_SKU, buried_sales=[_noon(_day(3))])
+            checks.equal(
+                _pinned(_live_row(pipeline_routes.do_pipeline_worklist([]), ARTICUNO_SKU)),
+                {
+                    "asking": "25.00", "last_sold_at": _day(3).isoformat(), "group": "at_rule",
+                    "price": "25.00", "source": "Live", "reason": "",
+                },
+                "a sale in a deleted box is the last sale: sold three days ago, so the card is not called "
+                "unsold and no price is suggested on that age",
+            )
+
 
 def check_worklist_without_runs_reads_newest_export(checks: Checks) -> None:
     """With no run on disk the worklist still carries `live`, and the asking price is the NEWER export's.
@@ -1794,10 +1806,40 @@ def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
                     confidence="high",
                 )
         _typed(DUNSPARCE_SKU, {"withheld": "keeping"})
+        rows = {one["sku"]: one for one in pipeline_routes.do_pipeline_worklist([])["skus"]}
+        under = {sku: str(rows.get(sku, {}).get("nothing_to_add") or "") for sku in (DUNSPARCE_SKU, ARTICUNO_SKU)}
+        checks.ok(under[ARTICUNO_SKU].startswith("Held back"), "control: a held card not kept off is under the held heading",
+                  under[ARTICUNO_SKU])
+        checks.ok(not any(words in under[DUNSPARCE_SKU] for words in ("Held back", "Review", "already at TCGplayer")),
+                  "a held card that is kept off is filed with what he keeps off, never under a heading that asks for "
+                  "Review or calls it listed", under[DUNSPARCE_SKU])
         answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]
         checks.equal(_pushed(DUNSPARCE_REVERSE_SKU), 1, "precondition: the undisputed card went")
         checks.equal((answer.get("disputed"), answer.get("disputed_copies")), (["Articuno - 161/159"], 1),
                      "a kept-off card is in no name and no count that asks for an answer in Review")
+
+    # TCGPLAYER ALREADY HOLDS EVERY COPY ON HAND, so nothing is held back from it: the row only asks for the answer in Review.
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _case(
+        checks, "send: a disputed card whose copies are all listed"
+    ):
+        _seed_sync()
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+        seam_run(checks, [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")])
+        with Store().write() as writable:
+            writable.inventory.record_identification(
+                master.position_key(3, 2), name="Charizard", number="4", printed_total="102", confidence="high",
+            )
+
+        def said() -> str:
+            work = pipeline_routes.do_pipeline_worklist([])
+            row = next((one for one in work["skus"] if one["sku"] == DUNSPARCE_SKU), {})
+            return " | ".join(str(row.get(key) or "") for key in ("held_for_read", "nothing_to_add"))
+
+        checks.ok("held back" in said().lower(), "control: with no copy listed, the row says it is held back", said())
+        _set_listing(DUNSPARCE_SKU, pushed=1)
+        line = said()
+        checks.ok("held back" not in line.lower(), "every copy is already listed, so no line says a copy is held back", line)
+        checks.ok("Review" in line, "and the row still asks for the card's answer in Review", line)
 
 
 def check_markdown_table_carries_group(checks: Checks) -> None:
