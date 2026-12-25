@@ -304,6 +304,7 @@ async function open(
   })
   await page.route(/\/boxes$/, async (route) => {
     const body = JSON.stringify({ boxes: options.boxes ?? [boxRow(), ...(six === null ? [] : [sixRow(six)])] })
+    await new Promise((r) => setTimeout(r, 400))
     let fail = false
     if (heldReads !== null && route.request().method() === 'GET') {
       let go!: (failed: boolean) => void
