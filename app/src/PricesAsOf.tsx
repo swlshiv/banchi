@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Icon } from './kit'
+import { Button, Icon, ServerSaid } from './kit'
 import { absoluteDate, clockTime } from './dates'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { describeFailure, getPricesRefresh, gotNoAnswer, startPricesRefresh } from './server'
@@ -111,13 +111,28 @@ function percent(state: PricesRefreshState): number {
   return Math.round(((stepIndex(state) + within) / STEPS.length) * 100)
 }
 
-/** The sentence of the failed step, or the note's own. */
-function failureOf(state: PricesRefreshState): string {
+/** A failed step in the screen's own words. The server's sentence for it can name what only the machine reads. */
+const STEP_FAILED: Readonly<Record<string, string>> = {
+  listings: 'Your listings could not be read from TCGplayer.',
+  catalog: 'The catalog prices could not be read.',
+  join: 'Some cards could not be brought up to the new prices.',
+  history: 'The sales history could not be read.',
+}
+
+/** What the failed line says, and the server's text that waits behind "What the server said". */
+function failureOf(state: PricesRefreshState): { readonly line: string; readonly said?: string } {
   const note = state.note
-  if (note?.skipped?.message) return note.skipped.message
-  if (note?.ok === false && note.message) return note.message
-  for (const step of Object.values(note?.steps ?? {})) if (step !== undefined && !step.ok && step.message) return step.message
-  return 'The refresh did not finish.'
+  /* A PRESS TURNED AWAY IS SAID FIRST: the note may still hold how an earlier run ended. */
+  const skip = state.skipped?.message || note?.skipped?.message
+  if (skip) return { line: skip }
+  if (note?.ok === false && note.message) return { line: note.message }
+  for (const [name, step] of Object.entries(note?.steps ?? {})) {
+    if (step === undefined || step.ok || !step.message) continue
+    /* A step with no words of its own here (the whole refresh stopping) is already a sentence for the screen. */
+    const line = STEP_FAILED[name]
+    return line === undefined ? { line: step.message } : { line, said: step.message }
+  }
+  return { line: 'The refresh did not finish.' }
 }
 
 export function PricesAsOf({
@@ -139,7 +154,8 @@ export function PricesAsOf({
   const skipped = !failed && !running && state?.note?.skipped?.busy !== true ? (state?.note?.skipped?.message ?? '') : ''
   const warned = failed || skipped !== ''
   /* THE OLD PANEL'S FACTS (price moves, the daily read, the trends read) ARE THE CHILDREN, so this is the one block that says how fresh things are. */
-  const line = failed ? (refused ?? (state === null ? '' : failureOf(state))) : running && state !== null ? stepsLine(state) : skipped
+  const failure = failed && refused === null && state !== null ? failureOf(state) : null
+  const line = failed ? (refused ?? failure?.line ?? '') : running && state !== null ? stepsLine(state) : skipped
   return (
     <section className="pricesasof" aria-label="Prices as of" data-state={failed ? 'failed' : running ? 'running' : 'rest'}>
       <div className="pricesasof-head">
@@ -158,10 +174,11 @@ export function PricesAsOf({
       {/* THE LINE IS DRAWN ONLY WHILE A RUN GOES, HAS FAILED OR WAS SKIPPED: a block with nothing to say
           keeps no empty band. */}
       {warned || running ? (
-        <p className="pricesasof-read" data-failed={warned ? 'true' : undefined} aria-live="polite">
+        <div className="pricesasof-read" data-failed={warned ? 'true' : undefined} aria-live="polite">
           {warned ? <Icon name="alert" size={14} /> : null}
           <span className="pricesasof-read-text">{line}</span>
-        </p>
+          <ServerSaid className="bn-said-alone" detail={failure?.said} />
+        </div>
       ) : null}
       {running && state !== null ? (
         <div className="pricesasof-bar">

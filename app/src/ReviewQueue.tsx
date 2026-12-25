@@ -89,7 +89,7 @@ import { usePhotoWidth } from './cardCrop'
 import { money } from './money'
 import { count as nounCount } from './kit/dataRules'
 import { clockTime, sinceText } from './dates'
-import { runBoxLabel } from './runScope'
+import { runPlaceLabel } from './runScope'
 import { whenLabel } from './RunsStage'
 import { SearchField } from './SearchField'
 import { ReviewBand } from './ReviewBand'
@@ -3299,7 +3299,7 @@ function Waiting({
 function runName(row: RunSummary): string {
   const at = row.created_at ?? row.updated_at
   const when = whenLabel(at)
-  return `${runBoxLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}, ${clockTime(at)}`}`
+  return `${runPlaceLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}, ${clockTime(at)}`}`
 }
 
 /* What the last written re-check moved out of Review: how many cards, and the runs that hold them. Held outside

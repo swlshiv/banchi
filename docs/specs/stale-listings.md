@@ -560,7 +560,9 @@ screen already reads saved strips at first paint (D278, one product view, two fr
 button asks for that, and for everything else.
 
 - **Route.** New: `POST /pipeline/prices/refresh` starts the work and answers 202.
-  `GET /pipeline/prices/refresh` answers `{state, step, done, total, note}`. The work runs in a
+  `GET /pipeline/prices/refresh` answers `{state, step, done, total, note, skipped?}`. `skipped` is
+  there where the server's last press was turned away, and the screen says it before anything the
+  note holds. The work runs in a
   worker thread, as the match setup does. Steps 2 and 3 can outlast the 120 s that a request slot
   may hold (DEBT11, a long write keeps its slot). `server/capture_server.py`
   dispatches both. `app/src/server.ts` is the only client.
@@ -575,8 +577,10 @@ button asks for that, and for everything else.
   nothing. The step works in chunks. Closing the page does not stop it.
 - **States.** Resting: "Prices as of 5:18 AM" and a line of counts. In progress: the same line
   stays, the button is busy, one line shows the steps (Listings, Catalog prices, Sales history
-  118 of 366), and a thin bar fills. Done: "Prices as of 6:11 PM". Failed: the refusal's own
-  sentence, the last good time, and "Try again". A failed step never blanks a figure. Resting after
+  118 of 366), and a thin bar fills. Done: "Prices as of 6:11 PM". Failed: a sentence, the last good
+  time, and "Try again". A refusal of the listings read draws its own sentence. A failed step draws
+  the screen's sentence for that step, with the server's text behind "What the server said". A step's
+  text names no run. A failed step never blanks a figure. Resting after
   the job skipped a start off main: the job's sentence, under the time.
 - **Time is a sentence.** "Prices as of" is the catalog step's finish time. Sales history has its
   own "through" date and never claims the page's time.

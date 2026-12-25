@@ -244,16 +244,17 @@ def _card_facts(inventory):
 
 
 def last_sales(inventory):
-    """Per SKU: the newest sale, off the sold CARDS (the state's index, not a walk of every card).
+    """Per SKU: the newest sale, off the sold CARDS (the state's index, not a walk of every card) and the sales a
+    box delete keeps (`Inventory.buried_sales`), so a delete never makes a card read as unsold for longer.
 
     THE ONE HOME OF "WHEN DID THIS SKU LAST SELL": `_card_facts` above and the pricing worklist's
     live rows (`server/pipeline_routes.py:_live_wire`) both read it, for the reason `_card_facts`
     gives for preferring cards to the event log.
     """
+    sales = [(getattr(card, "sku", None), getattr(card, "state_at", None)) for card in inventory.in_state(master.SOLD)]
+    sales += [(sku, at) for sku, buried in inventory.buried_sales().items() for _capture_id, at in buried]
     sold = {}
-    for card in inventory.in_state(master.SOLD):
-        sku = getattr(card, "sku", None)
-        at = getattr(card, "state_at", None)
+    for sku, at in sales:
         if sku and at and (sku not in sold or str(at) > sold[sku]):
             sold[sku] = str(at)
     return sold

@@ -203,7 +203,7 @@
 /* THE GROUP'S ONE SENTENCE, after its count: what the owner does with the rows below. It wraps where it does not fit, never cut. */
 .pricing-group-lede { font-weight: 400; color: var(--bn-ink-3); min-width: 0; }
 /* AN EMPTY GROUP STILL DRAWS, QUIETLY: it takes no more of the column than its words need, so the first row stays in view. */
-.pricing-group-head[data-empty='true'] { padding-block: 0; line-height: var(--bn-lh-tight); font-weight: 600; color: var(--bn-ink-3); }
+.pricing-group-head[data-empty='true'] { padding-block: var(--bn-1); line-height: var(--bn-lh-base); font-weight: 600; color: var(--bn-ink-3); }
 
 .pricing-row {
   position: relative;
