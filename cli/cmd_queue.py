@@ -29,7 +29,7 @@ from pipeline import decisions, join
 from store import files
 from store.session import Store
 
-from cli import cmd_join, requeue, runs
+from cli import cmd_join, cmd_prices, requeue, runs
 
 #: The line a `--write` with nothing to change prints. `POST /queues/refresh` reads it to answer that it wrote nothing.
 NOTHING_TO_WRITE = "nothing to write — every open entry already reads the way this pass resolves it."
@@ -90,6 +90,27 @@ def _recorded_exports(root: Optional[Path] = None) -> "List[Tuple[str, Path]]":
     return out
 
 
+def _say_report(args, say, plan, lost: Optional[str] = None, *, no_file: bool = False) -> None:
+    """With `--json`, what this pass could not do, in one line a screen says in its own words: the
+    cards a lost price file holds, and the positions of the open cards with no export for their game."""
+    if not getattr(args, "json", False):
+        return
+    report = {
+        "lost": lost,
+        "held": len(plan.resolved) if lost else 0,
+        "no_export": [s.position for s in plan.skipped if s.reason == requeue.NO_EXPORT],
+        "no_file": no_file,
+    }
+    say(json.dumps({"queue_refresh": report}, sort_keys=True))
+
+
+def _say_unread(args, say) -> None:
+    """The report where no file can be read at all: every open card that only lacks an export."""
+    if getattr(args, "json", False):
+        held = Store().read()
+        _say_report(args, say, requeue.plan(held.inventory, held.review, held.parked, {}), no_file=True)
+
+
 def run(args, say) -> int:
     if getattr(args, "queue_command", None) != "refresh":
         say("give a subcommand: `banchi queue refresh [--export <file.csv>] [--write]`")
@@ -120,6 +141,7 @@ def refresh(args, say) -> int:
                 "used — so an empty list here means no run in this checkout has been joined. "
                 "Name one with `--export <file.csv>`."
             )
+            _say_unread(args, say)
             return 1
 
     catalogs, source, unreadable = requeue.catalogs_from(paths)
@@ -128,6 +150,7 @@ def refresh(args, say) -> int:
     if not catalogs:
         say("")
         say("no usable catalogue in any export given — nothing can be re-resolved.")
+        _say_unread(args, say)
         return 1
 
     store = Store()
@@ -150,7 +173,11 @@ def refresh(args, say) -> int:
         cache=snapshot.cache,
         standing=cmd_join.standing_audit(snapshot),
     )
+    # A CARD THAT LEAVES REVIEW GETS A PRODUCT, and over a lost price file it would be priced at the
+    # default, a card kept off TCGplayer included. The pass then writes nothing, as a join does.
+    lost = cmd_prices.lost_prices() if plan.resolved else None
 
+    _say_report(args, say, plan, lost)
     say("")
     say(f"catalogues      {len(catalogs)} game(s), {chose}")
     for game in sorted(catalogs):
@@ -163,7 +190,7 @@ def refresh(args, say) -> int:
     say(f"answered, left alone   {plan.cleared} — a cleared entry is never re-queued")
     say("")
     say(f"unchanged        {plan.unchanged}")
-    say(f"refreshed        {len(plan.refreshed)} entry(ies) rewritten in place")
+    say(f"refreshed        {len(plan.refreshed)} entry(ies) {'not rewritten' if lost else 'rewritten in place'}")
     if plan.refreshed:
         rarity = sum(c.gained_rarity for c in plan.refreshed)
         dropped = sum(c.dropped_off_condition for c in plan.refreshed)
@@ -184,8 +211,11 @@ def refresh(args, say) -> int:
         if len(plan.refreshed) > 12:
             say(f"    ... and {len(plan.refreshed) - 12} more")
     say("")
-    say(f"resolves now     {len(plan.resolved)} entry(ies) leave the queue")
-    if plan.resolved:
+    if lost:
+        say(f"resolves now     0. {len(plan.resolved)} card(s) could be settled, and each stays in Review.")
+    else:
+        say(f"resolves now     {len(plan.resolved)} entry(ies) leave the queue")
+    if plan.resolved and not lost:
         say("                   the ladder settles these against a current catalog,")
         say("                   so each leaves Review with its product.")
         say("                   To price one, open Runs, open its run, open its")
@@ -232,6 +262,11 @@ def refresh(args, say) -> int:
             counts = {"touched": plan.touched, "refreshed": len(plan.refreshed), "resolved": len(plan.resolved)}
             say(json.dumps({"counts": counts}, sort_keys=True))
 
+    if lost:
+        say("")
+        say(lost)
+        return 1
+
     if not args.write:
         say("")
         say(f"DRY RUN — nothing written. {plan.touched} entry(ies) would change.")
@@ -247,6 +282,7 @@ def refresh(args, say) -> int:
     with store.write() as writable:
         added_main, added_parked, released = plan.write(writable)
         line = writable.queue_summary
+        cmd_prices.start_new_store_prices_file()  # last, past every refusal: see the helper
 
     say("")
     say(

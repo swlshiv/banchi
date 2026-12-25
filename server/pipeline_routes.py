@@ -763,6 +763,22 @@ def _env() -> dict:
     return child
 
 
+def _json_line(console: str, key: str) -> Optional[dict]:
+    """A command's one JSON line carrying `key`, read from the end. `_extract_rescue_report`'s
+    rule: the command prints a machine-readable line, and this is the whole of what reads it."""
+    for line in reversed(console.splitlines()):
+        line = line.strip()
+        if not (line.startswith("{") and line.endswith("}")):
+            continue
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and isinstance(parsed.get(key), dict):
+            return parsed[key]
+    return None
+
+
 def _run_sync(argv: Sequence[str], timeout: int) -> Tuple[int, str]:
     """A free command, run to completion inside the request. stdout and stderr, interleaved.
 
@@ -5964,12 +5980,17 @@ def do_queue_refresh(payload: dict) -> dict:
     against. A route that took a path would be `_store_upload`'s file-read primitive behind
     an origin header for no gain.
 
-    STDOUT VERBATIM, which the screen keeps behind "What the server said" (D210), beside the
-    command's own counts for the sentence above it.
+    STDOUT VERBATIM, like every other command on this server (D33). The command's own report
+    names what it would change, what it refuses and why. The screen keeps it behind "What the
+    server said" (D210), beside the command's own counts for the sentence above it.
 
     A WRITE ALSO ANSWERS `left`, how many cards left Review, and `runs`, the runs that hold them, each
     with its own `left`, so the screen can link each run to open. Read off the queues before and after:
     a released entry is gone, and an answered or moved one is not.
+
+    WHAT THE PASS COULD NOT DO COMES AS FIGURES TOO, off the command's `--json` line, because the screen
+    says it in its own words: `lost`, the cards a lost price file holds, and `no_export`, the cards with
+    no export for their game and the runs to fetch one from.
     """
     argv = [str(BANCHI), "queue", "refresh", "--json"]
     write = bool(payload.get("write"))
@@ -5980,6 +6001,8 @@ def do_queue_refresh(payload: dict) -> dict:
         before = {key for queue in (held.review, held.parked) for key, entry in queue.entries.items() if not entry.cleared_by_human}
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
     console, counts = _split_counts(console)
+    said = _json_line(console, "queue_refresh") or {}
+    console = "".join(line for line in console.splitlines(keepends=True) if not line.startswith('{"queue_refresh"'))
     answer = {
         "ok": code == 0,
         "exit_code": code,
@@ -5988,18 +6011,29 @@ def do_queue_refresh(payload: dict) -> dict:
         "console": console,
         "counts": counts,
     }
-    if answer["wrote"]:
-        after = Store().read()
-        left = before - set(after.review.entries) - set(after.parked.entries)
-        cards = after.inventory.cards
-        names = _box_names()
-        moved = Counter(cards[key].run for key in left if key in cards and cards[key].run)
-        answer["left"] = len(left)
-        answer["runs"] = [
-            {**_summary(files.runs_dir() / run, names), "left": moved[run]}
-            for run in sorted(moved)
+    if said.get("lost"):
+        answer["lost"] = {"held": said["held"], "message": said["lost"]}
+    no_export = said.get("no_export") or []
+    if not (answer["wrote"] or no_export):
+        return answer
+    after = Store().read()
+    cards = after.inventory.cards
+    names = _box_names()
+
+    def holding(keys) -> List[dict]:
+        counts = Counter(cards[key].run for key in keys if key in cards and cards[key].run)
+        return [
+            {**_summary(files.runs_dir() / run, names), "left": counts[run]}
+            for run in sorted(counts)
             if (files.runs_dir() / run / run_files.MANIFEST).is_file()
         ]
+
+    if no_export:
+        answer["no_export"] = {"total": len(no_export), "runs": holding(no_export), "stopped": said["no_file"]}
+    if answer["wrote"]:
+        left = before - set(after.review.entries) - set(after.parked.entries)
+        answer["left"] = len(left)
+        answer["runs"] = holding(left)
     return answer
 
 
@@ -10890,6 +10924,10 @@ def do_pipeline_step(name: str, step: str, payload: dict) -> dict:
         argv.append(str(_store_upload(directory, staged, "staged-")))
 
     code, text = _run_sync(argv, STEP_TIMEOUT_S)
+    # A JOIN THAT WORKED ENDS WHAT STOPPED THE AUTOMATIC MATCH, whoever pressed it. A run whose read is
+    # still open stays on that step, so its record is all that says the cards were not matched.
+    if step == "join" and code == 0 and not payload.get("dry_run") and (_read_match(directory) or {}).get("problem"):
+        _write_match(directory, {"at": clock.now_iso(), "problem": None})
     # THE RUN PANEL CUTS A LONG LINE OFF, so a join the price file stopped says it short there.
     # The command keeps its whole message for a terminal. `sentence` is that line, which the panel draws in
     # plain view.

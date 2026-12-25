@@ -238,6 +238,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D119`, `D18`, `D42`, `D133`
 - `scripts/rosterholdings-selftest.py` — Proves pipeline/rosterholdings.py against a roster CSV string, a SKU list and a PriceArchive built in the file (`D324`) — no store on disk, no network.
   - Decisions: `D247`, `D324`
+- `scripts/run-hook.sh` — Runs a hook script of the checkout the session stands in. `.claude/settings.json` names it through `$CLAUDE_PROJECT_DIR`, so a subfolder or a worktree runs its own copy.
 - `scripts/score-detect.py` — `scripts/score-detect.py scan|sweep [<captures dir>]` — re-scores geometry.detect_card over real capture directories, which is D75's one-off measurement made repeatable.
   - Decisions: `D43`, `D18`, `D21`, `D22`, `D75`
 - `scripts/score-trace.py` — `scripts/score-trace.py summary|presence|sweep|stalls|camera|gain|contact` — re-scores a saved motion trace offline, which is docs/specs/motion-trigger.md §`4`'s "Scoring a trace offline" written down.
