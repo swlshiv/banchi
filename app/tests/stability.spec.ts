@@ -1397,7 +1397,7 @@ for (const width of [1440, 820]) {
       await route.fallback()
     })
     await setViewport(page, { width, height: 1000 })
-    await page.goto('/#/revenue')
+    await page.goto(screen('revenue'))
     const shelf = page.locator('.revenue-shelf')
     /* How far down the shelf its last note ends: everything under the shelf sits below that. */
     const end = async (note: Locator) => {
