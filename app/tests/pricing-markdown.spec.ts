@@ -2038,15 +2038,15 @@ test('a live read, a profile that signed out before its press: the status slot d
 /* The live read makes up this sentence itself, so neither the page's notice nor the sheet's calls it the
    server's words. */
 test('a read turned away by another refresh is said plainly, on the page and in the sheet', async ({ page }) => {
-  let pressed = false
+  let reads = 0
   await page.route(/\/pipeline\/live-export$/, async (route) => {
-    pressed = true
+    reads += 1
     await route.fulfill({ status: 202, contentType: 'application/json', body: '{"state":"running","started":true}' })
   })
   await open(page)
   await page.route(/\/pipeline\/prices\/refresh$/, async (route) => {
     const skipped = { at: 1_790_000_600, message: 'Skipped: another refresh is running.' }
-    const now = pressed ? { state: 'failed', note: null, skipped } : { state: 'idle', note: null }
+    const now = reads > 0 ? { state: 'failed', note: null, skipped } : { state: 'idle', note: null }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ step: null, done: 0, total: 0, ...now }) })
   })
   await page.getByRole('button', { name: 'Read Again' }).click()
@@ -2057,6 +2057,9 @@ test('a read turned away by another refresh is said plainly, on the page and in 
   await expect(notice.getByText('What the server said'), 'on the page').toHaveCount(0)
 
   await notice.getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => reads, { message: 'Try again reads what is live again' }).toBe(2)
+  await expect(notice, 'the read that failed again says why again').toBeVisible()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'What to mark down' })
   await expect(sheet.locator('.bn-notice', { hasText: says })).toBeVisible()
   await expect(sheet.getByText('What the server said'), 'in the sheet').toHaveCount(0)
