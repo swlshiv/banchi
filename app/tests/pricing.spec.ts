@@ -1659,10 +1659,17 @@ test('the prices-refreshed notice survives a reload on an unconfirmed receipt', 
   await expect(page.locator('.send-prices-refreshed')).toContainText('Prices were refreshed before sending.')
 })
 
+/* The muted ink is under 4.5:1 on a notice's tint in dark, so a list drawn on the tint takes the notice's own color. */
+async function readsInTheNoticeInk(part: Locator) {
+  const ink = await part.evaluate((el) => getComputedStyle(el.closest('.bn-notice-body')!).color)
+  await expect(part, 'it reads in the notice’s ink').toHaveCSS('color', ink)
+}
+
 test('what the double-send guard held back is named, card by card', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
   const trimmed = sendSummary({
-    trimmed: [{ sku: '8608459', name: 'Dunsparce', live: 2, on_hand: 3, would: 3, goes: 1 }],
-    trimmed_copies: 2,
+    trimmed: Array.from({ length: 7 }, (_, i) => ({ sku: `860845${i}`, name: i === 0 ? 'Dunsparce' : `Card ${i + 1}`, live: 2, on_hand: 3, would: 3, goes: 1 })),
+    trimmed_copies: 14,
     disputed: ['Kled'],
   })
   const wire = await open(page, {
@@ -1672,9 +1679,12 @@ test('what the double-send guard held back is named, card by card', async ({ pag
   await sendPress(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   const held = page.locator('.send-trimmed')
-  await expect(held).toContainText('2 copies held back: TCGplayer already had them.')
+  await expect(held).toContainText('14 copies held back: TCGplayer already had them.')
   await expect(held).toContainText('Dunsparce')
-  await expect(held).toContainText('2 of 3 already live')
+  await expect(held.locator('.send-figure').first()).toHaveText('2 of 3 already live')
+  await expect(held.locator('.send-more')).toHaveText('and 1 more')
+  await readsInTheNoticeInk(held.locator('.send-figure').first())
+  await readsInTheNoticeInk(held.locator('.send-more'))
   await expect(page.getByText('Not sent: Kled. The name read from its photo does not match the listing. Answer it in Review.'), 'a card held for its read is named, with the next step').toBeVisible()
 })
 
@@ -1972,6 +1982,7 @@ for (const width of [1440, 820]) {
   ] as const) {
     test(`receipt at ${width}: ${cards} left out with no file, counted and named`, async ({ page }) => {
       await setViewport(page, { width, height: 900 })
+      await page.emulateMedia({ colorScheme: 'dark' })
       const left = Array.from({ length: cards }, (_, i) => ({ sku: `90001${i}`, name: `Card ${i + 1}`, why: 'no_file', price: '2.06', live: '2.50' }))
       await open(page, { send: () => ({ status: 200, body: { send: sendSummary({ copies: 1, prices: 0, prices_left: left }), console: '' } }) })
       await sendPress(page).click()
@@ -1983,6 +1994,8 @@ for (const width of [1440, 820]) {
       await expect(rows.first().locator('.send-name')).toHaveText('Card 1')
       await expect(rows.first().locator('.send-figure'), 'and each says where to change it').toHaveText('change it at TCGplayer')
       await expect(notice.locator('.send-more')).toHaveText(cards > 6 ? [`and ${cards - 6} more`] : [])
+      await readsInTheNoticeInk(rows.first().locator('.send-figure'))
+      if (cards > 6) await readsInTheNoticeInk(notice.locator('.send-more'))
       expect(await notice.evaluate((el) => el.scrollWidth - el.clientWidth), 'nothing runs past the notice').toBeLessThanOrEqual(1)
     })
   }
@@ -3286,10 +3299,7 @@ test('send card: a checked receipt that still offers copies has its Take Back bu
   await expect(named.locator('.send-name'), 'and names the card').toHaveText(['Yasuo, Unforgiven'])
   const figure = named.locator('.send-figure')
   await expect(figure, 'with its copies').toHaveText('2 copies')
-  /* The muted ink is under 4.5:1 on a receipt's tint, so the figure takes the notice's own color. */
-  expect(await figure.evaluate((el) => getComputedStyle(el).color), 'the figure reads in the notice’s ink').toBe(
-    await figure.evaluate((el) => getComputedStyle(el.closest('.bn-notice-body')!).color),
-  )
+  await readsInTheNoticeInk(figure)
 
   const partly = page.locator('.send-short-check').filter({ has: page.getByRole('button', { name: /^Take 3 copies back$/i }) })
   await expect(partly, 'a short receipt counts only what is past its own shortfall').toContainText('2 copies from another send are not at TCGplayer.')
@@ -3999,12 +4009,19 @@ test('a press with copies that waits on a take-off is titled for the take-off', 
 })
 
 test('a held card of a game with no list is named apart, to be taken off by hand', async ({ page }) => {
-  await open(page, { ...NOTHING_LOADED, heldUnfiled: [{ sku: '9000001', name: 'Black Lotus', copies: 2 }] })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const others = Array.from({ length: 6 }, (_, i) => ({ sku: `900000${i + 2}`, name: `Card ${i + 2}`, copies: 1 }))
+  await open(page, { ...NOTHING_LOADED, heldUnfiled: [{ sku: '9000001', name: 'Black Lotus', copies: 2 }, ...others] })
   const notice = page.locator('.send-unfiled')
-  await expect(notice).toContainText('2 held copies are still for sale, and Banchi cannot take them off. Take them off at TCGplayer yourself.')
+  await expect(notice).toContainText('8 held copies are still for sale, and Banchi cannot take them off. Take them off at TCGplayer yourself.')
   await expect(notice).toContainText('Black Lotus')
+  /* This notice's ground keeps a quieter ink for its figures, and the count of the rest takes the same. */
+  const figure = notice.locator('.send-figure').first()
+  await expect(figure).toHaveText('2 copies')
+  await expect(notice.locator('.send-more')).toHaveText('and 1 more')
+  await expect(notice.locator('.send-more'), 'the count of the rest reads in the figures’ ink').toHaveCSS('color', await figure.evaluate((el) => getComputedStyle(el).color))
   await expect(page.locator('.send-press'), 'no send takes it off, so Send stays off').toBeDisabled()
-  await expect(page.locator('[data-tile="held"]'), 'and it is counted as kept off').toContainText('1 kept off TCGplayer')
+  await expect(page.locator('[data-tile="held"]'), 'and it is counted as kept off').toContainText('7 kept off TCGplayer')
 })
 
 /* A PRICE CHANGE THAT ALSO TAKES A HELD CARD OFF never calls a doubted take-off done. */
