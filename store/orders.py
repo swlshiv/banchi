@@ -697,9 +697,9 @@ def _held_by_capture(
         if is_terminal_status(record.status):
             there = sum(1 for at in taken if at is None or moment is None or at <= moment)
             take = min(owed, there - shipped_held)
-            shipped_held += max(0, take)
         if take > 0:
             out.append((record, take))
+            shipped_held += take
     return out
 
 
@@ -1789,7 +1789,7 @@ class Ledger:
         shipped: List[Tuple[OrderRecord, int]] = []
         for record, placed, owed in sorted(owing, key=lambda item: (item[0].placed_at or "", item[0].key)):
             # An order with no readable time takes no mark: none can be shown to be made after it.
-            used = [] if placed is None else [at for at in free if at >= placed][:owed]
+            used = [at for at in free if placed is None or at >= placed][:owed]
             for at in used:
                 free.remove(at)
             marks += [(at, record.placed_at) for at in used]

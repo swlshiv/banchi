@@ -2905,7 +2905,7 @@ def _take_out(writable, offer: Dict[str, int], record: dict, stamp: str) -> int:
     is the send taken back, so its own later-send copies are the ones that leave the claim."""
     moved = 0
     for sku, count in offer.items():
-        out = _bump_back(writable, {sku: count}, stamp)
+        out = _bump_back(writable, {sku: count})
         moved += out
         listing = writable.inventory.listings.get(sku)
         if listing is None or out >= count:
@@ -3133,7 +3133,7 @@ def _sold_since(record: dict, sku: str, store, buried: Callable[[], List[dict]])
     if started is None:
         return 0
     sold = [capture_id for capture_id, at in _sales(store.inventory, buried, sku) if (at or started) >= started]
-    left_out = store.ledger.pulled_before(sku, started) if any(sold) else set()
+    left_out = set()
     return sum(1 for capture_id in sold if str(capture_id) not in left_out)
 
 

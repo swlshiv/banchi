@@ -4646,7 +4646,7 @@ def _m_cases() -> Dict[str, dict]:
                             '"live_names": ["Dunsparce", "Dunsparce"]'],
             never=[_M_ASKED0, f"{_M_A} — {_M_LIVE}"],
             route=("needs_price", ["Nothing was sent. 1 card needs a price first. TCGplayer already had every "
-                                   "copy of 2 cards (Dunsparce, Dunsparce)."]),
+                                   "copy of 2 cards (Dunsparce; Dunsparce)."]),
             home=send2)
 
         # A STORE WITH A PRICED CARD UNDER THE CUT-OFF.

@@ -1012,7 +1012,7 @@ def _claim_out(
             # AN ORDER WITH NO READABLE TIME HOLDS WHAT IT ASKS FOR AND NEVER LOWERS THE CLAIM: nothing
             # shows that it bought from it, so a pull of its card takes nothing off. The offer may be
             # one copy too low for such an order, never one too high.
-            since.update(line.pulled)
+            apart.update(line.pulled)
         elif placed < start:
             before.update(line.pulled)
             waiting += cardless
