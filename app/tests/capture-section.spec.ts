@@ -170,6 +170,7 @@ async function open(
     holdGrab?: boolean
     /** Holds the grab of the Nth capture of this page (1-based) instead of the first. */
     holdGrabAt?: number
+    boxesDelay?: number
   } = {},
 ): Promise<{
   opens: { box: string; after?: string }[]
@@ -304,6 +305,7 @@ async function open(
   })
   await page.route(/\/boxes$/, async (route) => {
     const body = JSON.stringify({ boxes: options.boxes ?? [boxRow(), ...(six === null ? [] : [sixRow(six)])] })
+    if (options.boxesDelay !== undefined) await new Promise((r) => setTimeout(r, options.boxesDelay))
     let fail = false
     if (heldReads !== null && route.request().method() === 'GET') {
       let go!: (failed: boolean) => void
@@ -2172,7 +2174,26 @@ test('S pressed while a card is still being captured writes the divider after th
 })
 
 /* A SAVE ANSWER IS ABOUT ITS OWN BOX. A card of box 5 landing late says nothing about box 6's dropped pick. */
-test('a card of one box landing late leaves the other box\'s dropped-pick warning on screen', async ({ page }) => {
+for (let i = 0; i < 8; i++) {
+  test(`DPW plain-wait ${i}`, async ({ page }) => {
+    const log: string[] = []
+    let asks = 0
+    const ids = new Map<unknown, number>()
+    page.on('request', (r) => {
+      if (r.method() === 'GET' && /\/boxes$/.test(r.url())) {
+        ids.set(r, ++asks)
+        log.push('ask' + asks)
+      }
+    })
+    page.on('response', (r) => {
+      const n = ids.get(r.request())
+      if (n === undefined) return
+      const at = log.push('got' + n) - 1
+      void r.json().then((j: { boxes: { box: number; layout_token: string }[] }) => {
+        log[at] = 'got' + n + ':' + j.boxes.find((x) => x.box === 6)?.layout_token
+      }).catch(() => undefined)
+    })
+    try {
   const six = {
     ...sixRow('empty-last'),
     cards: 5,
@@ -2194,6 +2215,153 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
   // Another device took box 6's first divider out.
   six.sections_detail = [{ section: 1, start: 1, end: null, count: 5, name: null, div: '4' }]
   six.layout_token = 'six3'
+  log.push('changed')
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/capture$/, async (route) => {
+    await gate
+    return route.fallback()
+  })
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  const asked = page.waitForRequest(/\/boxes$/)
+  await page.keyboard.press('b')
+  const read = await (await asked).response()
+  await read!.finished()
+  await afterPaint(page)
+  await page.keyboard.type('6')
+  await page.keyboard.press('Enter')
+  log.push('picked6')
+  const warning = page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' })
+  await expect(warning).toBeVisible()
+  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+  release()
+  await answered
+  await afterPaint(page)
+  await expect(warning, "box 5's saved card cleared box 6's warning").toBeVisible()
+    } finally {
+      const red = await page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' }).count().catch(() => -1)
+      const row = await page.locator('.capture-section-slot .capture-section-val').innerText().catch(() => '?')
+      console.log(`DIAG plain-wait ${i} red=${red} row=[${row.replace(/\n/g, ' / ')}] ${log.join(' ')}`)
+    }
+  })
+}
+for (let i = 0; i < 8; i++) {
+  test(`DPW slow-wait ${i}`, async ({ page }) => {
+    const log: string[] = []
+    let asks = 0
+    const ids = new Map<unknown, number>()
+    page.on('request', (r) => {
+      if (r.method() === 'GET' && /\/boxes$/.test(r.url())) {
+        ids.set(r, ++asks)
+        log.push('ask' + asks)
+      }
+    })
+    page.on('response', (r) => {
+      const n = ids.get(r.request())
+      if (n === undefined) return
+      const at = log.push('got' + n) - 1
+      void r.json().then((j: { boxes: { box: number; layout_token: string }[] }) => {
+        log[at] = 'got' + n + ':' + j.boxes.find((x) => x.box === 6)?.layout_token
+      }).catch(() => undefined)
+    })
+    try {
+  const six = {
+    ...sixRow('empty-last'),
+    cards: 5,
+    fill: 5,
+    on_hand: 5,
+    next_index: 6,
+    sections_detail: [
+      { section: 1, start: 1, end: 3, count: 3, name: null, div: '1' },
+      { section: 2, start: 4, end: null, count: 2, name: null, div: '4' },
+    ] as Span[],
+  }
+  await open(page, { boxesDelay: 400, boxes: [BOX, six] })
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-box-val')).toContainText('Second drawer')
+  await page.keyboard.press('[')
+  await expect(sectionRow(page)).toContainText('Section 1 of 2')
+  await pickBox(page, 5)
+  await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
+  // Another device took box 6's first divider out.
+  six.sections_detail = [{ section: 1, start: 1, end: null, count: 5, name: null, div: '4' }]
+  six.layout_token = 'six3'
+  log.push('changed')
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/capture$/, async (route) => {
+    await gate
+    return route.fallback()
+  })
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  const asked = page.waitForRequest(/\/boxes$/)
+  await page.keyboard.press('b')
+  const read = await (await asked).response()
+  await read!.finished()
+  await afterPaint(page)
+  await page.keyboard.type('6')
+  await page.keyboard.press('Enter')
+  log.push('picked6')
+  const warning = page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' })
+  await expect(warning).toBeVisible()
+  const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
+  release()
+  await answered
+  await afterPaint(page)
+  await expect(warning, "box 5's saved card cleared box 6's warning").toBeVisible()
+    } finally {
+      const red = await page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' }).count().catch(() => -1)
+      const row = await page.locator('.capture-section-slot .capture-section-val').innerText().catch(() => '?')
+      console.log(`DIAG slow-wait ${i} red=${red} row=[${row.replace(/\n/g, ' / ')}] ${log.join(' ')}`)
+    }
+  })
+}
+for (let i = 0; i < 4; i++) {
+  test(`DPW slow-row ${i}`, async ({ page }) => {
+    const log: string[] = []
+    let asks = 0
+    const ids = new Map<unknown, number>()
+    page.on('request', (r) => {
+      if (r.method() === 'GET' && /\/boxes$/.test(r.url())) {
+        ids.set(r, ++asks)
+        log.push('ask' + asks)
+      }
+    })
+    page.on('response', (r) => {
+      const n = ids.get(r.request())
+      if (n === undefined) return
+      const at = log.push('got' + n) - 1
+      void r.json().then((j: { boxes: { box: number; layout_token: string }[] }) => {
+        log[at] = 'got' + n + ':' + j.boxes.find((x) => x.box === 6)?.layout_token
+      }).catch(() => undefined)
+    })
+    try {
+  const six = {
+    ...sixRow('empty-last'),
+    cards: 5,
+    fill: 5,
+    on_hand: 5,
+    next_index: 6,
+    sections_detail: [
+      { section: 1, start: 1, end: 3, count: 3, name: null, div: '1' },
+      { section: 2, start: 4, end: null, count: 2, name: null, div: '4' },
+    ] as Span[],
+  }
+  await open(page, { boxesDelay: 400, boxes: [BOX, six] })
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-box-val')).toContainText('Second drawer')
+  await page.keyboard.press('[')
+  await expect(sectionRow(page)).toContainText('Section 1 of 2')
+  await pickBox(page, 5)
+  await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
+  // Another device took box 6's first divider out.
+  six.sections_detail = [{ section: 1, start: 1, end: null, count: 5, name: null, div: '4' }]
+  six.layout_token = 'six3'
+  log.push('changed')
   let release: () => void = () => undefined
   const gate = new Promise<void>((resolve) => (release = resolve))
   await page.route(/\/capture$/, async (route) => {
@@ -2204,14 +2372,29 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
   await page.keyboard.press('c')
   await expect.poll(() => posts.length).toBe(1)
   await pickBox(page, 6)
-  const warning = page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' })
-  await expect(warning).toBeVisible()
+  log.push('picked6')
+  const row = page.locator('.capture-section-slot .capture-section-val')
+  await page.waitForTimeout(1500)
+  log.push('row=' + (await row.innerText()).replace(/\n/g, ' / '))
+  log.push('redNotes=' + (await page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' }).count()))
+  await expect(row).toContainText('Your pick is gone.')
   const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
   release()
   await answered
   await afterPaint(page)
-  await expect(warning, "box 5's saved card cleared box 6's warning").toBeVisible()
-})
+  log.push('rowAfterSave=' + (await row.innerText()).replace(/\n/g, ' / '))
+  await page.keyboard.press('c')
+  await expect(page.getByText('No photo taken: your section pick is gone').first()).toBeVisible()
+  log.push('rowAfterC=' + (await row.innerText()).replace(/\n/g, ' / '))
+  await page.waitForTimeout(500)
+  expect(posts.length, 'a card was sent after the pick was gone').toBe(1)
+    } finally {
+      const red = await page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' }).count().catch(() => -1)
+      const row = await page.locator('.capture-section-slot .capture-section-val').innerText().catch(() => '?')
+      console.log(`DIAG slow-row ${i} red=${red} row=[${row.replace(/\n/g, ' / ')}] ${log.join(' ')}`)
+    }
+  })
+}
 
 /* A HELD PHOTO IS NAMED BY THE BOX'S NAME AND THE CARD NUMBER THE SCREEN SHOWED. */
 test('a photo that is not saved names the box by name and the picked section\'s next card', async ({ page }) => {
