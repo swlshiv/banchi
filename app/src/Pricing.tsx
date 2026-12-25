@@ -146,6 +146,7 @@ import {
   useUndoHotkey,
   useScreenKeys,
   useViewParam,
+  SaidRegion,
 } from './kit'
 import type { FilterFacet, SortOption, SortValue } from './kit'
 import { dismissToast, toast } from './kit/toast'
@@ -4269,6 +4270,9 @@ export function Pricing() {
 
   const showList = table !== null
 
+  /* EVERY "WHAT THE SERVER SAID" OF THE BAR IS A REGION THE KEYBOARD SCROLLS: the bar sticks, so page scroll does not move it. */
+  const stuckBar = <SaidRegion.Provider value>{bar}</SaidRegion.Provider>
+
   /* THE OVERLAYS SIT BESIDE THE PAGE, NOT IN IT: `Page` draws `empty` in place of its children,
      and the empty states have presses that open these sheets. */
   return (
@@ -4285,14 +4289,14 @@ export function Pricing() {
         showList || empty === null || !barKept ? (showList ? undefined : empty) : (
           /* A TAKE-OFF OWED, OR A FILE NEVER SAVED, KEEPS THE BAR even with nothing else to send: the empty state sits under it. */
           <div className="pricing-body">
-            {bar}
+            {stuckBar}
             {empty}
           </div>
         )
       }
     >
       <div className="pricing-body" data-live={readView ? 'true' : undefined}>
-        {bar}
+        {stuckBar}
         {/* THE LIST'S OWN LOADING SHAPE SITS UNDER THE BAR, which `Page` would otherwise draw alone. */}
         {barLoading ? <Loading /> : (
         <>

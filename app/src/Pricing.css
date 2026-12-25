@@ -33,6 +33,14 @@
   background: var(--bn-surface);
   box-shadow: var(--bn-shadow-1);
 }
+/* WHAT THE SERVER SAID OPENS UNDER THE STUCK BAR, where page scroll never brings its end into view: it takes the height
+   of the Send card's floating lists (`SendCard.css` `.send-moves`) and scrolls inside it. Its lines keep their breaks. */
+.pricing-bar .bn-notice-said-body {
+  max-height: min(40vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  white-space: pre-line;
+}
 .pricing-bar-says {
   flex: 0 0 auto;
   min-width: 0;
