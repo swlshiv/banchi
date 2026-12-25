@@ -1049,7 +1049,7 @@ const factsBody = (readingAt: string | null, marketNow: string | null, from: Mar
 /** `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`), and
  *  `from` dates it. With no `readingAt` the card has no saved reading. `fails` answers the price read
  *  with a 503. `whileHeld` runs with the history drawn and the price read still out. */
-async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0], on = ON, live = null, asking = null }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number]; on?: Date; live?: string | null; asking?: string | null } = {}) {
+async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0], on = ON, live = null, asking = null, rowAt }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number]; on?: Date; live?: string | null; asking?: string | null; rowAt?: number } = {}) {
   let release!: () => void
   const held = new Promise<void>((done) => (release = done))
   if (whileHeld === undefined) release()
@@ -1065,6 +1065,7 @@ async function openOver(page: Page, history: ProductHistoryPayload, readingAt: s
     })
   })
   await page.goto(GALLERY)
+  if (rowAt !== undefined) await placeRow(page, rowAt)
   await openByFocus(page)
   if (whileHeld !== undefined) {
     await expect(card(page)).toHaveAttribute('data-state', 'ready')
@@ -1315,10 +1316,44 @@ for (const c of [
     const legend = card(page).locator('.hfloat-legend')
     await expect(legend, 'the legend does not call the line the price he set').toContainText('Price you set')
     await expect(legend, 'the legend still calls a price that may not be live "Your price"').not.toContainText('Your price')
-    if (c.says === null) await expect(legend, 'the legend names a second price where it has none to name').not.toContainText(/live \$/i)
-    else await expect(legend, 'the card tells another price than the live one without a word').toContainText(c.says)
+    if (c.says === null) {
+      await expect(legend, 'the legend names a second price where it has none to name').not.toContainText(/live \$/i)
+      /* At 1440, the size `openOver` draws: no room is held for a price that is not named. */
+      const seen = await legend.evaluate((el) => [Math.round(el.getBoundingClientRect().width), ...[...el.children].map((s) => Math.round(s.getBoundingClientRect().width))].join(','))
+      expect(seen, 'DIAG').toBe('')
+    } else await expect(legend, 'the card tells another price than the live one without a word').toContainText(c.says)
   })
 }
+
+/** How many lines these boxes draw on: a box that starts under every box before it starts a new one. */
+const linesOf = (boxes: Locator) =>
+  boxes.evaluateAll((els) => {
+    let lines = 0
+    let bottom = -Infinity
+    for (const box of els.map((el) => el.getBoundingClientRect()).sort((a, b) => a.top - b.top)) {
+      if (box.top >= bottom) lines += 1
+      bottom = Math.max(bottom, box.bottom)
+    }
+    return lines
+  })
+
+test('a card whose legend grows for a named live price still ends above its row', async ({ page }) => {
+  const history = { ...quarterOf(['2026-08-26', '2026-08-29']), asking_postings: [askingAt('2026-08-20', '14.00'), askingAt('2026-08-28', '16.50')] }
+  const legend = card(page).locator('.hfloat-legend')
+  let before = 0
+  await openOver(page, history, '2026-09-04T12:00:00Z', null, null, {
+    live: '2.00',
+    rowAt: 700,
+    whileHeld: async () => {
+      await settleMotion(page)
+      expect(await gapAbove(page, row(page, 1)), 'the card did not open above its row').toBeGreaterThanOrEqual(0)
+      before = (await boxOf(legend)).height
+    },
+  })
+  await expect(legend).toContainText(/live \$2\.00/)
+  expect((await boxOf(legend)).height, 'the named live price added no legend line, so this case proves nothing').toBeGreaterThan(before)
+  await expect.poll(() => gapAbove(page, row(page, 1)), { message: 'the card grew over its row and was not placed again' }).toBeGreaterThanOrEqual(0)
+})
 
 test('a card whose month holds no price draws the range that has one, and never says there is none', async ({ page }) => {
   /* A live read: month and annual, no quarter and no stated width. */
