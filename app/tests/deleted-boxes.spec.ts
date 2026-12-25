@@ -2,7 +2,7 @@
 // Governs: D134, D196, D313
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
-import { settleMotion } from './motionSettled'
+import { afterPaint, settleMotion } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import { sealEveryTest } from './shell'
 
@@ -115,7 +115,7 @@ test.describe('the Deleted boxes shelf', () => {
     await expect(page.getByText('Mark sold')).toHaveCount(0)
   })
 
-  test('walking the records of one box asks for their store prices once', async ({ page }) => {
+  test('the shelf asks for no price while he walks its records', async ({ page }) => {
     const skus = ['9191400', '9191486']
     await openInventory(page, [
       departed({ how: 'retired', name: 'Thievul', box: 3, index: 1, boxName: 'Old rares', buried: true, sku: skus[0] }),
@@ -130,8 +130,8 @@ test.describe('the Deleted boxes shelf', () => {
     await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
     await page.getByRole('list', { name: 'Records from deleted boxes' }).getByRole('button', { name: /Ambessa/ }).click()
     await expect(page.getByRole('heading', { name: 'Ambessa, Respected and Feared' })).toBeVisible()
-    await expect.poll(() => asked.flat(), { message: 'no price was asked for the second record' }).toContain(skus[1])
-    expect(asked, 'one price request for each record, not one for the box').toEqual([skus])
+    await afterPaint(page)
+    expect(asked, 'a pane that draws no Market figure asked for a price').toEqual([])
   })
 
   test('moves nothing above the shelf when it is pressed (D313)', async ({ page }) => {

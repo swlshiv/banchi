@@ -10104,16 +10104,74 @@ for (const screen of [
         const band = page.locator('.browse-hero-lead')
         const failedHeight = (await band.boundingBox())!.height
         const failedWidth = (await figure.boundingBox())!.width
+        /* A card on a run: the Details row draws that run's read too, so it says what the band says. */
+        const details = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
+        const onRun = c.cards === JOINED
+        let runReads = 0
+        page.on('request', (request) => {
+          if (/\/pipeline\/runs\/[^/]+\/pricing$/.test(request.url())) runReads += 1
+        })
+        if (onRun) {
+          await expect(details, 'the Details row does not say the read failed').toContainText('could not be read')
+          /* A second failure leaves both saying so. */
+          await Promise.all([page.waitForResponse(/\/pipeline\/runs\/[^/]+\/pricing$/), again.click()])
+          await expect(again).toBeEnabled()
+          await expect(figure, 'a second failure is not said in the band').toContainText('Could not be read')
+          await expect(details, 'a second failure is not said in the Details row').toContainText('could not be read')
+          expect(runReads, 'one press did not send one read of the run').toBe(1)
+          runReads = 0
+        }
         failing = false
         await again.click()
         await expect(bandMarket(page), 'Try Again did not read the price again').toHaveText(c.price)
         await expect(again).toHaveCount(0)
+        if (onRun) {
+          await expect(details.locator('.bn-tnum'), 'the Details row still says the old failure after Try Again').toHaveText('$5.47')
+          await afterPaint(page)
+          expect(runReads, 'one press did not send one read of the run').toBe(1)
+        }
         expect.soft(Math.abs((await band.boundingBox())!.height - failedHeight), 'the failed read changes the height of the band').toBeLessThanOrEqual(1)
         expect(Math.abs((await figure.boundingBox())!.width - failedWidth), 'the failed read changes the width of the Market box').toBeLessThanOrEqual(1)
       })
     }
   })
 }
+
+test('a run left while its price read is tried again draws the price when he comes back', async ({ page }) => {
+  let failing = true
+  await open(
+    page,
+    BOXES,
+    { cards: TWO_RUNS, search: (query) => searchAnswer(query, TWO_RUNS) },
+    () => ({ ...PRICING, held_market_readings: LATEST }),
+    undefined,
+    { otherRuns: { [OTHER_RUN]: () => ({ ...OTHER_PRICING, held_market_readings: LATEST }) }, pricingRefusal: () => (failing ? { status: 503, code: 'store_unreadable' } : null) },
+  )
+  const details = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
+  const shownRun = page.locator('.browse-fact', { hasText: /^Run/ }).locator('dd')
+  await expandAll(page)
+  await expect(details, 'the first read did not fail').toContainText('could not be read')
+  /* The retried read stays out until he has left the run. */
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/pipeline\/runs\/[^/]+\/pricing$/, async (route) => {
+    if (route.request().url().includes(PRICED_RUN)) await held
+    await route.fallback()
+  })
+  failing = false
+  const asked = page.waitForRequest((request) => request.url().includes(`${PRICED_RUN}/pricing`))
+  await marketFigure(page).getByRole('button', { name: 'Try Again' }).click()
+  await asked
+  await page.locator('.browse-row').nth(2).click()
+  await expect(shownRun).toContainText(OTHER_RUN)
+  const answered = page.waitForResponse((response) => response.url().includes(`${PRICED_RUN}/pricing`))
+  release()
+  await answered
+  await page.locator('.browse-row').nth(0).click()
+  await expect(shownRun).toContainText(PRICED_RUN)
+  await expect(details.locator('.bn-tnum'), 'the Details row still says the old failure on his return').toHaveText('$5.47')
+  await expect(bandMarket(page)).toHaveText('$3.47')
+})
 
 for (const code of ['pricing_not_written', 'demo_not_recorded']) {
   test(`a price read refused as ${code} is an answer, so the band's Market figure is the dash with no Try Again`, async ({ page }) => {
