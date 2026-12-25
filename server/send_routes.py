@@ -2710,6 +2710,10 @@ def _sold_since(record: dict, sku: str, inventory) -> int:
 
 def _sold_cards(inventory, sku: str, since: datetime) -> List[Tuple[Optional[str], datetime]]:
     """(capture id, when) for each copy of `sku` marked sold since `since`, pulled or by hand."""
+    held = inventory.listings.get(sku)
+    if held is not None and held.buried_sales:
+        from store.orders import Ledger
+        raise AssertionError(f"SALES {_sales(inventory, sku)} SINCE {since} BURIED {held.buried_sales}")
     return [(capture_id, at) for capture_id, at in _sales(inventory, sku) if at is not None and at >= since]
 
 
