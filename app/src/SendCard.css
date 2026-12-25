@@ -32,7 +32,7 @@
 /* ONE HEIGHT, before the words arrive and after, so nothing under the line moves: three lines, which the longest result
    takes at 820 when it names a long card. */
 @media (min-width: 640px) {
-  .send-act .send-unread { height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  
   /* The capped moves panel under it takes a thinner edge, so the first card stays in view. */
   @container bn-page (max-width: 899px) {
     .send-live-moves.bn-notice-compact { padding-block: var(--bn-1); }
