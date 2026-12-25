@@ -56,7 +56,7 @@ Rewritten in place on each run by compliance-check.
 | Test-pick: shared | partial | in shape | 34 paths pick more than half of 71 suites, wide by nature | docs/notes/ci-test-pick-gaps.md |
 | Test-pick: stale-case | unknown | in shape | two stored cases whose catcher cannot be read | pick_check.py |
 | facts | in shape | in shape | 0 claim(s) checked in 0 record(s) | none cited |
-| hand | in shape | in shape | child 1ff3b88c1e0bc5ef87819f3299b9f21d109cd28d, parent 62715e2ef14dedbcecbf2430cadd86ff78fb563a | none cited |
+| hand | in shape | in shape | child b4f5c07189f13409fec5fa10030a909cd4579d4e, parent 62715e2ef14dedbcecbf2430cadd86ff78fb563a | none cited |
 | hand: ci-rollup-job | pass | in shape | "all-jobs-passed:" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-rollup-needs | pass | in shape | "needs: [scope, ci-check, ci-static, revert-guard, records, checks" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-required-checks | pass | in shape | "all-jobs-passed" | ran gh api repos/swlshiv/banchi/rules/branches/main |
@@ -73,7 +73,7 @@ Rewritten in place on each run by compliance-check.
 | hand: ci-audit-step | pass | in shape | "swlshiv/claude-settings/actions/zizmor@stable" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-fetch-depth | pass | in shape | "reads the merge base with `origin/main`" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-shard-guard | pass | in shape | "every spec runs: whole on one shard, or as all of its halves" | ran git grep -nF "<the quote>" -- scripts/browser-scope.py |
-| hand: ci-longest-job | pass | in shape | "records ends last in the first, checks in the second: the docs audit moved from checks to records" | runs 51770620497, 51772608338 |
+| hand: ci-longest-job | pass | in shape | "ci-done ends last, after records in the first run and checks in the second" | runs 51770620497, 51772608338 |
 | hand: ci-hang-unread | pass | in shape | n/a: no job calls a remote reusable workflow and the tree tracks no action.yml | none cited |
 | hand: ci-coverage | pass | in shape | "target: [ci-check-product, ci-check-product-2" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-queue-narrowing | pass | in shape | n/a: no scope output narrows a queue run, design-check reads merge_group first | none cited |
