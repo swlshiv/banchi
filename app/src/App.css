@@ -649,6 +649,7 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
 /* A banner is an overlay, never a row: the slot is sticky, has no height and rides the bottom of the
    view, so the view holds its place when the card comes and goes (docs/specs/stability.md, class D).
    The card sits bottom left: the header buttons are top right and the toasts bottom right. */
+.bn-view { padding-bottom: 260px; }
 .bn-banner-slot { position: sticky; top: calc(100dvh - 144px); z-index: 25; height: 0; }
 .bn-banner {
   position: absolute;
