@@ -3634,7 +3634,7 @@ function CardOps({
         body:
           result.shifted === 0
             ? 'It was the last card in its box, so no number changed.'
-            : oneSection
+            : false
               ? `${result.shifted} ${result.shifted === 1 ? 'card after it takes' : 'cards after it take'} the number before.`
               : 'Any card after it in its section takes the number before. Other sections keep their card numbers.',
         ttlMs: 12000,
