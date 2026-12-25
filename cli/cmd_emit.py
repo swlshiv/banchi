@@ -2205,7 +2205,7 @@ def _stamp_single(
             # so those copies are no longer `sendable` at all — the idempotence lives there
             # rather than in a special case here, and it is untouched by the stamp above:
             # that count reads the `Listing`, never which card was sent.
-            writable.inventory.listing(match.sku, condition=match.condition).push(copies, send, match.live_out)
+            writable.inventory.listing(match.sku, condition=match.condition).push(copies, send)
             pushed += copies
             pushed_skus += 1
             # THE PRICE THIS PRESS JUST PUT IN A FILE, RECORDED THE MOMENT THE PUSH IS
@@ -2881,7 +2881,7 @@ def _stamp_merged(
         # THE MERGED MATCH'S QUANTITY IS THE FILE'S, spent once over every leg (`merge.plan`).
         copies = _count_sent(row.match, rooms, present, gone, stamped_count, ahead)
         if copies:
-            writable.inventory.listing(row.sku, condition=row.match.condition).push(copies, send, row.match.live_out)
+            writable.inventory.listing(row.sku, condition=row.match.condition).push(copies, send)
             pushed += copies
             pushed_skus += 1
             # THE MERGED PLAN'S OWN PRICE, THE SAME `row.price` `merge.import_rows` WROTE
