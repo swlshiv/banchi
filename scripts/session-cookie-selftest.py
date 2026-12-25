@@ -80,7 +80,7 @@ loopback port. They import no route module, so a route that is not there fails a
   S23 an unexpected error names its class and carries no value
   S24 a save by `./banchi session` is reported by the button's status
   S25 the Mac's own LAN address, through its LAN name, is the Mac and may save; another device, a forwarded save and a foreign origin are refused
-  S26 a profile other than the one of the last confirmed save is offered as a choice, never taken without asking
+  S26 the press and the command ask before they take a profile other than the one of the last confirmed save
   S27 an unreadable cookie file in one profile offers the readable ones as a choice; a file the Mac may not open stops the press
 
 EVERY FIXTURE IS SYNTHETIC: a Chrome cookie file built here, a Keychain password made up for the
@@ -959,7 +959,8 @@ def named_profile_chrome_failure_never_falls_back() -> None:
                 setup(ctx)
             code, text = from_chrome(ctx, "--profile", profile)
             ok(code == 2, f"{label}: --profile exits 2", f"exit {code}")
-            ok(profile in text, f"{label}: the refusal names the profile", "")
+            named = text.count(f"Chrome profile {profile!r}")
+            ok(named == 1, f"{label}: the refusal names the profile, once", f"{named} time(s)")
             ok(ctx.clipboard_reads == 0, f"{label}: the clipboard is never read", f"read {ctx.clipboard_reads} time(s)")
             ok(not ctx.seen, f"{label}: no clipboard header is sent to a host", f"{len(ctx.seen)} host calls")
             ok(ctx.env.read_bytes() == before, f"{label}: the refused run writes nothing", "")
@@ -1612,6 +1613,29 @@ def another_accounts_profile_is_never_taken_without_asking() -> None:
         )
         ok("used last is not signed in" in said, "and the message says the profile used last is not signed in", said)
         ok(names_no_flag(said), "and the app's message names no terminal flag (signed out)", said)
+
+    # The command asks in the same state, with the same record of the last confirmed save.
+    with fixture(profiles=(PERSON_1, (*other, signed_out))) as ctx:
+        code, _text = from_chrome(ctx)
+        ok(code == 0, "the command saves the only signed-in profile", f"exit {code}")
+        write_profile(ctx.chrome, *store, signed_out)
+        write_profile(ctx.chrome, *other, SHOP[2])
+        ctx.clipboard = f"{TICKET}={TICKET_VALUE}; SessB={SESS_B}"
+        before = ctx.env.read_bytes()
+        for args in ((), ("--dry-run",)):
+            how = " ".join(("session", *args))
+            code, text = from_chrome(ctx, *args)
+            ok(code == 2, f"{how}: with the profile used last signed out, the command stops with exit 2", f"exit {code}")
+            ok("used last is not signed in" in text and "Shop" in text, f"{how}: and names the other signed-in profile", "")
+            ok("--profile" in text and "--clipboard" in text, f"{how}: and says how to choose", "")
+            ok(ctx.env.read_bytes() == before, f"{how}: and writes nothing", "")
+        ok(ctx.clipboard_reads == 0, "and the clipboard is not read", f"read {ctx.clipboard_reads} time(s)")
+        code, _text = from_chrome(ctx, "--profile", "shop")
+        ok(
+            code == 0 and written_header(ctx) == f"{TICKET}={SHOP_TICKET}",
+            "the named profile is then saved",
+            f"exit {code}",
+        )
 
 
 @case("S27")
