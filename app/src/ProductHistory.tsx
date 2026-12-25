@@ -137,7 +137,7 @@ const GUTTER_R = 52
 const DAY_MS = 86_400_000
 /** The font size of an end figure (`.producthistory-tick`, `--bn-fs-2xs`), and one line of it. */
 const END_FONT = 10
-const END_LINE = END_FONT + 2
+const END_LINE = END_FONT + 3
 /** Half the width of a sale's mark. */
 const MARK_R = 5
 
