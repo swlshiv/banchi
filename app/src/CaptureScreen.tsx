@@ -1,5 +1,5 @@
-import { count } from './kit/dataRules'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { count, nounFor } from './kit/dataRules'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 
 import { PositionLabel } from './PositionLabel'
@@ -69,6 +69,7 @@ import {
 } from './deviceMemory'
 import type { CaptureSetup, SectionPick } from './deviceMemory'
 import { boxTitle } from './kit/data'
+import { useLeaveWarning } from './useLeaveWarning'
 import { captureBoxLabel } from './runScope'
 // The one thing this screen takes from the library drawing: how long a pause has to be
 // before it is a different sitting. Imported rather than restated — see `sitting` below.
@@ -123,6 +124,14 @@ const SECTION_STEP_KEYS: readonly [string, string] = [SECTION_BACK_KEY, SECTION_
 const STALE_PICK_NOTE: Record<'gone', string> = {
   gone: 'Your pick is gone.',
 }
+/** A pick pressed while the box row lags moves nothing. It stands until the next pick or capture, so a read that
+ *  lands after the press does not take the word away. */
+const UNREAD_PICK_NOTE = 'Not changed'
+/** A frame that failed with no words of its own. Its steps begin with Resume, which a stop over a photo that cannot be
+ *  sent does not offer, so that stop leaves this sentence out. */
+const CAMERA_GAVE_NOTHING = 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.'
+/** The same over a held photo that can be sent: no capture runs before it is saved, and a reload would drop it. */
+const CAMERA_GAVE_NOTHING_HELD = 'The camera gave no photo. Resume captures, press Retry saving, then capture again.'
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
@@ -148,6 +157,10 @@ const NO_CLAIM_LABEL = 'None'
  *  own (the box reopened, the lock let go), so the sentence says what to check rather than
  *  promising a fix this button cannot make.
  *
+ *  `stuck` is for a held photo. Retry saving sends the frame and the claims taken at the press, so a
+ *  refusal of either comes back every time. It then names the way out: a reload, which drops the
+ *  photo. `null` where the same send can succeed later.
+ *
  *  MOST OF THESE ARE DEFENSIVE, NOT LIKELY. `CaptureScreen.tsx` already refuses to fire on an
  *  unpicked box, an unverified game or a game the operator did not choose from the loaded
  *  registry, so `box_required`, `game_invalid` and `game_unverified` mean this device's own
@@ -155,82 +168,121 @@ const NO_CLAIM_LABEL = 'None'
  *  problem `store_busy` is, just caught one layer later. (A box has no seal since
  *  `D299`, so no capture is refused as `box_closed`.) `image_*` would
  *  mean the frame the camera handed the screen was not a usable photograph. */
-const HALT_CODE_INFO: Record<string, { headline: string; resume: string; names?: true }> = {
+/** The way out of a photo that cannot be sent: what to check first, how to get a fresh page, what to set again. */
+type WayOut = { check?: string; open?: string; fix?: string }
+
+const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: WayOut | null; names?: true }> = {
   /* `names`: the server's sentence says which card has the photograph, so it is shown. */
   [PHOTO_ALREADY_STORED]: {
     headline: 'Captures stopped — that photo is already stored.',
     resume: 'Check that the camera picture is live, then resume and capture the card again.',
+    stuck: null,
     names: true,
   },
   server_busy: {
     headline: 'Captures stopped — the server is answering too many requests right now.',
     resume: 'Nothing was read or written. Wait a moment, then resume.',
+    stuck: null,
   },
   origin_not_allowed: {
     headline: 'Captures stopped — this page is not the one the server trusts to write.',
     resume: 'Reload the page from the address the server expects, then resume.',
+    stuck: { open: 'Open the page at the address the server expects' },
   },
   store_busy: {
     headline: 'Captures stopped — the store is busy.',
     resume: 'An identify or a send is using it. Wait for it to finish, then resume.',
+    stuck: null,
   },
   store_unavailable: {
     headline: 'Captures stopped — the store could not be reached.',
     resume: 'Check that the app is still running on the Mac, then resume.',
+    stuck: null,
   },
   inventory_conflict: {
     headline: 'Captures stopped — the store disagreed with what this screen expected.',
     resume: 'Reload the page before you resume, so this screen reads the store fresh.',
+    stuck: {},
   },
   game_invalid: {
     headline: 'Captures stopped — this device is capturing as a game the server does not know.',
     resume: 'Reload the page to pick up the current game list, then choose Game again.',
+    stuck: { fix: 'choose Game again and ' },
   },
   game_unverified: {
     headline: 'Captures stopped — this game has no export to check its cards against.',
     resume: 'Choose a different game, or leave this one for a note-only capture, then resume.',
+    stuck: { fix: 'choose a different game and ' },
   },
   rarity_claim_invalid: {
     headline: 'Captures stopped — the Rarity claim no longer matches this game.',
     resume: 'Reopen Rarity and re-pick your claim, then resume.',
+    stuck: { fix: 're-pick your Rarity claim and ' },
   },
   variant_invalid: {
     headline: 'Captures stopped — the Finish claim no longer matches this game.',
     resume: 'Reopen Finish and re-pick your claim, then resume.',
+    stuck: { fix: 're-pick your Finish claim and ' },
   },
   box_required: {
     headline: 'Captures stopped — no box reached the server.',
     resume: 'Reopen the Box field and pick one again, then resume.',
+    stuck: { fix: 'pick the box again and ' },
   },
   box_invalid: {
     headline: 'Captures stopped — the box number did not reach the server whole.',
     resume: 'Reopen the Box field and pick one again, then resume.',
+    stuck: { fix: 'pick the box again and ' },
   },
   image_required: {
     headline: 'Captures stopped — no photograph reached the server.',
     resume: 'Check the camera feed is live, then resume.',
+    stuck: {},
   },
   image_invalid: {
     headline: 'Captures stopped — the photograph did not reach the server intact.',
     resume: 'Check the camera feed is live, then resume.',
+    stuck: {},
   },
   image_too_large: {
     headline: 'Captures stopped — the photograph was too large to send.',
     resume: 'Check the camera resolution, then resume.',
+    stuck: { check: 'Check the camera resolution. ' },
   },
   image_not_jpeg: {
     headline: 'Captures stopped — the camera sent a frame the server will not store.',
     resume: 'Check the camera feed is live, then resume.',
+    stuck: { check: 'Check the camera feed. ' },
   },
   server_error: {
     headline: 'Captures stopped — the server hit a problem.',
     resume: 'Wait a moment, then resume. If it repeats, restart the app on the Mac.',
+    stuck: null,
   },
   disk_full: {
     headline: 'Captures stopped — the disk on the Mac is full.',
     resume: 'Free some space, then press Retry saving.',
+    stuck: null,
   },
 }
+
+const haltCodeInfoOf = (code: string | null | undefined) =>
+  code === null || code === undefined ? undefined : HALT_CODE_INFO[code]
+
+/** What to say of a held photo that cannot be sent. A reload drops every held photo, so it counts them. */
+function wayOut(way: WayOut, held: number): string {
+  const one = held === 1
+  return (
+    `${one ? 'This photo' : 'These photos'} cannot be sent. ${way.check ?? ''}${way.open ?? 'Reload the page'}. ` +
+    `That drops ${one ? 'the photo' : held === 2 ? 'both photos' : `all ${held} photos`}. Then ${way.fix ?? ''}capture the same ` +
+    `${one ? 'card' : `${held} cards`} again${one ? '' : ', in the order they were taken'}.`
+  )
+}
+
+/** 409 `section_gone` or 400 `layout_token_required` (subbox-capture.md 1.2): the aimed section is not
+ *  there any more. NOTHING WAS WRITTEN. */
+const isSectionRefusal = (err: unknown): err is ServerError =>
+  err instanceof ServerError && (err.code === 'section_gone' || err.code === 'layout_token_required')
 
 /** A finish member drawn as a word. The KEY — `reverse_holo` — is what the claim stores,
  *  sends and compares (D3); only the eye gets the label. An unknown member falls back to
@@ -331,7 +383,8 @@ type Note = { text: string; code: string | null }
  *  the live `box`/`boxBid` state (finding 6) — a box switch while this halt is up must not
  *  let its answer apply to whatever box is on screen when the operator finally answers. */
 type Halt =
-  | (Note & { where: 'camera' | 'server' })
+  /* `lost`: the camera's track ended or muted in motion mode. */
+  | (Note & { where: 'camera' | 'server'; lost?: boolean })
   | {
       where: 'section'
       text: string
@@ -343,6 +396,15 @@ type Halt =
       keepDiv: string | null
       /** The pick's own clock ran out (D300). Nothing was refused, so the copy names the expiry. */
       expired?: boolean
+      /** Motion mode, and the server refused this card: it is photographed again after the answer if it
+       *  is still the card at the lens. */
+      retake?: boolean
+      /** The lens mark at the refused card's press. A different mark now means another card may be there. */
+      lens?: string
+      /** The refused card's place among the presses: one pressed past an owed S goes after that S. */
+      press?: number
+      /** The box is being read again, to see whether "Keep section N" can be offered. */
+      reading?: boolean
     }
 
 /** What the next undo would delete. `label` is null for a card captured before this session
@@ -490,7 +552,9 @@ function hintReason(code: string | null, message?: string | null): string {
   // verb the operator cannot perform here: they say what is wrong and stop.
   if (code === 'tcg_blocked') return 'TCGplayer refused this client'
   if (code === 'tcg_unavailable') return 'TCGplayer is down — the set list will come back'
-  if (code === 'tcg_unreachable' || code === 'unreachable') return 'TCGplayer could not be reached'
+  if (code === 'tcg_unreachable') return 'TCGplayer could not be reached'
+  // The client's own: this app's server did not answer, so TCGplayer is not blamed.
+  if (code === 'unreachable') return 'The app did not answer, so the set list could not be read'
   if (code === 'tcg_unexpected_response') return 'TCGplayer answered with something unreadable'
   if (code === 'tcg_filters_unreadable') return 'TCGplayer changed the shape of its set list'
   // This machine's own, and deliberately not naming the variable — see the rule above.
@@ -541,8 +605,7 @@ function hintNoteText(verdict: HintVerdict, game: string, needsHint = false): st
           : `No set of ${game} answers to that`
     return (
       `${why}. ${game} needs one: without it the export asks for the whole category, ` +
-      `so the fetch on #/runs will refuse the run. Set it here — or later, on ` +
-      `#/inventory, under Manage box.`
+      `so the fetch in Past Runs on Review will refuse the run. Set it here — or later, under Manage box on Inventory.`
     )
   }
   if (verdict.state === 'blank') {
@@ -577,7 +640,8 @@ function hintNoteText(verdict: HintVerdict, game: string, needsHint = false): st
   )
 }
 
-/* ONE KEY IS LEFT IN `sessionStorage`, AND IT IS THE ONE D27 WAS ACTUALLY ABOUT.
+/* TWO KEYS ARE IN `sessionStorage`: the pending divider (D27's roster says why) and the one D27 was
+ * actually about.
  *
  * THAT ENTRY PUT SEVEN HERE AND THE OWNER HAS SINCE OVERRULED SIX (D142):
  * *"ideally let it save my last used on capture on all settings ... so the game i picked,
@@ -610,6 +674,7 @@ function hintNoteText(verdict: HintVerdict, game: string, needsHint = false): st
  * safely be deleted afterwards. */
 const SESSION_KEYS = {
   captureId: 'banchi.session.captureId',
+  pendingDivider: 'banchi.session.pendingDivider',
 } as const
 
 /* Storage can throw outright — Safari private browsing, a profile with site data disabled,
@@ -665,10 +730,120 @@ function readSessionCaptureIds(): string[] {
   return ids.every((id) => CAPTURE_ID_SHAPE.test(id)) ? ids : []
 }
 
+/** The divider `U` takes back out (UN-15). `priorDiv` is the pick from before its S. */
+type PendingDivider = { box: number; div: string; at: number; priorDiv: string | null }
+
+/** Kept for the tab, so a reload does not turn the next `U` into a card delete. */
+function readSessionDivider(): PendingDivider | null {
+  try {
+    const v = JSON.parse(readSession(SESSION_KEYS.pendingDivider) ?? 'null') as Partial<PendingDivider> | null
+    if (v === null || typeof v !== 'object') return null
+    if (typeof v.box !== 'number' || typeof v.div !== 'string' || typeof v.at !== 'number') return null
+    return { box: v.box, div: v.div, at: v.at, priorDiv: typeof v.priorDiv === 'string' ? v.priorDiv : null }
+  } catch {
+    return null
+  }
+}
+
+/** Where a card or a divider is aimed: the picked section's key (null is the last one) and the box's layout token. */
+type Aim = { div: string | null; token: string | undefined }
+
 /** A save refused to send because an earlier save failed: that card is held, in order, for Retry saving. */
 class SaveHeld extends Error {}
-/** `letGo` hands back the card number a held frame took, when it is dropped and takes no card. */
-type HeldSave = { id: string; label: string; run: () => Promise<void>; letGo: () => void }
+/** A card pressed behind an S that did not confirm its divider: sent, it could file in front of it. */
+class SectionDropped extends Error {}
+/** A saved card taken for one that the note asks for in front of an S that started no section, as an undo has to
+ *  take it back. `spare`: it was lost or retaken, so in no count. `guessed`: the screen cannot know it is that card. */
+type Took = { id: string; spare: boolean; guessed: boolean }
+/** Keeps only the note of an S with no answer. That S may have written its divider, so no press takes its words
+ *  down: a reload does, or an S that lands. */
+const unansweredOnly = <T extends { failed?: string }>(note: T | null): T | null =>
+  note?.failed === 'unanswered' ? note : null
+/** The section a counted card passed in. `section` is null where the screen could not say. */
+type Spot = { box: number | null; div: string | null; section: number | null }
+const NO_SPOT: Spot = { box: null, div: null, section: null }
+/** Its number now: a divider put in farther back renumbers it. */
+const spotNumber = (spot: Spot, spans: readonly SectionDetail[]): number | null =>
+  spans.find((span) => spot.div !== null && span.div === spot.div)?.section ?? spot.section
+/** A card in the section whose divider `U` took out is in the one before it. */
+const rejoined = (spot: Spot, box: number, div: string, spans: readonly SectionDetail[]): Spot => {
+  if (spot.box !== box || spot.div !== div || spot.section === null) return spot
+  const number = spot.section - 1
+  const before = spans.find((span) => span.section === number)
+  return before === undefined ? spot : { box, div: before.div ?? null, section: before.section }
+}
+/** The newest S that landed with counted cards still in front of its divider: the first `ahead` of them. `from`
+ *  is the section just before the new one, `to` the new one. `earlier` is the same of the S before it, which
+ *  stands again when `U` takes this divider out. */
+type Landed = { box: number; ahead: number; from: Spot; to: Spot; earlier: Landed | null }
+const oldestLanded = (landed: Landed): Landed => (landed.earlier === null ? landed : oldestLanded(landed.earlier))
+/** The cards from before an S that `Set aside` took off the counts: the note keeps their step. `after` holds the
+ *  cards that went with them and passed after that S, null for one behind a divider not yet written. `to` is
+ *  the new section of the first S that any of them is from before, null until it lands: only `U` on that
+ *  divider drops the step. `next` is the newest new section. `later`: an S came after the first, so each
+ *  section goes by its number. */
+type Kept = { box: number; olds: Spot[]; after: (Spot | null)[]; from: Spot; to: Spot | null; next: Spot | null; later: boolean }
+const SAME_SECTION = 'the section you were in'
+/* The steps that put each card from before an S in the section it passed in. `from` is the section just before
+ * the new one, called `the section you were in`; null names every section by its number. A card whose section
+ * is unknown, or in another box, counts as `from`. `one` words the step where one section holds them all.
+ * `moved`: a card goes somewhere else. `away`: the last step leaves somewhere else picked. `end`: what the
+ * last step calls the section it leaves picked. */
+const pickSteps = (
+  olds: readonly Spot[],
+  from: Spot | null,
+  box: number | null,
+  spans: readonly SectionDetail[],
+  one: (name: string) => string,
+  unfed: string,
+): { said: string; moved: boolean; away: boolean; end: string } => {
+  const just = from === null ? null : spotNumber(from, spans)
+  const groups: { name: string; n: number }[] = []
+  for (const spot of olds) {
+    const at = spot.box === box ? spotNumber(spot, spans) : null
+    const name = at === null || (from !== null && (just === null || just === at)) ? SAME_SECTION : `Section ${at}`
+    const group = groups.find((entry) => entry.name === name)
+    if (group === undefined) groups.push({ name, n: 1 })
+    else group.n += 1
+  }
+  const each = (group: { name: string; n: number }) =>
+    `pick ${group.name} and feed the ${nounFor(group.n, 'card')} that passed there${unfed}`
+  const end = groups[groups.length - 1]?.name ?? SAME_SECTION
+  return {
+    said: groups.length < 2 ? one(groups[0]?.name ?? SAME_SECTION) : groups.map(each).join(', then '),
+    moved: groups.some((group) => group.name !== SAME_SECTION),
+    away: end !== SAME_SECTION,
+    end,
+  }
+}
+/** The box and section a card was aimed at when it was pressed: what a later refusal is about, whatever
+ *  is on screen by then. */
+type AimedAt = { box: number; bid: number | null; section: SectionDetail | null }
+/** A box row, stamped with when the store was asked for it. */
+type BoxRow = BoxRecord & { readonly asked?: number }
+/** The section a write's answer named, held while the box row on screen was asked for before it (`at`).
+ *  `div` is null for a pick of the last section made meanwhile. `next` is that section's next card, null where it
+ *  cannot be known. */
+type PickAhead = { box: number; div: string | null; token: string; at: number; section: number | null; name: string | null; next: number | null }
+/** What a capture answer says of the section its card is in. */
+const sectionSaid = (card: CardSummary) => ({
+  section: card.place.section ?? null,
+  name: card.place.section_name ?? null,
+  next: card.place.slot == null ? null : card.place.slot + 1,
+})
+
+/** `aim` is read at each send, so the section stop's answer can re-aim a held photo. `code` is the refusal the
+ *  photo stands on, null where none came: its notice reads it. `letGo` hands back the card number a held frame
+ *  took, when it is dropped and takes no card. */
+type HeldSave = {
+  id: string
+  label: string
+  aim: Aim
+  about: AimedAt
+  code: string | null
+  run: () => Promise<void>
+  letGo: () => void
+}
 
 function describe(err: unknown): Note {
   // The server's own message, unchanged. docs/DESIGN.md's copy rules already reach these
@@ -1231,6 +1406,9 @@ const UndoCell = memo(function UndoCell({
      put there. This runs after every render of the cell, before paint, and puts the class back to the state. */
   useLayoutEffect(() => {
     item.current?.classList.toggle('capture-undo-far', far)
+    // A woken tile's drop button mounts after `writeTile` ran, so it takes the row's state here.
+    const row = item.current?.querySelector<HTMLButtonElement>('.capture-undo-row')
+    item.current?.querySelector('.capture-undo-drop')?.toggleAttribute('disabled', row?.disabled === true)
   })
   return (
     <li
@@ -1373,11 +1551,15 @@ export function CaptureScreen() {
      needs them apart: an alias resolves to another HINT and the shape rules then match THAT,
      which is `server/tcg_export.py:match_sets`'s rule zero and cannot be expressed over a
      flattened list. The suggestions are still the concatenation — see `hintSuggestions`. */
+  /* The games whose set list this app's own server did not answer. Kept apart from `tcgSets`, which is
+     a cache: a failed list is asked for again, and is never blamed on TCGplayer. */
+  const [setsFailed, setSetsFailed] = useState<Record<string, boolean>>({})
   const loadSets = useCallback(
     (forGame: string) => {
       if (!forGame || tcgSets[forGame] !== undefined) return
       void getTcgSets(forGame)
-        .then((answer) =>
+        .then((answer) => {
+          setSetsFailed((prev) => ({ ...prev, [forGame]: false }))
           setTcgSets((prev) => ({
             ...prev,
             [forGame]: {
@@ -1386,18 +1568,9 @@ export function CaptureScreen() {
               reason: answer.reason,
               message: answer.message ?? null,
             },
-          })),
-        )
-        .catch(() =>
-          setTcgSets((prev) => ({
-            ...prev,
-            // THE ONE CODE THE SERVER NEVER SENDS. The request itself failed — the capture
-            // server is down or the page is offline — so there is no transport sentence to
-            // carry, and `hintReason` names this string beside `tcg_unreachable` because the
-            // operator cannot tell the two apart and does not need to.
-            [forGame]: { sets: [], aliases: {}, reason: 'unreachable', message: null },
-          })),
-        )
+          }))
+        })
+        .catch(() => setSetsFailed((prev) => ({ ...prev, [forGame]: true })))
     },
     [tcgSets],
   )
@@ -1479,7 +1652,31 @@ export function CaptureScreen() {
   const [boxEntry, setBoxEntry] = useState('')
 
   
-  const [boxRecords, setBoxRecords] = useState<BoxRecord[]>([])
+  const [boxRecords, setBoxRecords] = useState<BoxRow[]>([])
+  /* The box list was not read: the Box field says so and asks again. */
+  const [boxesFailed, setBoxesFailed] = useState(false)
+  const [boxesAsk, setBoxesAsk] = useState(0)
+
+  const asksRef = useRef(0)
+  const nextAsk = useCallback(() => (asksRef.current += 1), [])
+  /* Every box row the store answers with comes in here, stamped with when it was asked for; a write's answer is
+   * stamped when it lands. A row asked for before the one on screen is older, and is not taken. `whole` is the
+   * full list, which also drops the older rows of the boxes it does not name. */
+  const takeBoxes = useCallback((rows: readonly BoxRecord[], asked: number, whole = false) => {
+    setBoxRecords((prev) => {
+      const held = new Map(prev.map((entry) => [entry.box, entry]))
+      const taken = rows.map((row) => {
+        const now = held.get(row.box)
+        return now !== undefined && (now.asked ?? 0) > asked ? now : { ...row, asked }
+      })
+      const named = new Set(rows.map((row) => row.box))
+      // A full list keeps an unnamed box only where its row was taken after the list was asked for.
+      const kept = prev.filter((entry) => !named.has(entry.box) && (!whole || (entry.asked ?? 0) > asked))
+      if (whole && kept.length === 0) return taken
+      return [...kept, ...taken].sort((left, right) => left.box - right.box)
+    })
+  }, [])
+  const aheadRef = useRef<PickAhead | null>(null)
 
   /* D58, THE R1D FIX: `on_hand` is a fact off `GET /boxes`, fetched once on mount and
    * again only when the Box field opens or closes, a box is created, or a divider goes in
@@ -1501,6 +1698,8 @@ export function CaptureScreen() {
    * does off `patchOnHand`. `sections_detail` is otherwise only refreshed by `GET /boxes`
    * (mount, a field open/close, a box creation, a divider), never by a capture. */
   const patchSectionCount = useCallback((forBox: number, div: string, delta: number) => {
+    // A card that left the box moves the numbers behind it, so the held pick's next card is not known.
+    if (delta < 0 && aheadRef.current?.box === forBox) aheadRef.current = { ...aheadRef.current, next: null }
     setBoxRecords((prev) =>
       prev.map((record) => {
         if (record.box !== forBox) return record
@@ -1519,6 +1718,37 @@ export function CaptureScreen() {
      reads it, and only because judging a restore against a list that has not arrived would
      clear a good box on every slow fetch. */
   const [boxesSeen, setBoxesSeen] = useState(false)
+  /* The newest read a held pick waits on brought nothing back: the Section row says so and asks again. */
+  const [pickReadFailed, setPickReadFailed] = useState(false)
+
+  /* How many box reads are out: Ask again stays drawn and busy while one is. */
+  const [boxReads, setBoxReads] = useState(0)
+
+  /* THE WHOLE BOX LIST, READ. A failed read keeps the rows on screen. `wanted` is false once the caller no longer
+     wants the answer. */
+  const readBoxes = useCallback(
+    async (wanted: () => boolean = () => true) => {
+      setBoxReads((n) => n + 1)
+      try {
+        const asked = nextAsk()
+        const answer = await getBoxes()
+        if (!wanted()) return
+        takeBoxes(answer.boxes, asked, true)
+        setBoxesSeen(true)
+        setBoxesFailed(false)
+        setPickReadFailed(false)
+      } catch {
+        // The field degrades to numbers. `boxesSeen` stays false on purpose — a restored box must
+        // never be judged against a list that did not arrive.
+        if (!wanted()) return
+        setBoxesFailed(true)
+        setPickReadFailed(true)
+      } finally {
+        setBoxReads((n) => n - 1)
+      }
+    },
+    [nextAsk, takeBoxes],
+  )
 
   /* WHY THE RESTORED BOX WAS LET GO OF, if it was. Separate from `boxNote` on purpose: that
      one explains ONE REJECTED ENTRY and is cleared by every change of `openField`, including
@@ -1560,8 +1790,9 @@ export function CaptureScreen() {
 
   const [shots, setShots] = useState<Shot[]>([])
   const [halt, setHalt] = useState<Halt | null>(null)
-  /* Why the held save failed. It outlives the halt: Resume drops the banner, not the cause. */
-  const [unsavedCode, setUnsavedCode] = useState<string | null>(null)
+  /* The stop on screen now, for the answer to a photo that was sent before it. */
+  const haltNow = useRef<Halt | null>(null)
+  haltNow.current = halt
   const haltRef = useRef<HTMLElement>(null)
   /* Display only. When a halt lands the keyboard goes to Resume — `role="alert"` already
    * speaks it; this is for the hands. The halt is an overlay out of the flow (CaptureScreen.css,
@@ -1571,7 +1802,7 @@ export function CaptureScreen() {
     if (halt === null) return
     const node = haltRef.current
     if (node === null) return
-    node.querySelector<HTMLButtonElement>('.capture-resume')?.focus({ preventScroll: true })
+    node.querySelector<HTMLButtonElement>('.capture-resume:not([data-none])')?.focus({ preventScroll: true })
     node.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }, [halt])
   const [busy, setBusy] = useState(false)
@@ -1619,6 +1850,8 @@ export function CaptureScreen() {
   /* Bumped on every capture the server answered, and only then: the viewfinder flashes
    * on it. Undo bumps `revision` (the photo URL must change) and never this. */
   const [flash, setFlash] = useState(0)
+  /* The Last capture photo that would not load, by its address. */
+  const [brokenPhoto, setBrokenPhoto] = useState<string | null>(null)
 
   
   const [sectionNote, setSectionNote] = useState<
@@ -1635,8 +1868,58 @@ export function CaptureScreen() {
       /** The empty last section a box change took out, and the box it was in (D10).
        *  `back` is true only where `S` there would put it back. */
       removed?: { section: number; box: string; back: boolean }
+      /** No section was started, for a card ahead of it: `held` unsaved, `lost` not recorded, `retaken`
+       *  photographed again by a section stop's answer, `captured` once a card has saved there since `lost`.
+       *  Its sentence is written at render, from what is true then. */
+      cardAhead?: 'held' | 'lost' | 'retaken' | 'captured'
+      /** A card pressed behind this S was not sent. The words for it are written at render, with the count then. */
+      cardBehind?: boolean
+      /** A card was saved in that box without this S. The note then says that, not which cards wait. */
+      savedSince?: boolean
+      /** Why no section was started. A refused S wrote nothing. One with no answer may have written its divider,
+       *  so no line says to press S again. A stopped one waits for a section to be chosen. */
+      failed?: 'refused' | 'unanswered' | 'stopped'
+      /** For an S with no answer: the counted cards that passed before it, so they belong in the old section. */
+      before?: number
+      /** For an S with no answer: the section it was pressed in. */
+      from?: Spot
+      /** S was pressed with a section stop up, or raised it. That S is owed like any other, so the line stays after
+       *  the stop is answered. Its sentence is written at render. */
+      atStop?: boolean
     }) | null
   >(null)
+  /* Cards that passed behind an S that started no section, sent or not. None was saved. The count outlives the next
+   * press of S, `Set aside` and a card saved without that S: each of them goes behind that divider until an S lands
+   * or the box changes. */
+  const [behindS, setBehindS] = useState(0)
+  const behindSRef = useRef(0)
+  behindSRef.current = behindS
+  /* The S that started no section: its box, and the last card pressed when the screen said so. A card pressed later
+   * and saved there goes on without that S. `ahead`: how many cards the note asks for first, so those do not count.
+   * `spare`: saves still to come that are in no count, of a lost card or one a stop's answer photographs. `took`:
+   * the saved cards taken for asked ones, so an undo asks again. `taking`: a stop's answer is photographing one. */
+  const owedSRef = useRef<{ box: number; after: number; ahead: number; spare: number; took: Took[]; taking?: boolean } | null>(null)
+  /* A card that passes in `onBox` now goes behind an S: cards are counted behind one already, or one is owed there
+   * with none behind it yet. */
+  const sOwedIn = useCallback((onBox: number | null) => behindSRef.current > 0 || owedSRef.current?.box === onBox, [])
+  /* Set while some of the cards counted on screen may be saved already, so the lines ask only for those not fed:
+   * an S has since caught up with them, or a card saved after an S that started none may be one of them. */
+  const [caughtUp, setCaughtUp] = useState(false)
+  /* What had passed when the S now owed was pressed, so is in front of its divider: `all` the cards on screen or
+   * held by a stop, the `stalls` among them, and the `stop`'s own. `refused`: the stop's refused card is in that
+   * last count already. `from`: the section the next card went to at that press. */
+  const [atS, setAtS] = useState({ all: 0, stalls: 0, stop: 0, refused: false, from: NO_SPOT })
+  const atSRef = useRef(atS)
+  atSRef.current = atS
+  /* Where the next card goes, and where each counted card went, in the order they passed. Written by the render. */
+  const spotRef = useRef(NO_SPOT)
+  const countedInRef = useRef<Spot[]>([])
+  const [landed, setLanded] = useState<Landed | null>(null)
+  const [kept, setKept] = useState<Kept | null>(null)
+  /* The counted cards from before a landed S, written by the render: a save asks whether it may be one of them. */
+  const landedOpen = useRef<Spot[]>([])
+  /* A new object for each press that changed the section, so an S still out can tell that one came after it. */
+  const pickedRef = useRef<{ box: number; div: string | null } | null>(null)
   const [sectionBusy, setSectionBusy] = useState(false)
   /** Captures saved since this box was chosen, and whether 10 seconds have passed since the last one.
    *  A capture sets the first and clears the second, so the ask comes back at the next pause. */
@@ -1669,23 +1952,44 @@ export function CaptureScreen() {
    * This ref is written SYNCHRONOUSLY, the instant each fact is known, with no render in
    * between — a plain JS assignment, not something React schedules. `doUndo` reads
    * `pendingDividerRef.current` directly, so there is no commit for a keydown to race. */
-  const pendingDividerRef = useRef<{
-    box: number
-    div: string
-    at: number
-    // THE PICK THE OWNER HAD BEFORE THIS S (finding 3) — `undoDivider` restores this on a
-    // successful U, rather than leaving `selectedDiv` naming the divider U just removed (a
-    // dead key that would halt the very next capture) or falling back to the box's last
-    // section regardless of what was actually picked beforehand.
-    priorDiv: string | null
-  } | null>(null)
+  const [restoredDivider] = useState(readSessionDivider)
+  const pendingDividerRef = useRef<PendingDivider | null>(restoredDivider)
+  /** The one writer: ref first, session store second, never one without the other. */
+  const setPendingDivider = useCallback((value: PendingDivider | null) => {
+    pendingDividerRef.current = value
+    writeSession(SESSION_KEYS.pendingDivider, value === null ? null : JSON.stringify(value))
+  }, [])
   /* THE SAME FINDING'S OTHER HALF: A U PRESSED WHILE AN S IS STILL IN FLIGHT MUST NEVER FALL
    * THROUGH TO `undoBack` — that deletes a real card, and there is no capture yet for a
    * divider that has not finished opening to be "built on". `doSection` sets this to its own
    * in-flight promise before its first `await`, and clears it in its `finally`; `doUndo` awaits
    * it first, so a keydown that lands mid-request waits for the S to answer (successfully or
    * not) rather than guessing what it will do. */
-  const sectionInFlightRef = useRef<Promise<void> | null>(null)
+  /* It resolves to where the next card goes once the divider is written, or null when nothing was.
+     A card pressed while it is out waits for it, so it lands behind the new divider. */
+  const sectionInFlightRef = useRef<Promise<(Aim & { box: number }) | null> | null>(null)
+  /* From a refusal of the aimed section until the person answers its halt, nothing is captured and no
+     divider is written. It is set at the refusal itself, before the halt has rendered. */
+  const sectionStopRef = useRef(false)
+  /* Cards pressed so far, and the S now waiting on the ones pressed before it. A card that fails (no frame,
+   * or the section refused it) stops that S only when it was pressed before the S. */
+  const pressRef = useRef(0)
+  const sectionWaitRef = useRef<{
+    upTo: number
+    failed: boolean
+    dropped: boolean
+    box: number
+    /** The newest pick when S was pressed. */
+    picked: { box: number; div: string | null } | null
+    /** A card was pressed behind this S: in its box, with no other section picked since. */
+    cardBehind: boolean
+  } | null>(null)
+  const cardNotRecorded = useCallback((press: number) => {
+    const waiting = sectionWaitRef.current
+    if (waiting !== null && press <= waiting.upTo) waiting.failed = true
+  }, [])
+  /* The newest capture answer that moved a box's layout token: where its card went, under the new token. */
+  const rekeyRef = useRef<(Aim & { box: number }) | null>(null)
 
   // The position a replayed capture came back with, or null. Set only when the server
   // answers `created: false` — see the capture path below for why that is the payoff of
@@ -1703,6 +2007,13 @@ export function CaptureScreen() {
   // The machine's own counters and live signal, for the HUD. Null until the first frame
   // reaches the machine, which is also the "is it actually seeing anything" indicator.
   const [motionDiag, setMotionDiag] = useState<HudDiag | null>(null)
+  /* WHICH CARD IS AT THE LENS. The mark moves with everything that can put another card there: a motion fire
+   * (taken or declined), a START the dispenser sent, a change of trigger (nothing watches the stand while
+   * motion is off) and a stall. A refused card is taken again only while the mark is the one of its press. */
+  const lensRef = useRef(0)
+  const stalledRef = useRef(0)
+  stalledRef.current = motionDiag?.stalled ?? 0
+  const lensMark = useCallback(() => `${lensRef.current}/${stalledRef.current}`, [])
   /* STALLS THE OPERATOR HAS ALREADY BEEN TOLD ABOUT AND SPENT. `stalled` is a total and
    * totals do not say "this is happening right now" — the lesson `noCardRun` is the receipt
    * for, and the reason the halt banner's count is per accounting period rather than per
@@ -1711,6 +2022,32 @@ export function CaptureScreen() {
    * it starts again from zero. Not persisted and reset on arming, like every other counter
    * this screen keeps about a machine. */
   const [stallsSpent, setStallsSpent] = useState(0)
+  /* Cards the screen declined and nobody has set aside yet. Apart from `swallowed`, which a pause
+     zeroes: the word about a card with no photo stays until the person answers it. */
+  const [declined, setDeclined] = useState(0)
+  const declinedRef = useRef(0)
+  declinedRef.current = declined
+  /* The stalls on screen now, for the mode switch to carry. Written by the render that draws them. */
+  const stallsOpen = useRef(0)
+  /* Those of them behind an owed S, and the cards a stop now holds. Written by the render too. */
+  const stallsBehindOpen = useRef(0)
+  const passedOpen = useRef(0)
+  /* Whether a card waits on the owed S, and whether the stop's answer takes its card again. From the render too. */
+  const behindOpen = useRef(false)
+  const retakesOpen = useRef(false)
+  /* A card the note asked for first is taken back, so the note asks for it again. */
+  const askAheadAgain = useCallback((target: UndoTarget) => {
+    const owed = owedSRef.current
+    const id = target.captureId ?? `${target.box}/${target.index}`
+    const back = owed?.took.find((took) => took.id === id)
+    if (owed === null || back === undefined) return
+    owed.took.splice(owed.took.indexOf(back), 1)
+    if (back.spare) owed.spare += 1
+    owed.ahead += 1
+    setSectionNote((note) =>
+      note?.cardAhead === 'captured' || note?.cardAhead === 'retaken' ? { ...note, cardAhead: 'lost' } : note,
+    )
+  }, [])
   /* Fires the SCREEN declined, by reason. The trigger's own suppressions (same card, empty
    * stand) live in the machine's counters; these are the seam's other half — the trigger
    * fired and the screen's guards ate it. Under a key that silence is fine, because the
@@ -1723,7 +2060,9 @@ export function CaptureScreen() {
     noBox: number
     notReady: number
     held: number
-  }>({ busy: 0, halted: 0, noBox: 0, notReady: 0, held: 0 })
+    /** No game it can capture as, or a section pick that went away. */
+    blocked: number
+  }>({ busy: 0, halted: 0, noBox: 0, notReady: 0, held: 0, blocked: 0 })
 
   /* A mode change starts a fresh accounting period. Arming builds a fresh machine, so a
    * HUD still showing the dead session's counters would render numbers no live machine
@@ -1735,14 +2074,26 @@ export function CaptureScreen() {
 
       setTriggerMode(mode)
       setMotionDiag(null)
+      lensRef.current += 1
+      // The machine that counted the stalls goes with the mode, so the unanswered ones are carried.
+      const stalls = stallsOpen.current
+      stallsOpen.current = 0
+      setDeclined((n) => n + stalls)
       setStallsSpent(0)
-      setSwallowed({ busy: 0, halted: 0, noBox: 0, notReady: 0, held: 0 })
+      // A stall behind an owed S stays behind it once it is carried.
+      const behindStalls = stallsBehindOpen.current
+      stallsBehindOpen.current = 0
+      setBehindS((n) => n + behindStalls)
+      setAtS((prev) => ({ ...prev, stalls: 0 }))
+      // A stop that is still up keeps its count: the cards it counted are unrecorded until it is answered.
+      const stopped = halt !== null || sectionStopRef.current
+      setSwallowed((prev) => ({ busy: 0, halted: stopped ? prev.halted : 0, noBox: 0, notReady: 0, held: 0, blocked: 0 }))
       // The trace belongs to one armed session, exactly like the machine's own counters:
       // arming starts a fresh recording, disarming keeps the old one around so it can
       // still be saved after the run stops. The file says which machine recorded it.
       if (mode === 'motion') traceRef.current = new MotionTrace(DEFAULT_PARAMS, 'motion')
     },
-    [triggerMode],
+    [halt, triggerMode],
   )
 
   /* D19's Tier-1 tuning instrument. A ref, not state: it takes ~30 writes a second and
@@ -1778,10 +2129,14 @@ export function CaptureScreen() {
   const refuseWhileSaving = useCallback(
     (writes = true) => {
       const refuse = (text: string) => {
-        setUndoNote({ done: false, text, code: null, position: null, did: 0, want: 1 })
+        // `want: 0` draws no "Undid 0 of 1": nothing was tried.
+        setUndoNote({ done: false, text, code: null, position: null, did: 0, want: 0 })
         return true
       }
-      if (photoHeld()) return refuse('Retry saving first.')
+      if (photoHeld())
+        return refuse(
+          haltCodeInfoOf(heldSaves.current[0]?.code)?.stuck ? 'A photo cannot be sent. Read the notice above.' : 'Retry saving first.',
+        )
       if (!writes) return false
       if (busyRef.current) return true
       if (savesOut.current === 0) return false
@@ -1789,7 +2144,8 @@ export function CaptureScreen() {
     },
     [photoHeld],
   )
-  const [heldView, setHeldView] = useState<Array<{ id: string; label: string }>>([])
+  const [heldView, setHeldView] = useState<Array<{ id: string; label: string; code: string | null }>>([])
+  const showHeld = useCallback(() => setHeldView(heldSaves.current.map(({ id, label, code }) => ({ id, label, code }))), [])
   const retryingRef = useRef(false)
   const applyTail = useRef<Promise<boolean>>(Promise.resolve(true))
   const dealingRef = useRef(false)
@@ -1818,17 +2174,20 @@ export function CaptureScreen() {
     (id: string) => {
       unsavedIds.current = unsavedIds.current.filter((held) => held !== id)
       heldSaves.current = heldSaves.current.filter((held) => held.id !== id)
-      setHeldView(heldSaves.current.map(({ id: held, label }) => ({ id: held, label })))
+      showHeld()
       syncCaptureIds()
     },
-    [syncCaptureIds],
+    [showHeld, syncCaptureIds],
   )
+  /** A failed grab's or save's halt never replaces the section stop: only the stop's two answers lift it, and
+   *  it draws the held photo itself. */
+  const haltOnFailure = useCallback((next: Halt) => setHalt((prev) => (prev?.where === 'section' ? prev : next)), [])
   /** A save that did not go out stays in memory, in capture order, until Retry saving. */
   const holdUnsaved = useCallback((held: HeldSave) => {
     if (heldSaves.current.some((entry) => entry.id === held.id)) return
     heldSaves.current = [...heldSaves.current, held]
-    setHeldView(heldSaves.current.map(({ id, label }) => ({ id, label })))
-  }, [])
+    showHeld()
+  }, [showHeld])
 
   
   /* THE SETUP, WRITTEN WHOLE ON EVERY CHANGE TO ANY OF IT (D142). One
@@ -1913,6 +2272,10 @@ export function CaptureScreen() {
    * Not twice: this only refills memory a reload emptied, and a second read after the
    * operator has already shot into this browser would duplicate every row `shots` holds. */
   const sittingHydrated = useRef(false)
+  const [sittingFailed, setSittingFailed] = useState(false)
+  /* The read came back, so an empty strip means nothing is recorded. */
+  const [sittingRead, setSittingRead] = useState(false)
+  const [sittingAsk, setSittingAsk] = useState(0)
   useEffect(() => {
     if (registry === null || sittingHydrated.current) return
     sittingHydrated.current = true
@@ -1921,10 +2284,13 @@ export function CaptureScreen() {
       try {
         sitting = await getCaptureSitting()
       } catch {
-        // The strip stays exactly where it started — empty — which is no worse than every
-        // reload before UN-2 existed.
+        // The strip says so, and asking again reads it once more.
+        sittingHydrated.current = false
+        setSittingFailed(true)
         return
       }
+      setSittingFailed(false)
+      setSittingRead(true)
       if (!sitting.open || sitting.cards.length === 0) return
       /* A MOVED CARD IS NEVER AN UNDOABLE ROW (lane S's review found the server once
        * answering one). The server already leaves a moved card out of `_open_sitting` —
@@ -1934,9 +2300,13 @@ export function CaptureScreen() {
        * (D10 ruling 2): undo reaches it until its SKU has a listing hold. */
       const captured = undoable(sitting)
       if (captured.length === 0) return
-      setShots((prev) => (prev.length > 0 ? prev : captured.map((card) => shotOf(card, registry))))
+      // A card taken while the read was failing stays newest; the rest go behind it.
+      setShots((prev) => {
+        const have = new Set(prev.map((shot) => shot.card.key))
+        return [...captured.filter((card) => !have.has(card.key)).map((card) => shotOf(card, registry)), ...prev]
+      })
     })()
-  }, [registry])
+  }, [registry, sittingAsk])
 
 
   const pickGame = useCallback((key: string) => {
@@ -1946,6 +2316,12 @@ export function CaptureScreen() {
   }, [])
 
   
+  /* THE PRODUCT CLAIM BELONGS TO THE PRODUCT GAME (C10): under any other game no row shows it and
+     nothing can clear it, so a change of game or a stored claim from elsewhere drops it. */
+  useEffect(() => {
+    if (registry !== null && game !== null && game !== registry.product_game) setProduct(null)
+  }, [registry, game])
+
   const offeredFinishes = useMemo<ReadonlySet<string> | null>(() => {
     if (gameEntry === null || rarityClaim.length === 0) return null
     const rows = rarityClaim.map((rarity) => gameEntry.finish_by_rarity[rarity])
@@ -2146,12 +2522,29 @@ export function CaptureScreen() {
    *  (subbox-capture.md 1). */
   const [selectedDiv, setSelectedDiv] = useState<string | null>(null)
   const [sectionPickNote, setSectionPickNote] = useState<string | null>(null)
+  /* The box whose stored pick is now on screen. State and not only the ref below, so it lands in the same
+   * render as the pick itself. */
+  const [restoredFor, setRestoredFor] = useState<number | null>(null)
 
-  /** THE PICK RESTORE, ONCE PER BOX (Q2, "until the sitting ends"). Runs when the box changes
-   *  or `sections_detail` first arrives for it — not on every `boxRecords` refresh mid-sitting,
-   *  which would put a manual pick back to whatever this box's stored entry says the moment a
-   *  divider or an on-hand patch touches `boxRecords`. `resolvedFor` is the box this effect has
-   *  already answered for, `null` counting as its own box needing no resolution. */
+  /** The held pick, for the box on screen, while the row there was asked for before the answer that named it.
+   *  Judged against that older row it would read as gone, or its key would name another section. A row asked
+   *  for after the answer judges the pick as usual. */
+  const pickAhead = useCallback(() => {
+    const ahead = aheadRef.current
+    if (ahead === null || ahead.box !== box) return null
+    return (currentBoxRecord?.asked ?? 0) < ahead.at ? ahead : null
+  }, [box, currentBoxRecord])
+  useLayoutEffect(() => {
+    if (aheadRef.current?.box !== box || pickAhead() !== null) return
+    aheadRef.current = null
+  }, [box, pickAhead])
+  /* The row on screen is older than the pick, so nothing is picked off its list: the box is read again, and
+   * the Section row says the section stayed. The read starts here, whichever field is open. */
+  const readBeforePick = useCallback(() => {
+    void readBoxes()
+    setSectionPickNote(UNREAD_PICK_NOTE)
+  }, [readBoxes])
+
   /** A STORED PICK'S OWN VERDICT — fresh-and-known, expired, or gone — shared by the restore
    *  effect below and by `doCapture`'s live check (the Opus review's finding 5: "check
    *  expiry on a live page too, not only on restore"). A `token` on the stored entry must
@@ -2214,10 +2607,43 @@ export function CaptureScreen() {
     return true
   }, [box, boxBid, haltOnExpiredPick, sectionPickKey])
 
+  /** A pick that went away under a live screen takes no photo: the pick falls back to the last section and
+   *  the Section row says so (D300, a gone pick keeps its note). True when this press or fire found one. */
+  const dropGonePick = useCallback((): boolean => {
+    if (box === null || selectedDiv === null || pickAhead() !== null) return false
+    const key = sectionPickKey(box, boxBid)
+    const stored = storedSectionPicks()[key]
+    if (stored !== undefined && pickVerdict(stored, sectionsDetail, layoutToken) === 'fresh') return false
+    forgetSectionPick(key)
+    setSelectedDiv(null)
+    setSectionPickNote(STALE_PICK_NOTE.gone)
+    return true
+  }, [box, boxBid, layoutToken, pickAhead, pickVerdict, sectionPickKey, sectionsDetail, selectedDiv])
+
+  /** Where a card or divider pressed now is aimed. Before the box list answers, no pick is on screen
+   *  yet, so the stored one is sent and the server judges it (an expired one stopped above). Once it has
+   *  answered, the screen's pick is the only one sent. */
+  const aimNow = useCallback((): Aim => {
+    const ahead = pickAhead()
+    if (ahead !== null) return { div: ahead.div, token: ahead.token }
+    if (box !== null && selectedDiv === null && restoredFor !== box) {
+      const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
+      // The pick's own token where it has one: a box re-spaced since then refuses it.
+      if (stored !== undefined) return { div: stored.div, token: stored.token ?? layoutToken }
+    }
+    return { div: selectedDiv, token: layoutToken }
+  }, [box, boxBid, layoutToken, pickAhead, restoredFor, sectionPickKey, selectedDiv])
+
+  /** THE PICK RESTORE, ONCE PER BOX (Q2, "until the sitting ends"). Runs when the box changes
+   *  or `sections_detail` first arrives for it — not on every `boxRecords` refresh mid-sitting,
+   *  which would put a manual pick back to whatever this box's stored entry says the moment a
+   *  divider or an on-hand patch touches `boxRecords`. `resolvedFor` is the box this effect has
+   *  already answered for, `null` counting as its own box needing no resolution. */
   const resolvedSectionFor = useRef<number | null | 'none'>('none')
   useEffect(() => {
     if (box === null) {
       resolvedSectionFor.current = 'none'
+      setRestoredFor(null)
       setSelectedDiv(null)
       setSectionPickNote(null)
       return
@@ -2227,6 +2653,7 @@ export function CaptureScreen() {
     // against an empty list and read a real middle pick as gone.
     if (!boxesSeen) return
     resolvedSectionFor.current = box
+    setRestoredFor(box)
     setSectionPickNote(null)
     const key = sectionPickKey(box, boxBid)
     const stored = storedSectionPicks()[key]
@@ -2235,7 +2662,7 @@ export function CaptureScreen() {
       return
     }
     const verdict = pickVerdict(stored, sectionsDetail, layoutToken)
-    if (verdict === 'fresh') {
+    if (verdict === 'fresh' || (verdict === 'gone' && pickAhead()?.div === stored.div)) {
       setSelectedDiv(stored.div)
       return
     }
@@ -2249,22 +2676,40 @@ export function CaptureScreen() {
     forgetSectionPick(key)
     setSelectedDiv(null)
     setSectionPickNote(STALE_PICK_NOTE[verdict])
-  }, [box, boxBid, boxesSeen, haltOnExpiredPick, layoutToken, pickVerdict, sectionPickKey, sectionsDetail])
+  }, [box, boxBid, boxesSeen, haltOnExpiredPick, layoutToken, pickAhead, pickVerdict, sectionPickKey, sectionsDetail])
 
+  /* The box row on screen cannot draw the pick: it is older than the answer that named it, or it no longer
+   * holds its key. The last section never stands in for such a pick. A row with no keys at all (an older
+   * server) cannot say a key is gone. */
+  const aheadNow = pickAhead()
+  const pickUndrawn =
+    aheadNow !== null ||
+    (box !== null &&
+      restoredFor === box &&
+      selectedDiv !== null &&
+      sectionsDetail.some((span) => span.div != null) &&
+      !sectionsDetail.some((span) => span.div === selectedDiv))
   /** WHICH SECTION THE PICK NAMES, RIGHT NOW — `null` (the default) resolves to the last
    *  section for every read below, so a screen that has never picked anything still draws a
-   *  real section rather than a blank. */
-  const pickedSection: SectionDetail | null =
-    selectedDiv === null
+   *  real section rather than a blank. Null while the row cannot draw the pick. */
+  const pickedSection: SectionDetail | null = pickUndrawn
+    ? null
+    : selectedDiv === null
       ? lastSection
       : (sectionsDetail.find((span) => span.div === selectedDiv) ?? lastSection)
+
+  /* A read that shows the pick is gone takes the unread word down: the row then says what to do. */
+  const pickGone = pickUndrawn && aheadNow === null
+  useLayoutEffect(() => {
+    if (pickGone) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
+  }, [pickGone])
 
   const pickedIsLast = pickedSection !== null && lastSection !== null && pickedSection.section === lastSection.section
 
   /** THE NEXT CARD NUMBER WITHIN THE PICKED SECTION — `start` is the section's own first card
    *  number (D260) and `count` is how many it holds now, patched per capture by
    *  `patchSectionCount` the same way `newCardNumber` is patched by `patchOnHand`. */
-  const nextCardInSection = pickedSection === null ? undefined : pickedSection.start + pickedSection.count
+  const nextCardInSection = pickedSection === null ? (aheadNow?.next ?? undefined) : pickedSection.start + pickedSection.count
 
   /** WHERE THE NEXT CAPTURE ACTUALLY LANDS — the owner's fix (feedback, 2026-09-26): with an
    *  earlier section picked, the header stat, the Box row and the camera footer all kept
@@ -2273,8 +2718,9 @@ export function CaptureScreen() {
    *  SAME upcoming shot. Every "next card" on this screen reads this one number now. It falls
    *  back to `newCardNumber` only when there is no section to pick from (`pickedSection ===
    *  null`, e.g. before `GET /sections` has answered) — the last section's own next card
-   *  already equals the box's, so this changes nothing for an unpicked, default sitting. */
-  const nextCaptureCardNumber = nextCardInSection ?? newCardNumber
+   *  already equals the box's, so this changes nothing for an unpicked, default sitting. A
+   *  pick the row cannot draw never falls back: its number is the answer's, or unknown. */
+  const nextCaptureCardNumber = pickUndrawn ? nextCardInSection : (nextCardInSection ?? newCardNumber)
 
   /** WHERE A CARD CAPTURED HERE PHYSICALLY GOES, when the pick is not the last section — "the
    *  gap on the back side of" the NEXT section's divider (the physical model, subbox-capture.md
@@ -2284,15 +2730,31 @@ export function CaptureScreen() {
       ? (sectionsDetail.find((span) => span.section === pickedSection.section + 1)?.section ?? null)
       : null
 
+  /* The row could not be read for a pick it lags: said on the row, with its own press to ask again. */
+  const boxUnread = aheadNow !== null && pickReadFailed
+
   /** A dropped pick's sentence, drawn as the Section row's second line while it is set. */
   const sectionWarn = sectionPickNote === null ? null : <span className="capture-refused">{sectionPickNote}</span>
 
   const pickSection = useCallback(
-    (div: string | null, token?: string | null) => {
-      if (refuseWhileSaving(false)) return
+    (div: string | null, token?: string | null, answering = false) => {
+      // The section stop's answer is allowed while a photo is held: it re-aims that photo.
+      if (!answering && refuseWhileSaving(false)) return
+      // A key off the older row may name another section now. The last section has no key.
+      if (!answering && div !== null && token === undefined && pickAhead() !== null) {
+        readBeforePick()
+        return
+      }
+      /* The last section has no key, so it can be picked off an older row. That row cannot say its next card,
+         so the pick stays undrawn until the box is read. */
+      const lagging = !answering && token === undefined ? pickAhead() : null
+      aheadRef.current = lagging === null ? null : { ...lagging, div: null, section: null, name: null, next: null }
       setSelectedDiv(div)
       setSectionPickNote(null)
       if (box === null) return
+      // An S's own answer passes its token; an operator's press passes none.
+      const named = div ?? lastSection?.div ?? null
+      if (token === undefined && named !== (pickedSection?.div ?? null)) pickedRef.current = { box, div: named }
       if (div === null) {
         // The default is never itself remembered as a stale pick to fall back FROM — a
         // browser that picks the last section on purpose forgets the entry outright, same
@@ -2305,7 +2767,7 @@ export function CaptureScreen() {
       // coincidence, to a different section after a re-space".
       rememberSectionPick(sectionPickKey(box, boxBid), { div, at: Date.now(), token: token ?? layoutToken ?? null })
     },
-    [box, boxBid, layoutToken, refuseWhileSaving, sectionPickKey],
+    [box, boxBid, lastSection, layoutToken, pickAhead, pickedSection, readBeforePick, refuseWhileSaving, sectionPickKey],
   )
 
   /** REFRESH THE PICK'S CLOCK ON EVERY CAPTURE INTO IT (finding 5, "until the sitting ends" —
@@ -2316,10 +2778,11 @@ export function CaptureScreen() {
   const touchSectionPick = useCallback(
     (div: string, token: string | null) => {
       if (box === null) return
-      // A late answer never revives an expired pick (D300): the halt's buttons, a step key
-      // and U are the operator's own acts and still re-stamp it.
+      // A late answer never revives an expired pick (D300): the halt's buttons and a step key
+      // are the operator's own acts and still re-stamp it.
       const held = storedSectionPicks()[sectionPickKey(box, boxBid)]
-      if (held !== undefined && Date.now() - held.at > GAP_MINUTES * 60_000) return
+      // Only the pick this card went into: a re-pick made while it was saving stands.
+      if (held === undefined || held.div !== div || Date.now() - held.at > GAP_MINUTES * 60_000) return
       rememberSectionPick(sectionPickKey(box, boxBid), { div, at: Date.now(), token })
     },
     [box, boxBid, sectionPickKey],
@@ -2330,6 +2793,12 @@ export function CaptureScreen() {
    *  stepping the drawer. A box with one section or fewer has nothing to step between. */
   const stepSection = useCallback(
     (toward: 'back' | 'front') => {
+      // The row on screen is older than the pick: there is no place to step from until the box is read again.
+      // Before the count: the older row may show one section where there are two, and the press still gets its word.
+      if (pickAhead() !== null) {
+        readBeforePick()
+        return
+      }
       if (sectionsDetail.length < 2) return
       const at = pickedSection === null ? sectionsDetail.length - 1 : pickedSection.section - 1
       const next = toward === 'back' ? Math.max(0, at - 1) : Math.min(sectionsDetail.length - 1, at + 1)
@@ -2337,7 +2806,7 @@ export function CaptureScreen() {
       if (span === undefined) return
       pickSection(span.section === sectionsDetail.length ? null : (span.div ?? null))
     },
-    [pickSection, pickedSection, sectionsDetail],
+    [pickAhead, pickSection, pickedSection, readBeforePick, sectionsDetail],
   )
 
   /* ---- the open field's machinery: who is open, what its filter shows, where focus goes ---- */
@@ -2468,6 +2937,9 @@ export function CaptureScreen() {
 
   /** The row Enter takes, hoisted so the meta and the handler read the same one thing. */
   const boxTop = boxRows.length > 0 ? boxRows[0] : undefined
+  /** The box Enter takes, read by the handler, the readout and the note. A number takes only its own box, so
+   *  one whose number merely holds the digits is not it: Enter makes the box instead. */
+  const boxEnter = BOX_DIGITS.test(boxQuery) ? boxExact : boxTop
 
   /** WHETHER THIS ROW STILL DRAWS ITS NUMBER: only when the operator typed one and this row is
    *  an answer to it (D145).
@@ -2552,9 +3024,9 @@ export function CaptureScreen() {
       } catch {
         return
       }
-      setBoxRecords((prev) => prev.map((entry) => (entry.box === record.box ? record : entry)))
+      takeBoxes([record], nextAsk())
       const pending = pendingDividerRef.current
-      if (pending !== null && pending.box === left.box && pending.div === div) pendingDividerRef.current = null
+      if (pending !== null && pending.box === left.box && pending.div === div) setPendingDivider(null)
       // The pick of the section that went is forgotten. A pick of another one is still good,
       // under the box's new layout token.
       const key = sectionPickKey(left.box, left.bid ?? null)
@@ -2563,6 +3035,7 @@ export function CaptureScreen() {
       else if (stored !== undefined && stored.token === (left.layout_token ?? null))
         rememberSectionPick(key, { ...stored, token: record.layout_token ?? null })
       // Back on that box before the answer: the pick on screen may still name what went.
+      if (aheadRef.current?.box === left.box) aheadRef.current = null
       if (boxNowRef.current === left.box) setSelectedDiv((pick) => (pick === div ? null : pick))
       // A later box change took the operator elsewhere: this note is not about that box.
       if (boxChangesRef.current !== change) return
@@ -2587,7 +3060,7 @@ export function CaptureScreen() {
         },
       })
     },
-    [pickVerdict, sectionPickKey],
+    [nextAsk, pickVerdict, sectionPickKey, setPendingDivider, takeBoxes],
   )
 
   /*  THE ID IS TAKEN AT THE PICK, AND THE PICK IS THE ONLY PLACE IT CAN BE TAKEN (D145). The
@@ -2601,7 +3074,13 @@ export function CaptureScreen() {
       if (refuseWhileSaving(false)) return
       // A note about the box being left is not a fact about the next one.
       boxChangesRef.current += 1
-      setSectionNote(null)
+      setSectionNote(value === box ? unansweredOnly : null)
+      if (value !== box) {
+        setBehindS(0)
+        owedSRef.current = null
+        setLanded(null)
+        setKept(null)
+      }
       // Not while a photo is being taken or is still saving: its card may be bound for that last section.
       const left =
         value === box || busyRef.current || savesOut.current > 0 ? undefined : boxRecords.find((r) => r.box === box)
@@ -2621,22 +3100,11 @@ export function CaptureScreen() {
   useEffect(() => {
     if (openField !== null && openField !== 'box') return
     let live = true
-    void (async () => {
-      try {
-        const answer = await getBoxes()
-        if (!live) return
-        setBoxRecords(answer.boxes)
-        setBoxesSeen(true)
-      } catch {
-        // see above: the field degrades to numbers, which is what it had before. `boxesSeen`
-        // stays false on purpose — a restored box must never be judged against a list that
-        // did not arrive.
-      }
-    })()
+    void readBoxes(() => live)
     return () => {
       live = false
     }
-  }, [openField])
+  }, [openField, boxesAsk, readBoxes])
 
   /* A RESTORED BOX IS CHECKED AGAINST THE STORE, ONCE, AND FAILS SOFTLY
      (D142).
@@ -2765,7 +3233,7 @@ export function CaptureScreen() {
       // Folded in rather than re-fetched: the answer IS the row `GET /boxes` would return
       // (`_box_row` renders all three routes), so a round trip would buy nothing and would
       // put a second await between the press and the box being current.
-      setBoxRecords((prev) => [...prev.filter((known) => known.box !== row.box), row])
+      takeBoxes([row], nextAsk())
       chooseBox(row.box, row.bid ?? null)
     } catch (error) {
       setBoxNote(
@@ -2776,7 +3244,7 @@ export function CaptureScreen() {
     } finally {
       setBoxBusy(false)
     }
-  }, [boxBusy, boxOffer, chooseBox])
+  }, [boxBusy, boxOffer, chooseBox, nextAsk, takeBoxes])
 
   /** ONE PRESS PUTS THE SETUP BACK TO NOTHING CHOSEN (D142).
    *
@@ -2810,6 +3278,10 @@ export function CaptureScreen() {
     const before: CaptureSetup = { box, bid: boxBid, game, setHint, finish, rarityClaim, product }
     boxChangesRef.current += 1
     setSectionNote(null)
+    setBehindS(0)
+    owedSRef.current = null
+    setLanded(null)
+    setKept(null)
     setBox(null)
     // The id goes with the number it belongs to. A cleared box holding an id would be a claim
     // about a drawer nobody has chosen, and the undo below puts both back together.
@@ -2856,13 +3328,12 @@ export function CaptureScreen() {
      row must not route through here. */
   const takeBoxEntry = useCallback(async () => {
     if (boxBusy) return
-    const top = boxTop
-    if (top !== undefined) {
-      chooseBox(top.box, top.bid)
+    if (boxEnter !== undefined) {
+      chooseBox(boxEnter.box, boxEnter.bid)
       return
     }
     await createOfferedBox()
-  }, [boxBusy, boxTop, chooseBox, createOfferedBox])
+  }, [boxBusy, boxEnter, chooseBox, createOfferedBox])
 
   /* The rarity list, whole and in the game's own stack order. Never capped: the vocabulary
    * is fixed per game (`pipeline/games.py`) and every member must stay claimable — and since
@@ -2893,6 +3364,11 @@ export function CaptureScreen() {
         }
       } else if (openField === 'product') {
         const entry = (registry?.products ?? [])[nth]
+        // The list ends in "None", which takes the next key.
+        if (entry === undefined && nth === (registry?.products.length ?? -1)) {
+          setProduct(null)
+          closeField()
+        }
         if (entry !== undefined) {
           // Re-pressing the claimed product takes it back out, exactly as the finish and
           // rarity cells do. Getting back to NO CLAIM has to be reachable by the same key
@@ -2974,6 +3450,28 @@ export function CaptureScreen() {
     },
     { repeats: true, inFields: true },
   )
+  /* THE CONTROL THE PERSON MOVED THE FOCUS TO, with Tab or an arrow. A focus the screen set, or a click, is not
+     one. Where the focus was is read on the way down, and compared once the key is up. */
+  const focusFromRef = useRef<Element | null>(null)
+  const keyReachedRef = useRef<Element | null>(null)
+  const movesFocus = (key: string) => key === 'Tab' || key.startsWith('Arrow')
+  useScreenKeys(
+    (event) => {
+      if (movesFocus(event.key)) focusFromRef.current = document.activeElement
+    },
+    { capture: true, inFields: true, underLayers: true, withModifiers: true },
+  )
+  useEffect(() => {
+    const reached = (event: KeyboardEvent) => {
+      const from = focusFromRef.current
+      if (!movesFocus(event.key) || from === null) return
+      focusFromRef.current = null
+      if (document.activeElement !== from) keyReachedRef.current = document.activeElement
+    }
+    window.addEventListener('keyup', reached, true)
+    return () => window.removeEventListener('keyup', reached, true)
+  }, [])
+
   useScreenKeys(
     (event) => {
       /* THE MOTION PAUSE KEY (owner, 2026-09-24, verbatim): "i'd love it if when i'm on
@@ -2988,8 +3486,12 @@ export function CaptureScreen() {
        * on a resume is exactly what happens here too. `event.repeat` is guarded so a
        * finger left on the bar cannot machine-gun the toggle. */
       if (event.key === ' ') {
-        if (event.repeat) return
+        /* Space presses a button the person moved to, and Reload Page, where nothing else can be done. */
+        const control = event.target instanceof Element ? event.target.closest('button, summary') : null
+        if (control !== null && (control === keyReachedRef.current || control.matches('.capture-reload'))) return
         event.preventDefault()
+        // A stop that rose under a pause press is not answered unread, and stays up.
+        if (event.repeat || control?.closest('.capture-halt') != null) return
         switchTrigger(triggerMode === 'motion' ? 'manual' : 'motion')
         return
       }
@@ -3012,6 +3514,7 @@ export function CaptureScreen() {
         // control with nothing to pick — the not-loaded look this screen avoids by rule.
         if (field === 'rarity' && (gameEntry?.rarities.length ?? 0) === 0) return
         if (field === 'finish' && (gameEntry?.finishes.length ?? 0) === 0) return
+        if (field === 'product' && game !== registry?.product_game) return
         event.preventDefault()
         toggleField(field)
         return
@@ -3105,7 +3608,7 @@ export function CaptureScreen() {
   /* THE STRIP, DRAWN FROM A FRESH SITTING READ, `held` being the shots it replaces: the return read
      below and the move undo's re-read both draw it. */
   const drawSitting = useCallback(
-    (cards: CaptureSitting['cards'], boxes: BoxRecord[], held: readonly Shot[]) => {
+    (cards: CaptureSitting['cards'], boxes: BoxRecord[], held: readonly Shot[], asked: number) => {
       if (registry === null) return
       const byId = new Map(held.map((shot) => [shot.card.capture_id, shot]))
       setShots(
@@ -3118,10 +3621,10 @@ export function CaptureScreen() {
             : { ...known, cardNo: null, card: { ...known.card, ...card } }
         }),
       )
-      setBoxRecords(boxes)
+      takeBoxes(boxes, asked, true)
       setNextIndex((prev) => ({ ...prev, ...Object.fromEntries(boxes.map((row) => [String(row.box), row.next_index])) }))
     },
-    [registry, stampSlot],
+    [registry, stampSlot, takeBoxes],
   )
   useChangedElsewhere(async () => {
     if (registry === null) return null
@@ -3140,10 +3643,11 @@ export function CaptureScreen() {
       return shown !== undefined && standsAs(shown, card)
     }
     if (cards.length === held.sitting.length && cards.every(same)) return null
+    const asked = nextAsk()
     const boxes = (await getBoxes()).boxes
     return () => {
       if (!unmoved()) return
-      drawSitting(cards, boxes, held.shots)
+      drawSitting(cards, boxes, held.shots, asked)
       setUndoNote(null)
       setReplayed(null)
     }
@@ -3274,6 +3778,9 @@ export function CaptureScreen() {
    * fails, or a box with no card there, offers nothing. */
   const serverNewest = sitting.length === 0 && box !== null && nextForBox !== undefined ? nextForBox - 1 : 0
   const [head, setHead] = useState<{ box: number; card: InventoryCard } | null>(null)
+  /* The box whose newest card could not be read. */
+  const [headFailed, setHeadFailed] = useState<number | null>(null)
+  const [headAsk, setHeadAsk] = useState(0)
   /* A move undo can change the card at the same number, so it asks for this read again. */
   const [headRead, setHeadRead] = useState(0)
   useEffect(() => {
@@ -3282,16 +3789,20 @@ export function CaptureScreen() {
     getInventoryBox(box)
       .then((read) => {
         const card = read.cards[`${box}/${serverNewest}`]
+        if (!live) return
         /* A moved card's old place is no capture: it has no photo, and no undo can delete it. */
-        if (live) setHead(card === undefined || card.state === 'moved' ? null : { box, card })
+        setHead(card === undefined || card.state === 'moved' ? null : { box, card })
+        setHeadFailed(null)
       })
       .catch(() => {
-        if (live) setHead(null)
+        if (!live) return
+        setHead(null)
+        setHeadFailed(box)
       })
     return () => {
       live = false
     }
-  }, [box, serverNewest, headRead])
+  }, [box, serverNewest, headAsk, headRead])
   const undoStack = useMemo<UndoTarget[]>(() => {
     if (sitting.length === 0) {
       if (box === null || head === null || head.box !== box || head.card.index !== serverNewest) return []
@@ -3359,31 +3870,47 @@ export function CaptureScreen() {
    *  the box, and if a section still stands at the SAME ORDINAL the operator picked, the halt
    *  offers "Keep section N"; either way it also offers "Use the last section". One of those
    *  two presses is the only way past it — there is no generic Resume for this halt (see the
-   *  `Halt` type). Never called from `doSection`: an S is the operator pressing right now, and
-   *  its own inline refusal already carries the server's sentence. */
+   *  `Halt` type). `doSection` calls it only for an S with a card pressed behind it: with none,
+   *  its own inline refusal carries the server's sentence. */
   const handleSectionMismatch = useCallback(
-    async (code: string, text: string) => {
-      if (box === null) return
-      const staleOrdinal = pickedSection?.section ?? null
-      const staleName = pickedSection?.name ?? null
-      // PINNED NOW, NOT RE-READ LATER (finding 6) — this halt is about THIS box and THIS bid,
-      // and its two actions check the live `box`/`boxBid` state again at press time so a box
-      // switch while the halt sits on screen cannot apply its answer to the wrong box.
-      const staleBox = box
-      const staleBid = boxBid
+    async (code: string, text: string, about: AimedAt, retake: boolean, lens?: string, press?: number) => {
+      sectionStopRef.current = true
       // THE STORED PICK REVERTS NOW — whatever the operator answers, a stale localStorage
       // entry must not survive to mislead the NEXT restore.
-      forgetSectionPick(sectionPickKey(staleBox, staleBid))
-      setSelectedDiv(null)
-      setSectionPickNote(null)
+      forgetSectionPick(sectionPickKey(about.box, about.bid))
+      if (aheadRef.current?.box === about.box) aheadRef.current = null
+      // The pick on screen is that box's only while that box is on screen.
+      if (boxNowRef.current === about.box) {
+        setSelectedDiv(null)
+        setSectionPickNote(null)
+      }
+      const ordinal = about.section?.section ?? null
+      // The stop goes up before the re-read, so no press lands in a silent gap. PINNED NOW (finding 6):
+      // it is about THIS box and THIS bid, and its two actions check the live ones again at press time.
+      const raised: Extract<Halt, { where: 'section' }> = {
+        where: 'section',
+        code,
+        text,
+        box: about.box,
+        bid: about.bid,
+        ordinal,
+        name: about.section?.name ?? null,
+        keepDiv: null,
+        retake,
+        lens,
+        press,
+        reading: ordinal !== null,
+      }
+      setHalt(raised)
       let keepDiv: string | null = null
       try {
+        const asked = nextAsk()
         const answer = await getBoxes()
-        const fresh = answer.boxes.find((entry) => entry.box === staleBox)
+        const fresh = answer.boxes.find((entry) => entry.box === about.box)
         if (fresh !== undefined) {
-          setBoxRecords((prev) => [...prev.filter((entry) => entry.box !== fresh.box), fresh])
-          if (staleOrdinal !== null) {
-            const atOrdinal = fresh.sections_detail.find((span) => span.section === staleOrdinal)
+          takeBoxes([fresh], asked)
+          if (ordinal !== null) {
+            const atOrdinal = fresh.sections_detail.find((span) => span.section === ordinal)
             if (atOrdinal !== undefined && atOrdinal.div != null) keepDiv = atOrdinal.div
           }
         }
@@ -3391,49 +3918,66 @@ export function CaptureScreen() {
         // The re-read itself failed — `keepDiv` stays null, and the halt offers only the
         // one action the box's OLD record can still support: the last section.
       }
-      setHalt({
-        where: 'section',
-        code,
-        text,
-        box: staleBox,
-        bid: staleBid,
-        ordinal: staleOrdinal,
-        name: staleName,
-        keepDiv,
-      })
+      // Only the stop this read was for: one already answered stays answered.
+      setHalt((prev) => (prev === raised ? { ...raised, keepDiv, reading: false } : prev))
     },
-    [box, boxBid, pickedSection, sectionPickKey],
+    [nextAsk, sectionPickKey, takeBoxes],
   )
+
+  /* `retrySaving` is built once, so it reaches the newest handler through a ref. */
+  const sectionMismatchRef = useRef(handleSectionMismatch)
+  sectionMismatchRef.current = handleSectionMismatch
 
   /* The dispenser's `photoTaken`, set once `useDealer` runs below `doCapture`. It runs the save
    * at once and, while dealing, retries it once from the same bytes. */
   const photoTakenRef = useRef<(save: () => Promise<unknown>) => Promise<unknown>>((save) => save())
+  /* The dispenser's `photosSaved`, for `retrySaving`, which is built above `useDealer`. */
+  const photosSavedRef = useRef<() => void>(() => {})
+  /* Hands on the cards of a server stop that `retrySaving` takes down. */
+  const serverStopClearedRef = useRef<() => void>(() => {})
   /* The dispenser's `mayPhotograph`: one photo per dealt card, and not before its COMPLETE. Asked
    * before the frame is grabbed, so a refused fire costs no capture id and no save. */
   const mayPhotographRef = useRef<() => boolean>(() => true)
-  /* A press of Capture while the dispenser deals that the dealer refuses says why, under the
-   * dispenser button, for a few seconds. The line replaces the dealer's own in a slot that already
-   * holds two lines, so nothing moves (D313). */
-  const [shutterNote, setShutterNote] = useState<string | null>(null)
+  /* A press that takes no photo says why, under the dispenser button. The line replaces the dealer's
+   * own in a slot that already holds two lines, so nothing moves (D313). The dealer's refusal lasts a
+   * few seconds; the camera's stands until the camera is ready, any other until the next photo. */
+  const [pressNote, setPressNote] = useState<{ kind: 'dealer' | 'camera' | 'next'; text: string } | null>(null)
   useEffect(() => {
-    if (shutterNote === null) return
-    const t = setTimeout(() => setShutterNote(null), 4_000)
+    if (pressNote?.kind !== 'dealer') return
+    const t = setTimeout(() => setPressNote(null), 4_000)
     return () => clearTimeout(t)
-  }, [shutterNote])
+  }, [pressNote])
+  useEffect(() => {
+    if (camera.ready) setPressNote((note) => (note?.kind === 'camera' ? null : note))
+  }, [camera.ready])
+  /* A frame is being grabbed: `busyRef` alone also covers an undo or a remove. */
+  const grabbingRef = useRef(false)
+  /* A photo this page holds and the store has not answered for, so leaving would drop it. */
+  const [photoOut, setPhotoOut] = useState(false)
   /* Where the next card will land, for naming a card whose save has not come back. */
-  const nextCardRef = useRef<{ box: number | null; n: number }>({ box: null, n: 1 })
-  nextCardRef.current = { box, n: newCardNumber ?? nextForBox ?? 1 }
+  /* `n` is null where the picked section's next card is not known: a box-wide number would name another card. */
+  const nextCardRef = useRef<{ box: number | null; name: string | null; n: number | null }>({ box: null, name: null, n: 1 })
+  nextCardRef.current = {
+    box,
+    name: box === null ? null : boxNameOf(box),
+    n: pickUndrawn ? (nextCaptureCardNumber ?? null) : (nextCaptureCardNumber ?? nextForBox ?? 1),
+  }
   /* The last number given to a card whose answer has not yet reached a render: the next card is one
    * past it. Dropped as soon as the screen's own next number moves. */
   const assignedRef = useRef<{ box: number | null; n: number } | null>(null)
   useEffect(() => {
     assignedRef.current = null
-  }, [newCardNumber, nextForBox, box])
+  }, [nextCaptureCardNumber, nextForBox, box])
   const doCapture = useCallback(async () => {
     // While any photo is held unsaved nothing new is captured: Retry saving comes first.
     if (photoHeld()) return
     if (!mayPhotographRef.current()) return
-    if (busyRef.current || (savesOut.current > 0 && !dealingRef.current)) return
+    if (busyRef.current || (savesOut.current > 0 && !dealingRef.current)) {
+      // A press during an undo or a remove is not about a photo, so it says nothing here.
+      if (halt === null && (grabbingRef.current || savesOut.current > 0))
+        setPressNote({ kind: 'next', text: 'No photo taken: the last one was still saving. Press Capture again.' })
+      return
+    }
     // A halted run ignores the trigger entirely. Not "queues it": spec 5.5 rejected
     // queue-and-continue outright, because photos held in the browser and not yet on the Mac
     // are a second place inventory lives, and D13 has exactly one.
@@ -3441,12 +3985,22 @@ export function CaptureScreen() {
     // makes the send below type-check without a non-null assertion, and it also refuses the
     // one state a bare `game !== null` would let through — a key the registry no longer
     // carries, after a server restart under a running session.
-    if (halt !== null || box === null || !camera.ready || gameEntry === null) return
+    if (halt !== null || sectionStopRef.current || box === null || gameEntry === null) return
     // An unverified game cannot be captured at all (D22): no export exists, so the record
     // could never be joined. The server refuses it as `game_unverified` and this refuses it
     // one step earlier so the run is not halted by a refusal the screen could see coming.
     // NOT the same test as `catalogued` — see the message rendered under the Game field.
     if (gameEntry.unverified) return
+    // Every other block has its words on screen already; the camera's answer is to this press.
+    if (!camera.ready) {
+      setPressNote({
+        kind: 'camera',
+        text: camera.started
+          ? 'No photo taken: the camera is not sending video. Reopen it, then press Capture.'
+          : 'No photo taken: the camera is off. Turn it on, then press Capture.',
+      })
+      return
+    }
 
     // LIVE EXPIRY, NOT ONLY AT RESTORE (finding 5) — a pick can go stale while the page just
     // sits open, no navigation and no re-mount to trigger the restore effect above. Checked
@@ -3455,22 +4009,35 @@ export function CaptureScreen() {
     // It reads the stored pick even before the restore effect has answered (`selectedDiv` still
     // null): an expired pick stops a press that lands in that window too (D300).
     if (haltIfPickExpired()) return
-    if (box !== null && selectedDiv !== null) {
-      const stored = storedSectionPicks()[sectionPickKey(box, boxBid)]
-      if (stored === undefined || pickVerdict(stored, sectionsDetail, layoutToken) !== 'fresh') {
-        forgetSectionPick(sectionPickKey(box, boxBid))
-        setSelectedDiv(null)
-        setSectionPickNote(STALE_PICK_NOTE.gone)
-        return
-      }
+    if (dropGonePick()) {
+      setPressNote({ kind: 'next', text: 'No photo taken: your section pick is gone. Check the Section row, then press Capture.' })
+      return
     }
 
+    // Both read at the press: an S still out moves the aim, and a later re-pick does not.
+    const ahead = sectionInFlightRef.current
+    // The card is behind that S only in its box, and while no other section has been picked since S was pressed.
+    const out = sectionWaitRef.current?.box === box ? sectionWaitRef.current : null
+    const repicked = out !== null && pickedRef.current?.box === box && pickedRef.current !== out.picked
+    const behind = repicked ? null : out
+    if (behind !== null) behind.cardBehind = true
+    const aim = aimNow()
+    // A pick the box list does not show yet names no section of that list.
+    const about: AimedAt = { box, bid: boxBid, section: pickAhead() !== null ? null : pickedSection }
+    const lens = lensMark()
     busyRef.current = true
+    grabbingRef.current = true
     setBusy(true)
+    setPhotoOut(true)
+    setPressNote((note) => (note?.kind === 'next' ? null : note))
+    setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? null : note))
     let saving = false // the frame is grabbed and the save is out
     let sent = false // this save was answered and applied
-    let answered!: (ok: boolean) => void
+    let answered!: (ok: boolean | Promise<boolean>) => void
     const prior = applyTail.current
+    const press = ++pressRef.current
+    // Set before the grab, so an S pressed during it waits for this card.
+    applyTail.current = new Promise<boolean>((resolve) => (answered = resolve))
     try {
       let frame: string
       try {
@@ -3479,11 +4046,12 @@ export function CaptureScreen() {
         // A capture that produced no frame is a capture that produced no record. Same halt,
         // different remedy — the run stops either way. No request was made. Only a `CameraRefusal` is
         // written for the person. The fallback asks only for what can be done while this halt is up.
+        cardNotRecorded(press)
         const own = err instanceof CameraRefusal
         if (!own) console.error('The camera frame could not be taken.', err)
-        setHalt({
+        haltOnFailure({
           where: 'camera',
-          text: own ? err.message : 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.',
+          text: own ? err.message : CAMERA_GAVE_NOTHING,
           code: null,
         })
         return
@@ -3502,17 +4070,22 @@ export function CaptureScreen() {
       const slot = nextCardRef.current
       const given = assignedRef.current
       const slotNumber = given !== null && given.box === slot.box ? given.n + 1 : slot.n
-      assignedRef.current = { box: slot.box, n: slotNumber }
+      assignedRef.current = slotNumber === null ? null : { box: slot.box, n: slotNumber }
       /* A frame that is let go takes no card, so the number it was given is the next card's again. */
       const giveBackNumber = () => {
         const last = assignedRef.current
         if (last !== null && last.box === slot.box) assignedRef.current = { box: last.box, n: last.n - 1 }
       }
-      const heldLabel = slot.box === null ? 'A photo' : `${boxTitle(null, slot.box)}, Card ${slotNumber}`
+      const heldLabel =
+        slot.box === null
+          ? 'A photo'
+          : slotNumber === null
+            ? `A photo for ${captureBoxLabel(slot.box, slot.name)}`
+            : `${captureBoxLabel(slot.box, slot.name)}, Card ${slotNumber}`
       // The photo is taken: the shutter is free again, the save carries on behind it.
       saving = true
       savesOut.current += 1
-      applyTail.current = new Promise<boolean>((resolve) => (answered = resolve))
+      grabbingRef.current = false
       busyRef.current = false
 
       const sendFrame = () =>
@@ -3541,10 +4114,10 @@ export function CaptureScreen() {
           // THE PICKED SECTION, BY ITS DIVIDER KEY (subbox-capture.md 1.2) — `null` (the
           // default, the last section) omits the field, so a browser that never picks stays
           // byte-identical to a capture before this feature existed (I1).
-          section: selectedDiv ?? undefined,
+          section: aim.div ?? undefined,
           // REQUIRED ALONGSIDE `section` (the Opus review's own guard against a stale key
           // surviving a re-space) — omitted along with it.
-          layoutToken: selectedDiv === null ? undefined : layoutToken,
+          layoutToken: aim.div === null ? undefined : aim.token,
         })
       const applyAnswer = (card: Awaited<ReturnType<typeof capture>>) => {
         // Answered, so the next photograph gets its own id. Cleared on a replay too: the
@@ -3552,6 +4125,8 @@ export function CaptureScreen() {
         // so the stored copy goes with it — an id left in the store after the server has
         // answered would be resent by the next capture and would answer for the wrong card.
         settleCaptureId(captureId)
+        // An answer can land after a box change: what it says of the pick is about its own box only.
+        const onScreen = boxNowRef.current === card.box
         if (card.created && card.capture_id === captureId) rememberTaken(captureId, frame)
         /* `created: false` means this id had already been committed — the halt before it
          * lost a response, not a card. The server returned the original position and burned
@@ -3594,72 +4169,135 @@ export function CaptureScreen() {
         // the one key the wire contract guarantees still names where THIS card actually went
         // (subbox-capture.md 1.2), so a token change re-points the pick there and re-reads the
         // whole record rather than patching one field of a now-untrustworthy one.
-        if (card.layout_token !== undefined && card.layout_token !== null && card.layout_token !== layoutToken) {
-          setSelectedDiv(card.section_div ?? null)
-          if (card.section_div != null) {
-            rememberSectionPick(sectionPickKey(card.box, boxBid), {
-              div: card.section_div,
-              at: Date.now(),
-              token: card.layout_token,
-            })
-          } else {
-            forgetSectionPick(sectionPickKey(card.box, boxBid))
+        if (card.layout_token !== undefined && card.layout_token !== null && card.layout_token !== aim.token) {
+          rekeyRef.current = { box: card.box, div: card.section_div ?? null, token: card.layout_token }
+          // With no section and no token sent, the token was only learned: no pick was made, so none is stored.
+          const learned = aim.div === null && aim.token === undefined
+          if (!learned) {
+            if (onScreen) setSelectedDiv(card.section_div ?? null)
+            if (card.section_div != null) {
+              // A new key for an expired pick does not make it fresh (D300): the next press still stops.
+              const held = storedSectionPicks()[sectionPickKey(card.box, boxBid)]
+              const expired = held !== undefined && Date.now() - held.at > GAP_MINUTES * 60_000
+              rememberSectionPick(sectionPickKey(card.box, boxBid), {
+                div: card.section_div,
+                at: expired ? held.at : Date.now(),
+                token: card.layout_token,
+              })
+              aheadRef.current = { box: card.box, div: card.section_div, token: card.layout_token, at: nextAsk(), ...sectionSaid(card) }
+            } else {
+              forgetSectionPick(sectionPickKey(card.box, boxBid))
+              aheadRef.current = null
+            }
           }
+          const asked = nextAsk()
+          setPickReadFailed(false)
           void getBoxes()
             .then((answer) => {
               const fresh = answer.boxes.find((entry) => entry.box === card.box)
-              if (fresh !== undefined) {
-                setBoxRecords((prev) => [...prev.filter((entry) => entry.box !== fresh.box), fresh])
-              }
+              if (fresh !== undefined) takeBoxes([fresh], asked)
             })
-            .catch(() => {
-              // The stale-but-safe fallback below still lands the token and the pick key —
-              // only the rest of `sectionsDetail` (names, counts for OTHER sections) stays
-              // old until the next thing that reads `GET /boxes`, same as `refreshShotLabels`.
-              setBoxRecords((prev) =>
-                prev.map((entry) =>
-                  entry.box === card.box ? { ...entry, layout_token: card.layout_token! } : entry,
-                ),
-              )
-            })
-        } else if (selectedDiv !== null) {
+            /* Unread, the row stays as it was, under its old token: the pick is drawn from what the answer said,
+             * and an old key is refused by the server. A new token on old keys could name another section. */
+            .catch(() => setPickReadFailed(true))
+        } else {
           // THE TOKEN DID NOT MOVE — REFRESH THE PICK'S OWN CLOCK (finding 5): a capture into
           // it is the act that proves the sitting is still going, so it re-arms the 30-minute
           // window from now rather than from whenever the pick was first made.
-          touchSectionPick(selectedDiv, layoutToken ?? null)
+          if (aim.div !== null) touchSectionPick(aim.div, aim.token ?? null)
+          // A held pick the box row still lags: this card moves its next number.
+          const lagged = aheadRef.current
+          if (lagged !== null && lagged.box === card.box && lagged.div === card.section_div)
+            aheadRef.current = { ...lagged, ...sectionSaid(card) }
         }
+        // A card saved in the section of a counted card from before a landed S may be that card.
+        if (landedOpen.current.some((spot) => spot.box === card.box && spot.div === aim.div)) setCaughtUp(true)
         stampSlot(card.box, card.index)
         setFlash((prev) => prev + 1)
         if (card.created) setCaptureTick((prev) => prev + 1)
         setUndoNote(null)
-        setSectionPickNote(null)
+        // A saved card ends the word that a section is still empty.
+        if (onScreen) setSectionNote((note) => (note?.quiet === true && note.removed === undefined ? null : note))
+        // Not the word about a pick pressed while this card was saving: that stands until the next press.
+        if (onScreen) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? note : null))
+        // A card saved in that box since the S that started no section.
+        const owed = owedSRef.current
+        if (owed !== null && owed.box === card.box && press > owed.after) {
+          const id = card.capture_id ?? card.key
+          const spare = owed.spare > 0
+          if (spare) owed.spare -= 1
+          /* Only the screen's own retake is known to be the card it is taken for. Any other may be one counted
+           * from in front of the S, or the next card: no count drops, and the lines ask only for those not fed. */
+          const guessed = owed.taking !== true
+          if (guessed && atSRef.current.all > 0) setCaughtUp(true)
+          if (owed.ahead > 0) {
+            // A card the note asked for first. The last of them ends the ask.
+            owed.took.push({ id, spare, guessed })
+            owed.ahead -= 1
+            owed.taking = false
+            if (owed.ahead === 0)
+              setSectionNote((note) => (note?.cardAhead === 'lost' ? { ...note, cardAhead: 'captured' } : note))
+          } else {
+            // It went without the S. A card behind that S still goes after its divider, so the count and the
+            // order stay. With none behind, no card waits on it. The note stays, in words that are true now:
+            // nothing else says that no section was started.
+            if (!behindOpen.current) {
+              owedSRef.current = null
+              setBehindS(0)
+            }
+            setSectionNote((note) =>
+              note === null || note.done || note.quiet
+                ? note
+                : { ...note, savedSince: true, atStop: undefined, cardAhead: undefined, cardBehind: undefined },
+            )
+          }
+        }
         // UN-15: a card behind the divider is "built on" (undo.md 11.1) — this capture is in
         // the SAME box as the pending divider, so its own undo takes over.
         if (pendingDividerRef.current !== null && pendingDividerRef.current.box === card.box) {
-          pendingDividerRef.current = null
+          setPendingDivider(null)
         }
       }
       try {
         // The store never commits card 2 before card 1: this frame waits in memory for the earlier
         // answer, and a failed earlier save holds it (never sends) until Retry saving.
         const card = (await photoTakenRef.current(async () => {
+          const after = ahead === null ? null : await ahead
+          if (behind?.dropped === true) throw new SectionDropped()
+          // A section picked after S wins: it keeps its key, under the token that S answered with.
+          if (after !== null && after.box === box)
+            Object.assign(aim, { div: repicked ? (aim.div ?? about.section?.div ?? null) : after.div, token: after.token })
           if (!(await prior)) throw new SaveHeld()
           return sendFrame()
         })) as Awaited<ReturnType<typeof capture>>
         applyAnswer(card)
         sent = true
       } catch (err) {
-        // 409 `section_gone` or 400 `layout_token_required` (subbox-capture.md 1.2): the
-        // picked section is not there any more, or a re-space moved on since the token was
-        // read. Nothing was written (the wire contract's own promise), so the id stays in the
-        // ref for a real retry, and `handleSectionMismatch` HALTS rather than falling straight
-        // to `{ where: 'server' }`'s generic copy — this one case is a certainty, not the usual
-        // "check whether it was recorded" (finding 2), and its own halt is the only one raised.
-        if (err instanceof ServerError && (err.code === 'section_gone' || err.code === 'layout_token_required')) {
-          // Nothing was written and the section's own halt answers it: no held frame, no block on the next.
-          sent = true
+        // Not sent and not held: the viewfinder says to feed it again, behind the divider put in again.
+        if (err instanceof SectionDropped) {
+          sent = true // nothing unsaved is left behind it
+          settleCaptureId(captureId)
           giveBackNumber()
-          void handleSectionMismatch(err.code, describe(err).text)
+          cardNotRecorded(press)
+          setDeclined((n) => n + 1)
+          if (boxNowRef.current === box) setBehindS((n) => n + 1) // another box on screen owes no S
+          setSectionNote((note) => (note === null ? note : { ...note, cardBehind: true }))
+          return
+        }
+        // A refused section is a certainty, not the usual "check whether it was recorded" (finding 2):
+        // `handleSectionMismatch` raises its own halt. Nothing was written, so the id is dropped
+        // here — kept, it swallows every later motion fire as 'held'.
+        if (isSectionRefusal(err)) {
+          sent = true
+          settleCaptureId(captureId)
+          giveBackNumber()
+          cardNotRecorded(press)
+          if (sectionStopRef.current) {
+            // A second card behind the same stop: its photo is dropped too, so it is counted.
+            if (triggerMode !== 'manual') setSwallowed((prev) => ({ ...prev, halted: prev.halted + 1 }))
+            return
+          }
+          void handleSectionMismatch(err.code, describe(err).text, about, triggerMode !== 'manual', lens, press)
           return
         }
         // The store already holds these bytes. The same frame can never save, so it is let go.
@@ -3667,26 +4305,35 @@ export function CaptureScreen() {
           sent = true
           settleCaptureId(captureId)
           giveBackNumber()
-          setHalt({ where: 'server', ...describe(err) })
+          // A section stop keeps its place, and counts this card, which was not recorded.
+          if (sectionStopRef.current || haltNow.current?.where === 'section') setSwallowed((prev) => ({ ...prev, halted: prev.halted + 1 }))
+          haltOnFailure({ where: 'server', ...describe(err) })
           return
         }
         // This frame stays in memory, in capture order, for Retry saving. A save held behind an
         // earlier failure raises no halt of its own: the earlier one already did.
-        holdUnsaved({ id: captureId, label: heldLabel, run: async () => applyAnswer(await sendFrame()), letGo: giveBackNumber })
+        const code = err instanceof ServerError ? err.code : null
+        const run = async () => applyAnswer(await sendFrame())
+        holdUnsaved({ id: captureId, label: heldLabel, aim, about, code, run, letGo: giveBackNumber })
         if (err instanceof SaveHeld) return
         // The id stays in the ref. This is the case it exists for: the request may have
         // committed, and only resending the same id can tell the difference without costing
         // a position.
-        const failed = describe(err)
-        setUnsavedCode(failed.code)
-        setHalt({ where: 'server', ...failed })
+        haltOnFailure({ where: 'server', ...describe(err) })
       }
     } finally {
       if (saving) {
         savesOut.current -= 1
         answered(sent && heldSaves.current.length === 0) // a failure never releases the saves queued behind it
-      } else busyRef.current = false
-      if (!busyRef.current && savesOut.current === 0) setBusy(false)
+      } else {
+        grabbingRef.current = false
+        busyRef.current = false
+        answered(prior) // no photo, so what was ahead still decides
+      }
+      if (!busyRef.current && savesOut.current === 0) {
+        setBusy(false)
+        setPhotoOut(false)
+      }
     }
     // `rememberCaptureId` is stable (no dependencies of its own), so it is listed for
     // honesty rather than because it can change: an identity that moved per render would
@@ -3709,28 +4356,35 @@ export function CaptureScreen() {
   }, [
     box,
     boxBid,
+    aimNow,
     photoHeld,
     camera,
     finish,
     gameEntry,
     halt,
     handleSectionMismatch,
-    layoutToken,
+    lensMark,
     patchOnHand,
     patchSectionCount,
+    pickedSection,
     haltIfPickExpired,
-    pickVerdict,
+    dropGonePick,
+    nextAsk,
+    takeBoxes,
+    pickAhead,
+    cardNotRecorded,
     product,
     rarityClaim,
     syncCaptureIds,
     settleCaptureId,
     holdUnsaved,
+    haltOnFailure,
     sectionPickKey,
-    sectionsDetail,
-    selectedDiv,
     setHint,
+    setPendingDivider,
     stampSlot,
     touchSectionPick,
+    triggerMode,
   ])
 
   
@@ -3749,15 +4403,19 @@ export function CaptureScreen() {
       try {
         await held.run()
       } catch (err) {
-        const failed = describe(err)
-        setHalt({ where: 'server', ...failed })
+        // The store already holds these bytes: this frame can never save, so it is let go.
         if (err instanceof ServerError && err.code === PHOTO_ALREADY_STORED) {
+          haltOnFailure({ where: 'server', ...describe(err) })
           settleCaptureId(held.id)
           held.letGo()
           letGo = true
           continue
         }
-        setUnsavedCode(failed.code)
+        held.code = err instanceof ServerError ? err.code : null
+        showHeld()
+        // The held photo stays; the section stop's answer re-aims it, and Retry saving sends it.
+        if (!isSectionRefusal(err)) haltOnFailure({ where: 'server', ...describe(err) })
+        else if (!sectionStopRef.current) void sectionMismatchRef.current(err.code, describe(err).text, held.about, false)
         ok = false
         break
       }
@@ -3766,22 +4424,29 @@ export function CaptureScreen() {
     savesOut.current -= 1
     retryingRef.current = false
     if (!busyRef.current && savesOut.current === 0) setBusy(false)
-    if (ok && !letGo) setHalt((prev) => (prev?.where === 'server' ? null : prev))
-  }, [settleCaptureId])
+    if (ok) {
+      if (!letGo) {
+        setHalt((prev) => (prev?.where === 'server' ? null : prev))
+        serverStopClearedRef.current()
+      }
+      photosSavedRef.current()
+    }
+  }, [haltOnFailure, settleCaptureId, showHeld])
 
   /** The sitting and the boxes read again after a press that may have changed the store, or null
    *  where the read failed and the strip stays as it was drawn. */
   const readStrip = useCallback(async (): Promise<BoxRecord[] | null> => {
     try {
+      const asked = nextAsk()
       const [fresh, answer] = await Promise.all([getCaptureSitting(), getBoxes()])
-      drawSitting(undoable(fresh), answer.boxes, drawnShots.current.shots)
-      setHeadRead((asked) => asked + 1)
+      drawSitting(undoable(fresh), answer.boxes, drawnShots.current.shots, asked)
+      setHeadRead((read) => read + 1)
       return answer.boxes
     } catch {
       // The strip stays as it was drawn until the next read.
       return null
     }
-  }, [drawSitting])
+  }, [drawSitting, nextAsk])
 
   const undoBack = useCallback(
     async (depth: number) => {
@@ -3820,6 +4485,7 @@ export function CaptureScreen() {
             break
           }
           did += 1
+          askAheadAgain(target)
           setShots((prev) =>
             prev.filter(
               (shot) => !(shot.card.box === target.box && shot.card.index === target.index),
@@ -3879,7 +4545,7 @@ export function CaptureScreen() {
         setBusy(false)
       }
     },
-    [patchOnHand, patchSectionCount, readStrip, refuseWhileSaving, stampSlot, undoStack],
+    [askAheadAgain, patchOnHand, patchSectionCount, readStrip, refuseWhileSaving, stampSlot, undoStack],
   )
   /* STABLE HANDLES FOR THE FILMSTRIP'S MEMOIZED TILES: the ref is re-pointed each render, the
    * callbacks never change identity, so a tile re-renders only when its own props move. */
@@ -3946,17 +4612,18 @@ export function CaptureScreen() {
    *  key was not its count. Shares `busyRef`/`busy` and `undoNote` with the capture undo
    *  above — one strip, reporting on itself either way. */
   const undoDivider = useCallback(
-    async (target: { box: number; div: string; priorDiv: string | null }) => {
+    async (target: PendingDivider) => {
       if (refuseWhileSaving()) return
       busyRef.current = true
       setBusy(true)
       setUndoNote(null)
-      // RESTORE THE PICK THE OWNER HAD BEFORE THE S THIS UNDOES (finding 3) — never leave
-      // `selectedDiv` naming the divider U just removed, which would halt the very next
-      // capture on a key that no longer exists. Guarded on the CURRENT box, not `target.box`
-      // alone: a box switch between S and U means this restore is not about the box on
-      // screen any more, and touching its pick would be finding 6's same cross-box mistake.
-      const restorePick = (record: BoxRecord) => {
+      /* THE DIVIDER IS GONE, SO NOTHING MAY HOLD IT: not the pick, and no card is from before it.
+       * RESTORE THE PICK THE OWNER HAD BEFORE THE S THIS UNDOES — never leave `selectedDiv` naming the
+       * divider U just removed, which would halt the very next capture on a key that no longer exists.
+       * The restore is guarded on the CURRENT box, not `target.box` alone: a box switch between S and U
+       * means it is not about the box on screen any more. */
+      const dividerGone = (record: BoxRecord) => {
+        if (aheadRef.current?.box === target.box) aheadRef.current = null
         if (box === target.box) {
           const spans = record.sections_detail ?? []
           const stillThere = target.priorDiv === null || spans.some((span) => span.div === target.priorDiv)
@@ -3964,20 +4631,34 @@ export function CaptureScreen() {
           setSelectedDiv(restored)
           setSectionPickNote(null)
           if (restored === null) forgetSectionPick(sectionPickKey(target.box, boxBid))
-          else rememberSectionPick(sectionPickKey(target.box, boxBid), { div: restored, at: Date.now(), token: record.layout_token ?? null })
+          else {
+            // U after an expired S does not make the old pick fresh (D300): the next press stops.
+            const key = sectionPickKey(target.box, boxBid)
+            const since = storedSectionPicks()[key]?.at ?? target.at
+            const at = Date.now() - since > GAP_MINUTES * 60_000 ? since : Date.now()
+            rememberSectionPick(key, { div: restored, at, token: record.layout_token ?? null })
+          }
         }
+        setPendingDivider(null)
+        setSectionNote(unansweredOnly)
+        /* With that divider gone, no card is from before it, so what stood before its S stands again. A card that
+         * passed behind it is in the section before. */
+        const gone = (spot: Spot) => rejoined(spot, target.box, target.div, record.sections_detail ?? [])
+        countedInRef.current = countedInRef.current.map(gone)
+        setLanded((prev) => (prev?.to.div === target.div ? prev.earlier : prev))
+        setKept((prev) =>
+          prev === null || prev.to?.div === target.div
+            ? null
+            : { ...prev, next: prev.next && gone(prev.next), after: prev.after.map((spot) => spot && gone(spot)) },
+        )
       }
       try {
         const record = await closeSection(target.box, target.div)
+        const asked = nextAsk()
         // Taking a mid-box divider out renumbers the later sections back, as S renumbered them.
         await refreshShotLabels()
-        setBoxRecords((prev) => {
-          const rest = prev.filter((entry) => entry.box !== record.box)
-          return [...rest, record].sort((left, right) => left.box - right.box)
-        })
-        restorePick(record)
-        pendingDividerRef.current = null
-        setSectionNote(null)
+        takeBoxes([record], asked)
+        dividerGone(record)
         setUndoNote({ done: true, text: 'Undone', position: null, code: null, did: 1, want: 1 })
       } catch (err) {
         if (gotNoAnswer(err)) {
@@ -3985,17 +4666,13 @@ export function CaptureScreen() {
           const record = boxes?.find((entry) => entry.box === target.box)
           const stands = record?.sections_detail?.some((span) => span.div === target.div)
           // THE DIVIDER STAYS PENDING WHILE IT MAY STAND, so `U` tries it again and takes no card.
-          if (record !== undefined && !stands) {
-            restorePick(record)
-            pendingDividerRef.current = null
-            setSectionNote(null)
-          }
+          if (record !== undefined && !stands) dividerGone(record)
           const press = stands ? 'The divider is still there, so press U again.' : ''
           setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered('undo', boxes !== null, press) })
         } else {
           // A REFUSED DIVIDER UNDO IS FINAL: the divider is built on, so `U` goes back to the
           // captures, and the server's one sentence says why.
-          pendingDividerRef.current = null
+          setPendingDivider(null)
           setUndoNote({ done: false, position: null, did: 0, want: 1, ...describe(err) })
         }
       } finally {
@@ -4003,7 +4680,7 @@ export function CaptureScreen() {
         setBusy(false)
       }
     },
-    [box, boxBid, readStrip, refreshShotLabels, refuseWhileSaving, sectionPickKey],
+    [box, boxBid, nextAsk, readStrip, refreshShotLabels, refuseWhileSaving, sectionPickKey, setPendingDivider, takeBoxes],
   )
 
   /** One card, which is what `U` and the trigger seam mean by undo. Kept as its own
@@ -4019,7 +4696,8 @@ export function CaptureScreen() {
    *  waits out `sectionInFlightRef` first — a U that lands before an in-flight S answers must
    *  never guess by falling through to `undoBack`, which deletes a real card. */
   const doUndo = useCallback(async () => {
-    if (sectionInFlightRef.current !== null) await sectionInFlightRef.current
+    // A U that waited on an S which wrote no divider was aimed at that divider: it takes no card.
+    if (sectionInFlightRef.current !== null && (await sectionInFlightRef.current) === null) return
     const pending = pendingDividerRef.current
     const newestShotAt = sitting.length === 0 ? -Infinity : sitting[sitting.length - 1]!.at
     if (pending !== null && pending.at > newestShotAt) {
@@ -4074,6 +4752,7 @@ export function CaptureScreen() {
       setUndoNote(null)
       try {
         const result: RemoveResult = await removeCardInPlace(cardAim(target))
+        askAheadAgain(target)
         setShots((prev) =>
           prev
             // The removed shot itself leaves the sitting, the same filter `undoBack` uses.
@@ -4150,38 +4829,95 @@ export function CaptureScreen() {
         setRemoveBusy(false)
       }
     },
-    [patchOnHand, patchSectionCount, readStrip, refuseWhileSaving],
+    [askAheadAgain, patchOnHand, patchSectionCount, readStrip, refuseWhileSaving],
   )
 
 
   const sectionBusyRef = useRef(false)
   const doSection = useCallback(async () => {
     if (box === null || sectionBusyRef.current || photoHeld()) return // Retry saving first
-    if (haltIfPickExpired()) return
+    // This S comes after the one a kept card is from before, so its note names each section by its number.
+    setKept((prev) => (prev?.to ? { ...prev, later: true } : prev))
+    // With no S owed yet, every card already counted, or held by a stop, passed in front of this one's divider.
+    const markAhead = () => {
+      const stalls = stallsOpen.current
+      const stop = passedOpen.current
+      const all = declinedRef.current + stalls + stop
+      const refused = halt?.where === 'section' && halt.retake === true && !retakesOpen.current
+      setAtS({ all, stalls, stop, refused, from: spotRef.current })
+      return all
+    }
+    /* A stop is answered first, so this S starts no section. The hand has placed the divider, so it is owed like
+     * any other: the cards in front of it are asked for, and those that pass from now on go after it. A line that
+     * already says why an S started no section stays, unless a card has saved since. */
+    const oweAtStop = () => {
+      if (!sOwedIn(box)) {
+        const retaken = retakesOpen.current ? 1 : 0
+        owedSRef.current = { box, after: pressRef.current, ahead: markAhead() + retaken, spare: retaken, took: [] }
+      }
+      setSectionNote(
+        (note) =>
+          unansweredOnly(note) ??
+          (note !== null && !note.done && !note.quiet && note.atStop !== true && note.savedSince !== true
+            ? note
+            : { done: false, atStop: true, place: null, renumbered: null, code: null, text: '' }),
+      )
+    }
+    // The second test raises the stop for an expired pick, and this S is stopped by it too.
+    if (sectionStopRef.current || halt?.where === 'section' || haltIfPickExpired()) {
+      oweAtStop()
+      return
+    }
     sectionBusyRef.current = true
     setSectionBusy(true)
-    setSectionNote(null)
+    setSectionNote(unansweredOnly)
+    const pressedIn = spotRef.current
+    if (!sOwedIn(box)) markAhead()
     // READ BEFORE THE AWAIT: the section the pick names and the box's own last section, as
     // this render already has them — a `boxRecords` update from the response below must
     // never move which section this S was ASKED to go after.
-    const priorPicked = pickedSection
-    const priorLast = lastSection
+    // While the box list lags the pick, its sections say nothing of it: the S answer's own do.
+    const lagging = pickAhead() !== null
+    const priorPicked = lagging ? null : pickedSection
+    const priorLast = lagging ? null : lastSection
+    const pressed = aimNow()
+    // Every card pressed before this S, its grab included: the divider is written behind them.
+    const cardsAhead = applyTail.current
+    const waiting = { upTo: pressRef.current, failed: false, dropped: false, box, picked: pickedRef.current, cardBehind: false }
+    sectionWaitRef.current = waiting
+    const rekeyBefore = rekeyRef.current
     // THE RE-REVIEW'S FINDING 4, OTHER HALF: `sectionInFlightRef` IS SET NOW, SYNCHRONOUSLY,
     // before this async IIFE reaches its first `await` — so a `doUndo` invoked from ANY later
     // keydown (which can only run after this synchronous stretch finishes) is guaranteed to
     // see it. `doUndo` awaits it before reading `pendingDividerRef`, so a U that lands mid-S
     // waits for this S to answer instead of falling through to `undoBack` and deleting a card.
-    const run = (async () => {
+    const run = (async (): Promise<(Aim & { box: number }) | null> => {
       try {
+        await cardsAhead
+        // A card ahead was not recorded, so a divider now would sit in front of it. The hand has placed
+        // the divider already, so the screen says that no section was started.
+        if (photoHeld() || waiting.failed) {
+          waiting.dropped = true
+          // A lost card is captured again before the S; a held one is sent by Retry saving, an older press.
+          const lost = photoHeld() ? 0 : 1
+          owedSRef.current = { box, after: pressRef.current, ahead: lost, spare: lost, took: [] }
+          const cardAhead = photoHeld() ? 'held' : 'lost'
+          setSectionNote((note) => ({
+            ...(unansweredOnly(note) ?? { done: false, place: null, renumbered: null, code: null, text: '' }),
+            cardAhead,
+          }))
+          return null
+        }
+        // A card ahead can re-key the box; its answer says where the pick is now.
+        const rekey = rekeyRef.current !== rekeyBefore && rekeyRef.current?.box === box ? rekeyRef.current : null
+        const aim: Aim = rekey ?? pressed
         const record = await openSection(
           box,
-          selectedDiv ?? undefined,
-          selectedDiv === null ? undefined : layoutToken,
+          aim.div ?? undefined,
+          aim.div === null ? undefined : aim.token,
         )
-        setBoxRecords((prev) => {
-          const rest = prev.filter((entry) => entry.box !== record.box)
-          return [...rest, record].sort((left, right) => left.box - right.box)
-        })
+        const at = nextAsk()
+        takeBoxes([record], at)
         /* UX-024: `sections_detail` itself can be MISSING from the answer, not only empty —
          * measured against the demo server, whose `openSection` reply carries no such field at
          * all. `?? []` first, so a box the server could not render a layout for falls through
@@ -4191,24 +4927,50 @@ export function CaptureScreen() {
         /* THE NEW SECTION IS THE ONE DIRECTLY AFTER THE PICK, never the array's last entry any
          * more (subbox-capture.md 1.3) — that was only ever true because every S used to go at
          * the back. `?? null` because `noUncheckedIndexedAccess` is on and is right to be. */
+        // A card ahead that re-keyed the box leaves the ordinals read at the press behind too.
+        const byAnswer = lagging || rekey !== null
+        const priorOrdinal = (byAnswer ? undefined : priorPicked?.section) ?? spans.find((span) => span.div === aim.div)?.section
         const opened =
-          priorPicked === null
+          priorOrdinal === undefined
             ? (spans[spans.length - 1] ?? null)
-            : (spans.find((span) => span.section === priorPicked.section + 1) ?? null)
+            : (spans.find((span) => span.section === priorOrdinal + 1) ?? null)
         // THE OWNER'S HAND WAS ON A MIDDLE SECTION, NOT THE BACK OF THE BOX (Q1) — every
         // section after it moved up one ordinal, and no card number in any of them changed.
-        const renumbered =
-          priorPicked !== null && priorLast !== null && priorPicked.section < priorLast.section
+        const renumbered = byAnswer
+          ? opened !== null && opened.section < spans.length
+            ? { from: opened.section, to: spans.length - 1 }
+            : null
+          : priorPicked !== null && priorLast !== null && priorPicked.section < priorLast.section
             ? { from: priorPicked.section + 1, to: priorLast.section }
             : null
         // A new section is a fresh count: the old section's Not Now no longer applies.
         setAskSnooze(null)
+        if (behindSRef.current > 0 && declinedRef.current > 0) setCaughtUp(true)
+        owedSRef.current = null
+        setBehindS(0)
+        const just = opened === null ? undefined : spans.find((span) => span.section === opened.section - 1)
+        if (opened === null || just === undefined) setLanded(null)
+        else {
+          const ahead = atSRef.current.all
+          const from = { box, div: just.div ?? null, section: just.section }
+          const to = { box, div: opened.div ?? null, section: opened.section }
+          // Those that passed after the press are behind the divider, in the new section.
+          countedInRef.current.fill(to, ahead)
+          setLanded((prev) => (ahead > 0 ? { box, ahead, from, to, earlier: prev?.box === box ? prev : null } : null))
+          // The first S to land is the one a kept card is from before: a later one moves neither end.
+          setKept((prev) =>
+            prev === null
+              ? null
+              : { ...prev, ...(prev.to === null ? { from, to } : {}), next: to, after: prev.after.map((spot) => spot ?? to) },
+          )
+        }
         setSectionNote({
           done: true,
           // The act's own name, kept through the flow (docs/DESIGN.md's copy rule), with what
           // it produced beside it. `from card N` and not `at card N`: the number is where the
           // section STARTS, and the next card is the first one in it.
-          text: 'Section',
+          // The place names the section, so the word is said only where no place can be.
+          text: opened === null ? 'Section' : '',
           place: opened === null ? null : { section: opened.section, fromCard: opened.start },
           renumbered,
           code: null,
@@ -4239,27 +5001,61 @@ export function CaptureScreen() {
          * `app/tests/capture-section.spec.ts` proves this exact case; every other fixture in
          * this app now carries `div`, so the real path (`opened.div`) is what they exercise. */
         const backDiv = record.sections[record.sections.length - 1]
-        const newDiv = opened?.div ?? (selectedDiv === null && backDiv !== undefined ? String(backDiv) : null)
+        const newDiv = opened?.div ?? (aim.div === null && backDiv !== undefined ? String(backDiv) : null)
         // THE SCREEN PICKS THE NEW SECTION, exactly as it always has — only now that is not
         // always the last one.
         // The closure's `layoutToken` predates this answer; the answer's own token is the new one.
-        if (opened !== null) pickSection(newDiv, record.layout_token)
+        // Unless a section was picked after S: that pick stands, under this answer's token.
+        const repick = pickedRef.current !== waiting.picked && pickedRef.current?.box === box ? pickedRef.current : null
+        const landedDiv = repick === null ? newDiv : repick.div
+        const landed = repick === null ? opened : (spans.find((span) => span.div === repick.div) ?? null)
+        if (landed !== null) {
+          // A pick of the last section holds no key.
+          const kept = repick !== null && landed.section === spans.length ? null : landedDiv
+          if (boxNowRef.current === box) pickSection(kept, record.layout_token)
+          else if (landedDiv !== null)
+            rememberSectionPick(sectionPickKey(box, boxBid), { div: landedDiv, at: Date.now(), token: record.layout_token ?? null })
+          // The next press can run before this answer is drawn.
+          if (landedDiv !== null && record.layout_token != null)
+            aheadRef.current = { box, div: landedDiv, token: record.layout_token, at, section: landed.section, name: landed.name, next: landed.start + landed.count }
+        }
         // UN-15: which divider `U` takes back out, and when it went in — its OWN key, never
         // the box's last one: an S in the middle puts its divider somewhere past the front,
         // and the keyed route (`ux/divider-fix`) is what `undoDivider` needs to reach it.
         // `closeSection` now REQUIRES a key, so this is only set when one was found above.
         // THE REF, SYNCHRONOUSLY, THE MOMENT THE RESPONSE LANDS — no `setState` in between
         // for a keydown to race (finding 4).
-        if (newDiv !== null) pendingDividerRef.current = { box, div: newDiv, at: Date.now(), priorDiv: selectedDiv }
+        if (newDiv !== null) setPendingDivider({ box, div: newDiv, at: Date.now(), priorDiv: aim.div })
         // A mid-box S renumbers every later section, and a shot's label was rendered against
         // the layout before it (D58) — reload the sitting and patch the strip by key.
         if (renumbered !== null) void refreshShotLabels()
+        return {
+          box,
+          div: opened !== null ? newDiv : aim.div,
+          token: record.layout_token ?? aim.token,
+        }
       } catch (err) {
         // An empty section is a normal no-op, not a fault (owner, 2026-09-28): one quiet
         // sentence naming the section. The server stays the judge, so a stale client count
         // can never block a good press. Every other refusal keeps the server's own words.
         const empty = err instanceof ServerError && err.code === 'section_empty'
-        setSectionNote({
+        /* No divider is confirmed, so a card pressed behind this S is not sent: it would file in front of the
+         * divider the hand has placed. An empty section is the one refusal that takes the card anyway. */
+        if (!empty) waiting.dropped = true
+        // An empty section has its divider already, so no card waits on an S any more.
+        if (empty && behindSRef.current > 0 && declinedRef.current > 0) setCaughtUp(true)
+        if (empty) setBehindS(0)
+        owedSRef.current = empty ? null : { box, after: pressRef.current, ahead: 0, spare: 0, took: [] }
+        const dropsCard = waiting.dropped && waiting.cardBehind
+        const unanswered = !empty && gotNoAnswer(err)
+        /* A refused section is stale for a card behind the S too, from this press or an earlier one, and pressing S
+         * again repeats it: the stop asks first. */
+        const owesCard = !empty && (dropsCard || behindSRef.current > 0)
+        const failed: 'stopped' | 'unanswered' | 'refused' =
+          owesCard && isSectionRefusal(err) ? 'stopped' : unanswered ? 'unanswered' : 'refused'
+        if (owesCard && isSectionRefusal(err))
+          void sectionMismatchRef.current(err.code, describe(err).text, { box, bid: boxBid, section: priorPicked }, false)
+        const said = {
           done: false,
           place: null,
           renumbered: null,
@@ -4269,17 +5065,24 @@ export function CaptureScreen() {
                 text: `${priorPicked === null && priorLast === null ? 'This section' : `Section ${(priorPicked ?? priorLast)!.section}`} is still empty. Capture a card first.`,
                 code: null,
               }
-            : describe(err)),
+            : { ...describe(err), cardBehind: dropsCard, failed, before: atSRef.current.all, from: pressedIn }),
+        }
+        // An earlier S with no answer is not settled by this one.
+        setSectionNote((note) => {
+          const open = unansweredOnly(note)
+          return open === null ? said : { ...open, cardAhead: undefined, cardBehind: !empty && (dropsCard || open.cardBehind === true) }
         })
+        return null
       } finally {
         sectionBusyRef.current = false
+        sectionWaitRef.current = null
         setSectionBusy(false)
         sectionInFlightRef.current = null
       }
     })()
     sectionInFlightRef.current = run
     await run
-  }, [box, haltIfPickExpired, lastSection, layoutToken, photoHeld, pickSection, pickedSection, refreshShotLabels, selectedDiv])
+  }, [aimNow, box, boxBid, halt, haltIfPickExpired, lastSection, nextAsk, photoHeld, pickAhead, pickSection, pickedSection, refreshShotLabels, sOwedIn, sectionPickKey, setPendingDivider, takeBoxes])
 
   /* The seam, with both implementations behind it now. The key trigger is Gate B's; the
    * motion trigger is Gate C's, and the screen still does not know which one is armed —
@@ -4335,6 +5138,14 @@ export function CaptureScreen() {
   // no-wait spec proves this: it goes red on a plain `useEffect` here.
   useLayoutEffect(() => {
     fireCaptureRef.current = () => {
+      // A card declined while an S is out, or after one that started no section, passed behind its divider too.
+      const countDeclined = () => {
+        setDeclined((n) => n + 1)
+        const out = sectionWaitRef.current
+        const behindOut =
+          out !== null && out.box === box && !(pickedRef.current?.box === box && pickedRef.current !== out.picked)
+        if (behindOut || sOwedIn(box)) setBehindS((n) => n + 1)
+      }
       /* In motion mode a declined fire is COUNTED, not just dropped. `doCapture` keeps its
        * own guards (they are the authority and other callers rely on them); this wrapper
        * reads the same conditions first so the drop leaves a number behind. Under a feeder
@@ -4342,25 +5153,41 @@ export function CaptureScreen() {
        * no record — spec 5.5's failure — and the halt banner below renders the `halted`
        * count as exactly that sentence. */
       if (triggerMode !== 'manual') {
+        lensRef.current += 1
         const reason = busyRef.current || (savesOut.current > 0 && !dealingRef.current)
           ? ('busy' as const)
-          : halt !== null
+          : halt !== null || sectionStopRef.current
             ? ('halted' as const)
             : captureIdRef.current !== null && savesOut.current === 0
               ? ('held' as const)
               : box === null
                 ? ('noBox' as const)
-                : !camera.ready
-                  ? ('notReady' as const)
-                  : null
+                : gameEntry === null || gameEntry.unverified
+                  ? ('blocked' as const)
+                  : !camera.ready
+                    ? ('notReady' as const)
+                    : null
         if (reason !== null) {
           setSwallowed((prev) => ({ ...prev, [reason]: prev[reason] + 1 }))
+          // A halt says its own count.
+          if (reason !== 'halted') countDeclined()
+          return
+        }
+        // The fire that trips the expired-pick stop is a card with no photo too.
+        if (haltIfPickExpired()) {
+          setSwallowed((prev) => ({ ...prev, halted: prev.halted + 1 }))
+          return
+        }
+        // And the fire that finds the pick gone: no photo, so it is counted like any other.
+        if (dropGonePick()) {
+          setSwallowed((prev) => ({ ...prev, blocked: prev.blocked + 1 }))
+          countDeclined()
           return
         }
       }
       void doCapture()
     }
-  }, [box, camera.ready, doCapture, halt, triggerMode])
+  }, [box, camera.ready, doCapture, dropGonePick, gameEntry, halt, haltIfPickExpired, sOwedIn, triggerMode])
   const fireSectionRef = useRef<() => void>(() => {})
   // BOTH LAYOUT EFFECTS TOO, SAME REASON — the S-then-U race is exactly a stale `fireUndoRef`
   // racing a stale-or-fresh `fireSectionRef`, and only running both before paint closes it.
@@ -4416,6 +5243,156 @@ export function CaptureScreen() {
   /* A new capture is a new card, so the draft and its receipt belong to it and not to the
    * one before. Keyed on the position rather than on `last` itself: a re-render that rebuilt
    * the shot object would otherwise wipe a note being typed. */
+  /* THE SECTION STOP'S ANSWER, BOTH BUTTONS. A held photo is re-aimed at it. A card the server refused
+   * in motion mode is still at the lens and motion will not fire on it again, so it is photographed
+   * here — unless another card may have replaced it, or another box is on screen: then the stop counts it. */
+  const [retake, setRetake] = useState(0)
+  /* The press of the screen's own second photo of a refused card: a stop for that photo is about the same card. */
+  const retakenRef = useRef(0)
+  useEffect(() => {
+    if (retake === 0) return
+    const before = pressRef.current
+    fireCaptureRef.current()
+    if (pressRef.current > before) retakenRef.current = pressRef.current
+  }, [retake])
+  /* A refused card pressed past an owed S goes after its divider, so a photo of it now would file in front. */
+  const passedAfterS = () => {
+    const owed = owedSRef.current
+    if (halt?.where !== 'section' || halt.press === undefined || owed?.box !== halt.box) return false
+    return halt.press > owed.after && halt.press !== retakenRef.current
+  }
+  /* One answer for the stop's sentence, its count and its buttons. */
+  const willRetake = () =>
+    halt !== null &&
+    halt.where === 'section' &&
+    halt.retake === true &&
+    triggerMode === 'motion' &&
+    box === halt.box &&
+    boxBid === halt.bid &&
+    halt.lens === lensMark() &&
+    !passedAfterS() &&
+    // An S with no answer may have written its divider, with this card behind it: the note's reload comes first.
+    sectionNote?.failed !== 'unanswered'
+  /* A refused card that motion was to take again is one of the stop's cards once it cannot be taken again. */
+  const passedCount = () =>
+    swallowed.halted + (halt !== null && halt.where === 'section' && halt.retake === true && !willRetake() ? 1 : 0)
+  /* The stop's cards that passed behind an owed S. Those it held at the press are in front of that S, and so is a
+   * refused card still owed there. */
+  const refusedAhead = () => {
+    const owed = owedSRef.current
+    return (
+      halt?.where === 'section' &&
+      halt.retake === true &&
+      !willRetake() &&
+      !passedAfterS() &&
+      !atS.refused &&
+      owed?.box === halt.box &&
+      owed.ahead > 0
+    )
+  }
+  const passedBehindS = () => passedCount() - atS.stop - (refusedAhead() ? 1 : 0)
+  /* The banner's cards go to the viewfinder's count when the banner goes, behind the S where one is owed. */
+  const carryPassed = () => {
+    const carried = passedCount()
+    const behind = passedBehindS()
+    // A refused card still owed in front of the S joins the count here, so it joins the number before S too.
+    const owed = owedSRef.current
+    const joins = owed !== null && owed.spare > 0 && refusedAhead() ? 1 : 0
+    if (owed !== null) owed.spare -= joins
+    setDeclined((n) => n + carried)
+    if (sOwedIn(box)) setBehindS((n) => n + behind)
+    setSwallowed((prev) => ({ ...prev, halted: 0 }))
+    setAtS((prev) => ({ ...prev, all: prev.all + joins, stop: 0, refused: false }))
+  }
+  serverStopClearedRef.current = () => {
+    if (halt?.where === 'server') carryPassed()
+  }
+  const answerSectionStop = (div: string | null) => {
+    if (halt === null || halt.where !== 'section') return
+    const again = willRetake()
+    sectionStopRef.current = false
+    // A re-space leaves every held aim of that box stale, on screen or not. An expired pick does not.
+    if (halt.expired !== true) {
+      const token = boxRecords.find((record) => record.box === halt.box)?.layout_token
+      heldSaves.current
+        .filter((held) => held.about.box === halt.box)
+        .forEach((held) => Object.assign(held.aim, { div, token }))
+    }
+    // The pick on screen checks the LIVE box: a switch while the stop is up must not take another box's answer.
+    // That box's answer is stored for it, and shows when it is on screen again.
+    if (box === halt.box && boxBid === halt.bid) pickSection(div, undefined, true)
+    else {
+      const key = sectionPickKey(halt.box, halt.bid)
+      const token = boxRecords.find((record) => record.box === halt.box)?.layout_token ?? null
+      if (aheadRef.current?.box === halt.box) aheadRef.current = null
+      if (div === null) forgetSectionPick(key)
+      else rememberSectionPick(key, { div, at: Date.now(), token })
+    }
+    // A card the stop takes again needs no second capture, so the S note stops asking for one.
+    if (again) {
+      setSectionNote((note) => (note?.cardAhead === 'lost' ? { ...note, cardAhead: 'retaken' } : note))
+      const owed = owedSRef.current
+      if (owed !== null) {
+        // The retaken card is in no count.
+        owed.spare = Math.max(owed.spare, 1)
+        if (owed.ahead > 0) owed.taking = true
+      }
+    }
+    setHalt(null)
+    carryPassed()
+    void loadStatus()
+    if (again) setRetake((n) => n + 1)
+  }
+
+  /* Takes a stop banner down, where a press can: Resume, or Close while a photo cannot be sent. */
+  const closeHalt = () => {
+    if (halt !== null && halt.where !== 'section' && halt.lost === true && camera.lost) lostClosedRef.current = true
+    setHalt(null)
+    carryPassed()
+    void loadStatus()
+  }
+
+  /* A closed banner stays closed until the camera is back. */
+  const lostClosedRef = useRef(false)
+
+  /* A LOST CAMERA IN MOTION MODE STOPS THE RUN. No card is at a shutter to fail on, and nobody at a
+     feeder reads the viewfinder. */
+  useEffect(() => {
+    if (!camera.lost) lostClosedRef.current = false
+    if (!camera.lost || triggerMode !== 'motion' || halt !== null || lostClosedRef.current) return
+    setHalt({ where: 'camera', lost: true, code: null, text: '' })
+  }, [camera.lost, triggerMode, halt])
+  const lostHalt = halt !== null && halt.where !== 'section' && halt.lost === true
+  useEffect(() => {
+    // The camera is back: the next press is Resume.
+    if (lostHalt && camera.ready)
+      haltRef.current?.querySelector<HTMLButtonElement>('.capture-resume-go')?.focus({ preventScroll: true })
+  }, [lostHalt, camera.ready])
+
+  /* Why the oldest held photo cannot be sent, where it cannot. Read off the photo, so it outlasts Resume. */
+  const way = haltCodeInfoOf(heldView[0]?.code)?.stuck ?? null
+  /* Its way out is a fresh page, so that press takes the keyboard, over either Resume above. */
+  const reloads = way !== null && way.open === undefined
+  useEffect(() => {
+    if (reloads) document.querySelector<HTMLButtonElement>('.capture-reload')?.focus({ preventScroll: true })
+  }, [reloads, halt, camera.ready])
+
+  /* An S still out leaves too: `U` learns of its divider only from the answer. */
+  useLeaveWarning(
+    photoOut || heldView.length > 0 || sectionBusy,
+    heldView.length === 0
+      ? photoOut
+        ? 'A photo is still saving. Stay a moment until it is saved.'
+        : 'A new section is still saving. Stay a moment until it is saved.'
+      : heldView.length === 1
+        ? way === null
+          ? 'A photo is not confirmed saved. Stay and press Retry saving, or capture that same card again when you come back.'
+          : 'A photo cannot be sent, and leaving drops it. Capture that same card again when you come back.'
+        : way === null
+          ? `${heldView.length} photos are not confirmed saved. Stay and press Retry saving, or capture the same ${heldView.length} cards again when you come back, in the order they were taken.`
+          : `${heldView.length} photos cannot be sent, and leaving drops them. Capture the same ${heldView.length} cards again when you come back, in the order they were taken.`,
+  )
+
   const lastKey = shots.length === 0 ? null : shots[shots.length - 1]?.card.key
   useEffect(() => {
     setNoteDraft('')
@@ -4466,7 +5443,14 @@ export function CaptureScreen() {
       icon: 'alert',
       tone: 'warn',
       // A failed save has its own notice: one notice, not two.
-      text: halt.where === 'server' && photoHeld() && triggerMode !== 'manual' ? null : 'Captures stopped. Resume them above.',
+      text:
+        halt.where === 'server' && photoHeld() && triggerMode !== 'manual'
+          ? null
+          : halt.where === 'section'
+            ? 'Captures stopped. Choose a section above.'
+            : way !== null // Resume sends nothing while a photo cannot be sent: the next line says what to read
+              ? 'Captures stopped.'
+              : 'Captures stopped. Resume them above.',
       fix: null,
     })
   } else {
@@ -4553,6 +5537,11 @@ export function CaptureScreen() {
 
   /* ---- what the rebuilt screen derives for itself, from state the plumbing already owns ---- */
 
+  const lastPhoto =
+    last === undefined
+      ? undefined
+      : photoOrTaken(last.card.box, last.card.index, last.card, slotNonce(last.card.box, last.card.index))
+
   const boxName = box === null ? null : (boxRecords.find((record) => record.box === box)?.name ?? null)
 
   const cameraLabel = (() => {
@@ -4622,14 +5611,17 @@ export function CaptureScreen() {
    * encode and the POST, and `busyRef` inside `doCapture` is what refuses a second fire. */
   const shutterDisabled = !canCapture && !busy
 
-  const swallowedTotal = swallowed.busy + swallowed.noBox + swallowed.notReady + swallowed.held
+  const swallowedTotal = swallowed.busy + swallowed.noBox + swallowed.notReady + swallowed.held + swallowed.blocked
 
   /* The dispenser (D316). It deals only while motion can photograph: armed with a
    * baseline, camera ready, capture not halted. Any fire the screen declines stops it. */
   const motionArmed = triggerMode === 'motion' && motionDiag?.hasBaseline === true
   const dealer = useDealer({
     onMark: (name, card) => {
-      if (name === 'start-sent') setNoCardDealt(false)
+      if (name === 'start-sent') {
+        setNoCardDealt(false)
+        lensRef.current += 1
+      }
       traceRef.current?.mark(name, card)
     },
     halted: halt !== null,
@@ -4638,10 +5630,19 @@ export function CaptureScreen() {
     armed: motionArmed,
   })
   photoTakenRef.current = dealer.photoTaken
+  photosSavedRef.current = dealer.photosSaved
   mayPhotographRef.current = dealer.mayPhotograph
   dealingRef.current = dealer.state === 'dealing'
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()
+  const stuckLine = way === null ? null : wayOut(way, heldView.length)
+  /* A photo held for a section that moved is refused again until the stop's answer gives it a section. So under a
+   * section stop the words ask for the section first, and Retry saving waits for it. */
+  const sectionFirst = held && halt?.where === 'section'
+  // "Press Capture again" is false once a held photo blocks Capture.
+  useEffect(() => {
+    if (held) setPressNote((note) => (note?.kind === 'next' ? null : note))
+  }, [held])
   useEffect(() => {
     setCaptureTick(0)
     setAskSnooze(null)
@@ -4659,7 +5660,16 @@ export function CaptureScreen() {
     askSnooze.box === box &&
     askSnooze.section === pickedSection?.section &&
     askCards < askSnooze.count + SECTION_ASK_CARDS
+  /* The ask covers the note line, so it also waits while that line says an S did not start a section. While the note
+   * keeps a step for cards set aside, it comes only in the newest section: the step ends there, and a section started
+   * from an older one would stand in the middle of the box. */
+  const sectionFault = sectionNote !== null && !sectionNote.done && !sectionNote.quiet
+  const keptHere = kept !== null && kept.box === box ? kept : null
+  const newest = keptHere?.next ?? keptHere?.to ?? null
+  const stepOpen = keptHere !== null && (newest === null || pickedSection?.section !== spotNumber(newest, sectionsDetail))
   const askShown =
+    !sectionFault &&
+    !stepOpen &&
     askPauseRan &&
     captureTick > 0 &&
     box !== null &&
@@ -4675,13 +5685,25 @@ export function CaptureScreen() {
       key: 'unsaved',
       icon: 'alert',
       tone: 'warn',
-      text: 'A photo is not saved. Press Retry saving.',
+      text:
+        stuckLine !== null
+          ? 'A photo cannot be sent. Read the notice above.'
+          : `A photo is not saved. ${sectionFirst ? 'Choose a section, then press' : 'Press'} Retry saving.`,
       fix: null,
     })
   }
+  /* A reason kept for a screen reader alone: the camera, or the lost-camera halt that already says it. */
+  const quietWhy =
+    blockers.length !== 1
+      ? null
+      : blockers[0]?.key === 'camera'
+        ? 'Open the camera first'
+        : halt !== null && halt.where !== 'section' && halt.lost === true
+          ? 'Captures stopped. Resume them above.'
+          : null
   /* One reason per blocker the Capture button already answers to: the same `blockers` list, never a copy. */
   const blockerWord: Record<string, string> = {
-    unsaved: 'Retry saving first',
+    unsaved: way === null ? 'Retry saving first' : 'A photo cannot be sent',
     halt: 'Resume captures first',
     camera: 'Open the camera first',
     'camera-fault': 'The camera is sending no frames',
@@ -4689,6 +5711,12 @@ export function CaptureScreen() {
     game: 'Waiting for a game',
     unverified: 'Pick another game first',
   }
+  /* No capture runs while a photo is held, so the motion machine's phase gives way to one short word: the panel
+   * has no room for the reason, which the notice and the Setup block say. */
+  const modeSaid: typeof mode =
+    held && triggerMode !== 'manual' && motionDiag?.hasBaseline === true
+      ? { tone: 'warn', icon: 'pause', text: 'Paused' }
+      : mode
   const dealerReason = !dealerSupported()
     ? 'Needs Chrome on the Mac'
     : triggerMode !== 'motion'
@@ -4697,31 +5725,395 @@ export function CaptureScreen() {
         ? 'Waiting for motion to settle'
         : blockers.length > 0
           ? // A failed save with no Resume button on screen: Retry saving is the way out.
-            halt?.where === 'server' && photoHeld()
+            (halt?.where === 'server' && photoHeld()) || (way !== null && halt?.where !== 'section')
             ? blockerWord.unsaved
-            : (blockerWord[blockers[0]?.key ?? ''] ?? 'Capture is blocked')
+            : halt?.where === 'section' && blockers[0]?.key === 'halt'
+              ? 'Choose a section first'
+              : (blockerWord[blockers[0]?.key ?? ''] ?? 'Capture is blocked')
           : null
   /* A halt is an overlay pinned over the page top, so it carries the not-saved notice INSIDE it:
    * no second notice is ever laid where the overlay lands. */
   const haltShown = halt !== null && !(halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual')
-  // This panel names a full disk itself wherever no banner does: with the dispenser, and after Resume.
-  const unsavedNext =
-    unsavedCode === 'disk_full' && !(haltShown && halt?.code === 'disk_full')
-      ? 'The disk on the Mac is full. Free some space, then press Retry saving.'
-      : 'Press Retry saving.'
+  // A full disk's banner says the press itself. Where no banner does, with the dispenser and after Resume, this
+  // panel names the full disk.
+  const unsavedNext = sectionFirst
+    ? ' Choose a section, then press Retry saving.'
+    : haltShown && halt?.code === 'disk_full'
+      ? ''
+      : heldView[0]?.code === 'disk_full'
+        ? ' The disk on the Mac is full. Free some space, then press Retry saving.'
+        : ' Press Retry saving.'
   const unsavedPanel = heldView.length === 0 ? null : (
         <section className="capture-unsaved" role="alert">
           <Notice tone="warn" title={`${heldView[0]!.label} was not saved`}>
-            {heldView.length === 1
-              ? `Nothing after it was sent. ${unsavedNext}`
-              : `${heldView.length} photos were not saved in all. Nothing after it was sent. ${unsavedNext}`}
+            {heldView.length === 1 ? null : `${heldView.length} photos were not saved in all. `}
+            {stuckLine === null
+              ? `Nothing after it was sent.${unsavedNext}`
+              : haltShown && halt?.where === 'server' // that halt says the way out itself
+                ? 'Nothing after it was sent.'
+                : `Nothing after it was sent. ${stuckLine}`}
           </Notice>
-          <Button variant="primary" size="lg" onClick={() => void retrySaving()}>
-            Retry saving
-          </Button>
+          {/* A photo that cannot be sent is refused again by the same send, so the press offered is a fresh page.
+              A page on the wrong address is not mended by a reload. */}
+          {way === null ? (
+            <Button variant={sectionFirst ? 'default' : 'primary'} size="lg" disabled={sectionFirst} onClick={() => void retrySaving()}>
+              Retry saving
+            </Button>
+          ) : way.open === undefined ? (
+            <Button variant="primary" size="lg" icon="refresh" className="capture-reload" onClick={() => window.location.reload()}>
+              Reload Page
+            </Button>
+          ) : null}
         </section>
   )
+  /* A READ OF THE STRIP THAT FAILED, in one line with one press for both reads. */
+  const readFailed = sittingFailed
+    ? 'Could not read your recent captures.'
+    : headFailed !== null && headFailed === box && sitting.length === 0
+      ? 'Could not read the newest card, so U cannot undo it.'
+      : null
   const dealerIdle = dealer.state === 'connected' || dealer.state === 'stopped'
+  const pressSaid = pressNote === null || (pressNote.kind === 'dealer' && dealer.state !== 'dealing') ? null : pressNote.text
+
+  /* THE STOP SAYS HOW MANY CARDS PASSED. Only motion counts into `halted`, so the line stands through a mode switch. */
+  const retakes = willRetake()
+  const passed = passedCount()
+  /* Which box a stop is about, named only when another box is on screen. */
+  const stopBox =
+    halt !== null && halt.where === 'section' && (halt.box !== box || halt.bid !== boxBid)
+      ? captureBoxLabel(halt.box, boxNameOf(halt.box))
+      : null
+  const owedNow = owedSRef.current
+  // A saved card was taken for one the note asked for. It may be another, so the words hold for either.
+  const unsure =
+    owedNow?.box === box && owedNow.took.some((took) => took.guessed)
+      ? ' If a card that passed before S is not captured yet, capture it first.'
+      : ''
+  // The condition is read before the press it changes.
+  const pressAgain = unsure === '' ? ' Press S again.' : `${unsure} Then press S.`
+  /* What follows `No section was started`. */
+  const cardAheadSaid =
+    sectionNote?.cardAhead === undefined
+      ? null
+      : sectionNote.cardAhead === 'captured'
+        ? `.${pressAgain}`
+        : sectionNote.cardAhead === 'retaken'
+          ? `: a card before it was not recorded at first.${pressAgain}`
+          : sectionNote.cardAhead === 'lost'
+            ? retakes
+              ? ': a card before it was not recorded. It is photographed again after you choose a section. Then press S.'
+              : ': a card before it was not recorded. Capture that card, then press S again.'
+            : heldView.length === 0
+              ? `, because a card before it was still unsaved when you pressed S.${pressAgain}`
+              : way === null
+                ? `: a card before it is not saved. ${sectionFirst ? 'Choose a section, press' : 'Press'} Retry saving, then press S again.`
+                : ': a card before it cannot be sent. Read the notice above, then press S after that card.'
+  /* While an S is owed, these go after it: the note under Section holds the order. */
+  const sOwed =
+    sectionNote !== null &&
+    !sectionNote.done &&
+    (sectionNote.cardAhead !== undefined || sOwedIn(box) || sectionNote.cardBehind === true)
+  /* THE STAGE'S ONE WARNING: each of these sits at the same place, so one is drawn at a time. A card
+     that stalled and a fire the screen declined are both cards with no photo. */
+  const emptyStand =
+    triggerMode !== 'manual' &&
+    ((motionDiag?.noCardRun ?? 0) >= 3 ||
+      ((motionDiag?.noCardRun ?? 0) >= 1 && noCardDealt && dealer.said === SAID_NO_PHOTO))
+  const stalledNow = triggerMode === 'manual' ? 0 : Math.max(0, (motionDiag?.stalled ?? 0) - stallsSpent)
+  stallsOpen.current = stalledNow
+  passedOpen.current = passed
+  retakesOpen.current = retakes
+  /* A counted card keeps the section it passed in. Under a section stop no section is chosen yet. */
+  const aimedAt = halt?.where === 'section' ? null : (aheadNow ?? pickedSection)
+  spotRef.current = { box, div: aimedAt?.div ?? null, section: aimedAt?.section ?? null }
+  const countedNow = declined + stalledNow + passed
+  countedInRef.current.length = Math.min(countedInRef.current.length, countedNow)
+  while (countedInRef.current.length < countedNow) countedInRef.current.push(spotRef.current)
+  const oldIn = (cards: number) => countedInRef.current.slice(0, cards)
+  const landedOlds = landed !== null && landed.box === box ? oldIn(landed.ahead) : []
+  landedOpen.current = landedOlds
+  /* A server stop over a held photo draws no banner in motion mode, so its cards are in the viewfinder's count. */
+  const undrawn = halt !== null && !haltShown ? passed : 0
+  const missedNow = stalledNow + declined + undrawn
+  const them = missedNow === 1 ? 'it' : 'them'
+  /* HOW MANY CARDS WAIT ON THAT S. Only those that passed behind it: the note asks for them after the S. A reload
+     drops the count, so the note says the number before it asks for one. A stop holds its cards until it goes,
+     drawn as a banner or not, so the note counts those behind the S too. */
+  const countedBehind = sOwedIn(box) ? behindS + (halt !== null ? passedBehindS() : 0) : 0
+  /* A stall is in no count behind an S, so it is worked out here: the stalls since the press. */
+  const stallsBehind = sOwedIn(box) ? Math.max(0, stalledNow - atS.stalls) : 0
+  stallsBehindOpen.current = stallsBehind
+  const behindOwed = countedBehind > 0 || stallsBehind > 0
+  behindOpen.current = behindOwed
+  // An S is owed and every card here passed in front of it: they are fed before that S, unless it has no answer.
+  const allAhead = sOwedIn(box) && !behindOwed
+  /* The note asks for the cards it counts, so a line that sends the person there ends with that. It counts no stall,
+     and after a saved card it asks for none. */
+  const noteAsks = countedBehind > 0 && stallsBehind === 0 && sectionNote?.savedSince !== true
+  /* The cards a stopped S still asks for in front of its divider. One the stop's answer takes asks for nothing. */
+  const aheadAsked = owedNow?.box === box ? Math.max(0, owedNow.ahead - (retakes || owedNow.taking === true ? 1 : 0)) : 0
+  /* A card pressed behind an S that started no section goes after the S, so the line says that order. An S that
+     got no answer may have started it, a stopped one needs a section chosen, a card ahead of the S has a step of
+     its own first, and a card saved since has changed what to do: those lines send the person to the note. A card
+     declined before the S goes in front of it. */
+  const toNote =
+    sectionNote !== null &&
+    (sectionNote.cardAhead !== undefined ||
+      sectionNote.failed === 'unanswered' ||
+      sectionNote.failed === 'stopped' ||
+      sectionNote.savedSince === true ||
+      (sectionNote.atStop === true && aheadAsked > atS.all))
+  const beforeS = behindOwed ? atS.all : 0
+  /* Once an S has caught up with counted cards, some may be fed and saved already, and the count does not drop
+     for them: the line asks only for the ones not fed. */
+  const unfed = caughtUp ? ' if you have not' : ''
+  /* No card is taken while a photo is held, so a line that asks for one says what the feeding waits for. A page
+     on the wrong address is not mended by a reload. */
+  const heldWhen = !held
+    ? null
+    : way === null
+      ? `after ${heldView.length === 1 ? 'the held photo is' : 'the held photos are'} saved`
+      : way.open === undefined
+        ? 'after you reload'
+        : 'after you open the page at the address the server expects'
+  const heldEnd = heldWhen === null ? '' : ` ${heldWhen}`
+  const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`
+  // A reload loses a held photo, so it is sent first. One that cannot be sent has its own notice.
+  const retryFirst =
+    heldView.length === 0 || way !== null ? '' : `${sectionFirst ? 'Choose a section and press' : 'Press'} Retry saving first. `
+  /* An S with no answer may have written its divider. A card that passed before it goes in the old section, so
+   * it is fed there before the new one is picked. With no such card, and no counted card behind the S, a card fed
+   * now can still be filed in the old section, so the lines send the person to the note's reload first. */
+  const oldCards = sectionNote?.failed === 'unanswered' ? (sectionNote.before ?? 0) : 0
+  const noteFirst = sectionNote?.failed === 'unanswered' && !behindOwed
+  const feedAfterNote = (those: string) =>
+    `Set ${those} aside. Do what the note under Section says first, then feed ${those} again${unfed}.`
+  /* The reload takes this line and the note with it, so the line gives every step. */
+  const feedOldFirst = (those: string, total: number, old: number) => {
+    const all = old >= total
+    const who = !all ? `${old} of them` : total === 1 ? 'It' : 'They'
+    // A card already set aside has its step in the note alone, so the note then gives every step.
+    if (keptHere !== null)
+      return `Set ${those} aside. ${who} passed before S. Do what the note under Section says${all ? '' : ' first, then feed the rest'}.`
+    const feed = all ? those : old === 1 ? 'that one' : 'those'
+    const from = sectionNote?.from ?? null
+    const one = (name: string) => `pick ${name}, and feed ${feed}${unfed}`
+    const pick = pickSteps(oldIn(oldCards).slice(-old), from, box, sectionsDetail, one, unfed)
+    // A new section that is not there goes after the one the S was pressed in, so that one is picked again.
+    const back = pick.away && from !== null ? `pick Section ${spotNumber(from, sectionsDetail)} and ` : ''
+    return (
+      `Set ${those} aside. ${who} passed before S. ${retryFirst}Reload the page, ${pick.said}. ` +
+      `Then pick the new section if it is there, or ${back}press S if it is not${all ? '' : ', and feed the rest'}.`
+    )
+  }
+  /* `Feed that one first` for an S still owed, or the picks that end on the section it was pressed in. */
+  const feedFirst = (cards: number, lead: string) => {
+    const which = cards === 1 ? 'that one' : 'those'
+    const one = (name: string) => `pick ${name} and feed ${which} first${unfed}`
+    const pick = pickSteps(oldIn(atS.all), atS.from, box, sectionsDetail, one, unfed)
+    if (!pick.moved) return `${lead === '' ? 'Feed' : `${lead}, feed`} ${which} first${unfed}`
+    const said = `${pick.said}${pick.away ? `, then pick Section ${spotNumber(atS.from, sectionsDetail)}` : ''}`
+    return lead === '' ? sentence(said) : `${lead}, ${said}`
+  }
+  /* After an S that landed, a card from before it goes in its own section, and the pick then goes to the new one. */
+  const feedOwnFirst = (aside: string, those: string, total: number, lead: string) => {
+    const old = Math.min(landedOlds.length, total)
+    const all = old >= total
+    const who = !all ? `${old} of them` : total === 1 ? 'It' : 'They'
+    const which = all ? those : old === 1 ? 'that one first' : 'those first'
+    const one = (name: string) => `pick ${name} and feed ${which}${unfed}`
+    const pick = pickSteps(landedOlds, landed?.from ?? null, box, sectionsDetail, one, unfed)
+    const said = lead === '' ? sentence(pick.said) : `${lead}, ${pick.said}`
+    return `${aside}. ${who} passed before S. ${said}. Then pick the new section${all ? '' : ` and feed the rest${unfed}`}.`
+  }
+  const waitForSection = (those: string) => `Set ${those} aside and wait for the new section to save.`
+  const feedAgain =
+    oldCards > 0
+      ? sectionBusy
+        ? waitForSection(them)
+        : feedOldFirst(them, missedNow, oldCards)
+      : noteFirst
+        ? feedAfterNote(them)
+        : !behindOwed
+          ? sectionBusy && atS.all > 0 // a card fed while the S is out lands behind its divider
+            ? waitForSection(them)
+            : landedOlds.length > 0
+              ? feedOwnFirst(`Set ${them} aside`, them, missedNow, heldWhen === null ? '' : sentence(heldWhen))
+              : caughtUp
+                ? heldWhen === null
+                  ? `Feed ${them} again${unfed}, then press Set aside.`
+                  : `Press Set aside. If you have not fed ${them} again, feed ${them} ${heldWhen}.`
+                : `Set ${them} aside and feed ${them} again${heldEnd}.`
+          : sectionBusy
+            ? waitForSection(them)
+            : beforeS > 0
+              ? `Set ${them} aside. ${beforeS} of them passed before S. ` +
+                `${feedFirst(beforeS, heldWhen === null ? '' : sentence(heldWhen))}, ` +
+                `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
+              : toNote
+                ? `Set ${them} aside. Do what the note under Section says${noteAsks ? '.' : `, then feed ${them} again${heldEnd}.`}`
+                : `Set ${them} aside. Press S again first, then feed ${them} again${heldEnd}.`
+  /* ONE TOTAL UNDER A BANNER. The banner covers the viewfinder's warning, so it counts those cards with its own,
+     gives their order, and the warning is not drawn. */
+  const oneTotal = haltShown && !emptyStand && missedNow > 0
+  const inBanner = passed + (oneTotal ? missedNow : 0)
+  const passedThem = inBanner === 1 ? 'it' : 'them'
+  // A section stop has no Resume to name, and neither has a stop with a photo that cannot be sent.
+  const sectionStopped = halt?.where === 'section'
+  const once = sectionStopped
+    ? 'after you choose a section'
+    : way !== null
+      ? 'once captures run again'
+      : 'after you resume'
+  const onceFirst = sentence(once)
+  const feedWhen = heldWhen ?? once
+  /* With no card of the viewfinder's in the total, only the stop's own can have passed before the S. A refused
+     card still owed in front of the S is one of them, though the stop did not hold it at the press. */
+  const bannerBeforeS = (oneTotal ? beforeS : behindOwed ? atS.stop : 0) + (behindOwed && refusedAhead() ? 1 : 0)
+  const bannerOld = oneTotal ? oldCards : Math.min(oldCards, atS.stop)
+  // A section stop takes no card until a section is chosen, so that step is read before the feed.
+  const chooseFirst = sectionStopped ? ' and choose a section' : ''
+  const stopLead = sectionStopped && heldWhen === null ? '' : sentence(feedWhen)
+  const passedSteps =
+    bannerOld > 0
+      ? sectionBusy
+        ? waitForSection(passedThem)
+        : feedOldFirst(passedThem, inBanner, bannerOld)
+      : noteFirst
+        ? feedAfterNote(passedThem)
+        : oneTotal && (behindS > 0 || atS.all > 0) && sectionBusy
+          ? waitForSection(passedThem)
+          : oneTotal && !behindOwed && landedOlds.length > 0
+            ? feedOwnFirst(`Set ${passedThem} aside${chooseFirst}`, passedThem, inBanner, stopLead)
+          : bannerBeforeS > 0
+            ? `Set ${passedThem} aside${chooseFirst}. ${bannerBeforeS} of them passed before S. ` +
+              `${feedFirst(bannerBeforeS, stopLead)}, ` +
+              `then ${toNote ? 'do what the note under Section says for' : 'press S again and feed'} the rest.`
+            : sOwed && !allAhead
+              ? `Set ${passedThem} aside. ${onceFirst}, do what the note under Section says${noteAsks ? '.' : `, then feed ${passedThem} again${heldEnd}.`}`
+              : oneTotal && caughtUp && behindS === 0
+                ? heldWhen === null
+                  ? `Set ${passedThem} aside. ${onceFirst}, feed ${passedThem} again if you have not.`
+                  : `Set ${passedThem} aside. If you have not fed ${passedThem} again, feed ${passedThem} ${heldWhen}.`
+                : `Set ${passedThem} aside and re-feed ${passedThem} ${feedWhen}.`
+  const passedLine =
+    inBanner > 0 ? (
+      <p className="capture-halt-message capture-halt-count">
+        <span className="capture-inline-count">{count(inBanner, 'card')}</span>{' '}
+        {oneTotal
+          ? `passed and ${inBanner === 1 ? 'was' : 'were'} not saved.`
+          : sectionStopped // the card that raised the stop is among them, and it passed before the stop
+            ? `${inBanner === 1 ? 'was' : 'were'} not saved.`
+            : 'may have passed the lens unrecorded while captures were stopped.'}{' '}
+        {passedSteps}
+      </p>
+    ) : null
+  const waitingCards = countedBehind > 0 ? countedBehind : sectionNote?.cardBehind === true ? 1 : 0
+  const waitingNotSaved = waitingCards === 1 ? 'the next card was not saved' : `${waitingCards} cards were not saved`
+  const waitingSaid = `${sentence(waitingNotSaved)}.`
+  const waitingThose = waitingCards === 1 ? 'that card' : 'those cards'
+  /* The kept cards that passed after an S that landed: each goes in the section it passed in. `said` is empty
+   * where there is none, and `end` is then the section that the steps before it leave picked. */
+  const keptPassed = (left: string): { said: string; end: string } => {
+    const cards = keptHere?.after.filter((spot): spot is Spot => spot !== null) ?? []
+    if (cards.length === 0) return { said: '', end: left }
+    const one = (name: string) => `pick ${name} and feed the ${nounFor(cards.length, 'card')} that passed there, if you have not`
+    const pick = pickSteps(cards, null, box, sectionsDetail, one, ', if you have not')
+    return { said: `Then ${pick.said}. `, end: pick.end }
+  }
+  const sectionNoteSaid = (note: NonNullable<typeof sectionNote>): string => {
+    /* A card from before an S with no answer is fed in its own section, between the reload and the new pick.
+       The reload drops the kept step, so the cards that `Set aside` took off the counts are asked for here too. */
+    const olds = [...(keptHere?.olds ?? []), ...oldIn(oldCards)]
+    const oldAsked = olds.length
+    const oldUnfed = keptHere === null ? unfed : ' if you have not'
+    const one = (name: string) => `pick ${name} and feed the ${nounFor(oldAsked, 'card')} from before S${oldUnfed}`
+    const from = keptHere?.to ? null : (note.from ?? null)
+    const pick = pickSteps(olds, from, box, sectionsDetail, one, oldUnfed)
+    const { said: keptSteps, end } = keptPassed(pick.end)
+    const pressedIn = note.from === undefined ? null : spotNumber(note.from, sectionsDetail)
+    const away = end !== SAME_SECTION && end !== `Section ${pressedIn}`
+    const back = away && pressedIn !== null ? `pick Section ${pressedIn} and ` : ''
+    // Those behind a divider not yet written go after it. A note that counts cards behind S asks for them itself.
+    const behind = keptHere?.after.filter((spot) => spot === null).length ?? 0
+    const passedAfter =
+      behind > 0 && waitingCards === 0 ? `, then feed the ${nounFor(behind, 'card')} that passed after S, if you have not` : ''
+    const oldFirst =
+      `${retryFirst}Reload the page. ${sentence(pick.said)}. ${keptSteps}` +
+      `Then pick the new section if it is there, or ${back}press S if it is not${passedAfter}.`
+    if (note.savedSince === true) {
+      // An S with no answer may have written its divider, so it keeps its reload and claims no section for certain.
+      if (note.failed === 'unanswered') {
+        const since = 'Cards saved since may be in the old section.'
+        const look =
+          oldAsked > 0
+            ? oldFirst
+            : `${retryFirst}Reload the page. Pick the new section if it is there. If it is not, press S before you feed cards for the new one.`
+        return unconfirmedLine(unconfirmedWrite('new section', `${since} ${look}`))
+      }
+      // `An old section`: a section picked since this S is one too.
+      return 'No section was started. Cards saved since are in an old section. Press S before you feed cards for the new one.'
+    }
+    const after = waitingCards === 0 ? '' : ` ${waitingSaid} Capture ${waitingCards === 1 ? 'it' : 'them'} after that S.`
+    // An S with no answer may have written, so its reload outranks what a later S found.
+    if (note.failed === 'unanswered') {
+      const look =
+        oldAsked > 0 ? oldFirst : `${retryFirst}Reload the page. Pick the new section if it is there, or press S if it is not.`
+      const lost = note.cardAhead === 'lost'
+      const body =
+        waitingCards === 0
+          ? `${look}${lost ? ' Then capture the card that was not recorded.' : ''}`
+          : `${waitingSaid} ${look} Then capture ` +
+            // Beside a card from before S, `that card` would read as that one.
+            `${oldAsked > 0 ? `the ${nounFor(waitingCards, 'card')} that passed after S` : waitingThose}` +
+            `${lost ? ' and the one not recorded' : ''}.`
+      return unconfirmedLine(unconfirmedWrite('new section', body))
+    }
+    if (cardAheadSaid !== null) return `No section was started${cardAheadSaid}${after}`
+    if (note.atStop === true) {
+      const stopped = halt?.where === 'section'
+      // After a guessed save no number of cards holds, so the sentence that holds for either card is the ask.
+      if (unsure !== '')
+        return `No section was started.${stopped ? ' Choose a section above.' : ''}${unsure} Then press S.${after}`
+      const first = aheadAsked === 0 ? '' : `capture the ${nounFor(aheadAsked, 'card')} from before S, then `
+      const press = stopped
+        ? `Choose a section above, ${first || 'then '}press S.`
+        : first === '' ? 'Press S again.' : `${sentence(first)}press S.`
+      return `No section was started. ${press}${after}`
+    }
+    if (note.failed === 'stopped') {
+      const press = halt?.where === 'section' ? 'Choose a section, press S' : 'Press S'
+      return `No section was started, and ${waitingNotSaved}. ${press}, then capture ${waitingThose}.`
+    }
+    if (note.failed === 'refused' && waitingCards > 0)
+      return `${note.text} ${waitingSaid} Press S, then capture ${waitingThose}.`
+    return note.text
+  }
+
+  /* The kept step, beside any note but that of an S with no answer, which holds it in its own words. */
+  const keptSaid = ((): string | null => {
+    if (keptHere === null || sectionNote?.failed === 'unanswered') return null
+    const { to, later, after } = keptHere
+    const card = `the ${nounFor(keptHere.olds.length, 'card')} from before S if you have not`
+    const one = (name: string) => `pick ${name} and feed ${card}`
+    // After a later S, `the section you were in` and `the new section` no longer say which.
+    const pick = pickSteps(keptHere.olds, later ? null : keptHere.from, box, sectionsDetail, one, ' if you have not')
+    if (to === null) {
+      if (!pick.moved) return `Feed ${card}, before you press S.`
+      const again = pick.away ? `, then pick Section ${spotNumber(keptHere.from, sectionsDetail)}` : ''
+      return `${sentence(pick.said)}${again}, before you press S.`
+    }
+    if (!later) {
+      const rest = after.length > 0 ? ` and feed the ${nounFor(after.length, 'card')} that passed after S, if you have not` : ''
+      return `${sentence(pick.said)}. Then pick the new section${rest}.`
+    }
+    // The steps end on the newest section, where the cards go now.
+    const { said: keptSteps, end } = keptPassed(pick.end)
+    const newest = `Section ${spotNumber(keptHere.next ?? to, sectionsDetail)}`
+    const back = end === newest ? '' : `Then pick ${newest}. `
+    const owed = sOwedIn(box) ? 'Do this before you press S.' : ''
+    return `${sentence(pick.said)}. ${keptSteps}${back}${owed}`.trimEnd()
+  })()
 
   /* WHILE THE DISPENSER DEALS THE RECENT RAIL SHOWS ONLY THE NEWEST `DEALING_RAIL_TILES` (D316):
    * a capture then costs a constant, not one tile per card in the sitting. When dealing ends the
@@ -5006,7 +6398,7 @@ export function CaptureScreen() {
 
   // UX-076: the known-code lookup for the halt banner, read once here so the two JSX spots
   // that need it (headline, resume sentence) do not each re-index a possibly-undefined map.
-  const haltCodeInfo = halt?.code === null || halt?.code === undefined ? undefined : HALT_CODE_INFO[halt.code]
+  const haltCodeInfo = haltCodeInfoOf(halt?.code)
 
   const gameSentence =
     gameEntry === null ? (registryNote === null ? 'Loading…' : 'Unavailable') : gameEntry.display
@@ -5067,16 +6459,19 @@ export function CaptureScreen() {
         {runCount === null
           ? null
           : runCount.drawers.map((drawer) => (
-              <span
-                key={drawer.box}
-                className={
-                  drawer.box === box
-                    ? 'capture-odo-drawer is-here'
-                    : 'capture-odo-drawer'
-                }
-              >
-                Box {drawer.box} <b>{drawer.shots}</b>
-              </span>
+              // The line breaks only between drawers, and a break adds no text.
+              <Fragment key={drawer.box}>
+                <wbr />
+                <span
+                  className={
+                    drawer.box === box
+                      ? 'capture-odo-drawer is-here'
+                      : 'capture-odo-drawer'
+                  }
+                >
+                  <span data-typed>{captureBoxLabel(drawer.box, boxNameOf(drawer.box))}</span> <b>{drawer.shots}</b>
+                </span>
+              </Fragment>
             ))}
       </p>
     </div>
@@ -5108,41 +6503,44 @@ export function CaptureScreen() {
             <div className="capture-halt-text">
               <h2 className="capture-halt-title">
                 {halt.expired === true
-                  ? 'Captures stopped — your section pick expired.'
+                  ? `Captures stopped — your section pick${stopBox === null ? '' : ` for ${stopBox}`} expired.`
                   : halt.ordinal === null
-                  ? 'Captures stopped — that section is gone.'
-                  : `Captures stopped — section ${halt.ordinal}${halt.name === null ? '' : ` (${halt.name})`} changed after a re-space.`}
+                  ? `Captures stopped — that section${stopBox === null ? '' : ` of ${stopBox}`} is gone.`
+                  : `Captures stopped — section ${halt.ordinal}${halt.name === null ? '' : ` (${halt.name})`}${stopBox === null ? '' : ` of ${stopBox}`} changed after a re-space.`}
               </h2>
               <p className="capture-halt-message">
                 {halt.expired === true
-                  ? 'No photo was taken. Choose where the next capture goes, then resume.'
-                  : 'Nothing was written. Choose where the next capture goes, then resume.'}
+                  ? 'No photo was taken. Choose where the next capture goes.'
+                  : retakes
+                    ? 'Nothing was written. Choose where the next capture goes. The card at the lens is then photographed again.'
+                    : 'Nothing was written. Choose where the next capture goes.'}
               </p>
+              {passedLine}
             </div>
             <div className="bn-actions-stack">
-              {halt.keepDiv === null ? null : (
+              {/* "Keep" holds its place while the box is read again, so the other button does not move (D313). */}
+              {/* A read that found nothing to keep leaves the place empty, for the same reason. */}
+              {halt.keepDiv === null && (halt.reading === undefined || halt.ordinal === null) ? null : (
                 <Button
                   variant="primary"
                   size="lg"
                   className="capture-resume"
-                  onClick={() => {
-                    if (box === halt.box && boxBid === halt.bid) pickSection(halt.keepDiv)
-                    setHalt(null)
-                    void loadStatus()
-                  }}
+                  data-none={halt.keepDiv === null && halt.reading !== true ? '' : undefined}
+                  disabled={halt.keepDiv === null}
+                  onClick={() => answerSectionStop(halt.keepDiv)}
                 >
-                  {halt.name === null ? `Keep section ${halt.ordinal}` : `Keep ${halt.name}`}
+                  {halt.keepDiv === null
+                    ? 'Checking the box'
+                    : halt.name === null
+                      ? `Keep section ${halt.ordinal}`
+                      : `Keep ${halt.name}`}
                 </Button>
               )}
               <Button
-                variant={halt.keepDiv === null ? 'primary' : 'default'}
+                variant={halt.keepDiv === null && halt.reading !== true ? 'primary' : 'default'}
                 size="lg"
                 className="capture-resume"
-                onClick={() => {
-                  if (box === halt.box && boxBid === halt.bid) pickSection(null)
-                  setHalt(null)
-                  void loadStatus()
-                }}
+                onClick={() => answerSectionStop(null)}
               >
                 Use the last section
               </Button>
@@ -5159,7 +6557,73 @@ export function CaptureScreen() {
           {unsavedPanel}
         </section>
       ) : null}
-      {halt === null || halt.where === 'section' || (halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual') ? null : (
+      {halt !== null && halt.where !== 'section' && halt.lost === true ? (
+        <section className="capture-halt" role="alert" ref={haltRef}>
+          <div className="capture-halt-main">
+            <span className="capture-halt-glyph" aria-hidden="true">
+              <Icon name="alert" size={18} />
+            </span>
+            <div className="capture-halt-text">
+              <h2 className="capture-halt-title">Captures stopped — the camera stopped sending video.</h2>
+              <p className="capture-halt-message" id="capture-lost-why">
+                Check the Cam Link cable and that the camera is awake, then reopen the camera.
+              </p>
+              {/* It names the last card recorded and not the one at the lens: the track can end between two. */}
+              {last === undefined && !sittingRead ? null : (
+                <p className="capture-halt-message capture-halt-count">
+                  {last === undefined ? (
+                    'Nothing is recorded yet. Set aside every card you fed.'
+                  ) : (
+                    <>
+                      Set aside any card you fed after the last one recorded:{' '}
+                      <span className="capture-inline-label">
+                        <PositionLabel label={last.card.label} flow="run" />
+                      </span>
+                    </>
+                  )}
+                </p>
+              )}
+              {passedLine}
+            </div>
+            <div className="bn-actions-stack">
+              <Button
+                variant={camera.ready || way !== null ? 'default' : 'primary'}
+                size="lg"
+                icon="refresh"
+                className="capture-resume"
+                onClick={camera.retry}
+              >
+                Reopen the camera
+              </Button>
+              {way === null ? (
+                <Button
+                  variant={camera.ready ? 'primary' : 'default'}
+                  size="lg"
+                  icon="play"
+                  className="capture-resume capture-resume-go"
+                  disabled={!camera.ready}
+                  aria-describedby="capture-lost-why"
+                  onClick={closeHalt}
+                >
+                  Resume captures
+                </Button>
+              ) : (
+                // Nothing resumes while a photo cannot be sent, so the press only takes the banner down.
+                <IconButton
+                  icon="x"
+                  label="Close"
+                  size="lg"
+                  className="capture-resume capture-resume-go"
+                  aria-describedby="capture-lost-why"
+                  onClick={closeHalt}
+                />
+              )}
+            </div>
+          </div>
+          {unsavedPanel}
+        </section>
+      ) : null}
+      {halt === null || halt.where === 'section' || halt.lost === true || (halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual') ? null : (
         <section className="capture-halt" role="alert" ref={haltRef}>
           <div className="capture-halt-main">
             <span className="capture-halt-glyph" aria-hidden="true">
@@ -5181,43 +6645,53 @@ export function CaptureScreen() {
                   : (haltCodeInfo?.headline ?? 'Captures stopped — check whether that card was recorded.')}
               </h2>
               {/* THE CAMERA'S OWN INSTRUCTION, in the open: it says what to do, and no server said it. */}
-              {halt.where === 'camera' ? <p className="capture-halt-message">{halt.text}</p> : null}
-              <p className="capture-halt-message">
-                {halt.where === 'camera'
-                  ? 'Set aside the card at the lens and check the camera feed before you resume.'
-                  : haltCodeInfo?.names
-                    ? `${halt.text} ${haltCodeInfo.resume}`
-                    : (haltCodeInfo?.resume ??
-                      'Leave the card at the lens and capture it again after you resume — if it ' +
-                        'was already recorded, the app will say so and give it no second position.')}
-              </p>
-              {triggerMode !== 'manual' && swallowed.halted > 0 ? (
-                <p className="capture-halt-message capture-halt-count">
-                  <span className="capture-inline-count">{count(swallowed.halted, 'card')}</span> may have passed the lens unrecorded
-                  while captures were stopped. Set them aside and re-feed them after you resume.
+              {halt.where === 'camera' && (way === null || halt.text !== CAMERA_GAVE_NOTHING) ? (
+                <p className="capture-halt-message">
+                  {heldView.length > 0 && halt.text === CAMERA_GAVE_NOTHING ? CAMERA_GAVE_NOTHING_HELD : halt.text}
                 </p>
               ) : null}
-              {triggerMode !== 'manual' && halt.where === 'server' ? (
+              <p className="capture-halt-message">
+                {halt.where === 'camera'
+                  ? `Set aside the card at the lens and check the camera feed${way === null ? ' before you resume' : ''}.`
+                  : stuckLine !== null && heldView.length > 0
+                    ? stuckLine
+                    : haltCodeInfo?.names
+                      ? `${halt.text} ${haltCodeInfo.resume}`
+                      : heldView.length > 0
+                        ? // The photo is held, so Capture is blocked: the press that works is Retry saving.
+                          haltCodeInfo === undefined
+                          ? 'The photo is kept. Resume, then press Retry saving — if the card was already recorded, ' +
+                            'the app will say so and give it no second position.'
+                          : // A full disk's own line names the press already.
+                            haltCodeInfo.resume.includes('Retry saving')
+                            ? `${haltCodeInfo.resume} The photo is kept.`
+                            : `${haltCodeInfo.resume} The photo is kept. Press Retry saving to send it.`
+                        : (haltCodeInfo?.resume ??
+                          'Leave the card at the lens and capture it again after you resume — if it ' +
+                            'was already recorded, the app will say so and give it no second position.')}
+              </p>
+              {passedLine}
+              {triggerMode !== 'manual' && halt.where === 'server' && heldView.length === 0 ? (
                 <p className="capture-halt-message">
                   After you resume, capture the held card with the button yourself — the
                   machine will not re-present a card it has already fired on.
                 </p>
               ) : null}
             </div>
-            <Button
-              // With a photo held, Retry saving is the one way on.
-              variant={heldView.length > 0 ? 'default' : 'primary'}
-              size="lg"
-              icon="play"
-              className="capture-resume"
-              onClick={() => {
-                setHalt(null)
-                setSwallowed((prev) => ({ ...prev, halted: 0 }))
-                void loadStatus()
-              }}
-            >
-              Resume captures
-            </Button>
+            {way === null ? (
+              <Button
+                // With a photo held, Retry saving is the one way on.
+                variant={heldView.length > 0 ? 'default' : 'primary'}
+                size="lg"
+                icon="play"
+                className="capture-resume"
+                onClick={closeHalt}
+              >
+                Resume captures
+              </Button>
+            ) : (
+              <IconButton icon="x" label="Close" size="lg" className="capture-resume" onClick={closeHalt} />
+            )}
           </div>
           <details className="capture-halt-details">
             <summary>
@@ -5230,18 +6704,20 @@ export function CaptureScreen() {
                 {halt.code === null ? null : <p className="capture-halt-code">{halt.code}</p>}
               </>
             )}
-            <p className="capture-halt-message capture-halt-last">
-              {last === undefined ? (
-                'Nothing has been recorded in this session.'
-              ) : (
-                <>
-                  Last recorded:{' '}
-                  <span className="capture-inline-label">
-                    <PositionLabel label={last.card.label} flow="run" />
-                  </span>
-                </>
-              )}
-            </p>
+            {last === undefined && !sittingRead ? null : (
+              <p className="capture-halt-message capture-halt-last">
+                {last === undefined ? (
+                  'Nothing has been recorded in this session.'
+                ) : (
+                  <>
+                    Last recorded:{' '}
+                    <span className="capture-inline-label">
+                      <PositionLabel label={last.card.label} flow="run" />
+                    </span>
+                  </>
+                )}
+              </p>
+            )}
           </details>
           {unsavedPanel}
         </section>
@@ -5275,8 +6751,8 @@ export function CaptureScreen() {
               <Pill tone={lamp.tone} icon={lamp.icon} className={lamp.tone === 'live' ? 'capture-lamp is-live' : 'capture-lamp'}>
                 {lamp.text}
               </Pill>
-              <Pill tone={mode.tone} icon={mode.icon} className="capture-lamp capture-lamp-mode">
-                {mode.text}
+              <Pill tone={modeSaid.tone} icon={modeSaid.icon} className="capture-lamp capture-lamp-mode">
+                {modeSaid.text}
               </Pill>
             </div>
             {presence === null ? null : (
@@ -5413,9 +6889,7 @@ export function CaptureScreen() {
 
             {/* A run of empty-stand verdicts has exactly one likely cause and one remedy. A
                 dealing stop after one such card is the same run, cut short by the dealer. */}
-            {triggerMode !== 'manual' &&
-            ((motionDiag?.noCardRun ?? 0) >= 3 ||
-              ((motionDiag?.noCardRun ?? 0) >= 1 && noCardDealt && dealer.said === SAID_NO_PHOTO)) ? (
+            {emptyStand ? (
               <div className="capture-stage-warn" role="alert">
                 <Icon name="alert" size={16} />
                 <p className="capture-refused">
@@ -5441,19 +6915,56 @@ export function CaptureScreen() {
                 photographed now (`rescueK`), so what reaches here is a card whose scene never
                 came near still for the whole stall clock — genuinely dropped, and rarer,
                 which is exactly when a sentence beats a counter. */}
-            {triggerMode !== 'manual' && (motionDiag?.stalled ?? 0) > stallsSpent ? (
-              <div className="capture-stage-warn" role="alert">
+            {!emptyStand && !haltShown && missedNow > 0 ? (
+              <div className="capture-stage-warn is-stacked" role="alert">
                 <Icon name="alert" size={16} />
                 <p className="capture-refused">
-                  {count((motionDiag?.stalled ?? 0) - stallsSpent, 'card')} never settled at
-                  the lens and {(motionDiag?.stalled ?? 0) - stallsSpent === 1 ? 'was' : 'were'}{' '}
-                  not photographed. Set {(motionDiag?.stalled ?? 0) - stallsSpent === 1 ? 'it' : 'them'}{' '}
-                  aside and feed {(motionDiag?.stalled ?? 0) - stallsSpent === 1 ? 'it' : 'them'} again.
+                  {missedNow === stalledNow
+                    ? `${count(stalledNow, 'card')} never settled at the lens and ${missedNow === 1 ? 'was' : 'were'} not photographed. ${feedAgain}`
+                    // A declined card may be a photo that was taken and then dropped, so the words are about saving.
+                    : `${count(missedNow, 'card')} passed and ${missedNow === 1 ? 'was' : 'were'} not saved. ${feedAgain}`}
                 </p>
                 <Button
                   size="sm"
                   icon="check"
-                  onClick={() => setStallsSpent(motionDiag?.stalled ?? 0)}
+                  onClick={() => {
+                    // An undrawn stop's cards are in this count, so they leave the stop with it.
+                    if (halt !== null) carryPassed()
+                    // The cards from before S leave the counts, and the note keeps their step.
+                    // An S still owed or out comes first: its count holds those of an S that landed earlier.
+                    const owed =
+                      sectionNote?.failed === 'unanswered'
+                        ? oldCards > 0
+                          ? { olds: oldIn(oldCards), from: sectionNote.from ?? NO_SPOT }
+                          : null
+                        : beforeS > 0 || (sectionBusy && atS.all > 0)
+                          ? { olds: oldIn(atS.all), from: atS.from }
+                          : allAhead
+                            ? { olds: oldIn(missedNow), from: atS.from }
+                            : null
+                    const chain = landed !== null && landed.box === box ? landed : null
+                    const taken = owed ?? (chain !== null && landedOlds.length > 0 ? { olds: landedOlds, from: chain.from } : null)
+                    if (taken !== null && box !== null) {
+                      // The first S any of them is from before: one already kept, else the oldest that landed.
+                      const to = keptHere?.to ?? (chain === null ? null : oldestLanded(chain).to)
+                      const passedOn = countedInRef.current.slice(taken.olds.length, missedNow)
+                      setKept({
+                        box,
+                        olds: [...(keptHere?.olds ?? []), ...taken.olds],
+                        after: [...(keptHere?.after ?? []), ...passedOn.map((spot) => (owed === null ? spot : null))],
+                        from: keptHere?.to ? keptHere.from : taken.from,
+                        to,
+                        next: chain?.to ?? keptHere?.next ?? null,
+                        later: keptHere?.later === true || (to !== null && (owed !== null || to.div !== chain?.to.div)),
+                      })
+                    }
+                    setLanded(null)
+                    setStallsSpent(motionDiag?.stalled ?? 0)
+                    setDeclined(0)
+                    setCaughtUp(false)
+                    setAtS({ all: 0, stalls: 0, stop: 0, refused: false, from: NO_SPOT })
+                    setSectionNote((note) => (note?.before ? { ...note, before: 0 } : note))
+                  }}
                 >
                   Set aside
                 </Button>
@@ -5584,12 +7095,20 @@ export function CaptureScreen() {
                 </span>
                 <p className="capture-frame-title">Nothing captured yet.</p>
               </div>
+            ) : lastPhoto === undefined || lastPhoto === brokenPhoto ? (
+              <div className="capture-frame-note capture-frame-note-last">
+                <span className="capture-frame-glyph" aria-hidden="true">
+                  <Icon name="image" size={24} />
+                </span>
+                <p className="capture-frame-title">No photo to show.</p>
+              </div>
             ) : (
               <img
                 key={last.card.key}
                 className="capture-media"
-                src={photoOrTaken(last.card.box, last.card.index, last.card, slotNonce(last.card.box, last.card.index))}
+                src={lastPhoto}
                 alt={`Capture at ${last.card.label}`}
+                onError={() => setBrokenPhoto(lastPhoto)}
               />
             )}
           </div>
@@ -5762,10 +7281,10 @@ export function CaptureScreen() {
                   <span className="capture-entrymeta">
                     {boxBusy
                       ? 'Adding…'
-                      : boxTop !== undefined
+                      : boxEnter !== undefined
                         ? /* The box picker's own words for this fact, "next 43" (see its trail
                              below): never "index", a pipeline noun (D196). */
-                          `Next ${boxTop.next ?? '?'}`
+                          `Next ${boxEnter.next ?? '?'}`
                         : boxOffer !== null
                           ? 'New box'
                           : ''}
@@ -5812,7 +7331,13 @@ export function CaptureScreen() {
                   the whole answer any more — that fact is not visible elsewhere. */}
               {boxMatchTotal > boxRows.length ? (
                 <p className="capture-opennote">
-                  {`${boxMatchTotal} boxes match; ${boxRows.length} shown. Narrow it, or press Enter to take the top row.`}
+                  {`${boxMatchTotal} boxes match; ${boxRows.length} shown. Narrow it${
+                    boxEnter !== undefined
+                      ? ', or press Enter to take the top row'
+                      : boxOffer === null || boxOffer.box === null
+                        ? ''
+                        : `, or press Enter to make ${boxTitle(boxOffer.name, boxOffer.box)}`
+                  }.`}
                 </p>
               ) : null}
               {/* THE NAME NUDGE, AT THE MOMENT A BRAND-NEW BOX IS BEING OFFERED — the walkthrough's
@@ -5827,6 +7352,16 @@ export function CaptureScreen() {
                   This is what every screen calls this box — match the label on the drawer.
                 </p>
               )}
+              {boxesFailed ? (
+                <div className="capture-servernote capture-boxes-failed">
+                  <p className="capture-refused">
+                    Could not read the box list, so some boxes or their names may be missing.
+                  </p>
+                  <Button size="sm" icon="refresh" onClick={() => setBoxesAsk((n) => n + 1)}>
+                    Ask again
+                  </Button>
+                </div>
+              ) : null}
               {boxNote === null ? null : <p className="capture-refused">{boxNote}</p>}
               {restoreNote === null ? null : (
                 <p className="capture-refused">
@@ -5853,6 +7388,33 @@ export function CaptureScreen() {
                 <span className="capture-section-val is-empty">
                   <strong>Locked</strong>
                   <span />
+                </span>
+              ) : pickUndrawn ? (
+                // Drawn from what the pick itself holds: the list on screen cannot say which section it is.
+                <span className="capture-section-val">
+                  {aheadNow === null ? (
+                    <strong>{STALE_PICK_NOTE.gone}</strong>
+                  ) : (
+                    <strong>
+                      <span className="capture-list-part">
+                        {aheadNow.div === null
+                          ? 'Last section'
+                          : aheadNow.section === null
+                            ? 'Picked section'
+                            : `Section ${aheadNow.section}`}
+                      </span>
+                      {aheadNow.name === null ? null : <span className="capture-list-part">{aheadNow.name}</span>}
+                    </strong>
+                  )}
+                  {/* The word about a press that moved nothing comes first, so a failed read never looks as if the
+                      press was not heard. Unread, the line says that and no more: Ask again narrows the row, and
+                      the next card is on the Box row. */}
+                  {sectionWarn ??
+                    (boxUnread ? (
+                      <span className="capture-section-unread">Box not read yet</span>
+                    ) : (
+                      <span>{aheadNow === null ? 'Choose a section' : `next card ${aheadNow.next ?? '?'}`}</span>
+                    ))}
                 </span>
               ) : pickedSection === null ? (
                 <span className="capture-section-val is-default">
@@ -5887,6 +7449,19 @@ export function CaptureScreen() {
               if (box !== null) toggleField('section')
             }}
           />
+          {/* Beside the row and not inside it: the row is itself a button. */}
+          {boxUnread && openField !== 'section' ? (
+            <Button
+              size="sm"
+              className="capture-section-again"
+              busy={boxReads > 0}
+              onClick={() => {
+                if (boxReads === 0) void readBoxes()
+              }}
+            >
+              Ask again
+            </Button>
+          ) : null}
           {openField !== 'section' ? null : (
             <OpenField k={SECTION_STEP_KEYS} label="Section" meta="Pick one" pin onClose={closeField}>
               <div className="capture-opts">
@@ -5938,14 +7513,14 @@ export function CaptureScreen() {
               className="capture-shutter"
               onClick={() => {
                 if (dealer.state === 'dealing' && !dealer.mayPhotograph()) {
-                  setShutterNote('The dispenser takes each photo. Stop it to take one by hand.')
+                  setPressNote({ kind: 'dealer', text: 'The dispenser takes each photo. Stop it to take one by hand.' })
                   return
                 }
                 void doCapture()
               }}
               disabled={shutterDisabled}
               aria-describedby={
-                blockers.length === 1 && blockers[0]?.key === 'camera'
+                quietWhy !== null
                   ? 'capture-shutter-why'
                   : blockers.filter((blocker) => blocker.text !== null).map((blocker) => `capture-block-${blocker.key}`).join(' ') || undefined
               }
@@ -5984,8 +7559,20 @@ export function CaptureScreen() {
                     ? 'Start dispenser'
                     : 'Connect Dispenser'}
             </Button>
-            <Slot as="p" className="capture-quiet capture-dealer-said">
-              {dealer.state === 'dealing' && shutterNote !== null ? shutterNote : dealerSaid}
+            {/* A live region that arrives with its words may not be read out, so the line is always drawn. */}
+            <Slot
+              as="p"
+              role="status"
+              className={pressSaid === null ? 'capture-quiet capture-dealer-said' : 'capture-refused capture-dealer-said'}
+            >
+              {pressSaid === null ? (
+                dealerSaid
+              ) : (
+                <>
+                  <Icon name="alert" size={13} />
+                  {pressSaid}
+                </>
+              )}
             </Slot>
 
             {/* FOLD INTO THE BUTTON (owner's ruling): when the camera is the ONLY thing
@@ -5993,11 +7580,11 @@ export function CaptureScreen() {
                 the camera" button a few pixels up. One quiet line under the shutter is the
                 whole story. The box comes back the moment anything else joins it (a box, the
                 game list), because then there is a REASON list again and the fix buttons vary. */}
-            {blockers.length === 1 && blockers[0]?.key === 'camera' ? (
+            {quietWhy !== null ? (
               // Owner, 2026-09-28: the disabled button and the camera state say it. The
               // reason stays as the button's accessible description, not as visible text.
               <span id="capture-shutter-why" className="bn-sr">
-                Open the camera first
+                {quietWhy}
               </span>
             ) : blockers.length === 0 ? null : (
               <div className="capture-block" role="group" aria-label="Setup">
@@ -6051,7 +7638,8 @@ export function CaptureScreen() {
             >
               Section
             </Button>
-            {held ? <p className="capture-quiet">{blockerWord.unsaved}</p> : null}
+            {/* A photo that cannot be sent is already said once above, in Setup. */}
+            {held && way === null ? <p className="capture-quiet">{blockerWord.unsaved}</p> : null}
             {/* ALWAYS DRAWN, two lines tall (D313): a note that lands after a box change must not
                 push Review down. */}
             <div className={askShown ? 'capture-section-cell is-asking' : 'capture-section-cell'}>
@@ -6059,7 +7647,7 @@ export function CaptureScreen() {
               {sectionNote === null ? null : (
                 <p className={sectionNote.done ? 'capture-quiet capture-note-ok' : sectionNote.quiet ? 'capture-quiet' : 'capture-refused'}>
                   {sectionNote.done ? <Icon name="check" size={13} /> : sectionNote.quiet ? null : <Icon name="alert" size={13} />}
-                  {sectionNote.text}
+                  {sectionNoteSaid(sectionNote)}
                   {sectionNote.place === null ? null : (
                     <>
                       {' '}
@@ -6087,6 +7675,12 @@ export function CaptureScreen() {
                       Pull its divider.
                     </>
                   )}
+                </p>
+              )}
+              {keptSaid === null ? null : (
+                <p className="capture-refused">
+                  <Icon name="alert" size={13} />
+                  {keptSaid}
                 </p>
               )}
             </div>
@@ -6177,13 +7771,29 @@ export function CaptureScreen() {
             <p className="capture-quiet">Showing the newest {DEALING_RAIL_TILES} while the dispenser deals.</p>
           </Slot>
 
-          {undoStack.length === 0 ? (
+          {readFailed !== null ? (
+            <div className="capture-quiet capture-film-empty">
+              <p className="capture-refused">
+                <Icon name="alert" size={13} />
+                {readFailed}
+              </p>
+              <Button
+                size="sm"
+                icon="refresh"
+                onClick={() => {
+                  setSittingAsk((n) => n + 1)
+                  setHeadAsk((n) => n + 1)
+                }}
+              >
+                Ask again
+              </Button>
+            </div>
+          ) : undoStack.length === 0 ? (
             <p className="capture-quiet capture-film-empty">
               Your latest captures show up here, ready to undo.
             </p>
-          ) : (
-            railList
-          )}
+          ) : null}
+          {undoStack.length === 0 ? null : railList}
 
           {/* THE NOTE'S ROOM IS KEPT (D313): an undo's answer lands in a slot that is already one
               line high, so the strip and what sits under it do not move. */}
@@ -6404,7 +8014,16 @@ export function CaptureScreen() {
                   </span>
                 </div>
               </form>
-              {hintVocabulary === undefined ? null : hintVocabulary.reason ? (
+              {hintVocabulary === undefined ? (
+                game === null || setsFailed[game] !== true ? null : (
+                  <div className="capture-servernote">
+                    <p className="capture-refused">{hintReason('unreachable')}. The hint is stored exactly as typed.</p>
+                    <Button size="sm" icon="refresh" onClick={() => loadSets(game)}>
+                      Ask again
+                    </Button>
+                  </div>
+                )
+              ) : hintVocabulary.reason ? (
                 <p className="capture-opennote">
                   {hintReason(hintVocabulary.reason, hintVocabulary.message)}. The hint is
                   stored exactly as typed.
@@ -6588,19 +8207,28 @@ export function CaptureScreen() {
                       key={entry.key}
                       k={OPTION_KEYS[nth]}
                       on={product === entry.key}
-                      onPick={() =>
+                      onPick={() => {
                         setProduct((current) => (current === entry.key ? null : entry.key))
-                      }
+                        closeField()
+                      }}
                       name={entry.display}
                       trail={entry.premium ? 'Premium' : undefined}
                       trailWord
                     />
                   ))}
+                  <Opt
+                    k={OPTION_KEYS[registry.products.length]}
+                    on={product === null}
+                    name={NO_CLAIM_LABEL}
+                    onPick={() => {
+                      setProduct(null)
+                      closeField()
+                    }}
+                  />
                 </div>
                 <p className="capture-opennote">
-                  Which sealed product this stack came out of. Leave it unclaimed if you do not
-                  know — an unclaimed code is counted on the Codes screen and refused by both
-                  channel lanes, which is louder than a wrong guess.
+                  The sealed product this stack came from. With None, a code is counted on the Codes
+                  screen but cannot be listed for sale.
                 </p>
               </OpenField>
             ) : (

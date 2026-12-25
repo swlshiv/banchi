@@ -56,6 +56,8 @@
   justify-content: start;
 }
 .bn-actions-stack > * { justify-self: stretch; }
+/* An icon-only press keeps its own square, so it cannot stretch: it sits in the middle of the column. */
+.bn-actions-stack > .bn-icon-btn { justify-self: center; }
 .bn-grow { flex: 1 1 auto; min-width: 0; }
 .bn-spacer { flex: 1 1 auto; }
 /* S13: `.bn-truncate` was never used — 10 hand copies of these same three properties exist
@@ -622,6 +624,19 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
   background: var(--bn-surface-2);
 }
 .bn-pill .bn-icon { width: 12px; height: 12px; }
+/* `Pill`'s `roomFor`: an unseen line in the pill's own cell, as wide as a `md` icon pill that says that word. */
+.bn-pill-room { display: inline-grid; justify-items: start; }
+.bn-pill-room > .bn-pill, .bn-pill-room::after { grid-area: 1 / 1; }
+.bn-pill-room::after {
+  content: attr(data-room);
+  visibility: hidden;
+  height: 0;
+  padding: 0 var(--bn-2) 0 calc(var(--bn-2) + 12px + var(--bn-1-5));
+  font-size: var(--bn-fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
 /* ---- ShipTo: the parcel line (`ShipTo`, kit/index.tsx; D193) ------------------------------------
    "Ship To" and the name on the first line, "Bought By" and the buyer on a second line only when
    the buyer is someone else. Two lines, never one joined line: a wrapped joined line led with a
@@ -1237,6 +1252,9 @@ span.bn-slot { display: inline-block; }
 .bn-notice { flex-wrap: wrap; }
 .bn-notice-text { display: flex; flex-direction: column; gap: var(--bn-0-5); flex: 1 1 16rem; min-width: 0; }
 .bn-notice-action { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-2); flex: none; align-self: center; max-width: 100%; }
+/* PRESSES ON A ROW OF THEIR OWN, under the sentence (`Notice`'s `actionUnder`). The row takes the whole notice: an
+   indent to the text's edge would cost the last of several presses its place on it. */
+.bn-notice-under > .bn-notice-action { flex: 1 0 100%; }
 .bn-notice-code { font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow-wrap: anywhere; }
 
 /* "WHAT THE SERVER SAID" (D269): the machine's own words, one press away and never in
@@ -1290,9 +1308,10 @@ span.bn-slot { display: inline-block; }
      on a second row beneath it.
    A longer answer wraps and grows the slot: a notice appearing is a change of state, and the
    sentence is never cut. The disclosure's panel opens OVER the page, the full width of the
-   notice, inside the gutter. */
+   notice, inside the gutter. A notice whose presses take a row of their own (`.bn-notice-under`) is not a one-line
+   answer, so the slot does not draw it as one. */
 .bn-notice-compact,
-.bn-status-slot > .bn-notice {
+.bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) {
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
@@ -1302,9 +1321,9 @@ span.bn-slot { display: inline-block; }
   padding-block: var(--bn-3);
 }
 .bn-notice-compact > .bn-icon,
-.bn-status-slot > .bn-notice > .bn-icon { margin-top: 0; grid-column: 1; grid-row: 1; }
+.bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) > .bn-icon { margin-top: 0; grid-column: 1; grid-row: 1; }
 .bn-notice-compact .bn-notice-text,
-.bn-status-slot > .bn-notice .bn-notice-text {
+.bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-text {
   display: block;
   grid-column: 2;
   grid-row: 1;
@@ -1314,15 +1333,15 @@ span.bn-slot { display: inline-block; }
   padding-block: calc((var(--bn-control-h-sm) - var(--bn-5)) / 2);
 }
 .bn-notice-compact .bn-notice-title,
-.bn-status-slot > .bn-notice .bn-notice-title { display: inline; margin-right: var(--bn-2); }
+.bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-title { display: inline; margin-right: var(--bn-2); }
 .bn-notice-compact .bn-notice-body,
-.bn-status-slot > .bn-notice .bn-notice-body { display: inline; }
+.bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-body { display: inline; }
 .bn-notice-compact .bn-notice-said,
-.bn-status-slot > .bn-notice .bn-notice-said { position: static; grid-column: 3; grid-row: 1; order: 0; padding-left: 0; }
+.bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-said { position: static; grid-column: 3; grid-row: 1; order: 0; padding-left: 0; }
 .bn-notice-compact .bn-notice-action,
-.bn-status-slot > .bn-notice .bn-notice-action { grid-column: 4; grid-row: 1; }
+.bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-action { grid-column: 4; grid-row: 1; }
 .bn-notice-compact .bn-notice-said-body,
-.bn-status-slot > .bn-notice .bn-notice-said-body {
+.bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-said-body {
   position: absolute;
   z-index: 30;
   left: 0;
@@ -1354,17 +1373,18 @@ span.bn-slot { display: inline-block; }
   min-height: calc(2 * var(--bn-3) + var(--bn-control-h-sm));
   margin-bottom: var(--bn-4);
 }
+.bn-status-slot > .bn-notice + .bn-notice { margin-top: var(--bn-3); }
 @media (max-width: 1023px), (hover: none) and (pointer: coarse) {
   .bn-notice-compact,
-  .bn-status-slot > .bn-notice { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) { grid-template-columns: auto minmax(0, 1fr) auto; }
   .bn-notice-compact .bn-notice-text,
-  .bn-status-slot > .bn-notice .bn-notice-text { grid-column: 2 / -1; min-height: 0; padding-block: 0; }
+  .bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-text { grid-column: 2 / -1; min-height: 0; padding-block: 0; }
   .bn-notice-compact .bn-notice-said,
-  .bn-status-slot > .bn-notice .bn-notice-said { grid-column: 2; grid-row: 2; justify-self: start; }
+  .bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-said { grid-column: 2; grid-row: 2; justify-self: start; }
   .bn-notice-compact .bn-notice-said > summary,
-  .bn-status-slot > .bn-notice .bn-notice-said > summary { min-height: var(--bn-control-h-sm); }
+  .bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-said > summary { min-height: var(--bn-control-h-sm); }
   .bn-notice-compact .bn-notice-action,
-  .bn-status-slot > .bn-notice .bn-notice-action { grid-column: 3; grid-row: 2; }
+  .bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) .bn-notice-action { grid-column: 3; grid-row: 2; }
   .bn-status-slot { min-height: calc(2 * var(--bn-3) + var(--bn-5) + var(--bn-1) + var(--bn-control-h-sm)); }
 }
 
