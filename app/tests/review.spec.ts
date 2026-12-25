@@ -3362,6 +3362,7 @@ test.describe('the Review summary band', () => {
       await expect.soft(links, 'each run that holds those cards is linked').toHaveCount(2)
       await expect.soft(links.nth(0)).toHaveAttribute('href', '#/runs?run=2026-09-25-box3-01')
       await expect.soft(links.nth(0)).toContainText('20 cards')
+      await revealServerSaid(recheck)
       await expect.soft(recheck.getByText('THE PRINTED PREVIEW'), 'a pass that ran still prints its preview').toBeVisible()
 
       /* no export at all can be read: the command stops, and the notice says it all */
@@ -3376,6 +3377,7 @@ test.describe('the Review summary band', () => {
       /* a refusal for another reason still says that it refused */
       await notice.getByRole('button', { name: 'Try Again' }).click()
       await expect(recheck.getByText('The re-check refused'), 'another refusal is still said').toBeVisible()
+      await revealServerSaid(recheck)
       await expect.soft(recheck.getByText('ANOTHER REFUSAL'), 'with what it printed').toBeVisible()
     })
 
