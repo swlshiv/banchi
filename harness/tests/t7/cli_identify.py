@@ -11637,6 +11637,92 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         checks.equal(_held_card("3/1").sku, reverse, "Join again gives it the product of the new finish (control)")
         checks.ok(not listed(run_dir), "and it then stands on no list", text)
 
+    # A LISTING THAT THE NEW CLAIM DISAGREES WITH IS NOT GIVEN BACK, by a join, a send or a queue refresh.
+    # SV09 holds one Dunsparce 120/159, so the join can find it whatever the set hint or rarity says.
+    def open_question(key: str) -> list:
+        return [e for e in capture_server.do_queues()["review"] if f"{e['box']}/{e['index']}" == key]
+
+    def reasons(key: str) -> list:
+        return [e["reason"] for e in open_question(key)]
+
+    def claim(body: dict) -> None:
+        capture_server.do_put_card(3, 1, {**body, "cid": cid_at(3, 1)})
+
+    def send(run_dir) -> tuple:
+        with quiet() as said:
+            code = cli_entry.main(["emit", str(run_dir)])
+        return code, said.getvalue()
+
+    for label, wrong in (("another set", {"set_hint": "SV08"}), ("another rarity", {"rarity_claim": ["Rare"]})):
+        with isolated_home():
+            run_dir = waiting_run()
+            join(run_dir)
+            claim(wrong)
+            checks.equal(_held_card("3/1").sku, None, f"{label}: the card lost its product (control)")
+            listing = (open_question("3/1") or [{}])[0].get("listing_off") or {}
+            checks.equal(
+                (listing.get("set"), listing.get("rarity"), listing.get("condition")),
+                ("SV09: Journey Together", "Common", "Near Mint"),
+                f"{label}: Review is told which listing came off",
+            )
+            _code, text = send(run_dir)
+            checks.equal(_held_card("3/1").sku, None, f"{label}: a send before a join does not give it back")
+            _bound, text = join(run_dir)
+            checks.equal(_held_card("3/1").sku, None, f"{label}: a join does not give it back")
+            entry = (open_question("3/1") or [{}])[0]
+            checks.equal(
+                (entry.get("reason"), entry.get("candidates")), ("claim_changed", []),
+                f"{label}: it stays in Review with no row offered",
+            )
+            with quiet() as said:
+                code = cli_entry.main(["queue", "refresh", "--write"])
+            checks.equal(code, 0, f"{label}: the queue refresh runs (control)")
+            checks.equal(
+                (_held_card("3/1").sku, reasons("3/1")), (None, ["claim_changed"]),
+                f"{label}: a queue refresh leaves it in Review", said.getvalue(),
+            )
+            code, text = send(run_dir)
+            checks.equal(
+                (code, _held_card("3/1").sku), (0, None),
+                f"{label}: after the join a send goes through and leaves the card out", text,
+            )
+
+    # A SECOND CORRECTION ADDS ITS CLAIMS TO THE FIRST ONE'S, and claims that agree end it.
+    with isolated_home():
+        run_dir = waiting_run()
+        join(run_dir)
+        claim({"set_hint": "SV08"})
+        claim({"rarity_claim": ["Rare"]})
+        claim({"set_hint": "SV09"})
+        join(run_dir)
+        checks.equal(_held_card("3/1").sku, None, "the set put right, the wrong rarity still keeps the listing off")
+        claim({"rarity_claim": ["Common"]})
+        join(run_dir)
+        checks.equal(_held_card("3/1").sku, normal, "with both claims agreeing, a join gives the product (control)")
+
+    # A QUESTION THAT A PERSON CLOSED EARLIER OPENS AGAIN, save on a card that is stood down.
+    for label, stood in (("a closed question", None), ("a stood-down card", "not_listing")):
+        with isolated_home():
+            run_dir = waiting_run()
+            join(run_dir)
+            with Store().write() as snapshot:
+                snapshot.review.upsert(resolve.claim_changed_entry(snapshot.inventory.cards["3/1"]))
+                closed = snapshot.review.entries["3/1"]
+                closed.cleared_by_human, closed.stood_down = True, stood
+                snapshot.review.entries["3/1"] = closed
+            checks.equal(reasons("3/1"), [], f"{label}: no open question before the correction (control)")
+            claim({"set_hint": "SV08"})
+            checks.equal(_held_card("3/1").sku, None, f"{label}: the card lost its product (control)")
+            if stood is None:
+                checks.equal(reasons("3/1"), ["claim_changed"], f"{label}: the card stands in Review again")
+                continue
+            checks.equal(
+                (reasons("3/1"), _marked_stood_down(3)), ([], ["3/1"]), f"{label}: it stays stood down (control)"
+            )
+            capture_server.do_review_stand_down(3, 1, {"undo": True, "cid": cid_at(3, 1)})
+            join(run_dir)
+            checks.equal(_held_card("3/1").sku, None, f"{label}: brought back, a join does not give the listing back")
+
     # A SEND THAT MATCHES THE NEW CLAIM ENDS IT TOO, with no join in between: a send of one run, and of two.
     for label, count in (("a send of one run", 1), ("a send of two runs", 2)):
         with isolated_home():
@@ -12064,6 +12150,25 @@ def check_paid_collect_by_place_asks_the_photograph(checks: Checks) -> None:
             _said_text(said),
         )
         checks.equal(_name_at("3/1"), "Pikachu", "the place whose digest matches takes its answer (control)")
+
+    # EVERY PLACE REFUSED: the run has no card to join, so it is finished and says that no card was written.
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.during[1] = _drop_the_line
+        _press_box(client)
+        run = runs.latest()
+        run.set(sent_cards=None)
+        _release_claims()
+        said = []
+        _press_box(client, bare=True, said=said, extra=("--run-dir", str(run.directory)))
+        checks.equal(sorted(_saved_rows("no_card")), ["3/1", "3/2"], "no answer is written to a card (control)")
+        summary = pipeline_routes._summary(run.directory)
+        checks.equal(
+            (summary.get("phase"), summary.get("nothing_to_join"), summary.get("nothing_written")),
+            ("done", True, True),
+            "the run is finished, and says that no card was written",
+        )
 
 
 def check_paid_gone_card_line_says_what_happened(checks: Checks) -> None:
