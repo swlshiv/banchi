@@ -1677,7 +1677,7 @@ class Listing:
             self.pushed_at, self.first_reading, self.later_sends = self.at, reading, []
         elif copies > 0:
             seen, read = reading
-            self.later_sends = [*self.later_sends, [self.at, int(copies), send, seen + int(self.held_copies), read]]
+            self.later_sends = [*self.later_sends, [self.at, int(copies), send, seen, read]]
         return value
 
     def land(self, copies: int) -> int:
