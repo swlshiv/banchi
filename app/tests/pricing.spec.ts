@@ -9454,14 +9454,25 @@ test('send tiles: the bar holds its height from first paint to the loaded workli
   ).toBeLessThanOrEqual(1)
 })
 
-for (const width of [1440, 820]) {
+/* At 1280 the figures are large, so the bar's line of counts takes two lines there. */
+for (const width of [1440, 1280, 820]) {
   test(`send tiles: at ${width} the bar ends above the list, and no tile covers a row`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     const sleeper = heldRow(1)
+    const dear = width === 1280 ? Array.from({ length: 40 }, (_, i) => pricedRow(10 + i)) : []
     await open(page, {
-      skus: [pricedRow(1), pricedRow(2), unpricedRow(1), sleeper],
-      decisions: { rule: 'match', basis: 'market', overrides: holding([sleeper]) },
+      skus: [pricedRow(1), pricedRow(2), unpricedRow(1), ...dear, sleeper],
+      ...(width === 1280 ? { live: ONE_LIST_LIVE } : {}),
+      decisions: { rule: 'match', basis: 'market', overrides: { ...holding([sleeper]), ...Object.fromEntries(dear.map((row) => [row.sku, '99999.00'])) } },
     })
+    if (width === 1280) {
+      const parts = page.locator('.pricing-figures-parts')
+      const lines = Math.round(await parts.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
+      expect(lines, `PRECONDITION: the line of counts takes two lines: ${await parts.innerText()}`).toBeGreaterThanOrEqual(2)
+      const field = (await page.locator('.pricing-row').first().getByRole('textbox', { name: /^Price for / }).boundingBox())!
+      expect(field.y + field.height, 'the first price box is on the first screen, 900 high').toBeLessThanOrEqual(0)
+      return
+    }
     const bar = await page.locator('.pricing-bar').boundingBox()
     const list = await page.locator('.pricing-group').first().boundingBox()
     const row = await page.locator('.pricing-row').first().boundingBox()
