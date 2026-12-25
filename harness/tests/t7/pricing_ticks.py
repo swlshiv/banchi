@@ -51,11 +51,13 @@ from harness.tests.t7.one_list_wire import (  # noqa: E402
     _outcome,
     _past_cap_row,
     _past_cap_world,
+    _rows,
     _seed_send_suggestions,
     _set_listing,
     _write_live,
 )
 from harness.tests.t7.send_markdown import _case, _live_export_priced, _seed_sync, send_portal  # noqa: E402
+from pipeline import corpus  # noqa: E402
 from server import capture_server, pipeline_routes, send_routes  # noqa: E402
 from store import files  # noqa: E402
 
@@ -517,6 +519,36 @@ def check_send_ticked_flag_needs_a_kept_tick(checks: Checks) -> None:
             outcome = _outcome(lambda: send_routes.do_send({"runs": [], "confirm": True, "prices": [_past_cap_row(ticked=True)]}))
             checks.equal(outcome[0], "answered",
                          "with the server's tick kept, the ticked past-cap row is answered, not refused")
+
+    # AN UNTICK PRESSED IN A SECOND TAB. The first tab still shows the tick and sends the row. Inside the cap,
+    # so the cap cannot stop it: the row sits in Needs you by the value line, or in Suggested.
+    for label, value_line, group, then, flag, sent in (
+        ("a Needs you row unticked in a second tab", "2.00", NEEDS_YOU, "untick", {"ticked": True}, False),
+        ("a Needs you row whose tick the store dropped", "2.00", NEEDS_YOU, "drop", {"ticked": True}, False),
+        ("a Suggested row unticked in a second tab", None, SUGGESTED, "untick", {}, False),
+        ("control: a Needs you row whose tick the store keeps", "2.00", NEEDS_YOU, "keep", {"ticked": True}, True),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal, _served() as port:
+            _seed_sync()
+            with _case(checks, f"send: {label}"):
+                _one_copy_live(checks, portal)
+                _seed_send_suggestions()
+                _only_live_export({DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1}, {DUNSPARCE_SKU: "2.50", ARTICUNO_SKU: "22.03"})
+                if value_line is not None:
+                    book = corpus.Corpus.read()
+                    book.value_line = value_line
+                    book.write()
+                checks.equal(_wire_row(port, DUNSPARCE_SKU).get("group"), group,
+                             f"control ({label}): the row is in {group}")
+                _press(port, {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": group}})
+                if then == "drop":
+                    _press(port, drop=[DUNSPARCE_SKU])
+                elif then == "untick":
+                    _press(port, {DUNSPARCE_SKU: {"price": "2.06", "on": False, "group": group}})
+                row = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested", **flag}
+                _outcome(lambda row=row: send_routes.do_send({"runs": [], "confirm": True, "prices": [row]}), any_error=True)
+                checks.equal(DUNSPARCE_SKU in _rows(portal), sent,
+                             f"{label}: its price {'reaches' if sent else 'does not reach'} TCGplayer")
 
 
 def check_send_drops_a_tick_whose_suggestion_is_gone(checks: Checks) -> None:
