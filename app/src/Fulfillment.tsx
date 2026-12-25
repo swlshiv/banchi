@@ -937,7 +937,6 @@ function failureWords(why: Why, at: SaleFace, onCard: boolean, searching = false
       return `${what} Clear the search to see if the card is still needed. If not, put it back where you found it.`
     }
     /* The words stay after he presses Pull, and then there is no Pull to name. */
-    if (at !== 'pull') return what
     return `${what} If the card is still on Cards to Pull, press Pull. If not, put it back where you found it.`
   }
   if (at === 'unread' || at === 'failed') return what
