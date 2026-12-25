@@ -129,6 +129,10 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
       return 'A quantity on this list could not be read, so nothing was sent.'
     case 'take_back_not_yet':
       return 'Not yet. Banchi checks TCGplayer first.'
+    case 'already_taken_back':
+      return 'These copies are already back.'
+    case 'partly_taken_back':
+      return 'Some of these copies are already back.'
     case 'write_refused':
       return 'The file could not be written, so nothing was sent.'
     case PRICES_LOST_CODE:
@@ -936,40 +940,80 @@ function MissingList({ send, kept = [] }: { readonly send: SendSummary; readonly
 
 /* ------------------------------------------------- the orders: copies sold, and copies that wait */
 
-/** The cards a Take Back left short, by why: not judged yet, or offered on another receipt first. */
+/** The cards a Take Back press left short that no send offers now. One another send takes first
+ *  stays, since its sentence says so. */
+function stillShort(send: SendSummary, sends: readonly SendSummary[]): MissingRows {
+  if (send.taken_back_at !== null) return []
+  const offered = new Set([send, ...sends].flatMap((one) => (one.offered ?? []).map((card) => card.sku)))
+  return (send.check?.missing ?? []).filter((row) => row.offered_elsewhere === true || !offered.has(row.sku))
+}
+
+/** Those cards by why: not judged yet, or offered on another receipt first. EACH SENTENCE COUNTS
+ *  ITS OWN CARDS: with no count it reads as if the copies just moved had not moved. */
 function NotTakenBack({ left }: { readonly left: MissingRows }) {
   const unjudged = left.filter((row) => row.offered_elsewhere !== true)
   const elsewhere = left.filter((row) => row.offered_elsewhere === true)
+  const are = (rows: MissingRows) => (rows.length === 1 ? 'is' : 'are')
+  const them = (rows: MissingRows) => (rows.length === 1 ? 'it' : 'them')
   return (
     <>
       {unjudged.length === 0 ? null : (
         <>
-          Not taken back yet. Banchi offers Take Back again once it can tell.
-          <NameList rows={unjudged} />
+          {count(unjudged.length, 'card', 'cards')} {are(unjudged)} not taken back yet. Banchi offers Take Back for {them(unjudged)} again once it can tell.
+          <NameList label="Cards Not Taken Back" rows={unjudged} />
         </>
       )}
       {elsewhere.length === 0 ? null : (
         <>
-          {unjudged.length === 0 ? null : ' '}
-          Not taken back yet. Another send offers Take Back for {elsewhere.length === 1 ? 'this card' : 'these cards'} first.
-          <NameList rows={elsewhere} />
+          {unjudged.length === 0 ? count(elsewhere.length, 'card', 'cards') : ` ${count(elsewhere.length, 'more card', 'more cards')}`} {are(elsewhere)} not taken back yet. Another send
+          offers Take Back for {them(elsewhere)} first.
+          <NameList label="Cards Another Send Offers" rows={elsewhere} />
         </>
       )}
     </>
   )
 }
 
-/** ONE ROW A CARD: a card's name holds commas, so a joined list reads as more cards. */
-function NameList({ rows }: { readonly rows: MissingRows }) {
+/** EVERY CARD, ONE ROW EACH, in a box that scrolls: a card named nowhere cannot be found, and a
+ *  name holds commas, so a joined list reads as more cards. */
+function NameList({ label, rows }: { readonly label: string; readonly rows: readonly { sku: string; name: string; figure?: string }[] }) {
   return (
-    <ul className="send-names">
-      {rows.slice(0, 6).map((row) => (
-        <li key={row.sku}>
-          <span className="send-name">{row.name || row.sku}</span>
-        </li>
-      ))}
-      {rows.length > 6 ? <li className="send-more">and {rows.length - 6} more</li> : null}
-    </ul>
+    <div className="send-names-all" role="region" aria-label={label} tabIndex={0}>
+      <ul className="send-names">
+        {rows.map((row) => (
+          <li key={row.sku}>
+            <span className="send-name">{row.name || row.sku}</span>
+            {row.figure === undefined ? null : <span className="send-figure">{row.figure}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** The copies Take Back would move that this receipt's own short rows do not account for. They are
+ *  short on another send of the same card, and this receipt is the one that offers them. */
+function otherSendCopies(send: SendSummary): { sku: string; name: string; copies: number }[] {
+  if (send.takeable === 0) return []
+  return (send.offered ?? []).flatMap((card) => {
+    const own = send.check?.missing.find((row) => row.sku === card.sku)
+    const copies = card.copies - (own === undefined ? 0 : own.sent - own.found)
+    return copies > 0 ? [{ sku: card.sku, name: card.name, copies }] : []
+  })
+}
+
+const copiesIn = (rows: readonly { copies: number }[]): number => rows.reduce((sum, row) => sum + row.copies, 0)
+
+function OtherSendShort({ send }: { readonly send: SendSummary }) {
+  const rows = otherSendCopies(send)
+  if (rows.length === 0) return null
+  const n = copiesIn(rows)
+  return (
+    <>
+      {' '}
+      {count(n, 'copy', 'copies')} from another send {n === 1 ? 'is' : 'are'} not at TCGplayer.
+      <NameList label="Cards Short From Another Send" rows={rows.map((row) => ({ ...row, figure: count(row.copies, 'copy', 'copies') }))} />
+    </>
   )
 }
 
@@ -1003,10 +1047,12 @@ function waitSays(send: SendSummary, fetched: OrderFetch | undefined): string | 
   const waits = send.awaiting_order_read === true
   if (fetched?.phase === 'done') {
     if (!waits) {
+      /* Another send's short copies have their own sentence and rows (`OtherSendShort`). */
+      const own = send.takeable - copiesIn(otherSendCopies(send))
       const found =
-        send.takeable > 0
-          ? ` ${count(send.takeable, 'copy', 'copies')} ${send.takeable === 1 ? 'is' : 'are'} not at TCGplayer.`
-          : send.state === 'checked'
+        own > 0
+          ? ` ${count(own, 'copy', 'copies')} ${own === 1 ? 'is' : 'are'} not at TCGplayer.`
+          : send.takeable === 0 && send.state === 'checked'
             ? ' No copy is missing.'
             : ''
       return `Orders fetched ${atClockTime(fetched.at)}.${found}`
@@ -1245,14 +1291,19 @@ function TakenBackWarning({
      away: only Dismiss takes it off the card, as round 4 ruled. */
   const [open, setOpen] = useState(false)
   if (send.warning === null) return null
-  const line =
-    send.warning === 'staged'
+  /* A DOWNLOADED FILE DRAWN FROM `staged` CARRIES BOTH DANGERS: the file is still on the Mac, and
+     what was uploaded from it may still wait in Staged. */
+  const stagedFile = send.warning === 'staged' && send.kind === 'download'
+  const line = stagedFile
+    ? 'Do not upload or publish the file.'
+    : send.warning === 'staged'
       ? 'Do not publish the upload.'
       : send.warning === 'rolled_back'
         ? 'Check the Staged list.'
         : 'Do not upload the old file.'
   /* NO TIME WHILE THE RECEIPT STILL HOLDS SOME COPIES: only those taken back are on the list. */
   const partly = send.taken_back_at === null
+  const back = `${partly ? 'Some of its' : 'Its'} copies are back on the list.`
   const head =
     send.warning === 'rolled_back'
       ? `Upload rolled back at ${clockTime(send.taken_back_at)}.`
@@ -1277,13 +1328,15 @@ function TakenBackWarning({
         <IconButton icon="x" label="Dismiss" busy={dismissing} disabled={dismissing} onClick={() => dismiss(send.stamp)} />
       }
     >
-      {send.warning === 'staged'
-        ? STAGED_WARNING
-        : send.warning === 'rolled_back'
-          ? /* A ROLLBACK'S ANSWER IS NOT PROOF (round 6, S4): TCGplayer said the upload is gone,
-               and nothing here has seen that proved, so the upload MAY still wait there. */
-            STAGED_WARNING
-          : `Do not upload the file written at ${clockTime(send.at)}. ${partly ? 'Some of its' : 'Its'} copies are back on the list.`}
+      {stagedFile
+        ? `Do not upload the file written at ${clockTime(send.at)}. If it still waits in TCGplayer’s Staged list, do not publish it there. ${back}`
+        : send.warning === 'staged'
+          ? STAGED_WARNING
+          : send.warning === 'rolled_back'
+            ? /* A ROLLBACK'S ANSWER IS NOT PROOF: TCGplayer said the upload is gone, and nothing
+                 here has seen that proved, so the upload MAY still wait there. */
+              STAGED_WARNING
+            : `Do not upload the file written at ${clockTime(send.at)}. ${back}`}
     </Notice>
   )
 }
@@ -1394,9 +1447,7 @@ function SendStanding({
           }
         >
           {foundLine(send)} at TCGplayer {atClockTime(send.checked_at)}.
-          {send.takeable > 0 && fetched === undefined
-            ? ` ${count(send.takeable, 'copy', 'copies')} of these cards ${send.takeable === 1 ? 'is' : 'are'} not at TCGplayer.`
-            : null}
+          <OtherSendShort send={send} />
           <StagedWarning send={send} />
           {fetched === undefined ? null : (
             <>
@@ -1433,6 +1484,7 @@ function SendStanding({
           )}
           <StagedWarning send={send} />
           <MissingList send={send} kept={fetched?.rows} />
+          <OtherSendShort send={send} />
           <PriceMisses send={send} />
           {orderStep ? <WaitLine says={says} unread={unread} failed={failed} /> : null}
         </Notice>
@@ -1561,8 +1613,9 @@ export function SendCard({
   const [moreOpen, setMoreOpen] = useState(false)
   const [split, setSplit] = useState(false)
   const [takingBack, setTakingBack] = useState(false)
-  /* WHAT THE LAST TAKE BACK MOVED, by the server's own count, and the cards it could not move yet. */
-  const [tookBack, setTookBack] = useState<{ readonly moved: number; readonly left: MissingRows } | null>(null)
+  /* WHAT THE LAST TAKE BACK MOVED, by the server's own count, and the receipt it answered with.
+     `before` is the status read the card held then, which does not know of the press yet. */
+  const [tookBack, setTookBack] = useState<{ readonly moved: number; readonly answer: SendSummary; readonly before: unknown } | null>(null)
   /* THE RECEIPTS PAST THE NEWEST THREE, behind one press. */
   const [olderOpen, setOlderOpen] = useState(false)
   const [dismissing, setDismissing] = useState(false)
@@ -1793,8 +1846,7 @@ export function SendCard({
     setUndoFailure(null)
     try {
       const { send, moved } = await takeBackSend(stamp)
-      const left = send.taken_back_at === null ? (send.check?.missing ?? []) : []
-      setTookBack({ moved, left })
+      setTookBack({ moved, answer: send, before: liveState().status })
       /* A CARD TAKEN BACK LEAVES THE ROWS A FETCH KEPT DRAWN: kept, it would read as found. */
       setFetches((was) => {
         const one = was[stamp]
@@ -1805,7 +1857,8 @@ export function SendCard({
       onSent()
     } catch (err) {
       const failed = describeFailure(err)
-      setUndoFailure({ title: failed.code === 'take_back_not_yet' ? refusalTitle(failed.code) : 'Banchi could not take these copies back.', failure: failed })
+      const named = ['take_back_not_yet', 'already_taken_back', 'partly_taken_back'].includes(failed.code)
+      setUndoFailure({ title: named ? refusalTitle(failed.code) : 'Banchi could not take these copies back.', failure: failed })
     } finally {
       setTakingBack(false)
       /* THE ANSWER IS SAID ABOVE THE RECEIPTS, so the older ones close off it. */
@@ -1919,6 +1972,11 @@ export function SendCard({
       void refreshLive()
     }
   }
+
+  /* WHAT THE TAKE BACK LEFT IS READ FROM THE NEWEST STATUS, never kept from the press's answer: a
+     later read may offer those cards on a receipt, or find them. The answer stands until then. */
+  const readSince = tookBack === null || live.status === tookBack.before ? [] : (live.status?.sends ?? [])
+  const short = tookBack === null ? [] : stillShort(readSince.find((send) => send.stamp === tookBack.answer.stamp) ?? tookBack.answer, readSince)
 
   return (
     <div className="send-card">
@@ -2068,17 +2126,13 @@ export function SendCard({
 
       {tookBack === null ? null : (
         <Notice
-          tone="ok"
+          tone={short.length === 0 ? 'ok' : 'warn'}
           compact
           className="send-standing send-took-back"
           title={`${count(tookBack.moved, 'copy', 'copies')} back on the list`}
           action={<IconButton icon="x" label="Close" onClick={() => setTookBack(null)} />}
         >
-          {tookBack.left.length === 0 ? (
-            `The next send offers ${tookBack.moved === 1 ? 'it' : 'them'}.`
-          ) : (
-            <NotTakenBack left={tookBack.left} />
-          )}
+          {short.length === 0 ? `The next send offers ${tookBack.moved === 1 ? 'it' : 'them'}.` : <NotTakenBack left={short} />}
         </Notice>
       )}
 

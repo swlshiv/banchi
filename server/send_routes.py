@@ -790,6 +790,9 @@ def _warning(record: dict) -> Optional[str]:
                      upload until the owner's own first test shows it, so the owner checks the
                      Staged list.
 
+    A downloaded file whose copies Take Back drew from `staged` reads `staged`, and the card
+    says both: do not upload the file, and do not publish it there.
+
     A press that failed before any upload was opened has none: nothing can wait at TCGplayer.
     A receipt with only some copies taken back (`taken_back`) warns as a whole one does: those
     copies are on the list again.
@@ -855,6 +858,11 @@ def _summary(
         # THE COPIES THIS PRESS TOOK OFF TCGPLAYER for held cards (D100, the owner's ruling).
         "taken_off": sum((record.get("taken_off") or {}).values()),
         "takeable": sum(offer.values()),
+        # THE CARDS THOSE COPIES ARE: a receipt may offer copies of a card it reads as all found.
+        "offered": [
+            {"sku": sku, "name": (record.get("names") or {}).get(sku, ""), "copies": copies}
+            for sku, copies in sorted(offer.items())
+        ],
         # THE COPIES SOLD AND SHIPPED WITH NO PULL HERE, counted as sold, and the orders they are on.
         "sold_unpulled": sum(row["copies"] for row in judged.shipped),
         "sold_unpulled_orders": list(judged.shipped),
@@ -2454,39 +2462,7 @@ def do_take_back(stamp: str, payload: dict) -> dict:
     judged = _judge(stamp, record, _reading())
     offer = judged.offer
     if not offer:
-        # A CARD STILL SHOWING AN OLDER COUNT may press for copies that are already back. Say that
-        # first: what is held now is only the rest of the send.
-        back = sum((record.get("taken_back") or {}).values())
-        if judged.held and back:
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT,
-                "not_takeable",
-                f"{back} {'copy of this send was' if back == 1 else 'copies of this send were'} "
-                "already taken back. Banchi cannot tell yet about the others. Check what is live, "
-                "or sync orders. Nothing changed.",
-            )
-        if judged.held:
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT,
-                "take_back_held",
-                "Banchi cannot tell yet whether these copies reached TCGplayer: the live reading "
-                "or the order sync is too old to judge on. Check what is live, or sync orders, "
-                "and try again. Nothing changed.",
-            )
-        if not record.get("taken_back_at") and not _take_back_ready(record):
-            wait = _take_back_after(record)
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT,
-                "take_back_not_yet",
-                f"These copies can be taken back once Banchi has checked what is live after "
-                f"{clock(wait) if wait else 'the wait'}. Nothing changed.",
-            )
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "not_takeable",
-            "No copy of this send is known to be missing, or it was already taken back. "
-            "Nothing changed.",
-        )
+        raise _nothing_to_take(record, judged.held)
     if not bool(payload.get("confirm")):
         raise PipelineRefusal(
             HTTPStatus.BAD_REQUEST,
@@ -2500,7 +2476,8 @@ def do_take_back(stamp: str, payload: dict) -> dict:
         record = _read(directory)
         # THE FIGURE IS READ AGAIN INSIDE THE WRITE: a reading that landed since the screen's
         # own moves only what is missing now, never the copies the screen showed.
-        offer = _judge(stamp, record, _reading(writable)).offer
+        judged = _judge(stamp, record, _reading(writable))
+        offer = judged.offer
         if offer:
             moved = _take_out(writable, offer, record)
             writable.send_claims.release(stamp, "taken_back")
@@ -2521,12 +2498,51 @@ def do_take_back(stamp: str, payload: dict) -> dict:
             # sent twice, and the owner reads the receipt and presses nothing more.
             _write(directory, record)
     if not offer:
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "not_takeable",
-            "These copies were already taken back. Nothing changed.",
-        )
+        raise _nothing_to_take(record, judged.held)
     return {"send": _summary(stamp, record, store_clock.now(), _held_stamps()), "moved": moved}
+
+
+def _nothing_to_take(record: dict, held: bool) -> PipelineRefusal:
+    """Why Take Back moves nothing on this receipt. COPIES ALREADY BACK ARE SAID FIRST, with their
+    own code: a card still showing an older count may press for them again."""
+    if record.get("taken_back_at"):
+        return PipelineRefusal(
+            HTTPStatus.CONFLICT, "already_taken_back", "These copies were already taken back. Nothing changed."
+        )
+    back = sum((record.get("taken_back") or {}).values())
+    if back:
+        rest = (
+            "Banchi cannot tell yet about the others. Check what is live, or sync orders."
+            if held
+            else "No other copy of this send is known to be missing."
+        )
+        return PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "partly_taken_back",
+            f"{back} {'copy of this send was' if back == 1 else 'copies of this send were'} "
+            f"already taken back. {rest} Nothing changed.",
+        )
+    if held:
+        return PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "take_back_held",
+            "Banchi cannot tell yet whether these copies reached TCGplayer: the live reading "
+            "or the order sync is too old to judge on. Check what is live, or sync orders, "
+            "and try again. Nothing changed.",
+        )
+    if not _take_back_ready(record):
+        wait = _take_back_after(record)
+        return PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "take_back_not_yet",
+            f"These copies can be taken back once Banchi has checked what is live after "
+            f"{clock(wait) if wait else 'the wait'}. Nothing changed.",
+        )
+    return PipelineRefusal(
+        HTTPStatus.CONFLICT,
+        "not_takeable",
+        "No copy of this send is known to be missing. Nothing changed.",
+    )
 
 
 def _take_out(writable, offer: Dict[str, int], record: dict) -> int:

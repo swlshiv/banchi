@@ -102,6 +102,19 @@
   color: var(--bn-ink-3);
 }
 
+/* ON A RECEIPT'S TINT the muted ink falls under 4.5:1 in dark, so both take the notice's own color.
+   The owed line's rows are in a list that floats on the surface, where the muted ink reads. */
+.send-standing:not(.send-owed) :is(.send-figure, .send-more) {
+  color: inherit;
+}
+
+/* EVERY CARD OF A LIST IS NAMED, in a box that scrolls, so the sticky bar stays short. */
+.send-names-all {
+  max-height: min(24vh, 12rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* ON A PHONE ONLY THE PRESS STAYS ON THE FIRST LINE (UX-007). The two quiet doors take the
    whole width beneath it, so the send is never pushed off the line by its siblings. */
 .send-more-press {
@@ -247,14 +260,23 @@
   display: none;
 }
 
-/* THE OLDER RECEIPTS OPEN UPWARD: their press is at the foot of a sticky bar, where a list below it
-   can run past the window and never be scrolled to. */
+/* THE OLDER RECEIPTS OPEN BELOW THEIR PRESS, over the worklist: above it they would cover the drawn
+   receipts' presses. The bar is sticky, so the list is no taller than a stuck bar leaves of the window,
+   and a bar too tall to leave 8rem takes the list up by the shortfall, where it can still be reached. */
 .send-older-list {
   display: grid;
   align-content: start;
   gap: var(--bn-2);
-  inset: auto 0 100% 0;
-  margin: 0 0 var(--bn-1);
+  top: calc(100% - max(0px, var(--pricing-bar-h, 0px) + 8rem - 100vh));
+  max-height: min(40vh, 360px, max(8rem, 100vh - var(--pricing-bar-h, 0px)));
+}
+/* A PHONE'S BAR IS PINNED TO THE BOTTOM (`Pricing.css`), so there the list opens upward. */
+@media (max-width: 639px) {
+  .send-older-list {
+    inset: auto 0 100% 0;
+    margin: 0 0 var(--bn-1);
+    max-height: min(40vh, 360px);
+  }
 }
 
 /* The toggle's two labels share one box, so the wider sets the width in both states. */
