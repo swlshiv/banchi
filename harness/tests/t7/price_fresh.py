@@ -61,7 +61,7 @@ from harness.tests.t7.common import (
     write_export,
 )
 from harness.tests.t7.send_markdown import _markdown_dir, send_portal, synced_home
-from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, tcgcsv
+from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, routing, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import clock, files, master
 from store.readings import KIND_RUN, Reading, Source, _source_key
@@ -1429,6 +1429,120 @@ def check_refused_refresh_sends_nothing(checks: Checks) -> None:
         checks.equal(len(calls), 0, "2c. before the refresh, which would join the run")
         checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2c. so the card is not matched unseen")
         checks.equal(_pushed(portal), [], "2c. and no pricing upload reached TCGplayer")
+
+    _join_answers_a_cleared_claim(checks)
+
+
+def _claim(body: dict) -> None:
+    capture_server.do_put_card(3, 1, {**body, "cid": cid_at(3, 1)})
+
+
+def _waits() -> bool:
+    return "3/1" in resolve.emptied_waiting(Store().read())
+
+
+def _two_sets(path: Path) -> None:
+    """Dunsparce 120/159 in SV08 too, so its number alone names two sets."""
+    source = tcgcsv.read_export(path)
+    copies = [
+        {**row, tcgcsv.SKU_COLUMN: f"9{row[tcgcsv.SKU_COLUMN]}", "Set Name": "SV08: Surging Sparks"}
+        for row in source.rows if row["Number"] == "120/159"
+    ]
+    tcgcsv.write_csv(path, source.header, [*source.rows, *copies])
+
+
+def _number_gone(path: Path) -> None:
+    """The export with no row of the card's number, so a join finds no listing for it."""
+    source = tcgcsv.read_export(path)
+    tcgcsv.write_csv(path, source.header, [row for row in source.rows if row["Number"] != "120/159"])
+
+
+def _join_answers_a_cleared_claim(checks: Checks) -> None:
+    """Case 2d. A join that reads the card answers its cleared claim, whatever it queues the card for.
+
+    The newer export holds the card's number in two sets, or in none, so the join cannot bind it again. A card
+    that never held a set hint keeps the run record's, so two sets queue only the card whose hint was cleared."""
+    cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno", "161", None)]
+    for label, claim, warned, newest, reason in (
+        ("a set hint", {"set_hint": "SV09"}, None, _two_sets, "set_ambiguous"),
+        ("a finish", {"variant": "normal"}, None, _number_gone, "no_catalog_row"),
+        ("a rarity", {"rarity_claim": ["Common"]}, None, _number_gone, "no_catalog_row"),
+        ("a set hint under a standing warning", {"set_hint": "SV09"}, routing.LISTING_DISPUTED, _two_sets, None),
+    ):
+        label = f"2d. {label}"
+        field = next(iter(claim))
+        with send_portal() as portal, synced_home() as home:
+            run = _stale_run(checks, portal, home, cards)
+            _claim(claim)
+            checks.ok(Store().read().inventory.cards["3/1"].sku is not None, f"{label}: the card is bound (control)")
+            if warned is not None:
+                with Store().write() as snapshot:
+                    warning = resolve.claim_changed_entry(snapshot.inventory.cards["3/1"])
+                    warning.reason = warned
+                    warning.read = {"name": "Pikachu", "number": "025", "printed_total": "159"}
+                    snapshot.review.upsert(warning)
+            _claim({field: None})
+            checks.ok(_waits(), f"{label}: the cleared claim waits for a join (control)")
+            table = run.directory / "export.csv"
+            newest(table)
+            command(checks, "join", str(run.directory), "--export", str(table))
+            entry = Store().read().review.entries.get("3/1")
+            checks.equal(
+                None if entry is None else (entry.reason, (entry.claim_off or {}).get("joined")),
+                (warned or reason, True), f"{label}: the question after the join says the claim is answered",
+            )
+            checks.ok(not _waits(), f"{label}: the card waits for no other join")
+            newer = home / "catalog-now.csv"
+            newest(newer)
+            portal["catalog"] = newer.read_bytes()
+            _age(table, 1)
+            with _refresh_spy() as calls:
+                outcome = _send_now(run)
+            checks.ok(outcome[0] == "answer", f"{label}: a send with prices a day old goes", repr(outcome[1:])[:400])
+            checks.equal(len(calls), 1, f"{label}: after it refreshes them")
+            checks.equal(set(_uploaded(portal)), {ARTICUNO_SKU}, f"{label}: with the other card alone")
+            entry = Store().read().review.entries.get("3/1")
+            checks.ok(
+                Store().read().inventory.cards["3/1"].sku is None and entry is not None and not entry.cleared_by_human,
+                f"{label}: and the card is left in Review", repr(entry),
+            )
+
+    # CLEARED AGAIN AFTER THAT JOIN, THE CARD WAITS AGAIN.
+    with send_portal() as portal, synced_home() as home:
+        run = _stale_run(checks, portal, home, cards)
+        _claim({"set_hint": "SV09"})
+        _claim({"set_hint": None})
+        table = run.directory / "export.csv"
+        _two_sets(table)
+        command(checks, "join", str(run.directory), "--export", str(table))
+        checks.ok(not _waits(), "2e. the join answered the cleared claim (control)")
+        _claim({"set_hint": "SV09"})
+        _claim({"set_hint": None})
+        checks.ok(_waits(), "2e. a claim cleared again after the join waits again")
+        _age(table, 1)
+        checks.equal(_refused(_send_now(run))[0], "join_first", "2e. and a send is refused for the join")
+
+    # A CLAIM CHANGED WHILE A JOIN WAS AT WORK IS NOT ANSWERED BY IT.
+    with send_portal() as portal, synced_home() as home:
+        run = _stale_run(checks, portal, home, cards)
+        _claim({"set_hint": "SV09"})
+        _claim({"set_hint": None})
+        table = run.directory / "export.csv"
+        _two_sets(table)
+        real_load = resolve.load
+
+        def load_then_claim(*args, **kwargs):
+            read = real_load(*args, **kwargs)
+            _claim({"rarity_claim": ["Common"]})
+            return read
+
+        with mock.patch.object(resolve, "load", load_then_claim):
+            command(checks, "join", str(run.directory), "--export", str(table))
+        checks.equal(
+            list(Store().read().inventory.cards["3/1"].rarity_claim or []), ["Common"],
+            "2f. the claim changed after the join read the card (control)",
+        )
+        checks.ok(_waits(), "2f. that join does not mark the newer claim as answered")
 
 
 def check_same_day_export_asks_no_refresh(checks: Checks) -> None:
