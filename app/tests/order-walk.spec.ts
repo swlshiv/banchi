@@ -980,7 +980,7 @@ test('one card at two stops with nothing missing draws no strip', async ({ page 
   await expect(page.locator('.orders-strip'), 'the hide rule counts cards, not takes').toHaveCount(0)
 })
 
-test('one card at two stops with 2 missing keeps one thumbnail showing 2, and only the last row says "2 Short", through a sale and its undo', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('one card at two stops with 2 missing keeps one thumbnail showing 2, and only the last row says "2 Short", through a sale and its undo #' + rep, async ({ page }) => {
   // Four wanted, two in the boxes.
   let sold = 0
   const orders = (): OrdersPayload =>
@@ -997,8 +997,9 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
       ],
     )
   const plan = groupedPlan(ONE_AND_ONE)
+  const after = walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 3 }], copies: [groupCopy('a', true)] })] })])
   await open(page, {
-    plan,
+    plan: () => (sold === 0 ? plan : after),
     orders,
     cards: groupedCards(plan),
     onPull: () => {
@@ -1017,6 +1018,10 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
   await expect(page.locator('.orders-strip-missing')).toContainText('2 not in boxes')
   await expect(page.locator(`${STRIP_CARD} .orders-strip-count`), 'one thumbnail, the count of both stops').toHaveText(['2'])
   await shortOnLastOnly('before any sale')
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    await new Promise((done) => setTimeout(done, 3000))
+    await route.fallback()
+  })
 
   await walkLine(page, 1).click()
   await sellInPane(page, 'e')
@@ -1030,6 +1035,7 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
   /* The picked last line folds with Hide Picked: the shortage it carried is still said on the list. */
   await walkLine(page, 1).click()
   await sellInPane(page, 'e')
+  await page.waitForTimeout(8000)
   await expect(pickOf(1), 'control: the last row is picked again').toContainText('Picked')
   /* The toggle is on from the start, and folds the lines picked at the press that turns it on. */
   const hide = page.locator('.orders-walk-tools').getByRole('button', { name: /^Picked/ })
