@@ -46,7 +46,13 @@ const known = (value: string | null | undefined): value is string => value !== n
 const money = (value: string | null | undefined): ReactNode => (known(value) ? <Money value={Number(value)} /> : null)
 
 /** Why one card's price did not go, in the owner's words. Never the server's sentence or code. `inRow` is the price
- *  column of a card's row, which holds two short lines: a reason too long for them is said shorter there. */
+ *  column of a card's row, which holds two short lines. A reason too long for them is said shorter there, with no
+ *  figure but the floor: the price field beside it shows one.
+ *
+ *  A row draws only what the server keeps (`MarkdownTable.stayed`): the prices the file refused
+ *  (`pipeline/reprice.py`) and the ones the send left out (`pipeline/sendguard.py`). `live_moved` stops the whole
+ *  press before there is anything to keep, and `price_cleared` is this screen's own word for one press, so neither
+ *  has row words. */
 export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: string | null, inRow = false): ReactNode {
   switch (row.why) {
     case 'not_live':
@@ -60,23 +66,21 @@ export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floo
     case 'held':
       return inRow ? 'kept off after this read' : 'kept off TCGplayer after this read'
     case 'priced_after':
-      if (!known(row.kept)) return 'priced after this read'
-      return inRow ? <>{money(row.kept)} saved after this read</> : <>priced after this read, {money(row.kept)} kept</>
+      if (inRow || !known(row.kept)) return 'priced after this read'
+      return <>priced after this read, {money(row.kept)} kept</>
     case 'price_cleared':
-      return inRow ? 'saved price cleared' : 'its saved price was cleared after this read'
+      return 'its saved price was cleared after this read'
     case 'earlier_lower':
       return inRow ? 'lower, from an earlier visit' : 'a lower price from an earlier visit'
-    case 'live_moved': {
+    case 'live_moved':
       if (!known(row.live)) return 'TCGplayer changed its price'
-      const now = (
+      return (
         <>
-          {money(row.live)} now{known(row.shown) ? <>, not {money(row.shown)}</> : null}
+          TCGplayer shows {money(row.live)} now{known(row.shown) ? <>, not {money(row.shown)}</> : null}
         </>
       )
-      return inRow ? now : <>TCGplayer shows {now}</>
-    }
     case 'unreadable':
-      return 'the saved price is not a price'
+      return inRow ? 'saved price is not a price' : 'the saved price is not a price'
     case 'duplicate':
       return 'listed twice'
     default:
@@ -143,16 +147,18 @@ export function PressResultLine({
       : wrote
         ? 'The file is written.'
         : 'Nothing was written.'
+  const moved = rows.some((row) => row.why === 'live_moved')
+  /* WHERE MOVED PRICES STOPPED THE WHOLE PRESS nothing went without these cards, so none is called left out. */
+  const stopped = !sent && result.settled !== true && (result.moved === true || moved)
   const rest =
     rows.length === 0 ? null : one !== undefined ? (
       <>
         {' '}
-        <CardName row={one} /> was left out: {why(one, floor)}.
+        <CardName row={one} /> {stopped ? 'will not go' : 'was left out'}: {why(one, floor)}.
       </>
     ) : (
-      ` ${rows.length} cards were left out.`
+      ` ${rows.length} cards ${stopped ? 'will not go' : 'were left out'}.`
     )
-  const moved = rows.some((row) => row.why === 'live_moved')
   return (
     <Notice
       tone={rows.length === 0 && sent && (of === null || took >= of) ? 'ok' : 'warn'}
@@ -331,14 +337,14 @@ function unchangedCount(rows: readonly CheckRow[], sentAt: SentTimes): string {
   const many = sentAt.length > 1
   if (rows.some(shownOther)) {
     const does = rows.length === 1 ? 'does' : 'do'
-    return `${count(rows.length, 'card')} ${does} not show the price sent${at === null ? '' : many ? `, the first ${at}` : ` ${at}`}.`
+    return `${count(rows.length, 'card')} ${does} not show the price sent${at === null ? '' : many ? `, the first sent ${at}` : ` ${at}`}.`
   }
   const prices = count(rows.length, 'price')
   if (at === null) return `${prices} did not change.`
   return many ? `${prices} did not change, the first sent ${at}.` : `${prices} sent ${at} did not change.`
 }
 
-function checkWords(outcome: JoinedOutcome): ReactNode {
+function checkWords(outcome: JoinedOutcome, floor: string): ReactNode {
   const rows = outcome.unchanged
   const one = rows.length === 1 ? rows[0] : undefined
   const left = outcome.left ?? 0
@@ -357,7 +363,7 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
           {one.later === undefined ? sends : null}
           <CardName row={one} />
           {one.later !== undefined ? (
-            <> was left out: {why(one.later, null)}.</>
+            <> was left out: {why(one.later, floor)}.</>
           ) : one.live === null ? (
             ' has no price live.'
           ) : shownOther(one) ? (
@@ -383,7 +389,7 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
   )
 }
 
-function CheckList({ outcome, id, open }: { readonly outcome: JoinedOutcome; readonly id: string; readonly open: boolean }) {
+function CheckList({ outcome, floor, id, open }: { readonly outcome: JoinedOutcome; readonly floor: string; readonly id: string; readonly open: boolean }) {
   return (
     <ul className="send-names send-outcome" id={id} hidden={!open}>
       {outcome.staged ? <li className="send-more">{STAGED_WARNING}</li> : null}
@@ -394,7 +400,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: JoinedOutcome; rea
             {row.name || row.sku}
           </span>
           <span className="send-figure">
-            {row.later !== undefined ? why(row.later, null) : row.live === null ? 'no price live' : shownOther(row) ? <>shows {money(row.live)}</> : known(row.live) ? <>still {money(row.live)}</> : 'did not change'}
+            {row.later !== undefined ? why(row.later, floor) : row.live === null ? 'no price live' : shownOther(row) ? <>shows {money(row.live)}</> : known(row.live) ? <>still {money(row.live)}</> : 'did not change'}
           </span>
         </li>
       ))}
@@ -403,7 +409,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: JoinedOutcome; rea
           <span className="send-name" data-typed>
             {row.name || row.sku}
           </span>
-          <span className="send-figure">{why(row, null)}</span>
+          <span className="send-figure">{why(row, floor)}</span>
         </li>
       ))}
     </ul>
@@ -411,7 +417,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: JoinedOutcome; rea
 }
 
 /** The result on a press row's own line (`.send-unread`), where a timer may draw it without moving a press. */
-export function MarkdownCheckEnd({ check }: { readonly check: ReturnType<typeof useMarkdownCheck> }) {
+export function MarkdownCheckEnd({ check, floor }: { readonly check: ReturnType<typeof useMarkdownCheck>; readonly floor: string }) {
   const outcome = check.outcome
   const cards = useCards(outcome === null ? 0 : listedIn(outcome))
   if (outcome === null) return null
@@ -419,10 +425,10 @@ export function MarkdownCheckEnd({ check }: { readonly check: ReturnType<typeof 
   return (
     <>
       <Icon name={allTook(outcome) ? 'check' : 'alert'} size={16} />
-      <span className="send-why">{checkWords(outcome)}</span>
+      <span className="send-why">{checkWords(outcome, floor)}</span>
       {many ? cards.press : null}
       <IconButton icon="x" label="Dismiss" busy={check.dismissing} disabled={check.dismissing} onClick={check.dismiss} />
-      {many ? <CheckList outcome={outcome} id={cards.id} open={cards.open} /> : null}
+      {many ? <CheckList outcome={outcome} floor={floor} id={cards.id} open={cards.open} /> : null}
     </>
   )
 }
@@ -435,7 +441,7 @@ export function markdownCheckClass(outcome: JoinedOutcome | null): string {
 }
 
 /** The result on the read view's reserved line, where no press row holds it. */
-export function MarkdownCheckLine({ check }: { readonly check: ReturnType<typeof useMarkdownCheck> }) {
+export function MarkdownCheckLine({ check, floor }: { readonly check: ReturnType<typeof useMarkdownCheck>; readonly floor: string }) {
   const outcome = check.outcome
   const cards = useCards(outcome === null ? 0 : listedIn(outcome))
   if (outcome === null) return null
@@ -445,7 +451,7 @@ export function MarkdownCheckLine({ check }: { readonly check: ReturnType<typeof
       tone={allTook(outcome) ? 'ok' : 'warn'}
       compact
       className={many ? 'pricing-send-trouble send-moves' : 'pricing-send-trouble'}
-      title={checkWords(outcome)}
+      title={checkWords(outcome, floor)}
       action={
         <>
           {many ? cards.press : null}
@@ -453,7 +459,7 @@ export function MarkdownCheckLine({ check }: { readonly check: ReturnType<typeof
         </>
       }
     >
-      {many ? <CheckList outcome={outcome} id={cards.id} open={cards.open} /> : undefined}
+      {many ? <CheckList outcome={outcome} floor={floor} id={cards.id} open={cards.open} /> : undefined}
     </Notice>
   )
 }

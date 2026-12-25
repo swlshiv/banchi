@@ -35,8 +35,24 @@
 .send-unread > .send-why .bn-money { line-height: 1; }
 .send-unread > .bn-btn { flex: none; }
 /* WHERE A BLOCK FOLLOWS, the row sits close under the presses and is itself the room before that block, so the bar is
-   short enough to leave the first price box on a screen 900 high. */
+   short. With the test store at rest and a short first row, the first price box then ends on a screen 900 high. A taller
+   first row goes past it, and is reached by a scroll. */
 .send-act:not(:last-child) .send-unread { margin-top: calc(var(--bn-0-5) - var(--bn-2)); margin-bottom: calc(-1 * var(--bn-2)); }
+/* THERE ITS PRESSES STAND CLEAR OF THE SEND PRESS AND OF THE BLOCK UNDER THEM: each is lower than the row and sits at
+   its top, so the bar is no taller for it. A thumb keeps its own height, so on touch the row takes its own room. */
+@media (hover: hover) and (pointer: fine) {
+  @container bn-page (min-width: 900px) {
+    .send-act:not(:last-child) .send-unread > .bn-btn { --btn-h: calc(var(--bn-control-h-sm) - var(--bn-1-5)); margin-block: 0 var(--bn-0-5); }
+    /* The kit sets an icon press's face inline. */
+    .send-act:not(:last-child) .send-unread > .bn-icon-btn { height: var(--btn-h) !important; }
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  @container bn-page (min-width: 900px) {
+    .send-act:not(:last-child) .send-unread { margin-block: calc(-1 * var(--bn-1)) 0; }
+    .send-act:not(:last-child) .send-unread > .bn-btn { margin-block: 0; }
+  }
+}
 /* WHERE THE PAGE IS NARROW the words are set looser, the row holds three of those lines and keeps its own room. */
 @container bn-page (max-width: 899px) {
   .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }

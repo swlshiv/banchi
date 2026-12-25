@@ -4274,6 +4274,19 @@ span.pricing-thumb { cursor: default; }
 .send-act .send-unread > .send-why { line-height: var(--bn-lh-tight); }
 .send-unread > .send-why .bn-money { line-height: 1; }
 .send-act:not(:last-child) .send-unread { margin-top: calc(var(--bn-0-5) - var(--bn-2)); margin-bottom: calc(-1 * var(--bn-2)); }
+/* Its presses stand clear of the Send press and of the block under them, at no height. On touch the row takes room. */
+@media (hover: hover) and (pointer: fine) {
+  @container bn-page (min-width: 900px) {
+    .send-act:not(:last-child) .send-unread > .bn-btn { --btn-h: calc(var(--bn-control-h-sm) - var(--bn-1-5)); margin-block: 0 var(--bn-0-5); }
+    .send-act:not(:last-child) .send-unread > .bn-icon-btn { height: var(--btn-h) !important; }
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  @container bn-page (min-width: 900px) {
+    .send-act:not(:last-child) .send-unread { margin-block: calc(-1 * var(--bn-1)) 0; }
+    .send-act:not(:last-child) .send-unread > .bn-btn { margin-block: 0; }
+  }
+}
 /* A send's reason on a card's row takes two lines under the field. */
 .pricing-stayed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; flex: none; margin-top: calc(-1 * var(--bn-0-5)); line-height: var(--bn-lh-tight); white-space: normal; }
 @container bn-page (max-width: 899px) {
@@ -4538,6 +4551,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   var LEFT_TWO = [['Iono', 'no copy is live now'], ['Roaring Moon ex', 'under the ' + money('$0.49') + ' floor']]
   var REFUSED_TWO = [['Gardevoir ex', 'under the ' + money('$0.49') + ' floor'], ['Iono', 'kept off TCGplayer after this read']]
   var LATER_TWO = [['Iono', 'kept off TCGplayer after this read'], ['Roaring Moon ex', 'priced after this read, ' + money('$6.80') + ' kept']]
+  var KEPT_TWO = [['Iono', 'priced after this read, ' + money('$6.80') + ' kept'], ['Roaring Moon ex', 'under the ' + money('$0.49') + ' floor']]
   var MOVED_TWO = [['Iono', 'TCGplayer shows ' + money('$12.00') + ' now, not ' + money('$11.60')], ['Roaring Moon ex', 'TCGplayer shows ' + money('$5.40') + ' now, not ' + money('$6.55')]]
 
   /* ---- the states ----------------------------------------------------------------------------
@@ -4607,7 +4621,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       today: function () { return shell(readBar({ n: 0, says: 'These prices went live at 2:25 PM. Your next price starts a new read.' })) },
       newText: 'The press\u2019s line again, and the reason on the card\u2019s row. The list holds the full words.', newTags: ['result line', 'reason on the row'],
       rest: function () { return shell(readBar({ n: 0, says: 'These prices went live at 2:25 PM. Your next price starts a new read.' })) },
-      now: function () { return shell(readBar({ n: 0, title: 'TCGplayer took 1 price. 2 cards were left out.', fold: MOVED_TWO, mark: 'new' }), { list: { stayed: { 1: money('$12.00') + ' now, not ' + money('$11.60'), 2: money('$5.40') + ' now, not ' + money('$6.55') } } }) } },
+      now: function () { return shell(readBar({ n: 0, title: 'TCGplayer took 1 price. 2 cards were left out.', fold: KEPT_TWO, mark: 'new' }), { list: { values: { 1: '6.80' }, stayed: { 1: 'priced after this read', 2: 'under the ' + money('$0.49') + ' floor' } } }) } },
 
     { g: '2 The later check', id: 'check-live', tab: 'All live', head: 'Send card: the later check found every price change live',
       why: 'A price change sent without a clear answer is checked after the wait. The result takes its own row under the presses.',

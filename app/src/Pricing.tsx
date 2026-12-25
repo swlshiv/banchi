@@ -4295,7 +4295,7 @@ export function Pricing() {
     ) : reloaded !== null && check.outcome === null ? (
       <PressResultLine result={reloaded} floor={sheet?.floor ?? cut} busy={liveBusy} onReadAgain={readAgain} />
     ) : readView && check.outcome !== null && closed !== 'held' ? (
-      <MarkdownCheckLine check={check} />
+      <MarkdownCheckLine check={check} floor={sheet?.floor ?? cut} />
     ) : null
 
   /* WHAT THE LINE SAYS OF THE READ WHEN NOTHING ELSE TAKES IT. A published read says what TCGplayer took, not what was asked. */
@@ -4423,6 +4423,7 @@ export function Pricing() {
             heldToQueue={rows.some((row) => row.held_to_queue === true)}
             settled={!dirty && !saving && ticksPending === 0}
             pricesRead={pricesRead}
+            floor={sheet?.floor ?? cut}
             onReadPrices={readPricesAgain}
             saveFailed={saveFailed}
             saveUnconfirmed={saveUnconfirmed}
@@ -4459,7 +4460,7 @@ export function Pricing() {
               Read Again
             </Button>
             <UnreadSlot className={markdownCheckClass(check.outcome)}>
-              <MarkdownCheckEnd check={check} />
+              <MarkdownCheckEnd check={check} floor={sheet?.floor ?? cut} />
             </UnreadSlot>
           </div>
         </div>

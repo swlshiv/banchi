@@ -43,7 +43,11 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    never cut.
 4. **Owner words for each reason.** Never `pipeline/reprice.py` `EDIT_SENTENCE` or a server code.
    A card's row holds two lines 112px wide, so a longer reason has row words of its own
-   (`app/src/markdownResult.tsx` `why`). The list and the line keep the full words.
+   (`app/src/markdownResult.tsx` `why`), with no figure but the floor's: the price field beside it
+   shows one. The list and the line keep the full words. A row draws only what the server keeps after
+   a reload: the prices the file refused (`pipeline/reprice.py`) and the ones the send left out
+   (`pipeline/sendguard.py`). A moved price stops the whole press, and a cleared price is the
+   screen's own word for one press, so neither has row words.
 
    | Code | Words in the list | Words on the row, where they differ |
    |---|---|---|
@@ -51,16 +55,17 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    | `already`, `unchanged` | TCGplayer already shows this price | already at this price |
    | `below_floor` | under the $0.49 floor | |
    | held after the read | kept off TCGplayer after this read | kept off after this read |
-   | priced after the read | priced after this read, $6.80 kept | $6.80 saved after this read |
-   | price cleared after the read | its saved price was cleared after this read | saved price cleared |
+   | priced after the read | priced after this read, $6.80 kept | priced after this read |
+   | price cleared after the read | its saved price was cleared after this read | not on a row |
    | `earlier_lower` | a lower price from an earlier visit | lower, from an earlier visit |
-   | `live_moved` | TCGplayer shows $12.00 now, not $11.60 | $12.00 now, not $11.60 |
-   | `unreadable` | the saved price is not a price | |
+   | `live_moved` | TCGplayer shows $12.00 now, not $11.60 | not on a row |
+   | `unreadable` | the saved price is not a price | saved price is not a price |
    | `duplicate` | listed twice | |
    | `not_in_worklist`, `not_this_store` | not in this read | |
 
-   The two lines were worked out from the bundled fonts' letter widths, up to $9,999.99. They were
-   not measured in a browser.
+   With "Not sent: " before them, the widest row words need 100px of the 112px in two lines:
+   "lower, from an earlier visit", and "under the $9,999.99 floor". That is worked out from the
+   bundled fonts' letter widths, rounded to whole pixels, not measured in a browser.
 
 5. **Moved prices offer "Read Again", not a resend.** The server compares a mark-down with the price
    the read showed (`server/send_routes.py` `_markdown_judge`), so a resend from the same read is
@@ -81,8 +86,11 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    Gain: a timer can draw the result without moving a button or a row. Loss: the row is blank at rest.
    A normal notice would push the list. Pick: the reserved row. At 900px of page and wider, where a
    block follows, it sits 2px under the presses and takes the card's gap below it, so it adds 18px
-   to the bar. At 1280x900, with six checked sends on the card, the first price box then ends at 899:
-   a browser read 909 without the 10px this saves, and 899 is that figure less 10, not a new read.
+   to the bar. Its own presses are lower than the row and leave 2px above and below. On touch they
+   keep a thumb's height, and the row takes its own room. The figure here holds for the test store
+   at rest with a short first row: at 1280x900, with six checked sends on the card, the first price
+   box then ends at 899. A browser read 909 without the 10px this saves, and 899 is that figure less
+   10, not a new read. A taller first row goes past 900, and is reached by a scroll.
 9. **On the read's own view, the result takes the reserved line.** With no bar at all (nothing to
    send and nothing owed), the builder swaps it into the read line, as item 12 does. That case is
    not drawn.

@@ -1846,7 +1846,7 @@ function SendStanding({
             )
           }
         >
-          {foundLine(send)} at TCGplayer {atClockTime(send.checked_at)}.
+          {foundLine(send)} at TCGplayer, checked {atClockTime(send.checked_at)}.
           {send.take_lapsed ? ' Any held copies still for sale go with your next send.' : null}
           <OtherSendShort send={send} />
           <StagedWarning send={send} />
@@ -1883,7 +1883,7 @@ function SendStanding({
             'Banchi has not finished checking what TCGplayer holds.'
           ) : (
             <>
-              {foundLine(send)} at TCGplayer {atClockTime(send.checked_at)}.
+              {foundLine(send)} at TCGplayer, checked {atClockTime(send.checked_at)}.
             </>
           )}
           <StagedWarning send={send} />
@@ -1957,6 +1957,7 @@ export function SendCard({
   heldToQueue = false,
   settled,
   pricesRead,
+  floor,
   onReadPrices,
   saveFailed,
   saveUnconfirmed,
@@ -1998,6 +1999,8 @@ export function SendCard({
   readonly settled: boolean
   /** Send and the file are off until the figures are `read`: they would carry a price the screen has not shown. */
   readonly pricesRead: PricesRead
+  /** The store's floor, for the check result's words. */
+  readonly floor: string
   /** Reads the figures again, after a read that failed. */
   readonly onReadPrices: () => void
   /** True when the last save failed. A press refuses rather than sending old prices. */
@@ -2550,7 +2553,7 @@ export function SendCard({
               </Button>
             </>
           ) : (
-            <MarkdownCheckEnd check={check} />
+            <MarkdownCheckEnd check={check} floor={floor} />
           )}
         </UnreadSlot>
       </div>
