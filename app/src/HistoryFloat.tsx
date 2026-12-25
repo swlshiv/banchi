@@ -359,7 +359,7 @@ export function HistoryFloat({
     }
     // A failed history read does not give up height, and a named live price can add a legend line, so the arrival
     // of either is measured again.
-  }, [anchor, wide, historyFailed, liveBeside])
+  }, [anchor, wide, historyFailed])
 
   useEffect(() => {
     if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
@@ -408,7 +408,7 @@ export function HistoryFloat({
         <span>
           <i className="hfloat-sw hfloat-sw-ask" />
           {/* One run of text: split across flex items, the swatch's gap stands where a word space belongs. */}
-          <span>Price you set{liveBeside === null ? null : <>, live <Money value={liveBeside} /></>}</span>
+          {liveBeside === null ? 'Price you set' : 'Price you set,'}{liveBeside === null ? null : <span>live <Money value={liveBeside} /></span>}
         </span>
         <span><i className="hfloat-sw hfloat-sw-sale" />Your sale</span>
         <span><i className="hfloat-sw hfloat-sw-sug" />Suggested</span>

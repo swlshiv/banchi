@@ -1315,14 +1315,20 @@ const linesOf = (boxes: Locator) =>
 
 /* The line draws every price he set, which need not be the price that is live. */
 for (const c of [
-  { what: 'names the live price beside it when the two differ', live: '2.00', asking: '14.00', says: /live \$2\.00/ },
+  { what: 'names the live price beside it when the two differ', live: '2.00', asking: '14.00', says: /Price you set, live \$2\.00/ },
   { what: 'names no second price when the live one is the same', live: '16.50', asking: '14.00', says: null },
-  { what: 'names the live price of a card on no run', live: '2.00', asking: null, says: /live \$2\.00/ },
+  { what: 'names the live price of a card on no run', live: '2.00', asking: null, says: /Price you set, live \$2\.00/ },
   { what: 'names no live price where no read can say one', live: null, asking: '14.00', says: null },
 ]) {
   test(`the card calls its asking line the price you set, and ${c.what}`, async ({ page }) => {
     const history = { ...quarterOf(['2026-08-26', '2026-08-29']), asking_postings: [askingAt('2026-08-20', '14.00'), askingAt('2026-08-28', '16.50')] }
-    await openOver(page, history, '2026-09-04T12:00:00Z', null, null, { live: c.live, asking: c.asking })
+    /* With the price read still out no live price is named, and the card stands above its row. */
+    let unnamed = 0
+    const whileHeld = async () => {
+      await expect(card(page), 'the card does not open above its row').toHaveAttribute('data-placement', 'above')
+      unnamed = (await boxOf(card(page))).height
+    }
+    await openOver(page, history, '2026-09-04T12:00:00Z', null, null, { live: c.live, asking: c.asking, ...(c.says === null ? {} : { whileHeld }) })
     await expect(askingFigure(page), 'the line no longer ends on the last price he set').toHaveText('$16.50')
     const legend = card(page).locator('.hfloat-legend')
     await expect(legend, 'the legend does not call the line the price he set').toContainText('Price you set')
@@ -1331,7 +1337,16 @@ for (const c of [
       await expect(legend, 'the legend names a second price where it has none to name').not.toContainText(/live \$/i)
       /* At 1440, the size `openOver` draws: no room is held for a price that is not named. */
       expect(await linesOf(legend.locator(':scope > span')), 'the legend wraps with no live price to name').toBe(1)
-    } else await expect(legend, 'the card tells another price than the live one without a word').toContainText(c.says)
+      /* The Mac draws these words narrower than CI does, so the room it leaves is what keeps the line whole there. */
+      if (process.platform === 'darwin') {
+        const room = await legend.evaluate((el) => el.getBoundingClientRect().right - Math.max(...[...el.querySelectorAll(':scope > span')].map((s) => s.getBoundingClientRect().right)))
+        expect(room, 'the legend items end too near its edge for the wider fonts of another machine').toBeGreaterThanOrEqual(40)
+      }
+    } else {
+      await expect.soft(legend, 'the card tells another price than the live one without a word, or with no space before it').toContainText(c.says)
+      expect((await boxOf(card(page))).height, 'the named live price brings no second line, so nothing here moves the card').toBeGreaterThan(unnamed)
+      await expect.poll(async () => meets(await boxOf(card(page)), await boxOf(row(page, 1))), { message: 'the card grew over its row' }).toBe(false)
+    }
   })
 }
 
