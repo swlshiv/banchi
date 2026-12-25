@@ -1039,7 +1039,7 @@ export function ReviewQueue() {
     onRetry: () => {
       if (statusRead.failure !== null) retryStatus()
       if (runsRead.failure !== null) retryRuns()
-      if (pendingFailure !== null) setCountTry((n) => n + 1)
+      void setCountTry
     },
   }
 
