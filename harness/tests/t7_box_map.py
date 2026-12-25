@@ -1231,7 +1231,7 @@ def check_delete_keeps_dividers(checks: Checks) -> None:
         except capture_server.BadRequest as caught:
             said = str(caught)
         checks.ok(
-            said is not None and " is moved" in said and "is sold" not in said,
+            said is not None and " was moved" in said and " is moved" not in said and "is sold" not in said,
             "item 3: the renumber refusal says a tombstone moved, never that it sold",
             str(said),
         )
