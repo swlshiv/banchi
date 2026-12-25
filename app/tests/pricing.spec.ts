@@ -3244,6 +3244,13 @@ test('send card, a short send behind a download: its unpulled copies are named o
   await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
   await expect(page.locator('.send-short-check').first(), 'the short send is drawn').toBeVisible()
   await expect(unpulledLine(page, 2), 'and its line is drawn once').toHaveCount(1)
+  /* A SEND ANYWAY PRESS ENDS THE HOLD AND MOVES NO RECEIPT: this one has no other press and is not judged yet. */
+  const receipt = page.locator('.send-card > .send-short-check')
+  await expect(receipt, 'control: the receipt that holds Send is drawn').toHaveCount(1)
+  const anyway = page.getByRole('button', { name: 'Send Anyway', exact: true })
+  await anyway.click()
+  await expect(anyway, 'control: the press unlocked the send').toHaveCount(0)
+  await expect(receipt, 'the receipt stays drawn after its Send Anyway press').toHaveCount(1)
 })
 
 /* ONE FETCH ORDERS PRESS ON A RECEIPT. The receipts read `before` until `POST /orders/fetch` is in the wire, then `after`. */
@@ -13807,8 +13814,11 @@ test('send card: an older send whose cards are not judged yet still names them',
   ]
   await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
   await expect(page.locator('.send-card').getByText('3 of 3 found'), 'control: the newer receipt is drawn').toBeVisible()
-  const more = page.getByRole('button', { name: /^Show \d+ More Sends?$/ })
-  if ((await more.count()) > 0) await more.click()
+  /* It has no press that ends it, so it takes no place on the card, however many are free. */
+  const more = page.getByRole('button', { name: 'Show 1 More Send', exact: true })
+  await expect(more, 'the older send waits behind the press').toBeVisible()
+  await expect(page.locator('.send-card > .send-short-check'), 'and no receipt of it stands on the card').toHaveCount(0)
+  await more.click()
   await expect(page.locator('.send-card').getByText('Wattrel', { exact: true }), 'the older send names its card').toBeVisible()
 })
 

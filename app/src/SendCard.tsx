@@ -2216,7 +2216,7 @@ export function SendCard({
      that holds Send, or held it until a Send Anyway of this visit, so that press moves no receipt.
      The rest open over the screen behind one press. */
   const three = drawnReceipts(open, fetches)
-  const drawn = open.filter((send) => three.includes(send) || send.stamp === blocking?.stamp || passed.includes(send.stamp))
+  const drawn = open.filter((send) => three.includes(send) || send.stamp === blocking?.stamp)
   const behind = open.filter((send) => !drawn.includes(send))
   /* EVERY RECEIPT'S COPIES SOLD AND SHIPPED WITH NO PULL, whatever its age or state, said in one line.
      It stays until those orders are marked. The line's box is held while a Fetch Orders press can
