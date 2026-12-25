@@ -9368,7 +9368,7 @@ def check_send_review_r8(checks: Checks) -> None:
             "`below_floor`, as data",
         )
         checks.equal(
-            [part in opened(refused) for part in ("Articuno", "is under your floor of", "Then press Send again.")],
+            [part in opened(refused) for part in ("Articuno", "is under your floor of", "Then try again.")],
             [True, True, True],
             f"R7-1: the card, the cause and the next step are in the open. Said: {opened(refused)}",
         )
@@ -9390,7 +9390,7 @@ def check_send_review_r8(checks: Checks) -> None:
             "TCGplayer's count as data",
         )
         checks.equal(
-            [part in opened(refused) for part in ("Articuno", "another number of live copies", "Then press Send again.")],
+            [part in opened(refused) for part in ("Articuno", "another number of live copies", "Then try again.")],
             [True, True, True],
             f"R7-3: the card, the cause and the next step are in the open. Said: {opened(refused)}",
         )
@@ -9418,7 +9418,7 @@ def check_send_review_r8(checks: Checks) -> None:
             "R7-4: TWO LIVE COPIES WITH NO PRICE ARE A MOVE THE BUTTON MUST NAME, the safe side",
         )
         checks.equal(
-            [part in opened(refused) for part in ("Articuno", "live copies would move to $19.99", "Then press Send again.")],
+            [part in opened(refused) for part in ("Articuno", "live copies would move to $19.99", "Then try again.")],
             [True, True, True],
             f"R7-4: the card, the cause and the next step are in the open. Said: {opened(refused)}",
         )

@@ -2442,7 +2442,7 @@ test('a live check that cannot run refuses the send, says why, and offers Try ag
 
 /* A REFUSED PRICE NO PRESS CAN SEND AGAIN shows the pricing step's sentence in the open, and the route's own list behind the fold. */
 test('a price refused under the floor names its card, why and what to do in the open', async ({ page }) => {
-  const said = 'Articuno - 161/159 (8608859): its price is under your floor. Type a higher price. Then press Send again.'
+  const said = 'Articuno - 161/159 (8608859): its price is under your floor. Type a higher price. Then try again.'
   const raw = 'Articuno - 161/159: under the floor of the store. Nothing was sent.'
   await open(page, {
     send: () => ({

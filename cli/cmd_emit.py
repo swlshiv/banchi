@@ -882,7 +882,7 @@ def _unsendable(refused, floor) -> PriceRefused:
     return PriceRefused(
         "a price the button named cannot be sent as it stands: "
         + ", ".join(f"{note.sku} ({note.why})" for note in refused),
-        f"{' '.join(said)} Then press Send again.",
+        f"{' '.join(said)} Then try again.",
         ", ".join(unnamed),
     )
 
@@ -909,7 +909,7 @@ def _named_prices(path) -> tuple:
         if len(set(skus)) != len(skus):
             raise PriceRefused(
                 "the named prices name a card twice; each card gets one price",
-                "This list names one card's price twice, so nothing was sent. Reload the list, then press Send again.",
+                "This list names one card's price twice, so nothing was sent. Reload the list, then try again.",
                 ", ".join(f"SKU {sku}" for sku, times in Counter(skus).items() if times > 1),
             )
         prices = {
@@ -931,7 +931,7 @@ def _named_prices(path) -> tuple:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise PriceRefused(
             f"the named prices could not be read: {exc}",
-            "Banchi could not read the prices on this list, so nothing was sent. Reload the list, then press Send again.",
+            "Banchi could not read the prices on this list, so nothing was sent. Reload the list, then try again.",
             str(exc),
         ) from None
 
@@ -947,7 +947,7 @@ def _screen_prices(args, say) -> "corpus.Corpus":
         say(json.dumps({"send_moved": {}}))
         raise PriceRefused(
             "the prices were saved after the screen read them",
-            "Your saved prices changed after this list was read, so nothing was sent. Reload the list, then press Send again.",
+            "Your saved prices changed after this list was read, so nothing was sent. Reload the list, then try again.",
         )
     return book
 
@@ -1315,7 +1315,7 @@ def _suggested_rows(changes, headers) -> list:
                 f"{change.name or change.sku} ({change.sku}) is in a Product Line Banchi does not file "
                 f"({line}), so its suggested price has no file to ride in",
                 f"{who} is in a TCGplayer product line Banchi does not file ({line}), so its new price cannot go "
-                "and nothing was sent. Take its new price off this list, then press Send again. To change the "
+                "and nothing was sent. Take its new price off this list, then try again. To change the "
                 "price, use TCGplayer.",
                 detail,
             )
@@ -1335,11 +1335,11 @@ def _fits_header(name, sku, row, game, headers, what) -> None:
         odd = ", ".join(sorted(set(row) ^ set(target)))
         who, detail = _card_said(name, sku)
         stops, step = (
-            ("its copies cannot be taken off", "Take its copies off at TCGplayer, then press Send again.")
+            ("its copies cannot be taken off", "Take its copies off at TCGplayer, then try again.")
             if what == "take-off"
             else (
                 "its new price cannot go",
-                "Take its new price off this list, then press Send again. To change the price, use TCGplayer.",
+                "Take its new price off this list, then try again. To change the price, use TCGplayer.",
             )
         )
         raise PriceRefused(

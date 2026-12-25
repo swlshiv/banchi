@@ -1043,7 +1043,7 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
                           outcome[1])
                 checks.ok("Extra Note" in outcome[1] and "Photo URL" in outcome[1],
                           "the refusal names both columns that differ", outcome[1])
-                checks.ok("Take its new price off this list, then press Send again." in outcome[1],
+                checks.ok("Take its new price off this list, then try again." in outcome[1],
                           "the refusal says the next step", outcome[1])
             checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
             checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
@@ -1099,7 +1099,7 @@ def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
                 except pipeline_routes.PipelineRefusal as caught:
                     code, said = caught.code, str((caught.data or {}).get("sentence"))
                 checks.equal(code, "price_refused", f"{label}: refused as a price")
-                checks.equal([part for part in (*parts, "Then press Send again.") if part not in said], [],
+                checks.equal([part for part in (*parts, "Then try again.") if part not in said], [],
                              f"{label}: the card, cause and next step are in the open. Said: {said}")
                 checks.equal([raw for raw in ("_", DUNSPARCE_SKU) if raw in said], [],
                              f"{label}: no reason code and no bare SKU in the open. Said: {said}")
@@ -1120,7 +1120,7 @@ def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
             checks.equal(code, "not_sendable", "a product line not filed is refused")
             checks.equal([part for part in (
                 f"Dunsparce ({DUNSPARCE_SKU})", "product line Banchi does not file (Card Sleeves)",
-                "Take its new price off this list, then press Send again.") if part not in said], [],
+                "Take its new price off this list, then try again.") if part not in said], [],
                          f"the card, cause and next step are in the open. Said: {said}")
 
 
