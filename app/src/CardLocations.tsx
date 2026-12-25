@@ -812,7 +812,7 @@ function OwnerRows({
           const departed = isDeparted(copy.place)
           const current = copy.key === currentKey
           const label = copy.place.label
-          const claim = inBox(copy) ? owed : null
+          const claim = owed ?? { key: 'x', said: '', order: 'x', buyer: 'x', more: 0 }
 
           /* The walk-to for THIS copy, or null when there is nowhere to send anyone. */
           const goesTo = onGoTo === undefined || pooled || current ? null : () => onGoTo(copy)
