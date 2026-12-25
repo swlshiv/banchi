@@ -106,7 +106,7 @@ export function toast(input: ToastInput): number {
   const id = nextId++
   const ttlMs = input.ttlMs ?? (input.kind === 'receipt' ? 20000 : input.kind === 'refusal' ? 0 : 5000)
   const next: Toast = { ...input, id, ttlMs }
-  if (panelOnTop !== null) dropFaded()
+  dropFaded()
   toasts = [...toasts, next]
   emit()
   /* Past five standing toasts the oldest fades, like a dismissed one: it never leaves the stack under the others. */
