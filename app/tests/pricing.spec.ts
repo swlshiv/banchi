@@ -13296,7 +13296,10 @@ test('one price: a row with no price at load and no live copy says a typed 0, wi
   await expect(line).toHaveText('Goes with the next send.')
 
   /* A RULE PRESS GIVES THE ROW A FIGURE, so under Needs You it waits for a tick. At a typed 0 it asks for none. */
-  await page.reload()
+  await typed.fill('')
+  await typed.press('Tab')
+  await expect(line, 'precondition: with the typed price gone the row has none again').toHaveAttribute('data-tone', 'warn')
+  await page.keyboard.press('Escape') // the Tab left a history float open over the rule's button
   await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('dialog', { name: 'Pricing rule' }).getByRole('button', { name: 'Market −5%', exact: true }).click()
   await page.keyboard.press('Escape')
