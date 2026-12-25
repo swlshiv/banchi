@@ -889,8 +889,9 @@ def _row(counts: dict) -> str:
     return "{" + ", ".join(f"{k!r}: {v}" for k, v in counts.items() if v) + "}"
 
 
-# `detail=paid` over three keys, measured on the build: equal at S and 2S.
-DETAIL_PAID_SQL = 7
+# `detail=paid` over three keys, measured on the build: equal at S and 2S. One of them is the
+# set-aside look, one select per chunk of keys.
+DETAIL_PAID_SQL = 8
 
 
 def _detail_read(checks: Checks, size: int) -> tuple:

@@ -620,16 +620,27 @@ for (const size of SIZES) {
       expect((await boxOf(barOf(page))).y, 'the Send bar has stuck at the top').toBeLessThanOrEqual(1)
     }
 
-    /* The card is one height whoever it is for (it holds its size while history loads), so one open measures it. */
-    async function cardHeight(page: Page): Promise<number> {
-      await listPrice(page, 0).focus()
+    /** Reads a figure of the card where it has room: row `ROW` stands right under the stuck bar, so the whole card fits below
+        it. A card with no room on either side is capped, and its height is then the room's and not its own. The page is put
+        back where it was. */
+    async function withRoom(page: Page, read: () => Promise<number>): Promise<number> {
+      const from = await page.evaluate(() => window.scrollY)
+      await putRowAt(page, ROW, Math.round((await boxOf(barOf(page))).height) + 20)
+      await listPrice(page, ROW).focus()
       await expect(card(page)).toHaveAttribute('data-mode', 'focus')
-      const { height } = await boxOf(card(page))
+      await expect(card(page)).toHaveAttribute('data-state', 'ready')
+      expect(await card(page).evaluate((el) => (el as HTMLElement).style.maxHeight), 'the card that is measured is capped').toBe('')
+      const found = await read()
       await page.keyboard.press('Escape')
       await expect(card(page)).toHaveCount(0)
-      await listPrice(page, 0).blur()
-      return height
+      await listPrice(page, ROW).blur()
+      await page.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), from)
+      await settleMotion(page)
+      return found
     }
+
+    /* The card is one height whoever it is for (it holds its size while history loads), so one open measures it. */
+    const cardHeight = (page: Page) => withRoom(page, async () => (await boxOf(card(page))).height)
 
     test('with no room above, the card opens below the row, inside the list, and ends 8px left of the price column', async ({ page }) => {
       await putRowAt(page, ROW, 150)
@@ -674,11 +685,7 @@ for (const size of SIZES) {
         const tick = () => card(page).locator('.producthistory-chart text').first()
         const h = await cardHeight(page)
         /* The label of a card with room, to hold the capped card's label against. */
-        await listPrice(page, 0).focus()
-        const full = (await boxOf(tick())).height
-        await page.keyboard.press('Escape')
-        await expect(card(page)).toHaveCount(0)
-        await listPrice(page, 0).blur()
+        const full = await withRoom(page, async () => (await boxOf(tick())).height)
         const top = place ?? Math.min(height - 125, Math.round(h + (await boxOf(barOf(page))).height - 40))
         await setViewport(page, { width: size.width, height })
         await settleMotion(page)
