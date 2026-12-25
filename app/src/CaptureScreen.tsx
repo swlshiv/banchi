@@ -8022,7 +8022,7 @@ export function CaptureScreen() {
                 sections keep their card numbers, and the sitting still holds everything after it.
               </p>
               <p className="bn-muted">
-                Refused if a card after it was sold, retired or moved.
+                Refused if a card after it, anywhere in this box, was sold, retired or moved.
               </p>
             </div>
             <div className="inv-dialog-foot">

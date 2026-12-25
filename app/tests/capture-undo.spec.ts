@@ -1556,7 +1556,7 @@ test('the one confirm this screen keeps says plainly that the removal is permane
   const body = page.locator('.inv-dialog-body')
   await expect(body).toContainText('permanently deletes')
   await expect(body).toContainText('photograph')
-  await expect(body).toContainText('Refused if a card after it was sold, retired or moved.')
+  await expect(body).toContainText('Refused if a card after it, anywhere in this box, was sold, retired or moved.')
 })
 
 test('removing a middle row deletes that card alone, and the later ones survive shifted', async ({
