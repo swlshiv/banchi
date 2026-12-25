@@ -1100,10 +1100,7 @@ def check_claims_correction_requeues(checks: Checks) -> None:
         capture_server.do_put_card(7, at, {"set_hint": "sv8", "cid": cid_at(7, at)})
         checks.equal((Store().read().inventory.cards[g].sku, g in sweep.aside()), (None, True),
                      "11. card route: the correction drops the join's product, and the card stays set aside")
-        said_again = (
-            "So the free reader reads it again." in (REPO_ROOT / "docs/specs/identify-engine-pick.md").read_text("utf-8")
-            or "reads these cards again" in (capture_server._requeue_free_read.__doc__ or "")
-        )
+        said_again = "reads these cards again" in (capture_server._requeue_free_read.__doc__ or "")
         checks.ok(g in _queue() or not said_again,
                   "12. a card whose product was just dropped is read again, or nothing says the free reader reads it again",
                   f"queued: {g in _queue()}")

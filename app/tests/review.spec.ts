@@ -2938,6 +2938,8 @@ test.describe('the Review summary band', () => {
     alsoReview: string[]
     /** what stopped the last read, when it was not a photograph */
     fault?: string
+    /** the games whose cards alone the fault stops; absent where it stops the reader */
+    fault_games?: string
     /** matched cards that are not identified yet */
     unadopted?: number
     /** runs when a spend lands, so a case can move the cards the way the server would */
@@ -2996,7 +2998,7 @@ test.describe('the Review summary band', () => {
       if (wire.hold !== null) await wire.hold
       const count = (fate: Fate) => keys.filter((key) => wire.fates[key] === fate).length
       return route.fulfill(
-        json({ on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: wire.aside, matched_here: count('matched'), paid: count('paid'), matched_keys: keys.filter((key) => wire.fates[key] === 'matched'), unhinted: wire.unhinted, paid_keys: keys.filter((key) => wire.fates[key] === 'paid'), unread: count('unread'), fault: wire.fault, unadopted: wire.unadopted }),
+        json({ on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: wire.aside, matched_here: count('matched'), paid: count('paid'), matched_keys: keys.filter((key) => wire.fates[key] === 'matched'), unhinted: wire.unhinted, paid_keys: keys.filter((key) => wire.fates[key] === 'paid'), unread: count('unread'), fault: wire.fault, fault_games: wire.fault_games, unadopted: wire.unadopted }),
       )
     })
     await page.route(/\/queues$/, (route) =>
@@ -3105,25 +3107,30 @@ test.describe('the Review summary band', () => {
         await seed(page, { fault: 'something unexpected went wrong' })
         await setViewport(page, size)
         await openReview(page)
-        await health(page).getByRole('button', { name: 'Why It Paused' }).click()
+        /* a fault says stopped; only a pause the owner asks for says paused */
+        await expect(health(page)).toHaveText(/stopped, trying again/i)
+        await expect(health(page)).not.toHaveText(/paused/i)
+        await health(page).getByRole('button', { name: 'Why It Stopped' }).click()
         await expect(page.getByRole('dialog')).toContainText('something unexpected went wrong')
         await expect(page.getByRole('dialog')).toContainText('tries again by itself')
         await expect(page.getByRole('dialog')).not.toContainText(/store could not be used/i)
       })
 
       test('a long health line keeps the presses inside the band, clear of the photo, and the band the same height', async ({ page }) => {
-        /* the longest line the band can say: a pause, cards not filed, cards set aside and cards with no set */
-        const wire = await seed(page, { running: true, aside: 2, unhinted: 2, fault: 'it was busy for too long', unadopted: 128 })
+        /* the longest line the band can say: one game's fault beside the run, cards not filed, set aside and with no set */
+        const wire = await seed(page, { running: true, aside: 2, unhinted: 2, fault: 'the Pokémon price list on this Mac could not be read', fault_games: 'Pokémon', unadopted: 128 })
         await setViewport(page, size)
         await openReview(page)
-        await expect(health(page)).toHaveText(/paused, trying again/i)
+        /* one game's fault does not say the reader stopped: it goes on with the other games */
+        await expect(health(page)).toHaveText(/matching now, Pokémon matching stopped, trying again/i)
+        await expect(health(page)).not.toHaveText(/paused/i)
         await expect(health(page)).toHaveText(/128 matched but not filed/i)
         await expect(health(page)).toHaveText(/2 set aside/i)
         await expect(health(page)).toHaveText(/2 need a set named/i)
         await expect(press(page)).toBeVisible()
-        await health(page).getByRole('button', { name: 'Why It Paused' }).click()
-        await expect(page.getByRole('dialog')).toContainText('it was busy for too long')
-        await expect(page.getByRole('dialog')).toContainText('The free reader tries again by itself.')
+        await health(page).getByRole('button', { name: 'Why It Stopped' }).click()
+        await expect(page.getByRole('dialog')).toContainText('stopped matching Pokémon cards because the Pokémon price list on this Mac could not be read')
+        await expect(page.getByRole('dialog')).toContainText('matches the other cards')
         await page.keyboard.press('Escape')
         await expect(page.getByRole('dialog')).toHaveCount(0)
         await settleMotion(page)
@@ -3153,6 +3160,7 @@ test.describe('the Review summary band', () => {
         wire.aside = 0
         wire.unhinted = 0
         wire.fault = undefined
+        wire.fault_games = undefined
         wire.unadopted = 0
         await expect(health(page)).not.toHaveText(/set aside/i, { timeout: 8_000 }) // keep: waits one 3s poll tick
         await settleMotion(page)

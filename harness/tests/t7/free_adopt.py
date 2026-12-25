@@ -1433,7 +1433,12 @@ def check_each_game_has_its_own_run(checks: Checks) -> None:
                      "3. (control) the card behind the damaged file still waits for the free reader, and is not set aside")
         checks.equal(cards[rift].state, master.IDENTIFIED, "3. one game's damaged price list does not hold the other game's card")
         checks.ok(re.search(r"price list|export", sweep.fault() or "", re.I) is not None,
-                  "4. and the pause names the price list as its cause", f"the cause shown: {sweep.fault()!r}")
+                  "4. and the fault names the price list as its cause", f"the cause shown: {sweep.fault()!r}")
+        from server import pipeline_routes
+
+        read = pipeline_routes.do_pipeline_match_sweep(f"{poke},{rift}")
+        checks.equal((sweep.fault_games(), read.get("fault_games")), ("Pokémon", "Pokémon"),
+                     "4. and it names the game whose cards alone it stops, on the record and on the screen's read")
 
 
 def _join_run(run_dir: Path, export: Path) -> tuple:
