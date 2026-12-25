@@ -179,7 +179,7 @@ export function runWhen(run: string, iso: string | null | undefined): string {
   const noon = `${day}T12:00:00`
   const said = monthDay(noon)
   if (age === '') return said
-  if (stampDay(iso) === day) return age === absoluteDate(iso) ? dayDate(day) : `${said}, ${age}`
+  return age === absoluteDate(iso) ? dayDate(day) : `${said}, ${age}`
   const days = calendarDays(new Date(noon), new Date())
   if (days >= 7) return dayDate(day)
   return days > 0 ? `${said}, ${daysAgo(days)}` : said
