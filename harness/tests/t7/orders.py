@@ -44,6 +44,7 @@ from store import db, files, master
 from store import clock as store_clock
 from store import orders as order_store
 from store.session import Store
+from harness.tests.t7.undo_built_on import _sold_to_order
 from harness.tests.t7.common import (
     cid_at,
     fresh_hosts,
@@ -3130,6 +3131,46 @@ def check_order_reconcile_backlog(checks: Checks) -> None:
             "sku_not_on_order",
             "control: a stand-down that names a line the order does not carry is still refused whole",
         )
+
+    # A LINE ALREADY CLOSED KEEPS ITS FIRST REASON. Another screen closed it; this one still shows it open.
+    with isolated_home():
+        refunded("K-1")
+        kept = [{"source": "TCGplayer", "number": "K-1", "sku": "kept"}]
+        again = capture_server.do_order_close({"lines": kept, "reason": order_store.CLOSE_SHIPPED_ELSEWHERE})
+        checks.equal(
+            (reasons("K-1")["kept"], again["moved"], again["closed"]),
+            (order_store.CLOSE_NOT_SHIPPING, 0, []),
+            "a second screen's stand-down of a closed line keeps its first reason and moves nothing",
+        )
+
+    # A LINE ANOTHER SCREEN HAS FULLY PULLED IS NOT STOOD DOWN, and the answer names it under `pulled`.
+    for reason, scope in (
+        (order_store.CLOSE_NOT_SHIPPING, "lines"),
+        (order_store.CLOSE_SHIPPED_ELSEWHERE, "lines"),
+        (order_store.CLOSE_SHIPPED_ELSEWHERE, "orders"),
+    ):
+        label = f"{reason} by {scope}, over a fully pulled line"
+        with isolated_home():
+            _sold_to_order("pulled-since", "PULLED", "Ready to Ship")
+            key = order_store.order_key("TCGplayer", "PULLED")
+            entry = {"source": "TCGplayer", "number": "PULLED"}
+            if scope == "lines":
+                entry["sku"] = "9191486"
+            pressed = capture_server.do_order_close({scope: [entry], "reason": reason})
+            checks.equal(
+                (Store().read().ledger.recorded(key, "9191486").closed, pressed["moved"], pressed["closed"]),
+                (False, 0, []),
+                f"{label}: the line is not stood down, and nothing is said to have moved",
+            )
+            checks.equal(
+                [row.get("sku") for row in pressed.get("pulled", [])], ["9191486"],
+                f"{label}: the answer names the pulled line",
+            )
+            capture_server.do_order_pull({"undo": True, "targets": [{"box": 4, "index": 1, "cid": cid_at(4, 1)}]})
+            checks.ok(
+                any(r.number == "PULLED" for r in Store().read().ledger.unfulfilled()),
+                f"{label}: after the pull is undone, the order asks for its copy again",
+            )
 
 
 def check_order_line_sealed_from_title(checks: Checks) -> None:

@@ -21,6 +21,7 @@ from pipeline import join, setnames
 from server import capture_server
 from store import db, files, master
 from store.session import Store
+from harness.tests.t7.card_aim import _accepted, _digest, _home_and_server, _refused, _unnamed
 from harness.tests.t7.common import (
     _as_http,
     _refusal_text,
@@ -1767,6 +1768,18 @@ def check_box_claims(checks: Checks) -> None:
                 f"and every card of a box of {label} takes its own game's set",
             )
 
+    # AN OLD SCREEN'S WHOLE-BOX CLAIM never writes a card it did not show.
+    with _home_and_server() as (home, port):
+        capture_server.do_capture(capture_payload(6))
+        read = _digest(6)
+        capture_server.do_capture(capture_payload(6))  # the other device
+        _refused(checks, home, port, "PUT", "/inventory/6", {"note": "blue", "content_digest": read},
+                 (409, "box_changed"), "a whole-box claim naming the box before a card was added")
+        _unnamed(checks, home, port, "PUT", "/inventory/6", {"note": "blue"},
+                 "a whole-box claim that names no box as read")
+        _accepted(checks, port, "PUT", "/inventory/6", {"note": "blue", "content_digest": _digest(6)},
+                  "control: a whole-box claim naming the box as it stands")
+
 
 def check_place_neighbors(checks: Checks) -> None:
     """D58's digital half on the wire: `neighbors` and `section_gaps` in the place block.
@@ -2845,6 +2858,29 @@ def check_section_names(checks: Checks) -> None:
                 {divider: after.get(divider) for divider in kept}, kept,
                 f"after {label} {shape}, every divider that stayed keeps its own section's name",
             )
+
+    # AN OLD SCREEN'S SECTION SAVE never moves a divider or a name that another screen changed since.
+    with _home_and_server() as (home, port):
+        for _ in range(6):
+            capture_server.do_capture(capture_payload(3))
+        capture_server.do_put_box(3, {"sections": [1, 4]})
+        read = _digest(3)
+        capture_server.do_put_box(3, {"sections": [1, 3, 4]})  # the other device splits
+        _refused(checks, home, port, "PUT", "/boxes/3", {"section_names": {"2": "Rares"}, "content_digest": read},
+                 (409, "box_changed"), "a names save from before the split")
+        # A sale moves no divider key, so `layout_token` alone would not see it, and a draft in card counts would.
+        read = _digest(3)
+        token = Store().read().inventory.layout_token(3)
+        capture_server.do_mark_sold(3, 2, {"cid": cid_at(3, 2)})
+        checks.equal(Store().read().inventory.layout_token(3), token, "precondition: the sale keeps the layout token")
+        _refused(checks, home, port, "PUT", "/boxes/3", {"sections": [1, 3, 4], "content_digest": read},
+                 (409, "box_changed"), "a sections save from before a sale")
+        _unnamed(checks, home, port, "PUT", "/boxes/3", {"sections": [1, 4]}, "a sections save that names no box as read")
+        _unnamed(checks, home, port, "PUT", "/boxes/3", {"section_names": {"2": "Rares"}},
+                 "a names save that names no box as read")
+        _accepted(checks, port, "PUT", "/boxes/3", {"section_names": {"2": "Rares"}, "content_digest": _digest(3)},
+                  "control: a names save naming the box as it stands")
+        _accepted(checks, port, "PUT", "/boxes/3", {"name": "Bulk"}, "control: a rename, which carries no layout,")
 
 
 def check_open_section(checks: Checks) -> None:
