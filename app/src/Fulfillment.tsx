@@ -942,6 +942,8 @@ function CheckMark({ size = 24 }: { size?: number }) {
 }
 
 type SaleFace = 'pull' | 'unread' | 'failed' | 'sell' | 'refused'
+/** The step a receipt's copy offers after a changed list: its Pull, its "Mark it sold", or neither. */
+type Offer = 'pull' | 'sell' | 'none'
 
 /** What happened, then what to press, for the face the words stand on. With the orders not known the face itself says
  *  what to press. */
@@ -1039,15 +1041,18 @@ function named(card: Sellable): string {
 }
 
 /** A failed sale said on a receipt, which stays while he presses on. The sentences name the card, because another
- *  card's sale button may be on screen, and name no button the card may not show. `pulled` says the copy draws no Pull. */
-function sheetWords(why: Why, who: string, searching = false, pulled = false): string {
+ *  card's sale button may be on screen, and name no button the card may not show. `offer` is read for a changed list. */
+function sheetWords(why: Why, who: string, searching = false, offer: Offer = 'pull'): string {
   const first = who.charAt(0).toUpperCase() + who.slice(1)
   const back = 'put that card back where you found it.'
   if (why === 'retired') return `${first} is no longer for sale. Put that card back where you found it.`
   if (why === 'needless') return `${first} is no longer needed for this order. Put that card back where you found it.`
   if (why === 'changed') {
     if (searching) return `${WHAT_HAPPENED.changed} Clear the search to see if ${who} is still needed. If not, ${back}`
-    if (pulled) return `${WHAT_HAPPENED.changed} Nothing was saved for ${who}.`
+    if (offer !== 'pull') {
+      const nothing = `${WHAT_HAPPENED.changed} Nothing was saved for ${who}.`
+      return offer === 'sell' ? `${nothing} Mark it sold again.` : nothing
+    }
     return `${WHAT_HAPPENED.changed} If ${who} is still on Cards to Pull, press Pull. If not, ${back}`
   }
   const what = why === 'unconfirmed' ? `The store did not confirm the sale of ${who}.` : `Nothing was saved for ${who}.`
@@ -1099,12 +1104,12 @@ function withReceipt(held: readonly Sale[], sale: Omit<Sale, 'day'>): Sale[] {
  *  said fits in the sheet. That box is first: those cards leave no other record, so it is the last to go below the fold. */
 function underLines(
   sales: readonly Sale[],
-  pulled: (card: Sellable) => boolean,
+  offerOf: (card: Sellable) => Offer,
 ): { readonly key: string; readonly words: string }[] {
   const elsewhere = sales.filter((sale) => sale.said === SOLD_SAID && sale.speaksOf === undefined)
   const lines = sales
     .filter((sale) => !elsewhere.includes(sale))
-    .map((sale) => ({ key: sale.card.key, words: underWords(sale, pulled(sale.card)) }))
+    .map((sale) => ({ key: sale.card.key, words: underWords(sale, offerOf(sale.card)) }))
   const [first, ...more] = elsewhere
   if (first === undefined) return lines
   const words =
@@ -1116,7 +1121,7 @@ function underLines(
 
 /** What a receipt that stays said says under a newer one, where each card is named. A card somebody else sold is said by
  *  `underLines`. */
-function underWords(sale: Sale, pulled: boolean): string {
+function underWords(sale: Sale, offer: Offer): string {
   if (sale.speaksOf !== undefined) {
     const { sold, open } = sale.speaksOf
     const maybe = sold.map(
@@ -1125,7 +1130,7 @@ function underWords(sale: Sale, pulled: boolean): string {
     if (maybe.length > 0) maybe.push('Ask for help if it is wrong.')
     return [...maybe, ...open.map(alsoUnconfirmed)].join(' ')
   }
-  return sale.missed === undefined ? '' : sheetWords(sale.missed.why, named(sale.card), sale.missed.searching, pulled)
+  return sale.missed === undefined ? '' : sheetWords(sale.missed.why, named(sale.card), sale.missed.searching, offer)
 }
 
 /** His press got no answer, and the card now shows sold. Nothing says whose press sold it: no Undo, which could
@@ -1190,7 +1195,8 @@ const WAIT_ROOM = (
 /* ONE CELL HOLDS EVERY FACE OF THE SALE, AND IT IS AS TALL AS ITS TALLEST FROM THE FIRST PAINT (D313). The unseen room
  * under the live face is drawn by CSS from `data-words`, so it puts no words and no button in the page. THE TWO STEPS
  * NEVER SHARE A SPOT: in the cell, "Pulled." stands where "Pull" was, "Mark it sold" arrives below it, and Try Again
- * below that. Where `scrollClear` moves the page, the button stands wholly above Pull's spot on screen. Either way the
+ * below that. Where the button is covered, `scrollClear` moves the page until the button stands wholly above Pull's
+ * spot, or a little with the button still below that spot, or not at all where no clear spot is free. In all three the
  * second tap of a double-tap does not land on the sale. */
 function SaleCell({
   cellKey,
@@ -2255,11 +2261,22 @@ export function Fulfillment() {
       root.style.removeProperty('--ff-sheet-h')
     }
   }, [hasSheet])
-  /* A receipt names Pull only while its copy draws one, so those words are made where they are drawn. */
-  const drawsNoPull = (card: Sellable): boolean => faceOf(card) !== 'pull'
+  /* A receipt names "Mark it sold" only while a cell draws that button, which is read off the page after each draw. */
+  const [sellDrawn, setSellDrawn] = useState<string | null>(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs after every render on purpose: any change on screen can remove the button; setting the same key again changes nothing
+  useLayoutEffect(() => {
+    const button = pulledKey === null ? null : document.querySelector(`[data-cell="${pulledKey}"] .ff-step2`)
+    setSellDrawn(button === null ? null : pulledKey)
+  })
+  /* A receipt names Pull while its copy draws one, so those words are made where they are drawn. It also keeps them once
+     a later read has taken the copy off Cards to Pull: he may still hold that card, and they send it back. */
+  const offerOf = (card: Sellable): Offer => {
+    if (faceOf(card) === 'pull' || (orders !== null && !orderByKey.has(card.key))) return 'pull'
+    return sellDrawn === card.key ? 'sell' : 'none'
+  }
   const noteOf = (sale: Sale): string | null =>
     sale.missed?.why === 'changed'
-      ? sheetWords('changed', called(sale.card), sale.missed.searching, drawsNoPull(sale.card))
+      ? sheetWords('changed', called(sale.card), sale.missed.searching, offerOf(sale.card))
       : sale.note
 
   /* ---- the receipt sheet ------------------------------------------------------------- */
@@ -2319,7 +2336,7 @@ export function Fulfillment() {
               card it takes back. */}
           {underLines(
             sales.filter((sale) => sale !== newest && sale.closed !== true && staysSaid(sale)),
-            drawsNoPull,
+            offerOf,
           ).map((line) => (
             <p className="fulfillment-say ff-receipt-also ff-trouble" key={line.key}>
               {line.words}
