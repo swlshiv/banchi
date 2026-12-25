@@ -6688,7 +6688,7 @@ export function CaptureScreen() {
             on={sweepOn}
             busy={sweepBusy}
             down={sweepDown}
-            title="Matches captured cards to their stock photos in the gaps between captures. Free, and it never changes a card."
+            title="Matches captured cards to their stock photos in the gaps between captures, and files the cards it matches. Free."
             onToggle={flipSweep}
           />
             </>

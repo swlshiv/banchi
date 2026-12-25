@@ -371,6 +371,14 @@ function identifyCost(detail: RunDetail, state: StepState): ReactNode {
       </Pill>
     )
   }
+  /* Every paid read is a batch. A finished run with none bought nothing: the free reader's own background run is one. */
+  if (state === 'done' && detail.batch_ids.length === 0) {
+    return (
+      <Pill icon="dollar" className="run-step-money">
+        Nothing spent
+      </Pill>
+    )
+  }
   if (state === 'done' || detail.batch_ids.length > 0) {
     return (
       <Pill icon="dollar" className="run-step-money">
@@ -1447,8 +1455,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       Will ask TCGplayer for <strong>{scopeSentence.what}</strong>
                       {scopeSentence.why === null ? '.' : ` — ${scopeSentence.why}.`}
                       {/* WHAT IT WEIGHS, BEFORE THE PRESS (D65/D76). A widening is 137x on
-                          Pokemon and lands at 97% of the ceiling the fetch refuses at, which is
-                          not a figure an operator should meet by pressing. Drawn only where it
+                          Pokemon, which is not a figure an operator should meet by pressing. Drawn only where it
                           is the WIDE reading: a narrow measurement beside a widened scope
                           describes a different request, and showing it would reassure about
                           the wrong one. */}

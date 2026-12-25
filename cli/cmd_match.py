@@ -21,8 +21,10 @@ run directory and the work outlives the server that started it.
 
 from __future__ import annotations
 
+import csv
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -145,6 +147,17 @@ def prepare(
         say(str(exc))
         _write_progress("failed", "model" if isinstance(exc, match.ModelDownloadError) else "fingerprints", 0, 0, str(exc), started)
         return 1
+
+
+class _PriceListFault(Exception):
+    """One game's price list could not be read. It holds that game's cards and no other's."""
+
+
+def _pause_cause(exc: BaseException) -> str:
+    """Why the reader paused, in words that read after "because" with nothing named before them:
+    `plain_cause` calls the store "it"."""
+    cause = store_files.plain_cause(exc)
+    return f"the store could not be used, as {cause}" if re.search(r"\bits?\b", cause) else cause
 
 
 def _game_of(card) -> str:
@@ -411,12 +424,17 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
         resolved, fold, run = None, {}, None
         if paths and (live or session.recover) and attempt < 2:
             for path in paths.values():  # EACH PREP READS THE FILE AS IT NOW STANDS, and the lock re-checks against that
-                stamps[path] = _stamp(path)
-                if session.stamp.get(path) != stamps[path]:
-                    export = tcgcsv.read_export(path)
-                    session.parsed[path] = (export, runs.describe_source(path))
-                    session.sets[path] = sorted({str(r.get(tcgcsv.SET_COLUMN) or "") for r in export.rows} - {""})
-                    session.stamp[path] = stamps[path]
+                try:
+                    stamps[path] = _stamp(path)
+                    if session.stamp.get(path) != stamps[path]:
+                        export = tcgcsv.read_export(path)
+                        session.parsed[path] = (export, runs.describe_source(path))
+                        session.sets[path] = sorted({str(r.get(tcgcsv.SET_COLUMN) or "") for r in export.rows} - {""})
+                        session.stamp[path] = stamps[path]
+                except (tcgcsv.MalformedCsv, csv.Error, UnicodeError, OSError) as exc:
+                    from pipeline import games
+
+                    raise _PriceListFault(f"the {games.get(game)['display']} price list on this Mac could not be read") from exc
             snap = store.read()
             ready = [r for r in live if _still_here(snap.inventory, meta[r.key][0])]
             adopted = _adopt(snap, ready, meta, paths, session, rehearsal=True)
@@ -555,9 +573,11 @@ def sweep_worker(say) -> int:
     against this photograph and waits for a press. One it accepts but cannot put on the card is held
     until the game's export folder changes (`sweep.hold`).
 
+    A GAME WHOSE PRICE LIST CANNOT BE READ keeps its cards in the queue, and the other games' are read.
+
     EXIT CODES the watcher reads: 0 done, 3 "not ready" (no model file or index, or a runtime that
-    cannot load: numpy or onnxruntime missing), 1 a crash. Before each chunk it records the cards
-    in `match-sweep-inflight.json`, so a crash that leaves no Python exception behind (an
+    cannot load: numpy or onnxruntime missing), 4 one game's price list could not be read, 1 a crash.
+    Before each chunk it records the cards in `match-sweep-inflight.json`, so a crash that leaves no Python exception behind (an
     out-of-memory kill) still halves the next chunk and, alone, sets the card aside: it cannot loop."""
     from pipeline import games
 
@@ -573,7 +593,8 @@ def sweep_worker(say) -> int:
     store = Store()
     accepted = tried = 0
     sessions: Dict[str, _Session] = {}  # one per game: a run, and its join, hold one game
-    left_here: set = set()  # `(key, capture id)` banked by this worker: not read twice by it
+    left_here: set = set()  # `(key, capture id)` banked or passed over by this worker: not read twice by it
+    broken: Dict[str, str] = {}  # game -> why its price list stops it
     reading = False  # True only while the photographs are read: a failure then is a card's own
     chunk: dict = {}  # the chunk in hand, until it is done: the only cards a failure can be pinned on
     try:
@@ -590,6 +611,12 @@ def sweep_worker(say) -> int:
                 if not waiting:
                     break
                 inventory = store.read().inventory
+                passed = {(k, c) for k, c in waiting if k in inventory.cards and _game_of(inventory.cards[k]) in broken}
+                if passed:
+                    left_here.update(passed)
+                    waiting = [w for w in waiting if w not in passed]
+                    if not waiting:
+                        continue
                 chunk = dict(waiting)
                 sweep.mark_inflight(chunk)
                 reading = True
@@ -634,13 +661,17 @@ def sweep_worker(say) -> int:
                         noted.clear()
                         noted.update(before)
                         accepted += _write_chunk(store, group, meta, noted, adopt=False, session=session, banked=banked, say=say)
+                    except _PriceListFault as exc:
+                        say(f"sweep           {exc}: {exc.__cause__}")
+                        broken[game] = str(exc)
+                        left_here.update((r.key, meta[r.key][1]) for r in group)
                     finally:
                         session.drop_empty_run()  # a failed join leaves no run with no card behind
                 sweep.remember_tried(noted, [r for r in results if not r.accepted])
                 sweep.hold({k: (meta[k][1], exports[k], signatures[exports[k]]) for k in banked})
                 left_here.update((k, meta[k][1]) for k in banked)
                 sweep.reset_chunk()
-                sweep.set_fault(None)
+                sweep.set_fault(next(iter(broken.values()), None))
                 chunk = {}
                 tried += len(noted)
     except ImportError as exc:
@@ -663,14 +694,14 @@ def sweep_worker(say) -> int:
             sweep.settle_inflight(crashed=True, cause=f"{type(exc).__name__}: {said}")
         else:
             sweep.clear_inflight()  # nobody's card: the cards stay queued, and the screen names the fault
-            sweep.set_fault(store_files.plain_cause(exc))
+            sweep.set_fault(_pause_cause(exc))
         return 1
     say(f"sweep           {accepted} matched, {tried} left for a press")
     for lost, why in ((False, "no export from today"), (True, "prices.json is missing")):
         waiting_at_join = sum(session.waiting for session in sessions.values() if session.prices_lost == lost)
         if waiting_at_join:
             say(f"sweep           {waiting_at_join} named, not priced: {why}, so they wait at join")
-    return 0
+    return sweep.EXIT_PRICE_LIST if broken else 0
 
 
 def _row_is_read(card, payload, row) -> bool:

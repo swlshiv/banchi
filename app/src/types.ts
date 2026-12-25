@@ -153,7 +153,7 @@ export type GameEntry = {
   /** What this game's whole category weighs, where anyone has measured it. Bytes, or absent.
    *
    *  The evidence for the flag above, carried so a sentence can quote a figure instead of
-   *  an adjective: Pokemon is 32,629,598 B, 97% of the 32 MB the download is refused past,
+   *  an adjective: Pokemon measured 32,629,598 B
    *  against 238,482 B for one set. Absent means nobody has weighed it — never zero. */
   export_category_bytes?: number
 
@@ -3191,6 +3191,8 @@ export type MatchSweepCard = {
   accept?: string
   game?: string
   game_id?: string
+  /** `unadopted` only: today's whole price list of the card's game is on this Mac, so no fetch is offered. */
+  list_here?: boolean
   cause?: string
   has_product?: boolean
 }
@@ -3578,12 +3580,9 @@ export type ExportFetched = {
  *  MEASURED, NEVER ESTIMATED — the only thing that can size an export is an export, so this is
  *  null until the game has been fetched once at a scope that covers what is being asked for.
  *
- *  WHY IT IS ON THE WIRE AT ALL. `server/tcg_export.py:MAX_BYTES` is 32 MB and the fetch
- *  refuses past it. Measured 2026-09-12, the whole Pokemon category is 32,629,598 B —
- *  **97.24% of that cap**, 903 KB of headroom — against 238,482 B for the one set the owner's
- *  543 Pokemon cards all name. So a D76 widening is a 137x change in what comes back and lands
- *  two per cent short of a hard refusal, which is not a thing an operator should discover by
- *  pressing. `widened` says whether the figure is the WIDE one: a narrow reading drawn beside a
+ *  WHY IT IS ON THE WIRE AT ALL. `server/tcg_export.py:MAX_BYTES` is the size the fetch is
+ *  refused past. A D76 widening on Pokemon is a 137x change in what comes back (D166), which is
+ *  not a thing an operator should discover by pressing. `widened` says whether the figure is the WIDE one: a narrow reading drawn beside a
  *  widened scope is a measurement of a different request, and saying so is the difference
  *  between a preview and a reassurance. */
 export type ExportWidth = {

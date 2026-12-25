@@ -4,6 +4,6 @@
 
 The state is `retired`, not `removed`, because `removed` is already a history event name. T7 asserts no event name is a member of `master.STATES`, and `_state_before_sale` filters history against that tuple. A state called `removed` would make old undo events parse as states.
 
-A bad photo is replaced in place: `POST /inventory/<box>/<index>/photo` replaces the bytes and rebuilds the sidecar. It leaves the record untouched and never involves the allocator. It appends a `reshot` history line carrying both capture ids. The control is on the card pane in Inventory (D31), where a bad photo is found. It is a file input because that screen has no camera.
+A bad photo is replaced in place: `POST /inventory/<box>/<index>/photo` replaces the bytes and rebuilds the sidecar. It leaves the record untouched and never involves the allocator. One exception: a set-aside card with no product that only the free reader had named goes back to `captured`, so the reader takes the new photograph. It appends a `reshot` history line carrying both capture ids. The control is on the card pane in Inventory (D31), where a bad photo is found. It is a file input because that screen has no camera.
 
 Out of scope: a returned or canceled sale (`sold` is terminal), and one damaged copy among several (D7 makes copies fungible, and a damaged copy is exactly the one that is not).

@@ -92,7 +92,7 @@ const ASIDE_HELD = {
 }
 const ASIDE_KEPT = {
   title: 'Has a product, left its run',
-  fix: 'Its details stopped that run from being matched again. Correct what is wrong on the card. It then leaves this list.',
+  fix: 'Its details stopped that run from being matched again. Correct what is wrong on the card. The card then leaves this list, or moves to “Stopped the free reader” if the correction drops its product.',
 }
 
 function groupsOf(kind: MatchSweepDetail, cards: readonly MatchSweepCard[]): Group[] {
@@ -247,7 +247,9 @@ function usePriceLists(onFetched: () => void) {
    free answer has nothing to send, so none starts. The press fetches the game's list and the free reader files them. */
 function PriceLists({ cards, lists }: { readonly cards: readonly MatchSweepCard[]; readonly lists: ReturnType<typeof usePriceLists> }) {
   const games = new Map(cards.flatMap((card) => (card.game_id === undefined ? [] : [[card.game_id, card.game ?? card.game_id] as const])))
-  const { busy, here, failed, fetchList } = lists
+  const { busy, failed, fetchList } = lists
+  /* A list fetched before a reload is here too, as the server says on each row of its game. */
+  const here = new Set([...lists.here, ...cards.flatMap((card) => (card.list_here === true ? [card.game_id] : []))])
   const failure = failed?.failure ?? null
   const expired = failure !== null && isSignInExpired(failure.code) ? failure : null
   const signIn = useSignIn(expired, expired !== null)
@@ -284,7 +286,7 @@ function PriceLists({ cards, lists }: { readonly cards: readonly MatchSweepCard[
           detail={failed.failure.message}
         >
           {failed.failure.code === 'tcg_export_too_large'
-            ? 'It is larger than this app downloads, so pressing again will not help.'
+            ? 'It is larger than this app downloads, so pressing again will not help. The cards keep their free answer. To have the limit raised, open What the server said and pass that message on.'
             : `Press Fetch ${failed.name} Price List to try again.`}
         </Notice>
       )}
