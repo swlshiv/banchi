@@ -3040,20 +3040,28 @@ def _counted_a_copy(claim) -> bool:
 def _close_uncounted(now: datetime) -> None:
     """A press that stopped while deciding, with no copy counted, sent nothing: close it as failed
     and release its claim, so no check reads its 0 of 0 copies as live. The claim is read under the
-    store's lock, where `emit` writes it with the count. A claim row nobody can read is kept."""
+    store's lock, where `emit` writes it with the count. A claim row nobody can read is kept.
+
+    THE RELEASE IS COMMITTED BEFORE THE RECEIPT SAYS FAILED. No check reads a failed receipt again,
+    so one written over a failed commit would keep its claim live, and every later send of those
+    cards would be refused. A failure between the two leaves the receipt open for the next check."""
     stopped = [stamp for stamp, record in _receipts() if _stopped_uncounted(record, now)]
     if not stopped:
         return
+    released: List[str] = []
     with Store().write() as writable:
         for stamp in stopped:
-            directory = sends_dir() / stamp
-            record = _read(directory)
-            if not _stopped_uncounted(record, now):
+            if not _stopped_uncounted(_read(sends_dir() / stamp), now):
                 continue
             claim = writable.send_claims.get(stamp)
             if stamp in writable.send_claims.entries and (claim is None or _counted_a_copy(claim)):
                 continue
             writable.send_claims.release(stamp, "stopped")
+            released.append(stamp)
+    for stamp in released:
+        directory = sends_dir() / stamp
+        with files.exclusive(Store().directory):
+            record = _read(directory)
             record["phase"] = PHASE_DONE
             record["failure"] = {
                 "code": "send_stopped",
