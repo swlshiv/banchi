@@ -1053,7 +1053,10 @@ for (const at of [
 for (const run of [
   { name: 'some cards were answered before it', sent: 2, before: 3, said: '2 cards sent to be read, 3 already answered' },
   /* With nothing spent, only a run with no batch and every card answered before it says "cached". */
-  { name: 'every card was answered before it', sent: 0, before: 5, said: '5 cards already answered', money: 'Nothing spent — every card was already cached' },
+  { name: 'every card was answered before it', sent: 0, before: 5, answered: 5, said: '5 cards already answered', money: 'Nothing spent — every card was already cached' },
+  /* A saved record beside the cached ones is an empty slot, and a card queued unread is on no record. */
+  { name: 'cards were answered before it beside an empty slot', sent: 0, before: 5, answered: 6, said: '5 cards already answered', money: 'Nothing spent — 5 cards were already cached' },
+  { name: 'a card was answered before it beside one queued unread', sent: 0, before: 1, answered: 1, unread: 1, said: '1 card already answered', money: 'Nothing spent — 1 card was already cached' },
   { name: 'no card was answered before it', sent: 5, before: 0, said: '5 cards read', money: 'Nothing spent' },
   /* No batch is on record, but the run submitted cards, so not every card was cached. */
   { name: 'it submitted cards beside answered ones and no batch went out', sent: 2, before: 3, said: '2 cards sent to be read, 3 already answered', money: 'Nothing spent' },
@@ -1064,8 +1067,9 @@ for (const run of [
   test(`a finished read where ${run.name} counts what it sent`, async ({ page }) => {
     const done = { phase: 'join', joined: false, counts: { cards_in: 5 }, photographed: run.sent, batched: run.batched }
     const free = run.matched === undefined ? {} : { manifest: { flags: { engine: 'marqo-b' }, matched: run.matched } }
+    const queued = run.unread === undefined ? {} : { manifest: { held_for_review: run.unread } }
     const unpaid = run.money === undefined ? {} : { batch_ids: [], usage: { cost_usd: 0 } }
-    await open(page, { runs: [runRow(done)], detail: { ...done, ...free, ...unpaid, already_answered: run.before } })
+    await open(page, { runs: [runRow(done)], detail: { ...done, ...free, ...queued, ...unpaid, already_answered: run.before, answered: run.answered } })
     await openRun(page)
     const step = await identifyStep(page)
     await expect(step.locator('.runs-step-summary')).toHaveText(run.said)
@@ -5666,6 +5670,22 @@ for (const at of [
       manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(3), not_sent: ['9/3'] },
     },
     says: 'Matched 30 cards free. 2 cards got a second look from the paid read: 2 to review. 1 more has no second look yet.',
+  },
+  {
+    name: 'one read came back with no answer',
+    over: { no_answer: ['9/3'], manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(3) } },
+    says: 'Matched 30 cards free. 2 cards got a second look from the paid read, waiting to be matched. 1 more has no second look yet.',
+  },
+  {
+    /* The join counts the card with no answer in the main queue, so it leaves "to review" too. */
+    name: 'a read with no answer, once joined',
+    over: {
+      joined: true,
+      no_answer: ['9/3'],
+      counts: joinedCounts({ held: 1, main: 1, parked: 0 }),
+      manifest: { flags: { engine: 'marqo-b' }, matched: 30, second_look: secondLookRows(3) },
+    },
+    says: 'Matched 30 cards free. 2 cards got a second look from the paid read: 1 to review, 1 settled. 1 more has no second look yet.',
   },
 ]) {
   test(`a free run counts apart the cards with no second look, ${at.name}`, async ({ page }) => {

@@ -162,7 +162,8 @@ async function open(
             phase: 'emit',
             joined: true,
             collected: true,
-            counts: { skus: 1, cards_in: 3, queued_main: options.queued, queued_parked: 0 },
+            counts: { skus: 1, cards_in: 3, queued_main: 0, queued_parked: 0 },
+            in_review: options.queued,
             batch_ids: [],
             usage: {},
           },
@@ -2013,7 +2014,7 @@ test('a live read, a profile that signed out before its press: the status slot d
         margin: getComputedStyle(one).marginTop,
       })),
     )
-    expect(stacked.map((one) => one.says.includes('cards wait in Review')), `control at ${width}: the Review notice stands over the sign-in notice`).toEqual([true, false])
+    expect(stacked.map((one) => one.says.includes('cards of this batch wait in Review')), `control at ${width}: the Review notice stands over the sign-in notice`).toEqual([true, false])
     expect.soft(stacked[1]!.top - stacked[0]!.bottom, `a gap parts the two notices at ${width} (px)`).toBeGreaterThan(0)
     expect.soft(stacked[0]!.margin, `the notice with none over it has no top margin at ${width}`).toBe('0px')
   }
