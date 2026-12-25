@@ -2112,7 +2112,12 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 return (type(raised).__name__, str(raised))
 
-        for label, names in (("a send", [run_dir.name]), ("a send of two runs", [run_dir.name, second.directory.name])):
+        presses = (
+            ("a send", [run_dir.name]),
+            ("a send of two runs", [run_dir.name, second.directory.name]),
+            ("a press with no run", []),
+        )
+        for label, names in presses:
             try:
                 send_routes.do_send({"runs": names, "confirm": True})
                 code, said, behind = "answered", "", ""
@@ -2121,16 +2126,10 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 code, said, behind = type(raised).__name__, str(raised), ""
             checks.equal(
-                (code, "prices.json" in behind, "prices.json" in said, portal["rows"]),
-                ("not_sendable", True, False, []),
-                f"A DAMAGED PRICES FILE, {label}: the file is named behind the fold alone. Said: {said}",
+                (code, "saved prices cannot be read" in said, "prices.json" in behind, "prices.json" in said, portal["rows"]),
+                ("not_sendable", True, True, False, []),
+                f"A DAMAGED PRICES FILE, {label}: the saved prices are said, the file behind the fold. Said: {said}",
             )
-        code, said = answered(lambda: send_routes.do_send({"runs": [], "confirm": True}))
-        checks.equal(
-            (code, "prices.json" in said, portal["rows"]),
-            ("write_refused", True, []),
-            f"A DAMAGED PRICES FILE, a press with no run: refused by name. Said: {said}",
-        )
         read = {}
         code, said = answered(lambda: read.update(send_routes.do_owed_take_offs()))
         checks.equal(
@@ -3503,6 +3502,41 @@ def check_send_sold_since(checks: Checks) -> None:
             "PRECONDITION: the sold cards went with their box, and two other copies are on hand",
         )
         judged("A SALE COUNTS AFTER ITS BOX IS DELETED", stamp, 2)
+
+    with _case(checks, "a sold card with no listing, then its box deleted"), isolated_home():
+        capture_server.do_capture(capture_payload(3))
+        with Store().write() as snapshot:
+            snapshot.inventory.cards[master.position_key(3, 1)].sku = ARTICUNO_SKU
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        checks.ok(ARTICUNO_SKU not in Store().read().inventory.listings, "PRECONDITION: the product has no listing")
+        capture_server.do_delete_box(3)
+        inventory = Store().read().inventory
+        checks.equal(inventory.positions_for_sku(ARTICUNO_SKU), [], "PRECONDITION: the sold card went with its box")
+        checks.equal(
+            len(inventory.sales(ARTICUNO_SKU)), 1,
+            "A SALE WITH NO LISTING STILL COUNTS AFTER ITS BOX IS DELETED",
+        )
+
+    # A SHIPPED ORDER'S COPY MARKED SOLD BY HAND, THEN ITS BOX DELETED: one sale, taken off once. Two
+    # copies sent, one sold this way, and the other never landed.
+    with _case(checks, "a hand-marked shipped copy, then its box deleted"), send_portal() as portal, synced_home():
+        stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 3)), {ARTICUNO_SKU: 0})
+        # Placed at the press second itself: the hand sale below can fall inside that second, and a sale
+        # dated before its order does not stand for it.
+        _open_order(ARTICUNO_SKU, 1, "O-BY-HAND", _from_press(stamp, 0), "Shipped - In Transit")
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        seam_run(checks, [(4, index, "Articuno", "161", None) for index in range(1, 6)])
+        with Store().write() as snapshot:
+            for index in range(1, 6):
+                snapshot.inventory.cards[master.position_key(4, index)].sku = ARTICUNO_SKU
+        capture_server.do_delete_box(3)
+        send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["check"]["found"], summary["check"]["expected"], summary["takeable"], summary.get("sold_unpulled", 0)),
+            (1, 2, 1, 0),
+            "THE DELETED SALE IS TAKEN OFF ONCE: the copy that never landed is still missing and offered again",
+        )
 
 
 def _banner_send(stamp: str) -> dict:
@@ -9368,7 +9402,7 @@ def check_send_review_r8(checks: Checks) -> None:
             "`below_floor`, as data",
         )
         checks.equal(
-            [part in opened(refused) for part in ("Articuno", "is under your floor of", "Then press Send again.")],
+            [part in opened(refused) for part in ("Articuno", "is under your floor of", "Then try again.")],
             [True, True, True],
             f"R7-1: the card, the cause and the next step are in the open. Said: {opened(refused)}",
         )
@@ -9390,7 +9424,7 @@ def check_send_review_r8(checks: Checks) -> None:
             "TCGplayer's count as data",
         )
         checks.equal(
-            [part in opened(refused) for part in ("Articuno", "another number of live copies", "Then press Send again.")],
+            [part in opened(refused) for part in ("Articuno", "another number of live copies", "Then try again.")],
             [True, True, True],
             f"R7-3: the card, the cause and the next step are in the open. Said: {opened(refused)}",
         )
@@ -9418,7 +9452,7 @@ def check_send_review_r8(checks: Checks) -> None:
             "R7-4: TWO LIVE COPIES WITH NO PRICE ARE A MOVE THE BUTTON MUST NAME, the safe side",
         )
         checks.equal(
-            [part in opened(refused) for part in ("Articuno", "live copies would move to $19.99", "Then press Send again.")],
+            [part in opened(refused) for part in ("Articuno", "live copies would move to $19.99", "Then try again.")],
             [True, True, True],
             f"R7-4: the card, the cause and the next step are in the open. Said: {opened(refused)}",
         )
@@ -9489,6 +9523,12 @@ def check_run_match(checks: Checks) -> None:
             (answer["ok"], problem.get("code")),
             (False, "export_needs_set_hint"),
             "A CARD WITH NO SET is the run's next step, by name",
+        )
+        said = str(problem.get("message") or "")
+        checks.ok(
+            "#/" not in said and "Manage box" in said,
+            "and its sentence names the places in words, never a route",
+            said,
         )
         checks.equal(
             pipeline_routes._summary(run.directory)["match_problem"]["code"],
