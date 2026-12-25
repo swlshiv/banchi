@@ -34,6 +34,7 @@ import type {
   CatalogLookup,
   ReviewAnswer,
   CardAim,
+  LeftCard,
   SaleResult,
   SearchResult,
   ServerStatus,
@@ -328,6 +329,11 @@ export const PHOTO_ALREADY_STORED = 'photo_already_stored'
 export function moveInTheWay(refusal: unknown): CardAim | null {
   const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
   return (data as { readonly undo_move?: CardAim } | null | undefined)?.undo_move ?? null
+}
+/** The card that left, which a move was refused over, where the server names it. Reads a thrown error. */
+export function cardThatLeft(refusal: unknown): LeftCard | null {
+  const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
+  return (data as { readonly left?: LeftCard } | null | undefined)?.left ?? null
 }
 /** Did the server answer an undo with a refusal (a 4xx) rather than fail or time out? The same press can clear a
  *  network failure, a 5xx, or a busy store (a `retry` failure), so those keep the pull for another try. Any other

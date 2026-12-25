@@ -38,7 +38,7 @@ from harness.tests.t7_store_and_seams import (
     resolve,
     seam_run,
 )
-from harness.tests.t7.common import answers, cid_at, command
+from harness.tests.t7.common import _as_http, answers, cid_at, command
 from harness.tests.t7_store_and_seams import request as http_request
 
 
@@ -946,6 +946,114 @@ def check_card_move_refusals(checks: Checks) -> None:
             "a drag that names no gap into a box that holds cards is refused",
         )
         checks.equal((_walk(1), _walk(2)), walks, "and no card moved")
+        # A MOVE OF A SOLD CARD SAYS IT IS SOLD, whatever section it aims at. "That section is gone" reads on the
+        # screen as a card that stays where it is, and the sold card is not there.
+        stale = {"to_box": 2, **back_of(2), "layout_token": "an-old-token"}
+        capture_server.do_mark_sold(1, 3, {"cid": cid_at(1, 3)})
+        walks = (_walk(1), _walk(2))
+        # The control: the same aim refuses a card on hand. The route turns `SectionGone` into 409 `section_gone`.
+        try:
+            capture_server.do_move_card(1, 4, {"cid": cid_at(1, 4), **stale})
+            gone = False
+        except master.SectionGone:
+            gone = True
+        checks.ok(gone, "a move of a card on hand into a section that is gone is refused for the section")
+        refusal(
+            checks,
+            lambda: capture_server.do_move_card(1, 3, {"cid": cid_at(1, 3), **stale}),
+            "card_sold",
+            "a move of a sold card into a section that is gone is refused for the sale",
+        )
+        refusal(
+            checks,
+            lambda: capture_server.do_move_cards(1, {"indices": [3], "cid": [cid_at(1, 3)], **stale}),
+            "card_sold",
+            "and so is a ticked move of it",
+        )
+        checks.equal((_walk(1), _walk(2)), walks, "and no card moved")
+        # THE REFUSAL NAMES THE CARD THAT LEFT, so the box sheet, which ticks many cards, can say which and lead to it.
+        capture_server.do_retire(1, 4, {"cid": cid_at(1, 4), "reason": "lost"})
+        for index, how in ((3, "sold"), (4, "retired")):
+            cid = cid_at(1, index)
+            named = Store().read().inventory.cards[f"1/{index}"].name
+            left = {"how": how, "box": 1, "index": index, "cid": cid, "name": named}
+            for door, press in (
+                ("one-card", lambda i=index, c=cid: capture_server.do_move_card(1, i, {"cid": c, **stale})),
+                ("ticked", lambda i=index, c=cid: capture_server.do_move_cards(1, {"indices": [i], "cid": [c], **stale})),
+            ):
+                try:
+                    press()
+                    said = None
+                except capture_server.BadRequest as caught:
+                    said = (caught.code, caught.data)
+                checks.equal(said, (f"card_{how}", {"left": left}), f"a {door} move of a {how} card names the card in its refusal")
+
+    def refused(press):
+        try:
+            _as_http(press)()
+        except capture_server.BadRequest as caught:
+            return caught
+        return None
+
+    def ticked_move_of_old_place(cid):
+        return refused(lambda: capture_server.do_move_cards(1, {"indices": [3], "cid": [cid], "to_box": 2, **back_of(2)}))
+
+    def capture_undo_of_old_place(cid):
+        return refused(lambda: capture_server.do_delete_card(1, 3, cid))
+
+    def moved_to_box_2():
+        """Card o3 leaves 1/3. Answers its cid, as a screen ticked it, and its index in box 2."""
+        cid = cid_at(1, 3)
+        _drag_range(1, {"indices": [3], "to_box": 2, "section_end": 2})
+        return cid, next(index for index, _, card in Store().read().inventory.records_in(2) if card.name == "o3")
+
+    # A CARD THAT MOVED SINCE IT WAS TICKED is refused as moved, not as a different card, and the refusal names it
+    # where it stands now, so the sheet can lead there.
+    with isolated_home():
+        _shelf()
+        cid, at = moved_to_box_2()
+        walks = (_walk(1), _walk(2))
+        caught = ticked_move_of_old_place(cid)
+        checks.equal(
+            caught and (caught.code, caught.data),
+            ("card_moved", {"left": {"how": "moved", "box": 2, "index": at, "cid": cid, "name": "o3"}}),
+            "a ticked move of a card that already moved is refused as moved, and names its new place",
+        )
+        caught = ticked_move_of_old_place(fake_cid("another card"))
+        checks.equal(caught and caught.code, "card_changed", "a ticked move aimed with another card's cid is refused")
+        checks.equal((_walk(1), _walk(2)), walks, "and no card moved")
+        capture_server.do_mark_sold(2, at, {"cid": cid})
+        caught = ticked_move_of_old_place(cid)
+        checks.equal(
+            caught and caught.data,
+            {"left": {"how": "sold", "box": 2, "index": at, "cid": cid, "name": "o3"}},
+            "a card that moved and was then sold is named as sold at its new place",
+        )
+
+    # ONLY A CLEARED LINK SAYS THE CARD WAS DELETED. A link that is there and does not hold says nothing about the card.
+    with isolated_home():
+        _shelf()
+        cid, at = moved_to_box_2()
+        with Store().write() as snapshot:
+            snapshot.inventory.cards["1/3"].moved_to = "2/99"
+        caught = capture_undo_of_old_place(cid)
+        checks.ok(
+            caught is not None and "cannot follow" in str(caught) and "deleted" not in str(caught),
+            "a move link that does not hold reads as one Banchi cannot follow",
+            str(caught),
+        )
+        caught = ticked_move_of_old_place(cid)
+        checks.equal(caught and (caught.code, caught.data), ("card_moved", None), "a ticked move of it names no place")
+    with isolated_home():
+        _shelf()
+        cid, at = moved_to_box_2()
+        capture_server.do_remove_card(2, at, {"cid": cid})
+        caught = capture_undo_of_old_place(cid)
+        checks.ok(
+            caught is not None and "deleted afterwards" in str(caught),
+            "a move link that a delete cleared says the card was deleted",
+            str(caught),
+        )
 
 
 def check_divider_editor_keys(checks: Checks) -> None:

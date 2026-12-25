@@ -4859,12 +4859,17 @@ def _unlink_moves_into(inventory: master.Inventory, gone: Mapping[str, master.Ca
 def _moved_marker_words(inventory: master.Inventory, box: int, index: int, card: master.Card, then: str) -> str:
     """What a refusal says about a card's old place after a move. `then` is what to press on the
     card where it stands now, `{at}` in it being that place, however many moves on. A link that
-    leads to no card means the card was deleted, so there is no place to name and nothing to
-    press on it."""
+    leads to no card leaves no place to name and nothing to press. Only a cleared link means the
+    card was deleted (`_clear_move_links`). A link that is there and does not hold says nothing
+    about the card, which may be on hand, so the words claim nothing about it."""
     where = join.said_place(inventory, box, index)
     end = _moved_card_stands_at(inventory, box, index)
     if end is None:
-        return f"{where} was moved, and the card was deleted afterwards. This place keeps only the record of the move."
+        if card.moved_to is None:
+            lost = "was moved, and the card was deleted afterwards"
+        else:
+            lost = "was moved. Banchi cannot follow this card's moves from here"
+        return f"{where} {lost}. This place keeps only the record of the move."
     at = join.said_place(inventory, *(int(part) for part in end.split("/")))
     # `replace`, because `then` may carry a box name, and a name may hold a brace.
     return f"{where} was moved to {at}. {then.replace('{at}', at)}"
@@ -5699,6 +5704,47 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
     raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
 
 
+def _left_data(how: str, card: master.Card) -> dict:
+    """The refusal data that names the card a move was refused over, at the place where its record stands."""
+    return {"left": {"how": how, "box": int(card.box), "index": int(card.index), "cid": card.cid, "name": card.name}}
+
+
+def _refuse_move_of_departed(inventory: master.Inventory, key: str, box: int, index: int) -> None:
+    """A card that left (sold, retired or moved) does not move.
+
+    A move route asks this BEFORE it reads the section it aims at: "that section is gone" reads as a card
+    that stays where it is, and a card that left is not there. The card is named in the refusal's data,
+    so the box sheet, which moves many cards, can name it and lead to it. A moved card is named where
+    it stands now, and not at all where its links lead to no card.
+    """
+    card = inventory.cards[key]
+    if card.state == master.SOLD:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_sold",
+            f"{join.said_place(inventory, box, index)} is sold, so it cannot be changed here. "
+            "If the sale was a mistake, undo it first, then try again.",
+            data=_left_data(card.state, card),
+        )
+    if card.state == master.RETIRED:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_retired",
+            f"{join.said_place(inventory, box, index)} is retired ({card.retire_reason}), so it already left the inventory. "
+            "If it is back in the box, undo the retirement first, then try again.",
+            data=_left_data(card.state, card),
+        )
+    if card.state == master.MOVED:
+        end = _moved_card_stands_at(inventory, box, index)
+        there = None if end is None else inventory.cards[end]
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_moved",
+            _moved_marker_words(inventory, box, index, card, "Use the card at {at} instead."),
+            data=None if there is None else _left_data("moved" if master.is_on_hand(there) else there.state, there),
+        )
+
+
 def _move_one(
     snapshot,
     inventory: master.Inventory,
@@ -5713,7 +5759,7 @@ def _move_one(
     lifted out so `do_move_cards` can call it in a loop inside ONE `Store.write()` — the
     same reason `_sell` is snapshot-only rather than opening its own session.
 
-    THE STATE CHECKS ARE ROUTE-LEVEL, NOT `Inventory.move_card`'s, mirroring
+    THE STATE CHECKS (`_refuse_move_of_departed`) ARE ROUTE-LEVEL, NOT `Inventory.move_card`'s, mirroring
     `do_remove_card`'s three-way check rather than leaning on the generic `CardDeparted`
     that method itself raises as a backstop. The reason is the same one every other
     terminal-state refusal in this file gives: a person reading `card_sold` knows to send
@@ -5739,27 +5785,7 @@ def _move_one(
     remainder: this takes the box out of the photograph's address and leaves it in the
     queues' key, which `docs/specs/stable-card-id.md` §4 says is not this PR's to move.
     """
-    card = inventory.cards[key]
-    if card.state == master.SOLD:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_sold",
-            f"{join.said_place(inventory, box, index)} is sold, so it cannot be changed here. "
-            "If the sale was a mistake, undo it first, then try again.",
-        )
-    if card.state == master.RETIRED:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_retired",
-            f"{join.said_place(inventory, box, index)} is retired ({card.retire_reason}), so it already left the inventory. "
-            "If it is back in the box, undo the retirement first, then try again.",
-        )
-    if card.state == master.MOVED:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_moved",
-            _moved_marker_words(inventory, box, index, card, "Use the card at {at} instead."),
-        )
+    _refuse_move_of_departed(inventory, key, box, index)
     # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
     _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
 
@@ -6039,6 +6065,7 @@ def do_move_card(box: int, index: int, payload: dict) -> dict:
     with Store().write() as snapshot:
         inventory = snapshot.inventory
         inventory.aimed_card(box, index, payload.get("cid"))
+        _refuse_move_of_departed(inventory, key, box, index)
         result = _move_one(
             snapshot, inventory, key, box, index, to_box,
             slot=_section_slots(inventory, to_box, aim, 1)[0], one_card=True,
@@ -6098,9 +6125,10 @@ def do_move_cards(box: int, payload: dict) -> dict:
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
-        # A ticked list is aimed card by card. `null` names the box, not a card.
+        # A ticked list is aimed card by card. `null` names the box, not a card. `or_left`: a card that moved since
+        # it was ticked passes the aim and is refused below as moved, so the sheet can say where it is now.
         if raw_indices is not None:
-            inventory.aimed_cards(box, [int(v) for v in raw_indices], payload.get("cid"))
+            inventory.aimed_cards(box, [int(v) for v in raw_indices], payload.get("cid"), or_left=True)
         if raw_indices is None:
             wanted = sorted(
                 at
@@ -6121,6 +6149,8 @@ def do_move_cards(box: int, payload: dict) -> dict:
             )
         # IN THE BOX'S ORDER (D294), so the cards land at the destination as they stood.
         wanted = sorted(wanted, key=inventory.box_order(box).of)
+        for at in wanted:
+            _refuse_move_of_departed(inventory, master.position_key(box, at), box, at)
         # THE TAIL IS READ ONCE, and each card takes the next slot, so they land in the
         # order sent and the lock is held for one read of the box, not one per card.
         slots = _section_slots(inventory, to_box, aim, len(wanted))
