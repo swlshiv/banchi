@@ -29,6 +29,9 @@
    half-width Chrome at 720 gets the desktop rail). A screen's own phone rule at 767 then leaves no
    gap for a bar that is not there. The phone block below sets the tab bar's real height. */
 :root { --bn-tabbar-h: 0px; }
+/* How far above the view's foot the lost-server banner starts. The page keeps that much room at its end while the
+   banner shows. */
+:root { --bn-banner-reach: 144px; }
 @media (min-width: 640px) {
   :root { --bn-topbar-h: 0px; }
 }
@@ -648,8 +651,10 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
 /* ---- server banner ------------------------------------------------------------------ */
 /* A banner is an overlay, never a row: the slot is sticky, has no height and rides the bottom of the
    view, so the view holds its place when the card comes and goes (docs/specs/stability.md, class D).
-   The card sits bottom left: the header buttons are top right and the toasts bottom right. */
-.bn-banner-slot { position: sticky; top: calc(100dvh - 144px); z-index: 25; height: 0; }
+   The card sits bottom left: the header buttons are top right and the toasts bottom right. The room at the
+   view's end lets the last lines of a long page scroll out from under it. */
+.bn-banner-slot { position: sticky; top: calc(100dvh - var(--bn-banner-reach)); z-index: 25; height: 0; }
+.bn-banner-slot ~ .bn-view { padding-bottom: var(--bn-banner-reach); }
 .bn-banner {
   position: absolute;
   inset: 0 auto auto var(--bn-4);
@@ -673,7 +678,7 @@ button.bn-nav-link { width: 100%; text-align: left; cursor: pointer; }
    from `currentColor`, which a hidden label would empty. */
 .bn-banner .bn-btn[data-busy='true'] { color: transparent; background: color-mix(in srgb, var(--bn-on-accent) 16%, transparent); }
 .bn-banner .bn-btn[data-busy='true']::after { color: var(--bn-on-accent); }
-@media (max-width: 639px) { .bn-banner-slot { top: calc(100dvh - 144px - var(--bn-tabbar-h)); } }
+@media (max-width: 639px) { .bn-banner-slot { top: calc(100dvh - var(--bn-banner-reach) - var(--bn-tabbar-h)); } }
 
 /* ---- which-key overlay ------------------------------------------------------------- */
 .bn-whichkey {
