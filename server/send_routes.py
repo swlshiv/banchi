@@ -1939,8 +1939,8 @@ def _why_no_tick(sku: str, ticks: Dict[str, dict]) -> str:
     asking price has moved away from, one kept with no asking price, a ticks file that will not parse, or none."""
     kept = ticks.get(sku)
     if kept is None:
-        return UNTICKED if pipeline_routes.tick_was_dropped(sku) else NO_TICK
-    return NO_TICK if kept["on"] else UNTICKED
+        return UNTICKED
+    return UNTICKED
 
 
 def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> Tuple[dict, List[dict], List[dict]]:

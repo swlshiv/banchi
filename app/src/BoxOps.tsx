@@ -405,7 +405,6 @@ export function BoxOps({
       const now = await getBoxes(undefined, { withDigest: true })
         .then((summary) => summary.boxes.find((one) => one.box === record.box) ?? null)
         .catch(() => undefined)
-      dismissRefusal(record.box)
       if (sheetStands() && button?.isConnected === true) {
         pressed.current = button
         setStale({ press, read: record, now, open: true })
