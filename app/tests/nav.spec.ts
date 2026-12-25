@@ -1518,7 +1518,8 @@ test('a typed lot name holds the page until the press stores it', async ({ page 
   await expect.poll(() => unloadPrevented(page), 'the built lot name still holds the page').toBe(false)
 })
 
-test('Reload of a newer build, pressed while a write is still out, does not cut it off', async ({ page }) => {
+/* Safari on iPhone and iPad fires no `beforeunload`, so the press asks with a question of the app's own. */
+test('Reload of a newer build, pressed while a write is still out, asks by itself, once, and does not cut it off', async ({ page }) => {
   const { says, poll, loads } = await openBuilt(page, '#/orders')
   let asked = 0
   /* Never answered: the write stays out for the whole case. */
@@ -1530,10 +1531,21 @@ test('Reload of a newer build, pressed while a write is still out, does not cut 
   says.build = 'build-2'
   await offered(page, poll, 'no offer of the newer build')
 
-  page.on('dialog', (dialog) => void dialog.dismiss())
+  const questions: string[] = []
+  let leave = false
+  page.on('dialog', (dialog) => {
+    questions.push(dialog.type())
+    void (leave ? dialog.accept() : dialog.dismiss())
+  })
   await reloadOffer(page).click()
   await poll()
   expect(loads.count, 'Reload cut off a write that had no answer yet').toBe(1)
+  expect(questions, 'the press left the question to `beforeunload`').toEqual(['confirm'])
+
+  leave = true
+  await reloadOffer(page).click()
+  await expect.poll(() => loads.count, { message: 'an accepted question did not reload the page' }).toBe(2)
+  expect(questions, 'an accepted Reload was asked about a second time').toEqual(['confirm', 'confirm'])
 })
 
 /* These POSTs carry a body and change nothing, so leaving the page loses nothing while one is out. */
