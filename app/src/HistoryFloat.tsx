@@ -23,9 +23,10 @@
  * failed, the history just read answers. The history route carries no listing price, so Lowest,
  * Lowest shipped and Direct Low come off `getPriceFacts` too (the figures the product sheet's
  * "Prices Now" draws). Market has its day under it: by `PriceFacts.tsx:marketDay` where it is not the saved
- * reading's own figure, the reading's read day where it is, and the history's figure by its own point. A price no reading
- * carries shows "not carried", a card nobody has read shows "not read yet", and a read that failed
- * shows a dash. The chart draws the last 90 days of the 90-day range.
+ * reading's own figure, the reading's read day where it is, and the history's figure by the last day its point
+ * covers. A price no reading carries shows "not carried", a card nobody has read shows "not read yet", and a read
+ * that failed shows a dash. The chart draws the last 90 days of the 90-day range, or of another range where only
+ * that one has a price in them (`sourceRange`).
  *
  * A FAILED READ SAYS SO AND OFFERS IT AGAIN. A failed history read fills the chart box. A failed
  * price or sales read is one line beside the heading, so the card keeps its height.
@@ -47,7 +48,7 @@ import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, t
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
 import { describeReadFailure } from './useRead'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
-import { bucketDays, GUTTER_B, historyFailureTitle, latestPriceDay, ProductChart, rangeSince, type Fill } from './ProductHistory'
+import { bucketDays, GUTTER_B, historyFailureTitle, latestPriced, ProductChart, rangeSince, type Fill } from './ProductHistory'
 import { absoluteDate, dayDate, localDay, monthDay } from './dates'
 import { marketDay } from './PriceFacts'
 import './HistoryFloat.css'
@@ -75,28 +76,41 @@ function useWide(): boolean {
   return wide
 }
 
-/** The 90-day range when the payload has it, else the first one. */
-const sourceRange = (payload: ProductHistoryPayload): ProductHistoryRange | undefined =>
-  payload.ranges.find((r) => r.range === 'quarter') ?? payload.ranges[0]
-
-/** The day of the history's newest Market, read off the uncut range: `latest_market` can be older
- * than every point the chart draws. */
-function latestMarketDay(payload: ProductHistoryPayload | null): string | null {
-  const at = payload === null ? null : [...(sourceRange(payload)?.points ?? [])].reverse().find((p) => p.market !== null)?.at
-  return at ? dayDate(at) : null
-}
-
 /** The first day of the 90-day window. */
 const windowStart = (now: Date): string => localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90))
+
+/** The first day the card draws: the window's, or where the history begins when that is later. */
+function cutDay(payload: ProductHistoryPayload, now: Date): string {
+  const span = windowStart(now)
+  const begins = payload.history_begins
+  return begins !== null && begins > span ? begins : span
+}
+
+/** A point the chart can draw a price from. */
+const priced = (p: ProductHistoryRange['points'][number]): boolean => p.market !== null || p.low !== null || p.high !== null
+
+/** The range the card reads: the 90-day one, else the first. Where that one holds no price the card can draw and
+ * another does, the first that does, so a card drawn with no price has none in any range. */
+function sourceRange(payload: ProductHistoryPayload, now: Date = new Date()): ProductHistoryRange | undefined {
+  const quarter = payload.ranges.find((r) => r.range === 'quarter')
+  const ordered = quarter === undefined ? payload.ranges : [quarter, ...payload.ranges.filter((r) => r !== quarter)]
+  const since = cutDay(payload, now)
+  return ordered.find((r) => rangeSince(r, since).points.some(priced)) ?? ordered[0]
+}
 
 /** `sourceRange`, cut to the last 90 days and to where the history begins. The source's buckets
  * reach further back than the heading says. */
 function pickRange(payload: ProductHistoryPayload, now: Date = new Date()): ProductHistoryRange | null {
-  const range = sourceRange(payload)
-  if (range === undefined) return null
-  const span = windowStart(now)
-  const begins = payload.history_begins
-  return rangeSince(range, begins !== null && begins > span ? begins : span)
+  const range = sourceRange(payload, now)
+  return range === undefined ? null : rangeSince(range, cutDay(payload, now))
+}
+
+/** The day of the newest market price in these ranges, or null where none has one. A card with no price drawn
+ * names no day inside its own window, so a bucket that runs into the window is named by its first day. */
+function priceDay(ranges: readonly ProductHistoryRange[], empty: boolean): string | null {
+  const newest = latestPriced(ranges)
+  if (newest === null) return null
+  return dayDate(empty && newest.to >= windowStart(new Date()) ? newest.from : newest.to)
 }
 
 /** The window each range the history route names asks for. An archive may hold more than its window. */
@@ -224,16 +238,18 @@ export function HistoryFloat({
   const prices = read ? facts.prices : null
   const pricesFailed = read && facts.failed
   /* No price of any kind in the window: it is drawn as a window, with words over it. */
-  const empty = range !== null && range.points.every((p) => p.market === null && p.low === null && p.high === null)
+  const empty = range !== null && !range.points.some(priced)
   const frame = useMemo(() => {
     if (!empty) return undefined
     const now = new Date()
     /* The last instant of today, so a price posted today is on the line. */
     return { fromMs: Date.parse(windowStart(now)), toMs: Date.parse(localDay(now)) + DAY_MS - 1 }
   }, [empty])
-  const lastDay = empty && payload !== null ? latestPriceDay(payload) : null
+  const lastDay = empty && payload !== null ? priceDay(payload.ranges, true) : null
   const market = read ? (facts.marketNow ?? range?.latest_market) : null
-  const marketDayShown = !read || !market ? null : facts.marketNow == null ? latestMarketDay(payload) : facts.marketNowDay
+  /* The history's figure is dated off the uncut range: it can be older than every point the chart draws. */
+  const source = payload === null ? undefined : sourceRange(payload)
+  const marketDayShown = !read || !market ? null : facts.marketNow == null ? (source === undefined ? null : priceDay([source], empty)) : facts.marketNowDay
   const historyBusy = mine !== null && mine.again !== again
   const unreadBusy = (pricesFailed && facts?.again !== again) || (salesFailed && salesBusy)
   const price = (v: string | null | undefined) =>
@@ -386,7 +402,7 @@ export function HistoryFloat({
             )}
             <p className="hfloat-none hfloat-over">
               <span>No price history in the last 90 days.</span>
-              {lastDay === null ? null : <span>The last price in it is from {lastDay}.</span>}
+              {lastDay === null ? null : <span>The newest price in the history is from {lastDay}.</span>}
             </p>
           </>
         ) : (

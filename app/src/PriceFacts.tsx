@@ -147,7 +147,7 @@ export function PriceFactsBlock({ sku, onSales }: { readonly sku: string; readon
     <div className="pricefacts" aria-busy={loading ? 'true' : undefined}>
       <section className="pricefacts-section" aria-labelledby="pricefacts-now">
         <h3 id="pricefacts-now">Prices Now</h3>
-        <p className="pricefacts-when">{when}</p>
+        <p className="pricefacts-when pricefacts-when-dated">{when}</p>
         {!blank && prices === null && market == null ? (
           <p className="pricefacts-none pricefacts-body">No price has been read for this card yet.</p>
         ) : (

@@ -1050,9 +1050,10 @@ function SalesView() {
           {holdingsFailure}
         </Notice>
       )}
-      {/* THE READ IS STILL OUT: the figure, its spark and the four notes are drawn in their own
+      {/* THE READ IS STILL OUT: the figure, its spark and the notes are drawn in their own
           classes and held hidden, so the shelf takes the box a full one takes and nothing under
-          it moves when the read lands (D313). */}
+          it moves when the read lands (D313). The note on recent readings left off is held too:
+          a store whose newest sweep priced only some cards draws it at the default range. */}
       {holdingsFailure === null && holdings === null ? (
         <div className="revenue-shelf-hold" aria-hidden="true">
           <Money value={0} className="revenue-shelf-figure" />
@@ -1060,6 +1061,7 @@ function SalesView() {
           <p className="revenue-shelf-note">Oldest price from Mmm 00, 0000</p>
           <div className="revenue-spark" />
           <p className="revenue-shelf-note">Daily, 00 days ending Mmm 00, 0000</p>
+          <p className="revenue-shelf-note">00 recent readings left off because not all of your cards had prices.</p>
           <p className="revenue-shelf-note">00 cards have never had a price</p>
           <p className="revenue-shelf-note">00 sealed</p>
         </div>
