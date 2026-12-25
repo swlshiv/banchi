@@ -3200,6 +3200,7 @@ test('send card: after Take Back the card says how many copies moved, and names 
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
 for (const [width, height] of [
   [1440, 900],
+  [1280, 900],
   [820, 1180],
 ] as const) {
   test(`send card at ${width}: six old receipts with unpulled copies leave the worklist's first row in view`, async ({ page }) => {
