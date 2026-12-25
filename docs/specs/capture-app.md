@@ -212,6 +212,10 @@ A card that passes is recorded, or the screen says why not:
   over such a photo offers `Close`, not `Resume captures`: nothing can resume.
 - A held photo whose section moved is refused again until a section is chosen. So while a
   section stop is up, the words ask for the section first, and `Retry saving` is off until then.
+  A full disk is still named there.
+- While a section stop asks about the box on screen, the Section row reads `Choose a section`,
+  and every next card number for that box reads `?`.
+- A restored card does not read `Already recorded`. Only a replayed capture does.
 - A failed read of the box list, the set list, the sitting or the newest card says so and
   offers `Ask again`. A held section pick whose box could not be read says `Box not read yet`
   on the Section row and offers `Ask again` there. A pick pressed while the list lags moves
@@ -228,6 +232,10 @@ A card that passes is recorded, or the screen says why not:
   one total for its own cards and the viewfinder's, and the viewfinder warning is not drawn.
   When the banner goes, its cards join that warning's count. A section stop banner that says
   to feed cards from before the `S` first also says to choose a section before that.
+- A card that stalled behind such an `S` stays counted behind it after `Set aside`. A card
+  refused at a section stop in key mode is asked for in front of an `S` pressed under that stop.
+- With another box on screen, the viewfinder warning names the box that the counted cards passed
+  in, and says to pick it first.
 - An `S` with no answer may have written its divider. While a counted card from before it is
   not set aside, the viewfinder, a stop banner and the note say to reload the page, pick the
   old section, feed that card there, and then pick the new section, or press `S` if it is not
@@ -243,9 +251,11 @@ A card that passes is recorded, or the screen says why not:
   from before the `S`, and one that passed after it, if it is not fed yet. The viewfinder does
   not call a later miss `before S` for them. After a later `S`, the note names each section by
   its number and ends on the newest one. The question about a new section covers the note, so
-  while that step stands it comes only in the newest section, where the step ends.
-- A box change, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
-  later divider keeps it, and the cards from before the earlier `S` are still asked for.
+  it waits while that step stands.
+- The step has its own `Done` press, because the screen cannot tell which saved card was the one
+  it asks for. `Done`, a box change, a reload or `U` on the divider of the first such `S` drops
+  that step. `U` on a later divider keeps it, and the cards from before the earlier `S` are still
+  asked for.
 
 ### 5.6 — New section
 
