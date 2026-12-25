@@ -90,6 +90,8 @@ PHOTOS_RELOCATED = "photos_relocated"
 MATCH_SWEEP = "match_sweep"
 # The `meta` key holding `Ledger.synced_at`, when the last complete order sync ended.
 ORDERS_SYNCED_AT = "orders_synced_at"
+# The `meta` key holding `Ledger.sync_unread`, the held orders that sync could not read.
+ORDERS_SYNC_UNREAD = "orders_sync_unread"
 # The `meta` key holding when the live export of the last `reconcile --live --write` was taken. A check that
 # changes no figure moves no listing's `live_as_of`, so the listings alone cannot date it.
 LIVE_CHECKED_AT = "live_checked_at"
@@ -1717,6 +1719,21 @@ def orders_synced_at(conn: sqlite3.Connection) -> Optional[str]:
     """When the last complete order sync ended, or None."""
     row = conn.execute("SELECT value FROM meta WHERE key = ?", (ORDERS_SYNCED_AT,)).fetchone()
     return str(row[0]) if row and row[0] else None
+
+
+def orders_sync_unread(conn: sqlite3.Connection) -> List[str]:
+    """The keys of the held orders the last complete order sync could not read."""
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (ORDERS_SYNC_UNREAD,)).fetchone()
+    return [str(key) for key in json.loads(row[0])] if row and row[0] else []
+
+
+def set_orders_sync_unread(conn: sqlite3.Connection, keys: Optional[Sequence[str]]) -> None:
+    """Record them, empty included. None writes nothing."""
+    if keys is None:
+        return
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (ORDERS_SYNC_UNREAD, json.dumps(list(keys)))
+    )
 
 
 def set_orders_synced_at(conn: sqlite3.Connection, value: Optional[str]) -> None:

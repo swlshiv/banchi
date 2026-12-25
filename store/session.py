@@ -207,6 +207,7 @@ class Store:
                 fulfilment=bound(Ledger.FULFILMENT, "fulfilment"),
                 labels=bound(Ledger.LABELS, "labels"),
                 read_synced_at=lambda: db.orders_synced_at(conn),
+                read_sync_unread=lambda: db.orders_sync_unread(conn),
             ),
             submissions=Submissions(entries=bound(Submissions.ENTRIES, "submissions")),
             send_claims=SendClaims(entries=bound(SendClaims.ENTRIES, "send_claims")),
@@ -274,6 +275,7 @@ class Store:
                 # together or not at all. `set_box_ids_issued` never lowers the stored figure.
                 db.set_box_ids_issued(conn, snapshot.inventory.box_ids_issued)
                 db.set_orders_synced_at(conn, snapshot.ledger.synced_at)
+                db.set_orders_sync_unread(conn, snapshot.ledger.sync_unread)
                 conn.execute("COMMIT")
                 snapshot.inventory.events = []
                 snapshot.postings.entries = []
