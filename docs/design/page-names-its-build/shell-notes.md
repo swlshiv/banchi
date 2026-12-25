@@ -32,28 +32,29 @@ sheets are the app's own.
 3. **The unsaved state is a second line in the same box.** `ToastLine` lays both lines in one cell: "This page
    still runs the old one." and, with a warning icon, "Not saved yet. Reload asks first." Each line is one line long
    at both widths, and both share one Reload, a `ToastPress`.
-   The second line shows only for a thing that waits on him: a held photo, or a typed value that is not saved. A save
-   that is on its way does not change the line, so it never blinks while cards are dealt. The press still asks for
-   such a save (item 4). The line returns to the first one when nothing waits.
+   On Capture under 1280 px, Reload stands beside the line, so the toast's capped height holds both.
+   The second line shows while something counts as unsaved (`app/src/useLeaveWarning.ts` `useUnsavedWork`): a held
+   photo, a typed value that is not saved, and what `useLeaveWarning` guards, which takes in a photo, a new section
+   and a price save that are still on their way. A write that only holds the page (`holdUnload`) does not change the
+   line. So an offer that is still up on Capture changes its line while each dealt photo saves. The line returns to
+   the first one when nothing counts as unsaved.
    Gain: the box and the press keep their place in both states. He reads the risk before he presses.
    Loss: the line names no one thing.
    Departure inside the kit: Reload is not the toast's `action` slot, because a press there dismisses the toast
    (`pressToastAction`). After he cancels, the offer stays for what is left of its time.
    Pick: the second line.
 
-4. **Reload warns, as leaving does today. It does not go dead.** The press reloads. While something is not saved,
-   the page holds unload, and the press asks first (`app/src/useLeaveWarning.ts` `reloadAfterAsking`). It asks by
-   itself because Safari on iPhone and iPad shows no question of its own. Today the app holds unload for unsaved
-   prices and a pasted order (`app/src/useLeaveWarning.ts` `useLeaveWarning`), for a draft of box moves
-   (`useHoldUnsavedWork`), for a move between boxes (`holdUnload`) and for the Orders walk's line of writes (`app/src/OrdersWalkPane.tsx`).
-   The builder must hold unload for these too:
-   - a write that is out (`app/src/server.ts` `writeMark` answers null);
-   - a write that waits in a line (`app/src/writeLine.ts` `writesInLine`);
-   - a photo held or still saving on Capture (`app/src/CaptureScreen.tsx` `heldSaves`, `savesOut`). Today no hold
-     covers it, and a browser reload loses the photo with no question;
-   - a note typed on Capture and not saved (`noteDraft`).
-   Use `holdUnload` for them, so a move to another screen asks nothing new.
-   Gain: one behavior for every way out of the page, the browser's own reload included.
+4. **Reload warns, as leaving does today. It does not go dead.** The press reloads. While something holds the
+   page, the press asks first (`app/src/useLeaveWarning.ts` `reloadAfterAsking`). It asks by itself because Safari
+   on iPhone and iPad shows no question of its own. Each of these holds the page:
+   - what `app/src/useLeaveWarning.ts` `useLeaveWarning` guards: unsaved prices and a price save, a pasted order,
+     and on Capture a held photo and a photo or a new section that is still saving;
+   - a typed value that is not saved, a draft of box moves, and on Capture a typed note (`useHoldUnsavedWork`);
+   - a write that is out (`app/src/server.ts` `request`);
+   - a write that waits in a line (`app/src/writeLine.ts` `queueWrite`);
+   - a move between boxes (`app/src/Inventory.tsx`, `holdUnload`).
+   Only `useLeaveWarning` also asks on a move to another screen.
+   Gain: the offer's Reload and the browser's own reload behave alike.
    Loss: he can still accept the question and lose it.
    Refused: a Reload that does nothing until all is saved. A typed value never saves by itself, so the press would
    be dead.
