@@ -907,14 +907,15 @@ for (const behind of [true, false]) {
     await expect.soft(note, 'under the stop the note leaves the card out').toContainText('The next card was not saved. Capture it after that S.')
     // Under the stop the banner is the one count. The lost card passed in front of the S, so it is not behind it.
     const stop = page.locator('.capture-halt')
-    await expect(stop.locator('.capture-halt-count')).toContainText('do what the note under Section says')
+    const order = '1 of them passed before S. Feed that one first, then do what the note under Section says for the rest.'
+    await expect.soft(stop.locator('.capture-halt-count'), 'the stop does not put the lost card and the S first').toContainText(order)
     await stop.getByRole('button', { name: 'Use the last section' }).click()
     await expect(stop).toHaveCount(0)
     await expect.soft(note, 'the answered stop miscounts the cards behind the S').toContainText(
       'The next card was not saved. Capture it after that S.',
     )
     const warn = page.locator('.capture-stage-warn')
-    await expect(warn).toContainText('Do what the note under Section says')
+    await expect(warn, 'the viewfinder does not put the lost card and the S first').toContainText(order)
     await expect(warn, 'the card can be fed before the lost one').not.toContainText('Press S again first')
     expect(wire.posts(), 'card 2 was sent').toBe(2)
     expect(writesMade.opened()).toBe(0)
