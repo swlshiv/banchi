@@ -31,6 +31,7 @@ from harness.tests.t7.common import (
     RIFTBOUND_EXPORT,
     _bind,
     _refusal_text,
+    _as_http,
     answers,
     attempt,
     back_of,
@@ -1873,9 +1874,9 @@ def check_undo_still_here_on_refused_holder(checks: Checks) -> None:
 
 
 def check_move_again_after_a_committed_move(checks: Checks) -> None:
-    """A SECOND MOVE OF A COPY THAT ALREADY MOVED, aimed with the capture id the copy carried. The committed move cleared that id from
-    the tombstone (`store/master.py`'s `move_card`), so `do_move_card` refuses on the aim before it reads the state. The sentence says
-    nothing was moved, and it is the one inventory.spec's Move-again toast draws (MOVED_AIM_REFUSAL)."""
+    """A SECOND MOVE OF A COPY THAT ALREADY MOVED, aimed by the copy's own cid, as a screen drawn before the first move sends it.
+    The place holds the record of that same card's move, so the answer is that it moved, and `data.left` names where it stands.
+    inventory.spec's second-press case mocks this answer."""
     with isolated_home():
         capture_server.do_capture(capture_payload(6, capture_id="cap-61"))
         capture_server.do_capture(capture_payload(7))
@@ -1884,19 +1885,21 @@ def check_move_again_after_a_committed_move(checks: Checks) -> None:
             lambda: capture_server.do_move_card(6, 1, {"cid": mover.cid, "to_box": 7, **back_of(7)})
         )
         checks.equal(setup, None, "the first move, aimed by the card's cid, is accepted")
-        refused = _refusal_text(
-            lambda: capture_server.do_move_card(6, 1, {"cid": mover.cid, "to_box": 7, **back_of(7)})
-        )
+        try:
+            _as_http(lambda: capture_server.do_move_card(6, 1, {"cid": mover.cid, "to_box": 7, **back_of(7)}))()
+            said = None
+        except capture_server.BadRequest as caught:
+            said = (caught.code, caught.data, str(caught))
+        left = {"how": "moved", "box": 7, "index": 1, "cid": mover.cid, "name": mover.name}
         checks.equal(
-            refused and refused[0],
-            "card_changed",
-            "UN-14: a second Move aimed at the copy's own cid is refused on the aim, not read as a move",
+            said and said[:2],
+            ("card_moved", {"left": left}),
+            "UN-14: a second Move aimed at the copy's own cid is refused as moved, and names where it stands",
         )
-        checks.equal(
-            refused and refused[1],
-            "Box 1, Section 1, Card 1 holds a different card than the one on your screen. "
-            "Nothing was changed. Reload the page and pick the card again.",
-            "UN-14: the refusal's sentence, as the server words it",
+        checks.ok(
+            said is not None and "different card" not in said[2],
+            "UN-14: the refusal does not say another card stands there",
+            repr(said),
         )
 
 
