@@ -15,6 +15,7 @@ import type {
   InventoryCard,
   Listing,
   MovedCard,
+  LeftCard,
   QueueEntryWire,
   QueueSnapshot,
   RemoveResult,
@@ -658,6 +659,9 @@ type BoxBrowseProps = {
   /** The cards a Move from the box sheet took. */
   onCardsMoved?: (taken: readonly MovedCard[]) => void
 
+  /** A Move from the box sheet refused because a ticked card was sold or retired. */
+  onCardLeft?: (left: LeftCard, picked: number) => void
+
   /** Every SKU's listing record, as this component's own `GET /inventory` answered it. Handed
    *  up so the screen above can put a reading age beside the live count it draws — the same
    *  map this component reads for the card facts and hands to the box sheet. */
@@ -672,6 +676,9 @@ type BoxBrowseProps = {
    *  for the key the way it used to when `rows` held the whole store. Null for a pooled
    *  card, which has no box to switch to. */
   goTo?: WalkTo | null
+
+  /** A name the screen above asks this walk to search for. `at` tells one ask from the next. */
+  searchAsked?: { readonly text: string; readonly at: number } | null
 
   /** FOLD DEPARTED ROWS AWAY (D132). The state is the route's, because the same answer reaches
    *  the copies list beside this walk; this component draws the control and applies it. Hidden,
@@ -946,7 +953,9 @@ export function BoxBrowse({
   onBoxes,
   onListings,
   onCardsMoved,
+  onCardLeft,
   goTo,
+  searchAsked,
   reloadToken = 0,
   hideSold = false,
   onHideSold,
@@ -1002,6 +1011,8 @@ export function BoxBrowse({
   const [boxesAnswered, setBoxesAnswered] = useState(false)
   const [boxesFailure, setBoxesFailure] = useState<Failure | null>(null)
   const [boxesBusy, setBoxesBusy] = useState(false)
+  /* THE BOXES WERE NEVER READ: a failed read is not an empty store. */
+  const unread = boxesAnswered ? null : boxesFailure
   /* WHEN THIS BROWSER LAST OPENED EACH BOX (D132) — the rail's first sort key. READ ONCE, ON
      ARRIVAL, AND NEVER RE-READ HERE (UX-215, the owner's "nothing jumps"). A press writes the
      device's map (`touchBox`), and the rail takes the new order on the next visit. Re-sorting on
@@ -1430,10 +1441,13 @@ export function BoxBrowse({
     const current = mapRef.current?.querySelector('.browse-list [aria-current="true"]')
     if (current instanceof HTMLElement) scrollWithin(current, mapRef.current, 'nearest')
   }, [shelf, shownDeletedKey])
-  const shelves = useMemo(() => {
+  const shelves = useMemo((): Shelf[] => {
+    const hasBuried = buried !== null && buried.length > 0
+    /* While the boxes are unread no box can be walked: a search must not open one this screen has no record of. */
+    if (unread !== null) return hasBuried ? ['deleted'] : []
     const base = shelvesOf(inQuery, reachableBoxes, order)
-    return buried !== null && buried.length > 0 && !filtered && !facetActive ? [...base, 'deleted' as const] : base
-  }, [inQuery, reachableBoxes, order, buried, filtered, facetActive])
+    return hasBuried && !filtered && !facetActive ? [...base, 'deleted'] : base
+  }, [unread, inQuery, reachableBoxes, order, buried, filtered, facetActive])
 
   /* The filter bar's count line counts BOXES, the list it sits over: `3 of 13 boxes, filtered by
    * Pokémon`. */
@@ -2353,6 +2367,14 @@ export function BoxBrowse({
       pick: chosenCard !== null && chosenCard.query === query ? chosenCard.card : null,
     })
   }, [query, chosenCard])
+  /* A search asked for from above. After the seed, so the asked name outranks the address's old text. */
+  const searchedAt = useRef(0)
+  useEffect(() => {
+    if (searchAsked === undefined || searchAsked === null || searchedAt.current === searchAsked.at) return
+    searchedAt.current = searchAsked.at
+    direct()
+    setQuery(searchAsked.text)
+  }, [searchAsked, direct, setQuery])
   useEffect(() => {
     if (goTo === undefined || goTo === null) return
     if (askedAt.current === goTo.at) return
@@ -2462,9 +2484,6 @@ export function BoxBrowse({
   const selectedLabel = panelRow === null ? null : positionLabel(panelRow.card)
   const at = visible.findIndex((row) => row.key === selected)
   const boxMap = useMemo(() => new Map(boxRecords.map((record) => [record.box, record])), [boxRecords])
-  /* THE BOXES WERE NEVER READ: a failed read is not an empty store. */
-  const unread = boxesAnswered ? null : boxesFailure
-
   /* The box list: every reachable shelf, and under a query the boxes with no match, dimmed. */
   const cells = useMemo(() => {
     const out: { shelf: Shelf; reachable: boolean }[] = shelves.map((s) => ({ shelf: s, reachable: true }))
@@ -2532,6 +2551,8 @@ export function BoxBrowse({
       {/* THE KIT'S FILTER BAR (FLT-09): the search, the three facets in any order and the one
           count line. In stock only sits in the Filters menu, its resting state on. The rail is narrow, so the facets sit behind one Filters
           press: a popover beside it on a desk, a sheet on a phone. */}
+      {/* While the boxes are unread there is no box to search or count, so the rail draws the deleted boxes alone. */}
+      {unread !== null ? null : (
       <FilterBar
         className="browse-filterbar"
         facets={countedFacets}
@@ -2552,7 +2573,7 @@ export function BoxBrowse({
              the rail's own narrow column at 720 and 820 — a raw clip, no ellipsis, off the
              native `placeholder` attribute. Shorter here, where the column is narrowest. It carries the
              box count, so the count line stays quiet until a search or pick narrows the list. */
-          placeholder: unread !== null ? 'Search' : `Search ${count(boxRecords.length, 'box', 'boxes')}`,
+          placeholder: `Search ${count(boxRecords.length, 'box', 'boxes')}`,
         }}
         count={{
           /* While the chooser is pending, `reachableCount` reads `activeGroups` — which is
@@ -2603,11 +2624,12 @@ export function BoxBrowse({
           )
         }
       />
+      )}
       {/* THE PICK OPENS UNDER THE COUNT LINE, as wide as the rail (the field box is 42px narrower
           than the line and would leave the end of its press showing). Focus goes back to the
           field, not the anchor, so the caller sets where it lands. The kit's own narrowing entry is
           off: the search field above already narrows the list. */}
-      {cardPickOpen ? (
+      {cardPickOpen && unread === null ? (
         <PickPanel
           id={cardPickId}
           label="Which Card?"
@@ -2628,7 +2650,7 @@ export function BoxBrowse({
           it should be told rather than left to notice the pile silently reordered under a
           card it never asked for. `Hide sold` is the ONE control that reveals it — no second
           toggle. */}
-      {!topTierSoldOut ? null : (
+      {!topTierSoldOut || unread !== null ? null : (
         <Notice
           tone="warn"
           compact
@@ -2644,7 +2666,7 @@ export function BoxBrowse({
         />
       )}
 
-      {sort.key !== 'value' || valueFailure === null ? null : (
+      {sort.key !== 'value' || valueFailure === null || unread !== null ? null : (
         <FailureNotice
           failure={valueFailure}
           title="Could not read the box values."
@@ -3158,7 +3180,7 @@ export function BoxBrowse({
                 {at >= 0 ? <span className="browse-boxchip-count">{at + 1}/{visible.length}</span> : null}
                 <Icon name="chevronDown" size={14} className="browse-boxchip-chev" />
               </button>
-              <IconButton icon="search" label="Search" onClick={() => setRailOpen(true)} />
+              {unread !== null ? null : <IconButton icon="search" label="Search" onClick={() => setRailOpen(true)} />}
             </div>
           ) : null}
 
@@ -3396,6 +3418,7 @@ export function BoxBrowse({
           open={manage}
           onClose={() => setManage(false)}
           onMoved={onCardsMoved}
+          onCardLeft={onCardLeft}
         />
       )}
 

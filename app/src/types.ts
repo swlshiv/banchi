@@ -4363,6 +4363,15 @@ export type PullTarget = CardAim
  *  where it never read one. */
 export type MovedCard = { readonly key: string; readonly cid: string }
 
+/** The sold or retired card that a move was refused over, off the refusal's `data` (`_refuse_move_of_departed`). */
+export type LeftCard = {
+  readonly how: 'sold' | 'retired'
+  readonly box: number
+  readonly index: number
+  readonly cid: string
+  readonly name: string | null
+}
+
 /** A position the caller is still DRAWING and is not pulling — `POST /orders/pull`'s own
  *  `refresh` list. No `cid`: nothing is aimed at and nothing is written. */
 export type PullRefresh = { box: number; index: number }

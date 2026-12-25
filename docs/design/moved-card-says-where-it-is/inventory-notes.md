@@ -44,10 +44,10 @@ No question goes to the owner. The rule that nothing moves unless the person mov
    - Loss: a short sentence sits in a three-line box.
    - Pick: this.
 
-6. **Moved, then left.** "This card moved to Spares. It was sold there." (or "retired there"), with Show Card, and the row says "Sold from" or "Retired from" with the number struck. When no box holds it: "This card moved, and no box holds it now.", no press, and the row says "Not in any box now".
+6. **Moved, then left.** "This card moved to Spares. It was sold there." (or "retired there"), with Show Card, and the row says "Sold from" or "Retired from" with the number struck. When the store says the card was deleted: "This card moved, and was deleted afterwards.", no press, and the row says "Not in any box now". Where the links lead to no card, or run past their cap: "Banchi cannot follow this card's moves from here.", with Search by Name, and the row claims no place.
    - Gain: a card that moved and was sold reads differently from one that only moved.
    - Loss: none. It is the same read.
-   - Pick: this. `app/src/Inventory.tsx` `followMoves` returns null for every ending today, so the builder makes it say which ending it found. Say "no box holds it" only after a read that worked. A walk past its hop cap is a failed read.
+   - Pick: this. `app/src/Inventory.tsx` `followMoves` says which ending it found, so nothing is said of where a card is that the store does not say.
 
 7. **A card with no name and no SKU.** The panel's note that it is the only copy and gets a SKU later (`app/src/Inventory.tsx` `loneCopy`) is false on a moved record. Hide it there. Not drawn, because it only goes away.
 

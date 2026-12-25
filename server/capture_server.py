@@ -5593,15 +5593,18 @@ def _refuse_move_of_departed(inventory: master.Inventory, key: str, box: int, in
     """A card that left (sold, retired or moved) does not move.
 
     A move route asks this BEFORE it reads the section it aims at: "that section is gone" reads as a card
-    that stays where it is, and a card that left is not there.
+    that stays where it is, and a card that left is not there. A sold or retired card is named in the
+    refusal's data, so the box sheet, which moves many cards, can name it and lead to it.
     """
     card = inventory.cards[key]
+    left = {"left": {"how": card.state, "box": int(box), "index": int(index), "cid": card.cid, "name": card.name}}
     if card.state == master.SOLD:
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "card_sold",
             f"{join.said_place(inventory, box, index)} is sold, so it cannot be changed here. "
             "If the sale was a mistake, undo it first, then try again.",
+            data=left,
         )
     if card.state == master.RETIRED:
         raise BadRequest(
@@ -5609,6 +5612,7 @@ def _refuse_move_of_departed(inventory: master.Inventory, key: str, box: int, in
             "card_retired",
             f"{join.said_place(inventory, box, index)} is retired ({card.retire_reason}), so it already left the inventory. "
             "If it is back in the box, undo the retirement first, then try again.",
+            data=left,
         )
     if card.state == master.MOVED:
         raise BadRequest(
