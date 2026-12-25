@@ -9258,11 +9258,17 @@ def check_pricing_clear(checks: Checks) -> None:
             "the guard `PUT /pricing` has had since D86 and the reason a second writer of this "
             "file is allowed at all"
         )
-        try:
-            pipeline_routes.do_pricing_clear({"revision": read["revision"]})
-            checks.ok(False, label, "it accepted the stale clear")
-        except pipeline_routes.PipelineRefusal as refused:
-            checks.equal(refused.code, "corpus_moved", label)
+        for press, stale in (
+            ("clear", lambda: pipeline_routes.do_pricing_clear({"revision": read["revision"]})),
+            ("restore", lambda: pipeline_routes.do_pricing_restore({"last_clear": True, "revision": read["revision"]})),
+        ):
+            try:
+                stale()
+                checks.ok(False, f"{press}: {label}", f"it accepted the stale {press}")
+            except pipeline_routes.PipelineRefusal as refused:
+                checks.equal(refused.code, "corpus_moved", f"{press}: {label}")
+                checks.ok("got no answer" in str(refused),
+                          f"the refused {press} names an earlier save that got no answer as a cause", str(refused))
 
         checks.ok(
             pipeline_routes.do_pricing_clear({})["ok"],

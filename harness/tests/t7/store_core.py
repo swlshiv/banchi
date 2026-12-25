@@ -25,7 +25,7 @@ from unittest import mock
 from harness.tests import Checks
 from harness.tests.home import central_clock, run_folder
 from cli import cmd_cards, resolve
-from pipeline import join
+from pipeline import corpus, join
 # `pipeline.skus`, aliased — this module's own `skus` name would collide with
 # `store.skus`'s `Skus`/`SkuRow` classes imported right below, and both are used by
 # `_seed_sku_table` (identity-follows-sku.md §4.2's review round: a review answer now
@@ -1690,6 +1690,28 @@ def check_wrong_typed_body_is_refused(checks: Checks) -> None:
                 got = ("accepted", False)
             checks.equal(got, ("corpus_invalid", True), f"a price document with {document} is refused and names {field}")
         checks.ok(not (files.inventory_dir() / "prices.json").exists(), "and no price file is written")
+
+        # A bad hold already on disk is sent back with the whole document, so it must not refuse every other save.
+        bad = {"withheld": "keeping", "watch_above": "$5"}
+        book = corpus.Corpus()
+        book.answers["1000"] = corpus.Answer(value=bad)
+        book.write()
+        later = corpus.Corpus.parse(corpus.Corpus.read().to_payload())
+        later.answers["1001"] = corpus.Answer(value="4.00")
+        try:
+            pipeline_routes.do_pricing_corpus_write({"corpus": later.to_payload()})
+            got = "saved"
+        except pipeline_routes.PipelineRefusal as said:
+            got = said.code
+        checks.equal(got, "saved", "a bad hold already on disk passes a save that does not touch it")
+        changed = corpus.Corpus.read()
+        changed.answers["1000"] = corpus.Answer(value={**bad, "watch_above": "$6"})
+        try:
+            pipeline_routes.do_pricing_corpus_write({"corpus": changed.to_payload()})
+            got = "saved"
+        except pipeline_routes.PipelineRefusal as said:
+            got = said.code
+        checks.equal(got, "corpus_invalid", "control: a hold changed to another bad alert price is refused")
         for box in (10**20, 1e20):
             refusal(
                 checks, lambda box=box: capture_server.do_create_box({"box": box, "name": "far"}),

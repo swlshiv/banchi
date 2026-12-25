@@ -12630,7 +12630,53 @@ test('a send refused because the prices moved offers to read them again', async 
   await expect(title, 'reading again drops the refusal').toHaveCount(0)
   await page.getByRole('button', { name: 'Download' }).click()
   await page.getByRole('button', { name: 'Write the file' }).click()
-  await expect(title, 'a refused download has the same title').toContainText(says)
+  await expect(title, 'a refused download says nothing was written').toContainText('The prices changed after this screen read them, so nothing was written.')
+})
+
+/* WHILE THE LIST IS READ AGAIN the rows on screen are not yet the ones a press would name. */
+test('every press of the Send card is off while the list is read', async ({ page }) => {
+  let presses = 0
+  const wire = await open(page, {
+    skus: leftOutSkus(),
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
+    send: () => {
+      presses += 1
+      const left = [{ sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 0 }]
+      return presses === 1
+        ? { status: 200, body: { send: sendSummary({ copies: 1, prices: 0, prices_left: left }), console: '' } }
+        : { status: 502, code: 'tcg_unreachable' }
+    },
+  })
+  const card = page.locator('.send-card')
+  const send = card.locator('.send-press')
+  await send.click()
+  await expect(card.locator('.send-resend'), 'precondition: the left-out price is offered').toHaveCount(1)
+  await send.click()
+  const presseds = {
+    Send: send,
+    'Try again': card.getByRole('button', { name: 'Try again' }),
+    'the left-out resend': card.locator('.send-resend').getByRole('button'),
+    'Write the file': card.getByRole('button', { name: 'Write the file' }),
+  }
+  await card.getByRole('button', { name: 'Download', exact: true }).click()
+  for (const [name, press] of Object.entries(presseds)) await expect(press, `precondition: ${name} is on`).toBeEnabled()
+
+  let land = () => {}
+  const held = new Promise<void>((resolve) => (land = resolve))
+  let asked = false
+  await page.route(/\/pipeline\/pricing(\?|$)/, async (route) => {
+    asked = true
+    await held
+    await route.fallback()
+  })
+  await page.getByRole('button', { name: 'Reload', exact: true }).click()
+  await expect.poll(() => asked, { message: 'the list is being read' }).toBe(true)
+  await twoFrames(page)
+  for (const [name, press] of Object.entries(presseds)) await expect.soft(press, `${name} is off while the list is read`).toBeDisabled()
+  expect(sendPosts(wire), 'no press went while the list was read').toHaveLength(2)
+
+  land()
+  for (const [name, press] of Object.entries(presseds)) await expect(press, `control: ${name} is on once the list lands`).toBeEnabled()
 })
 
 /* TAKE BACK WRITES NO FILE FOR WHAT IS TYPED, so what is typed and not sent stays: a typed number is spent only by the write. */

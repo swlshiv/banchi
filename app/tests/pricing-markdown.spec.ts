@@ -1283,10 +1283,17 @@ for (const late of [
 
 /* BETWEEN A READ CHANGE AND THE LANDING OF ITS TABLE the other read's rows stand under the new stamp, so no press is on until it lands. */
 test('no press is on while the table of the read just opened has not landed', async ({ page }) => {
-  await open(page, { answers: RIDES, applyFailure: { status: 503, code: 'store_unavailable' }, applyFailures: 1 })
+  /* Dunsparce is under the floor and nobody answered it, so Mark down and the floor press each have a row. */
+  const skus = [live(), live({ sku: '8608464', name: 'Dunsparce', market: '0.20' })]
+  const wire = await open(page, { skus, answers: RIDES, applyFailure: { status: 503, code: 'store_unavailable' }, applyFailures: 1 })
   const download = page.getByRole('button', { name: 'Download File' })
   const send = sendCard(page).locator('.send-press')
   const tryAgain = sendCard(page).getByRole('button', { name: 'Try again' })
+  const markDown = page.getByRole('button', { name: /^Mark down \d+$/ })
+  const cheap = page.getByRole('textbox', { name: 'Price for Dunsparce' })
+  const sheet = page.getByRole('dialog', { name: 'What to mark down' })
+  const bulk = sheet.locator('.pricing-sheet-presets button')
+  const change = page.getByRole('button', { name: 'Change', exact: true })
   await download.click()
   await expect(tryAgain, 'precondition: the first read holds a failed download').toBeVisible()
   await goToLoadedRead(page, OTHER)
@@ -1305,11 +1312,27 @@ test('no press is on while the table of the read just opened has not landed', as
   await expect.soft(page.getByRole('button', { name: 'Download File', disabled: false }), 'Download File is held').toHaveCount(0)
   await expect.soft(on(/^Send /), 'Send is held').toHaveCount(0)
   await expect.soft(on('Try again'), 'Try again is held').toHaveCount(0)
+  /* The other read's rows are on screen: a bulk press would write their prices. */
+  await expect.soft(markDown, 'Mark down is held').toBeDisabled()
+  await change.click()
+  await expect(bulk.filter({ hasText: 'at the floor' }), 'precondition: the sheet has its floor press').toHaveCount(1)
+  for (const press of await bulk.all()) await expect.soft(press, `${await press.innerText()} is held`).toBeDisabled()
+  for (const press of await bulk.all()) await press.click({ force: true })
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await markDown.click({ force: true })
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect.soft(cheap, 'no held press wrote a price').toHaveValue('')
+  expect.soft(wire.filter((row) => row.method === 'PUT'), 'and none saved one').toHaveLength(0)
 
   held.end()
   await expect(download, 'control: once the table lands, the presses are on').toBeEnabled()
   await expect(send).toBeEnabled()
   await expect(tryAgain).toBeEnabled()
+  await change.click()
+  for (const press of await bulk.all()) await expect(press, 'control: each sheet press is on again').toBeEnabled()
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await markDown.click()
+  await expect(cheap, "control: Mark down writes once the table is the read's own").toHaveValue('18.00')
 })
 
 test('Reload on a read drops the failed press and file link of that read, and keeps those of the other', async ({ page }) => {

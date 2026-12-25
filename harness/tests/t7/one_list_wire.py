@@ -517,6 +517,49 @@ def check_send_suggestion_beside_typed_price(checks: Checks) -> None:
             outcome = _outcome(lambda: send_routes.do_send({**body, "revision": pipeline_routes._corpus_revision()}))
             checks.equal(outcome[0], "answered", "control: the same press on the revision the file has now is answered")
 
+    # A SAVE THAT LANDS DURING THE PRESS: the revision holds when the press starts, and another device saves before
+    # `emit` reads the prices. The control is a join's empty seed, which sets nothing.
+    real_refresh = pipeline_routes.refresh_before_send
+
+    def saving(sku: str, value, channel: str):
+        def during(*args, **kwargs):
+            answer = real_refresh(*args, **kwargs)
+            book = corpus.Corpus.read()
+            book.answers[sku] = corpus.Answer(value=value, channel=channel)
+            book.write()
+            return answer
+
+        return during
+
+    for label, runs_count in (("no run", 0), ("one run", 1), ("two runs", 2)):
+        for saved, during, moved in (
+            ("another price", saving(ARTICUNO_SKU, "1.23", "price"), True),
+            ("an empty seed", saving("9999999", None, "unknown"), False),
+        ):
+            with run_folder() as run, isolated_home(run), send_portal() as portal:
+                _seed_sync()
+                with _case(checks, f"send: {saved} saved during the press, {label}"):
+                    if runs_count:
+                        body = _adding_send(_adding_world(checks, portal, runs_count=runs_count), "2.06")
+                    else:
+                        _one_copy_live(checks, portal)
+                        body = {"runs": [], "confirm": True,
+                                "prices": [{"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}]}
+                    _seed_send_suggestions()
+                    body["revision"] = pipeline_routes._corpus_revision()
+                    before = _postings(DUNSPARCE_SKU)
+                    with mock.patch.object(pipeline_routes, "refresh_before_send", side_effect=during) as refresh:
+                        outcome = _outcome(lambda body=body: send_routes.do_send(body), any_error=True)
+                    checks.equal(refresh.call_count, 1, f"{label}, {saved}: precondition: the save landed after the first check")
+                    if moved:
+                        checks.ok(outcome[0] == "refused" and outcome[1].startswith("corpus_moved"),
+                                  f"{label}: a price saved during the press is refused corpus_moved", f"got {outcome}")
+                        checks.equal((_rows(portal), _postings(DUNSPARCE_SKU)), ({}, before),
+                                     f"{label}: and nothing goes to TCGplayer or is recorded")
+                    else:
+                        checks.ok(outcome[0] == "answered", f"{label}: an empty seed is not a save, so the send goes",
+                                  f"got {outcome}")
+
 
 def _past_cap_world(checks: Checks, portal) -> None:
     """Dunsparce live at 3.00, unsold 60 days, with a market of 2.06. The engine's own suggestion is 2.06: 31% from the live
