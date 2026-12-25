@@ -1,0 +1,40 @@
+# A pull request that closes, or goes back to draft, leaves its runs going: `checks.yml` keys a run on the draft state, so
+# neither event cancels one. This runs claude-settings' `cancel_closed_pr_runs.py` from the copy GitHub downloads for a
+# claude-settings `uses:` line. On a return to draft it cancels the runs of `checks`; on a close, every unfinished pull
+# request run of the branch.
+name: cancel-on-close
+
+on:
+  pull_request:
+    types: [closed, converted_to_draft]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+# Each `run:` step goes through claude-settings' `bin/hang-shell` (claude-settings decision hang-stop).
+defaults:
+  run:
+    shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
+
+jobs:
+  cancel:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Download claude-settings stable for the hang stop and the script
+        if: false
+        uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
+
+      - name: Cancel the pull request's unfinished runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: python3 "$(dirname "$RUNNER_WORKSPACE")/_actions/swlshiv/claude-settings/stable/.github/scripts/cancel_closed_pr_runs.py" "$PR_NUMBER" "$REPO"

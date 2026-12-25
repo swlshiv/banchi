@@ -64,6 +64,19 @@
   gap: var(--bn-1);
 }
 
+/* The press's two resting labels share one cell (the `.send-toggle` pattern), so the press keeps
+   one width when a take-off becomes owed or is sent, and the doors beside it hold still. */
+.send-press .send-toggle { justify-items: center; }
+
+/* A receipt with ONE file link keeps the link beside its sentence where the kit would move a
+   compact notice's action to a second row (the `.send-suggestions` rule), so the receipt does not
+   grow for the link. Two links take their own line, so the receipt's presses stay side by side. */
+@media (min-width: 640px) and (max-width: 1023px), (min-width: 640px) and (hover: none) and (pointer: coarse) {
+  .send-one-file.bn-notice-compact .bn-notice-text { grid-column: 2; }
+  .send-one-file.bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 1; }
+  .send-standing .bn-notice-action .send-files:has(a + a) { flex-basis: 100%; }
+}
+
 /* The Staged warning under a checked receipt's sentence (F3): the notice's own body text. */
 .send-staged {
   margin: var(--bn-1) 0 0;
@@ -96,6 +109,10 @@
   flex: none;
   color: var(--bn-ink-3);
   font-variant-numeric: tabular-nums;
+}
+/* On a warn notice's ground the quieter ink is under the contrast floor in dark. */
+.send-unfiled .send-figure {
+  color: var(--bn-ink-2);
 }
 
 .send-more {
