@@ -30,7 +30,7 @@ import type {
   WalkPlanStop,
   WalkPlanTake,
 } from '../src/types'
-import { setViewport } from './phoneSwitch'
+import { phoneOff, setViewport } from './phoneSwitch'
 import { expectPressesReach } from './noticePresses'
 
 /* THE ORDER SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
@@ -7114,6 +7114,69 @@ for (const [what, profiles] of SIGN_IN_CHOICES) {
     await expect.poll(() => sent[3], 'Use a Copied Header takes the clipboard').toEqual({ source: 'clipboard' })
   })
 }
+
+/* `server/session_routes.py` sends `no_chrome_login` for a pressed profile that holds no sign-in: with the choice of
+   those still signed in (`state: profiles`), or with none (`state: no_login`). */
+test('a profile that signed out before its press is said to be signed out, and the others are offered', async ({ page }) => {
+  const others = [
+    { label: 'Personal (Default)', folder: 'Default' },
+    { label: 'Work (Profile 4)', folder: 'Profile 4' },
+  ]
+  const refusal = (message: string, data: unknown) => ({ status: 409, body: { error: { code: 'no_chrome_login', message, data } } })
+  const signedOut = "Chrome profile 'Shop' holds no TCGplayer sign-in."
+  const { notice, sent } = await pressSignIn(page, [
+    choiceReply([...others, { label: 'Shop (Profile 2)', folder: 'Profile 2' }]),
+    refusal(signedOut, { state: 'profiles', profiles: others }),
+    refusal('No Chrome profile holds a TCGplayer sign-in.', { state: 'no_login' }),
+  ])
+  await notice.getByRole('button', { name: 'Shop (Profile 2)', exact: true }).click()
+  await expect(notice.locator('.bn-notice-code'), 'control: the second answer is drawn').toHaveText('no_chrome_login')
+  await expect.soft(notice, 'the notice says the pressed profile is signed out').toContainText(/signed out|not signed in/i, { useInnerText: true })
+  await expect
+    .soft(notice, 'the notice does not deny every sign-in in Chrome while others hold one')
+    .not.toContainText('Chrome holds no TCGplayer sign-in', { useInnerText: true })
+  for (const one of others) {
+    await expect.soft(notice.getByRole('button', { name: one.label, exact: true }), `still signed in, so offered: ${one.label}`).toBeVisible()
+  }
+  await expect(notice.getByRole('button', { name: 'Shop (Profile 2)', exact: true }), 'the signed-out profile is not offered').toHaveCount(0)
+
+  await notice.getByRole('button', { name: 'Personal (Default)', exact: true }).click()
+  await expect.poll(() => sent[2], 'an offered profile is pressed by its folder').toEqual({ source: 'chrome', profile: 'Default' })
+  await expect(notice, 'with no profile signed in, the notice says Chrome holds no sign-in').toContainText('Chrome holds no TCGplayer sign-in', {
+    useInnerText: true,
+  })
+})
+
+test('on the page, the two-profile choice wraps its presses under the text', async ({ page }) => {
+  const wire = await open(page, {})
+  const [first, second] = SIGN_IN_CHOICES[0]![1]
+  await answerWhen(page, wire, /\/orders\/fetch$/, () => true, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+  await page.route(/\/session\/save$/, (route) => {
+    const reply = choiceReply(SIGN_IN_CHOICES[0]![1])
+    return route.fulfill({ status: reply.status, contentType: 'application/json', body: JSON.stringify(reply.body) })
+  })
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+  await expect(page.locator('.orders-signin .bn-notice'), 'control: the fetch stopped on the sign-in').toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
+  await page.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
+  const notice = page.locator('.bn-notice').filter({ has: page.getByRole('group', { name: 'Chrome profile' }) })
+
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 820, height: 1180 },
+    { width: 390, height: 844 },
+  ]) {
+    if (phoneOff(size.width)) continue
+    await setViewport(page, size)
+    await expectPressesReach(page, notice, [first!.label, second!.label, 'Use Chrome’s Sign-in', 'Use a Copied Header'], `the page at ${size.width}`)
+    const text = (await notice.locator('.bn-notice-text').boundingBox())!
+    const tops = await notice.getByRole('button').evaluateAll((buttons) => buttons.map((one) => one.getBoundingClientRect().top))
+    const under = Math.round(Math.min(...tops) - (text.y + text.height))
+    expect.soft(under, `at ${size.width} every press starts below the text (px below it)`).toBeGreaterThanOrEqual(0)
+  }
+})
 
 for (const code of ['order_seller_key_missing', 'order_seller_key_rejected']) {
   test(`a save the order service did not confirm for ${code} names the seller key`, async ({ page }) => {
