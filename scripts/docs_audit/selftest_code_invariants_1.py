@@ -19,7 +19,7 @@ from .core import EXPECTED_EMPTY, Finding, MECHANICAL, Report, Row, _sibling, ex
 from .dispatch import check_subject_counts
 from .harness_criteria import _CRITERION_BAR, _harness_claim_findings
 from .hygiene import _prose_blanked
-from .registry_scopes import CHECK_WORKFLOW, _SCOPE_STEP_RE, _repo_literals, _yaml_job_block, browser_gate_findings
+from .registry_scopes import CHECK_WORKFLOW, _SCOPE_STEP_RE, _repo_literals, _yaml_job_block, browser_gate_findings, sparse_checkout_findings
 from .screens import _S9_BRACKET
 
 
@@ -152,6 +152,17 @@ def run(ok) -> None:
         "the branch's real gate reads clean, and every text the three mutations change is in it",
         "\n".join(m for _, m in _gate),
     )
+    # WHAT A BROWSER SHARD LEAVES OUT OF ITS CHECKOUT is nothing the suite needs.
+    _suite = {"app/", "scripts/suite-lock.py", "Makefile"}
+    _sparse = lambda text: [m for _, m in sparse_checkout_findings("w", "design-check", text, _suite)]
+    ok("!/demo-assets/" in _design and not _sparse(_design), "the live shard checkout leaves out only what the suite does not need", str(_sparse(_design)))
+    for _left_out, _lost in (("app/", "app/"), ("app/tests/", "app/"), ("scripts/", "scripts/suite-lock.py")):
+        ok(any(f"needs `{_lost}`" in m for m in _sparse(_design.replace("!/demo-assets/", f"!/{_left_out}"))),
+           f"a shard checkout with no `{_left_out}` is refused, naming what the suite needs")
+    ok(any("Only `/*`" in m for m in _sparse(_design.replace("!/demo-assets/", "!*.json"))), "a sparse-checkout line that is no folder is refused")
+    ok(any("cannot read" in m for m in _sparse(_design.replace("sparse-checkout: |", "sparse-checkout: app"))),
+       "a sparse-checkout written another way is a finding, never a pass")
+
     # THE PASS RECORDER, READ OFF ITS OWN STEPS (D136, D141). The record job is a needed job: its
     # only job-level `if:` is the `pr_full` clause, with no status function, and its gate step computes
     # `record` from the six conditions below. Every later step that writes a pass record

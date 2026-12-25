@@ -1545,6 +1545,31 @@ def _browser_requirements(module, tracked: Set[str], makefile: str) -> List[Tupl
     return out
 
 
+def sparse_checkout_findings(where: str, job: str, block: str, needed: Iterable[str]) -> List[Tuple[str, str]]:
+    """A browser job may leave a folder out of its checkout only when the suite needs nothing under it.
+
+    `needed` holds the paths the suite depends on and the patterns of SCOPE. A line this cannot read is a finding."""
+    out: List[Tuple[str, str]] = []
+    found = re.search(r"^( *)sparse-checkout: \|[+-]?\n((?:\1 +\S.*\n)+)", block, re.M)
+    if found is None:
+        if "sparse-checkout:" in block:
+            out.append((where, f"`{job}` has a `sparse-checkout` this reader cannot read. Write it as a `|` block."))
+        return out
+    for line in (ln.strip() for ln in found.group(2).splitlines()):
+        if line == "/*":
+            continue
+        folder = re.fullmatch(r"!/([\w./-]+/)", line)
+        if folder is None:
+            out.append((where, f"`{job}` has the sparse-checkout line `{line}`. Only `/*` and `!/<folder>/` are read."))
+            continue
+        lost = sorted(path for path in needed if path.startswith(folder.group(1)) or folder.group(1).startswith(path))
+        if lost:
+            out.append((where, (
+                f"`{job}` leaves `{folder.group(1)}` out of its checkout, and the browser suite needs `{lost[0]}`.\n"
+                "  Its cases would meet a missing file, or pass without it.")))
+    return out
+
+
 def check_browser_scope(report: Report) -> None:
     """`scripts/browser-scope.py:SCOPE` against what the browser suite loads, both ways (D141).
 
@@ -1622,6 +1647,13 @@ def check_browser_scope(report: Report) -> None:
 
     for where, message in browser_gate_findings(read(CHECK_WORKFLOW)):
         findings.append(Finding(where, message))
+    needed = seen | {str(entry["path"]).split("*")[0] for entry in scope}
+    for flow, job in ((CHECK_WORKFLOW, "design-check"), (CHECK_WORKFLOW.with_name("try.yml"), "specs")):
+        block = _yaml_job_block(read(flow), job) if exists(flow) else None
+        if block is None:
+            findings.append(Finding(rel(flow), f"has no `{job}` job, so what its checkout leaves out is unknown."))
+            continue
+        findings.extend(Finding(where, message) for where, message in sparse_checkout_findings(rel(flow), job, block, needed))
 
     report.add("browser scope", MECHANICAL, findings,
                f"{len(scope)} entries cover {len(seen)} derived dependencies, read fail-open",
