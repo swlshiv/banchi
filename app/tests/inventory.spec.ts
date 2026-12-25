@@ -12652,23 +12652,25 @@ for (const size of [
     expect.soft(await covered(page, foot), 'standing toasts cover these foot buttons').toEqual([])
     expect.soft(await canBeScrolledClear(body, dialog.locator('.bn-section-pick-item').last()), 'no scroll of the body gets the last section row out from under a toast').toBe(true)
 
-    /* Tab brings a row into the body's view and no further, and the stack stands in that view. */
+    /* Tab brings a row into the body's view and no further, and the stack stands in that view. The section rows are one
+       Tab stop, the picked row, so a row that stands under a toast is picked first. */
     for (const scroller of [dialog, body]) await scroller.evaluate((el) => (el.scrollTop = 0))
     const rows = await dialog.locator('.bn-section-pick-item').all()
-    const named = rows.map((at, i): Control => [`section row ${i + 1}`, at])
-    expect((await covered(page, named)).length, 'no section row stands under a toast, so Tab has nothing to scroll clear').toBeGreaterThan(0)
-    const reached = new Set<number>()
-    const underToast: string[] = []
-    for (let press = 0; press < 40; press += 1) {
-      await page.keyboard.press('Tab')
-      const at = await page.evaluate(() => [...document.querySelectorAll('.bn-section-pick-item')].findIndex((row) => row.contains(document.activeElement)))
-      const row = named[at]
-      if (row === undefined) continue
-      reached.add(at)
-      underToast.push(...(await covered(page, [row])))
+    let under = -1
+    for (const [i, at] of rows.entries()) {
+      if (under === -1 && (await covered(page, [[`section row ${i + 1}`, at]])).length > 0) under = i
     }
-    expect(reached.size, 'Tab did not reach every section row').toBe(rows.length)
-    expect.soft(underToast, 'these rows took keyboard focus under a toast').toEqual([])
+    const row = rows[under]
+    expect(row, 'no section row stands under a toast, so Tab has nothing to scroll clear').toBeDefined()
+    if (row === undefined) return
+    /* A click in the page: the toast is in the way of a pointer's. */
+    await row.evaluate((el) => (el as HTMLElement).click())
+    await expect(row).toHaveAttribute('aria-checked', 'true')
+    await dialog.locator('.bn-pick').focus()
+    const focused = () => row.evaluate((el) => el === document.activeElement)
+    for (let press = 0; press < 6 && !(await focused()); press += 1) await page.keyboard.press('Tab')
+    expect(await focused(), 'Tab did not reach the picked section row').toBe(true)
+    expect.soft(await covered(page, [[`section row ${under + 1}`, row]]), 'the row took keyboard focus under a toast').toEqual([])
   })
 }
 
