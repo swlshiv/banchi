@@ -138,7 +138,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D313`, `D291`
 - `app/src/ReviewBandSheet.css` — The band sheets' styles: group heads, pointer lines, rows with a `40` by `56` photo held from first paint, the held "count has moved" slot.
   - Decisions: `D313`
-- `app/src/ReviewBandSheet.tsx` — THE REVIEW BAND'S FOUR SHEETS (`docs/specs/identify-engine-pick.md`, section `10`): waiting for a paid look (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set) and the cards that need a set named (by box).
+- `app/src/ReviewBandSheet.tsx` — THE REVIEW BAND'S SIX SHEETS (`docs/specs/identify-engine-pick.md`, section `10`): waiting for a paid look (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set), matched but not filed (by set), the cards that need a set named (by box) and the set-aside cards (by whether each keeps a product). The not-filed sheet fetches each game's price list.
   - Decisions: `D313`, `D181`, `D196`
 - `app/src/ReviewQueue.css` — Its layout — a photo track sized from its own height beside a choice column in the tuned `656px` measure, with the worklist as a self-scrolling rail so `47` rows cost the page no height — and the price-driven type scale that makes the sort visible — name size and price size stepping down together, parked rows dimmed.
   - Decisions: `D13`, `D32`, `D313`, `D117`, `D291`, `D259`, `D28`, `D23`, `D162`, `D5`, `D9`, `D24`, `D29`, `D35`, `D37`, `D41`, `D50`, `D77`, `D123`, `D329`
@@ -184,7 +184,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D61`, `D69`
 - `app/src/Slabs.css` — The Slabs screen's look: a fixed-width column set inside its own sideways-scrolling frame, so the header keeps its shape while the rows load and the page never scrolls sideways.
   - Decisions: `D320`, `D313`
-- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every expiry refusal on Orders, Pricing and Review's runs sheet draws it. `fetchStoppedSays` says why an orders fetch stopped where another press cannot fix it.
+- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every expiry refusal on Orders, Pricing and Review's runs and not-filed sheets draws it. `fetchStoppedSays` says why an orders fetch stopped where another press cannot fix it.
 - `app/src/Slabs.tsx` — The Slabs screen: one ledger of the owner's graded slabs, sorted by Card Ladder's estimate with a slab that never sold last.
   - Decisions: `D320`, `D313`, `D196`, `D218`, `D221`, `D275`
 - `app/src/SubmissionClaims.css` — That panel's own styles: the row's two columns and nothing else — the kit supplies the panel, the list, the pills and the buttons.
