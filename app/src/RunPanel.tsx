@@ -372,8 +372,12 @@ function identifyCost(detail: RunDetail, state: StepState): ReactNode {
       </Pill>
     )
   }
-  /* Every paid read is a batch. A finished run with none bought nothing: the free reader's own background run is one. */
-  if (state === 'done' && detail.batch_ids.length === 0) {
+  /* Every paid read is a batch. A finished run with none bought nothing: the free reader's own background run is one.
+   * A rescue run holds its source's answers and none of its batches, so it says nothing was spent only where the
+   * source was the free reader alone, with no card sent to a paid second look. */
+  const second = detail.manifest.second_look
+  const bought = Boolean(detail.manifest.rescued_from) && (!freeRun(detail) || (Array.isArray(second) && second.length > 0))
+  if (state === 'done' && detail.batch_ids.length === 0 && !bought) {
     return (
       <Pill icon="dollar" className="run-step-money">
         Nothing spent

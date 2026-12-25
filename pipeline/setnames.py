@@ -280,7 +280,7 @@ def _parse_set_names(path: Path) -> Tuple[str, ...]:
     # that could not be read this time is read again next time, whatever its version.
     try:
         export = tcgcsv.parse(path.read_bytes(), source=path)
-    except tcgcsv.MalformedCsv:
+    except tcgcsv.UNREADABLE:
         # Kept: a half-written file changes its version when it is finished.
         return ()
     found: Dict[str, None] = {}

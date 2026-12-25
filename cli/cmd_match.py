@@ -21,7 +21,6 @@ run directory and the work outlives the server that started it.
 
 from __future__ import annotations
 
-import csv
 import json
 import os
 import re
@@ -431,7 +430,7 @@ def _write_chunk(store, results, meta, noted, *, adopt: bool, session: "_Session
                         session.parsed[path] = (export, runs.describe_source(path))
                         session.sets[path] = sorted({str(r.get(tcgcsv.SET_COLUMN) or "") for r in export.rows} - {""})
                         session.stamp[path] = stamps[path]
-                except (tcgcsv.MalformedCsv, csv.Error, UnicodeError, OSError) as exc:
+                except (*tcgcsv.UNREADABLE, OSError) as exc:
                     from pipeline import games
 
                     raise _PriceListFault(f"the {games.get(game)['display']} price list on this Mac could not be read") from exc
