@@ -3218,6 +3218,32 @@ for (const [width, height] of [
   })
 }
 
+/* THE COUNTS OF A LARGE STORE WRAP TO A SECOND LINE, and the first price box stays on a screen 900 high under them. */
+test('send card at 1280: counts on two lines and six old receipts leave the first price box on the screen', async ({ page }) => {
+  await setViewport(page, { width: 1280, height: 900 })
+  await page.clock.setFixedTime(new Date('2026-09-25T14:00:00Z'))
+  const sends = [15, 14, 13, 12, 11, 10].map((hour) =>
+    checkedReceipt({ stamp: `20260923-${hour}0000`, checked_at: `2026-09-23T${hour}:00:00+00:00`, ...namesUnpulled(2) }),
+  )
+  await open(page, {
+    live: ONE_LIST_LIVE,
+    sends: () => ({ ...SENDS_NONE, sends }),
+    skus: [
+      inGroup(sku({ sku: '8608859', add_to_quantity: 8320, copies: 8320 }), 'at_rule'),
+      inGroup(sku({ sku: '8608464', name: 'Dunsparce', add_to_quantity: 2080, copies: 2080 }), 'at_rule'),
+      inGroup(sku({ sku: '8608000', name: 'Kled', add_to_quantity: 1, copies: 1 }), 'at_rule'),
+    ],
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608464': '999.99', '8608000': 'unlisted' } },
+  })
+  await expect(page.locator('.send-orders.send-moves').first(), 'the unpulled copies are said').toBeVisible()
+  await settledBox(page.locator('.pricing-bar'))
+  await settleFonts(page)
+  const lines = await page.locator('.pricing-figures-parts > span').evaluateAll((parts) => new Set(parts.map((part) => Math.round(part.getBoundingClientRect().top))).size)
+  expect(lines, 'PRECONDITION: the counts stand on two lines').toBe(2)
+  const field = (await page.locator('.pricing-row').first().getByRole('textbox', { name: /^Price for / }).boundingBox())!
+  expect(field.y + field.height, 'the first price box ends on the first screen, 900 high').toBeLessThanOrEqual(900)
+})
+
 test('send card, checked 25 hours ago with unpulled copies: the card stays', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-09-25T14:00:00Z'))
   const done = checkedReceipt({ checked_at: '2026-09-24T13:00:00+00:00', ...namesUnpulled(2) })

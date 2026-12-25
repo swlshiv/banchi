@@ -26,7 +26,7 @@
    mounted and empty until a read of the send status fails or a price change's check answers (`markdownResult.tsx`), and
    keeps its height before either, so a result that a timer draws moves nothing (D313). Two tight lines or one small press
    fit it, so it stays low. */
-.send-act .send-unread { flex: 0 0 100%; min-width: 0; min-height: calc(var(--bn-control-h-sm) - var(--bn-1)); margin-top: calc(-1 * var(--bn-1)); display: flex; align-items: center; gap: var(--bn-2); }
+.send-act .send-unread { flex: 0 0 100%; min-width: 0; min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); margin-top: calc(-1 * var(--bn-1)); display: flex; align-items: center; gap: var(--bn-2); }
 /* Each part reaches a little past the row, so a small press or two lines do not make it taller. */
 .send-unread > * { margin-block: calc(-1 * var(--bn-0-5)); }
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
@@ -36,7 +36,7 @@
 .send-unread > .bn-btn { flex: none; }
 /* WHERE A BLOCK FOLLOWS, the row sits close under the presses and is itself the room before that block, so the bar is
    short enough to leave the first price box on a screen 900 high. */
-.send-act:not(:last-child) .send-unread { margin-top: calc(var(--bn-0-5) - var(--bn-2)); margin-bottom: calc(-1 * var(--bn-2)); }
+
 /* WHERE THE PAGE IS NARROW the words are set looser, the row holds three of those lines and keeps its own room. */
 @container bn-page (max-width: 899px) {
   .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
