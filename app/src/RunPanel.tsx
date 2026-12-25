@@ -287,6 +287,11 @@ function Spent({ usd }: { readonly usd: number }) {
   return roundsToNothing(usd) ? <>under a cent</> : <Money value={usd} />
 }
 
+/** The cards whose send got no usable reply. */
+function noReplyCards(detail: RunDetail): number {
+  return (detail.billed_waiting ?? 0) + (detail.unconfirmed ?? 0)
+}
+
 /** Whether the service may bill more than the run counted: a send got no usable reply, or the service took a batch
  *  whose answers this run does not hold yet. The server calls an unfinished run `identify`, and that alone does not
  *  say a batch is out: cards never sent and none still out means every batch taken is in. A card that a later
@@ -294,8 +299,7 @@ function Spent({ usd }: { readonly usd: number }) {
 function maybeBilled(detail: RunDetail): boolean {
   const { out, unsent } = openCounts(detail)
   const batchOut = detail.phase === 'identify' && (out > 0 || (unsent === 0 && detail.answers_pending !== false))
-  const noReply = (detail.unconfirmed ?? 0) > 0 || (detail.billed_waiting ?? 0) > 0
-  return noReply || (detail.may_be_billed ?? 0) > 0 || batchOut
+  return noReplyCards(detail) > 0 || (detail.may_be_billed ?? 0) > 0 || batchOut
 }
 
 /** Whether the Identify step's head has a bill to name. While a send is in flight its cards are marked unconfirmed
@@ -312,11 +316,6 @@ function refusedSend(detail: RunDetail): boolean {
   const { read, out, unsent } = openCounts(detail)
   const idle = detail.phase === 'ready' && !detail.live && !detail.usage.cost_usd
   return idle && unsent > 0 && read === 0 && out === 0 && !maybeBilled(detail)
-}
-
-/** The cards whose send got no usable reply. */
-function noReplyCards(detail: RunDetail): number {
-  return (detail.billed_waiting ?? 0) + (detail.unconfirmed ?? 0)
 }
 
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
