@@ -420,9 +420,11 @@ test('R11: a camera halt keeps its banner and Resume', async ({ page }) => {
 /* A photograph already stored is refused by name (409 `photo_already_stored`). Sending the same frame again
  * can never work, so the screen keeps no frame for Retry saving and the next card can be shot. */
 const alreadyStored = json(
-  { error: { code: 'photo_already_stored', message: 'That photograph is already stored as Box 3, Card 7.' } },
+  { error: { code: 'photo_already_stored', message: 'That photograph is already stored as Box 3, Card 7. Nothing was saved.' } },
   409,
 )
+/* The likely cause of the same picture twice: the camera stands still, asleep or with a stalled stream. */
+const CAMERA_STOOD_STILL = /camera[^.]*\b(stopped|stalled|froze|frozen|asleep|slept|sleep|still)\b/i
 
 for (const when of ['on the first send', 'on Retry saving']) {
   test(`a photo the store already holds is let go ${when}`, async ({ page }) => {
@@ -450,6 +452,9 @@ for (const when of ['on the first send', 'on Retry saving']) {
     await expect.soft(page.getByText(/Box 3, Card 7\b/).first(), 'the card that has the photograph is named').toBeVisible()
     await expect(unsaved(page), 'the frame is let go').toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Retry saving' })).toHaveCount(0)
+    await expect
+      .soft(page.locator('.capture-halt'), 'the stop does not say that the camera may have stopped')
+      .toContainText(CAMERA_STOOD_STILL)
 
     // and the next card is shot, after Resume where the screen stopped captures
     const resume = page.getByRole('button', { name: /^Resume captures/ })
@@ -458,8 +463,28 @@ for (const when of ['on the first send', 'on Retry saving']) {
     await captureButton(page).click()
     await expect.poll(() => posts, 'the next photo is sent').toBe(sent + 1)
     await expect(unsaved(page)).toHaveCount(0)
+    await expect(page.getByText(CAMERA_STOOD_STILL), 'a new saved card ends the word about the camera').toHaveCount(0)
   })
 }
+
+test('a dealt card whose photo the store already holds stops dealing as a card not photographed', async ({ page }) => {
+  await ready(page, true)
+  await page.route(/\/capture$/, (route) => route.fulfill(alreadyStored))
+  await control(page, 'Start dispenser').click()
+  await expect(control(page, 'Stop dispenser')).toBeVisible()
+  await cardLanded(page, 1)
+  await page.evaluate((base) => {
+    ;(window as unknown as { __scene: { base: number } }).__scene.base = base
+  }, CARD)
+  await expect(page.locator('.capture-halt'), 'scope: the refusal stopped captures').toContainText('Box 3, Card 7', {
+    timeout: 8_000,
+  })
+  await expect(control(page, 'Start dispenser')).toBeVisible()
+  await expect
+    .soft(page.getByText('Stopped: a photo was not saved.'), 'the store holds that photo, and the line says one was not saved')
+    .toHaveCount(0)
+  await expect(page.locator('.capture-controls').getByText('Stopped: a card was not photographed.')).toBeVisible()
+})
 
 test('R4: the not-saved notice says what was sent and what to press, with no mechanism word', async ({ page }) => {
   await held(page, (n) => n <= 2)

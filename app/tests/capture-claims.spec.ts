@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { phoneOff, setViewport } from './phoneSwitch'
 import { afterPaint } from './motionSettled'
-import { installCanvasCamera } from './canvasCamera'
+import { connectCanvasCamera, installCanvasCamera } from './canvasCamera'
 
 /* THE CAPTURE SCREEN'S CLAIM CONTROLS, IN A BROWSER — the screen the owner spends the most
  * hours in, and the one whose controls nothing ran until this file existed.
@@ -1512,14 +1512,16 @@ test('a game whose export needs a set hint says so, in all three states of the f
   // The places are named in words. A route is not a thing the operator can press.
   await expect(hintNote(page)).not.toContainText('#/')
   await expect(hintNote(page)).toContainText('Review')
-  await expect(hintNote(page)).toContainText('Manage box')
+  /* Inventory draws the control as a gear named `Manage`; no control there is named `Manage box`. */
+  await expect.soft(hintNote(page), 'the note names a control Inventory does not draw').not.toContainText('Manage box')
+  await expect(hintNote(page)).toContainText(/\bManage\b/)
   /* the whole list is downloaded on Runs, so the note does not call it too wide to download */
   await expect(hintNote(page)).not.toContainText(/too wide to download/i)
 
   /* AND IT NAMES THE WAY BACK. A note saying only "this will be refused" leaves an operator
      who has already captured the box with nowhere to go; the retroactive claim editor is
      where a hint is set after the fact, and it is on the screen this sentence names. */
-  await expect(hintNote(page)).toContainText('Manage box')
+  await expect(hintNote(page)).toContainText('Inventory')
 
   /* THE RESTING ROW SAYS `Needed`, NEVER `None`. `None` beside a sub-line reading "needed
      for this game" read at a glance as "none needed for this game" — the opposite of what
@@ -2067,3 +2069,89 @@ test('a camera error the app does not know reads as a sentence with a next step'
   await expect(said, "the browser's raw words are on screen").not.toContainText('Could not start video source')
   await expect(said).toContainText(/reopen|unplug/i)
 })
+
+/* THE STAGE IS DARK IN EVERY THEME, so the words on its chips take light inks in every theme. Each pill tone is
+ * put in the lamp row beside the real lamps, because one capture does not reach all five. */
+for (const theme of ['light', 'dark', 'abyssal-bloom', 'carnival-midway'] as const) {
+  test(`every chip on the camera stage can be read in the ${theme} theme`, async ({ page }) => {
+    await page.addInitScript((id) => {
+      /* eslint-disable-next-line no-restricted-syntax -- seeds the theme's own device key (deviceMemory.ts) */
+      window.localStorage.setItem('banchi.theme', id)
+    }, theme)
+    await open(page)
+    const root = page.locator('html')
+    await expect(root, 'scope: the theme under test is the one drawn').toHaveAttribute('data-theme', theme === 'light' ? 'light' : 'dark')
+    await expect(page.locator('.capture-lamps .capture-lamp')).toHaveCount(2)
+
+    const thin = await page.locator('.capture-stage').evaluate((stage) => {
+      const lamps = stage.querySelector('.capture-lamps')!
+      for (const tone of ['accent', 'ok', 'warn', 'danger', 'live']) {
+        const probe = document.createElement('span')
+        probe.className = `bn-pill bn-pill-${tone} capture-lamp`
+        probe.textContent = `probe ${tone}`
+        lamps.appendChild(probe)
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const ink = canvas.getContext('2d', { willReadFrequently: true })!
+      /* The colors painted one over the next, as the screen does; read back as the pixel they leave. */
+      const painted = (...colors: string[]) => {
+        ink.clearRect(0, 0, 1, 1)
+        for (const color of colors) {
+          ink.fillStyle = color
+          ink.fillRect(0, 0, 1, 1)
+        }
+        return [...ink.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+      }
+      const light = (rgb: number[]) => {
+        const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+      }
+      const grounds = ['--vf-bg', '--vf-bg-2'].map((name) => {
+        const swatch = document.createElement('i')
+        swatch.style.color = `var(${name})`
+        stage.appendChild(swatch)
+        const color = getComputedStyle(swatch).color
+        swatch.remove()
+        return color
+      })
+      return [...lamps.children].flatMap((chip) => {
+        const style = getComputedStyle(chip)
+        const ratio = Math.min(
+          ...grounds.map((ground) => {
+            const under = light(painted(ground, style.backgroundColor))
+            const over = light(painted(ground, style.backgroundColor, style.color))
+            return (Math.max(under, over) + 0.05) / (Math.min(under, over) + 0.05)
+          }),
+        )
+        return ratio < 4.5 ? [`${chip.textContent?.trim()} ${ratio.toFixed(2)}`] : []
+      })
+    })
+    expect(thin, 'words under 4.5:1 on the dark viewfinder').toEqual([])
+  })
+}
+
+/* THE BOX UNDER THE VIEWFINDER IS NAMED WHOLE. A short name must not be cut while the Tuning chip, which can
+ * give way, holds its full readout. */
+for (const width of [1440, 820] as const) {
+  test(`in Motion the box's name under the viewfinder is not cut (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await installCanvasCamera(page)
+    await open(page, { box: 3, bid: 23 }, GAMES, HAND_BOXES, { probe: false })
+    await connectCanvasCamera(page)
+    const rig = page.locator('.capture-rig-summary')
+    if ((await rig.getAttribute('aria-expanded')) === 'false') await rig.click()
+    await page.getByRole('button', { name: /Trigger/ }).click()
+    await page.getByRole('button', { name: 'motion', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.capture-trigger'), 'scope: Motion is on').toHaveAttribute('data-trigger', 'motion')
+    await expect(page.locator('.capture-tuning-sum'), 'scope: the Tuning chip has its readout').toContainText('fires')
+
+    const name = page.locator('.capture-foot-box-name')
+    await expect(name).toHaveText('Epics')
+    await expect
+      .poll(() => name.evaluate((el) => el.scrollWidth - el.clientWidth), { message: 'the box name is cut' })
+      .toBeLessThanOrEqual(0)
+    await expect(page.locator('.capture-tuning > summary'), 'the Tuning press is still there').toBeVisible()
+  })
+}
