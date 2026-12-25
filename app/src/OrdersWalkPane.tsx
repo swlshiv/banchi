@@ -2507,8 +2507,8 @@ export function WalkStrip({ walk, notInBoxes, holds }: { readonly walk: OrderWal
               >
                 {/* THE STOCK IMAGE (D301), falling back to the owner's photograph on a join miss or a load failure. */}
                 <CardThumb
-                  src={card === null ? null : (card.image_url ?? photoUrl(card.box, card.index, card))}
-                  fallbackSrc={card === null ? null : photoUrl(card.box, card.index, card)}
+                  src={card === null ? null : (card.image_url ?? photoUrl(card.box, card.index, card, null, 480))}
+                  fallbackSrc={card === null ? null : photoUrl(card.box, card.index, card, null, 480)}
                   alt={name}
                   size="md"
                 />

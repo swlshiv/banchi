@@ -145,7 +145,7 @@ function Row({ card, kind }: { readonly card: MatchSweepCard; readonly kind: Mat
     <li className="rbs-row">
       <a className="rbs-row-link" href={href}>
         <span className="rbs-photo">
-          <img loading="lazy" alt="" src={previewUrl(card.box, card.index, { cid: card.cid }) ?? undefined} />
+          <img loading="lazy" alt="" src={previewUrl(card.box, card.index, { cid: card.cid }, null, 480) ?? undefined} />
         </span>
         <span className="rbs-row-body">
           {namesCard(kind) ? (

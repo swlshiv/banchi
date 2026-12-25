@@ -32,10 +32,10 @@
  * A refusal, a missing rect, or a server that is not there leaves the element's own framing in
  * place. Every screen here was legible before this and must never be worse for it.
  */
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 
 import type { Crop } from './kit'
-import { cropPreview } from './server'
+import { cropPreview, type PhotoWidth } from './server'
 
 export type CropRead = Crop | null
 
@@ -167,8 +167,9 @@ export function useCardCrop(at: At): CropRead {
 
 /** THE LIST POLICY: ask when the row comes within 400px of the viewport, so an 11-row worklist
  *  costs 11 requests and a 109-row one costs the dozen that were actually looked at. Attach
- *  `hostRef` to the row's own element. Falls back to asking immediately where the browser has no
- *  `IntersectionObserver` — a render harness, mostly. */
+ *  `hostRef` to the row's own element, and to one that has a box: an element with
+ *  `display: contents` never intersects, so its card is never asked for. Falls back to asking
+ *  immediately where the browser has no `IntersectionObserver` — a render harness, mostly. */
 export function useCardCropWhenSeen<T extends Element>(at: At, hostRef: RefObject<T | null>): CropRead {
   const key = at === null ? null : cropKey(at.box, at.index)
   const [crop, setCrop] = useState<CropRead>(() => (key === null ? null : CROPS.get(key) ?? null))
@@ -212,4 +213,26 @@ export function useSeenCardCrop<T extends Element>(at: At): { crop: CropRead; ho
   const hostRef = useRef<T | null>(null)
   const crop = useCardCropWhenSeen(at, hostRef)
   return { crop, hostRef }
+}
+
+/* THE WIDTH TO ASK FOR, FOR A PICTURE WHOSE SIZE FOLLOWS THE LAYOUT (`server.ts` `PhotoWidth`).
+ * `box` is an element whose width the loaded file does not decide. It is read before the first paint,
+ * so one file is asked for and not two, and again when the box changes size. Null until then, and
+ * undefined past the widest small file, which asks for the whole photograph. `zoom` is for a cropped
+ * picture, which is drawn wider than its box (`kit` `cropZoom`). */
+export function usePhotoWidth(box: Element | null, zoom = 1): PhotoWidth | undefined | null {
+  const [width, setWidth] = useState<PhotoWidth | undefined | null>(null)
+  useLayoutEffect(() => {
+    if (box === null) return
+    const read = () => {
+      const { paddingLeft, paddingRight } = getComputedStyle(box)
+      const drawn = (box.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)) * zoom
+      setWidth(drawn > 480 ? undefined : drawn > 240 ? 960 : 480)
+    }
+    read()
+    const watch = new ResizeObserver(read)
+    watch.observe(box)
+    return () => watch.disconnect()
+  }, [box, zoom])
+  return width
 }
