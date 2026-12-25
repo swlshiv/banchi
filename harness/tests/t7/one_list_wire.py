@@ -1832,10 +1832,11 @@ def check_send_suggestion_with_new_copies(checks: Checks) -> None:
     # NO BOX ON THE ROW: copies to add, and the price he saved (2.50) is not the 2.65 TCGplayer shows now. No tick or
     # second press answers that, and a second press moves the live copy to the saved price, so the words say so. The
     # control saved 2.65, so its row has a box and it is named for what happened to it.
-    for label, saved, untick, price in (
-        ("its tick taken off", "2.50", True, "2.06"),
-        ("its suggestion changed", "2.50", False, "2.40"),
-        ("its tick taken off, saved at TCGplayer's price", "2.65", True, "2.06"),
+    for label, saved, untick, price, typed in (
+        ("its tick taken off", "2.50", True, "2.06", {}),
+        ("its suggestion changed", "2.50", False, "2.40", {}),
+        ("its tick taken off, saved at TCGplayer's price", "2.65", True, "2.06", {}),
+        ("its tick taken off, a typed quantity of 0", "2.50", True, "2.06", {"quantities": {DUNSPARCE_SKU: 0}}),
     ):
         for runs_count in (1, 2):
             with run_folder() as run, isolated_home(run), send_portal() as portal:
@@ -1848,19 +1849,24 @@ def check_send_suggestion_with_new_copies(checks: Checks) -> None:
                         pipeline_routes.do_pricing_ticks(
                             {"ticks": {DUNSPARCE_SKU: {"price": "2.06", "asking": "2.65", "on": False, "group": "suggested"}}})
                     try:
-                        answer = send_routes.do_send(_adding_send(names, price))
+                        answer = send_routes.do_send(dict(_adding_send(names, price), **typed))
                         said, left = "", answer.get("left_out") or []
                     except pipeline_routes.PipelineRefusal as caught:
                         said, left = str(caught), (caught.data or {}).get("left_out") or []
                     boxless = saved == "2.50"
                     why = "saved_price" if boxless else "unticked"
-                    checks.equal([(m["sku"], m.get("why"), m.get("saved")) for m in left],
-                                 [(DUNSPARCE_SKU, why, saved if boxless else None)], f"{label}: why the card stayed out")
+                    # `adds` false: a second press adds no copy and moves no price, so no sentence offers one.
+                    named = (saved, "2.65", not typed) if boxless else (None, None, None)
+                    checks.equal([(m["sku"], m.get("why"), m.get("saved"), m.get("live"), m.get("adds")) for m in left],
+                                 [(DUNSPARCE_SKU, why, *named)], f"{label}: why the card stayed out")
                     checks.equal(_rows(portal).get(DUNSPARCE_SKU), None, f"{label}: no new copy is added and no live copy moves")
                     if runs_count == 2:
                         checks.equal((said, _rows(portal).get(ARTICUNO_SKU, ("", ""))[0]), ("", "1"), f"{label}: the other card goes")
                         continue
-                    words = "Your saved price is $2.50: sending again moves its live copies to it."
+                    words = ("TCGplayer shows $2.65 now. Your saved price is $2.50, so its row has no tick box. To send a new price, type it."
+                             if typed else
+                             "TCGplayer shows $2.65 now. Sending again adds its new copies and moves its live copies to your saved price, $2.50. "
+                             "To keep $2.65, type it first.")
                     checks.equal((words in said, "saved price" in said), (boxless, boxless),
                                  f"{label}: the refusal names the saved price only for a row with no box")
                     checks.ok("Tick it" not in said and "send again" not in said, f"{label}: it asks for no tick and no resend", said)

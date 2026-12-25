@@ -1925,49 +1925,57 @@ test('one left-out price names its card in one line with TCGplayer\'s live price
    write Banchi's price over the one TCGplayer shows, so the press leaves that card out with its live copies and
    sends the rest. The copies ride the run, so the card cannot go again alone: it names what changed and draws no
    resend button. */
-test('a listing row left out for a moved live figure is named in one sentence with its next step, and draws no resend button', async ({ page }) => {
-  const wire = await open(page, {
-    skus: [
-      sku({ sku: '8608859', name: 'Articuno' }),
-      sku({
-        sku: '8608459',
-        name: 'Dunsparce',
-        add_to_quantity: 1,
-        copies: 1,
-        live_before: 2,
-        listing: { pushed: 2, staged: 0, live: 2 },
-        live_now: { export: 'live-tcgplayer-20260924-120000.csv', copies: 2, price: '22.03' },
-      }),
-    ],
-    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608459': '30.00' } },
-    send: () => ({
-      status: 200,
-      body: {
-        send: sendSummary({
-          copies: 3,
-          prices: 0,
-          prices_left: [
-            { sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 2 },
-          ],
+for (const [what, others, title] of [
+  ['a listing row', [], 'Dunsparce was left out. TCGplayer shows $22.03 now. Check it in your list and send again.'],
+  [
+    'two listing rows',
+    [{ sku: '8608001', name: 'Pikachu', why: 'live_moved', price: '12.00', live: '8.50', shown: '10.00', copies: 1 }],
+    "2 cards were left out. TCGplayer's prices moved. Check them in your list and send again.",
+  ],
+] as const) {
+  test(`${what} left out for a moved live figure is named in one sentence with its next step, and draws no resend button`, async ({ page }) => {
+    const wire = await open(page, {
+      skus: [
+        sku({ sku: '8608859', name: 'Articuno' }),
+        sku({
+          sku: '8608459',
+          name: 'Dunsparce',
+          add_to_quantity: 1,
+          copies: 1,
+          live_before: 2,
+          listing: { pushed: 2, staged: 0, live: 2 },
+          live_now: { export: 'live-tcgplayer-20260924-120000.csv', copies: 2, price: '22.03' },
         }),
-        console: '',
-      },
-    }),
+      ],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608459': '30.00' } },
+      send: () => ({
+        status: 200,
+        body: {
+          send: sendSummary({
+            copies: 3,
+            prices: 0,
+            prices_left: [
+              { sku: '8608459', name: 'Dunsparce', why: 'live_moved', price: '30.00', live: '22.03', shown: '9.99', copies: 2 },
+              ...others,
+            ],
+          }),
+          console: '',
+        },
+      }),
+    })
+    const press = page.getByRole('button', { name: /^Send .*2 live copies move to \$30\.00$/i })
+    await expect(press).toBeVisible()
+    await press.click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    const notice = page.locator('.send-resend')
+    await expect(notice, 'the left-out listing row draws its note').toHaveCount(1)
+    await expect(notice.locator('.bn-notice-title'), 'the title says what was left out and the next step').toHaveText(title)
+    await expect(notice.locator('ul.send-names > li'), 'one card draws no row, and several draw one each').toHaveCount(others.length === 0 ? 0 : others.length + 1)
+    await expect(notice.getByRole('button'), 'a listing row cannot go again alone, so it draws no resend button').toHaveCount(0)
+    /* THE PRESS NAMES THE LIVE FIGURE THE ROW DREW, so the server can refuse the move if TCGplayer has moved since. */
+    expect(sendPosts(wire)[0]?.body).toMatchObject({ moves: [{ sku: '8608459', price: '30.00', was: '22.03' }] })
   })
-  const press = page.getByRole('button', { name: /^Send .*2 live copies move to \$30\.00$/i })
-  await expect(press).toBeVisible()
-  await press.click()
-  await expect.poll(() => sendPosts(wire).length).toBe(1)
-  const notice = page.locator('.send-resend')
-  await expect(notice, 'the left-out listing row draws its note').toHaveCount(1)
-  await expect(notice.locator('.bn-notice-title'), 'the title names the card, its live price and the next step, in one sentence').toHaveText(
-    'Dunsparce was left out. TCGplayer shows $22.03 now. Check it in your list and send again.',
-  )
-  await expect(notice.locator('ul.send-names'), 'the one card draws no row: the title already names it').toHaveCount(0)
-  await expect(notice.getByRole('button'), 'a listing row cannot go again alone, so it draws no resend button').toHaveCount(0)
-  /* THE PRESS NAMES THE LIVE FIGURE THE ROW DREW, so the server can refuse the move if TCGplayer has moved since. */
-  expect(sendPosts(wire)[0]?.body).toMatchObject({ moves: [{ sku: '8608459', price: '30.00', was: '22.03' }] })
-})
+}
 
 /* THE LEFT-OUT COPY, SEVERAL CARDS (D273): two prices TCGplayer moved are counted, and
    each card is named in the same notice. Its button posts only those two rows, with `runs` []. */
@@ -11306,7 +11314,7 @@ test('one list: a new copy with no group on the wire files under Needs You and d
  * so "one line" fails there as a count, with the named cause, and never as a missing element.
  * ---------------------------------------------------------------------------------------------- */
 type MovedRow = { sku: string; name: string; was: string; price: string }
-type LeftRow = { sku: string; name: string; price: string; now: string | null; why?: 'unticked' | 'no_tick' | 'saved_price'; saved?: string }
+type LeftRow = { sku: string; name: string; price: string; now: string | null; why?: 'unticked' | 'no_tick' | 'saved_price'; saved?: string; live?: string; adds?: boolean }
 const SUGGESTION_LINE = '[class*="send-suggestions"]'
 
 /** Presses Send on the one list with `answer` as the server's reply, at `width`. Returns the wire so a case can read what was sent. */
@@ -11385,31 +11393,38 @@ for (const [what, rows, title] of [
 }
 
 /* A CARD WITH NO BOX (`why: 'saved_price'`): sending again moves its live copies to the saved price, so no sentence asks
- * for a tick or a second send. A row that has a box keeps "Tick it in your list and send again" (above). */
-const SAVED_IONO: LeftRow = { sku: '9000001', name: 'Iono', price: '12.41', now: null, why: 'saved_price', saved: '13.00' }
+ * for a tick or a second send. It names the price TCGplayer shows. With a typed quantity of 0 (`adds` false) a second
+ * send moves nothing, so only a typed price is offered. A row that has a box keeps "Tick it in your list and send
+ * again" (above). `figure` is what the fold row reads for Iono. */
+const SAVED_IONO: LeftRow = { sku: '9000001', name: 'Iono', price: '12.41', now: null, why: 'saved_price', saved: '13.00', live: '12.41', adds: true }
+const NONE_TYPED_IONO: LeftRow = { ...SAVED_IONO, adds: false }
+const SAVED_OTHER = { sku: '9000004', name: 'Roaring Moon ex' }
 
-for (const [what, rows, title] of [
-  ['one card', [SAVED_IONO], "Iono was left out. TCGplayer's price for it changed since you loaded this list. Your saved price is $13.00: sending again moves its live copies to it."],
-  ['every card of two', [SAVED_IONO, { ...SAVED_IONO, sku: '9000004', name: 'Roaring Moon ex' }], "2 cards were left out. TCGplayer's prices for them changed since you loaded this list. Sending again moves their live copies to your saved prices."],
-  ['one card of two', [SAVED_IONO, NO_TICK_OTHER], '2 cards were left out. Sending again moves the live copies of 1 card to your saved price. Check your list first.'],
+for (const [what, rows, title, figure] of [
+  ['one card', [SAVED_IONO], 'Iono was left out. TCGplayer shows $12.41 now. Sending again adds its new copies and moves its live copies to your saved price, $13.00. To keep $12.41, type it first.', null],
+  ['every card of two', [SAVED_IONO, { ...SAVED_IONO, ...SAVED_OTHER }], "2 cards were left out. Sending again adds their new copies and moves their live copies to your saved prices. To keep TCGplayer's prices, type them first.", '$12.41 to $13.00, your saved price'],
+  ['one card of two', [SAVED_IONO, NO_TICK_OTHER], '2 cards were left out. Sending again moves the live copies of 1 card to your saved price. Check your list first.', '$12.41 to $13.00, your saved price'],
+  ['one card with a typed quantity of 0', [NONE_TYPED_IONO], 'Iono was left out. TCGplayer shows $12.41 now. Your saved price is $13.00, so its row has no tick box. To send a new price, type it.', null],
+  ['every card of two with a typed quantity of 0', [NONE_TYPED_IONO, { ...NONE_TYPED_IONO, ...SAVED_OTHER }], '2 cards were left out. Their rows have no tick box. To send new prices, type them.', '$13.00, your saved price'],
+  ['one typed quantity of 0 beside a card with no tick held', [NONE_TYPED_IONO, NO_TICK_OTHER], '2 cards were left out. Check your list and send again.', '$13.00, your saved price'],
 ] as const) {
   test(`send suggestions: ${what} with a saved price and no box names that price and asks for no tick`, async ({ page }) => {
     await pressSuggestionAnswer(page, { moved: [], left_out: [...rows] })
     const line = page.locator(SUGGESTION_LINE)
     await expect(line.locator('.bn-notice-title'), 'the sentence says what a second send would do').toHaveText(title)
-    if (rows.length > 1) {
+    if (figure !== null) {
       await line.getByRole('button', { name: 'Show 2 Cards' }).click()
       const item = page.locator('ul.send-names > li', { hasText: 'Iono' })
-      await expect(item, 'the fold row shows the saved price and names it').toContainText('$13.00, your saved price')
+      await expect(item.locator('.send-figure'), 'the fold row shows the saved price and names it').toHaveText(figure)
     }
   })
 }
 
 for (const [what, code, data, title] of [
-  ['every row had its tick taken off', 'suggestion_unticked', { changed: ['9000001'], no_tick: [] }, 'A tick on this list was taken off since you loaded it, so nothing was sent. Reload the list.'],
-  ['one row has no tick held', 'suggestion_unticked', { changed: ['9000001'], no_tick: ['9000001'] }, 'Banchi holds no tick for a card on this list at the prices its row shows now, so nothing was sent. Load the list again and tick it.'],
-  ['one of two rows has no tick held', 'suggestion_unticked', { changed: ['9000001', '9000002'], no_tick: ['9000001'] }, 'Banchi holds no tick for some cards on this list at the prices their rows show now, so nothing was sent. Load the list again and tick them.'],
-  ['a suggested price changed', 'suggestion_changed', { changed: ['9000001'] }, 'A suggested price changed since you loaded this list, so nothing was sent. Reload the list.'],
+  ['every row had its tick taken off', 'suggestion_unticked', { changed: ['9000001'], no_tick: [] }, 'A tick on this list was taken off since you loaded it, so nothing was sent. Read the prices again.'],
+  ['one row has no tick held', 'suggestion_unticked', { changed: ['9000001'], no_tick: ['9000001'] }, 'Banchi holds no tick for a card on this list at the prices its row shows now, so nothing was sent. Read the prices again and tick it.'],
+  ['one of two rows has no tick held', 'suggestion_unticked', { changed: ['9000001', '9000002'], no_tick: ['9000001'] }, 'Banchi holds no tick for some cards on this list at the prices their rows show now, so nothing was sent. Read the prices again and tick them.'],
+  ['a suggested price changed', 'suggestion_changed', { changed: ['9000001'] }, 'A suggested price changed since you loaded this list, so nothing was sent. Read the prices again.'],
 ] as const) {
   test(`send suggestions: a refused press where ${what} says so`, async ({ page }) => {
     await setViewport(page, { width: 1440, height: 900 })
