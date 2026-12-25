@@ -786,6 +786,9 @@ def _warning(record: dict) -> Optional[str]:
                      upload until the owner's own first test shows it, so the owner checks the
                      Staged list.
 
+    A downloaded file whose copies Take Back drew from `staged` reads `staged`, and the card
+    says both: do not upload the file, and do not publish it there.
+
     A press that failed before any upload was opened has none: nothing can wait at TCGplayer.
     A receipt with only some copies taken back (`taken_back`) warns as a whole one does: those
     copies are on the list again.
@@ -851,6 +854,11 @@ def _summary(
         # THE COPIES THIS PRESS TOOK OFF TCGPLAYER for held cards (D100, the owner's ruling).
         "taken_off": sum((record.get("taken_off") or {}).values()),
         "takeable": sum(offer.values()),
+        # THE CARDS THOSE COPIES ARE: a receipt may offer copies of a card it reads as all found.
+        "offered": [
+            {"sku": sku, "name": (record.get("names") or {}).get(sku, ""), "copies": copies}
+            for sku, copies in sorted(offer.items())
+        ],
         # THE COPIES SOLD AND SHIPPED WITH NO PULL HERE, counted as sold, and the orders they are on.
         "sold_unpulled": sum(row["copies"] for row in judged.shipped),
         "sold_unpulled_orders": list(judged.shipped),
@@ -1663,7 +1671,8 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
     out = {row["sku"] for row in left_out}
     if out:
         rest = [row for row in payload["prices"] if row["sku"] not in out]
-        if not payload.get("runs") and not rest and not payload.get("moves"):
+        moves = [row for row in payload.get("moves") or [] if row["sku"] not in out]
+        if not payload.get("runs") and not rest and not moves:
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "suggestion_changed",
@@ -1671,12 +1680,20 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
                 f"Nothing was {step}. Reload the list and keep the suggestions again.",
                 data={"changed": sorted(out)},
             )
-        payload = dict(payload, prices=rest)
+        # A LEFT-OUT CARD'S NEW COPIES WAIT WITH IT: at any other price they would move its live copies to a price
+        # the button never named. Such a card is one the press named a move of.
+        held_back = {row["sku"]: 0 for row in payload.get("moves") or [] if row["sku"] in out}
+        asked = payload.get("quantities")
+        if held_back and (asked is None or isinstance(asked, dict)):  # any other shape is `_quantity_flags`'s to refuse
+            payload = dict(payload, quantities={**(asked or {}), **held_back})
+        payload = dict(payload, prices=rest, moves=moves)
     if sending:
-        payload = dict(
-            payload,
-            prices=[dict(row, price=sending[row["sku"]]) if row["sku"] in sending else row for row in payload["prices"]],
-        )
+        # THE MOVE OF LIVE COPIES GOES AT THE FRESH PRICE TOO, or `emit` reads it as a move the button did not name.
+        for key in ("prices", "moves"):
+            payload = dict(
+                payload,
+                **{key: [dict(row, price=sending[row["sku"]]) if row["sku"] in sending else row for row in payload.get(key) or []]},
+            )
     checked = {row["sku"]: (row["price"], row["was"]) for row in _checked_prices(payload)}
     # A past-cap suggestion goes on the owner's tick, and the tick is the SERVER'S: the client's `ticked` flag
     # only names the row, and a flag with no kept tick that still holds behind it exempts nothing.
@@ -1716,6 +1733,9 @@ def _send(payload: dict, directories: Sequence[Path], download: bool, refreshed:
     moved = [row for row in moved if row["sku"] not in held]
     # NO PRICE WAIT (removed in round 4). A mark-down's `reprice apply --write` writes its new
     # price into the price file, so a listing row carries the new price, never the old one.
+    # WHAT THE PRESS MAY SAVE ONCE IT IS LIVE: each kept suggestion, and the answer it would replace.
+    kept = {row["sku"]: row["price"] for row in payload["prices"] if row.get("source") == postings.SUGGESTED}
+    answers = _saved_answers(kept)
 
     # 3. THE WRITE, INTO THIS PRESS'S OWN DIRECTORY, BEHIND THE GUARD AND THE CLAIM.
     stamp = _new_stamp()
@@ -1755,7 +1775,7 @@ def _send(payload: dict, directories: Sequence[Path], download: bool, refreshed:
         moved = [row for row in moved if row["sku"] not in unsent]
         notes = {key: value for key, value in (("held", held), ("moved", moved), ("left_out", left_out)) if value}
         if not download and record.get("phase") == PHASE_DONE:
-            _forget_sent_ticks(record)
+            _forget_sent_ticks(record, _keep_suggested_prices(kept, answers, record))
         return dict(answer, **notes)
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
         if (held or left_out) and isinstance(caught, PipelineRefusal) and caught.code == "nothing_to_send":
@@ -1763,13 +1783,46 @@ def _send(payload: dict, directories: Sequence[Path], download: bool, refreshed:
         _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
 
 
-def _forget_sent_ticks(record: dict) -> None:
-    """A SKU whose price row went out is sent, and its kept tick (`corpus.read_ticks`) goes. So does
-    a kept tick whose SKU has no suggestion now: it reads as no tick on the screen (`worklist.with_ticks`),
+def _saved_answers(skus) -> Optional[dict]:
+    """SKU -> the store's saved answer for it now, or None where the price file cannot be read."""
+    try:
+        book = corpus.Corpus.read()
+    except (OSError, ValueError):
+        return None  # `emit` refuses the press by name
+    return {sku: book.answers.get(sku) for sku in skus}
+
+
+def _keep_suggested_prices(kept: Dict[str, str], before: Optional[dict], record: dict) -> List[str]:
+    """A KEPT SUGGESTION THAT WENT LIVE IS ITS CARD'S PRICE (D273), so the next copy lists at it and no
+    older price comes back. Returns the SKUs that went. Only a published send calls this, so a press
+    that was refused or that failed saves nothing. A hold is never written over, nor an answer somebody
+    saved while the press ran. A failure to save never fails a send that is already made."""
+    went = set(record.get("prices") or {}) | set(record.get("copies") or {})
+    went |= {str(note.get("sku")) for note in record.get("prices_left") or [] if note.get("why") == sendguard.LEFT_ALREADY}
+    went &= set(kept)
+    if not went or before is None:
+        return sorted(went)
+    try:
+        with files.exclusive(files.inventory_dir()):
+            previous, book = corpus.Corpus.read(), corpus.Corpus.read()
+            for sku in sorted(went):
+                held = book.answers.get(sku)
+                if held == before.get(sku) and not (held is not None and held.is_hold):
+                    book.answers[sku] = corpus.Answer(value=kept[sku])
+            corpus.stamp_answers(previous, book, master.now())
+            book.write()
+    except Exception as exc:  # noqa: BLE001 — the send is already made, so no failure here may fail it
+        files.log_cause("saving the kept suggestions", exc)
+    return sorted(went)
+
+
+def _forget_sent_ticks(record: dict, went: Sequence[str] = ()) -> None:
+    """A SKU whose price went out, in a price row or with its new copies (`went`), is sent, and its kept
+    tick (`corpus.read_ticks`) goes. So does a kept tick whose SKU has no suggestion now: it reads as no tick on the screen (`worklist.with_ticks`),
     and left on disk it would tick the suggestion that comes back. A tick left behind could only tick a
     later suggestion that happens to sit within the drift of this one. A failure to forget never fails a
     send that is already made (the tick is pressed again), and it is logged."""
-    gone = [str(sku) for sku in (record.get("prices") or {})]
+    gone = [str(sku) for sku in (record.get("prices") or {})] + list(went)
     try:
         # An empty read (a store that would not open answers no rows) is no evidence that a suggestion vanished.
         live = pipeline_routes._live_wire(None, corpus.Corpus.read())
@@ -2405,39 +2458,7 @@ def do_take_back(stamp: str, payload: dict) -> dict:
     judged = _judge(stamp, record, _reading())
     offer = judged.offer
     if not offer:
-        # A CARD STILL SHOWING AN OLDER COUNT may press for copies that are already back. Say that
-        # first: what is held now is only the rest of the send.
-        back = sum((record.get("taken_back") or {}).values())
-        if judged.held and back:
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT,
-                "not_takeable",
-                f"{back} {'copy of this send was' if back == 1 else 'copies of this send were'} "
-                "already taken back. Banchi cannot tell yet about the others. Check what is live, "
-                "or sync orders. Nothing changed.",
-            )
-        if judged.held:
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT,
-                "take_back_held",
-                "Banchi cannot tell yet whether these copies reached TCGplayer: the live reading "
-                "or the order sync is too old to judge on. Check what is live, or sync orders, "
-                "and try again. Nothing changed.",
-            )
-        if not record.get("taken_back_at") and not _take_back_ready(record):
-            wait = _take_back_after(record)
-            raise PipelineRefusal(
-                HTTPStatus.CONFLICT,
-                "take_back_not_yet",
-                f"These copies can be taken back once Banchi has checked what is live after "
-                f"{clock(wait) if wait else 'the wait'}. Nothing changed.",
-            )
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "not_takeable",
-            "No copy of this send is known to be missing, or it was already taken back. "
-            "Nothing changed.",
-        )
+        raise _nothing_to_take(record, judged.held)
     if not bool(payload.get("confirm")):
         raise PipelineRefusal(
             HTTPStatus.BAD_REQUEST,
@@ -2451,7 +2472,8 @@ def do_take_back(stamp: str, payload: dict) -> dict:
         record = _read(directory)
         # THE FIGURE IS READ AGAIN INSIDE THE WRITE: a reading that landed since the screen's
         # own moves only what is missing now, never the copies the screen showed.
-        offer = _judge(stamp, record, _reading(writable)).offer
+        judged = _judge(stamp, record, _reading(writable))
+        offer = judged.offer
         if offer:
             moved = _take_out(writable, offer, record)
             writable.send_claims.release(stamp, "taken_back")
@@ -2472,12 +2494,51 @@ def do_take_back(stamp: str, payload: dict) -> dict:
             # sent twice, and the owner reads the receipt and presses nothing more.
             _write(directory, record)
     if not offer:
-        raise PipelineRefusal(
-            HTTPStatus.CONFLICT,
-            "not_takeable",
-            "These copies were already taken back. Nothing changed.",
-        )
+        raise _nothing_to_take(record, judged.held)
     return {"send": _summary(stamp, record, store_clock.now(), _held_stamps()), "moved": moved}
+
+
+def _nothing_to_take(record: dict, held: bool) -> PipelineRefusal:
+    """Why Take Back moves nothing on this receipt. COPIES ALREADY BACK ARE SAID FIRST, with their
+    own code: a card still showing an older count may press for them again."""
+    if record.get("taken_back_at"):
+        return PipelineRefusal(
+            HTTPStatus.CONFLICT, "already_taken_back", "These copies were already taken back. Nothing changed."
+        )
+    back = sum((record.get("taken_back") or {}).values())
+    if back:
+        rest = (
+            "Banchi cannot tell yet about the others. Check what is live, or sync orders."
+            if held
+            else "No other copy of this send is known to be missing."
+        )
+        return PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "partly_taken_back",
+            f"{back} {'copy of this send was' if back == 1 else 'copies of this send were'} "
+            f"already taken back. {rest} Nothing changed.",
+        )
+    if held:
+        return PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "take_back_held",
+            "Banchi cannot tell yet whether these copies reached TCGplayer: the live reading "
+            "or the order sync is too old to judge on. Check what is live, or sync orders, "
+            "and try again. Nothing changed.",
+        )
+    if not _take_back_ready(record):
+        wait = _take_back_after(record)
+        return PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "take_back_not_yet",
+            f"These copies can be taken back once Banchi has checked what is live after "
+            f"{clock(wait) if wait else 'the wait'}. Nothing changed.",
+        )
+    return PipelineRefusal(
+        HTTPStatus.CONFLICT,
+        "not_takeable",
+        "No copy of this send is known to be missing. Nothing changed.",
+    )
 
 
 def _take_out(writable, offer: Dict[str, int], record: dict) -> int:

@@ -14,6 +14,10 @@ from pathlib import Path
 
 SERVED_GAMES = ("pokemon", "riftbound", "one_piece")
 
+# The free reader's engine name on an identification. Here so the watcher can read it; `store/cache.py`
+# takes it from here.
+ENGINE_MATCHER = "marqo-b"
+
 # The reason code of a photograph of an empty slot. Here, not in `identify/match.py`, because the
 # run record carries it and `cli/resolve.py` reads it without importing the matcher.
 UNREAD_EMPTY_SLOT = "empty_slot"

@@ -395,8 +395,11 @@ test('no typed middle dot or bullet reaches the pricing lens (D218)', async ({ p
 })
 
 test('a live count is drawn and it is TCGplayer’s own, never a copy count', async ({ page }) => {
-  await open(page, { skus: [live({ live: 4 })] })
+  /* The read was taken three days ago. */
+  await open(page, { skus: [live({ live: 4 })], at: new Date(Date.now() - 3 * 86_400_000 - 60_000).toISOString() })
   await expect(page.locator('.pricing-row .pricing-live')).toContainText('4')
+  /* THE HOVER DATES THE READ: its age, never a year thousands of years ahead. */
+  await expect(page.locator('.pricing-row .pricing-live')).toHaveAttribute('title', /3 days ago/)
 })
 
 test('staleness is a filter and All is the default, which is the whole of the lens', async ({
@@ -1523,7 +1526,7 @@ test('the cut-off is the run\'s own control, and on a lens it is spent by a pres
 
   /* THE PRESS LIVES IN THE LIVE TAB'S ONE SHEET (D277, Q5 and Q6). No run's own cut-off is
      offered here: a lens is not a lot, so there is no run to give one (D101). */
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   const sheet = page.getByRole('dialog', { name: 'What to mark down' })
   await expect(sheet.getByRole('button', { name: 'Give this run its own floor' })).toHaveCount(0)
 
@@ -1582,7 +1585,7 @@ test('a preset writes answers on a lens, and never the standing rule', async ({ 
     counts: { considered: 2, offered: 2, deferred: 0, refused: 0 },
   })
 
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('dialog', { name: 'What to mark down' }).getByRole('button', { name: 'Market −5%' }).click()
   await page.getByRole('dialog', { name: 'What to mark down' }).getByRole('button', { name: 'Close' }).click()
 
@@ -1619,7 +1622,7 @@ test('a preset leaves a row it cannot price, and says how many', async ({ page }
     counts: { considered: 2, offered: 2, deferred: 0, refused: 0 },
   })
 
-  await page.getByRole('button', { name: 'Change' }).click()
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
   await page.getByRole('dialog', { name: 'What to mark down' }).getByRole('button', { name: 'TCG Low −1%' }).click()
   await page.getByRole('dialog', { name: 'What to mark down' }).getByRole('button', { name: 'Close' }).click()
   await expect(page.getByRole('textbox', { name: 'Price for Dunsparce' })).toHaveValue('1.90')
@@ -1895,6 +1898,33 @@ for (const code of ['tcg_cookie_missing', 'tcg_session_expired']) {
     await expect(failed.getByRole('button', { name: 'Try Again', exact: true })).toHaveCount(1)
   })
 }
+
+/* The live read makes up this sentence itself, so neither the page's notice nor the sheet's calls it the
+   server's words. */
+test('a read turned away by another refresh is said plainly, on the page and in the sheet', async ({ page }) => {
+  let pressed = false
+  await page.route(/\/pipeline\/live-export$/, async (route) => {
+    pressed = true
+    await route.fulfill({ status: 202, contentType: 'application/json', body: '{"state":"running","started":true}' })
+  })
+  await open(page)
+  await page.route(/\/pipeline\/prices\/refresh$/, async (route) => {
+    const skipped = { at: 1_790_000_600, message: 'Skipped: another refresh is running.' }
+    const now = pressed ? { state: 'failed', note: null, skipped } : { state: 'idle', note: null }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ step: null, done: 0, total: 0, ...now }) })
+  })
+  await page.getByRole('button', { name: 'Read Again' }).click()
+
+  const says = 'another refresh is running. Try again when it ends.'
+  const notice = page.locator('.bn-notice', { hasText: says })
+  await expect(notice).toBeVisible()
+  await expect(notice.getByText('What the server said'), 'on the page').toHaveCount(0)
+
+  await notice.getByRole('button', { name: 'Try again' }).click()
+  const sheet = page.getByRole('dialog', { name: 'What to mark down' })
+  await expect(sheet.locator('.bn-notice', { hasText: says })).toBeVisible()
+  await expect(sheet.getByText('What the server said'), 'in the sheet').toHaveCount(0)
+})
 
 test('the one list’s Download keeps its words and its place while it writes', async ({ page }) => {
   await open(page)

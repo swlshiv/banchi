@@ -256,6 +256,10 @@
 .capture-row-switch:disabled .capture-track { opacity: 0.4; }
 .capture-row-switch[aria-checked='true'] .capture-track { background: var(--bn-accent); }
 .capture-row-switch[aria-checked='true'] .capture-track::after { translate: 6px 0; }
+/* A switch that could not be read draws no track: its word takes that column, one size smaller, so it is read
+   whole in the narrow rig card. */
+.capture-row-switch .capture-right.is-unread { grid-column: 4 / -1; }
+.capture-row-switch .capture-right.is-unread .capture-val { font-size: var(--bn-fs-sm); }
 .capture-row-icon { color: var(--bn-ink-3); flex: none; }
 .capture-lab { font-size: var(--bn-fs-md); font-weight: 600; color: var(--bn-ink-2); white-space: nowrap; }
 /* `.capture-right` is the flex row that holds the value AND its sub-line as siblings — never

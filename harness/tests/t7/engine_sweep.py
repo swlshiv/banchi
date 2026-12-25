@@ -15,6 +15,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 from unittest import mock
 
@@ -57,10 +58,23 @@ def _reshoot(key: str) -> None:
     )
 
 
-def _put(key: str, engine: str, *, cleared: bool = False) -> None:
+def _put(key: str, engine: str, *, cleared: bool = False, said: dict | None = None) -> None:
     with Store().write() as snap:
-        snap.cache.put(key, dict(SAID), "sha-x", "fp", engine=engine)
+        snap.cache.put(key, dict(said or SAID), "sha-x", "fp", engine=engine)
         snap.cache.entries[key].cleared_by_human = cleared
+
+
+def _matched(key: str, said: dict | None = None) -> None:
+    """A card the free reader matched and that took the answer: its row, and the card `identified`."""
+    _put(key, MATCHER, said=said)
+    with Store().write() as snap:
+        snap.inventory.cards[key].state = master.IDENTIFIED
+
+
+def _dead_pid() -> int:
+    child = subprocess.Popen([sys.executable, "-c", ""])
+    child.wait()
+    return child.pid
 
 
 def _switch(on: bool) -> None:
@@ -287,6 +301,89 @@ def check_sweep_worker(checks: Checks) -> None:
         checks.equal({k: repr(now.cards[keys[k]]) for k in "AB"}, untouched, "the worker writes no card state")
 
 
+def check_half_built_index_accepts_no_sibling(checks: Checks) -> None:
+    """The real `build_index`, stopped by a dead Prepare after its first batch: the base printing is read and
+    the alternate art's own stock photo is not. The photograph is of the alternate art. The model is a
+    fake: each stock photo is one solid color that names its vector."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from pipeline.stockimages import CatalogProduct
+
+    checks.note("")
+    checks.note("HALF-BUILT INDEX: a card is not accepted while a printing it must be told apart from is unread")
+    count = 18  # the base first and the alternate art last: a committed batch of 16 lies between them
+
+    def png(i: int) -> bytes:
+        out = io.BytesIO()
+        Image.new("RGB", (8, 8), (i * 12, 40, 40)).save(out, "PNG")
+        return out.getvalue()
+
+    def vector(i: int):
+        v = np.zeros(match.DIM, np.float32)
+        if i == 0:
+            v[0] = 1.0
+        elif i == count - 1:
+            v[0], v[1] = 0.9, np.sqrt(1 - 0.81)  # the base's close sibling
+        else:
+            v[i + 1] = 1.0
+        return v
+
+    names = ["Pyke, Dockside Butcher"] + [f"Filler {i}" for i in range(1, count - 1)] + ["Pyke, Dockside Butcher (Alternate Art)"]
+    products = [CatalogProduct(f"p{i}", names[i], str(i), "18", f"u{i}") for i in range(count)]
+    known = {round(float(match.preprocess(Image.open(io.BytesIO(png(i))))[0, 0, 0]), 3): i for i in range(count)}
+
+    class Stock:
+        def catalog_sets(self, _game):
+            return [("Set A", 1)]
+
+        def display_name(self, _game, _set):
+            return None
+
+        def catalog_products(self, _game, _set_name):
+            return products, 0
+
+    class Model:
+        def run(self, _outputs, feed):
+            return [np.stack([vector(known[round(float(x[0, 0, 0]), 3)]) for x in feed["pixels"]])]
+
+    def fetch(url, *, dies=False):
+        if dies and url == f"u{count - 1}":
+            raise RuntimeError("the Prepare died")
+        return png(int(url[1:])), None
+
+    def build(dies: bool) -> None:
+        # `suppress` is innermost, so the index closes with no exception to see.
+        with mock.patch.object(match, "_session", lambda *_a, **_k: Model()), quiet(), \
+                match.Index() as index, contextlib.suppress(RuntimeError):
+            match.build_index(index, [("riftbound", "Set A")], Stock(), workers=1,
+                              fetch=lambda url: fetch(url, dies=dies))
+
+    def read(unreleased=()):
+        request_ = match.Request(key="1/1", photo=Path("alt.jpg"), game="riftbound", strategy="riftbound_card_v1",
+                                 set_hint="Set A", p99=200.0)
+        with mock.patch.object(match, "_crop", lambda *_a: object()), mock.patch.object(
+            match, "embed", lambda images, *_a: np.stack([vector(count - 1)] * len(images))
+        ), mock.patch.object(match, "unreleased_sets", lambda _game: set(unreleased)), match.Index() as index:
+            return match.read([request_], index, promo_games=set())[0]
+
+    def took(result) -> str:
+        return str(result.payload.get("name")) if result.accepted else "not accepted"
+
+    for label, unreleased in (("a released set", ()), ("an unreleased set", ("Set A",))):
+        with isolated_home():
+            build(dies=True)
+            with match.Index() as index:
+                held = {row[0] for row in index.db.execute("select product_id from vec where status=?", (match.S_OK,))}
+            checks.ok("p0" in held and f"p{count - 1}" not in held, f"(precondition, {label}) the base is read and the alternate art is not")
+            checks.equal(took(read(unreleased)), "not accepted", f"{label}: with its own stock photo unread, the card is not accepted as another printing")
+            checks.equal(match.unread_targets(Stock(), []), [("riftbound", "Set A")], f"{label}: and the set still counts as unread, so setup runs again")
+            build(dies=False)
+            checks.equal(took(read(unreleased)), names[-1], f"control, {label}: once the set is read, the card is accepted as its own printing")
+
+
 # ------------------------------------------------------------------------------ 4. the re-shoot
 
 
@@ -315,8 +412,9 @@ def check_sweep_routes(checks: Checks) -> None:
     checks.note("SWEEP ROUTES — PUT needs a boolean `on`, GET carries on, running and matched")
     spawned = []
     with isolated_home():
-        for engine in (MATCHER, MATCHER, HAIKU):
-            _put(_capture(game="pokemon", set_hint="sv9"), engine)
+        for _ in range(2):
+            _matched(_capture(game="pokemon", set_hint="sv9"))
+        _put(_capture(game="pokemon", set_hint="sv9"), HAIKU)
         httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
         port = httpd.server_address[1]
         thread = _spawn_server(httpd)
@@ -438,15 +536,26 @@ def check_sweep_lock(checks: Checks) -> None:
 
         # stop_watcher_of trusts the lock, never the pid.
         sweep._write_json(root / ".serve" / "match-sweep.json", {"pid": 4242, "lock": str(sweep.lock_path())})
-        signaled = []
-        with mock.patch.object(sweep.os, "kill", lambda pid, sig: signaled.append((pid, sig))):
+        signaled, dying = [], []
+
+        def kill(pid, sig):
+            signaled.append((pid, sig))
+            if sig == signal.SIGTERM:  # the watcher takes a moment to stop its worker and let the lock go
+                dying.append(threading.Timer(0.3, held.close))
+                dying[-1].start()
+
+        with mock.patch.object(sweep.os, "kill", kill):
             checks.equal((sweep.stop_watcher_of(root), signaled), (None, []), "stop_watcher_of signals nothing while the lock is free")
             held = sweep.acquire_lock()
             try:
                 answer = sweep.stop_watcher_of(root)
+                free = not sweep.running()
             finally:
+                for timer in dying:
+                    timer.join()
                 held.close()
-        checks.equal((answer, signaled), (4242, [(4242, signal.SIGTERM)]), "and SIGTERMs the recorded pid while the lock is held")
+        checks.equal((answer, signaled[:1]), (4242, [(4242, signal.SIGTERM)]), "and SIGTERMs the recorded pid while the lock is held")
+        checks.ok(free, "and returns only once the lock is free, so the next server's watcher can start")
 
         # SIGTERM: the handler stops the worker, then exits 0. The handler is captured, not installed.
         _capture(game="pokemon", set_hint="sv9")
@@ -469,6 +578,7 @@ def check_sweep_lock(checks: Checks) -> None:
             except SystemExit as bye:
                 code = bye.code
         checks.equal((code, bool(slow.signals)), (0, True), "SIGTERM stops the worker, then the watcher exits 0")
+        checks.ok(not (sweep._read_json(sweep.state_path()) or {}).get("worker"), "and its state file no longer names a worker")
 
         _watch(last=[1000.0], clock=[1010.0], workers=[], polls=1)
         record = json.loads((root / ".serve" / "match-sweep.json").read_text())
@@ -511,6 +621,47 @@ def check_sweep_crash(checks: Checks) -> None:
         checks.equal(sorted(_queue()), sorted(ids), "and every card of the chunk is queued to be read free again")
         checks.ok(not sweep.inflight_path().exists(), "and the inflight file settled")
 
+        # A FAULT THAT IS NOT THE PHOTOGRAPH'S, met by a chunk of one (normal mid-feed). `after` is what the
+        # watcher does with the worker's exit code.
+        def after(code: int) -> None:
+            if code != 0:
+                sweep.settle_inflight(crashed=True)
+
+        counts = {"aside", "unread", "paid", "paid_keys", "matched_here", "matched_keys", "unhinted"}
+
+        def poll() -> dict:  # everything the poll says but where each card is counted
+            answer = pipeline_routes.do_pipeline_match_sweep(",".join(keys))
+            return {k: v for k, v in answer.items() if k not in counts}
+
+        with Store().write() as snap:
+            for key in keys[1:]:
+                snap.inventory.cards[key].state = master.RETIRED
+        lone = keys[0]
+        healthy = poll()
+
+        def accept(requests, _index):
+            return [match.Result(r.key, True, dict(SAID, engine=MATCHER)) for r in requests]
+
+        def locked(*_a, **_k):
+            raise files.LockTimeout("the store lock was held too long")
+
+        with mock.patch.object(match, "status", lambda: {"ready": True}), mock.patch.object(
+            match, "Index", _FakeIndex
+        ), mock.patch.object(match, "read", accept), mock.patch.object(os, "nice", lambda _n: 0), mock.patch(
+            "signal.signal", lambda *_a: None
+        ), mock.patch.object(Store, "write", locked), quiet():
+            code = cmd_match.sweep_worker(lambda _line: None)
+        after(code)
+        checks.equal(sweep.aside(), {}, "a store lock that is held too long sets no card aside")
+        checks.equal(_queue(), [lone], "and the card stays queued to be read free again")
+        checks.ok(poll() != healthy, "and the screen's poll answers something a healthy queue does not: the fault is named")
+        after(run_worker(RuntimeError("bad photo")))
+        checks.equal(sorted(sweep.aside()), [lone], "control: a card whose own photograph cannot be read, alone, is still set aside")
+        checks.equal(sweep.aside_causes().get(lone), "RuntimeError: bad photo", "and it keeps the cause the worker caught")
+        other = _capture(game="pokemon", set_hint="sv9")
+        run_worker(OSError(5, "Input/output error", str(root / "photo.jpg")))
+        checks.equal(sweep.aside_causes().get(other), "OSError: the disk could not be read", "an OSError is put plainly, with no path on screen")
+
         sweep.mark_inflight({"9/9": "left-over-1"})
         with mock.patch.object(match, "status", lambda: {"ready": False}), quiet():
             cmd_match.sweep_worker(lambda _line: None)
@@ -522,6 +673,12 @@ def check_sweep_crash(checks: Checks) -> None:
         sweep.mark_inflight({"9/8": "left-over-2"})
         _watch(last=[0.0], clock=[1000.0], workers=[_Worker(1)], polls=1)
         checks.ok("9/8" not in sweep.tried(), "a leftover inflight file marks no card tried; it is settled after a failed worker exit")
+
+        sweep.set_aside({"9/6": ("earlier-shot", "an earlier cause")})
+        sweep.mark_inflight({"9/6": "later-shot"})
+        sweep.settle_inflight(crashed=True)
+        checks.equal((sweep.aside().get("9/6"), (sweep._crash_record().get("causes") or {}).get("9/6")), ("later-shot", None),
+                     "a card set aside by a crash does not keep the cause of an earlier mark")
 
         real_popen = subprocess.Popen
 
@@ -553,6 +710,87 @@ def check_sweep_crash_stays_free(checks: Checks) -> None:
         sweep.mark_inflight(dict(ids))
         sweep.settle_inflight()
         checks.equal(sorted(_queue()), sorted(keys), "settle_inflight alone leaves the dead worker's cards queued")
+
+
+def _bad_claim(key: str) -> None:
+    """A finish claim the card's game does not have: the join raises on this card's own data."""
+    with Store().write() as snap:
+        snap.inventory.cards[key].metadata_finish = "no-such-finish"
+
+
+def _worker_until_done(cards: dict, *, runs: int = 6) -> list:
+    """The worker as the watcher restarts it: again after each non-zero exit, at most `runs` times.
+    `cards` maps a key to the answer the fake reader accepts for it. Returns the exit codes."""
+    from cli import cmd_match
+    from harness.tests.t7 import free_adopt as fa  # lazy: it imports this module
+
+    codes: list = []
+    _switch(True)
+    with fa._fake_matcher(fa._results(None, cards)), quiet():
+        while len(codes) < runs and (not codes or codes[-1] != 0):
+            codes.append(cmd_match.sweep_worker(lambda _line: None))
+    return codes
+
+
+def check_sweep_bad_claim_is_set_aside(checks: Checks) -> None:
+    from harness.tests.t7 import free_adopt as fa
+
+    checks.note("")
+    checks.note("SWEEP BAD CLAIM — one card's own bad data ahead of good cards: it is set aside and the rest are read")
+    with isolated_home():
+        bad, good, other = (fa._shoot(fa.ARTICUNO) for _ in range(3))
+        fa._seed_export()
+        _bad_claim(bad)
+        codes = _worker_until_done({k: fa.ARTICUNO for k in (bad, good, other)})
+        cards = Store().read().inventory.cards
+        checks.equal(sorted(sweep.aside()), [bad], "the card with the bad claim is set aside, and it alone")
+        checks.equal((cards[good].state, cards[other].state), (master.IDENTIFIED, master.IDENTIFIED),
+                     "and the good cards behind it are identified")
+        checks.equal((codes[-1], cards[bad].state), (0, master.CAPTURED),
+                     f"and the worker ends clean with the bad card still captured (exits {codes})")
+
+
+def check_sweep_damaged_prices_sets_nothing_aside(checks: Checks) -> None:
+    from harness.tests.t7 import free_adopt as fa
+
+    checks.note("")
+    checks.note("SWEEP DAMAGED PRICES — a prices.json with a bad value is nobody's card: nothing is set aside")
+    with isolated_home():
+        keys = [fa._shoot(fa.ARTICUNO) for _ in range(2)]
+        fa._seed_export()
+        answers = {k: fa.ARTICUNO for k in keys}
+        prices = files.prices_path()
+        prices.parent.mkdir(parents=True, exist_ok=True)
+        prices.write_text(json.dumps({"policy": {"threshold": "lots"}}), "utf-8")
+        codes = _worker_until_done(answers, runs=3)
+        checks.equal(codes, [1, 1, 1], "(precondition) the damaged price file stops the worker every time")
+        checks.equal(sweep.aside(), {}, "no card is set aside for it")
+        checks.equal(sorted(_queue()), sorted(keys), "and every card stays queued to be read free again")
+        prices.unlink()
+        _worker_until_done(answers, runs=1)
+        cards = Store().read().inventory.cards
+        checks.equal([cards[k].state for k in keys], [master.IDENTIFIED] * 2, "control: with the file gone both cards are identified")
+
+
+def check_sweep_bad_session_card_spares_the_chunk(checks: Checks) -> None:
+    """A worker's chunk is joined together with the cards its run already holds. A fault in one of
+    those is not the new card's."""
+    from harness.tests.t7 import free_adopt as fa
+
+    checks.note("")
+    checks.note("SWEEP BAD SESSION CARD — a card already in the run goes bad: a good chunk of one is not set aside")
+    with isolated_home():
+        # A card in Review has no SKU, so every later join of its run walks its claim again.
+        earlier = fa._shoot(fa.DUNSPARCE)
+        fa._seed_export()
+        _worker_until_done({earlier: fa.DUNSPARCE}, runs=1)
+        held = Store().read().inventory.cards[earlier]
+        checks.equal((held.state, held.sku), (master.IDENTIFIED, None), "(precondition) the run holds a card with no SKU")
+        _bad_claim(earlier)
+        good = fa._shoot(fa.ARTICUNO)
+        _worker_until_done({good: fa.ARTICUNO}, runs=1)
+        checks.ok(good not in sweep.aside(), "the good card read alone is not set aside for the run's bad card",
+                  f"set aside: {sorted(sweep.aside())}")
 
 
 def check_run_route_defaults_free(checks: Checks) -> None:
@@ -635,7 +873,7 @@ def check_sweep_sitting_count(checks: Checks) -> None:
     checks.note("SWEEP SITTING COUNT — keys-scoped matched_here and worker, read with no lock probe")
     with isolated_home():
         mine = [_capture(game="pokemon", set_hint="sv9") for _ in range(3)]
-        _put(mine[0], MATCHER)
+        _matched(mine[0])
         _put(mine[1], HAIKU)
         httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
         port = httpd.server_address[1]
@@ -657,6 +895,11 @@ def check_sweep_sitting_count(checks: Checks) -> None:
                 sweep._write_state(worker=4242)
                 status, body, _ = request(port, "GET", path)
                 checks.equal(json.loads(body).get("worker") if status == 200 else None, True, "worker is true when the state file names one")
+                sweep._write_json(sweep.state_path(), {"pid": _dead_pid(), "worker": 4242})
+                status, body, _ = request(port, "GET", path)
+                answer = json.loads(body) if status == 200 else {}
+                checks.equal((answer.get("worker"), answer.get("running")), (False, False),
+                             "a watcher that died and left its state file reads nothing: the poll does not say a reader runs")
             for _ in range(5):
                 request(port, "GET", path)
             handle = sweep.acquire_lock()
@@ -680,7 +923,7 @@ def check_sweep_band_counts(checks: Checks) -> None:
     with isolated_home():
         mine = [_capture(game="pokemon", set_hint="sv9") for _ in range(5)]
         matched, tried_one, read_paid, fresh, outside = mine
-        _put(matched, MATCHER)
+        _matched(matched)
         _put(read_paid, HAIKU)
         capture_id = {key: card.capture_id for key, card in Store().read().inventory.cards.items()}
         sweep.remember_tried({tried_one: capture_id[tried_one] or ""})
@@ -723,7 +966,7 @@ def check_sweep_band_scope(checks: Checks) -> None:
         matched = _capture(game="pokemon", set_hint="sv9")
         elsewhere = _capture(game="pokemon", set_hint="sv9")
         crashed = _capture(game="pokemon", set_hint="sv9")
-        _put(matched, MATCHER)
+        _matched(matched)
         cards = Store().read().inventory.cards
         sweep._write_json(
             sweep.crash_path(),
@@ -752,33 +995,54 @@ def check_sweep_band_scope(checks: Checks) -> None:
 
 
 def check_sweep_band_aside_is_current(checks: Checks) -> None:
-    """`aside` counts a named key only while the set-aside mark still holds: the card is captured, has no identification,
-    and carries the capture id the mark was made on. A card re-photographed after it was set aside is unread, never aside;
-    one that later got an identification is neither (it is matched or read)."""
+    """`aside` counts a named key only while the set-aside mark still holds: the card has no product and carries the
+    capture id the mark was made on. Such a card counts in `aside` and nowhere else, with a saved answer or not. A card
+    re-photographed after it was set aside is unread, never aside."""
     checks.note("")
-    checks.note("SWEEP BAND ASIDE — a stale set-aside mark counts nowhere")
+    checks.note("SWEEP BAND ASIDE — a set-aside card is in one count, and a stale mark counts nowhere")
     with isolated_home():
-        held = _capture(game="pokemon", set_hint="sv9")
-        reshot = _capture(game="pokemon", set_hint="sv9")
-        identified = _capture(game="pokemon", set_hint="sv9")
+        held, reshot, identified, banked, waiting = (_capture(game="pokemon", set_hint="sv9") for _ in range(5))
         cards = Store().read().inventory.cards
-        marks = {key: cards[key].capture_id or "" for key in (held, reshot, identified)}
+        marks = {key: cards[key].capture_id or "" for key in (held, reshot, identified, banked)}
         sweep._write_json(sweep.crash_path(), {"model": matchconst.MODEL_SHA256, "aside": marks})
         _reshoot(reshot)
-        _put(identified, MATCHER)
-        httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
-        port = httpd.server_address[1]
-        thread = _spawn_server(httpd)
-        try:
-            status, body, _ = request(port, "GET", "/pipeline/match/sweep?keys=" + ",".join([held, reshot, identified]))
-            answer = json.loads(body) if status == 200 else {}
-            checks.equal(status, 200, "GET with keys answers")
-            checks.equal(answer.get("aside"), 1, "aside counts only the card whose mark still holds")
-            checks.equal(answer.get("unread"), 1, "the re-photographed card is unread")
-        finally:
-            httpd.shutdown()
-            httpd.server_close()
-            thread.join(timeout=5)
+        _matched(identified)
+        _put(banked, MATCHER)
+        _put(waiting, MATCHER)
+        named = [held, reshot, identified, banked, waiting]
+        with _serving() as port:
+            for on in (True, False):
+                _switch(on)
+                reader = "reader on" if on else "reader off"
+                answer = _sweep_get(port, named)
+                checks.equal(answer.get("aside"), 3, f"{reader}: aside counts each card whose mark still holds")
+                checks.equal(answer.get("unread"), 1, f"{reader}: the re-photographed card is unread")
+                checks.equal(answer.get("matched_keys"), [], f"{reader}: a set-aside card is not matched")
+                checks.equal(answer.get("unadopted"), 1, f"{reader}: the not-filed count leaves out the set-aside card")
+                sheet = _sweep_get(port, named, "unadopted")
+                checks.equal(_keys_of(sheet), {waiting},
+                             f"{reader}: the not-filed sheet lists only the card that is not set aside")
+
+        kept = _capture(game="pokemon", set_hint="sv9")
+        _matched(kept)
+        with Store().write() as snap:
+            card = snap.inventory.cards[kept]
+            card.sku, card.name, card.number, card.set_name = "9100001", "Snorlax", "051", "Mega Evolution"
+            marks[kept] = card.capture_id or ""
+        sweep._write_json(sweep.crash_path(), {"model": matchconst.MODEL_SHA256, "aside": marks, "causes": {held: "ValueError: bad claim"}})
+        with _serving() as port:
+            named = [held, reshot, identified, banked, waiting, kept]
+            answer = _sweep_get(port, named)
+            checks.equal(answer.get("aside"), 4, "a set-aside card that keeps its product is counted as set aside")
+            checks.equal(answer.get("matched_keys"), [kept], "and it stays matched")
+            sheet = _sweep_get(port, named, "aside")
+            checks.equal(_keys_of(sheet), {held, identified, banked, kept}, "the set-aside sheet lists every card set aside")
+            rows = {r.get("key"): r for r in (sheet.get("cards") or [])}
+            said = lambda key: tuple((rows.get(key) or {}).get(f) for f in ("has_product", "cause"))  # noqa: E731
+            checks.equal((said(held), said(kept)), ((False, "ValueError: bad claim"), (True, "")),
+                         "each row says whether it keeps a product, and its cause where one was kept")
+            checks.equal(tuple((rows.get(kept) or {}).get(f) for f in ("name", "set", "number")), ("Snorlax", "Mega Evolution", "051"),
+                         "and names the card")
 
 
 def _mark_tried(*keys: str) -> None:
@@ -809,6 +1073,22 @@ def check_claims_correction_requeues(checks: Checks) -> None:
         capture_server.do_put_card(6, i, {"set_hint": "sv8", "cid": cid_at(6, i)})
         checks.ok(e in _queue() and e not in sweep.tried(), "6. card route: a changed claim queues the card again")
         checks.ok(f not in _queue() and f in sweep.tried(), "7. and leaves its neighbour in the box tried")
+
+        def mark_aside(*keys: str) -> None:
+            cards = Store().read().inventory.cards
+            sweep.set_aside({k: (cards[k].capture_id, "an earlier cause") for k in keys})
+
+        with Store().write() as snap:  # e and a keep a product; f and b have none
+            snap.inventory.cards[e].sku = "7000001"
+            snap.inventory.cards[a].sku = "7000002"
+        mark_aside(e, f, a, b)
+        capture_server.do_put_card(6, i, {"set_hint": "sv9", "cid": cid_at(6, i)})
+        checks.ok(e not in sweep.aside() and e not in sweep.aside_causes(), "8. card route: a corrected card with a product leaves the set-aside list")
+        j = int(f.split("/")[1])
+        capture_server.do_put_card(6, j, {"set_hint": "sv8", "cid": cid_at(6, j)})
+        checks.ok(f in sweep.aside(), "9. a corrected card with no product stays set aside")
+        box5({"set_hint": "sv9"})
+        checks.equal((a in sweep.aside(), b in sweep.aside()), (False, True), "10. box claims route: the same, per card")
 
 
 # ------------------------------------------------------------- the band's sheets (identify-engine-pick.md, 10.5)
@@ -900,7 +1180,8 @@ def check_sweep_detail_reads(checks: Checks) -> None:
         unread = _capture(box=3, game="pokemon", set_hint="sv9")
         matched = _capture(box=3, game="pokemon", set_hint="sv9")
         unhinted = _capture(box=3, game="pokemon")
-        _put(matched, MATCHER)
+        _matched(matched, {"name": "Pyke, Returned", "number": "145", "set": "sv9", "accept_rule": match.ACCEPT_CLAIM,
+                           "finish": "unknown", "confidence": "high"})
         cards = Store().read().inventory.cards
         cid = lambda k: cards[k].capture_id or ""  # noqa: E731
         _remember(checks, {paid_a: cid(paid_a), paid_b: cid(paid_b)}, [_unaccepted(paid_a), _unaccepted(paid_b, match.UNREAD_FLOOR)], "4. (precondition) reasons can be stored")
@@ -927,6 +1208,12 @@ def check_sweep_detail_reads(checks: Checks) -> None:
             lists = {name: _sweep_get(port, named, name) for name in ("unread", "matched", "unhinted")}
             checks.equal(_keys_of(lists["unread"]) if "cards" in lists["unread"] else None, {unread}, "6. unread lists the card the reader has not looked at")
             checks.equal(_keys_of(lists["matched"]) if "cards" in lists["matched"] else None, {matched}, "6. matched lists the card with a free row")
+            shown = next(iter(lists["matched"].get("cards") or [{}]))
+            checks.equal(
+                {k: shown.get(k) for k in ("name", "number", "set", "accept")},
+                {"name": "Pyke, Returned", "number": "145", "set": "sv9", "accept": match.ACCEPT_CLAIM},
+                "6. a matched row shows the matched name, number, set and how it was chosen, so it can be checked",
+            )
             checks.equal(_keys_of(lists["unhinted"]) if "cards" in lists["unhinted"] else None, {unhinted}, "6. and an unhinted card is only in the unhinted list")
             every = [k for a in (paid, *lists.values()) for k in _keys_of(a)]
             checks.ok(len(every) == len(set(every)) == len(named), "6. every card in scope is in exactly one list")
@@ -1013,10 +1300,14 @@ CHECKS = (
     check_sweep_lock,
     check_sweep_crash,
     check_sweep_crash_stays_free,
+    check_sweep_bad_claim_is_set_aside,
+    check_sweep_damaged_prices_sets_nothing_aside,
+    check_sweep_bad_session_card_spares_the_chunk,
     check_run_route_defaults_free,
     check_sweep_runtime_cause,
     check_sweep_cid_guard,
     check_sweep_worker,
+    check_half_built_index_accepts_no_sibling,
     check_reshoot_drops_matcher_row,
     check_sweep_routes,
     check_sweep_sitting_count,

@@ -36,17 +36,20 @@ from harness.tests.t7.common import (
     ARTICUNO_SKU,
     identifications_for,
     FIXTURE_EXPORT,
+    back_of,
     capture_payload,
     card_photo,
+    cid_at,
     isolated_home,
     quiet,
 )
 from pipeline import tcgcsv
-from identify import batch, match, prompt
+from identify import batch, match, prompt, sweep
 from server import capture_server
 from store import cache as cache_mod
 from store import clock, files, master
 from store import session as store_session
+from store.queues import QueueEntry
 from store.session import Store
 
 MATCHER, HAIKU = cache_mod.ENGINE_MATCHER, cache_mod.ENGINE_HAIKU
@@ -64,10 +67,10 @@ def _jpeg() -> bytes:
     return out.getvalue()
 
 
-def _shoot(said: dict, hint: str = "SV09", game: str = "pokemon") -> str:
+def _shoot(said: dict, hint: str = "SV09", game: str = "pokemon", **claims) -> str:
     """One captured Pokemon card hinted to `hint`, through the real route. Returns its key."""
     before = set(Store().read().inventory.cards)
-    body = capture_payload(3, capture_id=f"adopt-{next(_N)}", game=game, set_hint=hint)
+    body = capture_payload(3, capture_id=f"adopt-{next(_N)}", game=game, set_hint=hint, **claims)
     body["image"] = base64.b64encode(_jpeg()).decode("ascii")
     capture_server.do_capture(body)
     return next(iter(set(Store().read().inventory.cards) - before))
@@ -211,6 +214,24 @@ def _join(keys, export: Path) -> None:
     with quiet():
         code = cmd_join.run(cli_entry.build_parser().parse_args(argv), lambda _l: None)
     assert code == 0, f"the join exited {code}"
+
+
+def _refresh(export: Path, *, write: bool = False) -> list:
+    """`queue refresh`, the verb a person runs: a preview, or with `write` the real pass. Returns what it said."""
+    from cli import __main__ as cli_entry
+    from cli import cmd_queue
+
+    lines: list = []
+    argv = ["queue", "refresh", "--export", str(export), *(["--write"] if write else [])]
+    with quiet():
+        code = cmd_queue.run(cli_entry.build_parser().parse_args(argv), lines.append)
+    assert code == 0, f"the refresh exited {code}"
+    return lines
+
+
+def _counted_as(lines: list, label: str) -> int | None:
+    """The number on the refresh's `<label> <n>` line, None when it has no such line."""
+    return next((int(line[len(label):].split()[0]) for line in lines if line.startswith(label + " ")), None)
 
 
 def _card(key: str) -> tuple:
@@ -481,6 +502,247 @@ def check_lock_hold_cold_session(checks: Checks) -> None:
         checks.equal(under, [], f"1. no export parse or catalog walk runs inside the lock (longest hold {max(holds) * 1000:.0f} ms)")
 
 
+def _edited_mid_read(checks: Checks, label: str, claims: dict, *, accepted: bool) -> None:
+    """A claims edit through the real route while the reader holds the card (inside `match.read`)."""
+    with isolated_home():
+        a, b = _shoot(ARTICUNO), _shoot(ARTICUNO)
+        _seed_export()
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)  # an edit of the game can be joined
+        box, index = map(int, a.split("/"))
+        asked = []  # what the reader was told of card `a`, one entry per read of it
+
+        def read(requests, _index=None, *_a, **_k):
+            mine = [r for r in requests if r.key == a]
+            asked.extend((r.set_hint, r.rarity_claim, r.game) for r in mine)
+            first = bool(mine) and len(asked) == 1
+            if first:
+                capture_server.do_put_card(box, index, dict(claims, cid=engine_sweep.cid_at(box, index)))
+            taken = {b: ARTICUNO, **({a: ARTICUNO} if first and accepted else {})}
+            return _results((a, b), taken)(requests)
+
+        try:
+            _sweep(read)
+            stopped = None
+        except AssertionError as exc:  # `_sweep` asserts the worker's exit code
+            stopped = str(exc)
+        checks.equal(stopped, None, f"{label}: the reader carries on after the edit")
+        card = Store().read().inventory.cards[a]
+        now = (card.set_hint, card.rarity_claim, card.game)
+        checks.equal(card.state, master.CAPTURED, f"{label}: the answer read under the old claims is not put on the card")
+        checks.ok(len(asked) > 1 and asked[-1] == now, f"{label}: the card is read again, under the claims as they now stand",
+                  f"reads of the card: {asked!r}, its claims now: {now!r}")
+        checks.equal(_card(b)[0], master.IDENTIFIED, f"{label}: the card nobody edited, read beside it, is identified")
+
+
+def check_edited_during_read(checks: Checks) -> None:
+    checks.note("")
+    checks.note("EDITED MID-READ: an answer read under claims that changed since is thrown away, and the card read again")
+    for label, claims in (
+        ("set hint", {"set_hint": "SV10"}),
+        ("rarity claim", {"rarity_claim": ["Common"]}),
+        ("game", {"game": "riftbound"}),
+    ):
+        _edited_mid_read(checks, f"{label}, old answer accepted", claims, accepted=True)
+    _edited_mid_read(checks, "set hint, old answer not accepted", {"set_hint": "SV10"}, accepted=False)
+
+
+def check_free_match_against_claim_goes_to_review(checks: Checks) -> None:
+    """A free match is one signal: its name and number are copied from one catalog row. The export's
+    Articuno 161/159 is an Illustration Rare."""
+    mismatch = "rarity_claim_mismatch"
+    checks.note("")
+    checks.note("FREE MATCH AGAINST THE CLAIM: a contradicting rarity claim sends the card to Review, not to a listing")
+
+    def left(key: str) -> tuple:
+        return Store().read().inventory.cards[key].sku, _review((key,))
+
+    with isolated_home():
+        wrong = _shoot(ARTICUNO, rarity_claim=["Common"])
+        right = _shoot(ARTICUNO, rarity_claim=["Illustration Rare"])
+        export = _seed_export()
+        _sweep(_results((wrong, right), {wrong: ARTICUNO, right: ARTICUNO}))
+        checks.equal(left(wrong), (None, [(wrong, mismatch)]), "1. the reader's match against a Common claim is queued for Review and bound to nothing")
+        _join([wrong], export)
+        checks.equal(left(wrong), (None, [(wrong, mismatch)]), "1. and a later join keeps it that way")
+
+        def said_free(key: str):
+            entry = Store().read().review.entries.get(key)
+            return None if entry is None else entry.read.get("free_reader", False)
+
+        checks.equal(said_free(wrong), True, "1. and the entry says the free reader named it")
+        paid = _shoot(ARTICUNO, rarity_claim=["Common"])
+        with Store().write() as snap:
+            snap.cache.put(paid, dict(ARTICUNO, name="Zapdos"), "sha-paid", "fp", engine=HAIKU)
+            snap.inventory.record_identification(paid, name="Zapdos", number="161", printed_total="159", confidence="high", run=None)
+        _join([paid], export)
+        checks.equal(said_free(paid), False, "control: a paid read's entry does not say the free reader named it")
+        checks.ok(left(right)[0] is not None and left(right)[1] == [], "control: a claim that agrees lets the match bind with no question")
+
+    with isolated_home():
+        wrong = _shoot(ARTICUNO, rarity_claim=["Common"])
+        export = _seed_export()
+        _press([wrong], {wrong: ARTICUNO}, ARTICUNO)
+        _join([wrong], export)
+        checks.equal(left(wrong), (None, [(wrong, mismatch)]), "2. a free match made by a press is held for Review the same way")
+
+    with isolated_home():
+        paid = _shoot(ARTICUNO, rarity_claim=["Common"])
+        export = _seed_export()
+        with Store().write() as snap:
+            snap.cache.put(paid, dict(ARTICUNO), "sha-paid", "fp", engine=HAIKU)
+            snap.inventory.record_identification(paid, name="Articuno", number="161", printed_total="159", confidence="high", run=None)
+        _join([paid], export)
+        checks.ok(left(paid)[0] is not None and left(paid)[1] == [], "control: a paid read whose own name agrees still releases the claim")
+
+    with isolated_home():
+        bound = _shoot(ARTICUNO)
+        export = _seed_export()
+        _sweep(_results((bound,), {bound: ARTICUNO}))
+        checks.equal(left(bound), (ARTICUNO_SKU, []), "(precondition) with no claim the free match binds the card")
+        # As an older Banchi left it: the claim was corrected and the card kept its product.
+        with Store().write() as snap:
+            snap.inventory.cards[bound].rarity_claim = ["Common"]
+        _join([bound], export)
+        checks.equal(left(bound), (ARTICUNO_SKU, []),
+                     "3. a card already bound under a contradicting claim keeps its product and is not asked about again")
+
+    with isolated_home():
+        matched = _shoot(ARTICUNO)
+        export = _seed_export()
+        _sweep(_results((matched,), {matched: ARTICUNO}))
+        box, index = map(int, matched.split("/"))
+        capture_server.do_put_card(box, index, {"rarity_claim": ["Common"], "cid": engine_sweep.cid_at(box, index)})
+        _join([matched], export)
+        checks.equal(left(matched), (None, [(matched, mismatch)]),
+                     "4. a match that only a join gave is asked about once a claim is corrected against it")
+
+
+def check_game_price_list_with_no_run(checks: Checks) -> None:
+    """A card with a free answer and no run waits on its game's whole price list, which one route fetches."""
+    from server import pipeline_routes
+
+    checks.note("")
+    checks.note("PRICE LIST WITH NO RUN: the not-filed sheet's press fetches a game's list, and the reader files the cards")
+
+    def press(port: int, game: str) -> tuple:
+        status, body, _ = engine_sweep.request(port, "POST", f"/pipeline/games/{game}/export", payload={})
+        try:
+            said = json.loads(body)
+        except ValueError:
+            said = {}
+        return status, said, (said.get("error") or {}).get("code")
+
+    def kept(game: str) -> list:
+        return sorted(p.name for p in (files.inventory_dir() / files.EXPORTS_DIRNAME / game).glob("*.csv"))
+
+    with isolated_home():
+        a, b = _shoot(ARTICUNO), _shoot(DUNSPARCE)
+        answer = _results((a, b), {a: ARTICUNO, b: DUNSPARCE})
+        _sweep(answer)
+        checks.equal((_card(a)[0], _sweep_runs()), (master.CAPTURED, []), "(precondition) the card waits, and it is in no run")
+        rows = pipeline_routes.do_pipeline_match_sweep(f"{a},{b}", "unadopted").get("cards") or []
+        checks.equal({row.get("game_id") for row in rows}, {"pokemon"}, "1. the not-filed sheet's row names the game to press for")
+        with _portal() as asked, engine_sweep._serving() as port:
+            status, said, code = press(port, "pokemon")
+            checks.equal((status, code, said.get("reused")), (200, None, False), "2. the press fetches the game's list with no run")
+            checks.equal(asked, [(3, [])], "2. the whole category, narrowed to no set")
+            checks.ok(bool(said.get("rows")), "2. and says how many rows it holds", repr(said))
+            _sweep(answer)
+            checks.equal((_card(a)[0], _card(b)[0]), (master.IDENTIFIED, master.IDENTIFIED), "3. the free reader then files the waiting cards")
+            status, said, _code = press(port, "pokemon")
+            checks.equal((status, said.get("reused"), len(asked)), (200, True, 1), "4. a second press the same day reuses the file and asks nothing")
+
+    with isolated_home():
+        with mock.patch.object(pipeline_routes.tcg_export, "fetch", lambda _scope: Path(FIXTURE_EXPORT).read_bytes()), \
+                engine_sweep._serving() as port:
+            status, _said, code = press(port, "riftbound")
+            checks.equal((status, code), (409, "export_wrong_game"), "5. another game's file is refused")
+            checks.equal(kept("riftbound"), [], "5. and is not kept")
+            status, _said, code = press(port, "nosuchgame")
+            checks.equal((status, code), (400, "export_no_category"), "6. a game with no category is refused")
+        with _portal(refuse=(89,)), engine_sweep._serving() as port:
+            status, _said, code = press(port, "riftbound")
+            checks.equal((status, code), (502, "tcg_export_rejected"), "7. a refused download keeps its own code")
+
+    with isolated_home():
+        passed = "The download passed the limit and was abandoned."
+
+        def too_large(_scope):
+            raise pipeline_routes.tcg_export.FetchRefusal("tcg_export_too_large", passed)
+
+        with mock.patch.object(pipeline_routes.tcg_export, "fetch", too_large), engine_sweep._serving() as port:
+            status, said, code = press(port, "pokemon")
+            checks.equal((status, code), (502, "tcg_export_too_large"), "8. a list over the download limit keeps its own code")
+            checks.equal((said.get("error") or {}).get("message"), passed,
+                         "8. and gets no advice about narrowing it: a game's own list is whole on purpose")
+
+
+def check_queue_refresh_keeps_free_hold(checks: Checks) -> None:
+    """A queue refresh reads the ladder again over every open entry. A free match stays one signal there."""
+    mismatch = "rarity_claim_mismatch"
+    checks.note("")
+    checks.note("QUEUE REFRESH AND THE FREE MATCH: a rarity claim still holds it, and the preview says so")
+    with isolated_home():
+        free = _shoot(ARTICUNO, rarity_claim=["Common"])
+        export = _seed_export()
+        _sweep(_results((free,), {free: ARTICUNO}))
+        paid = _shoot(ARTICUNO, rarity_claim=["Common"])
+        with Store().write() as snap:  # the control: the same claim, read by the paid reader
+            snap.cache.put(paid, dict(ARTICUNO), "sha-paid", "fp", engine=HAIKU)
+            snap.inventory.record_identification(paid, name="Articuno", number="161", printed_total="159", confidence="high", run=None)
+            card = snap.inventory.cards[paid]
+            snap.review.upsert(QueueEntry(
+                position=paid, box=card.box, index=card.index, label="seeded", photo="p.jpg",
+                read={"name": "Articuno", "number": "161"}, confidence="high", reason=mismatch, market=None, candidates=[],
+            ))
+        more = [_shoot(ARTICUNO, rarity_claim=["Common"]) for _ in range(2)]  # two more paid reads that leave
+        with Store().write() as snap:
+            for key in more:
+                snap.cache.put(key, dict(ARTICUNO), f"sha-{key}", "fp", engine=HAIKU)
+                snap.inventory.record_identification(key, name="Articuno", number="161", printed_total="159", confidence="high", run=None)
+                card = snap.inventory.cards[key]
+                snap.review.upsert(QueueEntry(
+                    position=key, box=card.box, index=card.index, label="seeded", photo="p.jpg",
+                    read={"name": "Articuno", "number": "161"}, confidence="high", reason=mismatch, market=None, candidates=[],
+                ))
+        cards = (free, paid, *more)
+        held = sorted((key, mismatch) for key in cards)
+        checks.equal(_review(cards), held, "(precondition) all four cards wait in Review")
+
+        preview = _refresh(export)
+        checks.equal(_counted_as(preview, "resolves now"), 3, "1. the preview counts three entries leaving: the paid reads, not the free match")
+        checks.ok("open its run, open its Match step and press Fetch from TCGplayer." in " ".join(line.strip() for line in preview),
+                  "1. and says which step of the run prices them", "\n".join(preview))
+        checks.equal(_review(cards), held, "1. and writes nothing")
+
+        from cli import runs
+        from server import pipeline_routes
+
+        run = Store().read().inventory.cards[free].run
+        other = runs.create("t7-other-run")
+        other.save("collected")
+        with Store().write() as snap:  # the cards that leave are held by two runs the screen can link
+            snap.inventory.cards[paid].run = run
+            snap.inventory.cards[more[0]].run = run
+            snap.inventory.cards[more[1]].run = other.directory.name
+        checks.ok(bool(run) and run != other.directory.name, "(precondition) the cards that leave are in two runs")
+
+        def in_process(argv, _timeout):
+            _refresh(export, write="--write" in argv)
+            return 0, ""
+
+        with mock.patch.object(pipeline_routes, "_run_sync", in_process):
+            answer = pipeline_routes.do_queue_refresh({"write": True})
+            again = pipeline_routes.do_queue_refresh({"write": True})
+        checks.equal((answer.get("left"), sorted((row["run"], row.get("left")) for row in answer.get("runs") or [])),
+                     (3, sorted([(run, 2), (other.directory.name, 1)])),
+                     "2. the write answers how many cards left Review, and each run that holds them with its own count")
+        checks.equal((again.get("left"), again.get("runs")), (0, []), "2. a second write answers that none left")
+        checks.equal(_review((free,)), [(free, mismatch)], "2. after --write the free match is still held for Review")
+        checks.equal(Store().read().inventory.cards[free].sku, None, "2. and bound to nothing")
+        checks.equal(_review((paid,)), [], "control: a paid read whose own name agrees releases the claim on a refresh")
+
+
 def check_moved_between_prep_and_lock(checks: Checks) -> None:
     checks.note("")
     checks.note("PREP TO LOCK — a card or an export that moved is not adopted on stale prep")
@@ -557,6 +819,81 @@ def check_one_run_across_restarts(checks: Checks) -> None:
             checks.equal(sweep_runs(), [6, 64], "4. and passes over a folder that holds no manifest")
 
     _one_run_per_game(checks)
+    _freed_places(checks)
+
+
+def _freed_places(checks: Checks) -> None:
+    """A card shot into a place that Undo or Remove freed is one of the run's cards: a send reads the
+    run through `store_backed_payload`, which holds exactly the cards the run recorded by `cid`."""
+    from cli import resolve, runs
+
+    def shoot_and_sweep(count: int) -> list:
+        keys = [_shoot(ARTICUNO) for _ in range(count)]
+        _sweep(_results(keys, {k: ARTICUNO for k in keys}))
+        return keys
+
+    def cid_of(key: str) -> str:
+        return cid_at(*(int(part) for part in key.split("/")))
+
+    def sent() -> tuple:
+        """(places a send of the run reads, cids it reports as gone)."""
+        run = runs.open_run(_sweep_runs()[0])
+        payload = resolve.store_backed_payload(run, Store().read().inventory)
+        return sorted(payload["cards"]), sorted(g["cid"] for g in payload["gone"])
+
+    def recorded() -> list:
+        return sorted(e["cid"] for e in _manifest(_sweep_runs()[0])["cards"].values())
+
+    with isolated_home():
+        _seed_export()
+        first, last = shoot_and_sweep(2)
+        undone = cid_of(last)
+        capture_server.do_delete_card(*(int(p) for p in last.split("/")), undone)
+        (again,) = shoot_and_sweep(1)
+        checks.equal((again, len(_sweep_runs()), _card(again)[0]), (last, 1, master.IDENTIFIED),
+                     "(control) the new photograph takes the undone place and is identified into the same run")
+        checks.equal(sent(), (sorted([first, last]), [undone]),
+                     "Undo then a new photo: a send holds the new card, and names only the undone one as gone")
+
+    with isolated_home():
+        _seed_export()
+        first, middle, last = shoot_and_sweep(3)
+        removed, slid = cid_of(middle), [cid_of(first), cid_of(last)]
+        capture_server.do_remove_card(*(int(p) for p in middle.split("/")), {"cid": removed})
+        (again,) = shoot_and_sweep(1)
+        checks.equal((again, len(_sweep_runs()), cid_of(middle)), (last, 1, slid[1]),
+                     "(control) Remove slides the last card down and the new photograph takes its old place")
+        checks.equal(sent(), (sorted([first, middle, last]), [removed]),
+                     "Remove mid-box then a new photo: a send holds both older cards and the new one")
+        checks.equal(recorded(), sorted([*slid, removed, cid_of(again)]),
+                     "and the run records each card once, the slid card too")
+
+        # A store that already holds a card left out of its run: the next chunk into that run takes it in.
+        run = runs.open_run(_sweep_runs()[0])
+        stranded = cid_of(again)
+        run.set(cards={k: e for k, e in run.manifest["cards"].items() if e["cid"] != stranded})
+        checks.ok(stranded not in recorded() and again in (run.manifest.get("selection") or {}).get("keys"),
+                  "(scope) the run lists the card's place and does not record the card")
+        (following,) = shoot_and_sweep(1)
+        checks.equal(len(_sweep_runs()), 1, "(control) the next card joins the same run")
+        checks.equal(sent()[0], sorted([first, middle, again, following]),
+                     "and a send then holds the card that had been left out, with no command by hand")
+
+    with isolated_home():
+        _seed_export()
+        first, second = shoot_and_sweep(2)
+        moved, stayed = cid_of(first), cid_of(second)
+        to = capture_server.do_move_card(
+            *(int(p) for p in first.split("/")), {"cid": moved, "to_box": 9, **back_of(9)})["to"]
+        (third,) = shoot_and_sweep(1)
+        run = runs.open_run(_sweep_runs()[0])
+        checks.ok(len(_sweep_runs()) == 1 and _card(first)[0] == master.MOVED
+                  and first in (run.manifest.get("selection") or {}).get("keys"),
+                  "(scope) the run still lists the place the card moved out of, and the next card joins it")
+        checks.equal(recorded(), sorted([moved, stayed, cid_of(third)]),
+                     "a moved card: the run records its three cards and not the place the card left")
+        checks.equal(sent(), (sorted([to, second, third]), []),
+                     "and a send reads the moved card once, at its new place")
 
 
 ACCEPTABLE = {"name": "Acceptable Losses", "number": "179/298", "printed_total": None, "finish": "unknown", "confidence": "high"}
@@ -726,6 +1063,22 @@ def check_adoption_export_gate(checks: Checks) -> None:
         checks.ok(not any((run / "pricing.json").exists() for run in runs), "2. and that run writes no pricing.json")
         reads = {r.at for r in Store().read().readings.entries.values()}
         checks.equal(reads, set(), "2. and the reader writes no market reading")
+    with isolated_home():
+        from server import pipeline_routes
+
+        a = _shoot(ARTICUNO)
+        answer = _results((a,), {a: ARTICUNO})
+        chunks = _sweep(answer)  # no export covers the card: the answer is banked and the card stays captured
+        counted = pipeline_routes.do_pipeline_match_sweep(a)
+        checks.equal(_card(a)[0], master.CAPTURED, "5. (precondition) with no covering export the card stays captured")
+        checks.equal((counted["matched_here"], counted["matched_keys"]), (0, []), "5. a card that is not identified is not counted as matched free")
+        checks.ok(any(v for k, v in counted.items() if k not in ("on", "running", "worker", "blocked")),
+                  "5. guard: the card is still counted somewhere, so it is not lost from the screen", repr(counted))
+        checks.equal((chunks, _sweep(answer) <= 1), (1, True), "5. with still no export the worker ends: it does not take the card again and again")
+        _seed_export()
+        _sweep(answer)
+        checks.equal(_card(a)[0], master.IDENTIFIED, "5. once an export covers it, the reader identifies the card with no press")
+        checks.equal(pipeline_routes.do_pipeline_match_sweep(a)["matched_keys"], [a], "5. and then counts it as matched free")
     with isolated_home():
         a = _shoot(ARTICUNO)
         _seed_export(set_ids=(101,))  # a narrower scope than the whole category
@@ -988,6 +1341,128 @@ def check_joined_run_after_the_look(checks: Checks) -> None:
                          "3. the named card's run points at the new run")
 
 
+def _run_keys(run: Path) -> set:
+    return set((_manifest(run).get("selection") or {}).get("keys") or [])
+
+
+def check_waiting_run_is_never_left_behind(checks: Checks) -> None:
+    """A run that waits to join is joined together with the new cards. One card's own bad data takes that
+    card out alone, and a passing error sets nothing aside and leaves the same run for the next pass."""
+    from cli import resolve
+
+    checks.note("")
+    checks.note("WAITING RUN — one bad card is set aside and the rest are priced; a passing error keeps the run")
+    stale = _central(2026, 10, 21, 23, 59).timestamp()
+    fresh = _central(2026, 10, 22, 9, 0).timestamp()
+
+    def waiting_run():
+        export = _seed_export(at=stale)
+        held = [_shoot(ARTICUNO) for _ in range(3)]
+        _sweep(_results(held, {k: ARTICUNO for k in held}))
+        os.utime(export, (fresh, fresh))
+        return held, _shoot(ARTICUNO)
+
+    with isolated_home(), _pinned_day(_central(2026, 10, 22, 15, 0)):
+        (first, bad, third), new = waiting_run()
+        runs_before = _sweep_runs()
+        checks.equal(len(runs_before), 1, "(precondition) one run waits to join")
+        engine_sweep._bad_claim(bad)
+        lines: list = []
+        _sweep(_results((new,), {new: ARTICUNO}), lines=lines)
+        cards = Store().read().inventory.cards
+        checks.equal([cards[k].sku for k in (first, third, new)], [ARTICUNO_SKU] * 3,
+                     "1. the run's other cards and the new one get their product")
+        checks.equal(sorted(sweep.aside()), [bad], "1. the bad card is set aside, and it alone")
+        cause = (sweep._crash_record().get("causes") or {}).get(bad) or ""
+        said = [line for line in lines if "set aside" in line]
+        checks.ok(bool(cause), "1. with its cause in the reader's record")
+        checks.ok(len(said) == 1 and bool(cause) and cause in said[0] and f"Card {bad.split('/')[1]}" in said[0],
+                  "1. and one log line names its place and the cause", f"said: {said!r}")
+        checks.equal(_sweep_runs(), runs_before, "1. no second run is opened")
+
+    with isolated_home(), _pinned_day(_central(2026, 10, 22, 15, 0)):
+        held, new = waiting_run()
+        runs_before = _sweep_runs()
+        real, failed = resolve.load_from_store, []
+
+        def once(*a, **k):
+            if not failed:
+                failed.append(1)
+                raise OSError("the disk was busy")
+            return real(*a, **k)
+
+        read = _results((new,), {new: ARTICUNO})
+        with mock.patch.object(resolve, "load_from_store", once):
+            try:
+                _sweep(read, expect_code=1)
+                carried_on = None
+            except AssertionError as exc:  # `_sweep` asserts the worker's exit code
+                carried_on = str(exc)
+            checks.equal(carried_on, None, "2. a passing error stops the pass")
+            checks.equal(sweep.aside(), {}, "2. a passing error sets nothing aside")
+            checks.equal(sweep.fault(), files.plain_cause(OSError("the disk was busy")), "2. the reader pauses with the cause")
+            checks.equal(_sweep_runs(), runs_before, "2. and opens no second run")
+            _sweep(read)
+        cards = Store().read().inventory.cards
+        checks.equal([cards[k].sku for k in (*held, new)], [ARTICUNO_SKU] * 4, "2. the next pass prices every card")
+        checks.equal(_sweep_runs(), runs_before, "2. into the same run")
+
+    with isolated_home(), _pinned_day(_central(2026, 10, 22, 15, 0)):
+        held, new = waiting_run()
+        runs_before = _sweep_runs()
+        for key in held:
+            engine_sweep._bad_claim(key)
+        lines = []
+        _sweep(_results((), {}), lines=lines)  # the new card is not accepted, so no other card can join
+        checks.equal(sweep.aside(), {}, "4. when every card of the run stops the join alone, none is set aside")
+        checks.equal([_run_keys(run) for run in _sweep_runs()], [set(held)], "4. the run keeps them all")
+        said = [line for line in lines if "wait to join" in line]
+        checks.ok(len(said) == 1 and f"{len(held)} card(s)" in said[0], "4. and one log line says they wait", f"said: {lines!r}")
+
+    with isolated_home():
+        card = _shoot(ARTICUNO)
+        _seed_export()
+
+        def broken(*_a, **_k):
+            raise OSError("the disk was busy")
+
+        with mock.patch.object(resolve, "load_from_store", broken):
+            _sweep(_results((card,), {card: ARTICUNO}), expect_code=1)
+        checks.equal(_sweep_runs(), [], "3. a first join that fails leaves no run with no card behind")
+
+
+def check_each_game_has_its_own_run(checks: Checks) -> None:
+    checks.note("")
+    checks.note("ONE GAME A RUN — another game's old price list holds no card back")
+    with isolated_home(), _pinned_day(_central(2026, 10, 22, 15, 0)):
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89,
+                     at=_central(2026, 10, 21, 23, 59).timestamp())
+        _seed_export(at=_central(2026, 10, 22, 9, 0).timestamp())
+        rift = [_shoot(ADAPTATRON, hint="", game="riftbound") for _ in range(2)]
+        _sweep(_results(rift, {k: ADAPTATRON for k in rift}))
+        waiting = _sweep_runs()
+        checks.equal([_manifest(r).get("joined") for r in waiting], [False], "(precondition) the Riftbound cards wait to join")
+        poke = [_shoot(ARTICUNO) for _ in range(2)]
+        _sweep(_results(poke, {k: ARTICUNO for k in poke}))
+        cards = Store().read().inventory.cards
+        checks.equal([cards[k].sku for k in poke], [ARTICUNO_SKU] * 2, "1. the Pokemon cards are joined and priced")
+        own = [r for r in _sweep_runs() if r not in waiting]
+        checks.equal([(_run_keys(r), _manifest(r).get("joined")) for r in own], [(set(poke), True)],
+                     "1. in a joined run of their own")
+        checks.equal([(_run_keys(r), _manifest(r).get("joined")) for r in waiting], [(set(rift), False)],
+                     "1. and the Riftbound run still waits, with its own cards only")
+
+    with isolated_home():
+        _seed_export()
+        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+        poke = _shoot(ARTICUNO)
+        rift = _shoot(ADAPTATRON, hint="", game="riftbound")
+        reads = _sweep(_results((poke, rift), {poke: ARTICUNO, rift: ADAPTATRON}))
+        checks.equal(reads, 1, "(precondition) the two games are read in one chunk")
+        got = sorted((sorted(_run_keys(r)), _manifest(r).get("joined")) for r in _sweep_runs())
+        checks.equal(got, sorted([([poke], True), ([rift], True)]), "2. two games in one chunk give two joined runs")
+
+
 def _join_run(run_dir: Path, export: Path) -> tuple:
     """`join <run-dir>`, the press `do_run_match` runs over a run the reader named into. Returns (exit code, say lines)."""
     from cli import __main__ as cli_entry
@@ -1043,7 +1518,8 @@ def check_card_named_mid_join(checks: Checks) -> None:
         with mock.patch.object(resolve, "load", named_mid_join):
             code1, say1 = _join_run(run_dir, export)
             disk = runs.open_run(run_dir).manifest
-            checks.ok(k2 in (disk.get("cards") or {}), "(precondition) the reader named k2 into the run mid-join",
+            named = {e["cid"] for e in (disk.get("cards") or {}).values()}
+            checks.ok(cid_at(*(int(n) for n in k2.split("/"))) in named, "(precondition) the reader named k2 into the run mid-join",
                       f"cards on disk: {sorted((disk.get('cards') or {}))}")
             checks.equal(code1, 0, "1. the press exits 0")
             checks.ok(disk.get("joined") is not True, "1. the run stays unjoined",
@@ -1086,6 +1562,7 @@ def check_removed_run_stays_gone(checks: Checks) -> None:
 
 
 CHECKS = (
+    check_game_price_list_with_no_run,
     check_free_match_identifies,
     check_press_after_sweep,
     check_sweep_one_lock_per_chunk,
@@ -1094,11 +1571,16 @@ CHECKS = (
     check_export_from_earlier_day_names_only,
     check_export_from_earlier_today_prices,
     check_stale_chunk_opens_own_run,
+    check_waiting_run_is_never_left_behind,
+    check_each_game_has_its_own_run,
     check_joined_run_after_the_look,
     check_card_named_mid_join,
     check_removed_run_stays_gone,
     check_lock_hold_cold_session,
     check_moved_between_prep_and_lock,
+    check_edited_during_read,
+    check_free_match_against_claim_goes_to_review,
+    check_queue_refresh_keeps_free_hold,
     check_one_run_across_restarts,
     check_join_record_recovery,
 )

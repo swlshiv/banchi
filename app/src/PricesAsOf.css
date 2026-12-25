@@ -35,8 +35,19 @@
 }
 .pricesasof-read[data-failed='true'] { color: var(--bn-warn); }
 .pricesasof-read svg { flex: none; margin-top: 0.15em; }
-/* ONE CLAMPED LINE FROM FIRST PAINT: a long refusal sentence never grows the panel. */
+/* CLAMPED FROM FIRST PAINT: a long refusal sentence never grows the panel. */
 .pricesasof-read-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* BELOW THE WIDE DESK one line cuts a failed refresh before its instruction, so the line has two, held for
+   every state it draws: a running line that fails moves nothing under it. */
+@media (max-width: 1199px) {
+  .pricesasof-read { min-height: 2.5rem; line-height: 1.25rem; }
+  .pricesasof-read-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
 /* THE BAR HAS ITS OWN SLOT, drawn or not. */
 .pricesasof-bar { height: 5px; }
 
