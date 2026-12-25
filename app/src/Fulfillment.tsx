@@ -52,7 +52,7 @@ import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
 import { PositionBar } from './PositionBar'
 import { localDay } from './dates'
-import { placePartsOf, placeWordsOf, sayPlace } from './position'
+import { placePartsOf, placeUnread, placeWordsOf, sayPlace } from './position'
 import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOverlayLayer, useScreenKeys, useUndoHotkey } from './kit'
 import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
 import { UNNAMED_BOX } from './kit/data'
@@ -812,10 +812,12 @@ function inWalkOrder(cards: Sellable[]): Sellable[] {
   return [...cards].sort((a, b) => a.box - b.box || at(a) - at(b))
 }
 
-/** A search group's copies in the order he walks the boxes: the first is the one he pulls. */
+/** A search group's copies in the order he walks the boxes: the first is the one he pulls. A copy
+ *  with no place is last, because he cannot pull it. */
 function copiesInWalkOrder(copies: SearchCopy[]): SearchCopy[] {
   return [...copies].sort(
     (a, b) =>
+      Number(placeUnread(a.place)) - Number(placeUnread(b.place)) ||
       a.place.box - b.place.box ||
       (a.place.order ?? a.place.index) - (b.place.order ?? b.place.index),
   )
@@ -838,7 +840,7 @@ function inBoxNames(places: readonly { box: number; box_name: string | null }[])
 }
 
 function inBoxes(copies: SearchCopy[]): string {
-  return inBoxNames(copies.map((copy) => copy.place))
+  return inBoxNames(copies.map((copy) => copy.place).filter((place) => !placeUnread(place)))
 }
 
 function groupKey(group: SearchGroup, at: number): string {

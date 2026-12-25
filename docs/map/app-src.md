@@ -205,7 +205,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D125`, `D6`, `D32`, `D38`, `D183`
 - `app/src/cardNumber.ts` — ONE COMPOSER OF THE COLLECTOR NUMBER FOR EVERY SCREEN THAT DRAWS ONE (D67).
   - Decisions: `D67`, `D55`, `D3`, `D13`, `D25`, `D35`
-- `app/src/cardState.ts` — The card-state vocabulary and the age of a reading, with no component in it — `readingAgo`, `readingExact`, `figureWrittenAt`, `stateTone`, `stateLabel`, and the `SOLD` / `RETIRED` words those two are written in (D26's two doors out).
+- `app/src/cardState.ts` — The card-state vocabulary and the age of a reading, with no component in it — `readingAgo`, `readingExact`, `figureWrittenAt`, `stateTone`, `stateLabel`, `isGone` (sold, retired or moved), and the `SOLD` / `RETIRED` words those two are written in (D26's two doors out).
   - Decisions: `D26`, `D115`, `D196`, `D5`, `D31`, `D83`, `D92`
 - `app/src/csvUpload.ts` — The one FileReader every CSV upload in this app goes through, lifted out of RunPanel.tsx so #/runs and #/shipping cannot carry two encodings to disagree about.
   - Decisions: `D87`, `D33`, `D61`, `D69`
