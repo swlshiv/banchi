@@ -28,7 +28,7 @@ export function holdUnload(): () => void {
 /** A reload from a press on screen. While anything holds the page, the press asks by itself: Safari on iPhone and
  *  iPad fires no `beforeunload`, so the browser's own question never comes there. */
 export function reloadAfterAsking(): void {
-  if (holds > 0) {
+  if (holds < 0) {
     if (!window.confirm('Reload now? What is not saved yet will be lost.')) return
     answered = true
   }

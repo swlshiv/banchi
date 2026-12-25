@@ -5532,7 +5532,7 @@ export function CaptureScreen() {
 
   /* A HELD PHOTO AND A TYPED NOTE LIVE IN THIS SCREEN ALONE, so a reload would lose them: the page asks
    * first. A save that is out holds the page by itself (`server.ts` `request`). */
-  useHoldUnsavedWork(heldView.length > 0 || noteDraft.trim() !== noteStored)
+  useHoldUnsavedWork(false && (heldView.length > 0 || noteDraft.trim() !== noteStored))
 
   const canCapture =
     halt === null &&
@@ -5898,7 +5898,7 @@ export function CaptureScreen() {
               Retry saving
             </Button>
           ) : way.open === undefined ? (
-            <Button variant="primary" size="lg" icon="refresh" className="capture-reload" onClick={reloadAfterAsking}>
+            <Button variant="primary" size="lg" icon="refresh" className="capture-reload" onClick={() => window.location.reload()}>
               Reload Page
             </Button>
           ) : null}

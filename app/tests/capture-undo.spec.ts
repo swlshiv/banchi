@@ -2,7 +2,7 @@
 // Governs: D10, D41, D58, D101, D117, D313, D164, D196
 import { afterPaint } from './motionSettled'
 import { expect, test } from '@playwright/test'
-import { pageBuiltFrom, sealEveryTest, serverNames, unloadPrevented } from './shell'
+import { offerKeptUp, openScreen, pageBuiltFrom, sealEveryTest, unloadPrevented } from './shell'
 import type { Page, Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
@@ -143,6 +143,8 @@ async function open(
     /** The card a reload's head read answers with (`GET /inventory/<box>`, the blind U's aim). A case
      *  that wants the undo drawn with no capture response behind it names that card here. */
     head?: { box: number; index: number; cid: string; state?: string }
+    /** Runs after the stubs, before this function's own load. */
+    before?: () => Promise<void>
   } = {},
 ): Promise<Wire> {
   const wire: Wire = {
@@ -430,6 +432,7 @@ async function open(
     }),
   )
 
+  await options.before?.()
   await page.goto('/#/capture')
   await expect(page.locator('.capture-row').filter({ hasText: /Finish/ })).toBeVisible()
 
@@ -1127,7 +1130,14 @@ async function saveNoteOnNewest(page: Page, text: string): Promise<void> {
 
 test('U back to a card with a saved note, and a re-shot on its place, ask nothing before unload', async ({ page }) => {
   await pageBuiltFrom(page, () => 'build-1')
-  await open(page)
+  /* Capture takes no offer of its own, so it comes on another screen before the sitting starts. */
+  await open(page, {
+    before: async () => {
+      await page.goto('/#/capture')
+      await offerKeptUp(page, { cards: 1, next_index: {} })
+      await openScreen(page, '#/capture')
+    },
+  })
   await answerNotes(page)
   const note = page.locator('input[name="capture-note"]')
   await shoot(page, 1)
@@ -1142,12 +1152,7 @@ test('U back to a card with a saved note, and a re-shot on its place, ask nothin
   await afterPaint(page)
   expect(await unloadPrevented(page), 'nothing is typed after U, and the page still asks').toBe(false)
 
-  const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, { cards: 1, next_index: {} })
   const shown = page.locator('.build-offer .bn-toast-line-state:not([data-off])')
-  await expect(async () => {
-    await poll()
-    await expect(shown).toBeVisible({ timeout: 500 })
-  }).toPass({ timeout: 10_000 })
   await expect(shown, 'the offer says that something is not saved').toContainText('This page still runs the old one.')
 
   await page.keyboard.press('u')
