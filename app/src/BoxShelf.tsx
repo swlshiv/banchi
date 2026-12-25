@@ -283,8 +283,9 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const [picked, setPicked] = useState<{ from: number; to: number } | null>(null)
   const [dest, setDest] = useState<Dest | null>(null)
   const [busy, setBusy] = useState(false)
-  /* `unconfirmed` marks a Confirm that got no answer: it may have saved. */
-  const [failure, setFailure] = useState<(Failure & { readonly unconfirmed?: boolean }) | null>(null)
+  /* `unconfirmed` marks a Confirm that got no answer: it may have saved. `unsaved` marks one whose read after it
+     shows that it did not. */
+  const [failure, setFailure] = useState<(Failure & { readonly unconfirmed?: boolean; readonly unsaved?: boolean }) | null>(null)
   /* Undo's own refusal, shown by the Undo it answers (inside the receipt), not up in the toolbar. */
   const [undoFailure, setUndoFailure] = useState<Failure | null>(null)
   const [receipt, setReceipt] = useState<SectionMoveBatchResult | null>(null)
@@ -301,15 +302,18 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const [gripHint, setGripHint] = useState(false)
 
   const [rereading, setRereading] = useState(false)
-  /* Answers true when the read shows that an Undo with no answer put the cards back. */
+  /* Answers true when the read shows that an Undo with no answer put the cards back. Given `sources`, the boxes a
+     Confirm with no answer takes from, each with its digest from before it, it answers true when each reads as
+     before. */
   const load = useCallback(
-    () =>
-      getBoxes(undefined, { withDigest: unansweredUndo.current })
+    (sources?: readonly (readonly [number, string])[]) =>
+      getBoxes(undefined, { withDigest: unansweredUndo.current || sources !== undefined })
         .then((summary) => {
           setRecords(summary.boxes)
           setReadFailure(null)
           const asBefore = ([box, digest]: readonly [number, string]) =>
             summary.boxes.find((r) => r.box === box)?.content_digest === digest
+          if (sources !== undefined) return sources.every(asBefore)
           const settled = unansweredUndo.current && movedFrom.current.every(asBefore)
           if (settled) {
             unansweredUndo.current = false
@@ -418,9 +422,10 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     setBusy(true)
     setFailure(null)
     let refused: (Failure & { readonly unconfirmed?: boolean }) | null = null
+    const sources = moves.map((move) => [move.box, digests[String(move.box)] ?? ''] as const)
     try {
       const saved = await moveSectionsBatch({ digests, moves })
-      movedFrom.current = moves.map((move) => [move.box, digests[String(move.box)] ?? ''] as const)
+      movedFrom.current = sources
       unansweredUndo.current = false
       setReceipt(saved)
       setUndoFailure(null)
@@ -433,20 +438,19 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     } catch (err) {
       const failed = describeFailure(err)
       /* A busy store is a 5xx too, but it never took the write lock: nothing was saved, so the draft stays. */
-      if (failureGotNoAnswer(failed) && failed.code !== 'store_busy') {
-        /* The draft goes with it: a second Confirm over a saved one would be refused as stale,
-           and would say that nothing in the draft was applied. */
-        cancelEdit()
-        refused = { ...failed, unconfirmed: true }
-      } else {
-        refused = failed
-      }
+      refused = failureGotNoAnswer(failed) && failed.code !== 'store_busy' ? { ...failed, unconfirmed: true } : failed
     }
     /* A failure is drawn after the re-read, so no sentence about the map stands beside one read before the press. */
-    const read = load()
-    if (refused !== null) {
-      await read
+    if (refused === null) void load()
+    else if (!refused.unconfirmed) {
+      await load()
       setFailure(refused)
+    } else {
+      /* The draft stays only where the read shows that nothing was saved: a second Confirm over a saved one would be
+         refused as stale, and would say that nothing in the draft was applied. */
+      const unsaved = await load(sources)
+      if (!unsaved) cancelEdit()
+      setFailure({ ...refused, unsaved })
     }
     setBusy(false)
   }, [busy, moves, digests, cancelEdit, putDown, load])
@@ -454,7 +458,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const undo = useCallback(async () => {
     if (receipt === null || undone !== null || busy) return
     setBusy(true)
-    setUndoFailure(null)
+    /* The last press's sentence stays until this one is answered, so Undo does not move from under the pointer. */
     let failure: Failure | null = null
     try {
       await undoSectionMove(receipt.move)
@@ -728,7 +732,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             </Button>
           </>
         ) : (
-          <Button variant="primary" icon="grip" onClick={enterEdit} disabled={records === null || entering} busy={entering}>
+          <Button variant="primary" icon="grip" onClick={enterEdit} disabled={records === null || entering || busy} busy={entering}>
             Layout
           </Button>
         )}
@@ -739,7 +743,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             {failure === null ? null : (
               <Answered
                 failure={failure}
-                title={failure.unconfirmed ? unconfirmedLayoutTitle(failure, readFailure === null) : failureTitle(failure, editing ? 'confirm' : 'layout', readFailure === null)}
+                title={failure.unsaved ? unsavedLayoutTitle(failure) : failure.unconfirmed ? unconfirmedLayoutTitle(failure, readFailure === null) : failureTitle(failure, editing ? 'confirm' : 'layout', readFailure === null)}
                 action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
               />
             )}
@@ -847,7 +851,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
           result={receipt}
           undone={undone}
           busy={busy}
-          failure={undoFailure}
+          failure={undone === null ? undoFailure : null}
           mapUnread={mapUnread}
           onUndo={() => void undo()}
           onDone={() => setReceipt(null)}
@@ -875,7 +879,7 @@ function failureTitle(failure: Failure, press: 'layout' | 'confirm' | 'undo', ma
   if (press === 'undo') {
     return failureGotNoAnswer(failure)
       ? unconfirmedLine(unconfirmedSaid(failure, () => unconfirmedWrite('undo', 'Check the boxes before you press Undo again.')))
-      : 'The move was not undone.'
+      : 'The move was not undone. Move the cards back by hand or with a new layout.'
   }
   return code === 'draft_stale' || code === 'section_gone'
     ? `A box's cards changed since Edit layout was pressed, so nothing in the draft was applied.${mapRead ? ' The map shows it as it is now.' : ''}`
@@ -893,6 +897,18 @@ function unconfirmedLayoutTitle(failure: Failure, mapRead: boolean): string {
           ? 'The map shows what the store holds now. If your changes are on it, open each box you changed to find the cards that moved, then move them by hand to match. If not, press Layout and make them again.'
           : 'Press Try Again to read the boxes, then see whether your changes are on the map.',
       ),
+    ),
+  )
+}
+
+/** A Confirm with no answer, where each box the draft takes from reads as it did before: nothing was saved and the
+ *  draft is still queued. */
+function unsavedLayoutTitle(failure: Failure): string {
+  const fault = storeFaultSentence(failure)
+  return unconfirmedLine(
+    unconfirmedWrite(
+      'layout',
+      `Nothing was moved: the boxes read as they did before, and your changes are still queued. ${fault ?? 'Press Confirm to try them again.'}`,
     ),
   )
 }
@@ -1203,8 +1219,8 @@ function BoxRow({
     >
       <header className="shelf-box-head">
         <h2 className="shelf-box-name" data-typed>{boxName(record)}</h2>
+        {editing && record.box < 0 ? <span className="shelf-box-count shelf-box-note">Confirm before you move these again.</span> : null}
         <span className="shelf-box-count">{cards(record.on_hand)}</span>
-        {editing && record.box < 0 ? <span className="shelf-box-count">Confirm before you move these again.</span> : null}
       </header>
       <ol className="shelf-box-body">
         {sections.length === 0 && dragging?.target?.box === record.box ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
@@ -1248,12 +1264,23 @@ function BoxRow({
 
 /** A REFUSAL ANSWERS THE PRESS WHERE IT WAS MADE, OVER THE PAGE, MOVING NOTHING (D313). It
  *  is positioned against the controls that were pressed, so it never takes a row of its own, and
- *  it scrolls itself into view so it cannot land off screen. */
-function Answer({ children }: { readonly children: ReactNode }) {
+ *  it scrolls itself into view so it cannot land off screen. `onRoom` hears its height, for a
+ *  caller that keeps room under it inside the page. */
+function Answer({ children, onRoom }: { readonly children: ReactNode; readonly onRoom?: (height: number) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.scrollIntoView({ block: 'nearest' })
   }, [])
+  useEffect(() => {
+    const answer = ref.current
+    if (answer === null || onRoom === undefined) return undefined
+    const watch = new ResizeObserver(() => onRoom(answer.offsetHeight))
+    watch.observe(answer)
+    return () => {
+      watch.disconnect()
+      onRoom(0)
+    }
+  }, [onRoom])
   return (
     <div className="shelf-answer" ref={ref} role="alert">
       {children}
@@ -1279,8 +1306,20 @@ function MoveReceipt({
   readonly onUndo: () => void
   readonly onDone: () => void
 }) {
+  /* The steps for the hands open below every box, so the Confirm that drew them brings them into view. */
+  const receipt = useRef<HTMLElement>(null)
+  useEffect(() => {
+    receipt.current?.scrollIntoView({ block: 'nearest' })
+  }, [])
+  /* The answer lies over the page under the presses, so the page keeps that much room below the receipt. */
+  const [room, setRoom] = useState(0)
   return (
-    <section className="shelf-receipt" aria-label="What to do with your hands">
+    <section
+      className="shelf-receipt"
+      aria-label="What to do with your hands"
+      ref={receipt}
+      style={{ '--shelf-answer-room': `${room}px` } as CSSProperties}
+    >
       <h2 className="shelf-receipt-head">
         {undone === null ? result.receipt.heading : `${undone === 'already' ? 'Already undone' : 'Put back'}. Nothing needs to move.`}
       </h2>
@@ -1311,7 +1350,7 @@ function MoveReceipt({
         {undone !== null ? null : <IconButton icon="undo" label="Undo" name="Undo this layout" kbd="U" busy={busy} disabled={busy} onClick={onUndo} />}
         <Button onClick={onDone}>Done</Button>
         {failure === null ? null : (
-          <Answer>
+          <Answer onRoom={setRoom}>
             <Answered failure={failure} title={failureTitle(failure, 'undo')} />
             {mapUnread}
           </Answer>

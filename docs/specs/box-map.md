@@ -85,6 +85,10 @@ removed or moved since then refuses the whole draft with `draft_stale`, and the 
 again. A note, photo, SKU or price edit does not change the digest. A later move in the draft may aim
 at a box an earlier one changed, so a queued move carries no aim of its own.
 
+A Confirm with no answer reads the map again. Where each box the draft takes from reads as it did
+before, nothing was saved: the draft stays queued and the map says so. Otherwise the draft goes, and
+the map says to check what the store holds.
+
 - **A lifted or dragged section takes an accent tint.** The tint is a border and a ground, never a
   fill.
 - **The build uses Pointer Events, written in this repo.** It uses no drag library. Native HTML drag and
