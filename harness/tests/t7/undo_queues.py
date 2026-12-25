@@ -994,7 +994,6 @@ def _check_old_place_names_only_a_press_that_works(checks: Checks) -> None:
         with isolated_home():
             for box in (3, 3, 4):
                 capture_server.do_capture(capture_payload(box))
-            tomb = cid_at(3, 2)
             _move(3, 2, 4)
             stands = int(resolve.follow_moved(Store().read().inventory, "3/2")[0].split("/")[1])
             if how == "sold":
