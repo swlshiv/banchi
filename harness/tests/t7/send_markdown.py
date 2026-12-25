@@ -11814,8 +11814,34 @@ def check_send_bad_live_export_keeps_nothing(checks: Checks) -> None:
             )
 
 
+def check_markdown_short_line(checks: Checks) -> None:
+    """A price file with one short line is refused in words that name the line and say that nothing was read."""
+    checks.note("")
+    checks.note("PRICE FILE WITH A SHORT LINE - the refusal names the line")
+
+    def said(content):
+        """What `POST /pipeline/markdowns` answers for this upload, as a refusal or as the command's output."""
+        try:
+            answer = pipeline_routes.do_markdown_list({"export": {"name": "live.csv", "content": content}, "basis": "asking"})
+        except pipeline_routes.PipelineRefusal as refusal:
+            return False, str(refusal)
+        return answer["ok"], answer["console"]
+
+    with isolated_home():
+        whole = _live_export_bytes({DUNSPARCE_SKU: 1}).decode("utf-8")
+        ok, words = said(whole)
+        checks.ok(ok, "the control: the whole file is read", words)
+
+        ok, words = said(whole + '"1"\r\n')
+        checks.ok(not ok, "a file with a short line is refused", words)
+        checks.ok("Line 3" in words, "the refusal names the short line", words)
+        checks.ok("nothing was read" in words.lower(), "the refusal says that nothing was read", words)
+        checks.ok("Traceback" not in words, "the refusal is no traceback", words)
+
+
 CHECKS = (
     check_markdown,
+    check_markdown_short_line,
     check_send_store_backed_runs,
     check_send_store_backed_follows_cards,
     check_send_skips_gone_card,
