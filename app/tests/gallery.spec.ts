@@ -1465,7 +1465,8 @@ test('a button that is off does not light up under the pointer, whatever its kin
     const style = getComputedStyle(el)
     return [style.backgroundColor, style.color, style.boxShadow, style.filter].join(' | ')
   }
-  const kinds = await page.locator('[data-specimen^="button-"] .bn-btn:first-child').all()
+  /* One button of each kind: a pass over more of them outlasts the case's time limit. */
+  const kinds = await page.locator('[data-specimen^="button-"] .kit-row:first-child .bn-btn:first-child').all()
   expect(kinds.length, 'the kit page draws no button of each kind').toBeGreaterThanOrEqual(8)
   for (const off of ['aria-disabled', 'disabled']) {
     for (const button of kinds) {

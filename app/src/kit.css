@@ -376,7 +376,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
   background: var(--bn-accent);
   box-shadow: var(--bn-shadow-1), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
-.bn-btn-primary:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
+.bn-btn-primary:hover:where(:not(:disabled)) { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
 .bn-btn-primary:active:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-accent-press); }
 /* A light wash only: more of the label's color under it and the keycap's letter falls under 4.5:1. */
 .bn-btn-primary .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); border-color: transparent; }
