@@ -443,6 +443,7 @@ def two_profiles_need_profile() -> None:
         code, text = from_chrome(ctx)
         ok(code == 2, "two signed-in profiles stop the command with exit 2", f"exit {code}")
         ok("--profile" in text, "the refusal says to run again with --profile", "")
+        ok("--clipboard" in text, "in the terminal the refusal also names --clipboard", "")
         ok(ctx.env.read_bytes() == before, "the refused run writes nothing", "")
 
 
@@ -1139,6 +1140,7 @@ def two_profiles_with_one_name_refuse() -> None:
         code, text = from_chrome(ctx, "--profile", "work")
         ok(code == 2, "two profiles with the display name Work exit 2", f"exit {code}")
         ok("Profile 4" in text and "Profile 5" in text, "the refusal lists both profiles", "")
+        ok("--profile" in text, "in the terminal the refusal of a shared name says to run with --profile", "")
         ok(ctx.env.read_bytes() == before, "the refused run writes nothing", "")
 
 
@@ -1465,6 +1467,11 @@ def labeled(body: dict, *names: str) -> bool:
     )
 
 
+def names_no_flag(said: str) -> bool:
+    """A refusal the app shows holds no terminal instruction: the app has nothing to run."""
+    return bool(said) and not re.search(r"--[a-z]|run again", said, re.I)
+
+
 @case("S5")
 def several_profiles_are_named_and_one_is_picked() -> None:
     with fixture(profiles=(PERSON_1, SHOP, NO_LOGIN)) as ctx:
@@ -1481,6 +1488,8 @@ def several_profiles_are_named_and_one_is_picked() -> None:
                 "each signed-in profile is offered as a label and a folder, and nothing more",
                 f"{offered(body)}",
             )
+            said = str(error_of(body).get("message"))
+            ok(names_no_flag(said), "the app's refusal for two signed-in profiles names no terminal flag", said)
             status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Nobody"})
             ok(
                 folders_of(body) == ["Default", "Profile 2", "Profile 3"] and labeled(body, "Person 1", "Shop", "NoLogin"),
@@ -1508,11 +1517,24 @@ def several_profiles_are_named_and_one_is_picked() -> None:
                 "two profiles of one name are two different choices, each with its own folder",
                 f"{offered(body)}",
             )
-            status, _ = call(ctx, port, "POST", "/session/save", payload={"profile": "Profile 5"})
+            label = {folder: label for label, folder in offered(body)}.get("Profile 5")
+            _, by_name = call(ctx, port, "POST", "/session/save", payload={"profile": "Work"})
+            said = str(error_of(by_name).get("message"))
+            ok(
+                error_of(by_name).get("code") == "ambiguous_profile" and names_no_flag(said),
+                "the app's refusal for a shared name names no terminal flag",
+                said,
+            )
+            status, saved = call(ctx, port, "POST", "/session/save", payload={"profile": "Profile 5"})
         ok(
             status == 200 and written_header(ctx) == f"{TICKET}={SHOP_TICKET}",
             "and the second one's folder writes the second one's sign-in",
             f"status {status}",
+        )
+        ok(
+            saved.get("profile") == label,
+            "the answer names the taken profile by the label its choice drew, so two of one name stay apart",
+            f"profile {saved.get('profile')!r}, choice {label!r}",
         )
 
 
@@ -1589,7 +1611,7 @@ def another_accounts_profile_is_never_taken_without_asking() -> None:
             f"status {status}, {offered(body)}",
         )
         ok("used last is not signed in" in said, "and the message says the profile used last is not signed in", said)
-        ok("--clipboard" in said, "and names the copied header as a way to the store's sign-in (signed out)", said)
+        ok(names_no_flag(said), "and the app's message names no terminal flag (signed out)", said)
 
 
 @case("S27")
@@ -1641,7 +1663,7 @@ def a_profile_that_cannot_be_read_never_stops_or_steers_the_press() -> None:
             "and the message names the unread cookie file, however many others are signed in",
             said,
         )
-        ok("--clipboard" in said, "and names the copied header as a way to the store's sign-in (unread)", said)
+        ok(names_no_flag(said), "and the app's message names no terminal flag (unread)", said)
 
     with fixture(profiles=(PERSON_1, NO_LOGIN)) as ctx:
         cookie_file(ctx, "Default").write_bytes(b"synthetic: not a database\n")
@@ -1709,6 +1731,37 @@ def no_login_is_refused_without_a_clipboard_fallback() -> None:
         )
         ok(ctx.clipboard_reads == 0, "the clipboard is not read when Chrome holds no sign-in", f"read {ctx.clipboard_reads} time(s)")
         ok(ctx.env.read_bytes() == before, "and nothing is written", "")
+
+    # A profile offered as a choice signs out before its press, while two others stay signed in.
+    with fixture(profiles=(PERSON_1, SHOP, SAME_NAME[0])) as ctx:
+        ctx.clipboard = CLIPBOARD_OK
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            _, body = call(ctx, port, "POST", "/session/save", payload={})
+            ok(folders_of(body) == ["Default", "Profile 2", "Profile 4"], "three profiles are offered", f"{offered(body)}")
+            write_profile(ctx.chrome, *SHOP[:2], NO_LOGIN[2])
+            status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Profile 2"})
+            said = str(error_of(body).get("message"))
+            ok(
+                status == 409 and error_of(body).get("code") == "no_chrome_login" and state_of(body) == "profiles",
+                "a pressed profile that signed out answers 409 no_chrome_login with a choice",
+                f"status {status}, code {error_of(body).get('code')!r}, state {state_of(body)!r}",
+            )
+            ok(
+                folders_of(body) == ["Default", "Profile 4"] and labeled(body, "Person 1", "Work"),
+                "the choice holds the profiles that are still signed in, not the signed-out one",
+                f"{offered(body)}",
+            )
+            ok(names_no_flag(said), "and its message names no terminal flag", said)
+            ok(ctx.clipboard_reads == 0 and ctx.env.read_bytes() == before, "nothing is read from the clipboard or written", "")
+            write_profile(ctx.chrome, *PERSON_1[:2], NO_LOGIN[2])
+            write_profile(ctx.chrome, *SAME_NAME[0][:2], NO_LOGIN[2])
+            status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Profile 2"})
+        ok(
+            status == 409 and state_of(body) == "no_login" and not offered(body),
+            "with no profile signed in, the press offers no choice",
+            f"status {status}, state {state_of(body)!r}, {offered(body)}",
+        )
 
 
 @case("S8")
