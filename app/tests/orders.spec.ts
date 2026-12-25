@@ -2568,6 +2568,8 @@ test('the shipped backlog stand-down\'s Undo leaves a line closed earlier alone'
     progress: [row(SKU), row(EARLIER, { closed_at: '2026-08-29T11:00:00+00:00', closed_reason: 'not_shipping' })],
   })
   const closed = [{ source: shipped.source, number: shipped.number, sku: SKU }]
+  /* A pulled line the press noted as already shipped is the Undo's to take back too. */
+  const said = [{ source: shipped.source, number: shipped.number, sku: '9199579' }]
   const wire = await open(page, {
     orders: payloadOf(
       [shipped],
@@ -2579,14 +2581,48 @@ test('the shipped backlog stand-down\'s Undo leaves a line closed earlier alone'
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ undone: false, scope: 'orders', orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0, closed }),
+      body: JSON.stringify({ undone: false, scope: 'orders', orders: 1, moved: 1, lines: 1, reason: 'shipped_elsewhere', still_open: 0, closed, said }),
     })
   })
   await openStore(page)
   await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
   await page.locator('.bn-toast-receipt button.bn-toast-action').click()
 
-  await expect.poll(() => undoneLines(wire), { message: 'the Undo names only the line this press closed' }).toEqual(namesOf(closed))
+  await expect.poll(() => undoneLines(wire), { message: 'the Undo names only what this press closed or noted' }).toEqual(namesOf([...closed, ...said]))
+})
+
+test('a shipped backlog stand-down that only noted a pulled line offers its Undo, and Try Again where the Undo got no answer', async ({ page }) => {
+  const shipped = order({ status: 'Shipped - In Transit' })
+  const said = [{ source: shipped.source, number: shipped.number, sku: SKU }]
+  const wire = await open(page, {
+    orders: payloadOf([shipped], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
+  })
+  await page.route(/\/orders\/close$/, async (route) => {
+    const body = route.request().postDataJSON() as { undo?: boolean }
+    wire.push({ method: 'POST', path: '/orders/close', body })
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ undone: body.undo === true, scope: 'orders', orders: 1, moved: 0, lines: 0, reason: 'shipped_elsewhere', still_open: 0, closed: [], pulled: said, said: body.undo === true ? [] : said }),
+    })
+  })
+  let undos = 0
+  await answerWhen(page, wire, /\/orders\/close$/, (body) => body?.undo === true && ++undos === 1, SERVER_500_ANSWER)
+  const undone = () => wire.filter((one) => one.path === '/orders/close' && (one.body as { undo?: boolean }).undo === true).map((one) => one.body)
+  await openStore(page)
+  await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
+
+  const receipt = page.locator('.bn-toast', { hasText: 'Nothing to stand down' })
+  await expect(receipt, 'the press says what it noted').toContainText('The order is noted as already shipped.')
+  await receipt.getByRole('button', { name: 'Undo' }).click()
+
+  const trouble = page.locator('.bn-toast', { hasText: 'Press Try Again to take the note back.' })
+  await expect(trouble, 'an Undo with no answer says how to take the note back').toBeVisible()
+  await trouble.getByRole('button', { name: 'Try Again' }).click()
+  await expect.poll(undone, { message: 'both presses of the Undo name the noted line' }).toEqual([
+    { lines: said, undo: true },
+    { lines: said, undo: true },
+  ])
 })
 
 test('a line closed as not shipping whose receipt\'s Undo the server answers with a 5xx after it committed says the store did not confirm the undo', async ({
@@ -5377,6 +5413,7 @@ const closeAnswer = (moved: number, skip: Record<string, unknown>) => ({
 })
 const SKIPS = [
   { was: 'a pulled line says it was pulled', skip: { pulled: [SKIPPED_LINE] }, says: /pulled/i, never: /already closed/i },
+  { was: 'a pulled line it noted as already shipped offers its Undo', skip: { pulled: [SKIPPED_LINE], said: [SKIPPED_LINE] }, says: /pulled/i, never: /already closed/i },
   { was: 'a line marked as sent says so', skip: { filled: [SKIPPED_LINE] }, says: /marked as sent/i, never: /pulled|stays? sold|already closed/i },
   { was: 'a stood-down line says it was stood down', skip: { kept: [{ ...SKIPPED_LINE, reason: 'not_shipping' }] }, says: /already stood down/i, never: /pulled|stays? sold|already closed/i },
 ]
@@ -5396,14 +5433,19 @@ for (const moved of [0, 1]) {
 
       await expect(page.locator('.bn-toast', { hasText: says }), 'the press says what the other screen did').toBeVisible()
       await expect(page.locator('.bn-toast', { hasText: never }), 'it never says what the other screen did not do').toHaveCount(0)
+      const noted = 'said' in skip ? [SKIPPED_LINE] : []
+      const undo = page.locator('.bn-toast button.bn-toast-action', { hasText: 'Undo' })
       if (moved === 0) {
         await expect(page.locator('.bn-toast', { hasText: 'Stood down 1' }), 'nothing was stood down').toHaveCount(0)
-        await expect(page.locator('.bn-toast button.bn-toast-action', { hasText: 'Undo' }), 'no Undo for a press that moved nothing').toHaveCount(0)
-        return
+        if (noted.length === 0) {
+          await expect(undo, 'no Undo for a press that wrote nothing').toHaveCount(0)
+          return
+        }
+        await expect(page.locator('.bn-toast', { hasText: 'Nothing to stand down' }), 'the press says what it noted').toContainText('The order is noted as already shipped.')
       }
-      await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+      await undo.click()
       await expect.poll(() => sent.length, { message: 'the Undo reached the server' }).toBe(2)
-      expect(sent[1], 'the Undo names only the line this press stood down').toEqual({ lines: [STOOD_BESIDE], undo: true })
+      expect(sent[1], 'the Undo names only what this press stood down or noted').toEqual({ lines: [...(moved === 0 ? [] : [STOOD_BESIDE]), ...noted], undo: true })
     })
   }
 }
@@ -9252,6 +9294,19 @@ for (const nameless of [false, true]) {
     const body = wire.find((one) => one.path === '/orders/close')?.body as { undo?: boolean; lines?: { number: string }[] }
     expect(body.undo, 'Reopen is the close route\'s own undo').toBe(true)
     expect(body.lines?.every((one) => one.number === ORDER_NUMBER), 'and it names only this order\'s lines').toBe(true)
+
+    /* The receipt's Undo stands the line down again. Another screen pulled it first, so the press only notes it. */
+    const noted = body.lines ?? []
+    const sent: unknown[] = []
+    await page.route(/\/orders\/close$/, (route) => {
+      sent.push(route.request().postDataJSON())
+      return route.fulfill(closeAnswer(0, { pulled: noted, said: noted }))
+    })
+    await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+    const receipt = page.locator('.bn-toast', { hasText: 'Nothing to stand down' })
+    await expect(receipt, 'the Undo of the reopen says what it noted').toContainText('The order is noted as already shipped.')
+    await receipt.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => sent[1], { message: 'its Undo takes the note back' }).toEqual({ lines: noted, undo: true })
   })
 }
 

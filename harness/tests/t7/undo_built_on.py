@@ -1673,6 +1673,29 @@ def check_undo_refused_after_shipped_elsewhere_then_canceled(checks: Checks) -> 
         pressed_over_a_pulled_line, lambda c: None,
     )
 
+    # THAT PRESS MOVES NOTHING, so its Undo has only the mark to take back: the answer names the line under `said`.
+    with isolated_home():
+        _sold_to_order("noted-elsewhere", "NOTED-ELSEWHERE", "Ready to Ship")
+        noted = [{"source": "TCGplayer", "number": "NOTED-ELSEWHERE", "sku": "9191486"}]
+        press = {"lines": noted, "reason": order_store.CLOSE_SHIPPED_ELSEWHERE}
+        first = capture_server.do_order_close(press)
+        checks.equal(
+            (first["moved"], first["closed"], first.get("said")),
+            (0, [], noted),
+            "a shipped-elsewhere press over a pulled line stands nothing down and names the line it noted",
+        )
+        checks.equal(
+            capture_server.do_order_close(press).get("said"), [],
+            "a second press notes nothing new, so its Undo takes back no earlier press's note",
+        )
+        capture_server.do_order_close({"lines": noted, "undo": True})
+        _feed_order("NOTED-ELSEWHERE", "Canceled")
+        answers(
+            checks,
+            lambda: capture_server.do_mark_sold(4, 1, {"cid": cid_at(4, 1), "undo": True}),
+            "after the Undo of a press that only noted a pulled line, then a cancel, the sale's undo is allowed",
+        )
+
     # THE UNDO OF THAT PRESS takes its mark off the pulled line, so a cancel after it allows the sale's undo.
     with isolated_home():
         _sold_to_order("undone-elsewhere", "UNDONE-ELSEWHERE", "Ready to Ship", beside="9191487")
