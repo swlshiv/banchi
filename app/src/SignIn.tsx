@@ -6,8 +6,8 @@
  *
  * A screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place is
  * answered in every place on that screen. A refusal from before a save that another hook made is not said
- * again (`answeredElsewhere`). A save reads every screen again and asks a stopped match once more. No
- * sign-in value ever reaches this file. */
+ * again (`answeredElsewhere`), until Undo takes that save back. A save reads every screen again and asks a
+ * stopped match once more. No sign-in value ever reaches this file. */
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 
@@ -19,7 +19,7 @@ import { calendarDays, toDate } from './dates'
 import { clearToastAction, toast, ToastPress } from './kit/toast'
 import { rereadNow } from './afterWrite'
 import { askStoppedMatchesAgain } from './autoMatch'
-import { checkAnsweredBySignIn } from './liveCheck'
+import { checkAnsweredBySignIn, checkSignInPutBack } from './liveCheck'
 import {
   describeFailure,
   failureGotNoAnswer,
@@ -72,17 +72,37 @@ export type SignIn = {
   answeredElsewhere: (refusal: Failure | RefreshStep) => boolean
 }
 
-/* THE SIGN-INS SAVED THIS SITTING, kept outside React so a screen opened afterwards knows of them. `at` is the
- * newest save's time on the server's clock, in seconds. A shadowed save changes nothing in use, so it is not one. */
-let saved: { readonly count: number; readonly at: number } = { count: 0, at: 0 }
+/* THE SIGN-INS SAVED THIS SITTING AND STILL IN USE, oldest first, kept outside React so a screen opened
+ * afterwards knows of them. `order` numbers every save and `at` is its time on the server's clock, in seconds.
+ * A shadowed save changes nothing in use, so it is not held. */
+type Saved = { readonly order: number; readonly at: number }
+let saved: readonly Saved[] = []
+let savesMade = 0
 const savedListeners = new Set<() => void>()
 /* The number of saves made before each refusal was first asked about. */
 const savesBefore = new WeakMap<object, number>()
 
-function noteSaved(answer: SessionSaved): void {
-  if (answer.shadowed) return
-  saved = { count: saved.count + 1, at: (toDate(answer.saved_at)?.getTime() ?? 0) / 1000 }
+const serverSeconds = (at: string | null) => (toDate(at)?.getTime() ?? 0) / 1000
+const newestSaved = (): Saved | undefined => saved[saved.length - 1]
+
+function holdSaved(next: readonly Saved[]): void {
+  saved = next
   for (const listener of savedListeners) listener()
+}
+
+/** Answers the number of this save. */
+function noteSaved(answer: SessionSaved): number {
+  savesMade += 1
+  if (!answer.shadowed) holdSaved([...saved, { order: savesMade, at: serverSeconds(answer.saved_at) }])
+  return savesMade
+}
+
+/* Undo put an earlier sign-in back, saved at `inUseSince`. The save it was pressed on is out of use, and so is
+ * any made after that time: a press that repeats a sign-in keeps the older undo. */
+function noteUndone(order: number, inUseSince: string | null): void {
+  const since = serverSeconds(inUseSince)
+  holdSaved(saved.filter((one) => one.order !== order && one.at <= since))
+  checkSignInPutBack(newestSaved()?.order ?? 0)
 }
 
 function onSaved(listener: () => void): () => void {
@@ -94,10 +114,11 @@ const savedNow = () => saved
 
 /* A step carries the server's time of its failure. A refusal this page got carries none, so it is counted. */
 function savedSince(refusal: Failure | RefreshStep): boolean {
-  if ('at' in refusal) return saved.at > refusal.at
-  const before = savesBefore.get(refusal) ?? saved.count
+  const newest = newestSaved()
+  if ('at' in refusal) return newest !== undefined && newest.at > refusal.at
+  const before = savesBefore.get(refusal) ?? savesMade
   savesBefore.set(refusal, before)
-  return saved.count > before
+  return newest !== undefined && newest.order > before
 }
 
 /* The standing receipt's toast. The server keeps one undo, so an older receipt loses its press. */
@@ -141,9 +162,10 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
     }
   }, [wanted])
 
-  const undo = useCallback(async () => {
+  const undo = useCallback(async (order: number) => {
     try {
       const answer = await undoSession()
+      noteUndone(order, answer.saved_at)
       setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
       setPhase({ kind: 'idle' })
       toast({ kind: 'ok', icon: 'undo', title: 'Put the earlier sign-in back' })
@@ -163,11 +185,11 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
           /* WHAT THE MISSING SIGN-IN STOPPED IS TRIED AGAIN ONCE ONE IS SAVED: a stopped match is asked once more,
              Home stops naming the old check, and the screens read again. */
           askStoppedMatchesAgain()
-          checkAnsweredBySignIn()
-          noteSaved(answer)
+          const order = noteSaved(answer)
+          checkAnsweredBySignIn(order)
           setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
           setPhase({ kind: 'done', answer })
-          savedToast(answer, () => void undo())
+          savedToast(answer, () => void undo(order))
         } catch (err) {
           setPhase({ kind: 'failed', failure: describeFailure(err), source, pressed: profile?.label })
         } finally {

@@ -160,9 +160,20 @@ export async function run(force: boolean): Promise<LiveCheckAnswer | null> {
   return answer
 }
 
+/** The number `SignIn.tsx` gave the first save that answered `failure`. */
+let answeredBy = 0
+
 /** A sign-in was saved (`SignIn.tsx`): the failure in hand is from before it. The next visit's due check asks again. */
-export function checkAnsweredBySignIn(): void {
-  if (state.failure !== null) publish({ answeredBySignIn: true })
+export function checkAnsweredBySignIn(save: number): void {
+  if (state.failure === null || state.answeredBySignIn) return
+  answeredBy = save
+  publish({ answeredBySignIn: true })
+}
+
+/** Undo took saves back, and `newest` numbers the latest one still in use. A failure that only a taken-back save
+ *  answered stands again. */
+export function checkSignInPutBack(newest: number): void {
+  if (state.answeredBySignIn && answeredBy > newest) publish({ answeredBySignIn: false })
 }
 
 /** The newest state, read outside React: the send card's failure path reads it right after
