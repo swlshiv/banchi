@@ -36,6 +36,7 @@ import {
   openSection,
   photoUrl,
   type PhotoRef,
+  type PhotoWidth,
   removeCardInPlace,
   undoCapture,
   closeSection,
@@ -789,10 +790,10 @@ function describe(err: unknown): Note {
  * THE TEST IS WHETHER THE NAME CHANGED THE ADDRESS, never whether a cid was passed. `photoUrl`
  * ignores one in the demo build, where the nonce is still owed, and answers null for a
  * `moved:`/`nophoto:` name, which draws no image at all. */
-function photoSrc(box: number, index: number, ref: PhotoRef, nonce: string): string | undefined {
-  const url = photoUrl(box, index, ref)
+function photoSrc(box: number, index: number, ref: PhotoRef, nonce: string, width?: PhotoWidth): string | undefined {
+  const url = photoUrl(box, index, ref, null, width)
   if (url === null) return undefined
-  return url.includes('?') ? url : `${url}?v=${nonce}`
+  return /[?&]v=/.test(url) ? url : `${url}${url.includes('?') ? '&' : '?'}v=${nonce}`
 }
 
 /* THE PHOTO JUST SENT, KEPT FOR ITS TILE. The page already holds the JPEG it uploaded, so the Recent
@@ -829,8 +830,9 @@ function pruneTaken(keep: ReadonlySet<string>): void {
     TAKEN.delete(id)
   }
 }
-function photoOrTaken(box: number, index: number, ref: PhotoRef, nonce: string): string | undefined {
-  return (ref.capture_id != null ? TAKEN.get(ref.capture_id) : undefined) ?? photoSrc(box, index, ref, nonce)
+/** `width` sizes the server's file; a frame this page took is drawn as it is. */
+function photoOrTaken(box: number, index: number, ref: PhotoRef, nonce: string, width?: PhotoWidth): string | undefined {
+  return (ref.capture_id != null ? TAKEN.get(ref.capture_id) : undefined) ?? photoSrc(box, index, ref, nonce, width)
 }
 
 function blurActive(): void {
@@ -1219,7 +1221,7 @@ const UndoFace = memo(
       <>
         <img
           className="capture-undo-thumb capture-undo-thumb-portrait"
-          src={photoOrTaken(target.box, target.index, { cid: target.cid, capture_id: target.captureId }, nonce)}
+          src={photoOrTaken(target.box, target.index, { cid: target.cid, capture_id: target.captureId }, nonce, 480)}
           alt=""
           loading="lazy"
           decoding="async"
