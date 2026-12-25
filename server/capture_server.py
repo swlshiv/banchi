@@ -7566,7 +7566,7 @@ def do_delete_box(box: int) -> dict:
             # what was sent, so no copy is offered or held back because its drawer went.
             listing = inventory.listings.get(card.sku) if card.sku and card.state == master.SOLD else None
             if listing is not None:
-                listing.buried_sales = [*listing.buried_sales, card.state_at]
+                listing.buried_sales = [*listing.buried_sales, {"capture_id": card.capture_id, "at": card.state_at}]
             photo = own_photo_for(inventory, card)
             if card.state in master.TERMINAL_STATES:
                 # THE CARD'S NAME IS THE DIGEST, SO THIS RARELY READS A FILE ANY MORE. The

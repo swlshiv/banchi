@@ -1305,10 +1305,16 @@ class Listing:
     # counts them as out. The live check (`server/send_routes._live_check`) writes it; the
     # absent key of a row written before this field reads as zero.
     held_copies: int = 0
-    # WHEN EACH SOLD COPY WHOSE CARD RECORD A BOX DELETE REMOVED HAD SOLD (D134). The sale
-    # still happened, so it counts against what was sent exactly as while the card stood.
-    # `Inventory.sale_stamps` reads these beside the sold cards.
-    buried_sales: List[Optional[str]] = field(default_factory=list)
+    # EACH SOLD COPY WHOSE CARD RECORD A BOX DELETE REMOVED (D134), as `{"capture_id", "at"}`.
+    # The sale still happened, so it counts against what was sent exactly as while the card
+    # stood. THE ONE HOME of those sales for every count: `Inventory.sales` reads them beside
+    # the sold cards. The capture id is what keeps an order's pull and its sale one copy.
+    buried_sales: List[Dict[str, Optional[str]]] = field(default_factory=list)
+
+    @property
+    def buried_times(self) -> List[Optional[str]]:
+        """When each of `buried_sales` sold."""
+        return [sale["at"] for sale in self.buried_sales]
 
     @classmethod
     def from_record(cls, record: dict) -> "Listing":
@@ -1326,6 +1332,11 @@ class Listing:
         known = _known(cls, record)
         if "live_as_of" not in record:
             known["live_as_of"] = record.get("at")
+        # A sale kept as its time alone has no capture id to read.
+        known["buried_sales"] = [
+            sale if isinstance(sale, dict) else {"capture_id": None, "at": sale}
+            for sale in known.get("buried_sales") or []
+        ]
         return cls(**known)
 
     @property
@@ -3827,11 +3838,13 @@ class Inventory:
         before = list(entry.sections)
         layout = check_sections(sections)
         # THE NAMES RIDE THE DIVIDERS (D132). `section_names` is keyed by the index a divider
-        # sits at. A divider that stayed keeps its name. With the SAME NUMBER of dividers, one
-        # that is gone and one that is new between the same two that stayed are one divider
-        # nudged, and its name goes with it. Nothing else is paired: guessing would put a name
-        # on the wrong plastic. A dropped name is on the record, because the `resectioned` line
-        # below carries both layouts.
+        # sits at. With the SAME NUMBER of dividers the layout is read as the same dividers
+        # moved, and each keeps its name in order, also where one lands on another's old start.
+        # Where removing and adding dividers explains the change with fewer edits than moving
+        # them, a divider that stayed keeps its name, and one gone and one new between the same
+        # two that stayed are one divider nudged. With another number, only a divider that stayed
+        # keeps its name: guessing would put a name on the wrong plastic. A dropped name is on
+        # the record, because the `resectioned` line below carries both layouts.
         old_keys = [divider_key(at) for at in (check_sections(before) if before else [1])]
         new_keys = [divider_key(at) for at in (layout or [1])]
         stayed = set(old_keys) & set(new_keys)
@@ -3849,11 +3862,16 @@ class Inventory:
             return gaps
 
         if len(old_keys) == len(new_keys):
-            nudged = between(new_keys)
-            for gap, gone in between(old_keys).items():
-                for was, now_at in zip(gone, nudged.get(gap, [])):
-                    if held.get(was):
-                        names[now_at] = held[was]
+            moved = sum(was != now_at for was, now_at in zip(old_keys, new_keys))
+            # A removed divider and the one added for it are two edits.
+            if moved <= 2 * len(set(old_keys) - stayed):
+                names = {now_at: held[was] for was, now_at in zip(old_keys, new_keys) if held.get(was)}
+            else:
+                nudged = between(new_keys)
+                for gap, gone in between(old_keys).items():
+                    for was, now_at in zip(gone, nudged.get(gap, [])):
+                        if held.get(was):
+                            names[now_at] = held[was]
         entry.section_names = names
         entry.sections = list(layout)
         self._log(
@@ -4185,13 +4203,19 @@ class Inventory:
             return 0
         return sum(1 for at in self.sale_stamps(sku) if newer_stamp(as_of, at) is True)
 
-    def sale_stamps(self, sku: str) -> List[Optional[str]]:
-        """When each sold copy of this SKU sold: the sold cards, and the sales a box delete
-        buried (`Listing.buried_sales`). THE ONE COUNT of what has sold, so a delete cannot
-        change a figure built on it."""
+    def sales(self, sku: str) -> List[Tuple[Optional[str], Optional[str]]]:
+        """(capture id, when) for each sold copy of this SKU: the sold cards, and the sales a
+        box delete buried (`Listing.buried_sales`). THE ONE COUNT of what has sold, so a delete
+        cannot change a figure built on it."""
         entry = self.listings.get(sku)
-        buried = list(entry.buried_sales) if entry is not None else []
-        return [c.state_at for c in self.positions_for_sku(sku) if c.state == SOLD] + buried
+        buried = entry.buried_sales if entry is not None else []
+        return [(c.capture_id, c.state_at) for c in self.positions_for_sku(sku) if c.state == SOLD] + [
+            (sale["capture_id"], sale["at"]) for sale in buried
+        ]
+
+    def sale_stamps(self, sku: str) -> List[Optional[str]]:
+        """When each sold copy of this SKU sold (`sales`)."""
+        return [at for _capture_id, at in self.sales(sku)]
 
     def listing_counts(self) -> Dict[str, int]:
         """Copies at each TCGplayer stage, summed across every SKU."""

@@ -984,7 +984,7 @@ def _out_for(
     # `Inventory.sale_stamps` over the rows already read: the sold rows, and the sales a box
     # delete buried on the listing.
     stamps = [row.state_at for row in rows if row.state == master.SOLD]
-    stamps += entry.buried_sales if entry is not None else []
+    stamps += entry.buried_times if entry is not None else []
     if read > 0:
         sold = len(stamps)
     else:

@@ -86,11 +86,7 @@ def _gone_since(offered, hand, inventory, as_of: str) -> Dict[str, int]:
         if listing is None or live <= hand.get(sku, 0):
             continue
         taken = listing.reading_taken_at(live, as_of)
-        since = sum(
-            1
-            for card in inventory.positions_for_sku(sku)
-            if card.state == master.SOLD and master.newer_stamp(taken, card.state_at) is not True
-        )
+        since = sum(1 for at in inventory.sale_stamps(sku) if master.newer_stamp(taken, at) is not True)
         gone[sku] = max(0, live - (listing.live_reading(live, as_of) - since))
     return gone
 
@@ -447,7 +443,7 @@ def phantom_worklist(inventory, rows, taken_at: int):
             if c.state == master.SOLD and not ghost(c)
         ]
         listing = inventory.listings.get(sku)
-        sold += listing.buried_sales if listing is not None else []
+        sold += listing.buried_times if listing is not None else []
         # `sales_before`'s own test, over REAL sales only: it would count a ghost's sale too.
         before = [at for at in sold if master.newer_stamp(taken, at) is True]
         sold_since[sku] = len(sold) - len(before)
