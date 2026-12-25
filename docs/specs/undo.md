@@ -264,7 +264,8 @@ and when that card is moved again on this screen, from its row or from the box s
 screen has gone has no press. It says what to do next, or where the card is now. It stays until it is dismissed, or until that card is moved on
 the screen drawn next. While a move's Undo is out or waiting, the page asks before a reload (`holdUnload`), and a
 reload confirmed there loses the receipt. One failed read of the boxes is said once, in the Undo's toast
-(`SAYS_BOXES_UNREAD`). That toast also says that the box list is old, for as long as it is. Closing it, or an Undo of
+(`SAYS_BOXES_UNREAD`). That toast names a full disk or a damaged store (`storeFaultSentence` in `app/src/server.ts`).
+It also says that the box list is old, for as long as it is. Closing it, or an Undo of
 its receipt that is pressed while it stands and sends nothing, brings back the screen's own old-list toast, once it
 has faded, if the list is still old.
 
