@@ -694,15 +694,10 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
 const stayHeld = (taken: number): string => (taken === 1 ? 'The card stays in its box, held.' : 'The cards stay in their box, held.')
 
 /** A HOLD TAKES ITS LIVE COPIES OFF: how many came off TCGplayer, said once and only when some did. */
-function TookOff({ taken, download }: { readonly taken?: number; readonly download: boolean }) {
+function TookOff({ taken }: { readonly taken?: number }) {
   if (taken === undefined || taken <= 0) return null
   return (
-    <Notice
-      tone="info"
-      compact
-      className="send-took-off"
-      title={download ? `This file takes ${count(taken, 'copy', 'copies')} off TCGplayer.` : `${count(taken, 'copy', 'copies')} came off TCGplayer.`}
-    >
+    <Notice tone="info" compact className="send-took-off" title={`${count(taken, 'copy', 'copies')} came off TCGplayer.`}>
       {stayHeld(taken)}
     </Notice>
   )
@@ -1422,6 +1417,8 @@ function SendStanding({
   const took = copiesOf(send.taken_off ?? 0)
   /* NO COPY, NO TIME TO TAKE ONE BACK. */
   const safeAfter = send.copies > 0 && send.take_back_after ? `You can take them back after ${clockTime(send.take_back_after)}, once Banchi has checked.` : null
+  /* THE TITLE OF A MIXED FILE COUNTS ONLY WHAT GOES LIVE, so its receipt says here, on every visit, that it takes copies off too. */
+  const alsoTakes = kind !== 'takes' && send.taken_off > 0 ? `This file also takes ${took} off TCGplayer. ${stayHeld(send.taken_off)}` : null
   /* A FILE NEVER SAVED IS FETCHED AGAIN FROM ITS RECEIPT, the one home of its links, so a reload or a lost reply keeps them. */
   const files =
     send.kind === 'download' && send.files.length > 0 ? (
@@ -1489,7 +1486,7 @@ function SendStanding({
             )
           }
         >
-          {safeAfter}
+          {[safeAfter, alsoTakes].filter(Boolean).join(' ') || null}
         </Notice>
       )
     case 'waiting':
@@ -1617,7 +1614,7 @@ const isShort = (send: SendSummary | undefined): boolean => send !== undefined &
 const NO_FETCHES: Readonly<Record<string, OrderFetch>> = {}
 
 /** Does a receipt the card draws still ask something of him? The screen keeps the send bar for it
- *  when nothing else waits to send. A fetch of this visit is a press, and `onPress` keeps the bar for it. */
+ *  when nothing else waits to send. A fetch or a check of this visit is a press, and `onPress` keeps the bar for it. */
 export function receiptWaiting(sends: readonly SendSummary[]): boolean {
   const newest = sends[0]
   return (
@@ -1973,6 +1970,12 @@ export function SendCard({
     <RestingLabel />
   )
 
+  /* A CHECK CAN SETTLE THE RECEIPT THE BAR STANDS ON, so it is a press: its answer stays on screen. */
+  const checkNow = () => {
+    onPress()
+    void live.checkNow()
+  }
+
   const takeBack = async (stamp: string) => {
     setTakingBack(true)
     setUndoFailure(null)
@@ -2142,7 +2145,7 @@ export function SendCard({
               is gone with it. */}
           Download
         </Button>
-        <Button variant="quiet" icon="refresh" className="send-door" busy={live.checking} disabled={live.checking} onClick={() => void live.checkNow()}>
+        <Button variant="quiet" icon="refresh" className="send-door" busy={live.checking} disabled={live.checking} onClick={checkNow}>
           Refresh
         </Button>
         <UnreadSlot>
@@ -2198,9 +2201,6 @@ export function SendCard({
           </Button>
         </div>
       )}
-
-      {/* A TAKE-OFF ALONE IS SAID BY ITS RECEIPT, once. */}
-      {sent !== null && sent.kind === 'download' && holds(sent) !== 'takes' ? <TookOff taken={sent.taken_off} download /> : null}
 
       <PricesList prices={[...priceChanges, ...listed]} moves={liveMoves} cards={cards} />
 
@@ -2315,7 +2315,7 @@ export function SendCard({
           {sent !== null && sent.stamp === standing.stamp ? <NotSent gone={standing.gone} /> : null}
           {answered !== null && sent !== null && sent.stamp === standing.stamp ? <SuggestionNotes answer={answered} /> : null}
           {/* "CAME OFF" IS SAID ONLY OF A TAKE-OFF NOTHING DOUBTS: with a row turned away, or one a check found still live, the receipt above says what becomes of it. */}
-          {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' && holds(standing) !== 'takes' && !standing.take_lapsed && !(standing.state === 'waiting' && standing.turned_away > 0) ? <TookOff taken={standing.taken_off} download={false} /> : null}
+          {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' && holds(standing) !== 'takes' && !standing.take_lapsed && !(standing.state === 'waiting' && standing.turned_away > 0) ? <TookOff taken={standing.taken_off} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <PricesLeft send={standing} /> : null}
           {sent !== null && sent.stamp === standing.stamp && offered.length === 0 && movedLeft(standing).length > 0 ? (
             <ResendPrices leftOut rows={movedLeft(standing)} busy={busy} held={unread} onSend={() => resendLeft(movedLeft(standing))} />
@@ -2338,12 +2338,12 @@ export function SendCard({
           code={liveExpired.code}
           detail={liveExpired.message}
           beside={
-            <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={() => void live.checkNow()}>
+            <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={checkNow}>
               Try again
             </Button>
           }
           again={
-            <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={() => void live.checkNow()}>
+            <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={checkNow}>
               Try again
             </Button>
           }
@@ -2356,7 +2356,7 @@ export function SendCard({
           code={live.failure.code}
           detail={live.failure.message}
           busy={live.checking}
-          onRetry={() => void live.checkNow()}
+          onRetry={checkNow}
         />
       )}
     </div>

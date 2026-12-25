@@ -137,7 +137,7 @@ Which words apply, from the receipt:
 
 - take-off alone: `copies` 0, `prices` 0, `taken_off` above 0.
 - price change, with or without a take-off: `copies` 0, `prices` above 0. `TookOff` still draws as
-  today when `taken_off` is above 0.
+  today when `taken_off` is above 0. For a file, the receipt itself says it, on every visit.
 
 `refusalTitle` cannot tell what a press carried. Pass it the press's own figures.
 

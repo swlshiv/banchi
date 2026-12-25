@@ -1386,10 +1386,10 @@ def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "Pi
 EMPTY_SEND_CODES = ("nothing_to_send", "not_live", "copies_in_file", "nothing_to_take_off")
 
 
-def _prices_left_refusal(prices: Sequence[dict], left: Sequence[dict], trimmed: list, step: str) -> Optional[PipelineRefusal]:
+def _prices_left_refusal(console: str, prices: Sequence[dict], left: Sequence[dict], trimmed: list, step: str) -> Optional[PipelineRefusal]:
     """A press whose every named price was left out, and that held no copy to add, refused by why:
     a card that sold out is not live, and a price TCGplayer already shows needs no send. None when
-    any named price has another answer, or the guard held copies back."""
+    any named price has another answer, or the guard held copies back. `_beside_words` follow it."""
     named = {row["sku"] for row in prices}
     notes = [note for note in left if str(note.get("sku")) in named]
     gone = [note for note in notes if note.get("why") == sendguard.LEFT_NOT_LIVE]
@@ -1405,7 +1405,7 @@ def _prices_left_refusal(prices: Sequence[dict], left: Sequence[dict], trimmed: 
         )
     if same:
         said.append(f"TCGplayer already shows the price of {_named_cards(same)}.")
-    message = f"Nothing was {step}. {' '.join(said)}"
+    message = f"Nothing was {step}. {' '.join(said)}{_beside_words(console)}"
     data = {"left": [dict(note) for note in gone or same]}
     if gone:
         return PipelineRefusal(HTTPStatus.CONFLICT, "not_live", message, data=data)
@@ -2153,7 +2153,7 @@ def _write_and_send(
         if empty.code == "nothing_to_send":
             # NOTHING TO SEND HAS ITS OWN REASONS, and "TCGplayer already has every copy" is false for them.
             empty = (
-                _prices_left_refusal(payload["prices"], said_prices.get("left") or [], trimmed, step)
+                _prices_left_refusal(console, payload["prices"], said_prices.get("left") or [], trimmed, step)
                 or _nothing_held_refusal(console, payload, offered, trimmed, step)
                 or _earlier_file_refusal({d.name for d in directories}, _trimmed_words(trimmed) + _beside_words(console), step)
                 # NOTHING TO ADD, NO PRICE, AND `emit` NAMED A TAKE-OFF THAT WAITS: that is the answer.
