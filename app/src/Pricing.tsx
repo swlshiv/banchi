@@ -1513,7 +1513,7 @@ export function Pricing() {
 
   const queued = runs.find((row) => row.run === run)?.counts?.queued_main ?? 0
   /* The failed batch list stands for the Review warning alone, which is drawn only with one batch loaded. */
-  const queuedUnread = run === null ? null : runsRead.failure
+  const queuedUnread = runsRead.failure
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
