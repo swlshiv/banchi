@@ -28,7 +28,7 @@ import './SubmissionClaims.css'
  * component draws NOTHING when no claim is live, which is the state it is in almost always. A
  * route for that would be a nav item leading to an empty page. It belongs on `#/runs` because
  * that is where the press that makes a claim lives and where the run holding one is watched:
- * the refusal an operator meets says "watch that run, or release its claim", and both of those
+ * the refusal an operator meets says "watch that run, or release its cards", and both of those
  * are one screen.
  *
  * THE FREE COUNT COMES BEFORE THE CONTROL THAT FIRES, which is the box photo reclaim's shape
@@ -427,7 +427,7 @@ export function SubmissionClaims() {
 
   /* THE FIGURES COUNT WHAT IS STILL HELD, never the rows on screen. A row kept for its
      receipt is not holding anything any more, and a headline that counted it would overstate
-     what is locked at the one moment the operator is watching it fall. */
+     what is held at the one moment the operator is watching it fall. */
   const standing = claims.filter((claim) => !released.has(claim.receipt))
   const stale = standing.filter((claim) => !claim.holder_alive)
   const held = standing.reduce((sum, claim) => sum + claim.cards, 0)
@@ -452,7 +452,7 @@ export function SubmissionClaims() {
       <header className="claims-head">
         <h2 className="claims-title" id="claims-heading">
           {/* Read off the rows on screen, like the notice below, so a release moves nothing. */}
-          {staleDrawn.length > 0 ? 'Cards held by a send' : 'Cards claimed by a live send'}
+          {staleDrawn.length > 0 ? 'Cards held by a send' : 'Cards held by a running send'}
         </h2>
         {/* THE WORK, ON THE SCREEN. The count of rows and the count of CARDS are different
             facts and both are worth seeing: one claim over four hundred cards and four claims

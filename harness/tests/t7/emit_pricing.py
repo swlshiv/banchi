@@ -3241,6 +3241,13 @@ def check_pipeline_routes(checks: Checks) -> None:
                 "derivation `cli/cmd_identify.py` also uses — it was two implementations held "
                 "together by a comment in each pointing at the other",
             )
+            # THE QUOTE NAMES ITS CARDS, and the press sends that list, so a later photograph is never bought.
+            quoted = single.get("keys") or []
+            checks.equal(
+                sorted(quoted),
+                ["3/1", "3/2"],
+                "QUOTE KEYS: the preflight names the position keys of the cards it counted",
+            )
             checks.equal(
                 single["sentence"],
                 "box 3",
@@ -3308,6 +3315,19 @@ def check_pipeline_routes(checks: Checks) -> None:
                 "a photograph sitting in box7's directory whose SIDECAR says box 3 is found by "
                 "a box-3 selection — the directory name is a convention and the sidecar is the "
                 "claim, and no narrower scan root can see this",
+            )
+            filed = json.loads(body).get("keys") or []
+            checks.equal(
+                (len(filed), "3/9" in filed),
+                (3, True),
+                "QUOTE KEYS: and the quote names that card by the key its sidecar gives, from the resolved captures",
+            )
+            # 3/9 is the card photographed after the first quote of box 3: the quoted list does not buy it.
+            status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"keys": quoted or ["3/1"]})
+            checks.equal(
+                (len(quoted), status, json.loads(body)["total"]["cards"]),
+                (2, 200, 2),
+                "QUOTE KEYS: the earlier quote's keys still name its own two cards, not the later photograph",
             )
             status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 7})
             checks.equal(
@@ -3480,16 +3500,16 @@ def check_pipeline_routes(checks: Checks) -> None:
             status, body, _ = request(port, "POST", "/pipeline/waiting", payload={"box": 3})
             waiting = json.loads(body)
             checks.equal(
-                (status, "3/1" in waiting["keys"], waiting["claimed"], len(waiting["keys"]) > 0),
-                (200, False, 1, True),
-                "POST /pipeline/waiting leaves out the card a live run has claimed, and says it did "
-                "— so Review's strip never offers to buy what is already being paid for",
+                (status, "3/1" in waiting["keys"], waiting["claimed"], len(waiting["keys"]) > 0, waiting.get("held")),
+                (200, False, 1, True, ["3/1"]),
+                "POST /pipeline/waiting leaves out the card a live run has claimed, and names it apart in `held` "
+                "— so Review's strip never offers to buy what is already being paid for, and can still say it waits",
             )
             status, body, _ = request(port, "POST", "/pipeline/waiting", payload={"box": 7})
             checks.equal(
-                (status, json.loads(body)["claimed"]),
-                (200, 0),
-                "and it claims nothing held over a drawer nobody is paying to read",
+                (status, json.loads(body)["claimed"], "held" in json.loads(body)),
+                (200, 0, False),
+                "and it claims nothing held over a drawer nobody is paying to read, and sends no `held`",
             )
             status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 7})
             checks.equal(
