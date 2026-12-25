@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import subprocess
+import sys
 import time
 from unittest import mock
 
@@ -131,6 +133,64 @@ def check_weekly_recheck_asks_only_the_old_no_photo(checks: Checks) -> None:
         again = _fetcher(set())
         _look(stock, again)
         checks.equal(again.asked, [], "a second look at once asks nothing")
+
+
+def check_prepare_progress_counts_sets(checks: Checks) -> None:
+    checks.note("")
+    checks.note("PREPARE PROGRESS — the figure the screen reads as sets counts sets, not printings")
+    with isolated_home():
+        stock = _Catalog({name: [(f"{name}{i}", f"Card {name}{i}", f"{name}-u{i}") for i in range(3)] for name in ("a", "b")})
+        urls = {f"{name}-u{i}" for name in ("a", "b") for i in range(3)}
+        seen: list = []
+        with mock.patch.object(match, "_session", lambda *_a, **_k: _Embedder()), quiet(), match.Index() as index:
+            report = match.build_index(
+                index, [("pokemon", "a"), ("pokemon", "b")], stock, model=_model(), fetch=_fetcher(urls), workers=1,
+                progress=lambda done, total, _name: seen.append((done, total)),
+            )
+        checks.equal(report.embedded, 6, "(precondition) six printings are read, in two sets")
+        checks.equal({total for _done, total in seen}, {2}, "the total is the number of sets")
+        checks.equal([done for done, _total in seen], [0, 0, 1, 1, 1, 2], "a set counts when its last printing is read")
+
+    class _Missing(_Catalog):  # "Gone" is not in the catalogue; the list of "Down" could not be read
+        def catalog_products(self, game, set_name):
+            return None if set_name in ("Gone", "Down") else super().catalog_products(game, set_name)
+
+        def catalog_lacks(self, _game, set_name):
+            return set_name == "Gone"
+
+    with isolated_home():
+        with mock.patch.object(match, "_session", lambda *_a, **_k: _Embedder()), quiet(), match.Index() as index:
+            report = match.build_index(
+                index, [("pokemon", "Gone"), ("pokemon", "Down")], _Missing({}), model=_model(), fetch=_fetcher(set()), workers=1,
+            )
+        checks.equal((getattr(report, "absent", None), report.unresolved), (["Gone"], ["pokemon | Down"]),
+                     "a set the catalogue does not have is reported apart from a card list that could not be read")
+
+
+def check_cut_prepare_keeps_a_no_photo_answer(checks: Checks) -> None:
+    checks.note("")
+    checks.note("PHOTO RECHECK — a Prepare with no network does not unsay that a printing has no photo")
+    rows = [("p1", "Missing", "u1", match.S_NO_PHOTO, 2)]
+
+    def prepare(stock, fetch):
+        with mock.patch.object(match, "_session", lambda *_a, **_k: _Embedder()), quiet(), match.Index() as index:
+            match.build_index(index, [("pokemon", "Set A")], stock, model=_model(), fetch=fetch)
+
+    with isolated_home():
+        stock = _seed(rows)
+        asked = []
+
+        def cut(url):
+            asked.append(url)
+            return None, "URLError"
+
+        prepare(stock, cut)
+        checks.equal(asked, ["u1"], "(precondition) the Prepare asks the printing again")
+        counts = match.status()
+        checks.equal((_row("p1")[0], counts.get("no_image"), counts.get("unreadable")), (match.S_NO_PHOTO, 1, 0),
+                     "with no answer this time, the printing stays one with no photo")
+        prepare(stock, _fetcher({"u1"}))
+        checks.equal(_row("p1")[0], match.S_OK, "control: a Prepare that gets the photo fingerprints it")
 
 
 def check_recent_check_asks_nothing(checks: Checks) -> None:
@@ -372,6 +432,30 @@ def check_transient_rows_retry_in_a_day_not_first_in_line(checks: Checks) -> Non
         _look(stock, third)
         checks.ok("u0" in third.asked, "a transient row is asked again once a day has passed")
 
+    # The network drops while the free reader is set up (`build_index`). `status()`'s key for those
+    # printings is `unreadable`, `BuildReport`'s own word.
+    with isolated_home():
+        rows = [("p1", "Held", "u1", "", 0), ("p2", "Missing", "u2", "", 0), ("p3", "Dropped", "u3", "", 0), ("p4", "Dropped too", "u4", "", 0)]
+
+        def setup(url):
+            return {"u1": (_png(), None), "u2": (None, "http_403")}.get(url, (None, "URLError"))
+
+        with mock.patch.object(match, "_session", lambda *_a, **_k: _Embedder()), quiet(), match.Index() as index:
+            match.build_index(index, [("pokemon", "Set A")], _Products(rows), model=_model(), fetch=setup)
+        counts = match.status()
+        checks.equal((counts.get("no_image"), counts.get("unreadable")), (1, 2),
+                     "after setup, a photo that could not be read is counted apart from one that does not exist")
+        with match.Index() as index:
+            blocked = index.pool("pokemon", ["Set A"]).blocked
+        checks.ok({match.card_name("Dropped"), match.card_name("Dropped too")} <= blocked, "control: an unread printing still guards its name")
+        same_day = _fetcher({"u3", "u4"})
+        _look(_Products(rows), same_day)
+        checks.equal(same_day.asked, [], "the same day, nothing is asked again")
+        later = _fetcher({"u3", "u4"})
+        _later(2, lambda: _look(_Products(rows), later))
+        checks.equal(sorted(later.asked), ["u3", "u4"], "two days later the photos that could not be read are asked again, by themselves")
+        checks.equal((_row("p3")[0], _row("p4")[0]), (match.S_OK, match.S_OK), "and once read they are matchable")
+
 
 def check_network_failure_ends_the_pass(checks: Checks) -> None:
     import urllib.error
@@ -475,6 +559,27 @@ def check_pass_record(checks: Checks) -> None:
         record = json.loads(match.progress_path().read_text())
         checks.equal((record.get("state"), record.get("pid")), ("running", other),
                      "a record another process took mid-pass is left alone by the pass's closing write")
+    child = subprocess.Popen([sys.executable, "-c", ""])
+    child.wait()
+    failed = {"state": "failed", "phase": "fingerprints", "done": 0, "total": 0, "message": "Disk full", "pid": child.pid, "at": 0}
+    died = {**failed, "state": "running"}  # a Prepare that died with its record still saying it runs
+    for label, record, age in (
+        ("a failed Prepare, no printing due", failed, 1),
+        ("a failed Prepare, a printing due", failed, 8),
+        ("a Prepare that died, no printing due", died, 1),
+        ("a Prepare that died, a printing due", died, 8),
+    ):
+        with isolated_home():
+            stock = _seed([("p1", "A", "u1", match.S_NO_PHOTO, age)])
+            match.progress_path().write_text(json.dumps(record))
+            shown = pipeline_routes.do_pipeline_match()["progress"]
+            fetch = _fetcher(set())
+            _look(stock, fetch)
+            after = pipeline_routes.do_pipeline_match()["progress"]
+            checks.equal(len(fetch.asked), 1 if age > 7 else 0, f"(precondition) {label}: the look asks what is due")
+            checks.equal((after.get("state"), after.get("message")), ("failed", shown.get("message")),
+                         f"{label}: the failure is still on screen after the weekly look")
+            checks.equal(match.prepare_pid(), None, f"{label}: and no Prepare reads as running")
 
 
 def _guarded(env, *, primary=True, runtime=True, model=True, prepare=None):
@@ -522,6 +627,8 @@ def check_recheck_guards(checks: Checks) -> None:
 
 CHECKS = (
     check_weekly_recheck_asks_only_the_old_no_photo,
+    check_prepare_progress_counts_sets,
+    check_cut_prepare_keeps_a_no_photo_answer,
     check_recent_check_asks_nothing,
     check_gained_photo_is_matchable_and_retried,
     check_no_url_rows_are_reread_once_per_set,

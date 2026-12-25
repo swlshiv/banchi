@@ -94,6 +94,7 @@
     GET    /pipeline/runs/<name>/pricing   the per-SKU pricing table and this run's answers
     GET    /pipeline/runs/<name>/scope    what a fetch would ask TCGplayer for, and why
     POST   /pipeline/runs/<name>/export   fetch this run's Filtered Export from TCGplayer
+    POST   /pipeline/games/<game>/export  fetch one game's whole price list, with no run
     GET    /pipeline/runs/<name>/history   what one SKU has been selling for. Public hosts
     GET    /pipeline/runs/<name>/trends    many SKUs' shape at once, for the row strip
     GET    /pipeline/products/<sku>/history   one product's market history, addressed by the
@@ -242,7 +243,8 @@ refused. The argument, the allowlist and the environment variable that extends i
 THE REASON IT USED TO GIVE FOR THAT IS NOW FALSE, AND IT IS CORRECTED RATHER THAN LEFT
 STANDING (D65). This sentence read "there are no credentials in this product and this adds
 none", and the first half was deleted by a change made later: `server/tcg_export.py` reads a
-TCGplayer session cookie out of `.env` and `POST /pipeline/runs/<name>/export` spends it. A
+TCGplayer session cookie out of `.env` and `POST /pipeline/runs/<name>/export` spends it, as
+does `POST /pipeline/games/<game>/export`. A
 premise quietly falsified by a later change, with its conclusion left in place, is the
 failure D41 records for a comment that had outlived a layout — and here it would understate
 what this gate is for, by telling a reader there is nothing behind it worth reaching.
@@ -740,6 +742,8 @@ _RUN_PRICING_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/pricing$")
 # site is what keeps this route from being refused as `no_such_step` — the same care every
 # GET-only sibling below needs, and the reason they are declared together.
 _RUN_EXPORT_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/export$")
+# The same fetch with no run: one game's whole price list.
+_GAME_EXPORT_RE = re.compile(r"^/pipeline/games/([A-Za-z0-9._-]+)/export$")
 # D145's rescue, offered from a screen. Matched before `_RUN_STEP_RE` for `_RUN_EXPORT_RE`'s
 # own reason: `rescue` is `[a-z]+` too, and the more specific pattern has to read first.
 _RUN_RESCUE_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/rescue$")
@@ -1313,7 +1317,7 @@ UNANSWERED = queues.UNANSWERED
 # it lives in `master.STATES`, is logged by `Inventory.retire` through the store's own
 # `_log`, and is deliberately NOT in this tuple: putting it here too would be the exact name
 # collision D26 renamed the state to avoid.
-RESHOT = "reshot"
+RESHOT = master.RESHOT
 
 # THE SEVENTH AND EIGHTH ROUTE-WRITTEN EVENTS (D10's three owner rulings, 2026-08-23).
 #
@@ -2656,6 +2660,17 @@ class _Places:
         columns = [cards.pluck(name, keys) for name in ("game", "cid", "capture_id")]
         for key in keys:
             self._claimed[key] = tuple(column.get(key) for column in columns)
+
+    def filed(self, box, index) -> Optional[dict]:
+        """The name and number the card at this position is filed as, None when no card is there."""
+        card = self._inventory.cards.get(master.position_key(int(box), int(index)))
+        if card is None:
+            return None
+        return {
+            "name": card.name or card.read_name,
+            "number": card.number or card.read_number,
+            "printed_total": card.printed_total or card.read_printed_total,
+        }
 
     def claims(self, box, index) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         """`(game, cid, capture_id)` of the card at this position, None for each when no card is there."""
@@ -4242,18 +4257,21 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
 
         body = _card_summary(snapshot.inventory, card, created=False)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
+        filed = [key] if card.sku else []
 
     if changed:
-        _requeue_free_read([key])
+        _requeue_free_read([key], filed)
     return body
 
 
-def _requeue_free_read(keys: List[str]) -> None:
-    """After a claims write commits: the free background reader reads these cards again."""
+def _requeue_free_read(keys: List[str], filed: Sequence[str] = ()) -> None:
+    """After a correction commits: the free background reader reads these cards again. `filed` are the ones that keep a
+    product. A set-aside mark on one of those only says that it left a run, so the correction drops it."""
     if keys:
         from identify import sweep
 
         sweep.forget_tried(keys)
+        sweep.release_aside(filed)
 
 
 def do_put_box_claims(box: int, payload: dict) -> dict:
@@ -4457,8 +4475,9 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
             _unbind_join_match(snapshot, key, changed)
+        filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
 
-    _requeue_free_read([key for _at, key, _changed in applied])
+    _requeue_free_read([key for _at, key, _changed in applied], filed)
 
     return {
         "box": int(box),
@@ -7466,6 +7485,13 @@ def _queue_row(
     """
     row = asdict(entry)
     del row["stood_down"]  # the store's own mark: a waiting entry is never stood down
+    # A `match audit` warning says the photograph is another card, so the screen names the filed one.
+    # Joined at read time: the card's filing can be corrected after the warning was written.
+    if places is not None and entry.reason == routing.FREE_READER_DISAGREES:
+        row["filed"] = places.filed(entry.box, entry.index)
+    # A ROW WITH NO SKU IS EVIDENCE AND NOT A CHOICE: no answer can name it. With none left the
+    # screen opens the catalog search, which `do_review_answer` accepts.
+    row["candidates"] = [c for c in row["candidates"] if c.get("sku")]
     row["age_days"] = entry.age_days
     # BOX 0 MEANS "NO POSITION" (`cli/resolve.py:failure_entry` — D10 starts at 1), and
     # such an entry keeps the label the join gave it. There is no box to count and nothing
@@ -8730,14 +8756,18 @@ def _apply_correction(
     }
 
 
-def _close_questions(snapshot, key: str) -> Dict[str, object]:
+def _close_questions(snapshot, key: str, leave_open: Sequence[str] = ()) -> Dict[str, object]:
     """A person has just said what this card is: close its open questions and bring it back if it was
     stood down (D37). The fields for the history line, so the undo of that act reopens only these
-    queues and stands down only what it brought back."""
+    queues and stands down only what it brought back. `leave_open` names the queues whose question
+    the act does not answer."""
     lifted, marked = queues.lift_stand_down(
         snapshot.review, snapshot.parked, key, snapshot.stand_down_lines, snapshot.events_at
     )
-    closed = [queue.name for queue in (snapshot.review, snapshot.parked) if queue.close(key)]
+    closed = [
+        queue.name for queue in (snapshot.review, snapshot.parked)
+        if queue.name not in leave_open and queue.close(key)
+    ]
     brought_back = {"lifted_stand_down": lifted, "stand_down_queues": marked} if lifted else {}
     return {"queues_closed": closed or None, **brought_back}
 
@@ -9947,6 +9977,11 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
             number_strategy=number_strategy, expected_product_line=expected_product_line,
             read_disputes=disputes,
         )
+        # A `match audit` warning asks whether the card is the one it is filed as. A correction that files it as
+        # the free reader's pick answers that. One that files it as anything else leaves the warning open.
+        from cli import cmd_join
+
+        stands = (snapshot.review.name,) if key in cmd_join.standing_audit(snapshot) else ()
 
         _history(
             snapshot.inventory,
@@ -9963,7 +9998,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
             released=result["released"] or None,
             old_sku=result["previous_sku"],
             stamps=result["stamps_before"],
-            **_close_questions(snapshot, key),
+            **_close_questions(snapshot, key, leave_open=stands),
         )
 
         # THE SAME QUESTION `do_review_answer` ASKS AFTER ITS OWN WRITE, ON THE NEW SKU: is
@@ -9986,6 +10021,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
             "card": _card_row(snapshot.inventory, box, index, card, snapshot.skus),
         }
 
+    _requeue_free_read([key], [key])
     return body
 
 
@@ -11613,6 +11649,14 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
         held = snapshot.cache.get(key)
         if held is not None and held.engine == cache_mod.ENGINE_MATCHER and not held.cleared_by_human:
             del snapshot.cache.entries[key]
+
+        # A MATCH AUDIT WARNING IS ABOUT THE OLD PHOTOGRAPH, and no join releases it
+        # (`cmd_join.standing_audit`), so it goes with the bytes. An answered one stays.
+        if capture_id != previous_capture_id:
+            for queue in (snapshot.review, snapshot.parked):
+                warned = queue.entries.get(key)
+                if warned is not None and warned.reason == routing.FREE_READER_DISAGREES and not warned.cleared_by_human:
+                    del queue.entries[key]
 
         # The caller's own integers, exactly as `_card_row` renders from them: the record
         # was found under their key, and they have already matched (\\d+)/(\\d+) in the
@@ -18252,6 +18296,10 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     HTTPStatus.OK,
                     pipeline_routes.do_pipeline_export(match.group(1), self._body()),
                 )
+            match = _GAME_EXPORT_RE.match(path)
+            if match:
+                # The not-filed sheet's press: one game's whole price list, where no run exists.
+                return self._json(HTTPStatus.OK, pipeline_routes.do_game_export(match.group(1)))
             # D145's repair, offered from a screen. Before `_RUN_STEP_RE`, whose `[a-z]+`
             # would otherwise match `rescue` and refuse it as a step that does not exist —
             # the same hazard `/export` above it carries and the same remedy.
