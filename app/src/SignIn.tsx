@@ -235,7 +235,7 @@ function refused(failure: Failure, source: Source): Refused {
         presses: 'signed-out',
       }
     case 'no_login':
-      return { title: 'Chrome holds no TCGplayer sign-in. Nothing was saved.', body: 'Sign in to TCGplayer in Chrome on the Mac, then press this again.', presses: 'signed-out' }
+      return { title: 'Nothing was saved.', body: 'Sign in to TCGplayer in Chrome on the Mac, then press this again.', presses: 'signed-out' }
     case 'profiles': {
       /* The store's profile may not be offered: signed out, or its cookie file unread. */
       const elsewhere = `sign in to TCGplayer in Chrome as the store, then press ${ACT}. If the store is already signed in there, copy its header and press ${COPIED}.`
