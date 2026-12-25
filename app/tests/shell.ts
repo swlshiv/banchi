@@ -294,6 +294,7 @@ async function sealCapture(page: Page): Promise<void> {
 
 /* --------------------------------------------------------------------------- the shell */
 
+
 /** `GET /status`, in the shape `ServerStatus` actually has.
  *
  *  `nav.spec.ts` records what a wrong shape costs: `status.cards` is read straight into
@@ -315,6 +316,9 @@ async function stubShell(page: Page, cards: number): Promise<void> {
   await page.route(/\/pipeline\/price-facts/, (route) =>
     json(route, { sku: '', name: '', at: null, through: null, prices: {}, shelf: {}, days: [], facts: null }),
   )
+  /* THE BAND'S HELD MARKET for cards with a SKU and no run (`getHeldPrice`): none held. A spec about a figure
+   *  registers its own handler, which is newer and wins. */
+  await page.route(/\/pipeline\/price-now\?/, (route) => json(route, { prices: {} }))
   /* THE BACKGROUND READER'S SWITCH: the Capture screen's Rig panel reads it when it is first shown.
    *  Off, nothing running. A spec about the switch registers its own handler after this one. */
   await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) =>
