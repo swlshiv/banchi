@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { sealEveryTest, stubStore } from './shell'
+import { sealEveryTest, stubStore, expectSizedPhoto } from './shell'
 import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -956,6 +956,30 @@ test('the cost is beside the tokens too, which is where a phone still sees it', 
   await expect(row).toContainText('Cost $0.15')
 })
 
+/* A refused copy's words share the head of the log with its label. A label that gives up any of its width is cut, and
+   scrollWidth rounds a third of a pixel away, so the text itself is measured. */
+test('a refused copy leaves the label of the run log whole, and Copy inside its head', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }))
+  await setViewport(page, { width: 820, height: 1180 })
+  await open(page)
+  await openRun(page)
+  await page.locator('.runs-step').first().locator('.runs-step-head').click()
+  await page.getByRole('button', { name: 'Copy what identify printed' }).click()
+  const head = page.locator('.runslog-head').filter({ has: page.getByRole('alert') })
+  await expect(head).toContainText('Not copied. Select the text by hand.')
+  const short = await head.evaluate((el) => {
+    const label = el.querySelector('.runslog-label')!
+    const text = document.createRange()
+    text.selectNodeContents(label)
+    const copy = el.querySelector(':scope > .bn-btn')!.getBoundingClientRect()
+    return {
+      label: Math.max(0, text.getBoundingClientRect().width - label.getBoundingClientRect().width),
+      copyOutside: Math.max(0, copy.right - el.getBoundingClientRect().right),
+    }
+  })
+  expect(short, "the log's label is cut, or Copy stands outside the head").toEqual({ label: 0, copyOutside: 0 })
+})
+
 test('a run still in flight says the money is moving, in the live register', async ({ page }) => {
   /* `live` ON THE LIST ROW IS NOT ENOUGH — the steps are drawn against the DETAIL, so this
      passes `detail` rather than the `live` option, which is a different fixture. */
@@ -1218,6 +1242,7 @@ test('the crop is drawn before it is paid for, and the cut is where the route pu
      thing being changed was the one thing it could not show. */
   const sent = page.locator('.run-preview-sent')
   await expect(sent).toHaveAttribute('src', /crop-1200$/)
+  await expectSizedPhoto(page.locator('.run-preview-ghost'), 'the sample photo of a run')
 
   /* AND THE 1:1 WINDOW READS THE SAME FILE, which is why the two can never disagree about
      what is being sent: there is no second file to disagree with. */
@@ -1614,10 +1639,12 @@ test('this run\'s own receipts download here; the import CSVs do not', async ({ 
 // ------------------------------------------------------------- which drawer a run was over
 
 test('a run row names the drawer, and takes the name from the server', async ({ page }) => {
+  const own = runRow({ run: '2026-08-24-match-sweep-01', box: undefined, box_name: undefined, scope: null })
   await open(page, {
     runs: [
       runRow({ run: '2026-08-24-box12-01', box: 12, box_name: 'codes', phase: 'emit' }),
       runRow(),
+      own,
     ],
   })
 
@@ -1640,6 +1667,15 @@ test('a run row names the drawer, and takes the name from the server', async ({ 
      `boxTitle`'s single name-or-number answer. */
   await expect(rowScope('2026-08-24-box12-01')).toHaveText('codes')
   await expect(rowScope('2026-08-24-box9-01')).toHaveText('Box 9')
+
+  /* The free reader's own run holds cards from any box: it is named for who made it, and its header claims no box. */
+  await page.route(/\/pipeline\/runs\/2026-08-24-match-sweep-01$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...own, console: '', files: [], manifest: {} }) }),
+  )
+  await expect(rowScope(own.run)).toHaveText('Free reader run')
+  await page.locator(`.run-row[title="${own.run}"]`).click()
+  await expect(page.locator('.runs-detail-title')).toContainText(/\S/)
+  await expect(page.locator('.runs-detail-title')).not.toContainText('Whole box')
 })
 
 test('a run over a deleted drawer says so, and the drawer on the shelf does not', async ({
@@ -4700,13 +4736,55 @@ test('while a Prepare runs the line says how far, and the press cannot be made t
   await expect(page.getByRole('button', { name: 'Prepare matching' })).toBeDisabled()
 })
 
-test('a prepared reader says how many stock photos it holds, and the quote is open to ask', async ({ page }) => {
-  await open(page)
+for (const [title, state, said] of [
+  ['many printings with none', {}, /Ready\. 52,?000 stock photos read, 120 printings have none/],
+  ['one of each', { no_image: 1, unreadable: 1 }, /, 1 printing has none\. 1 stock photo could not be read yet and is asked again\./],
+  ['several unread', { unreadable: 3 }, /3 stock photos could not be read yet and are asked again\./],
+] as const) {
+  test(`a prepared reader says how many stock photos it holds, and the quote is open to ask: ${title}`, async ({ page }) => {
+    await open(page, { matchState: state })
+    await atReading(page, 9, 'free')
+    await expect(page.locator('.runs-match-ready')).toContainText(said)
+    await expect(page.getByRole('button', { name: 'Check what it will read' })).toBeEnabled()
+  })
+}
+
+for (const [unresolved, said] of [
+  [1, 'The card list for 1 set could not be read. Press Refresh stock photos to try again.'],
+  [3, 'The card lists for 3 sets could not be read. Press Refresh stock photos to try again.'],
+  [0, null],
+] as const) {
+  test(`the sets line after a Prepare that could not read ${unresolved} of the card lists`, async ({ page }) => {
+    await open(page, {
+      matchState: { progress: { state: 'done', phase: 'fingerprints', done: 3, total: 3, message: '', unresolved } },
+    })
+    await atReading(page, 9, 'free')
+    const line = page.locator('.runs-match-ready')
+    await expect(line).toContainText('stock photos read')
+    if (said === null) await expect(line).not.toContainText('could not be read')
+    else await expect(line).toContainText(said)
+  })
+}
+
+test('the sets line names the sets not found in the card catalog, with no press for them, before the failed read', async ({ page }) => {
+  await open(page, {
+    matchState: { progress: { state: 'done', phase: 'fingerprints', done: 3, total: 3, message: '', unresolved: 1, absent: ['Jumbo Cards', 'Trick or Trade'] } },
+  })
   await atReading(page, 9, 'free')
   await expect(page.locator('.runs-match-ready')).toContainText(
-    /Ready\. 52,?000 stock photos read, 120 printings have none/,
+    '2 sets were not found by name in the card catalog, so their cards are not matched for free: Jumbo Cards, Trick or Trade. The card list for 1 set could not be read. Press Refresh stock photos to try again.',
   )
-  await expect(page.getByRole('button', { name: 'Check what it will read' })).toBeEnabled()
+})
+
+test('a ready reader that is refreshing shows no one-time setup', async ({ page }) => {
+  await open(page, {
+    matchState: { running: true, progress: { state: 'running', phase: 'fingerprints', done: 1, total: 3, message: '' } },
+  })
+  await atReading(page, 9, 'free')
+  await expect(page.locator('.runs-match-ready')).toContainText(/Ready\. 52,?000 stock photos read/)
+  await expect(page.locator('.runs-match-ready')).toContainText('Reading stock photos, 1 of 3 sets')
+  await expect(page.locator('.runs-composer')).not.toContainText('one-time setup')
+  await expect(page.getByRole('button', { name: 'Refresh stock photos' })).toBeDisabled()
 })
 
 test('a counted free quote says it was counted, and gives the free read and the second look', async ({
@@ -5033,4 +5111,188 @@ test('a run of only empty slots says so in one sentence, with no join, file or c
   await expect(bar).toHaveClass(/\bruns-stagebar-done\b/)
   await expect(bar.locator(':scope > [data-state="done"]')).toHaveCount(6)
   await expect(page.locator('.runs-detail-side .bn-pill .bn-icon path[d="M5 12l5 5 9-10"]')).toHaveCount(1)
+})
+
+/* THE LIST'S OWN ERROR BANNER BELONGS TO THE OUTAGE: a good read takes it down, and the next outage puts it
+   back. A refused press is a different banner, and a good read of the list leaves it. */
+/** A server restart under an open live run: the list read, the run's own read and `/status` all get no answer.
+ *  `meanwhile('ended')` answers the next reads with the run finished. Register after `open`. */
+async function restartable(page: Page) {
+  type Server = 'up' | 'down' | 'ended'
+  let state = 'up' as Server
+  const reads = { list: 0, run: 0 }
+  const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  let listGate: Promise<void> | null = null
+  await page.route(/\/status$/, (route) => (state === 'down' ? route.abort('connectionrefused') : route.fallback()))
+  await page.route(/\/pipeline\/runs$/, async (route) => {
+    reads.list += 1
+    await listGate
+    if (state === 'down') return route.abort('connectionrefused')
+    if (state === 'ended') return route.fulfill(json({ runs: [runRow()] }))
+    return route.fallback()
+  })
+  await page.route(/\/pipeline\/runs\/[^/]+$/, async (route) => {
+    reads.run += 1
+    if (state === 'down') return route.abort('connectionrefused')
+    if (state === 'ended') return route.fulfill(json({ ...runRow(), console: '', files: [], manifest: {} }))
+    return route.fallback()
+  })
+  return {
+    meanwhile(next: Server) {
+      state = next
+    },
+    /** Every list read waits until the answer of this is called. */
+    holdList() {
+      let open = () => {}
+      listGate = new Promise<void>((resolve) => {
+        open = resolve
+      })
+      return () => open()
+    },
+    /** Both polls fire once more: past the list's cadence and the run's. */
+    async nextReads() {
+      const before = { ...reads }
+      await page.clock.fastForward(21_000)
+      await expect.poll(() => reads.list).toBeGreaterThan(before.list)
+      await expect.poll(() => reads.run).toBeGreaterThan(before.run)
+    },
+    /** The list's next timer stands only once its last good answer is handled, and a banner can go before
+     *  that. So one forward can come too soon: this forwards until one more list read is out. */
+    async nextListRead() {
+      const before = reads.list
+      await expect
+        .poll(
+          async () => {
+            await page.clock.fastForward(21_000)
+            return reads.list
+          },
+          { message: 'the list was never read again' },
+        )
+        .toBeGreaterThan(before)
+    },
+  }
+}
+
+const LIVE_RUN = { live: true, detail: { live: true, pid: 999, phase: 'identifying', collected: false, usage: {} } }
+
+for (const after of ['up', 'ended'] as const) {
+  const run = after === 'up' ? 'still live' : 'finished meanwhile'
+  test(`the error banners go when the server is back under an open run that is ${run}, and return at the next outage`, async ({ page }) => {
+    await page.clock.install()
+    await open(page, LIVE_RUN)
+    await openRun(page)
+    const server = await restartable(page)
+    const banners = page.locator('.runs-trouble')
+    await expect(page.locator('.run-step-money')).toHaveText('Spending now')
+    await expect(banners).toHaveCount(0)
+
+    server.meanwhile('down')
+    await server.nextReads()
+    await expect(page.locator('.runs-trouble:visible')).not.toHaveCount(0)
+
+    server.meanwhile(after)
+    await server.nextReads()
+    await expect(banners, 'the server answered and a banner stayed').toHaveCount(0)
+
+    server.meanwhile('down')
+    await server.nextListRead()
+    await expect(page.locator('.runs-master .runs-trouble'), 'a later outage was not announced').toBeVisible()
+
+    /* The server is back before the case ends, so the shell's own offline banner is gone too. */
+    server.meanwhile(after)
+    await page.clock.fastForward(21_000)
+  })
+}
+
+test('a failed read of the open run leaves the list banner: side by side one says it, and a run that covers the list says it itself', async ({ page }) => {
+  await page.clock.install()
+  await open(page, LIVE_RUN)
+  await openRun(page)
+  const server = await restartable(page)
+  const listBanner = page.locator('.runs-master .runs-trouble')
+  const runBanner = page.locator('.runs-detail-panel .runs-trouble')
+  await expect(page.locator('.run-step-money')).toHaveText('Spending now')
+
+  /* The run's read fails while the list's is still out: one outage draws no banner until both have been
+     asked, so none draws in the run column and then moves. */
+  server.meanwhile('down')
+  const release = server.holdList()
+  const runFailed = page.waitForEvent('requestfailed', (request) => /\/pipeline\/runs\/[^/]+$/.test(request.url()))
+  await page.clock.fastForward(21_000)
+  await runFailed
+  await afterPaint(page)
+  await expect(page.locator('.runs-trouble'), 'the run\'s banner drew before the list was answered').toHaveCount(0)
+  release()
+  await expect(runBanner, 'the run\'s own read failed').toHaveCount(1)
+  await expect(listBanner, 'the run\'s failure took the list banner').toBeVisible()
+  await expect(runBanner, 'one sentence is on screen twice').toBeHidden()
+
+  /* Under 700px of sheet the open run covers the list. The sheet is narrowed rather than the window, since a
+     window that narrow is a phone width. */
+  const narrow = await page.addStyleTag({ content: '.review-runs-sheet { width: 640px !important; }' })
+  await expect(listBanner).toBeHidden()
+  await expect(runBanner).toBeVisible()
+  await narrow.evaluate((style) => (style as unknown as Element).remove())
+
+  /* Dismissing the sentence dismisses both copies of it. */
+  await listBanner.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(page.locator('.runs-trouble')).toHaveCount(0)
+
+  /* The server is back before the case ends, so the shell's own offline banner is gone too. */
+  server.meanwhile('up')
+  await page.clock.fastForward(21_000)
+})
+
+test('Runs opened during an outage drops the box read\'s banner by itself when the server is back', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  let down = true
+  let boxReads = 0
+  await page.route(/\/(boxes|pipeline\/runs)$/, async (route) => {
+    if (route.request().url().endsWith('/boxes')) boxReads += 1
+    if (!down) return route.fallback()
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server could not read the store.' } }),
+    })
+  })
+  await page.reload()
+  const banner = page.locator('.runs-master .runs-trouble')
+  await expect(banner).toContainText('could not read the store')
+
+  down = false
+  await page.clock.fastForward(21_000)
+  await expect(banner, 'the server answered and the banner stayed').toHaveCount(0)
+
+  /* A good answer ends the asking. */
+  const settled = boxReads
+  await page.clock.fastForward(60_000)
+  await afterPaint(page)
+  expect(boxReads).toBe(settled)
+})
+
+test('a good read of the run list leaves a refused press on screen', async ({ page }) => {
+  await page.clock.install()
+  await open(page)
+  await openRun(page)
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'run_busy', message: 'This run is busy with another step. Wait for it to finish.' } }),
+    })
+  })
+  let reads = 0
+  page.on('response', (response) => {
+    if (/\/pipeline\/runs$/.test(new URL(response.url()).pathname)) reads += 1
+  })
+  await page.getByRole('button', { name: 'Preview' }).click()
+  const refusal = page.locator('.runs-trouble', { hasText: 'busy with another step' })
+  await expect(refusal).toBeVisible()
+  const before = reads
+  await page.clock.fastForward(21_000)
+  await expect.poll(() => reads).toBeGreaterThan(before)
+  await afterPaint(page)
+  await expect(refusal).toBeVisible()
 })

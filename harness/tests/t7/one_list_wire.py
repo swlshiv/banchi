@@ -11,7 +11,8 @@ kept suggestion rides a send as a price-only row, posted as "suggested", even wi
 in a game no run of the send files; the server rebuilds each kept suggestion, sends one that drifted
 a little at its rebuilt price, leaves out one that moved further (a press left with nothing refuses
 `suggestion_changed`), and refuses a past-cap one unless the send marks that row ticked; the product
-history lists the SKU's asking-price postings, oldest first; the newest live export is read again when a
+history lists the SKU's asking-price postings, oldest first; a kept suggestion that
+rides with new copies meets the same checks, and is saved as the price only once it is live; the newest live export is read again when a
 fetch rewrites its file under the same name.
 Governs: D100, D107 (reopened for suggestions), D227, D243, D273
 
@@ -60,6 +61,7 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
+from unittest import mock
 
 from harness.tests import Checks
 from harness.tests.home import isolated_home, run_folder
@@ -1629,6 +1631,183 @@ def check_live_listing_rewritten_under_one_name(checks: Checks) -> None:
         )
 
 
+def _adding_world(checks: Checks, portal, *, live_price: str = "2.50", runs_count: int = 1) -> list:
+    """Dunsparce has two cards and one copy already live at `live_price`, so a send ADDS a copy and MOVES a
+    live one. `runs_count=2` puts an Articuno card in a second run. Returns the run names. The shared step for a kept
+    suggestion that rides with new copies."""
+    names = [seam_run(checks, [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal")])[0].name]
+    if runs_count == 2:
+        names.append(seam_run(checks, [(4, 1, "Articuno", "161", None)])[0].name)
+    portal["live"] = _live_export_priced({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 1}, {DUNSPARCE_SKU: live_price})
+    portal["rows"].clear()
+    return names
+
+
+def _adding_send(names: list, price: str, *, was: str = "2.50", **fields) -> dict:
+    """The body the screen posts for a kept suggestion on a row that adds a copy: the price, named as a suggestion, and
+    the live copy it moves."""
+    return {
+        "runs": names,
+        "confirm": True,
+        "prices": [{"sku": DUNSPARCE_SKU, "price": price, "was": was, "source": "suggested", **fields}],
+        "moves": [{"sku": DUNSPARCE_SKU, "price": price, "copies": 1, "was": was}],
+    }
+
+
+def _answer_for(sku: str):
+    """The store's saved answer for `sku`, or None."""
+    held = corpus.Corpus.read().answers.get(sku)
+    return None if held is None else held.value
+
+
+def check_send_suggestion_with_new_copies(checks: Checks) -> None:
+    """A kept suggestion on a card with a copy to add meets every check a suggestion meets, and its new copy and its
+    live copy go at one price (`docs/specs/pricing-suggest.md`). Each press is its own case:
+
+      in the limit   both go at 2.06, and the store holds 2.06 once it is live (one run, then two)
+      drifted        drawn at 2.08, rebuilt 2.06: both go at 2.06, named under `moved`
+      changed, gone  drawn at 2.40, or no market at all: the card is left out, its new copy waits, the rest goes
+      past the cap   refused with no kept tick; sent with one, and the tick is then forgotten
+    """
+    checks.note("")
+    checks.note("SEND, A SUGGESTION WITH NEW COPIES — one price for the new copy and the live one, under every check")
+    for label, runs_count in (("one run", 1), ("two runs", 2)):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"send: suggestion with new copies, in the limit, {label}"):
+                names = _adding_world(checks, portal, runs_count=runs_count)
+                _seed_send_suggestions()
+                # The saved price is the live one, so the new copy goes at 2.06 only if the press prices it at the suggestion.
+                _typed(DUNSPARCE_SKU, "2.50")
+                outcome = _outcome(lambda names=names: send_routes.do_send(_adding_send(names, "2.06")), any_error=True)
+                checks.ok(outcome[0] == "answered", f"{label}: an in-limit suggestion with a new copy is answered",
+                          f"refused: {outcome[1]}")
+                checks.equal(_rows(portal).get(DUNSPARCE_SKU), ("1", "2.06"), f"{label}: the new copy goes at the suggestion")
+                checks.equal(_answer_for(DUNSPARCE_SKU), "2.06", f"{label}: and the store holds that price once it is live")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send: suggestion with new copies, drifted"):
+            names = _adding_world(checks, portal)
+            _seed_send_suggestions()
+            outcome = _outcome(lambda: send_routes.do_send(_adding_send(names, "2.08")), any_error=True)
+            checks.ok(outcome[0] == "answered", "two cents of drift is answered, the move too", f"refused: {outcome[1]}")
+            checks.equal(_rows(portal).get(DUNSPARCE_SKU), ("1", "2.06"), "the new copy and the live one go at the fresh 2.06")
+            if outcome[0] == "answered":
+                checks.equal([(m["sku"], m["was"], m["price"]) for m in outcome[1].get("moved") or []],
+                             [(DUNSPARCE_SKU, "2.08", "2.06")], "named under `moved`")
+
+    for label, gone in (("changed past the drift", False), ("gone", True)):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"send: suggestion with new copies, {label}"):
+                names = _adding_world(checks, portal, runs_count=2)
+                if not gone:
+                    _seed_send_suggestions()
+                outcome = _outcome(lambda names=names: send_routes.do_send(_adding_send(names, "2.40")), any_error=True)
+                checks.ok(outcome[0] == "answered", f"{label}: the rest of the press still goes", f"refused: {outcome[1]}")
+                if outcome[0] == "answered":
+                    checks.equal([m["sku"] for m in outcome[1].get("left_out") or []], [DUNSPARCE_SKU],
+                                 f"{label}: Dunsparce is named under `left_out`")
+                checks.equal(DUNSPARCE_SKU in _rows(portal), False, f"{label}: no Dunsparce row, so its new copy waits")
+                checks.equal(_rows(portal).get(ARTICUNO_SKU, ("", ""))[0], "1", f"{label}: Articuno's new copy goes")
+                checks.equal(_answer_for(DUNSPARCE_SKU), None, f"{label}: and no price is saved for Dunsparce")
+
+    for label, ticked in (("no kept tick", False), ("a kept tick", True)):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"send: suggestion with new copies, past the cap, {label}"):
+                names = _adding_world(checks, portal, live_price="3.00")
+                _seed_send_suggestions()
+                if ticked:
+                    pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you"}}})
+                    checks.ok(DUNSPARCE_SKU in corpus.read_ticks(), "precondition: the tick is kept before the press")
+                body = _adding_send(names, "2.06", was="3.00", **({"ticked": True} if ticked else {}))
+                outcome = _outcome(lambda body=body: send_routes.do_send(body))
+                if not ticked:
+                    checks.equal(outcome, ("refused", "suggestion_past_cap"), "past the cap with no tick is refused")
+                    checks.equal(_rows(portal), {}, "and no row, new copy or move, reaches TCGplayer")
+                    continue
+                checks.equal(outcome[0] if outcome[0] == "refused" else "answered", "answered",
+                             f"the ticked move is answered (got {outcome[1] if outcome[0] == 'refused' else ''})")
+                checks.equal(_rows(portal).get(DUNSPARCE_SKU), ("1", "2.06"), "the new copy and the live one go at 2.06")
+                checks.equal(DUNSPARCE_SKU in corpus.read_ticks(), False, "and the tick of a sent card is forgotten")
+
+
+def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
+    """A kept suggestion is saved as the card's price by a published send, over an older price too, and by nothing else:
+    not a refused press, not a press TCGplayer turns away, not a download. An answer saved while the press ran stays.
+    Where nothing went, or the answers from before the press could not be read, the price file is not written."""
+    checks.note("")
+    checks.note("SEND, THE SAVED PRICE — a kept suggestion is the card's price once it is live, and never before")
+
+    def press(*, mode: str = "", price: str = "2.06") -> tuple:
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            _typed(DUNSPARCE_SKU, "2.75")
+            if mode == "failed":
+                portal["refuse"].add("movetolive")
+            body = {"runs": [], "confirm": True,
+                    "prices": [{"sku": DUNSPARCE_SKU, "price": price, "was": "2.50", "source": "suggested"}]}
+            if mode == "download":
+                body = {"runs": [], "download": True, "prices": body["prices"]}
+            outcome = _outcome(lambda: send_routes.do_send(body), any_error=True)
+            return outcome, _answer_for(DUNSPARCE_SKU)
+
+    with _case(checks, "send: a published suggestion replaces an older price"):
+        outcome, saved = press()
+        checks.ok(outcome[0] == "answered", "the press is answered", f"refused: {outcome[1]}")
+        checks.equal(saved, "2.06", "a published suggestion on a card with nothing to add replaces the old 2.75")
+    with _case(checks, "send: a refused press saves nothing"):
+        outcome, saved = press(price="2.20")
+        checks.ok(outcome[0] == "refused" and outcome[1].startswith("suggestion_changed"), "precondition: refused",
+                  f"got: {outcome}")
+        checks.equal(saved, "2.75", "a refused press leaves the older price")
+    with _case(checks, "send: a press TCGplayer turns away saves nothing"):
+        outcome, saved = press(mode="failed")
+        checks.equal(saved, "2.75", "a press that did not publish leaves the older price")
+    with _case(checks, "send: a download saves nothing"):
+        outcome, saved = press(mode="download")
+        checks.ok(outcome[0] == "answered", "precondition: the download is written", f"refused: {outcome[1]}")
+        checks.equal(saved, "2.75", "a download leaves the older price")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send: an answer saved while the press ran is not written over"):
+            _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            _typed(DUNSPARCE_SKU, "2.75")
+            real = send_routes._write_and_send
+
+            def saved_meanwhile(*args, **kwargs):
+                answer = real(*args, **kwargs)
+                _typed(DUNSPARCE_SKU, "9.99")
+                return answer
+
+            send_routes._write_and_send = saved_meanwhile
+            try:
+                send_routes.do_send({"runs": [], "confirm": True, "prices": [
+                    {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}]})
+            finally:
+                send_routes._write_and_send = real
+            checks.equal(_rows(portal), {DUNSPARCE_SKU: ("0", "2.06")}, "precondition: the suggestion went")
+            checks.equal(_answer_for(DUNSPARCE_SKU), "9.99", "the price saved during the press stands")
+
+    kept = {DUNSPARCE_SKU: "2.06", ARTICUNO_SKU: "19.99"}
+    both = {"prices": {DUNSPARCE_SKU: "2.06"}, "copies": {ARTICUNO_SKU: 1}}
+    for label, before, record, went in (
+        ("nothing went", dict.fromkeys(kept), {}, []),
+        ("the answers from before the press are not known", None, both, sorted(kept)),
+    ):
+        with run_folder() as run, isolated_home(run), _case(checks, f"send: {label}"):
+            with mock.patch.object(corpus.Corpus, "write", autospec=True) as write:
+                answered = send_routes._keep_suggested_prices(kept, before, record)
+            checks.equal(answered, went, f"{label}: the answer is the SKUs that went, sorted")
+            checks.equal(write.call_count, 0, f"{label}: and the price file is not written")
+
+
 CHECKS = (
     check_worklist_carries_live_listings,
     check_worklist_without_runs_reads_newest_export,
@@ -1663,6 +1842,8 @@ CHECKS = (
     check_live_no_market_needs_you,
     check_send_typed_price_with_no_new_copy,
     check_live_listing_rewritten_under_one_name,
+    check_send_suggestion_with_new_copies,
+    check_send_saves_the_suggestion_only_once_live,
 )
 
 
