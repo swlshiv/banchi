@@ -2529,27 +2529,38 @@ for (const [what, source] of [
   })
 }
 
-/* "NOTHING HERE GOES UNTIL YOU TICK IT" MUST BE TRUE. A card whose new copies are at the rule, and whose live listing needs him, is filed under Needs You. */
-for (const [what, group] of [
-  ['its new copies wait for a tick', 'needs_you'],
-  ['its new copies are at the rule', 'at_rule'],
+/* "NOTHING HERE GOES UNTIL YOU TICK IT" MUST BE TRUE. A card whose new copies are at the rule, and whose live listing needs him, is filed under Needs You.
+   Beside a row that does wait, the sentence names the cards that go: three, then a count, and the condition and number where the waiting row has the name too. */
+for (const [what, group, beside, waiting] of [
+  ['its new copies wait for a tick', 'needs_you', [], false],
+  ['its new copies are at the rule', 'at_rule', [], false],
+  ['three more go and a card of its name waits', 'at_rule', ['Brand', 'Corki', 'Darius'], true],
 ] as const) {
   test(`one list: the Needs You sentence is true of a listed card where ${what}`, async ({ page }) => {
     await setViewport(page, { width: 1440, height: 900 })
+    const listed = ['Ahri', ...beside].map((name, at) => ({ id: `900000${at + 6}`, name }))
+    const other = sku({ sku: '9000001', name: 'Ahri', condition: 'Lightly Played', group: 'needs_you' })
     const wire = await open(page, {
-      skus: [sku(), sku({ sku: '9000006', name: 'Ahri', group, rule_price: '3.40', ...liveAt('3.40', 2) })],
-      live: [listing('9000006', 'Ahri', 'needs_you', '3.40', '12.41')],
+      skus: [sku(), ...listed.map(({ id, name }) => sku({ sku: id, name, group, rule_price: '3.40', ...liveAt('3.40', 2) })), ...(waiting ? [other] : [])],
+      live: listed.map(({ id, name }) => listing(id, name, 'needs_you', '3.40', '12.41')),
       /* A custom rule, so the screen takes `rule_price` as the row has it and no preset figure stands in. */
       decisions: { rule: 'markup:15', basis: 'market', sub_threshold: null, overrides: {} },
     })
     const needs = listGroup(page, 'Needs You')
-    await expect(needs.getByRole('textbox', { name: 'Price for Ahri' }), 'precondition: filed under Needs You').toHaveCount(1)
+    await expect(needs.getByRole('textbox', { name: 'Price for Ahri' }), 'precondition: filed under Needs You').toHaveCount(waiting ? 2 : 1)
     const said = await needs.locator('.pricing-group-head').innerText()
     await page.getByRole('button', { name: /^Send .*to TCGplayer$/ }).click()
     await expect.poll(() => sendPosts(wire).length).toBe(1)
-    const held = sentBody(wire).quantities?.['9000006'] === 0
+    const quantities = sentBody(wire).quantities ?? {}
+    const held = quantities['9000006'] === 0
     if (group === 'needs_you') expect(held, 'control: its copies are held out').toBe(true)
     expect(held || !/nothing here goes until/i.test(said), `no copy goes under a sentence that says none does: ${said}`).toBe(true)
+    if (!waiting) return
+    expect(quantities[other.sku], 'control: the waiting row is held out').toBe(0)
+    expect(listed.map(({ id }) => quantities[id]), 'control: the listed cards are not held out').toEqual(listed.map(() => undefined))
+    expect(said, 'the sentence names the cards whose copies go, and not the waiting one').toContain(
+      'Nothing here goes without your tick or a typed price, except the new copies of Ahri (Near Mint Holofoil, 161/159); Brand; Corki; and 1 more card.',
+    )
   })
 }
 
