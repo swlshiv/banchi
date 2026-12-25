@@ -229,15 +229,20 @@ A card that passes is recorded, or the screen says why not:
 - An `S` with no answer may have written its divider. While a counted card from before it is
   not set aside, the viewfinder, a stop banner and the note say to reload the page, pick the
   old section, feed that card there, and then pick the new section, or press `S` if it is not
-  there. With no such card, and no counted card behind the `S`, the viewfinder and a stop
-  banner say to do what the note says first.
+  there. With a card already set aside, the note alone gives every step, and the viewfinder and
+  a stop banner send the person to it. With no card from before the `S`, and no counted card
+  behind it, they say to do what the note says first.
 - Once an `S` lands, a counted card from before it is not fed where the next card now goes. The
   viewfinder and a stop banner say to pick its section, feed it, and then pick the new section.
+  Once a card has saved in that section, they add `if you have not`.
 - Each counted card keeps the section it passed in. The lines call the section just before the
   new one `the section you were in`, and name any other by its number.
 - `Set aside` ends the counts and not the step: the note under Section still asks for a card
-  from before the `S` if it is not fed yet, and the viewfinder does not call a later miss
-  `before S` for it. A box change, a reload or `U` on that divider drops the step.
+  from before the `S`, and one that passed after it, if it is not fed yet. The viewfinder does
+  not call a later miss `before S` for them. After a later `S`, the note names each section by
+  its number and ends on the newest one.
+- A box change, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
+  later divider keeps it, and the cards from before the earlier `S` are still asked for.
 
 ### 5.6 — New section
 
