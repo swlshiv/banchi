@@ -14423,10 +14423,17 @@ test('a Release that could not be saved stands through a read of the hold this s
   await expect(page.locator('.bn-toast-refusal').first(), 'precondition: the failed save is said').toBeVisible()
 
   file.next = 'ok'
+  const read = page.waitForResponse((answer) => answer.request().method() === 'GET' && /\/pricing$/.test(answer.url()))
   await takeBackPress(page).click()
-  await expect.poll(() => file.book.skus['8608859']?.value, { message: 'the Release is saved' }).toBe('5.00')
-  await expect(priceFor(page, 'Articuno'), 'the row keeps the released price').toHaveValue('5.00')
-  await expect(page.locator('.bn-toast', { hasText: /somewhere else/i }), 'nobody else wrote').toHaveCount(0)
+  await (await read).finished()
+  await twoFrames(page)
+  await expect.soft(priceFor(page, 'Articuno'), 'the row keeps the released price').toHaveValue('5.00')
+  await expect.soft(page.locator('.bn-toast', { hasText: /somewhere else/i }), 'nobody else wrote').toHaveCount(0)
+  /* A SAVE THAT FAILED STAYS SAID until the next change, which carries what is still held. */
+  await priceFor(page, 'Dunsparce').fill('6.00')
+  await priceFor(page, 'Dunsparce').press('Tab')
+  await expect.poll(() => file.book.skus['8608459']?.value, { message: 'precondition: the next save is accepted' }).toBe('6.00')
+  expect(file.book.skus['8608859']?.value, 'the next save carries the Release').toBe('5.00')
 })
 
 /* ANOTHER WRITER PRICED THE SAME CARD, so this screen's save is refused as moved and the read that follows meets both figures. */
