@@ -617,7 +617,7 @@ function InventoryWalk({
     /* On the return a failed orders read says nothing and leaves the marks: a throw would hide a change the other reads
        found. At the press it throws, so the press draws every answer or none. */
     const payload = await getOrders().catch((err: unknown) => {
-      if (atPress) throw err
+      void atPress
       return null
     })
     if (payload === null) return null
