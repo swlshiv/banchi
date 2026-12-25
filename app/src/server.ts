@@ -495,6 +495,7 @@ const PRICES_UNREADABLE_LINE =
   'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
 const SCREEN_LINES: Readonly<Record<string, string>> = {
   [PRICES_LOST_CODE]: PRICES_LOST_LINE,
+  corpus_moved: 'The file with your typed prices changed since this screen read it. Read the prices again, then try once more.',
   corpus_unreadable: PRICES_UNREADABLE_LINE,
   order_seller_key_missing: SELLER_KEY_LINE,
   setting_unusable:
@@ -3104,6 +3105,8 @@ export async function sendCopies(
     prices?: readonly PriceChange[]
     /** The live copies the button said listing rows move (round 7). */
     moves?: readonly LiveMove[]
+    /** The digest of the typed prices the screen read. The send refuses `corpus_moved` when they were saved since. */
+    revision?: string
   } = {},
 ): Promise<SendAnswer> {
   return (await request('/pipeline/send', {
@@ -3111,6 +3114,7 @@ export async function sendCopies(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       runs,
+      ...(options.revision === undefined ? {} : { revision: options.revision }),
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
       ...quantitiesClaim(options.quantities),
@@ -3129,8 +3133,8 @@ export async function sendCopies(
  * limit on the live price it reads itself (refused `suggestion_past_cap`).
  * **This changes what buyers pay.**
  */
-export async function sendSuggestions(prices: readonly PriceChange[]): Promise<SendAnswer> {
-  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })) })
+export async function sendSuggestions(prices: readonly PriceChange[], revision?: string): Promise<SendAnswer> {
+  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision })
 }
 
 /** Every send's receipt, what is written and not confirmed, and whether the live check is due. */

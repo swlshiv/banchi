@@ -2855,14 +2855,14 @@ export type LiveListing = {
   source: 'Rule' | 'Live' | 'Suggested'
   reason: string
   /** The tick the owner pressed on this suggestion, kept by the server: `true` or `false` while the kept tick
-   *  still holds against today's suggested price, `null` (or absent, on a bundle that predates it) when none
+   *  still holds against today's suggested and asking prices, `null` (or absent, on a bundle that predates it) when none
    *  does and the group's own start applies. */
   ticked?: boolean | null
 }
 
-/** What `POST /pricing/ticks` keeps, per SKU: the suggested price the press was made against, the press, and
- *  the group the row sat in when it was pressed (a tick holds only while the row is still in that group). */
-export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, 'at_rule'> }
+/** What `POST /pricing/ticks` keeps, per SKU: the suggested and asking prices the press was made against, the press,
+ *  and the group the row sat in when it was pressed (a tick holds only while the row is still in that group). */
+export type KeptTick = { price: string; on: boolean; group: Exclude<LiveGroup, 'at_rule'>; asking?: string }
 
 /** WHICH DRAWER THIS RUN'S CARDS TURNED OUT TO BE IN — derived from the cards, never from the
  *  path, and `null` on the run where they are in more than one.
