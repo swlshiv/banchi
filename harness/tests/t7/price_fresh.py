@@ -52,6 +52,7 @@ from harness.tests.t7.common import (
     QuietHandler,
     _live_export_bytes,
     _spawn_server,
+    cid_at,
     command,
     hermetic,
     isolated_home,
@@ -1398,6 +1399,20 @@ def check_refused_refresh_sends_nothing(checks: Checks) -> None:
         )
         checks.equal(_pushed(portal), [], "2b. and no pricing upload reached TCGplayer")
         checks.equal(_receipt_dirs(), [], "2b. and no receipt was written")
+
+    # THE REFRESH JOINS, and a join matches a card whose claim was emptied: the send is refused first.
+    with send_portal() as portal, synced_home() as home:
+        run = _stale_run(checks, portal, home, [(3, 1, "Dunsparce", "120/159", "normal")])
+        for variant in ("normal", None):
+            capture_server.do_put_card(3, 1, {"variant": variant, "cid": cid_at(3, 1)})
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2c. the emptied claim took the listing off (control)")
+        with _refresh_spy() as calls:
+            outcome = _send_now(run)
+        code, text = _refused(outcome)
+        checks.equal(code, "join_first", "2c. a stale export and an emptied claim: the send is refused for the join")
+        checks.equal(len(calls), 0, "2c. before the refresh, which would join the run")
+        checks.equal(Store().read().inventory.cards["3/1"].sku, None, "2c. so the card is not matched unseen")
+        checks.equal(_pushed(portal), [], "2c. and no pricing upload reached TCGplayer")
 
 
 def check_same_day_export_asks_no_refresh(checks: Checks) -> None:

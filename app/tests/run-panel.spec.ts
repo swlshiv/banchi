@@ -5129,6 +5129,26 @@ test('a run that wrote its answers to no card says so, and names no empty slot',
   await expect(page.locator('.run-row').first()).toContainText('No card written')
 })
 
+test('a collect that wrote no card claims no saved answer', async ({ page }) => {
+  await open(page, { runs: [runRow(CUT_OFF)], detail: CUT_OFF })
+  let collected = false
+  await page.route(/\/pipeline\/runs\/[^/]+\/collect$/, (route) => {
+    collected = true
+    const run = runRow().run
+    const child = { run, path: `/tmp/runs/${run}`, pid: 999, selection: {}, scope: null, cards: 2, argv: [] }
+    return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ started: [child], failed: [] }) })
+  })
+  await liveDetail(page, () =>
+    collected ? { phase: 'done', collected: true, saved_answers: 0, nothing_to_join: true, nothing_written: true, joined: false, counts: {} } : CUT_OFF,
+  )
+  await openRun(page)
+  const panel = page.locator('.runs-detail-panel')
+  await panel.getByRole('button', { name: /^Collect/ }).click()
+  await expect(panel.getByText('Nothing new was sent.', { exact: true }).filter({ visible: true })).toHaveCount(1)
+  await expect(panel.getByText(/are saved/).filter({ visible: true })).toHaveCount(0)
+  await expect(panel.getByText('Answers saved', { exact: true }).filter({ visible: true })).toHaveCount(0)
+})
+
 test('a run whose cards stand outside the open sitting does not send the person to Review', async ({ page }) => {
   const finished = { phase: 'done', nothing_to_join: true, nothing_written: true, joined: false, counts: {} }
   await open(page, { runs: [runRow(finished)], detail: { ...finished, outside_sitting: true } })

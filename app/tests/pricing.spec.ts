@@ -256,6 +256,8 @@ async function open(
     /** Land with NO run selected, which is the only state the picker is drawn in. The default
      *  route carries `?run=` and goes straight to the table. */
     noRun?: boolean
+    /** How many cards of the run the list says wait in Review, asked at each read. */
+    queued?: () => number
     /** What `GET .../history` answers. `'refuse'` answers a named refusal, so the panel's
      *  failure arm is exercised against the same shape a real server sends. */
     history?: unknown | 'refuse'
@@ -923,7 +925,7 @@ async function open(
              state passes `runs: []`. */
           joined: true,
           collected: true,
-          counts: { skus: row.skus, cards_in: 3, queued_main: 0, queued_parked: 0 },
+          counts: { skus: row.skus, cards_in: 3, queued_main: options.queued?.() ?? 0, queued_parked: 0 },
           batch_ids: [],
           usage: {},
         })),
@@ -1524,6 +1526,7 @@ async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[]
   const wire = await open(page, {
     send: () => ({ status: 409, code: 'join_first', data: { join: { ...JOIN_OWED, ...owed } } }),
     skus: () => (joined ? [sku()] : [sku(), sku({ sku: '8608860', name: 'Mew ex' })]),
+    queued: () => (joined ? 2 : 0),
   })
   const posted: string[] = []
   await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
@@ -1559,7 +1562,25 @@ test('a send that needs a join names the cards and the batch, and Join Again joi
   expect(sendPosts(wire), 'the join never sends by itself').toHaveLength(1)
   await expect(ready, 'the count beside the press leaves out the card that now waits in Review, with no reload').toContainText('3 ready to go')
   await expect(page.getByRole('button', { name: 'Send 1 SKU to TCGplayer' }), 'and so does the press').toBeVisible()
+  await expect(page.getByText('2 cards wait in Review, and a send now leaves them out.', { exact: true }), 'the batches are read again after the join').toBeVisible()
 })
+
+/* A join matches a card that lost its listing to an emptied claim, so the line does not say Review holds it. */
+for (const [waiting, offered] of [
+  [false, `Nothing was sent. Join the batch from Aug 30, 2026 again for ${OWED_CARDS}.`],
+  [true, `Nothing was sent. ${OWED_CARDS} wait in Review. Answer them there, or join the batch from Aug 30, 2026 again.`],
+] as const) {
+  test(`a send whose cards the join matches again${waiting ? ', already in Review,' : ''} does not say the join leaves them out`, async ({ page }) => {
+    /* Two hours after the batch: the sentences name its date, not its age. */
+    await page.clock.setFixedTime(new Date('2026-08-30T20:00:00Z'))
+    await openJoinOwed(page, ['joined'], { waiting, rematch: true })
+    const refusal = page.locator('.send-failure')
+    await expect(refusal.getByText(offered, { exact: true })).toBeVisible()
+    await refusal.getByRole('button', { name: 'Join Again', exact: true }).click()
+    await expect(refusal.getByText(`Joined the batch from Aug 30, 2026 again for ${OWED_CARDS}. Press Send. A card that has no listing yet waits in Review.`, { exact: true })).toBeVisible()
+    await expect(refusal.getByRole('link', { name: 'Open Review', exact: true })).toHaveCount(0)
+  })
+}
 
 test('a send whose cards already wait in Review says so, and still offers the join', async ({ page }) => {
   await openJoinOwed(page, [], { waiting: true })
