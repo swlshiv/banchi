@@ -78,6 +78,7 @@ import { buriedKeys, DeletedPane, DeletedWalk, useBuried } from './DeletedBoxes'
 import { isGone, stateLabel } from './cardState'
 import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
+import { useReadAgainWhenServerBack } from './useRead'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { writeOut } from './writeLine'
 import { Button, Chip, EmptyState, FailureNotice, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Pill, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, Retry, useHeld, useScreenKeys, type PickGroup, type SortValue } from './kit'
@@ -1637,12 +1638,16 @@ export function BoxBrowse({
   const loadsOut = useRef(0)
   /* The newest read of the box's cards is still out: a walk-to waits for it, and for no other load. */
   const rowsReading = useRef(false)
+  /* The same, for a render to see, and the ask that reads the box's cards alone. */
+  const [cardsBusy, setCardsBusy] = useState(false)
+  const [cardsAsked, setCardsAsked] = useState(0)
 
   useEffect(() => {
     if (typeof shelf !== 'number') return
     let live = true
     loadsOut.current += 1
     rowsReading.current = true
+    setCardsBusy(true)
     getInventoryBox(shelf)
       .then((inventory) => {
         if (live) takeBox(shelf, inventory)
@@ -1654,13 +1659,16 @@ export function BoxBrowse({
       })
       .finally(() => {
         loadsOut.current -= 1
-        if (live) rowsReading.current = false
+        if (!live) return
+        rowsReading.current = false
+        setCardsBusy(false)
       })
     return () => {
       live = false
       rowsReading.current = false
+      setCardsBusy(false)
     }
-  }, [shelf, reloads, reloadToken, takeBox])
+  }, [shelf, reloads, reloadToken, cardsAsked, takeBox])
 
   /* B2: A ROW THE WALK STANDS ON IS "DRAWN DURING THIS BOX LOAD" EVEN WHEN IT ARRIVED SOLD.
    *
@@ -1722,6 +1730,14 @@ export function BoxBrowse({
       boxReads.current += 1
     }
   }, [reloads, reloadToken, readBoxes])
+
+  /* THE SERVER IS BACK: the walk's failed reads run again by themselves, each alone, so a read that landed is not
+     asked twice. */
+  useReadAgainWhenServerBack([
+    { failure: boxesFailure, out: boxesBusy, retry: () => void readBoxes() },
+    { failure, out: cardsBusy, retry: () => setCardsAsked((n) => n + 1) },
+    { failure: buriedFailure, out: buried === null && buriedFailure === null, retry: retryBuried },
+  ])
 
   /* A LATER READ THAT FAILED keeps the old list, and one toast says so. A good read takes it down. So does a failed
      read of the box's own cards: `rows` is cleared then, so no old list is drawn. Another toast that says the boxes

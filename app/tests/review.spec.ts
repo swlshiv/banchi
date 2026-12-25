@@ -211,18 +211,23 @@ type Sent = { method: string; url: string; body: unknown }
  *  answered for every case by the file's `beforeEach`, so each one that opens Review is sealed. `/capture/sitting` is the
  *  shell's own stub. A case steers the answer through the returned object, or registers its own routes, which win.
  *  `paidKeys` are the cards waiting for a paid look; `paid` is their count. */
-type BandSweep = { paidKeys: string[]; unread: number }
+/* `scoped` answers only about the keys the band asked, as the server does; without it every read gets every key. */
+type BandSweep = { paidKeys: string[]; unread: number; heldKeys: string[]; stuckKeys: string[]; scoped?: boolean; over?: Record<string, unknown> }
 
 async function stubBandReads(page: Page): Promise<BandSweep> {
   await stubMatchState(page)
-  const answer: BandSweep = { paidKeys: [], unread: 0 }
-  await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) =>
-    route.fulfill({
+  const answer: BandSweep = { paidKeys: [], unread: 0, heldKeys: [], stuckKeys: [] }
+  await page.route(/\/pipeline\/match\/sweep(\?.*)?$/, (route) => {
+    const query = new URL(route.request().url()).searchParams.get('keys') ?? ''
+    const asked = new Set(Array.from(query.matchAll(/[^,]+/g), (found) => found[0]))
+    const named = (keys: string[]) => (answer.scoped === true ? keys.filter((key) => asked.has(key)) : keys)
+    const paid = named(answer.paidKeys)
+    return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: answer.paidKeys.length, paid_keys: answer.paidKeys, unread: answer.unread }),
-    }),
-  )
+      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: paid.length, paid_keys: paid, held_keys: named(answer.heldKeys), stuck_keys: named(answer.stuckKeys), unread: answer.unread, ...answer.over }),
+    })
+  })
   return answer
 }
 
@@ -2295,9 +2300,10 @@ function keysOf(n: number, box = 9): string[] {
 type Asked = { path: string; body: Record<string, unknown> | null }
 
 /** Every read the strip, the Runs sheet and its composer make, stubbed and recorded. The
- *  strip's list answers `keys`, and `later` replaces it once the case says so. The spend route
- *  is a 500 here, and a case that spends registers `spendRoute` over it. */
-async function runsReads(page: Page, runs: unknown[], keys: string[] = []): Promise<{ asked: Asked[]; answer: (next: string[]) => void }> {
+ *  strip's list answers `keys`, and `later` replaces it once the case says so. A key in `held`
+ *  is left out of `keys` and named in `held`, as the server answers a claimed card. The spend
+ *  route is a 500 here, and a case that spends registers `spendRoute` over it. */
+async function runsReads(page: Page, runs: unknown[], keys: string[] = [], held: string[] = []): Promise<{ asked: Asked[]; answer: (next: string[]) => void }> {
   const asked: Asked[] = []
   let current = keys
   const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
@@ -2307,7 +2313,9 @@ async function runsReads(page: Page, runs: unknown[], keys: string[] = []): Prom
     asked.push({ path, body: route.request().method() === 'POST' ? (route.request().postDataJSON() as Record<string, unknown>) : null })
   await page.route(/\/pipeline\/waiting$/, (route) => {
     record('/pipeline/waiting', route)
-    return route.fulfill(json({ keys: current, claimed: 0 }))
+    const locked = current.filter((key) => held.includes(key))
+    const free = current.filter((key) => !held.includes(key))
+    return route.fulfill(json({ keys: free, claimed: locked.length, ...(locked.length > 0 ? { held: locked } : {}) }))
   })
   await page.route(/\/pipeline\/runs$/, (route) => {
     record('/pipeline/runs', route)
@@ -2326,6 +2334,7 @@ async function runsReads(page: Page, runs: unknown[], keys: string[] = []): Prom
         ok: true,
         exit_code: 0,
         selection: { state: 'captured' },
+        keys: current,
         sentence: 'captured',
         scope: null,
         capture_dirs: ['/tmp/captures/cards'],
@@ -2431,14 +2440,14 @@ async function spendRoute(
   return spends
 }
 
-const PAST = [runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } })]
+const PAST = [runRow({ counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 0.3 } })]
 
 /* THE BAND REPLACED THE IDENTIFY STRIP (identify-engine-pick.md section 8). Its one press reads "Read the N left, about $X",
  * N is the cards waiting for a paid look (the sweep's `paid`), and the press spends at once. The cases below are the
  * strip's own, re-pointed at the band. "Check first" and the ticked-handoff scope have no band equal and are gone. */
 
 /** The sweep says these keys wait for a paid look. Registered after the file's `beforeEach`, so it wins. */
-async function paidWait(page: Page, keys: string[]): Promise<{ paidKeys: string[] }> {
+async function paidWait(page: Page, keys: string[]): Promise<BandSweep> {
   const sweep = await stubBandReads(page)
   sweep.paidKeys = keys
   return sweep
@@ -2456,16 +2465,22 @@ test('the band shows no press while no card waits for a paid look', async ({ pag
 
 test('the press names the waiting count and this store’s own past cost per card', async ({ page }) => {
   await waiting(page, 12)
-  /* $0.30 over 100 cards is $0.003 a card, so 12 cards is about $0.036. The second run spent
-     nothing and the third read no cards: neither may move the rate. */
+  /* The rate is spend over the cards SENT: $0.60 over 200 is $0.003 a card, so 12 cards is about $0.036.
+     The first run held 250 cards and sent 100: the rest were answered already, or did not go. The second
+     does not record what its batch held, so its 150 photographed stand in, less the 30 never sent, the 10 whose
+     send may be billed and the 10 unconfirmed. */
   await runsReads(
     page,
     [
-      runRow({ counts: { cards_in: 100 }, usage: { cost_usd: 0.3 } }),
-      runRow({ run: 'b', counts: { cards_in: 50 }, usage: { cost_usd: 0 } }),
-      runRow({ run: 'c', counts: {}, usage: { cost_usd: 9 } }),
-      /* A run a paid press would not read with today: its dearer cost may not move the rate either. */
-      runRow({ run: 'd', current_model: false, counts: { cards_in: 100 }, usage: { cost_usd: 3 } }),
+      runRow({ counts: { cards_in: 250 }, photographed: 200, batched: 100, usage: { cost_usd: 0.2 } }),
+      runRow({ run: 'g', counts: { cards_in: 150 }, photographed: 150, unsent: 30, billed_waiting: 10, unconfirmed: 10, usage: { cost_usd: 0.4 } }),
+      /* None of the rest may move the rate: no spend, no record of a send, nothing sent, an unfinished
+         run whose spend covers only part of its send, and a run a press would not read with today. */
+      runRow({ run: 'b', counts: { cards_in: 50 }, photographed: 50, usage: { cost_usd: 0 } }),
+      runRow({ run: 'c', counts: { cards_in: 50 }, usage: { cost_usd: 9 } }),
+      runRow({ run: 'e', counts: { cards_in: 30 }, photographed: 0, usage: { cost_usd: 9 } }),
+      runRow({ run: 'f', collected: false, counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 3 } }),
+      runRow({ run: 'd', current_model: false, counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 3 } }),
     ],
     keysOf(12),
   )
@@ -2480,7 +2495,7 @@ test('a store with no recorded spend draws the press with no figure rather than 
   await waiting(page, 1)
   await runsReads(
     page,
-    [runRow({ usage: {} }), runRow({ run: 'old', current_model: false, counts: { cards_in: 100 }, usage: { cost_usd: 3 } })],
+    [runRow({ photographed: 100, usage: {} }), runRow({ run: 'old', current_model: false, photographed: 100, usage: { cost_usd: 3 } })],
     keysOf(1),
   )
   await paidWait(page, keysOf(1))
@@ -2556,10 +2571,101 @@ test('the press sends only the paid-look keys, never the unread ones', async ({ 
   const spends = await spendRoute(page, { cards: 2 })
   await open(page)
   await expect(press(page)).toContainText(/Read the 2 left/i)
+  await expect(page.locator('.review-band-health'), 'no run holds a card, so the line claims none').not.toContainText(/being read now|locked by a stopped run/)
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(spends[0]?.body.keys, 'only the cards the sweep named as waiting for a paid look').toEqual(['9/4', '9/5'])
 })
+
+/* WHILE A PAID RUN IS OUT, ITS CARDS ARE NOT OFFERED AGAIN. The sweep names the cards a run holds (`held_keys`) beside the
+ * cards that wait for a paid look. The figure keeps every waiting card; the press counts and sends only the free ones. */
+test('the press counts and sends only the cards no run holds', async ({ page }) => {
+  await waiting(page, 5)
+  await runsReads(page, PAST, keysOf(5), keysOf(3))
+  const sweep = await paidWait(page, keysOf(5))
+  sweep.scoped = true
+  sweep.heldKeys = keysOf(3)
+  const spends = await spendRoute(page, { cards: 2 })
+  await open(page)
+
+  await expect(press(page)).toContainText(/Read the 2 left/i)
+  await expect(page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' })).toContainText('5')
+  await expect(page.locator('.review-band-health'), 'the line says why the press counts fewer than the figure').toContainText('3 being read now')
+  await press(page).click()
+  await expect.poll(() => spends.length).toBe(1)
+  expect(spends[0]?.body.keys, 'the held cards are not sent').toEqual(['9/4', '9/5'])
+})
+
+test('while a run holds every waiting card, the band offers no press that sends one', async ({ page }) => {
+  await waiting(page, 3)
+  await runsReads(page, PAST, keysOf(3), keysOf(3))
+  const sweep = await paidWait(page, keysOf(3))
+  sweep.scoped = true
+  sweep.heldKeys = keysOf(3)
+  await open(page)
+
+  await expect(page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' })).toContainText('3')
+  await expect(page.locator('.review-band-read:enabled')).toHaveCount(0)
+  await expect(page.locator('.review-band-health'), 'the line says why there is no press').toContainText('3 being read now')
+})
+
+/* A STOPPED RUN'S CARDS ARE NOT "BEING READ". The sweep names them (`stuck_keys`): the line says they are locked, and is the
+ * way to the release. The band reads again at the release itself, well inside its 20 s idle poll. */
+test('a stopped run’s locked cards lead to the release, and the press comes back', async ({ page }) => {
+  await waiting(page, 5)
+  await runsReads(page, PAST, keysOf(5))
+  const sweep = await paidWait(page, keysOf(5))
+  sweep.heldKeys = ['9/1', '9/2', '9/3']
+  sweep.stuckKeys = ['9/3']
+  const claim = { receipt: 'sub-dead-1', run: '2026-09-25-box9-01', pid: 4242, started_at: '2026-09-25T09:00:00+00:00', cards: 1, sample: ['9/3'], capture_dir: null, holder_alive: false, nothing_bought: true }
+  await page.route(/\/pipeline\/submissions$/, (route) => route.fulfill(routeJson({ claims: [claim], counts: { claims: 1, keys: 1, stale: 1 } })))
+  await page.route(/\/pipeline\/submissions\/[^/]+\/release$/, (route) => {
+    sweep.heldKeys = ['9/1', '9/2']
+    sweep.stuckKeys = []
+    return route.fulfill(routeJson({ receipt: claim.receipt, run: claim.run, released: true, cards: 1, claims: [] }))
+  })
+  await open(page)
+
+  const health = page.locator('.review-band-health')
+  await expect(health, 'only the cards of a live run are being read').toContainText('2 being read now')
+  await expect(press(page)).toContainText(/Read the 2 left/i)
+  await health.getByRole('button', { name: '1 locked by a stopped run' }).click()
+  const panel = page.locator('.claims')
+  await expect(panel, 'the lock line opens the sheet where the release is').toBeVisible()
+  await panel.getByRole('button', { name: /^Release 1 card/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+
+  await expect(press(page), 'the released card is offered without waiting for the idle poll').toContainText(/Read the 3 left/i, { timeout: 5000 })
+  await expect(health).not.toContainText('locked by a stopped run')
+})
+
+/* THE HEALTH LINE IS ONE LIST IN READING ORDER, joined by one comma. A press stands right behind its own words, so
+ * "Why It Paused" follows the pause and never the count of cards being read. */
+for (const line of [
+  {
+    name: 'a paused reader, a run’s cards, a stopped run’s locks and cards set aside',
+    held: ['9/1', '9/2', '9/3'],
+    over: { on: true, fault: 'it was busy for too long', aside: 2 },
+    says: 'Paused, trying again, Why It Paused, 2 being read now, 1 locked by a stopped run, 2 Set Aside',
+  },
+  {
+    name: 'no health words, a stopped run’s lock and cards set aside',
+    held: ['9/3'],
+    over: { aside: 2 },
+    says: '1 locked by a stopped run, 2 Set Aside',
+  },
+]) {
+  test(`the health line reads in order with ${line.name}`, async ({ page }) => {
+    await waiting(page, 5)
+    await runsReads(page, PAST, keysOf(5))
+    const sweep = await paidWait(page, keysOf(5))
+    sweep.heldKeys = line.held
+    sweep.stuckKeys = ['9/3']
+    sweep.over = line.over
+    await open(page)
+    await expect(page.locator('.review-band-health')).toHaveText(line.says)
+  })
+}
 
 /* AFTER A SPEND THE BAND STOPS OFFERING THOSE CARDS. The run claimed them, so the server's
  * list no longer holds them, and the band reads again once the press answers. */
@@ -3006,7 +3112,7 @@ test.describe('the Review summary band', () => {
       route.fulfill(json({ keys: Object.keys(wire.fates).filter((key) => ['matched', 'paid', 'unread'].includes(wire.fates[key] ?? '')), claimed: 0 })),
     )
     /* $0.30 over 10 cards: $0.03 a card, so two paid cards read "about $0.06". */
-    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 10 }, usage: { cost_usd: 0.3 } })] })))
+    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 30 }, photographed: 10, usage: { cost_usd: 0.3 } })] })))
     await page.route(/\/photo\/\d+\/\d+/, (route) => route.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAAAAACw=', 'base64') }))
     await page.route(/\/review\/\d+\/\d+\/catalog/, (route) => route.fulfill(json({ box: 3, index: 8, game: 'pokemon', query: '', searched: false, rows: [], found: 0, truncated: false })))
     await page.route(/\/pipeline\/identify$/, (route) => {
@@ -3645,7 +3751,7 @@ test.describe('the Review band sheets', () => {
       route.fulfill(json({ review: Object.keys(wire.fates).filter((key) => wire.fates[key] === 'review').map(reviewEntry), parked: [] })),
     )
     await page.route(/\/pipeline\/waiting$/, (route) => route.fulfill(json({ keys: [], claimed: 0 })))
-    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 10 }, usage: { cost_usd: 0.3 } })] })))
+    await page.route(/\/pipeline\/runs$/, (route) => route.fulfill(json({ runs: [runRow({ counts: { cards_in: 30 }, photographed: 10, usage: { cost_usd: 0.3 } })] })))
     await page.route(/\/photo\/\d+\/\d+/, (route) => route.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAAAAACw=', 'base64') }))
     return wire
   }

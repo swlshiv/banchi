@@ -3,6 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { pick, runRow } from './routeFixtures'
+import { setViewport } from './phoneSwitch'
 
 import type { OrderRow, OrdersPayload, ResolvedLine, ResolvedOrder } from '../src/types'
 
@@ -490,6 +491,9 @@ test('a mixed run: Home sends the priced copies and names the unpriced card apar
   await expect(tile).toContainText('to price, 2 ready')
   await expect(tile).not.toContainText('3 ready')
   await expect(tile).not.toContainText('3 copies')
+  /* A run list that answered empty is not an unread one. */
+  await expect(page.locator('.home-standing'), 'an empty run list is said as unread').not.toContainText(/run list/i)
+  await expect(page.locator('.home-standing').getByRole('button', { name: 'Try Again' })).toHaveCount(0)
 })
 
 test('every card needs a price: Home says price it, and counts no copy as ready', async ({ page }) => {
@@ -921,6 +925,50 @@ for (const listRead of ['is refused', 'lands'] as const) {
   })
 }
 
+/* A MATCH HOLDS THE TWO COUNT READS, so a failure from before it is not the last word: the read is still to be made. */
+for (const [what, path] of [
+  ['typed prices', (url: URL) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/')],
+  ['pricing worklist', (url: URL) => url.pathname.endsWith('/pipeline/pricing')],
+] as const) {
+  test(`after a restart, a failed read of the ${what} is not said while a match holds the next one`, async ({ page }) => {
+    let boot = 'boot-1'
+    let release!: () => void
+    const held = new Promise<void>((done) => (release = done))
+    await page.route(/\/status$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'X-Banchi-Boot': boot, 'Access-Control-Expose-Headers': 'X-Banchi-Boot' },
+        body: JSON.stringify(statusWith(0)),
+      }),
+    )
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    /* Refused before the restart. The ask at the restart is still out when the match starts, so it lands for nobody. */
+    await page.route(path, async (route) => {
+      if (boot === 'boot-1') return route.fulfill(REFUSED)
+      await held
+      return route.fallback()
+    })
+    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: boot === 'boot-1' ? [] : [runRow()] }))
+    await page.route(/\/pipeline\/runs\/[^/]+\/match$/, async (route) => {
+      await held
+      return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
+    })
+    await page.goto('/#/')
+    const said = page.locator('.home-standing')
+    await expect(said).toContainText(new RegExp(`${what} could not be read`))
+
+    boot = 'boot-2'
+    const answered = page.waitForResponse(/\/status$/)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await answered
+    await expect(page.locator('a.home-stage[href="#/pricing"] .home-stage-note')).toHaveText('matching cards…')
+    await expect(said, `the match is out and Home does not say so, over an old failure of the ${what}`).toContainText('matching cards')
+    await expect(said, `Home says the ${what} could not be read while the next read is held back`).not.toContainText(/could not be read/i)
+    release()
+  })
+}
+
 /* `running` TOOK NOTHING: another tab or a price refresh holds the run's match, so it is still out. */
 test('a match someone else holds stays out on Home, is asked again, and the counts are read when it ends', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
@@ -1244,28 +1292,63 @@ test('each run is dated by when it was made, not by the last save of its file', 
   await expect(meta.nth(1)).toContainText(/Sep 0?2\b|\b2 Sep/)
 })
 
-/* The first run list lands, the match ends, and the read after it is refused. The old list is still in hand, and the
- * line must not rank on it. */
-test('a second read of the run list that fails is said as unread, and Try Again reads it again', async ({ page }) => {
-  let matched = false
-  let mended = false
-  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
-  await page.route(/\/status$/, (route) => json(route, statusWith(0)))
-  await page.route(/\/pipeline\/runs$/, (route) => {
-    if (matched && !mended) return route.fulfill(REFUSED)
-    return json(route, { runs: [runRow(matched ? { joined: true, phase: 'emit' } : {})] })
+/** The lines behind the standing line that run past their own box, where an ellipsis hides them and a thumb cannot
+ *  reach the hover title. */
+const cutLines = (page: Page) =>
+  page.locator('.home-standing-behind-lab').evaluateAll((labels) =>
+    labels
+      .filter((label) => {
+        const box = label.closest('p')!.getBoundingClientRect()
+        return [...label.getClientRects()].some((r) => r.right > box.right + 1 || r.bottom > box.bottom + 1)
+      })
+      .map((label) => label.textContent),
+  )
+
+/* A refused run list is said with its press, whatever leads the line. On the second read the first list landed, the
+ * match ended, and the old list is still in hand, so the line must not rank on it. */
+for (const [which, lead, prices] of [
+  ['second', 'nothing', 'read'],
+  ['second', 'copies to send', 'read'],
+  ['first', 'copies to send', 'read'],
+  ['first', 'copies to send', 'unread'],
+] as const) {
+  const also = prices === 'unread' ? ' and the typed prices unread too' : ''
+  test(`a ${which} read of the run list that fails is said as unread, with ${lead} leading${also}, and Try Again reads it again`, async ({ page }) => {
+    let matched = false
+    let mended = false
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/status$/, (route) => json(route, statusWith(0)))
+    if (lead === 'copies to send') await page.route(/\/pipeline\/pricing(\?|$)/, (route) => json(route, mixedWorklist()))
+    await page.route(/\/pipeline\/runs$/, (route) => {
+      if ((which === 'first' || matched) && !mended) return route.fulfill(REFUSED)
+      return json(route, { runs: [runRow(matched || which === 'first' ? { joined: true, phase: 'emit' } : {})] })
+    })
+    await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
+      matched = true
+      return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
+    })
+    if (prices === 'unread')
+      await page.route(
+        (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+        (route) => (mended ? route.fallback() : route.fulfill(REFUSED)),
+      )
+    await page.goto('/#/')
+    const said = page.locator('.home-standing')
+    if (lead === 'copies to send') await expect(said).toContainText('send 2 copies')
+    await expect(said, 'the failed read of the run list is not said').toContainText(/run list could not be read/i)
+    if (prices === 'unread') await expect(said, 'the failed read of the typed prices is not said').toContainText(/typed prices could not be read/i)
+    for (const width of [820, 1440]) {
+      await setViewport(page, { width, height: 1000 })
+      await expect.poll(() => cutLines(page), { message: `at ${width} wide a line behind the standing line is cut` }).toEqual([])
+      await expect(said.getByRole('button', { name: 'Try Again' }), `at ${width} wide Try Again is not on screen`).toBeInViewport()
+    }
+    mended = true
+    await said.getByRole('button', { name: 'Try Again' }).click()
+    await expect(said, 'Try Again did not read the run list again').not.toContainText(/run list/i)
+    await expect(said, 'Try Again left a read unread').not.toContainText(/could not be read/i)
+    await expect(said).toContainText(lead === 'copies to send' ? 'send 2 copies' : 'Clear')
   })
-  await page.route(/\/pipeline\/runs\/[^/]+\/match$/, (route) => {
-    matched = true
-    return json(route, { ran: true, ok: true, summary: runRow({ phase: 'emit' }) })
-  })
-  await page.goto('/#/')
-  const line = page.locator('.home-standing-say')
-  await expect(line, 'the failed second read is not said').toContainText('the run list could not be read')
-  mended = true
-  await page.locator('.home-standing').getByRole('button', { name: 'Try Again' }).click()
-  await expect(line, 'Try Again did not read the run list again').toContainText('Clear')
-})
+}
 
 /* `#/runs` binds no `,` letter, so a chip beside a line that opens it names a chord that does nothing. */
 for (const [what, live, captured] of [['a run that is reading', true, 0], ['cards photographed and not identified', false, 3]] as const) {

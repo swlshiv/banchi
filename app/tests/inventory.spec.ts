@@ -819,6 +819,8 @@ type OpenOptions = {
   confirm?: (box: number, index: number, body: unknown) => { status: number; body: unknown }
   /** Answers `GET /review/<box>/<index>/catalog`, the candidates the correction panel offers. */
   catalog?: () => unknown
+  /** Routes of the case's own, registered last, so they win over every stub here. */
+  beforeGoto?: () => Promise<void>
 }
 
 async function open(
@@ -1271,6 +1273,7 @@ async function open(
     }, hideSold)
   }
 
+  await options.beforeGoto?.()
   await page.goto(options.route ?? VIEW_ROUTE)
   await settleFonts(page)
   await expect(page.locator(VIEW)).toBeVisible()
@@ -1469,6 +1472,74 @@ for (const [face, at] of [
       await expect(notice).toHaveCount(0)
     })
   }
+}
+
+/* A SERVER THAT STOPS AND COMES BACK, as at every restart. The screen's reads that got no answer are made again when
+ * it answers, with no press. `stopped` names what gets no answer, the status poll with it, so the server is gone and
+ * not only one request. */
+async function openOverAStop(page: Page, stopped: readonly RegExp[], boxes: unknown = BOXES) {
+  const server = { up: false, asked: [] as string[] }
+  await open(page, boxes, STORE, () => PRICING, SALE, {
+    settle: '.bn-notice',
+    beforeGoto: async () => {
+      for (const path of [/\/status$/, ...stopped]) {
+        await page.route(path, (route) => {
+          server.asked.push(new URL(route.request().url()).pathname)
+          return server.up ? route.fallback() : route.abort()
+        })
+      }
+    },
+  })
+  return server
+}
+
+const EVERY_READ = [/\/boxes(\?.*)?$/, /\/inventory\/\d+$/, /\/orders$/, /\/graveyard(\?.*)?$/]
+
+/** The shell's own poll, which the window's focus asks for at once. */
+async function serverReturns(page: Page, server: { up: boolean }) {
+  await expect(page.locator('.bn-banner'), 'the server is stopped and the shell does not say so').toBeVisible()
+  server.up = true
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator('.bn-banner')).toHaveCount(0)
+}
+
+for (const [when, stopped] of [
+  ['before the first read', EVERY_READ],
+  ['after the boxes landed and before the cards did', [/\/inventory\/\d+$/]],
+] as const) {
+  test(`a server stopped ${when} is read again when it is back, and the walk fills`, async ({ page }) => {
+    const server = await openOverAStop(page, stopped)
+    const again = page.locator('.bn-notice').getByRole('button', { name: /^try again$/i })
+    await expect(again.first(), 'the failed state offers no Try Again').toBeVisible()
+    await expect(page.getByText(/No boxes yet|No cards captured yet/), 'a failed read is drawn as an empty store').toHaveCount(0)
+
+    await serverReturns(page, server)
+    await expect(page.locator('.browse-sectfold').first(), 'the server is back and Inventory did not read again').toBeVisible()
+    await expect(again, 'the server is back and a failure is still drawn').toHaveCount(0)
+  })
+}
+
+test('a server that comes back to an empty store says there are no boxes', async ({ page }) => {
+  const server = await openOverAStop(page, EVERY_READ, { boxes: [] })
+  await expect(page.getByText('No boxes yet'), 'a failed read is drawn as an empty store').toHaveCount(0)
+  await serverReturns(page, server)
+  await expect(page.locator('.bn-empty-title', { hasText: 'No boxes yet' }), 'the server is back and Inventory did not read again').toBeVisible()
+  await expect(page.locator('.bn-notice')).toHaveCount(0)
+})
+
+for (const [what, path] of [
+  ['open orders', '/orders'],
+  ['records from deleted boxes', '/graveyard'],
+] as const) {
+  test(`a server that comes back is asked again for the ${what}`, async ({ page }) => {
+    const server = await openOverAStop(page, EVERY_READ)
+    const asks = () => server.asked.filter((one) => one === path).length
+    await expect.poll(asks).toBeGreaterThan(0)
+    await expect(page.locator('.bn-banner')).toBeVisible()
+    const before = asks()
+    await serverReturns(page, server)
+    await expect.poll(asks, { message: `the server is back and the ${what} were not read again` }).toBeGreaterThan(before)
+  })
 }
 
 /* THE ORDINARY CASE, GUARDED BESIDE IT. `BOXES` (the fixture every other test in this file
@@ -12136,9 +12207,7 @@ test('a new search takes a new order, so the staleness never carries across answ
     route: '/#/inventory?box=2',
     hideSold: true,
   })
-  await expandAll(page)
-  await page.getByRole('searchbox').fill('Thievul')
-  await expect(page.locator('.card-locations-row .card-locations-identity').nth(0)).toHaveAttribute('aria-label', 'Box 7, Section 1, Card 38')
+  await searchStacked(page)
   await copyRow(page, 'Box 7, Section 1, Card 38').getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.locator('.browse-hero-rerank')).toBeVisible()
   /* The re-read, waited for by the one string only it can produce — the chip lands off the
@@ -12494,14 +12563,7 @@ test('undoing the sale takes the staleness back with it', async ({ page }) => {
     route: '/#/inventory?box=2',
     hideSold: true,
   })
-  await expandAll(page)
-  await page.getByRole('searchbox').fill('Thievul')
-  await expect(page.locator('.card-locations-row .card-locations-identity').nth(0)).toHaveAttribute('aria-label', 'Box 7, Section 1, Card 38')
-  /* THE RAIL'S OWN SEARCH IS A SEPARATE `useSearch()` FROM THE COPIES LIST'S (see the sibling
-     case "the control that re-ranks appearing moves no copy row"). The rows above prove only
-     the second has settled; pressing while the rail is mid-debounce lets its FIRST answer land
-     after the sale and the chip is never drawn. Wait for the rail to name box 7. */
-  await expect(page.locator('.browse-boxcell').first()).toHaveAttribute('aria-label', /^ME01 spares/)
+  await searchStacked(page)
 
   await copyRow(page, 'Box 7, Section 1, Card 38').getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.locator('.browse-hero-rerank')).toHaveAttribute('aria-label', /Order is 1 copy stale/)

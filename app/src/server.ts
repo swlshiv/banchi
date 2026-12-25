@@ -2731,15 +2731,15 @@ export async function preflightRun(send: RunSend): Promise<RunPreflight> {
   })) as RunPreflight
 }
 
-/** The cards a spend over this selection would buy: photographed, and held by no live claim.
- *  FREE, decodes nothing, and writes nothing. Review's Identify strip counts, prices and spends this one list
- *  (D291), so the press can never buy a card the strip did not name. */
-export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number }> {
+/** The cards a spend over this selection would buy (`keys`): photographed, and held by no live claim.
+ *  `held` names the ones a claim holds, and is there only when one does. FREE: it decodes nothing and
+ *  writes nothing. Review's band asks about both lists and its press sends none of the held ones (D291). */
+export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number; held?: string[] }> {
   return (await request('/pipeline/waiting', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(onTheWire({ selection })),
-  })) as { keys: string[]; claimed: number }
+  })) as { keys: string[]; claimed: number; held?: string[] }
 }
 
 /** ONE PRESS IN THE SHAPE THE ROUTE READS, and the selection is the payload rather than a field

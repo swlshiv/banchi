@@ -124,10 +124,10 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D227`, `D278`, `D212`, `D41`, `D218`, `D94`
 - `app/src/ProductHistory.tsx` — `#/product`: one product's market history, with the owner's own sales marked on it.
   - Decisions: `D227`, `D278`, `D212`, `D313`, `D218`, `D50`, `D196`, `D219`
-- `app/src/PullConfirm.css` — Its three states, and why the key hint is absent by default.
+- `app/src/PullConfirm.css` — Its states, and why the key hint is absent by default.
   - Decisions: `D313`, `D5`
 - `app/src/PullConfirm.tsx` — Step `6`'s component: the pull modal's confirm button.
-  - Decisions: `D6`, `D5`
+  - Decisions: `D6`, `D5`, `D329`
 - `app/src/RailFrame.tsx` — The rail's own sticky frame, lifted out of `BoxBrowse.tsx` (lane A2b, the orders-a plan's component reuse map: "Inventory passes its box list and walk.
   - Decisions: `D289`, `D31`, `D97`, `D220`
 - `app/src/Revenue.css` — The summary band, podium, mix tile, board rows and product table's own layout, `--bn-*` only (D298's Direction B).
@@ -135,7 +135,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Revenue.tsx` — The Sales screen: the gross-revenue retrospective, with a summary band, a podium of the top printings and bar rows for the places below.
   - Decisions: `D214`, `D217`, `D298`, `D313`, `D284`, `D225`, `D278`, `D189`, `D236`, `D201`, `D285`, `D125`, `D89`, `D301`, `D219`, `D196`, `D50`, `D69`, `D86`, `D103`, `D105`, `D193`, `D277`
 - `app/src/ReviewBand.tsx` — THE REVIEW SUMMARY BAND, at the top of Review in the Identify strip's old slot: four counts, a health line, one paid press and the way back to Capture.
-  - Decisions: `D313`, `D291`
+  - Decisions: `D313`, `D291`, `D174`, `D73`
 - `app/src/ReviewBandSheet.css` — The band sheets' styles: group heads, pointer lines, rows with a `40` by `56` photo held from first paint, the held "count has moved" slot.
   - Decisions: `D313`
 - `app/src/ReviewBandSheet.tsx` — THE REVIEW BAND'S SIX SHEETS (`docs/specs/identify-engine-pick.md`, section `10`): waiting for a paid look (grouped by why the free reader stopped), not yet looked at (by box), matched free (by set), matched but not filed (by set), the cards that need a set named (by box) and the set-aside cards (by whether each keeps a product). The not-filed sheet fetches each game's price list.
@@ -363,7 +363,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D168`, `D313`
 - `app/src/usePoll.ts` — ONE POLLING PRIMITIVE, WHERE FIVE HAND-ROLLED TIMERS USED TO STAND (D207).
   - Decisions: `D207`, `D16`
-- `app/src/useRead.ts` — One read that says why it has nothing and can be asked again: the answer or the failure for one key, busy while a retry is out.
+- `app/src/useRead.ts` — One read that says why it has nothing and can be asked again: the answer or the failure for one key, busy while a retry is out. Also the one home of the failed reads that run again when the server is back, for Home and Inventory.
 - `app/src/useSearch.ts` — GET /search behind a debounce, with an out-of-order guard so a slow early answer cannot overwrite a fast later one; and `useQueryFilter`, a list the browser holds narrowed by the one matcher in `kit/match.ts`.
   - Decisions: `D13`, `D5`
 - `app/src/writeLine.ts` — The page's write line: one line per screen, at module level, that sends a screen's writes in the order they were pressed and one at a time. `queueWrite` takes a write and returns a job; `isQueued` and `cancel` act on a write still waiting; `writeOut` names the write now out; `writesInLine` counts the unanswered; `writesAnswered` counts the answered; `lineDrained` settles when a line is empty; `sayQueued` is the words beside a press that waits. The Orders walk, Inventory and Review each hold a line.
