@@ -12,7 +12,6 @@ import type {
   QueueSnapshot,
   RetireReason,
   RetireResult,
-  ServerStatus,
   StandDownReason,
   StandDownResult,
   CardAim,
@@ -86,6 +85,7 @@ import { RunsContent, boxInHash, perCardRate, runInHash, stateInHash } from './R
 import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
 import { usePhotoWidth } from './cardCrop'
+import { useRead } from './useRead'
 import { money } from './money'
 import { count as nounCount } from './kit/dataRules'
 import { clockTime, sinceText } from './dates'
@@ -951,31 +951,17 @@ export function ReviewQueue() {
    * read or wait for a release. The band's press sends none of the held ones. `/status`'s `captured`
    * is only the cheap gate on whether to ask at all. Nothing here is the composer's preflight, which
    * decodes every waiting photograph and takes about a minute over five hundred cards. */
-  const [status, setStatus] = useState<ServerStatus | null>(null)
+  /* The shell's last answer on a visit; a read after this screen's own write is fresh. A re-read that fails keeps the
+     answer before it. */
+  const statusRead = useRead(() => (reloads === 0 ? getRecentStatus() : getStatus()))
+  const status = statusRead.data
+  /** `/status` has answered, either way: a failed read must not hold the strip's frame forever. */
+  const statusDone = !statusRead.loading
   const [pending, setPending] = useState<readonly string[]>([])
   /* A REFUSAL TO COUNT IS SAID IN THE STRIP'S OWN PLACE, never a silent empty list. */
   const [pendingFailure, setPendingFailure] = useState<Failure | null>(null)
-  /* THE COUNT HAS BEEN ANSWERED (D313): until it is, the strip's frame is held, hidden, at its
-     loaded size, so the answer fills it and moves nothing. */
-  /** `/status` has answered, either way: a failed read must not hold the strip's frame forever. */
-  const [statusDone, setStatusDone] = useState(false)
-  /** The per-card rate. `undefined` until the run list answers, so the band prices nothing before then. */
-  const [rate, setRate] = useState<number | null | undefined>(undefined)
-  useEffect(() => {
-    let live = true
-    /* The shell's last answer on a visit; a read after this screen's own write is fresh. */
-    void (reloads === 0 ? getRecentStatus() : getStatus())
-      .then((answer) => {
-        if (live) setStatus(answer)
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (live) setStatusDone(true)
-      })
-    return () => {
-      live = false
-    }
-  }, [reloads])
+  /** Try Again presses on the waiting list. */
+  const [countTry, setCountTry] = useState(0)
   /* THE HANDOFF IS READ AGAIN EVERY TIME THE STRIP COULD HAVE GONE STALE, not only on a reload:
      `sessionStorage` fires no event inside its own tab, and the Runs sheet is where the handoff
      changes (picking another start drops it). So it is read on each reload, and again whenever
@@ -1009,7 +995,7 @@ export function ReviewQueue() {
     return () => {
       live = false
     }
-  }, [ask, carried, reloads, statusDone])
+  }, [ask, carried, reloads, statusDone, countTry])
   const captured = pending.length
 
   /* "IDENTIFY NOW" (the owner's ruling, 2026-09-25): the paid run at once, with no pre-check and
@@ -1061,23 +1047,36 @@ export function ReviewQueue() {
   }, [openRuns])
 
   /* The run list is read only when there is a strip to price: a store with nothing waiting
-     pays for no second read. */
-  const waiting = captured > 0
+     pays for no second read. A count that failed does not say that nothing waits, since a sitting
+     or a handoff names its own cards. */
+  const statusUnread = statusRead.failure !== null && status === null
+  const priced = captured > 0 || statusUnread || pendingFailure !== null
+  const runsRead = useRead(getRuns, '', priced)
+  /* The per-card rate. `undefined` until the run list answers, so the band prices nothing before then. A list that
+     cannot be read gives no rate: the band then takes the free check's figure. */
+  const rate = useMemo(
+    () => (runsRead.data !== null ? perCardRate(runsRead.data) : runsRead.failure === null ? undefined : null),
+    [runsRead.data, runsRead.failure],
+  )
+  const retryStatus = statusRead.retry
+  const retryRuns = runsRead.retry
   useEffect(() => {
-    if (!waiting) return
-    let live = true
-    void getRuns()
-      .then((runs) => {
-        if (live) setRate(perCardRate(runs))
-      })
-      /* A list that cannot be read gives no rate: the band then takes the free check's figure. */
-      .catch(() => {
-        if (live) setRate((held) => held ?? null)
-      })
-    return () => {
-      live = false
-    }
-  }, [waiting, reloads])
+    if (reloads === 0) return
+    retryStatus()
+    retryRuns()
+  }, [reloads, retryStatus, retryRuns])
+
+  /* What this screen could not read for the band. The band says it, since only the band knows its scope. */
+  const bandUnread = {
+    count: statusUnread || pendingFailure !== null,
+    cost: priced && runsRead.failure !== null && runsRead.data === null,
+    busy: statusRead.busy || runsRead.busy,
+    onRetry: () => {
+      if (statusRead.failure !== null) retryStatus()
+      if (runsRead.failure !== null) retryRuns()
+      if (pendingFailure !== null) setCountTry((n) => n + 1)
+    },
+  }
 
   useEffect(() => {
     let live = true
@@ -1924,6 +1923,7 @@ export function ReviewQueue() {
         waiting={pending}
         reviewKeys={rows === null ? null : rows.filter((row) => row.queue === 'review').map((row) => `${row.entry.box}/${row.entry.index}`)}
         rate={rate}
+        unread={bandUnread}
         busy={spendBusy}
         carried={carried === null ? null : carried.keys}
         onRead={identifyNow}
@@ -2331,7 +2331,7 @@ function GroupConfirm({
             absent.has(row.key) ? (
               <span className="review-group-absent">
                 <Icon name="image" size={18} />
-                no photo
+                {absent.has(row.key) ? 'photo did not load' : 'no photo'}
               </span>
             ) : (
               <img

@@ -1054,6 +1054,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--bn-1-5);
+  text-align: center;
   border-radius: var(--bn-r);
   border: 1px dashed var(--bn-ink-3);
   color: var(--rv-well-ink);

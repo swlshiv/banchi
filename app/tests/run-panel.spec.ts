@@ -3413,6 +3413,54 @@ test('choosing the whole category sends it, rather than only redrawing the sente
   expect(sent?.body).toMatchObject({ scope: 'category' })
 })
 
+/* `GET /tcg/sets` answers 200 with no set and a reason when TCGplayer cannot be read, and a request can get no
+ * answer at all. Neither is a game with no sets. */
+const SETS_ANSWER = { game: 'riftbound', sets: [{ name: 'Origins', id: '24344' }], aliases: {}, reason: null, message: null }
+
+async function openTickedSets(page: Page, first: (route: Route) => Promise<void>): Promise<{ recover: () => void }> {
+  let down = true
+  await open(page)
+  await page.route(/\/tcg\/sets\?/, (route) =>
+    down ? first(route) : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(SETS_ANSWER) }),
+  )
+  await openRun(page)
+  await openJoinOptions(page)
+  await page.getByRole('button', { name: 'Only the sets you tick' }).click()
+  return { recover: () => void (down = false) }
+}
+
+for (const failure of [
+  {
+    name: 'TCGplayer could not be reached',
+    answer: (route: Route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ game: 'riftbound', sets: [], reason: 'tcg_unreachable', message: 'TCGplayer could not be reached.' }) }),
+  },
+  { name: 'the request got no answer', answer: (route: Route) => route.abort('failed') },
+]) {
+  test(`a set list that could not be read is said, with Try Again: ${failure.name}`, async ({ page }) => {
+    const sets = await openTickedSets(page, failure.answer)
+    const options = page.locator('.runs-options')
+    const retry = options.getByRole('button', { name: /try again/i })
+    await expect(retry, 'a set list that was not read offers no Try Again').toBeVisible()
+    await expect(options, 'a set list that was not read blames the sign-in').not.toContainText(/sign in/i)
+    sets.recover()
+    await retry.click()
+    await expect(options.getByRole('checkbox', { name: 'Origins' }), 'Try Again did not draw the sets').toBeVisible()
+  })
+}
+
+test('a set list that answers with no set is not called unread', async ({ page }) => {
+  const answered = page.waitForResponse(/\/tcg\/sets\?/)
+  await openTickedSets(page, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SETS_ANSWER, sets: [] }) }),
+  )
+  await answered
+  const options = page.locator('.runs-options')
+  await expect(options.locator('.run-scope-sets')).toBeVisible()
+  await expect(options.getByRole('button', { name: /try again/i }), 'an answered list of no set offers a retry').toHaveCount(0)
+  await expect(options, 'an answered list of no set is called unread').not.toContainText(/could not/i)
+})
+
 test('the routing lever reaches join', async ({ page }) => {
   const wire = await open(page)
   await openRun(page)

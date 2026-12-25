@@ -3,6 +3,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -88,7 +89,7 @@ import { FLAT_KEY, subThresholdSkus } from './readiness'
 import { isWithheld, rowShare, runChip } from './standing'
 import { TrendCell, type KeptTrend, type TrendRead } from './PriceTrend'
 import { PricesAsOf, asOfOf, usePricesRefresh } from './PricesAsOf'
-import { afterWrite, corpusKind, sendKind, useRereadOnWrite, type WriteKind } from './afterWrite'
+import { afterWrite, corpusKind, rereadNow, sendKind, useRereadOnWrite, type WriteKind } from './afterWrite'
 import { ClearPrices } from './ClearPrices'
 import { runBoxLabel } from './runScope'
 import {
@@ -104,7 +105,7 @@ import { forSale, soldSince } from './cardState'
 import { useCardCropWhenSeen } from './cardCrop'
 import { readUpload } from './csvUpload'
 import { absoluteDate, calendarDays, clockTime, relativeDate, stampDay } from './dates'
-import { moneyField } from './money'
+import { moneyField, moneyGrouped } from './money'
 import {
   Button,
   cropStyle,
@@ -117,6 +118,7 @@ import {
   Loading,
   Location,
   Money,
+  MONEY_CLASS,
   Notice,
   SettingsTrouble,
   Page,
@@ -134,6 +136,7 @@ import {
   SortHeader,
   Tile,
   countFacets,
+  countText,
   filterRows,
   matchQuery,
   didYouMean,
@@ -143,6 +146,7 @@ import {
   useUndoHotkey,
   useScreenKeys,
   useViewParam,
+  SaidRegion,
 } from './kit'
 import type { FilterFacet, SortOption, SortValue } from './kit'
 import { dismissToast, toast } from './kit/toast'
@@ -151,10 +155,11 @@ import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { count } from './kit/dataRules'
-import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs } from './SendCard'
+import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, type PricesRead } from './SendCard'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
+import { useRead } from './useRead'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
 
 /* #/pricing — THE HAND-PRICING WORKLIST (D86), REBUILT TO THE OWNER'S RE-INTERVIEW (D277).
@@ -336,13 +341,15 @@ function runOverride(book: PricingCorpus | null, run: string | null): SubAnswer 
   return undefined
 }
 
-/** Every floor a corpus writes, the store's and each run's own, as one comparable string. */
-function floorsOf(book: PricingCorpus | null): string {
+/** Every floor and rule a corpus writes, the store's and each run's own, as one comparable string. The server
+ *  works a row's presets, `rule_price` and live suggestion out from these. */
+function figureInputsOf(book: PricingCorpus | null): string {
+  const inputs = (policy: Record<string, unknown> | undefined) => [writtenCut(policy), policy?.['rule'] ?? null, policy?.['basis'] ?? null]
   const own = Object.entries(book?.policy?.per_run ?? {})
-    .map(([name, policy]) => [name, writtenCut(policy)] as const)
-    .filter(([, figure]) => figure !== null)
+    .map(([name, policy]) => [name, inputs(policy)] as const)
+    .filter(([, figures]) => figures.some((figure) => figure !== null))
     .sort(([a], [b]) => a.localeCompare(b))
-  return JSON.stringify([writtenCut(book?.policy), own])
+  return JSON.stringify([inputs(book?.policy), own])
 }
 
 /** The held cards a corpus names, as one key: a save that moves it changes which take-offs are owed. */
@@ -964,14 +971,21 @@ function markdownCap(asked: Record<string, unknown> | undefined): number | null 
 /* ============================================================================== the screen */
 
 export function Pricing() {
-  const [runs, setRuns] = useState<readonly RunSummary[]>([])
+  /* The batch list names the batch where the run's own page has not answered. */
+  const runsRead = useRead(getRuns)
+  const runs = useMemo<readonly RunSummary[]>(() => runsRead.data ?? [], [runsRead.data])
   /** Which runs the worklist is over; EMPTY means "whatever still has work in it" (D86, D156). */
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(runsInHash()))
   const [work, setWork] = useState<PricingWorklist | null>(null)
   /** WHICH LOAD THE ROWS ARE FROM. Only `load` moves it, never a write's re-read, so what is taken once per load keys on it. */
   const [landed, setLanded] = useState(0)
-  /** SKU -> presets read again since `work` was loaded (`rereadTicks`): the server's figures at the floor in force. */
-  const [repriced, setRepriced] = useState<ReadonlyMap<string, PricingSku['presets']> | null>(null)
+  /** SKU -> presets and `rule_price` read again since `work` was loaded (`rereadTicks`): the server's figures at the floor and rule in force. */
+  const [repriced, setRepriced] = useState<ReadonlyMap<string, Pick<PricingSku, 'presets' | 'rule_price'>> | null>(null)
+  /** WHETHER THE DRAWN FIGURES ARE AT THE SAVED RULE AND FLOOR: `reading` from a save that moves one until the rows are
+   *  read again, `unread` when that read failed. The send is off while it is not `read`. */
+  const [pricesRead, setPricesRead] = useState<PricesRead>('read')
+  /** The saves that move a rule or a floor, sent and answered. A read is current only when it began after the last answered. */
+  const figureSaves = useRef({ sent: 0, answered: 0 })
   /** THE MARKDOWN STAMP ON THE HASH, and the table it names (D103). Null is the one list, which reads no
    *  mark-down table: every live row draws from the worklist itself. */
   const [hashStamp, setStamp] = useState<string | null>(() => markdownInHash())
@@ -1163,21 +1177,6 @@ export function Pricing() {
   /* THE LINK OPENS WHAT ITS LABEL COUNTED (UX-078): no run is picked for the visitor. The old
      demo auto-pick existed because the drawer and the trends were per-run; the product view reads
      by SKU and the trends ask each row's own run, so the whole worklist works. */
-  useEffect(() => {
-    let live = true
-    void (async () => {
-      try {
-        const rows = await getRuns()
-        if (live) setRuns(rows)
-      } catch (err) {
-        if (live) setFailure(describeFailure(err))
-      }
-    })()
-    return () => {
-      live = false
-    }
-  }, [])
-
   /* THE LIST OF READS: a read opened by its stamp asks for it here; the one list takes it with its
      own load, so the newest read arrives with the worklist. */
   const [markdowns, setMarkdowns] = useState<readonly MarkdownSummary[] | null>(null)
@@ -1203,6 +1202,7 @@ export function Pricing() {
     loadWalk.current += 1
     const mine = loadWalk.current
     setLoading(true)
+    const answeredSaves = figureSaves.current.answered
     try {
       const [worked, readTable, held] = await Promise.all([
         markdown === null ? getPricingWorklist([...wanted].sort()) : getPricingWorklist([...wanted].sort()).catch(() => null),
@@ -1227,6 +1227,7 @@ export function Pricing() {
       setWork(answer)
       setLanded(mine)
       setRepriced(null)
+      if (answeredSaves === figureSaves.current.sent) setPricesRead('read')
       setSheet(table)
       setSheetFor(markdown)
       setBook(held.corpus)
@@ -1293,8 +1294,8 @@ export function Pricing() {
   groupAtLoadNow.current = groupAtLoad
 
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
-   *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed), each row's presets and each live
-   *  listing's suggestion (the server floors both, so a floor saved here moves them), laid on the rows held. It adds and
+   *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed), each row's presets and `rule_price` and
+   *  each live listing's suggestion (a floor or a rule saved here moves them), laid on the rows held. It adds and
    *  drops no row (D313): each stays in the group and the order the load gave it (`Arrival`), and none gains or loses its reason
    *  line. So a listing the load filed at the rule stays as it was until the next load, and one whose
    *  suggestion is gone keeps its line with a sentence that says so. It leaves the answers, the undo stack and a
@@ -1303,11 +1304,19 @@ export function Pricing() {
     /* A READ OPENED BY ITS STAMP HAS NO TICKS TO LAY, but a write that may have gone live still reads the worklist (`other`). */
     if ((readView && kind !== 'other') || (kind !== 'tick' && kind !== 'other')) return
     const walk = loadWalk.current
-    const fresh = await getPricingWorklist([...picked].sort())
-    /* THE FRESH PRESETS LIE OVER THE ROWS. Nothing is laid where no figure differs, or over a newer load. */
-    const drawnNow = new Map(latestRows.current.map((one) => [one.sku, one.presets]))
-    const presetsMoved = fresh.skus.some((one) => drawnNow.has(one.sku) && JSON.stringify(drawnNow.get(one.sku)) !== JSON.stringify(one.presets))
-    if (presetsMoved && walk === loadWalk.current) setRepriced(new Map(fresh.skus.map((one) => [one.sku, one.presets])))
+    const answeredSaves = figureSaves.current.answered
+    /* Only a read of all of it, begun after the last such save answered, says whether the figures are current. */
+    const figuresCurrent = () => kind === 'other' && answeredSaves === figureSaves.current.sent && walk === loadWalk.current
+    const fresh = await getPricingWorklist([...picked].sort()).catch((err: unknown) => {
+      if (figuresCurrent()) setPricesRead((was) => (was === 'read' ? was : 'unread'))
+      throw err
+    })
+    if (figuresCurrent()) setPricesRead('read')
+    /* THE FRESH FIGURES LIE OVER THE ROWS. Nothing is laid where no figure differs, or over a newer load. */
+    const figuresOf = (one: Pick<PricingSku, 'presets' | 'rule_price'>) => JSON.stringify([one.presets, one.rule_price])
+    const drawnNow = new Map(latestRows.current.map((one) => [one.sku, figuresOf(one)]))
+    const figuresMoved = fresh.skus.some((one) => drawnNow.has(one.sku) && drawnNow.get(one.sku) !== figuresOf(one))
+    if (figuresMoved && walk === loadWalk.current) setRepriced(new Map(fresh.skus.map((one) => [one.sku, one])))
     const readNow = new Map((fresh.live ?? []).map((one) => [one.sku, one]))
     /* A TICK PRESS MOVES NO SUGGESTION, so its read lays the tick alone. Nor do a suggestion's figures lie over a newer load. */
     const figuresRead = kind === 'other' && walk === loadWalk.current
@@ -1328,20 +1337,26 @@ export function Pricing() {
     }
     const heldNow = new Map(fresh.skus.map((one) => [one.sku, one.listing?.held_copies]))
     const heldMoved = (one: MergedSku) => one.listing !== null && heldNow.has(one.sku) && heldNow.get(one.sku) !== one.listing.held_copies
+    /* A SEND PUTS A CARD HELD FOR A DISPUTED READ IN REVIEW, even one that is refused: the row's next step changes. */
+    const freshBy = new Map(fresh.skus.map((one) => [one.sku, one]))
+    const queuedNow = (one: MergedSku) => one.held_to_queue === true && freshBy.get(one.sku)?.held_to_queue === false
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival nor the stored holds, which key
        on the load (`loadKey`), so no row moves (D313). */
     setWork((held) => {
       if (held === null) return held
       const live = held.live?.map(laid)
       const listings = live !== undefined && live.some((one, at) => one !== held.live?.[at])
-      const copies = held.skus.some(heldMoved)
+      const copies = held.skus.some((one) => heldMoved(one) || queuedNow(one))
       if (!listings && !copies) return held
+      const relaid = (one: MergedSku): MergedSku => {
+        const counted = heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one
+        const next = freshBy.get(one.sku)
+        return queuedNow(one) ? { ...counted, held_to_queue: false, nothing_to_add: next?.nothing_to_add ?? null, held_for_read: next?.held_for_read ?? null, held_for_read_copies: next?.held_for_read_copies } : counted
+      }
       return {
         ...held,
         ...(listings ? { live } : {}),
-        ...(copies
-          ? { skus: held.skus.map((one) => (heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one)) }
-          : {}),
+        ...(copies ? { skus: held.skus.map(relaid) } : {}),
       }
     })
   }, [readView, picked])
@@ -1483,8 +1498,15 @@ export function Pricing() {
     const sent = book
     inFlight.current = true
     setSaving(true)
-    /* A SAVE THAT MOVES A FLOOR MOVES THE PRESETS TOO, which the server floors: that one reads the rows as well (`other`). */
-    const floorMoved = floorsOf(sent) !== floorsOf(savedBook.current)
+    /* A SAVE THAT MOVES A FLOOR OR A RULE MOVES THE SERVER'S FIGURES TOO: that one reads the rows as well (`other`). */
+    /* A save that failed may still have been written, so the save after it is measured against that one too. */
+    const inputs = figureInputsOf(sent)
+    const figuresMoved =
+      inputs !== figureInputsOf(savedBook.current) || (failedBook.current !== null && inputs !== figureInputsOf(failedBook.current))
+    if (figuresMoved) {
+      figureSaves.current.sent += 1
+      setPricesRead('reading')
+    }
     /* A SAVE THAT HOLDS OR RELEASES A CARD MOVES THE TAKE-OFFS OWED, so the send card reads them again. */
     const holdsMoved = holdsOf(sent) !== holdsOf(savedBook.current)
     void (async () => {
@@ -1492,10 +1514,14 @@ export function Pricing() {
         /* THE PRICES ARE READ AGAIN WHATEVER THE SAVE CAME TO (`afterWrite`, D73): a save the server failed may still have been written. */
         /* THE RECEIPT IS TAKEN INSIDE THE WRITE, so the re-read it starts is the one that follows the receipt (`refreshCorpus`). */
         await afterWrite(async () => {
-          const answer = await putPricingCorpus(sent, revision.current)
-          takeRevision(answer.revision)
-          return answer
-        }, floorMoved ? 'other' : corpusKind)
+          try {
+            const answer = await putPricingCorpus(sent, revision.current)
+            takeRevision(answer.revision)
+            return answer
+          } finally {
+            if (figuresMoved) figureSaves.current.answered += 1
+          }
+        }, figuresMoved ? 'other' : corpusKind)
         savedBook.current = sent
         failedBook.current = null
         setSaveFailure(null)
@@ -1524,6 +1550,9 @@ export function Pricing() {
   useLeaveWarning(dirty || saving)
 
   const queued = run === null ? 0 : (work?.runs[0]?.in_review ?? 0)
+  /* The worklist gives that count, so a worklist with no answer is the screen's own failure. One that answers with the
+     store unread carries no count, and that is said rather than drawn as none waiting. */
+  const queuedUnread = run !== null && work !== null && work.runs[0]?.in_review === undefined
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
@@ -1682,15 +1711,20 @@ export function Pricing() {
   }, [sheet])
 
   /* THE LIST IS PARTITIONED AT THE FLOOR THIS SCREEN IS SHOWING, and the Live lens filter
-     composes with it (D103). */
+     composes with it (D103). A run row's `rule_price` is the figure at the rule in force: a preset's column the
+     moment it is pressed, else the server's last read. */
   const partitioned = useMemo(
     () =>
       (table ?? []).map((sku) => {
         const bucket = source.repartition ? bucketAt(sku, cut) : sku.bucket
-        const presets = (source.proposes ? repriced?.get(sku.sku) : undefined) ?? sku.presets
-        return bucket === sku.bucket && presets === sku.presets ? sku : { ...sku, bucket, presets }
+        if (!source.proposes) return bucket === sku.bucket ? sku : { ...sku, bucket }
+        const read = repriced?.get(sku.sku) ?? sku
+        const presets = read.presets
+        const preset = PRESETS.find((p) => p.rule === doc?.rule && p.basis === doc?.basis)
+        const rule_price = bucket === 'no_market_data' ? null : preset !== undefined && preset.key in presets ? (presets[preset.key] ?? null) : read.rule_price
+        return bucket === sku.bucket && presets === sku.presets && rule_price === sku.rule_price ? sku : { ...sku, bucket, presets, rule_price }
       }),
-    [table, cut, source.repartition, source.proposes, repriced],
+    [table, cut, source.repartition, source.proposes, repriced, doc],
   )
   const sealedOf = useMemo(() => {
     const by = new Map<string, boolean>()
@@ -1864,37 +1898,25 @@ export function Pricing() {
      accident). It is held out of the send as a quantity of 0, the way a typed 0 is, until the owner ticks it or
      types a price. A copy with no price to send is not waiting on a tick: it waits on a price. */
   const tickableWith = useCallback(
-    (row: PricingSku, standing: unknown): boolean => {
+    (row: PricingSku, standing: unknown, kept = false): boolean => {
       if (!canTick(row)) return false
       if (isWithheld(standing) || typeof standing === 'string' || source.locked(row.sku) !== null) return false
-      return !rowShare(row, standing).needsPrice
+      return !rowShare(row, standing, kept).needsPrice
     },
     [canTick, source],
   )
   const tickableFresh = useCallback((row: PricingSku): boolean => tickableWith(row, answerFor(row)), [tickableWith, answerFor])
-  /** The rule's per-SKU figure, where this screen has one honestly: a preset ships a column; a
-   *  custom rule does not, so the field is left empty and the send prices it (D54). */
-  const ruleFigure = useCallback(
-    (sku: PricingSku): string => {
-      const match = PRESETS.find((p) => p.rule === doc?.rule && p.basis === doc?.basis)
-      if (match !== undefined) return sku.presets[match.key] ?? ''
-      if (typeof doc?.rule !== 'string') return sku.rule_price ?? ''
-      return ''
-    },
-    [doc],
-  )
-
   const suggestionFor = useCallback(
     (sku: PricingSku): string => {
       const one = listed.get(sku.sku)
       if (one !== undefined) return moneyField(one.price) ?? ''
-      return sku.bucket === 'sub_threshold' ? cut : ruleFigure(sku)
+      return sku.bucket === 'sub_threshold' ? cut : (sku.rule_price ?? '')
     },
-    [cut, ruleFigure, listed],
+    [cut, listed],
   )
 
-  /* A NEW COPY'S TICK APPROVES THE FIGURE DRAWN ON ITS ROW, and lapses with it. Where the screen has no figure (a custom
-     rule), it approves what the row shows in its place. */
+  /* A NEW COPY'S TICK APPROVES THE FIGURE DRAWN ON ITS ROW, and lapses with it. Where the screen has no figure (the
+     rule has nothing to start from), it approves what the row shows in its place. */
   const tickFigure = useCallback(
     (row: PricingSku): string => suggestionFor(row) || `${doc?.rule} ${doc?.basis} ${row.snap.market} ${row.snap.low}`,
     [suggestionFor, doc],
@@ -1921,14 +1943,17 @@ export function Pricing() {
       if (readView || source.kind !== 'run' || listed.has(row.sku) || row.at_cap) return null
       const one = liveBySku.get(row.sku)
       if (one === undefined || one.source !== 'Suggested' || moneyField(one.price) === null) return null
-      if (isWithheld(standing) || source.locked(row.sku) !== null || rowShare(row, standing).needsPrice) return null
+      /* A tick the server keeps, or one pressed this visit, gives a row the rule cannot price its figure. */
+      const pressed = typeof one.ticked === 'boolean' || listedTicks[row.sku] !== undefined
+      if (isWithheld(standing) || source.locked(row.sku) !== null || rowShare(row, standing, pressed).needsPrice) return null
       const own = typeof standing === 'string' ? standing : suggestionFor(row)
       const now = liveOf(row)
       if (now.copies <= 0) return null
-      /* THE SCREEN CAN HAVE NO FIGURE, as under a custom rule. A row takes the suggestion once its box was pressed, so a
-         clear that takes its price leaves the box, the suggested figure and the named move on it, and a reload draws the
-         same. An untick keeps the box, so a second press sends the same price. */
-      if (own === '') return typeof one.ticked === 'boolean' || listedTicks[row.sku] !== undefined ? one : null
+      /* THE SCREEN CAN HAVE NO FIGURE, where the rule has nothing to start from. A custom rule makes a figure for a
+         priced card, as a ready-made one does, and that row follows the rule. A row with no figure takes the suggestion
+         once its box was pressed, so a clear that takes its price leaves the box, the suggested figure and the named move
+         on it, and a reload draws the same. An untick keeps the box, so a second press sends the same price. */
+      if (own === '') return pressed ? one : null
       return tickableWith(row, standing) || (now.price !== null && Number(own) === Number(now.price)) ? one : null
     },
     [readView, source, listed, liveBySku, listedTicks, suggestionFor, tickableWith],
@@ -1993,9 +2018,13 @@ export function Pricing() {
     (row: PricingSku): boolean => tickableFresh(row) && !(offerOf(row) === null ? freshTick(row).on : tickedOf(row.sku)),
     [tickableFresh, offerOf, freshTick, tickedOf],
   )
+  /** `standing.ts:rowShare` for this screen's row: a kept suggestion gives a row the rule cannot price its figure. */
+  const shareOf = useCallback((row: PricingSku, standing: unknown) => rowShare(row, standing, offerPrice(row) !== null), [offerPrice])
+  const owesPrice = useCallback((row: PricingSku): boolean => shareOf(row, answerFor(row)).needsPrice, [shareOf, answerFor])
+  /* A ROW THE RULE CANNOT PRICE IS HELD AT 0 BY NAME, so no copy of it rides the press and the other rows go. */
   const askedFor = useCallback(
-    (row: PricingSku): number | undefined => (waitsForTick(row) ? 0 : askedByHand(row.sku)),
-    [askedByHand, waitsForTick],
+    (row: PricingSku): number | undefined => (waitsForTick(row) || (row.bucket === 'listable' && owesPrice(row)) ? 0 : askedByHand(row.sku)),
+    [askedByHand, waitsForTick, owesPrice],
   )
   /* WHAT THE PRESS SENDS: every drawn row with a figure typed on it, as SKU -> copies. */
   const quantitiesAsked = useCallback((): Record<string, number> => {
@@ -2026,11 +2055,42 @@ export function Pricing() {
         return typed !== null && centsOf(typed) !== centsOf(one.asking) ? 'You' : one.source
       }
       if (typeof standing === 'string') return 'You'
-      if (rowShare(row, standing).needsPrice) return 'No price yet'
+      if (shareOf(row, standing).needsPrice) return 'No price yet'
       return row.bucket === 'sub_threshold' ? 'Floor' : 'Rule'
     },
-    [readView, shownOn, listed, offerPrice],
+    [readView, shownOn, listed, offerPrice, shareOf],
   )
+
+  /* THE ROWS WITH COPIES TO ADD AND NO PRICE, AS THE LOAD FOUND THEM. Each draws its reason line for the whole visit, so
+     a rule press or a typed price adds no line and takes none away (D313). */
+  const unpricedAtLoad = useMemo(
+    () => new Set(book === null ? [] : partitioned.filter((row) => row.add_to_quantity > 0 && owesPrice(row)).map((row) => row.sku)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load
+    [landed, book === null],
+  )
+  /** What an unpriced row lacks, by the rule in force. */
+  const lacks = useCallback(
+    (row: PricingSku): string => (row.bucket !== 'no_market_data' && doc?.basis === 'low' ? 'No lowest listing' : 'No market price'),
+    [doc],
+  )
+  /** The reason line of a row the load found with no price, in place of its other reason. A row offered a
+   *  suggestion keeps the server's reason: its Send box is for that price, so the line says why it is held. */
+  const behindLine = (row: PricingSku): { words: string; tone: 'warn' | 'quiet'; room: string } | null => {
+    if (readView || !unpricedAtLoad.has(row.sku) || offeredAtLoad.has(row.sku)) return null
+    const live = liveOf(row).copies > 0
+    const notSent = live ? 'New copies are not' : 'Not'
+    /* The longest of the lines below: a press moves a row between them, and its line keeps this one's room. */
+    const room = `No lowest listing for your rule. ${notSent} in this send.`
+    if (isWithheld(answerFor(row)) || owesPrice(row)) return { words: `${lacks(row)} for your rule. ${notSent} in this send.`, tone: 'warn', room }
+    /* NO NEW COPY GOES at a typed 0, ticked or not. Only a price the press names still moves the live copies. */
+    if (askedByHand(row.sku) === 0) {
+      const moves = priceChanges.some((change) => change.sku === row.sku)
+      return { words: moves ? 'You set 0 copies to send. Live copies take this price too.' : 'You set 0 copies to send.', tone: 'quiet', room }
+    }
+    if (waitsForTick(row)) return { words: 'Tick it to send it.', tone: 'warn', room }
+    /* A ROW THAT GOES IS NO PROBLEM, so its line is not in the warning color. */
+    return { words: live ? 'Goes with the next send. Live copies take this price too.' : 'Goes with the next send.', tone: 'quiet', room }
+  }
 
   /* THE ARRIVAL, TAKEN ONCE PER LOAD (`Arrival`), over every row, so a chip or a release that draws more finds theirs. */
   useEffect(() => {
@@ -2301,9 +2361,17 @@ export function Pricing() {
       ...(games.length > 1 ? [{ key: 'game', label: 'Game', options: games.map((game) => ({ value: game, label: gameLabel(game) })) }] : []),
       ...(sets.length > 0 ? [{ key: 'set', label: 'Set', options: sets.map((name) => ({ value: name, label: name })) }] : []),
       { key: 'band', label: 'Market price', options: BANDS.map(({ value, label, text }) => ({ value, label, text })) },
+      { key: 'need', label: 'Price', options: [{ value: 'none', label: 'No price yet' }] },
     ]
   }, [rows])
   const [facetPicks, setFacetPicks] = useFacetParams(facetShape)
+  /* "PRICE THEM" SHOWS THE ROWS ITS COUNT NAMED, as they were at the press: a price typed there moves no row (D313). A
+     link that carries the pick and no press shows the rows the load found. */
+  const [needShown, setNeedShown] = useState<ReadonlySet<string> | null>(null)
+  const facetOf = useCallback(
+    (row: MergedSku, key: string): string => (key === 'need' ? ((needShown ?? unpricedAtLoad).has(row.sku) ? 'none' : 'priced') : facetValueOf(row, key)),
+    [needShown, unpricedAtLoad],
+  )
   /** Near name for a search that found nothing: the kit's one browser copy over the list's names (D271). */
   const nearName = useMemo(() => (query.trim() === '' ? null : didYouMean(query, new Set(rows.map((row) => row.name)))), [rows, query])
   const keepRow = useCallback(
@@ -2313,15 +2381,18 @@ export function Pricing() {
       matchQuery(query, { text: [row.name, row.set_name, gameLabel(row.game), row.condition], numbers: [row.row['Number']], skus: [row.sku] }),
     [chipKeeps, filterHeld, answerFor, query],
   )
-  /** The facets, each option counted under the OTHER picks and the search; a band nothing is in is not offered. */
+  /** The facets, each option counted under the OTHER picks and the search; a band nothing is in is not offered, and
+   *  "No price yet" is offered only while it is picked ("Price Them" is its way in). */
   const facets = useMemo(
     () =>
-      countFacets(rows, facetShape, facetPicks, facetValueOf, keepRow).map((facet) =>
-        facet.key === 'band'
-          ? { ...facet, options: facet.options.filter((option) => (option.count ?? 0) > 0 || (facetPicks.band ?? []).includes(option.value)) }
-          : facet,
-      ),
-    [rows, facetShape, facetPicks, keepRow],
+      countFacets(rows, facetShape, facetPicks, facetOf, keepRow)
+        .filter((facet) => facet.key !== 'need' || (facetPicks.need ?? []).length > 0)
+        .map((facet) =>
+          facet.key === 'band'
+            ? { ...facet, options: facet.options.filter((option) => (option.count ?? 0) > 0 || (facetPicks.band ?? []).includes(option.value)) }
+            : facet,
+        ),
+    [rows, facetShape, facetPicks, facetOf, keepRow],
   )
   const filtering = query.trim() !== '' || Object.values(facetPicks).some((values) => values.length > 0) || filterHeld
 
@@ -2343,9 +2414,9 @@ export function Pricing() {
         continue
       }
       if (isHeld) continue
-      /* THE ONE ROW RULE HOME ALSO READS (`standing.ts:rowShare`): a row with no market price
-         and no answer is left out of the send, so it is never among the ready copies (Q3). */
-      const share = rowShare(row, standing)
+      /* THE ONE ROW RULE HOME ALSO READS (`standing.ts:rowShare`): a row with no price and no
+         answer is left out of the send, so it is never among the ready copies (Q3). */
+      const share = shareOf(row, standing)
       if (share.needsPrice) continue
       const asked = askedFor(row)
       if (asked !== undefined) byHand += 1
@@ -2355,11 +2426,13 @@ export function Pricing() {
       outCopies += going
     }
     return { held: heldCount, closed, outRows, outCopies, byHand }
-  }, [rows, answerFor, askedFor])
+  }, [rows, answerFor, askedFor, shareOf])
 
   /* ROWS WITH NO MARKET PRICE AND NO ANSWER: they stay on the list and stay out of a send (Q3,
      D86: a missing price is unknown, not low). Counted off the rows, which is what is drawn. */
-  const needsPrice = rows.filter((row) => rowShare(row, answerFor(row)).needsPrice).length
+  const needsPrice = rows.filter(owesPrice).length
+  /** The rows the send leaves behind for want of a price: each has copies to add. */
+  const behind = rows.filter((row) => row.add_to_quantity > 0 && owesPrice(row))
 
   /* THE MIXED SEND'S PRICE CHANGES (the owner's ruling, 2026-09-24: "Allow mixed"). A row this
      press adds no copy of, already live, whose TYPED price is not the live one. The server
@@ -2436,8 +2509,8 @@ export function Pricing() {
   }, [rows])
 
   /* THE SEND BAR'S FIGURES, as the mockup's `tally` counts them, in whole cents: new copies at their price,
-     live prices that rise or fall, and prices the owner typed. A copy waiting on a tick, a kept-off copy and a
-     copy with no price are not in it. Only the one list has them. */
+     live prices that rise or fall, and new copies at a price the owner typed. A copy waiting on a tick, a kept-off
+     copy and a copy with no price are not in it. Only the one list has them. */
   const figures = useMemo(() => {
     const t = { fresh: 0, freshCents: 0, up: 0, upCents: 0, down: 0, downCents: 0, typed: 0, typedCents: 0 }
     if (source.kind !== 'run' || !oneList) return null
@@ -2445,7 +2518,7 @@ export function Pricing() {
       if (listed.has(row.sku) || row.at_cap) continue
       const standing = answerFor(row)
       if (isWithheld(standing)) continue
-      const share = rowShare(row, standing)
+      const share = shareOf(row, standing)
       if (share.needsPrice) continue
       const asked = askedFor(row)
       const going = asked === undefined ? share.ready : Math.min(asked, share.ready)
@@ -2460,22 +2533,21 @@ export function Pricing() {
         t.freshCents += going * price
       }
     }
+    /* EVERY PRICE CHANGE IS A RISE OR A FALL, typed or suggested, so the parts add up to the headline. One with no
+       live price to compare counts as a rise and adds no dollars. */
     for (const change of [...priceChanges, ...listedChanges]) {
       const price = centsOf(change.price) ?? 0
       const before = centsOf(change.was)
-      if (!('source' in change && change.source === 'suggested') || before === null) {
-        t.typed += 1
-        t.typedCents += price
-      } else if (price > before) {
-        t.up += 1
-        t.upCents += price - before
-      } else if (price < before) {
+      if (before !== null && price < before) {
         t.down += 1
         t.downCents += before - price
+      } else {
+        t.up += 1
+        if (before !== null) t.upCents += price - before
       }
     }
-    return { ...t, units: t.fresh + t.up + t.down + t.typed }
-  }, [source.kind, oneList, listed, rows, answerFor, offerPrice, askedFor, suggestionFor, priceChanges, listedChanges])
+    return { ...t, copies: t.fresh + t.typed, changes: t.up + t.down }
+  }, [source.kind, oneList, listed, rows, answerFor, offerPrice, askedFor, shareOf, suggestionFor, priceChanges, listedChanges])
 
   /* THE LIVE COPIES A LISTING ROW MOVES (the owner's ruling, round 7): a new copy of a card
      already live carries the stored price, and the live copies move with it. */
@@ -2523,7 +2595,7 @@ export function Pricing() {
      re-partition cannot add one, but a reload race could) goes last rather than vanishing. */
   const drawn = useMemo(() => {
     const order = arrival?.order ?? new Map<string, number>()
-    const shown = filterRows(rows, facetShape, facetPicks, facetValueOf, keepRow)
+    const shown = filterRows(rows, facetShape, facetPicks, facetOf, keepRow)
     const place = (row: MergedSku) => order.get(row.sku) ?? Number.MAX_SAFE_INTEGER
     /* A SORT ORDERS WITHIN EACH GROUP, never across them: the rows that need the owner stay on top
        (D277). A row with no market price goes last in both directions; ties keep arrival order. */
@@ -2554,7 +2626,9 @@ export function Pricing() {
     const kept: MergedSku[] = []
     const closed = new Map<string, MergedSku[]>()
     for (const row of sorted) {
-      const why = listed.has(row.sku) ? null : groupOf(row)
+      /* A KEPT-OFF ROW IS UNDER NO "ANSWER IT IN REVIEW" HEADING: no answer there sends it. */
+      const keptForRead = keptAtLoad.has(row.sku) && (row.held_for_read_copies ?? 0) > 0
+      const why = listed.has(row.sku) || keptForRead ? null : groupOf(row)
       if (why !== null) {
         const group = closed.get(why)
         if (group === undefined) closed.set(why, [row])
@@ -2582,7 +2656,7 @@ export function Pricing() {
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
     for (const [why, group] of closed) groups.push({ head: why, rows: group })
     return groups
-  }, [arrival, rows, facetShape, facetPicks, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad])
+  }, [arrival, rows, facetShape, facetPicks, facetOf, keepRow, sort, saved, askingAtSort, filterHeld, answerFor, keptAtLoad, listed, offeredAtLoad, liveBySku, groupAtLoad])
 
   const order = useMemo(() => drawn.flatMap((group) => group.rows.map((row) => row.sku)), [drawn])
 
@@ -2819,8 +2893,7 @@ export function Pricing() {
   }, [cut, cheapRows, writeBulk])
 
   /** THE CUSTOM RULE, WRITTEN THE WAY A PRESET IS: `policy.rule` and `policy.basis`, no override.
-   *  The untyped fields go empty: a per-SKU figure under a custom rule would be the last join's
-   *  price wearing this rule's label (D54). The send prices them. */
+   *  The untyped fields take the server's figure at the new rule when the save is read again (`rereadTicks`). */
   const applyCustom = useCallback(
     (draft: CustomRule) => {
       const bad = badPercent(draft.kind, draft.pct)
@@ -2837,16 +2910,9 @@ export function Pricing() {
         `${customSays(draft)}.`,
       )
       setBook((current) => (current === null ? current : { ...current, policy: { ...current.policy, rule, basis: draft.basis } }))
-      for (const row of copyRows) {
-        if (row.bucket === 'sub_threshold' || fieldFollows(row.sku) || priceAnswer(row) !== undefined) continue
-        const input = inputs.current.get(row.sku)
-        if (!input || input.value === '') continue
-        input.value = ''
-        flash(input)
-      }
       setNote(null)
     },
-    [doc, copyRows, priceAnswer, book, recordUndo, fieldFollows],
+    [doc, book, recordUndo],
   )
 
   /** Reverses one entry, whichever kind it is — shared by `undoLast` (`U`, the toolbar) and
@@ -2874,12 +2940,13 @@ export function Pricing() {
         setPressedCustom(false)
         setCustomBad(null)
         setCustomDraft(parseCustomRule(top.before.rule, top.before.basis) ?? { kind: 'undercut', pct: '', basis: 'market' })
-        /* The unanswered fields show the rule's figure, so they go back to the old rule's. */
+        /* The unanswered fields show the rule's figure, so they go back to the old rule's: a preset's column at once,
+           a custom rule's when the save is read again. */
         const was = PRESETS.find((p) => p.rule === top.before.rule && p.basis === top.before.basis)
         for (const row of copyRows) {
           const input = inputs.current.get(row.sku)
-          if (!input || fieldFollows(row.sku) || priceAnswer(row) !== undefined || row.bucket === 'sub_threshold') continue
-          const next = was === undefined ? '' : (row.presets[was.key] ?? '')
+          if (was === undefined || !input || fieldFollows(row.sku) || priceAnswer(row) !== undefined || row.bucket === 'sub_threshold') continue
+          const next = row.presets[was.key] ?? ''
           if (input.value !== next) {
             input.value = next
             flash(input)
@@ -2958,19 +3025,18 @@ export function Pricing() {
   const undoByIdRef = useRef(undoById)
   undoByIdRef.current = undoById
 
-  /* AN UNANSWERED FIELD FOLLOWS THE FLOOR on a run: the field shows what the send will write. A cheap row shows the floor.
-     Another row under a ready-made rule, and a listing with no run row under any rule, follows only when its figure moves,
-     so a field the owner cleared stays clear until then. A row of `fieldFollows` is the next effect's alone. */
+  /* AN UNANSWERED FIELD FOLLOWS THE FLOOR AND THE RULE on a run: the field shows what the send will write. A cheap row shows
+     the floor. Another row, and a listing with no run row, follows only when its figure moves, so a field the owner cleared
+     stays clear until then. A row of `fieldFollows` is the next effect's alone. */
   const figureSeen = useRef(new Map<string, string>())
   useEffect(() => {
     if (!source.proposes) return
-    const readyMade = PRESETS.some((p) => p.rule === doc?.rule && p.basis === doc?.basis)
     for (const row of rows) {
       const figure = suggestionFor(row)
       const was = figureSeen.current.get(row.sku)
       figureSeen.current.set(row.sku, figure)
       const moved = was !== undefined && was !== figure
-      if (listed.has(row.sku) ? !moved : row.bucket !== 'sub_threshold' && !(readyMade && moved)) continue
+      if ((listed.has(row.sku) || row.bucket !== 'sub_threshold') && !moved) continue
       if (fieldFollows(row.sku) || touched.current.has(row.sku)) continue
       const standing = priceAnswer(row)
       if (typeof standing === 'string' || isWithheld(standing)) continue
@@ -2979,7 +3045,7 @@ export function Pricing() {
       input.value = figure
       flash(input)
     }
-  }, [rows, listed, priceAnswer, source, doc, suggestionFor, fieldFollows])
+  }, [rows, listed, priceAnswer, source, suggestionFor, fieldFollows])
 
   /* A FIELD THAT FOLLOWS ITS ROW (`fieldFollows`): a tick, a rule, a clear, a restore or an undo changes what the card
      goes at, and the field shows that. A field being typed in is left alone. */
@@ -3038,12 +3104,12 @@ export function Pricing() {
         if (one.source !== 'Suggested' || one.price === null) return 'It is no longer held. Its live price stays unless you type a new one.'
         return tickedOf(row.sku) ? goes : waits
       }
-      const share = rowShare(row, restored)
-      if (share.needsPrice) return 'It needs a price before it can go out.'
       const asked = askedByHand(row.sku)
       /* AN OFFERED ROW TAKES ITS OFFER BACK when no typed price is put back (`offerOf`), so its tick is the offer's. */
       const offer = !typed && (offeredAtLoad.has(row.sku) || offeredWhenBare.has(row.sku)) ? offerable(row, restored) : null
       const offered = offer !== null && tickedOf(row.sku) ? moneyField(offer.price) : null
+      const share = rowShare(row, restored, offered !== null)
+      if (share.needsPrice) return 'It needs a price before it can go out.'
       /* A tick sends the copies asked for, so it is asked for only when there are any. */
       if (Math.min(asked ?? share.ready, share.ready) > 0) {
         const ticked = offer === null ? freshTick(row).on : offered !== null
@@ -3516,7 +3582,9 @@ export function Pricing() {
 
   const [liveSettings, setLiveSettings] = useState(false)
   const [liveBusy, setLiveBusy] = useState(false)
-  const [liveFailure, setLiveFailure] = useState<Failure | null>(null)
+  const [liveFailure, setLiveFailure] = useState<LiveFailure | null>(null)
+  /* A refusal about the file or the command carries its own sentence, which is its title. */
+  const liveOwnWords = liveFailure !== null && LIVE_OWN_WORDS.has(liveFailure.code)
   /* An expired TCGplayer sign-in stops the live read, and one press answers it (`SignIn.tsx`). */
   const liveExpired = liveFailure !== null && isSignInExpired(liveFailure.code) ? liveFailure : null
   const signIn = useSignIn(liveFailure, liveExpired !== null)
@@ -3541,6 +3609,17 @@ export function Pricing() {
         } else {
           const fetched = await fetchLiveExport()
           answer = await markdownListings(null, { ...options, fetched: fetched.fetched })
+        }
+        /* The command refuses inside a 200, and it made no new read: the sheet stays open and says so. The server has
+           already refused an unreadable file by its own code, so this refusal never blames the file. */
+        if (!answer.ok) {
+          setLiveFailure({
+            kind: 'refusal',
+            code: 'reprice_refused',
+            message: 'The new prices were not worked out, and nothing was written.',
+            said: answer.console,
+          })
+          return
         }
         setLiveSettings(false)
         const list = await getMarkdowns()
@@ -3764,11 +3843,12 @@ export function Pricing() {
 
   /* THE SEND BAR'S THREE TILES (the owner's Preflight pick): where pricing stands before the one
      press, from the same figures the line said. Each link shows the rows its tile counts, so it
-     clears every other filter first (D86: a missing price is unknown). "Price Them" picks the
-     Market price band "No market price", the filter that already names those rows. */
+     clears every other filter first (D86: a missing price is unknown). "Price Them" picks
+     "No price yet" over the rows that owe a price at the press. */
   /* EACH TILE'S ROOM IS ITS LONGEST NOTE (D313), written before any count is known, so a count stands in.
      ponytail: four wide digits; a count past four digits can wrap a note one line past its room. */
   const ROOM_COUNT = '8888'
+  const ROOM_MONEY = '$88,888.88'
   /* THE TILE COUNTS WHAT THE SEND CARRIES: a price on a row that adds copies, plus the price
      changes the press names (`priceChanges`, which owns the rule for a row that adds none). */
   const typedPrices =
@@ -3782,6 +3862,14 @@ export function Pricing() {
     setFilterHeld(held)
     setFacetPicks(picks)
   }
+  const readPricesAgain = () => {
+    setPricesRead('reading')
+    rereadNow()
+  }
+  const priceThem = (owed: readonly PricingSku[]) => {
+    setNeedShown(new Set(owed.map((row) => row.sku)))
+    showRows({ need: ['none'] }, false)
+  }
   const pricedTile = (
     <Tile
       data-tile="priced"
@@ -3792,7 +3880,7 @@ export function Pricing() {
       room={`Price Them ${ROOM_COUNT} typed. ${ROOM_COUNT} typed quantities.`}
     >
       {needsPrice > 0 ? (
-        <Button size="sm" variant="ghost" className="bn-tile-act" onClick={() => showRows({ band: ['none'] }, false)}>
+        <Button size="sm" variant="ghost" className="bn-tile-act" onClick={() => priceThem(rows.filter(owesPrice))}>
           Price Them
         </Button>
       ) : null}{' '}
@@ -3909,27 +3997,56 @@ export function Pricing() {
         {barLoading || figures === null ? null : (
           /* THE FIGURES THE PRESS WILL CARRY, in the mockup's words: copies in all, then each kind with its total. */
           <div className="pricing-figures" role="complementary" aria-label="Send to TCGplayer">
-            {/* A SEND THAT HOLDS NO NEW COPY NEVER SPEAKS OF COPIES: its units are price changes. */}
+            {/* COPIES AND PRICE CHANGES ARE COUNTED APART. A SEND THAT HOLDS NO NEW COPY NEVER SPEAKS OF COPIES. */}
             <p className="pricing-figures-head">
-              {progress.outCopies === 0 && figures.units > 0 ? count(figures.units, 'price change', 'price changes') : count(figures.units, 'copy', 'copies')} ready to send.
+              {[
+                figures.copies > 0 || figures.changes === 0 ? count(figures.copies, 'copy', 'copies') : null,
+                figures.changes > 0 ? count(figures.changes, 'price change', 'price changes') : null,
+              ]
+                .filter((part): part is string => part !== null)
+                .join(' and ')}{' '}
+              ready to send.
             </p>
-            <p className="pricing-figures-parts">
-              <span>
-                <b>{figures.fresh}</b> new, listing for <Money value={figures.freshCents / 100} />
-              </span>
-              <span>
-                <b>{figures.up}</b> {figures.up === 1 ? 'rise' : 'rises'}, up <Money value={figures.upCents / 100} /> in all
-              </span>
-              <span>
-                <b>{figures.down}</b> {figures.down === 1 ? 'fall' : 'falls'}, down <Money value={figures.downCents / 100} /> in all
-              </span>
-              <span>
-                <b>{figures.typed}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
-              </span>
-              <span>
-                <b>{keptOff}</b> kept off TCGplayer, {allForSale > 0 ? `${count(allForSale, 'copy', 'copies')} still for sale` : 'not in this send'}
-              </span>
-            </p>
+            {/* THE LINE KEEPS THE HEIGHT OF ITS LONGEST TEXT (D313) and its parts sit close: an unseen copy of it, every part
+                at its longest, shares the one cell (`.bn-room`). A floor save or a rule press changes the counts, and the list
+                under the bar does not move for it. */}
+            <div className="bn-room">
+              <p className="pricing-figures-parts">
+                <span>
+                  <b>{countText(figures.fresh)}</b> new, listing for <Money value={figures.freshCents / 100} />
+                </span>
+                <span>
+                  <b>{countText(figures.up)}</b> {figures.up === 1 ? 'rise' : 'rises'}, up <Money value={figures.upCents / 100} /> in all
+                </span>
+                <span>
+                  <b>{countText(figures.down)}</b> {figures.down === 1 ? 'fall' : 'falls'}, down <Money value={figures.downCents / 100} /> in all
+                </span>
+                <span>
+                  <b>{countText(figures.typed)}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
+                </span>
+                <span>
+                  <b>{countText(keptOff)}</b> kept off TCGplayer, {allForSale > 0 ? `${count(allForSale, 'copy', 'copies')} still for sale` : 'not in this send'}
+                </span>
+                <span data-tone={behind.length > 0 ? 'warn' : undefined}>
+                  <b>{countText(behind.length)}</b> {behind.length === 1 ? 'card needs' : 'cards need'} a price, not in this send{' '}
+                  <Button size="sm" variant="ghost" className="bn-tile-act" data-off={behind.length === 0 ? 'true' : undefined} onClick={() => priceThem(behind)}>
+                    Price Them
+                  </Button>
+                </span>
+              </p>
+              <div className="pricing-figures-most" aria-hidden="true">
+                {[
+                  `${ROOM_COUNT} new, listing for ${ROOM_MONEY}`,
+                  `${ROOM_COUNT} rises, up ${ROOM_MONEY} in all`,
+                  `${ROOM_COUNT} falls, down ${ROOM_MONEY} in all`,
+                  `${ROOM_COUNT} typed by you, listing for ${ROOM_MONEY}`,
+                  `${ROOM_COUNT} kept off TCGplayer, ${ROOM_COUNT} copies still for sale`,
+                  `${ROOM_COUNT} cards need a price, not in this send Price Them`,
+                ].map((longest) => (
+                  <span key={longest} data-room={longest} />
+                ))}
+              </div>
+            </div>
           </div>
         )}
         {barLoading ? (
@@ -3957,12 +4074,15 @@ export function Pricing() {
             copies={progress.outCopies}
             skus={progress.outRows}
             priceChanges={priceChanges}
-            units={figures?.units}
+            units={figures?.copies}
             listed={listedChanges}
             liveMoves={liveMoves}
             cards={cards}
             carried={carried}
+            heldToQueue={rows.some((row) => row.held_to_queue === true)}
             settled={!dirty && !saving && ticksPending === 0}
+            pricesRead={pricesRead}
+            onReadPrices={readPricesAgain}
             saveFailed={saveFailed}
             saveUnconfirmed={saveUnconfirmed}
             quantities={quantitiesAsked}
@@ -4092,15 +4212,18 @@ export function Pricing() {
         /* A sentence no server wrote is read in the open, with no "What the server said" around it. */
         <Retry
           compact
-          title="Banchi could not read what is live."
+          title={liveOwnWords ? liveFailure.message : 'Banchi could not read what is live.'}
           code={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.code}
-          detail={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
+          detail={liveOwnWords ? liveFailure.said : LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
           busy={liveBusy}
           retryLabel="Try Again"
           onRetry={() => setLiveSettings(true)}
         >
           {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
         </Retry>
+      )}
+      {!queuedUnread ? null : (
+        <Retry compact title="Banchi could not read which cards wait in Review." busy={loading} retryLabel="Try Again" onRetry={pressReload} />
       )}
     </>
   )
@@ -4110,7 +4233,7 @@ export function Pricing() {
      preset's note is said in the sheet that was pressed. So an empty slot would only be a band of
      nothing above the list. */
   const hasStatus =
-    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveFailure !== null
+    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveFailure !== null || queuedUnread
 
   /* ------------------------------------------------------------------------ the empty states */
 
@@ -4154,6 +4277,9 @@ export function Pricing() {
 
   const showList = table !== null
 
+  /* EVERY "WHAT THE SERVER SAID" OF THE BAR IS A REGION THE KEYBOARD SCROLLS: the bar sticks, so page scroll does not move it. */
+  const stuckBar = <SaidRegion.Provider value>{bar}</SaidRegion.Provider>
+
   /* THE OVERLAYS SIT BESIDE THE PAGE, NOT IN IT: `Page` draws `empty` in place of its children,
      and the empty states have presses that open these sheets. */
   return (
@@ -4170,14 +4296,14 @@ export function Pricing() {
         showList || empty === null || !barKept ? (showList ? undefined : empty) : (
           /* A TAKE-OFF OWED, OR A FILE NEVER SAVED, KEEPS THE BAR even with nothing else to send: the empty state sits under it. */
           <div className="pricing-body">
-            {bar}
+            {stuckBar}
             {empty}
           </div>
         )
       }
     >
       <div className="pricing-body" data-live={readView ? 'true' : undefined}>
-        {bar}
+        {stuckBar}
         {/* THE LIST'S OWN LOADING SHAPE SITS UNDER THE BAR, which `Page` would otherwise draw alone. */}
         {barLoading ? <Loading /> : (
         <>
@@ -4298,9 +4424,16 @@ export function Pricing() {
                     standing={standing}
                     unsent={savedOn(sku) !== null}
                     flag={liveFlag(flagOf(sku, standing, source.locked(sku.sku) !== null, cut, own !== undefined), readView || oneList)}
+                    typed={typedHere.has(sku.sku) || listedTyped[sku.sku] !== undefined}
                     suggestion={offered ?? suggestionFor(sku)}
                     fieldKey={offered ?? 'own'}
                     from={fromWord(sku)}
+                    behind={behindLine(sku)}
+                    /* The held rows' own heading already says it, so a row filed under it does not: its copies line counts them. */
+                    heldForRead={!readView && sku.nothing_to_add !== group.head ? (sku.held_for_read ?? null) : null}
+                    heldUnderHead={!readView && sku.nothing_to_add === group.head ? (sku.held_for_read_copies ?? 0) : 0}
+                    load={loadKey}
+                    unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
                     was={!oneList ? undefined : (() => {
                       const one = own ?? offer
                       if (one === undefined) return null
@@ -4324,8 +4457,11 @@ export function Pricing() {
                     listed={(() => {
                       if (own !== undefined) {
                         const ticking = own.source === 'Suggested' && source.locked(sku.sku) === null && !isWithheld(answerFor(sku))
+                        const figure = (savedAtLoad.has(sku.sku) || startsSaved(sku.sku)) && own.source === 'Suggested'
                         return {
-                          reason: (savedAtLoad.has(sku.sku) || startsSaved(sku.sku)) && own.source === 'Suggested' ? <ReasonWithFigure listing={own} /> : own.reason,
+                          reason: figure ? <ReasonWithFigure listing={own} /> : own.reason,
+                          room: roomOf(own, figure),
+                          priceGoes: ticking && tickedOf(sku.sku),
                           tone: own.group === 'needs_you' ? ('warn' as const) : ('quiet' as const),
                           suggested: own.source === 'Suggested',
                           tick: ticking ? { on: tickedOf(sku.sku), onChange: (on: boolean) => pressTick(sku.sku, on) } : null,
@@ -4335,6 +4471,8 @@ export function Pricing() {
                       return {
                         /* A suggestion that a re-read took away has no figure to name (`rereadTicks`). */
                         reason: offer.source === 'Suggested' ? <ReasonWithFigure listing={offer} /> : offer.reason,
+                        room: roomOf(offer, offer.source === 'Suggested'),
+                        priceGoes: offerPrice(sku) !== null,
                         tone: offer.group === 'needs_you' ? ('warn' as const) : ('quiet' as const),
                         suggested: true,
                         /* COPIES THAT WAIT KEEP A TICK, whether or not the suggestion still stands on the row. */
@@ -4504,6 +4642,7 @@ function fieldState(
   standing: unknown,
   asking: string | null | undefined,
   unsent: boolean,
+  unpriced: string | null,
 ): { text: ReactNode; tone: 'quiet' | 'ok' | 'warn'; title?: string } | null {
   if (isWithheld(standing)) {
     // The human label is drawn; the machine string it stands for travels in the title (D86).
@@ -4535,7 +4674,7 @@ function fieldState(
     /* A ROW WITH NO PRICE SAYS SO ONCE, in the From column ("No price yet", `fromWord`), not again under the field. */
     return typeof standing === 'string' ? { text: 'No market price', tone: 'quiet' } : null
   }
-  return null
+  return unpriced === null ? null : { text: unpriced, tone: 'warn' }
 }
 
 /** `door` is the history door that opened the card: the card takes focus and gives it back to the door. */
@@ -4602,6 +4741,100 @@ function ReasonWithFigure({ listing }: { readonly listing: LiveListing }) {
   )
 }
 
+/** Said on a row that holds a copy back while its new price goes. */
+const PRICE_STILL_GOES = 'The price change still goes.'
+
+/** One run of a reason line's words, money in its own face (D221). */
+type Words = { readonly text: string; readonly money?: boolean }
+
+/** The room a listing's line keeps for the longest words a new rule can give it (`reason_room`), with the figure's
+ *  sentence where the line draws one. The figure is as wide as the largest price the listing carries. */
+function roomOf(listing: LiveListing, figure: boolean): readonly Words[] | null {
+  const words = (listing.reason_room ?? '').replace(/\.$/, '')
+  if (words === '') return null
+  if (!figure) return [{ text: `${words}.` }]
+  const widest = Math.max(Number(listing.asking), Number(listing.price), Number(listing.market))
+  return [{ text: `${words}. Suggested ` }, { text: moneyGrouped(widest), money: true }, { text: '.' }]
+}
+
+/** Words drawn unseen, to size a line. CSS writes them, so the line's text holds its own words alone. */
+function ReasonGhost({ words }: { readonly words: readonly Words[] }) {
+  return (
+    <span className="pricing-reason-ghost" aria-hidden="true">
+      {words.map((run, at) => (
+        <span key={at} className={run.money === true ? MONEY_CLASS : undefined} data-words={run.text} />
+      ))}
+    </span>
+  )
+}
+
+/** `value` as the row first drew it at this load. A rule press or a floor save reads figures again, and what sizes a
+ *  row is taken from the load, so none moves for that (D313). The next load takes it again. */
+function useAtLoad<T>(load: string, value: T): T {
+  const [first, setFirst] = useState({ load, value })
+  if (first.load !== load) setFirst({ load, value })
+  return first.load === load ? first.value : value
+}
+
+/** A row's one reason line. A rule press or a floor save reads the words again, and no row under it may move (D313). So
+ *  the line's size is taken at the load: the load's words and `room`, the longest words a press can bring, size it
+ *  unseen, and the current words lie over them. A line the load drew keeps its place when its words go. `load` names the
+ *  load, so the next one takes the size again. */
+function ReasonLine({
+  load,
+  id,
+  tone,
+  room,
+  children,
+}: {
+  readonly load: string
+  readonly id?: string
+  readonly tone: 'warn' | 'quiet'
+  readonly room: readonly Words[]
+  readonly children: ReactNode
+}) {
+  const line = useRef<HTMLSpanElement>(null)
+  const empty = children === null || children === undefined || children === false
+  const [first, setFirst] = useState<{ load: string; words: string; drawn: readonly Words[]; room: readonly Words[] } | null>(null)
+  const [changed, setChanged] = useState<string | null>(null)
+  useLayoutEffect(() => {
+    const words = line.current?.textContent ?? ''
+    if (first?.load !== load) {
+      const drawn = Array.from(line.current?.childNodes ?? [], (node) => ({
+        text: node.textContent ?? '',
+        money: node instanceof Element && node.classList.contains(MONEY_CLASS),
+      }))
+      setFirst({ load, words, drawn, room })
+      setChanged(null)
+    } else setChanged(words === first.words ? null : words)
+    /* THE CUT SHOWS: words that run past the line's size end with an ellipsis at its last line. Only words that
+       overflow by half a line or more are cut, so words that fit are never held to an old line count. */
+    const text = line.current
+    if (text?.parentElement?.dataset['held'] !== undefined) {
+      delete text.dataset['cut']
+      text.style.webkitLineClamp = ''
+      const height = parseFloat(getComputedStyle(text).lineHeight)
+      if (text.scrollHeight - text.clientHeight >= height / 2) {
+        text.dataset['cut'] = 'true'
+        text.style.webkitLineClamp = String(Math.round(text.clientHeight / height) || 1)
+      }
+    }
+    /* `changed` can turn the sized box on, so the cut is read again after it. */
+  }, [changed, children, first, load, room])
+  const held = first?.load === load && first.words !== ''
+  if (empty && !held) return null
+  const sized = held && (changed !== null || first.room.length > 0)
+  return (
+    <span className="pricing-reason" data-tone={tone} id={id} data-held={sized ? 'true' : undefined} title={sized && changed ? changed : undefined}>
+      {sized ? <ReasonGhost words={first.drawn} /> : null}
+      {sized && first.room.length > 0 ? <ReasonGhost words={first.room} /> : null}
+      <span className="pricing-reason-words" ref={line}>
+        {children}
+      </span>
+    </span>
+  )
+}
+
 function PricingRow({
   sku,
   index,
@@ -4610,11 +4843,17 @@ function PricingRow({
   standing,
   unsent,
   flag,
+  typed,
   suggestion,
   fieldKey,
   listed,
   fresh,
   from,
+  behind,
+  heldForRead,
+  heldUnderHead,
+  load,
+  unpriced,
   was,
   asking,
   note,
@@ -4649,16 +4888,37 @@ function PricingRow({
   /** The field holds a saved price that no press carries (`savedOn`). */
   unsent: boolean
   flag: Flag | null
+  /** A price was typed on this row this visit. */
+  typed: boolean
   suggestion: string
   /** A new value draws the field again, for a price that a tick changed. */
   fieldKey: string
   /** Set on a row with a live listing to answer for: the server's reason for its price, whether it suggests
    *  one, and the tick that keeps the suggestion in the next send (`null` where there is none to keep). */
-  listed?: { reason: ReactNode; tone: 'warn' | 'quiet'; suggested: boolean; tick: { on: boolean; onChange: (on: boolean) => void } | null }
+  listed?: {
+    reason: ReactNode
+    /** The longest words a new rule can give `reason`, or null where no rule changes them. */
+    room: readonly Words[] | null
+    /** The row's new price is ticked to go. */
+    priceGoes: boolean
+    tone: 'warn' | 'quiet'
+    suggested: boolean
+    tick: { on: boolean; onChange: (on: boolean) => void } | null
+  }
   /** Set on a new copy of the one list: the reason it waits for the owner, if it has one, and the tick that lets it go. */
   fresh?: { reason: ReactNode; tick: { on: boolean; onChange: (on: boolean) => void } | null }
   /** Where the price in the field comes from (Rule, Floor, You, Suggested, Live, or No price yet), or null. */
   from: string | null
+  /** The reason line of a row the load found with no price, drawn in place of its other reason, or null. */
+  behind: { words: string; tone: 'warn' | 'quiet'; room: string } | null
+  /** Why copies of this card are held for a disputed read, said in the reason line, or null. */
+  heldForRead: string | null
+  /** How many copies the heading over this row holds back, or 0. */
+  heldUnderHead: number
+  /** The load the row is drawn from: its reason line takes its size once per load. */
+  load: string
+  /** What a rule pressed this visit left the row without, said under the field, or null. */
+  unpriced: string | null
   /** The price TCGplayer holds now, drawn before the arrow when the field holds a different one. Undefined
    *  where the list has no live listing, and so no track for it. */
   was: string | null | undefined
@@ -4697,7 +4957,32 @@ function PricingRow({
   const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
   const first = sku.positions[0] ?? null
   /* A locked row draws no field, so it gets no line about typing the price again. */
-  const state = fieldState(sku, standing, asking, unsent && lockedWhy === null)
+  const state = fieldState(sku, standing, asking, unsent && lockedWhy === null, unpriced)
+  /* A ROW HAS ONE REASON LINE: an unpriced row's own words, else the listing's or the new copy's reason. A card held
+     for a disputed read says so after it, and a row whose new price goes without that copy says that too. */
+  const own = behind !== null ? behind.words : listed !== undefined ? (listed.reason === '' ? null : listed.reason) : (fresh?.reason ?? null)
+  const held = heldForRead !== null && listed?.priceGoes === true ? `${heldForRead} ${PRICE_STILL_GOES}` : heldForRead
+  const reason =
+    held === null ? (
+      own
+    ) : own === null ? (
+      held
+    ) : (
+      <>
+        {typeof own === 'string' ? `${own.replace(/\.$/, '')}.` : own} {held}
+      </>
+    )
+  /* WHAT THE LINE KEEPS ROOM FOR: the longest words a rule press can bring, with the held words after them. */
+  const longest = behind !== null ? [{ text: behind.room }] : (listed?.room ?? null)
+  const heldLongest = heldForRead === null ? '' : ` ${heldForRead}${listed?.suggested === true ? ` ${PRICE_STILL_GOES}` : ''}`
+  const room = longest === null ? [] : [...longest, { text: heldLongest }]
+  const reasonTone = heldForRead !== null ? 'warn' : behind !== null ? behind.tone : listed !== undefined ? listed.tone : 'warn'
+  /* THE DRIFT LINE IS THERE AS THE LOAD DREW IT (D313). A rule press or a floor save can take a row past the drift edge
+     or back, and its line would move every row under it. So a row drawn without one gets none until the next load, and a
+     row drawn with one keeps its place when the words go. A price typed on the row is the person's own move. */
+  const drift = flag?.kind === 'drift' ? flag : null
+  const driftAtLoad = useAtLoad(load, drift !== null)
+  const driftShown = typed || driftAtLoad ? drift : null
   /* THE TICK THAT LETS A SUGGESTION OR A NEW COPY THAT NEEDS THE OWNER GO, by its name. */
   const tick = listed?.tick ?? fresh?.tick ?? null
   /* THE QTY FIELD SHOWS ONLY WHERE IT CAN SAY SOMETHING (UX-084, TXT-08): more than one copy, or a
@@ -4708,6 +4993,7 @@ function PricingRow({
      it rode only the title, below — because "11 copies" next to "1 of 13 can go" read as a
      contradiction when the two are really different questions (what is on hand, and what a
      cap still lets go out). */
+  const suggestedAtLoad = useAtLoad(load, listed?.suggested === true)
   const copiesLine =
     listed !== undefined && sku.in.length === 0
       ? null
@@ -4716,8 +5002,11 @@ function PricingRow({
           .filter((part): part is string => part !== null)
           .join(', ') || null
       : sku.on_hand > 0
-        ? /* "0 can be sent" beside a Send tick would read as false, so a suggested row that adds none leaves it out. */
-          listed?.suggested === true && sku.at_cap
+        ? heldUnderHead > 0
+          ? `${sku.on_hand} on hand, ${heldUnderHead} held back`
+          : /* "0 can be sent" beside a Send tick would read as false, so a row drawn suggested that adds none leaves it
+             out. It stays out after a re-read, so the line never grows longer under the rows below. */
+          suggestedAtLoad && sku.at_cap
           ? `${sku.on_hand} on hand`
           : `${sku.on_hand} on hand, ${sku.add_to_quantity} can be sent`
         : null
@@ -4769,11 +5058,15 @@ function PricingRow({
             dislike not having uniform centering" — inline after a name of variable length put
             the chip at a different x on every row). Every row's flag, when it has one, starts
             at the same x: the id column's own left edge. */}
-        {flag === null || flag.kind !== 'drift' ? null : (
-          <span className="pricing-flag" data-tone={flag.tone}>
-            {flag.text}
+        {driftShown !== null ? (
+          <span className="pricing-flag" data-tone={driftShown.tone}>
+            {driftShown.text}
           </span>
-        )}
+        ) : driftAtLoad && !typed ? (
+          <span className="pricing-flag-room" aria-hidden="true">
+            {'\u00a0'}
+          </span>
+        ) : null}
         <span className="pricing-meta">
           {/* "NEAR MINT" STAYS ON EVERY ROW (the owner's ruling, D137). */}
           {sku.condition === '' ? null : <span className="pricing-cond">{sku.condition}</span>}
@@ -4824,16 +5117,9 @@ function PricingRow({
       {/* WHY THE SERVER SUGGESTS THIS PRICE, in its own words (D59): the row's second line, under the name
           and the figures, so it reads on one line. A row has a live listing's reason or a new copy's, never both.
           One sentence is the screen's own: a suggestion that a re-read took away says so in the line it had (`rereadTicks`). */}
-      {listed === undefined || listed.reason === '' ? null : (
-        <span className="pricing-reason" data-tone={listed.tone}>
-          {listed.reason}
-        </span>
-      )}
-      {fresh === undefined || fresh.reason === null ? null : (
-        <span className="pricing-reason" data-tone="warn">
-          {fresh.reason}
-        </span>
-      )}
+      <ReasonLine load={load} tone={reasonTone} room={room} id={behind === null ? undefined : `pricing-reason-${sku.sku}`}>
+        {reason}
+      </ReasonLine>
 
       {/* MARKET AND LOWEST ARE TWO COLUMNS ON A DESK AND ONE LABELLED LINE UNDER THE FACTS ON A NARROW ONE (list notes item 16): `display: contents` on a desk, a grid item of their own below it. */}
       <span className="pricing-refs">
@@ -4952,6 +5238,7 @@ function PricingRow({
                     : (moneyField(sku.snap.now) ?? moneyField(suggestion) ?? undefined)
               }
               aria-label={`Price for ${sku.name}`}
+              aria-describedby={behind === null ? undefined : `pricing-reason-${sku.sku}`}
               defaultValue={boxText(standing, suggestion, source)}
               onInput={onEdit}
               ref={registerInput}
@@ -5292,6 +5579,10 @@ function RuleSheet({
 
 /** What a read is asked for: the Live tab's settings. `cap` is dollars, '' for no cap. */
 type LiveAsk = { days: string; percent: string; match: boolean; cap: string }
+/** Why the live read has nothing new. `said` is the command's own output, for behind "What the server said". */
+type LiveFailure = Failure & { readonly said?: string }
+/** The refusals whose message is a sentence about this read, drawn as its title. */
+const LIVE_OWN_WORDS: ReadonlySet<string> = new Set(['export_unreadable', 'reprice_refused'])
 
 /** THE LIVE TAB'S SETTINGS (D277, Q6): the Mark-down sheet's form, as one short sheet. */
 function LiveSheet({
@@ -5315,7 +5606,7 @@ function LiveSheet({
   onClose: () => void
   asked: Record<string, unknown> | undefined
   busy: boolean
-  failure: Failure | null
+  failure: LiveFailure | null
   cheap: number
   cut: string
   note: string | null
@@ -5413,7 +5704,7 @@ function LiveSheet({
           {note === null ? null : <p className="pricing-sheet-bad">{note}</p>}
         </div>
       )}
-      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code} />)}
+      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code} detail={failure.said} />)}
     </Sheet>
   )
 }

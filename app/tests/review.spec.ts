@@ -2647,6 +2647,15 @@ for (const size of [
       expect.soft(await covered(page, choices.map((at, i): Control => [`choice ${i + 1}`, at])), 'one toast covers these choices').toEqual([])
       await dialog.getByRole('button', { name: /Given away/ }).click({ trial: true, timeout: 3000 })
     }
+    /* The last line says what cannot be undone. Where a standing refusal is over it, a scroll must free it. */
+    await dismissToasts(page)
+    const whole = await placesOf([['the dialog', dialog]])
+    await raiseRefusal(page)
+    expect
+      .soft(await canBeScrolledClear(dialog.locator('.bn-overlay-body'), dialog.locator('.review-close-foot')), 'no scroll of the body gets the line about deleting a capture out from under a toast')
+      .toBe(true)
+    expect.soft(await placesOf([['the dialog', dialog]]), 'a standing toast moved or resized the dialog').toEqual(whole)
+    await dismissToasts(page)
     await everyStackHidesNothingItNeedNot(page, dialog)
     /* At this width the window has room beside the dialog, so three toasts cover none of it. */
     if (size.width === 1180) {
@@ -2716,6 +2725,46 @@ test('a press that starts a run says so in the Identify dialog, and raises no to
   expect(said.filter((text) => /started/i.test(text)), 'a toast repeats what the dialog already says').toEqual([])
 })
 
+/* A refused check draws a notice, and the next press takes it off, so the dialog shrinks under the pointer. The second
+ * press of a double press then lands outside it, on the scrim. */
+test('a double press on Check cost while a refusal shows leaves the Identify dialog open', async ({ page }) => {
+  await page.clock.install()
+  const composer = await openIdentify(page, { width: 1440, height: 900 })
+  await paidReading(composer)
+  let asked = 0
+  await page.route(/\/pipeline\/preflight$/, async (route) => {
+    asked += 1
+    /* The later check gets no answer while the case runs. */
+    if (asked > 1) return
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'claim_unreadable', message: 'A claim on these cards could not be read. Nothing was started.' } }),
+    })
+  })
+  const check = composer.locator('.runs-composer-foot').getByRole('button', { name: /^Check cost/ })
+  await check.click()
+  const refusal = composer.locator('.runs-composer-body .bn-notice', { hasText: 'A claim on these cards' })
+  await expect(refusal).toBeVisible()
+  await expect(check).toBeEnabled()
+  await settleAnimations(page)
+  const at = (await check.boundingBox())!
+  const x = at.x + at.width / 2
+  const y = at.y + at.height - 3
+  await page.mouse.click(x, y)
+  await expect(refusal, 'the press did not take the refusal off, so the dialog does not shrink').toHaveCount(0)
+  const shrunk = (await composer.boundingBox())!
+  expect(y, 'the dialog did not shrink away from the pointer, so nothing is tested').toBeGreaterThan(shrunk.y + shrunk.height)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+  await afterPaint(page)
+  await expect(composer, 'the second press of a double press closed the dialog').toHaveCount(1)
+  /* A press of its own on the scrim still closes it. */
+  await page.clock.fastForward(5_000)
+  await page.mouse.click(x, y)
+  await expect(composer, 'a single press outside the dialog no longer closes it').toHaveCount(0)
+})
+
 test('a start that answers after the Identify dialog closed raises the “started” toast', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   const composer = await openIdentify(page, { width: 1440, height: 900 })
@@ -2754,6 +2803,49 @@ test('the band shows no press while no card waits for a paid look', async ({ pag
   await expect(page.locator('.review-band')).toBeVisible()
   await expect(page.locator('.review-identify-strip')).toHaveCount(0)
   await expect(press(page)).toHaveCount(0)
+  /* A count that was answered as none is not a failed read. */
+  await expect(page.getByRole('button', { name: /try again/i }), 'an answered store of nothing offers a retry').toHaveCount(0)
+})
+
+test('a status read that failed is not drawn as nothing waiting, and Try Again draws the count', async ({ page }) => {
+  let down = true
+  await waiting(page, 2)
+  await page.route(/\/status$/, (route) =>
+    down
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) })
+      : route.fallback(),
+  )
+  await runsReads(page, [], keysOf(2))
+  const sweep = await paidWait(page, keysOf(2))
+  sweep.scoped = true
+  await open(page)
+  const retry = page.locator('main.review').getByRole('button', { name: /try again/i })
+  await expect(retry, 'a failed count of the waiting cards offers no Try Again').toBeVisible()
+  await expect(
+    page.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' }),
+    'a failed read is drawn as no card waiting for a paid look',
+  ).not.toContainText('0')
+  down = false
+  await retry.click()
+  await expect(press(page), 'Try Again did not draw the waiting cards').toHaveText(/Read the 2 left/i)
+})
+
+test('a past-runs read that failed is said, and Try Again draws the cost on the paid press', async ({ page }) => {
+  let down = true
+  await waiting(page, 12)
+  await runsReads(page, [runRow({ counts: { cards_in: 200 }, photographed: 200, batched: 200, usage: { cost_usd: 0.6 } })], keysOf(12))
+  await page.route(/\/pipeline\/runs$/, (route) =>
+    down
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) })
+      : route.fallback(),
+  )
+  await paidWait(page, keysOf(12))
+  await open(page)
+  const retry = page.locator('main.review').getByRole('button', { name: /try again/i })
+  await expect(retry, 'the cost of the paid press is left off with nothing said').toBeVisible()
+  down = false
+  await retry.click()
+  await expect(press(page), 'Try Again did not draw the cost').toHaveText(/about \$0\.04$/i)
 })
 
 test('the press names the waiting count and this store’s own past cost per card', async ({ page }) => {
@@ -2823,6 +2915,7 @@ test('with no recorded spend on the model in use, the press takes the free check
   release()
   await expect(press(page), 'the press names a price, and says it is an estimate').toHaveText(/^Read the 12 left, about \$0\.07$/i)
   await expect(press(page).locator('.bn-money')).toHaveText('$0.07')
+  await expect(page.getByRole('button', { name: /try again/i }), 'an answered run list with no rate offers a retry').toHaveCount(0)
   expect(spends, 'a price is read with no spend').toHaveLength(0)
   const checked = asked.filter((call) => call.path === '/pipeline/preflight').at(-1)
   await press(page).click()
@@ -2864,12 +2957,17 @@ test('a run list and a cost check that fail leave a press that checks again and 
 })
 
 /* A REFUSED COUNT IS SAID, NOT SWALLOWED. The server refuses `/pipeline/waiting` over a claim it
- * cannot read; the band's place shows that sentence, and offers no press. */
+ * cannot read; the band's place shows that sentence, and offers no press. The band's own counts say
+ * they are unknown, and its Try Again stays live across the reloads that follow. */
 test('the band says why when the server refuses to count', async ({ page }) => {
+  let down = false
+  let refused = 0
   await waiting(page, 3)
-  await runsReads(page, PAST, [])
-  await page.route(/\/pipeline\/waiting$/, (route) =>
-    route.fulfill({
+  await runsReads(page, PAST, keysOf(3))
+  await page.route(/\/pipeline\/waiting$/, (route) => {
+    if (!down) return route.fallback()
+    refused += 1
+    return route.fulfill({
       status: 409,
       contentType: 'application/json',
       body: JSON.stringify({
@@ -2878,12 +2976,34 @@ test('the band says why when the server refuses to count', async ({ page }) => {
           message: 'Sending stopped because one saved record cannot be read. Nothing was sent.',
         },
       }),
-    }),
-  )
+    })
+  })
+  await paidWait(page, keysOf(3))
   await open(page)
+  await expect(press(page), 'the fixture never counted the waiting cards').toHaveText(/Read the 3 left/i)
+
+  down = true
+  const reload = page.getByRole('button', { name: 'Reload the Queue' })
+  for (const asks of [1, 2]) {
+    await reload.click()
+    await expect.poll(() => refused, { message: 'a reload did not ask for the waiting list again' }).toBeGreaterThanOrEqual(asks)
+    await expect(reload).toBeEnabled()
+  }
   const notice = page.locator('.review-identify-refusal')
   await expect(notice).toContainText('Sending stopped because one saved record cannot be read. Nothing was sent.')
   await expect(press(page)).toHaveCount(0)
+  const band = page.locator('.review-band')
+  await expect(band, 'the band does not say its counts were not read').toContainText('The waiting cards were not counted.')
+  await expect(
+    band.locator('.review-band-count', { hasText: 'Waiting for a Paid Look' }),
+    'a waiting list that was not read is drawn as a count',
+  ).toContainText('?')
+  const retry = band.getByRole('button', { name: /try again/i })
+  await expect(retry, 'Try Again stays disabled after the reloads').toBeEnabled()
+
+  down = false
+  await retry.click()
+  await expect(press(page), 'Try Again did not count the waiting cards again').toHaveText(/Read the 3 left/i)
 })
 
 /* THE PRESS COUNTS WHAT THE SPEND COUNTS. `/status` says 14 cards are in the captured state, but
@@ -3511,6 +3631,52 @@ test.describe('the Review summary band', () => {
   }
 
   test.beforeEach(async ({ page }) => stubStore(page))
+
+  const storeDown = { status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }
+
+  test('a capture sitting that was not read draws no count and no paid press, and Try Again draws the sitting’s cards', async ({ page }) => {
+    await seed(page)
+    let down = true
+    let captured = 8
+    await page.route(/\/capture\/sitting$/, (route) => (down ? route.fulfill(storeDown) : route.fallback()))
+    await page.route(/\/status$/, (route) =>
+      route.fulfill(json({ captures_root: 'captures', store: 'inventory/store.sqlite', store_exists: true, cards: 14, states: { captured }, queues: { review: 3, parked: 0 }, next_index: { '3': 15 } })),
+    )
+    const runsAsked = page.waitForResponse(/\/pipeline\/runs$/)
+    await openReview(page)
+    await expect(band(page), 'a sitting that was not read is not said').toContainText('The capture sitting was not read.')
+    for (const label of ['Matched Free', 'Waiting for a Paid Look', 'Not Looked at Yet', 'Waiting for You']) {
+      await expect(count(page, label), `${label} is drawn as a count with the sitting unread`).toContainText('?')
+    }
+    await expect(band(page).locator('.review-band-read'), 'a paid press is offered over cards no sitting named').toHaveCount(0)
+    await runsAsked
+
+    /* A reload that finds nothing captured holds the past-runs read back. That must not leave Try Again busy. */
+    captured = 0
+    const reload = page.getByRole('button', { name: 'Reload the Queue' })
+    for (let turn = 0; turn < 2; turn += 1) {
+      const reread = page.waitForResponse(/\/status$/)
+      await reload.click()
+      await reread
+      await expect(reload).toBeEnabled()
+    }
+    const retry = band(page).getByRole('button', { name: /try again/i })
+    await expect(retry, 'Try Again is held busy by a read that was never asked').toBeEnabled()
+
+    down = false
+    await retry.click()
+    await expect(press(page), 'Try Again did not draw the sitting’s own cards').toHaveText(/Read the 2 left/i)
+  })
+
+  test('with a sitting open and the status unread, the counts and cost are drawn and nothing says they were not counted', async ({ page }) => {
+    await seed(page)
+    await page.route(/\/status$/, (route) => route.fulfill(storeDown))
+    await openReview(page)
+    await expect(press(page), 'the sitting’s press is drawn with no past cost').toHaveText(/^Read the 2 left, about \$0\.06$/i)
+    await expect(count(page, 'Waiting for a Paid Look')).toContainText('2')
+    await expect(band(page), 'cards that were counted are called not counted').not.toContainText('not counted')
+    await expect(band(page), 'a cost that was read is called unread').not.toContainText('was not read')
+  })
 
   for (const size of SIZES) {
     test.describe(`${size.width}`, () => {
