@@ -10917,7 +10917,7 @@ def _match_exports(name: str, directory: Path) -> List[str]:
         # `partial`: this file cannot cover the other product line's cards, and the join below is
         # given every file and checks the coverage itself.
         many = {"partial": True} if len(lines) > 1 else {}
-        with _one_download(games[0]):
+        if True:
             found.append(do_pipeline_export(name, {**_union_payload(scopes), "game": games[0], **many})["file"])
     return found
 
