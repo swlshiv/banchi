@@ -286,12 +286,19 @@ changes. A press that leaves the key set unchanged fetches it only after a faile
 or a buyer already walked pressed again. On a return (window focus, or the tab becoming visible) it fetches
 once more, after a 300 ms debounce and silently. A write's answer sets its own order's `owed`
 (`applyOwed`) and the refreshed places, and nothing else on the plan moves. A plan is drawn and sold
-from only for the walk it was read for. While a read is out, the old plan stands dimmed. A read that fails for a new key set leaves no
-plan: the card panel says so and offers Try Again. A failed read for the same key set keeps its plan.
+from only for the walk it was read for. While a read is out, the old plan stands dimmed. A read that fails for another walk leaves no
+plan: the card panel says so and offers Try Again. A failed read for the same walk keeps its plan. Where an order has left the
+key set or come back, a toast then says so and offers Try Again.
 
-**An order that the walk's own sale closes leaves the key set, and the walk is the same walk** (`closedInWalk`). So it is
-when that order comes back, as after the Undo. The sold rows and their Undo stand through both. Any other change of which
-orders are walked starts another walk.
+**An order that a press of this walk was for may close and leave the key set, and the walk is the same walk**
+(`closedInWalk`). That holds whatever the store answered the press: a sale, a refusal because another screen had the copy,
+or no answer. A press is for every order of its pick, so a sale that the other screen recorded on another of them counts
+too. So it is when that order comes back, as after the Undo. The sold and refused rows and their Undo stand through both,
+also when the plan read that follows fails. A partial sale followed by a stand-down of the rest of that order therefore
+keeps the same walk. An order that leaves while it can still be walked, as an unticked buyer's does, or one that no press
+of this walk was for, starts another walk. Unticking a buyer whose orders this walk already closed changes no key, so that
+buyer's rows stay. When the last open order of the walk closes, the walk reads Done, and the toast's Undo and `U` undo the
+sale.
 The screen's re-reads after a write (`useRereadOnWrite` in
 `app/src/Orders.tsx`, whatever the write's outcome) re-read the orders and the store, not the plan. The
 walk's own Undo, and a write made on this screen off the walk (a pull, a hand fill, a stand-down, a
@@ -311,7 +318,8 @@ stop, and becomes a spare at its new place. A renamed box or section renames its
 the answer as a new plan only when the held copies cannot cover what is owed, the answer's
 `shortfall` for a held card grew, or a card is owed that it does not hold. A new plan for the same
 walk keeps the rows this walk sold, with their Undo (`keepingSales`). A kept row whose pick the answer
-does not list keeps the card's other copies as spares, so On Hand still counts them. A press refused because
+does not list keeps the card's other copies as spares, so On Hand still counts them, also where the read of the copies on
+hand failed. A press refused because
 another screen sold or pulled the copy first is no sale of the walk's: its row reads Sold, the
 line still asks for the copy, and the walk reads the plan again, so a shortage that the refusal
 shows is drawn at once. A new plan keeps that row too, so the card pane never steps to another
@@ -377,7 +385,7 @@ write refuses a full line.
 
 - The row's figure is **Pick N of M** (D279, D212). `M` is capped at what is on hand
   (`take.copies.length`). A card that is too short drops `of M` for a short flag, such as `Pick 1`
-  beside `7 Short`. `M` must never count a copy that the store does not have.
+  beside `7 short`. `M` must never count a copy that the store does not have.
 - **A card's shortage is said on one row**: the card's last line that wants a copy and is drawn
   (`shortSharesOf`), so a line that Hide picked folds hands it to another. It reads "N short".
   The figure is the walk plan's `shortfall`, because a return reads the plan and not the orders
@@ -761,8 +769,10 @@ Inventory never has to: what does this buyer get.
   says its reason from the copies still on hand. A row has the line's stock picture, name, set, number, condition, the count and a short reason, and who
   wants it where the walk holds more than one buyer. The walk's sections pick the place, never the copies left to pick. With no
   section they stand large in the card pane (in the walk column where the pane is hidden). With sections they are the
-  last group of the walk list, under a folding "Not in Boxes" head with the count. A sale can add a card there. The walk
-  column then keeps its height and scrolls in place, so the buyer list under it holds still (`HoldWalkHeight`, D313).
+  last group of the walk list, under a folding "Not in Boxes" head with the count. A sale can add a card there. From a
+  Mark Sold press the walk column keeps its height and scrolls in place, so the buyer list under it holds still
+  (`HoldWalkHeight`, D313). It takes its own height again when the person changes what he sees, or undoes every sale and
+  the walk is whole again. While a plan is read, the figures and the missing cards say the orders as they were before.
 - **The pane never scrolls inside itself.** Its band keeps Inventory's height as a floor and grows past it. From 1000px the
   column is sticky. A column taller than the window turns sticky off (`data-tall`), so the page's own scroll reaches every copy.
 - **A digit sells only what can be seen.** Below the pane's breakpoint the pane is hidden until the card sheet opens. The

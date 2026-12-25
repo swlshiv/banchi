@@ -4310,6 +4310,13 @@ function PullStage({
   const stillOpen = several.filter((key) => openKeys.has(key) || shownKeys.has(key)).join('\n')
   const nextSig = shownKeys.size > 1 ? [...shownKeys].join('\n') : holdsStrip ? stillOpen || severalSig : ''
   if (nextSig !== severalSig) setSeveralSig(nextSig)
+  /* THE ORDERS AS THE WALK SAYS THEM: held while its old frame stands, as `shownKeys` is. A sale that closes an order
+     reads the orders again before the new plan lands, and for one frame `answers` still holds the old picked copies
+     over the new orders. That frame drops the shortage and its missing cards, and `HoldWalkHeight` would measure it
+     (D313). */
+  const walkOrders = useHeld(ordersByKey, walk.held)
+  const walkAnswers = useHeld(answers, walk.held)
+  const walkAllGroups = useHeld(allGroups, walk.held)
   /* MEMOIZED ON THEIR INPUTS: `OrderPickPane` derives its chip reserve from these maps once per plan, so a
      fresh map every render would rerun that derivation every render. It sits above `PullStage`'s early
      returns, which a hook may not follow.
@@ -4321,25 +4328,25 @@ function PullStage({
      larger, or newer than the orders read. */
   const [owedBySku, walkedCounts] = useMemo(() => {
     const out = new Map<string, number>()
-    const walked = [...shownKeys].flatMap((key) => ordersByKey.get(key) ?? [])
+    const walked = [...shownKeys].flatMap((key) => walkOrders.get(key) ?? [])
     for (const order of walked) {
       // A stood-down line owes zero on the walk (D037), which `ResolvedLine.owed` does not know.
-      for (const line of liveLinesOf(order, answers)) {
+      for (const line of liveLinesOf(order, walkAnswers)) {
         out.set(line.sku, (out.get(line.sku) ?? 0) + line.owed)
       }
     }
-    return [out, copiesBySku(walked, answers)] as const
-  }, [shownKeys, ordersByKey, answers])
-  const { shorts: shortBySku, newer: newerShorts } = useWalkShorts(walk.plan, walkedCounts, ordersByKey)
+    return [out, copiesBySku(walked, walkAnswers)] as const
+  }, [shownKeys, walkOrders, walkAnswers])
+  const { shorts: shortBySku, newer: newerShorts } = useWalkShorts(walk.plan, walkedCounts, walkOrders)
   const saidCounts = useMemo(() => withShorts(walkedCounts, shortBySku, newerShorts), [walkedCounts, shortBySku, newerShorts])
   const shownWalking = useHeld(walking, walk.pending)
-  const shownGroup = allGroups.find((group) => group.key === shownKey) ?? null
+  const shownGroup = walkAllGroups.find((group) => group.key === shownKey) ?? null
   const walkHeld = walk.held
   /* WHO THE WALK IS FOR: the selected buyer and every ticked one. */
-  const walkedGroups = allGroups.filter(
+  const walkedGroups = walkAllGroups.filter(
     (group) => group.key === shownKey || shownTicked.has(group.key),
   )
-  const openShownKeys = new Set([...shownKeys].filter((key) => ordersByKey.get(key)?.open === true))
+  const openShownKeys = new Set([...shownKeys].filter((key) => walkOrders.get(key)?.open === true))
   /* For each card whose shortage the plan says and the orders read does not: the copies the walk still holds of it. */
   const onHandNow = new Map(
     [...saidCounts]
@@ -4349,7 +4356,7 @@ function PullStage({
         return [sku, copies.filter((copy) => !walk.soldKeys.has(copy.key)).length] as const
       }),
   )
-  const missing = missingCards(saidCounts, shownKeys, walkedGroups, answers, walkedGroups.length > 1, onHandNow)
+  const missing = missingCards(saidCounts, shownKeys, walkedGroups, walkAnswers, walkedGroups.length > 1, onHandNow)
   const latePictures = useLatePictures(missing)
 
   /* THE SKIP LINK'S LANDING SPOT (interaction review, "32 tab stops"). A Tab-only pass has to
@@ -4666,9 +4673,9 @@ function PullStage({
   const { toPick: owedToPick, notInBoxes, shipped: onShipped } = totalCopies(saidCounts)
   /* A BUYER'S OWN COUNTS AS THE WALK KNOWS THEM, for the panel and the Manage sheet, which are read off the orders: the
      copies the plan knows are missing join "not in boxes", and a copy the newer plan finds back leaves it. */
-  const buyerCounts = (group: BuyerGroup): ReadonlyMap<string, CopyCounts> =>
+  const buyerCounts = (group: BuyerGroup, seen = answers): ReadonlyMap<string, CopyCounts> =>
     new Map(
-      [...copiesBySku(group.open, answers)].map(([sku, own]) => {
+      [...copiesBySku(group.open, seen)].map(([sku, own]) => {
         const said = saidCounts.get(sku)?.notInBoxes
         const read = walkedCounts.get(sku)?.notInBoxes
         if (said === undefined || read === undefined) return [sku, own] as const
@@ -4677,7 +4684,7 @@ function PullStage({
         return [sku, { ...own, toPick: owed - notInBoxes, notInBoxes }] as const
       }),
     )
-  const unboxed = shownGroup === null ? 0 : totalCopies(buyerCounts(shownGroup)).notInBoxes - totalCopies(copiesBySku(shownGroup.open, answers)).notInBoxes
+  const unboxed = shownGroup === null ? 0 : totalCopies(buyerCounts(shownGroup, walkAnswers)).notInBoxes - totalCopies(copiesBySku(shownGroup.open, walkAnswers)).notInBoxes
   /* The buyer's cards the orders read calls missing and the walk plan finds every copy of. */
   const backSkus = (group: BuyerGroup): ReadonlySet<string> => {
     const said = buyerCounts(group)
@@ -4689,7 +4696,7 @@ function PullStage({
   const headStatus =
     shownGroup === null
       ? 'done'
-      : statusWithUnboxed(statusByGroup.get(shownGroup.key) ?? 'done', shownGroup, answers, unboxed, onHandNow, walk.receipts)
+      : statusWithUnboxed(worstStatus(shownGroup, walkAnswers), shownGroup, walkAnswers, unboxed, onHandNow, walk.receipts)
   /* The orders read lags the walk's own sales, and a return reads the plan alone. For a card a copy of which is sold or
      gone, the walk head counts no more than the walk still asks of it. */
   const behind = [...askedSinceRead(walk)].reduce((sum, [sku, asked]) => sum + Math.max(0, (saidCounts.get(sku)?.toPick ?? 0) - asked), 0)
@@ -4731,7 +4738,7 @@ function PullStage({
         </div>
       )
     ) : shownGroup === null ? null : (
-      <OrderPanel group={shownGroup} answers={answers} status={headStatus} behind={behind} unboxed={unboxed} onManage={() => setManageKey(shownGroup.key)} />
+      <OrderPanel group={shownGroup} answers={walkAnswers} status={headStatus} behind={behind} unboxed={unboxed} onManage={() => setManageKey(shownGroup.key)} />
     )
 
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
@@ -4744,6 +4751,8 @@ function PullStage({
         drawn={walk.plan !== null}
         cards={missing}
         sold={walk.soldKeys.size > 0}
+        sales={walk.receipts.size}
+        settled={!walk.pending && walk.closedOrders === 0}
         scope={[String(shownKey), ...shownTicked, '', ...foldedSections, String(hideSold)].join(' ')}
       />
       <header className="orders-walk-head">{walkHead}</header>
