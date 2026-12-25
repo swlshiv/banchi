@@ -313,15 +313,26 @@ function openSaid(detail: RunDetail): string | null {
 }
 
 /** The finished Identify step's one line. It stands beside the run's cost, so a card answered before
- *  the run is never counted as one it read: where there are any, the line says what was sent. */
+ *  the run is never counted as one it read: where there are any, the line says what was sent, and
+ *  what the free reader matched. */
 function readSaid(detail: RunDetail): string {
   const before = detail.already_answered ?? 0
   if (before === 0) {
     return detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
   }
-  const sent = cardsSent(detail) ?? 0
-  const cards = (n: number) => `${n} card${n === 1 ? '' : 's'}`
-  return sent === 0 ? `${cards(before)} already answered` : `${cards(sent)} sent to be read, ${before} already answered`
+  const matched = freeMatched(detail)
+  /* Where no batch count was recorded, the count worked out from the run's list holds the matched cards. */
+  const sent = detail.batched ?? Math.max(0, (cardsSent(detail) ?? 0) - matched)
+  return (
+    [
+      [sent, 'sent to be read'],
+      [matched, 'matched free'],
+      [before, 'already answered'],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, words], i) => `${n} ${i === 0 ? `card${n === 1 ? '' : 's'} ` : ''}${words}`)
+    .join(', ')
 }
 
 /** What the Identify step's heading says about money.
@@ -405,21 +416,36 @@ function freeRun(detail: RunDetail): boolean {
   return flags?.engine === 'marqo-b'
 }
 
+/** How many cards the run's free reader matched. 0 for a paid run. */
+function freeMatched(detail: RunDetail): number {
+  return typeof detail.manifest.matched === 'number' ? detail.manifest.matched : 0
+}
+
 /** What the free reader did, as a sentence with its figures: matched, and sent to a second look. Where those cards
  *  went is said only from the run's own join record (`counts.second_look_*`, written by `cli/cmd_join.py`'s
  *  `record_join`). Before the join they wait to be matched. After it, "to review" is held and main together, the queue
  *  the "To review" figure counts, and the low-value queue takes Review's own words for it. A run joined before the
  *  record carried these counts says nothing about where. A clause at 0 is left out. A match of an open read names
- *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest. */
+ *  the cards with no paid answer (`counts.paid_read_out`). Settled is the rest.
+ *
+ *  THE SECOND LOOK IS ONLY WHAT WAS SENT. `manifest.second_look` is written before the send, so it can name a card
+ *  that no batch took (`not_sent`) or that a collect gave back (`left_waiting`). */
 function matchReceipt(detail: RunDetail): string {
-  const matched = typeof detail.manifest.matched === 'number' ? detail.manifest.matched : 0
-  const second = Array.isArray(detail.manifest.second_look) ? detail.manifest.second_look.length : 0
+  const matched = freeMatched(detail)
+  const places = (value: unknown) => new Set(Array.isArray(value) ? (value as string[]) : [])
+  const notSent = places(detail.manifest.not_sent)
+  const waiting = places(detail.manifest.left_waiting)
+  const passed = Array.isArray(detail.manifest.second_look) ? (detail.manifest.second_look as { key: string }[]) : []
+  const second = passed.filter(({ key }) => !notSent.has(key) && !waiting.has(key)).length
+  /* The join's `paid_read_out` counts a card never sent, and not one a collect gave back. */
+  const neverSent = passed.filter(({ key }) => notSent.has(key) && !waiting.has(key)).length
   const cards = (n: number) => `${n} card${n === 1 ? '' : 's'}`
   if (second === 0) return `Matched ${cards(matched)}.`
   const base = `Matched ${cards(matched)} free. ${cards(second)} got a second look from the paid read`
   if (!detail.joined) return `${base}, waiting to be matched.`
-  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: out = 0 } = detail.counts
+  const { second_look_held: held, second_look_main: main, second_look_parked: under = 0, paid_read_out: unread = 0 } = detail.counts
   if (held === undefined || main === undefined) return `${base}.`
+  const out = Math.max(0, unread - neverSent)
   const review = held + main
   const said = (
     [

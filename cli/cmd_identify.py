@@ -236,15 +236,15 @@ def _numbers(raw, term: str):
 def _run_keys_of(name: str, say) -> List[str]:
     """`Run.answered_keys` for `--run <name>`.
 
-    A RUN WHOSE CARDS CANNOT BE NAMED NAMES NONE HERE, and says why rather than selecting nothing in
-    silence: selecting zero cards from it refuses one step later with the selection's own sentence,
-    which blames the terms. A run that sent nothing is not one: it names the cards of its press.
+    A RUN WHOSE CARDS CANNOT BE NAMED REFUSES HERE, after saying why. An empty list would refuse one
+    step later with the selection's own sentence, that the run names no photograph. A run that sent
+    nothing names the cards of its press.
     """
     try:
         return runs.open_run(name).answered_keys()
     except Exception as exc:  # noqa: BLE001
         say(f"--run {name}: {exc}")
-        return []
+        raise selection_mod.SelectionError("run_unreadable", "that run's cards cannot be named, so nothing was run.") from None
 
 
 def _recorded_dir(roots: Sequence[Path]) -> Optional[str]:

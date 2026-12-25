@@ -45,20 +45,34 @@ The screen is `app/src/RunsComposer.tsx` `RunsComposer`. There is one version pe
 ## Run picker rows ("A previous run's cards")
 
 6. **A row reads box, card count, time**: "No box, 68 cards, at 9:06 AM yesterday". The time is `app/src/dates.ts`
-   `atClockTime`, which already says today, yesterday, days ago or a date. Gain: rows from one box and one day differ,
+   `atClockTime`, which already says today, yesterday, days ago or a date. A run with no answers says which of two it
+   is, between the count and the time: "nothing sent" (`run.nothing_sent` is set, or the run's `phase` is `failed`) or
+   "answers not in" (`run.answers_not_in`). Gain: rows from one box and one day differ,
    and the picked trigger carries the same words. Loss: two runs of one box, one count and one minute still read alike.
    Pick: box, count, time.
-7. **The count is `run.answered`**, the cards that picking the row selects, a card that failed before the join
-   included. A run with no answers file gives `run.counts.cards_in`, and before a join the row shows no count, never
+7. **The count is `run.nothing_sent` or else `run.answered`**, the cards that picking the row selects, a card that
+   failed before the join included. `nothing_sent` counts the cards of a run that sent nothing. A run with no answers
+   file and no `nothing_sent` gives `run.counts.cards_in`, and before a join the row shows no count, never
    0. `app/src/Home.tsx` `runCards` falls back to `scope.cards` and `photographed`; this row does not, because
-   `photographed` is what was sent, which can be fewer than the press takes, or none. The count is written "68 cards" in
-   the label, not as a bare number in the kit's count column, where it could read as a box number and the trigger would
-   lose it. Loss: a run not yet joined is told apart by its time alone. Pick: `cards_in`, or no count.
+   `photographed` also holds cards that were never sent and leaves out cards answered from the store. The count is
+   written "68 cards" in the label, not as a bare number in the kit's count column, where it could read as a box number
+   and the trigger would lose it. Loss: a run not yet joined is told apart by its time alone. Pick: `cards_in`, or no
+   count.
 8. **This one `Select` is as wide as its widest row.** `.bn-pick` stops at 280px and the list takes the trigger's width,
    which cuts the count and time. A Runs class lifts the cap; in a row only the box name may shrink. Gain: no count or
    time is cut at 820 or 1440, and the trigger has one width from the first paint. Loss: one long box name makes the
    trigger wide for every pick. Pick: widen this one.
    Departs from: the 280px cap on `.bn-pick` in `app/src/kit/data.css`.
+
+## Refusal of a picked run
+
+Built, and in no frame of the mockup.
+
+- **A run whose answers are not in** is refused when its cost is checked. The Photos step shows the kit's `Notice`
+  with the server's sentence and one button, "Open That Run", which closes the sheet on that run. The next opening
+  reads the run list again and shows no notice.
+- **A run that sent nothing and recorded no cards** is refused the same way, with no button. Its sentence names the
+  press: Cards, then "Everything that needs it".
 
 ## Not drawn
 

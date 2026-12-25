@@ -116,12 +116,17 @@ class RunError(RuntimeError):
     """The run directory is missing or is not one."""
 
 
-# What a screen says of a read that started and holds no answers. Its cards may be billed.
-ANSWERS_NOT_IN = "Its answers are not in yet. Its Identify step shows how far the read got."
+# What a screen says of a read that started and holds no answers. Its cards may be billed. No "yet":
+# for a send with no reply, or answers no longer kept, waiting brings nothing.
+ANSWERS_NOT_IN = "Its answers are not in. Its Identify step shows how far the read got."
 
 
 class AnswersNotIn(RunError):
     """A read that started and holds no answers on disk, and that did not end having sent nothing."""
+
+
+class NothingSent(RunError):
+    """A run that ended having sent nothing, asked for answers or for cards it does not hold."""
 
 
 def _stamp() -> str:
@@ -299,13 +304,18 @@ def _child_alive(directory: Path) -> bool:
     return pid > 0 and process_alive(pid)
 
 
-def unsent_press(directory: Path, manifest: Dict[str, Any]) -> Optional[List[str]]:
-    """The cards of a press that ended with nothing sent. Nobody was billed for them, so they may be
-    quoted again. None for every other run: an answered one, one with a batch or a send that may be
-    billed, and a read that is still going."""
+def ended_unsent(directory: Path, manifest: Dict[str, Any]) -> bool:
+    """Whether the run is over, holds no answers and sent nothing. False for an answered run, one with a
+    batch or a send that may be billed, and a read that is still going."""
     if (directory / IDENTIFICATIONS).exists() or manifest.get("batch_ids") or manifest.get("may_be_billed"):
-        return None
-    if not died_unsent(manifest) or _child_alive(directory):
+        return False
+    return died_unsent(manifest) and not _child_alive(directory)
+
+
+def unsent_press(directory: Path, manifest: Dict[str, Any]) -> Optional[List[str]]:
+    """The cards of a press that ended with nothing sent (`ended_unsent`). Nobody was billed for them, so
+    they may be quoted again. None for every other run, and for one that recorded no cards."""
+    if not ended_unsent(directory, manifest):
         return None
     # What the send was about to take; before the command recorded that, what the app's press named.
     keys = manifest.get("submitted") or manifest.get("pressed") or (manifest.get("selection") or {}).get("keys")
@@ -595,6 +605,8 @@ class Run:
 
             return resolve.store_backed_payload(self, Store().read().inventory)
         if payload is None and self.read_was_started:
+            if ended_unsent(self.directory, self.manifest):
+                raise NothingSent(f"{self.name}: nothing was sent for this run, so it has no answers")
             # NEVER "identify first" here: that asks for a second send of cards that may be billed.
             raise AnswersNotIn(f"{self.name}: {ANSWERS_NOT_IN[0].lower()}{ANSWERS_NOT_IN[1:]}")
         if payload is None:
@@ -606,14 +618,15 @@ class Run:
     def answered_keys(self) -> List[str]:
         """Every position key this run answered: what `--run <name>` selects, for the route that
         counts the cards and for the command that takes them. A run that sent nothing names the
-        cards of its press (`unsent_press`).
+        cards of its press (`unsent_press`), and one that recorded none raises `NothingSent`.
 
-        NOT THE MANIFEST'S `submitted`, which records only what was sent to be paid for: a card
-        answered from the store is in the run and was never sent.
+        NOT THE MANIFEST'S `submitted`: a card answered from the store is in the run and not in it.
         """
         unsent = unsent_press(self.directory, self.manifest)
         if unsent is not None:
             return unsent
+        if self.read_was_started and ended_unsent(self.directory, self.manifest):
+            raise NothingSent(f"{self.name}: nothing was sent for this run, and it did not record which cards it was over")
         cards = self.read_identifications().get("cards")
         return sorted(cards) if isinstance(cards, dict) else []
 

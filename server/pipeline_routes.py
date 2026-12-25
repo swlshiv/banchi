@@ -675,13 +675,20 @@ def _run_keys(name: str) -> List[str]:
     THROUGH `_open_run`, so the name is validated as a name and never joined onto a path blind
     — the same posture every other run route here takes. A run whose cards cannot be named refuses
     with the cause, never as an empty selection: one whose answers are not in may be billed, so its
-    cards are not quoted again.
+    cards are not quoted again, and one that sent nothing and recorded no cards names none.
     """
     directory = _open_run(name)
     try:
         return run_files.open_run(directory).answered_keys()
     except run_files.AnswersNotIn:
         raise PipelineRefusal(HTTPStatus.CONFLICT, "run_answers_not_in", run_files.ANSWERS_NOT_IN) from None
+    except run_files.NothingSent:
+        raise PipelineRefusal(
+            HTTPStatus.CONFLICT,
+            "run_nothing_sent",
+            "Nothing was sent for this run, and it did not record which cards it was over. "
+            "Press Cards, then choose Everything that needs it.",
+        ) from None
     except run_files.RunError as caught:
         files.log_cause("run keys", caught)
         raise PipelineRefusal(HTTPStatus.CONFLICT, "run_unreadable", "That run's cards cannot be read.") from None
@@ -3018,12 +3025,14 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # THE RUN PICKER'S COUNT: what picking this run selects. `counts.cards_in` leaves out a card that
         # failed before the join, and `photographed` a card answered from the store.
         "answered": _answered_count(directory),
-        # A RUN WITH NO ANSWERS IS ONE OF TWO, and the picker says which: the cards of a press that sent
-        # nothing, which picking it takes, or a read whose answers are not in, which picking it refuses.
+        # A RUN WITH NO ANSWERS IS ONE OF TWO, and the picker says which: a run that sent nothing, whose
+        # recorded cards are counted here and taken by picking it, or a read whose answers are not in,
+        # which picking it refuses.
         "nothing_sent": None if unsent_press is None else len(unsent_press),
         "answers_not_in": (
-            unsent_press is None and run_files.read_was_started(manifest)
+            run_files.read_was_started(manifest)
             and not (directory / run_files.IDENTIFICATIONS).exists()
+            and not run_files.ended_unsent(directory, manifest)
         ),
         "usage": _usage(manifest),
         # WHAT STOPPED THE AUTOMATIC MATCH, while the run still waits for one (Q4). Null when
@@ -9496,6 +9505,13 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
         else:  # keys only, or every card gone: the run's own refusal sentence
             raise PipelineRefusal(HTTPStatus.CONFLICT, "export_refused", str(caught)) from caught
     if not cards:
+        if run.read_was_started and run_files.ended_unsent(directory, run.manifest):
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "export_refused",
+                "Nothing was sent for this run, so there is nothing to fetch. "
+                "Open its Identify step and press Identify Again.",
+            )
         # A STARTED READ IS NEVER ASKED FOR AGAIN: its batch may be out and billed.
         ask = (
             ", because its answers are not in. Open its Identify step to see how far the read got."

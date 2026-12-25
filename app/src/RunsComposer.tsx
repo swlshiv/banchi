@@ -443,13 +443,14 @@ function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly f
  *  day read apart. The box is named, never the run's directory (D196); the directory name still narrows a
  *  typed search. The count is the cards picking the row selects: `answered`, or `nothing_sent` for a run
  *  that sent nothing. A run with no answers file gives the join's count, and before a join the row states
- *  none. A run whose answers are not in says so: picking it is refused. */
+ *  none. A run whose answers are not in says so: picking it is refused. A run that sent nothing and
+ *  recorded no cards has phase `failed` and no count, and picking it is refused too. */
 function runOption(row: RunSummary) {
   const box = runBoxLabel(row) ?? 'No box'
   const cards = row.nothing_sent ?? row.answered ?? row.counts?.cards_in
   const facts = [
     typeof cards === 'number' ? nounCount(cards, 'card') : null,
-    row.nothing_sent != null ? 'nothing sent' : row.answers_not_in === true ? 'answers not in' : null,
+    row.answers_not_in === true ? 'answers not in' : row.nothing_sent != null || row.phase === 'failed' ? 'nothing sent' : null,
     toDate(row.created_at) === null ? null : atClockTime(row.created_at),
   ]
     .filter((fact) => fact !== null)
@@ -743,10 +744,15 @@ export function RunsComposer({
     }
   }, [stage, quote, quoting])
 
-  /* Every way out goes through this one wrapper — the X, the scrim, "Watch the run" and
-     Escape — so a spent receipt is reset however the dialog was left. */
+  /* Every way out goes through this one wrapper — the X, the scrim, "Watch the run", "Open That
+     Run" and Escape — so a spent receipt is reset however the dialog was left. What was read about
+     the runs goes too: answers can come in while the sheet is shut, so the next opening reads the
+     list again and repeats no refusal of one run. */
   const close = useCallback(() => {
     onClose()
+    setRuns(null)
+    setRunsTrouble(null)
+    setTrouble((held) => (held?.code === 'run_answers_not_in' ? null : held))
     if (stage === 'started') {
       setStage('select')
       setStarted(null)
