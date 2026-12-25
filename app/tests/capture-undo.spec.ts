@@ -6,6 +6,7 @@ import { sealEveryTest } from './shell'
 import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
+import { linesSaying } from './canvasCamera'
 
 /* THE UNDO STACK ON THE CAPTURE SCREEN — the owner's ask of 2026-08-29: "a list of 10 rather
  * than the one I can see right now", with `U` still undoing the most recent.
@@ -267,7 +268,7 @@ async function open(
         body: JSON.stringify({
           error: {
             code: 'renumber_blocked',
-            message: `Deleting box ${box}, card ${index} would renumber every higher card in the box, and that shift is blocked: card 6 is sold.`,
+            message: `Removing Box ${box}, Section 1, Card ${index} would renumber every higher card in the box, and that is blocked: Section 1, Card 6 is sold. A sold or retired card above it keeps its place on record. Undo a mistaken sale or retirement, or leave the gap.`,
           },
         }),
       })
@@ -859,6 +860,49 @@ for (const [press, route, thing, again] of [
   })
 }
 
+/* A FULL DISK IS CURED BY NO SECOND PRESS: every press the strip makes names the disk, as `507 disk_full` words it. */
+const FULL = {
+  status: 507,
+  json: { error: { code: 'disk_full', message: "The Mac's disk is full. Free some space, then check what was saved and try again." } },
+}
+
+for (const press of ['U', 'Remove just this card', 'a divider undo', 'Undo Move'] as const) {
+  test(`${press} on a full disk names the disk`, async ({ page }) => {
+    const moved = press === 'Undo Move'
+    await open(page, moved ? { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'read-cid-1' } } : {})
+    await page.route(/\/capture\/sitting$/, (asked) => asked.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }))
+    if (moved) {
+      await page.route(/\/inventory\/3\/1(\?.*)?$/, (route) => {
+        if (route.request().method() !== 'DELETE') return route.fallback()
+        const data = { undo_move: { box: 3, index: 1, cid: 'moved:read-cid-1' } }
+        return route.fulfill({ status: 409, json: { error: { code: 'card_moved', message: 'That card was moved. Press Undo Move to undo that move first.', data } } })
+      })
+      await page.route(/\/inventory\/3\/1\/move$/, (route) => route.fulfill(FULL))
+      await expect(rows(page)).toHaveCount(1)
+      await page.keyboard.press('u')
+      await page.getByRole('button', { name: 'Undo Move' }).click()
+    } else {
+      await shoot(page, 2)
+      if (press === 'a divider undo') {
+        await page.getByRole('button', { name: 'Section', exact: true }).click()
+        await expect(page.locator('.capture-refused, .capture-note-ok').last()).toContainText('Section')
+        await page.route(/\/boxes\/3\/sections\?/, (asked) => (asked.request().method() === 'DELETE' ? asked.fulfill(FULL) : asked.fallback()))
+        await page.keyboard.press('u')
+      } else if (press === 'U') {
+        await page.route(/\/inventory\/3\/2(\?.*)?$/, (asked) => asked.fulfill(FULL))
+        await page.keyboard.press('u')
+      } else {
+        await page.route(/\/inventory\/3\/2\/remove$/, (asked) => asked.fulfill(FULL))
+        await drops(page).nth(0).click()
+        await page.getByRole('button', { name: 'Remove this card' }).click()
+      }
+    }
+    const note = page.locator('.capture-undo-note')
+    await expect(note).toContainText('did not confirm')
+    await expect(note, 'the full disk is not named').toContainText('disk is full')
+  })
+}
+
 /* THE DIVIDER STAYS PENDING WHILE IT MAY STAND, so the next U takes no card in its place. */
 for (const read of ['shows the divider', 'fails', 'shows it gone'] as const) {
   test(`a divider undo with no answer, where the read after it ${read}`, async ({ page }) => {
@@ -924,23 +968,72 @@ test('a blocked removal over a move offers Undo Move, which sends that move’s 
   await expect(page.getByText('Move undone')).toBeVisible()
 })
 
+for (const [width, height] of [[1440, 700], [820, 900]] as const) {
+  test(`with a long stack of recent cards, the Undo Move under a long note comes into view (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height })
+    await open(page)
+    await shoot(page, 12)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.route(/\/inventory\/3\/12(\?.*)?$/, (route) => {
+      if (route.request().method() !== 'DELETE') return route.fallback()
+      const data = { undo_move: { box: 3, index: 12, cid: 'moved:twelve' } }
+      const message = 'Deleting Box 3, Section 1, Card 12 would renumber every higher card in the box, and that is blocked: Section 1, Card 13 was moved; Section 1, Card 14 was moved; Section 1, Card 15 was moved. A moved card above it keeps its old place on record. The move of Section 1, Card 15 is built on, so it can no longer be undone. Press Undo Move to undo that move first.'
+      return route.fulfill({ status: 409, json: { error: { code: 'renumber_blocked', message, data } } })
+    })
+    await page.keyboard.press('u')
+    const undoMove = page.getByRole('button', { name: 'Undo Move' })
+    await expect(undoMove).toBeVisible()
+    await expect(undoMove, 'the press the note names is below the fold').toBeInViewport({ ratio: 1 })
+  })
+}
+
+/* A note that is not done and offers no press answers a press too, so its words come into view. */
+for (const answer of ['a refused remove', 'a damaged store after U'] as const) {
+  test(`with a long stack of recent cards, the note of ${answer} comes into view`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 1000 })
+    await open(page, { blockRemoveOf: 12 })
+    await shoot(page, 12)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const strip = await page.locator('.capture-undo').boundingBox()
+    expect(strip!.y + strip!.height, 'scope: the end of the strip, where the note stands, is below the fold').toBeGreaterThan(1000)
+    if (answer === 'a refused remove') {
+      await drops(page).nth(0).click()
+      await page.getByRole('button', { name: 'Remove this card' }).click()
+    } else {
+      const error = { code: 'store_damaged', message: "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup." }
+      await page.route(/\/inventory\/3\/12(\?.*)?$/, (route) =>
+        route.request().method() === 'DELETE' ? route.fulfill({ status: 500, json: { error } }) : route.fallback(),
+      )
+      await page.route(/\/capture\/sitting$/, (route) => route.abort())
+      await page.keyboard.press('u')
+    }
+    const note = page.locator('.capture-undo-note p')
+    await expect(note).toContainText(answer === 'a refused remove' ? 'Card 6 is sold' : 'store on the Mac is damaged')
+    await expect(note, 'the answer to the press is below the fold').toBeInViewport({ ratio: 1 })
+  })
+}
+
 /* UN-2's fix-after: once the sitting has ended, the ordinary
  * undo route refuses `capture_built_on` (undo.md 11.1's own table row for Capture), and the
- * strip offers the route that DOES still reach the card — Manage box. */
-test('a capture built on its sitting refuses, and offers Manage box', async ({ page }) => {
-  const wire = await open(page)
-  await shoot(page, 1)
+ * strip offers the route that DOES still reach the card: Inventory, open at that card. */
+test('a capture built on its sitting refuses, and offers that card on Inventory', async ({ page }) => {
+  // A card read back off the store carries its own name, as each card the real server answers does.
+  const wire = await open(page, { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'read-cid-1' } })
+  await expect(rows(page)).toHaveCount(1)
+  let refused = ''
   // Registered after `open()`'s own DELETE stub, so it wins (Playwright matches newest first).
   await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, (route) => {
     if (route.request().method() !== 'DELETE') return route.fallback()
-    wire.deletes.push(new URL(route.request().url()).pathname)
+    const asked = new URL(route.request().url())
+    wire.deletes.push(asked.pathname)
+    refused = asked.searchParams.get('cid') ?? ''
     return route.fulfill({
       status: 409,
       contentType: 'application/json',
       body: JSON.stringify({
         error: {
           code: 'capture_built_on',
-          message: 'This sitting has ended. Manage box removes the card instead.',
+          message: 'The sitting that took Box 3, Section 1, Card 1 has ended, so the capture can no longer be undone. Delete it on Inventory instead.',
         },
       }),
     })
@@ -948,10 +1041,13 @@ test('a capture built on its sitting refuses, and offers Manage box', async ({ p
 
   await page.keyboard.press('u')
 
-  await expect(page.locator('.capture-refused')).toContainText('This sitting has ended')
+  await expect(page.locator('.capture-refused')).toContainText('has ended')
   await expect(page.locator('.capture-halt-code')).toHaveCount(0)
-  const fix = page.getByRole('button', { name: 'Manage box' })
-  await expect(fix).toBeVisible()
+  expect(refused, 'scope: the delete was aimed by the card’s own name').not.toBe('')
+  await expect(page.getByRole('button', { name: 'Manage box' }), 'the link is named for a sheet it does not open').toHaveCount(0)
+  const strip = page.locator('.capture-undo')
+  const fix = strip.getByRole('button', { name: /inventory/i }).or(strip.getByRole('link', { name: /inventory/i }))
+  await expect(fix, 'no press says it leads to Inventory').toBeVisible()
 
   /* The button's own press changes the hash to `#/inventory`, and that screen mounts and
    * reads its own routes — `#/review` and `#/orders`'s own reads, which this file never
@@ -997,7 +1093,9 @@ test('a capture built on its sitting refuses, and offers Manage box', async ({ p
       : route.fallback(),
   )
   await fix.click()
-  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/inventory?box=3')
+  await expect
+    .poll(() => page.evaluate(() => window.location.hash), { message: 'Inventory does not open at the refused card' })
+    .toBe(`#/inventory?box=3&card=${encodeURIComponent(refused)}`)
 })
 
 test('U undoes the most recent one, and only that one', async ({ page }) => {
@@ -1217,7 +1315,8 @@ test('the odometer counts the sitting and says which drawers it went to', async 
   /* THE LEAD-IN IS `bn-sr` (UX-096): visually hidden, absolutely positioned so it costs the
      paragraph no height, but still part of its textContent — hence the prefix here. It
      replaced an `aria-label` on a plain `<p>`, which axe's `aria-prohibited-attr` flags. */
-  await expect(page.locator('.capture-odo-split')).toHaveText('Where this sitting went: Box 3 3')
+  // The drawer is named, never numbered (D259).
+  await expect(page.locator('.capture-odo-split')).toHaveText('Where this sitting went: S key 3')
 
   await switchBox(page, 4)
 
@@ -1228,10 +1327,10 @@ test('the odometer counts the sitting and says which drawers it went to', async 
 
   await shootInto(page, 4, 1, 2)
   await expect(captured).toHaveText('5')
-  /* THE DOT IS CSS NOW, NOT TYPED TEXT (D218) — `.capture-odo-drawer + .capture-odo-drawer::before`
+  /* THE DOT IS CSS NOW, NOT TYPED TEXT (D218) — `.capture-odo-drawer:not(:last-child)::after`
      draws it, so the two drawers' own text runs together with no separator character. */
   await expect(page.locator('.capture-odo-split')).toHaveText(
-    'Where this sitting went: Box 3 3Box 4 2',
+    'Where this sitting went: S key 3Next drawer 2',
   )
 
   /* THE "INDEX SPAN" STAT IS GONE (UX-052, density): it duplicated the drawer split line a
@@ -1457,6 +1556,7 @@ test('the one confirm this screen keeps says plainly that the removal is permane
   const body = page.locator('.inv-dialog-body')
   await expect(body).toContainText('permanently deletes')
   await expect(body).toContainText('photograph')
+  await expect(body).toContainText('Refused if a card after it was sold, retired or moved.')
 })
 
 test('removing a middle row deletes that card alone, and the later ones survive shifted', async ({
@@ -1519,7 +1619,9 @@ test('a blocked removal reaches the operator as a sentence naming what blocked i
   await shoot(page, 5)
 
   await drops(page).nth(2).click()
+  const asked = page.waitForRequest(/\/inventory\/3\/3\/remove$/)
   await page.getByRole('button', { name: 'Remove this card' }).click()
+  expect((await asked).postDataJSON(), 'the server is told that this screen calls the act removing').toMatchObject({ removing: true })
 
   // NOTHING LEFT THE LIST. The refusal changed nothing, which is the whole point of a route
   // that checks before it writes a single file.
@@ -1532,9 +1634,9 @@ test('a blocked removal reaches the operator as a sentence naming what blocked i
   // AND THE SENTENCE NAMES WHAT BLOCKED IT — the server's own words, which is what "reaches
   // the operator" means on this screen (`describe()`, matched by every other refusal here).
   const refusal = page.locator('.capture-undo .capture-refused')
-  await expect(refusal).toContainText('card 6 is sold')
-  // It was a removal, so the note says so and counts no undo.
-  await expect(refusal).toContainText('Not removed.')
+  await expect(refusal).toContainText('Card 6 is sold')
+  // It was a removal, so the note says so and counts no undo, and it names that one act one way.
+  await expect(refusal, 'one act is called removing and then deleting').toContainText(/Not removed\.\s*Removing/)
   await expect(page.locator('.capture-undo')).not.toContainText('Undid')
   await expect(page.locator('.capture-halt-code')).toHaveCount(0)
 
@@ -1769,6 +1871,8 @@ for (const { code, headline } of HALT_CODES) {
     // D196: the code itself is never the headline — it is only behind the disclosure.
     await expect(title).not.toContainText(code)
     await expect(page.locator('.capture-halt-code')).toHaveText(code)
+    // The photo is held, so Capture is blocked: the advice names the press that works.
+    if (code === 'store_busy') await expect(page.locator('.capture-halt-main')).toContainText('Retry saving')
   })
 }
 
@@ -1937,4 +2041,209 @@ test('Space on the Remove dialog’s Cancel presses Cancel, and leaves motion al
   await page.locator('h1').first().click()
   await page.keyboard.press(' ')
   await expect(trigger).toHaveAttribute('data-trigger', 'motion')
+})
+
+/* LEAVING WITH A PHOTO THE STORE DOES NOT HAVE ASKS FIRST. The held frame lives only in this page. */
+const unloadAsks = (page: Page) =>
+  page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+
+test('with a photo held unsaved, leaving the screen or the page asks first', async ({ page }) => {
+  await open(page)
+  await refuseCapture(page, 'server_error')
+  await page.keyboard.press('c')
+  await expect(page.locator('.capture-unsaved')).toBeVisible()
+  expect(await unloadAsks(page), 'a reload would drop the held photo with no question').toBe(true)
+  const asked: string[] = []
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type())
+    void dialog.dismiss()
+  })
+  await page.evaluate(() => {
+    window.location.hash = '#/inventory'
+  })
+  await expect.poll(() => asked, { message: 'another screen opened with no question' }).toEqual(['confirm'])
+  await expect(page.locator('.capture-unsaved')).toBeVisible()
+})
+
+test('with a photo still saving, a reload asks first, and once it has saved it does not', async ({ page }) => {
+  await open(page)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/capture$/, async (route) => {
+    await gate
+    return route.fallback()
+  })
+  expect(await unloadAsks(page)).toBe(false)
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/capture$/.test(r.url()))
+  await page.keyboard.press('c')
+  await sent
+  await expect.poll(() => unloadAsks(page), { message: 'a reload would drop the photo being saved' }).toBe(true)
+  release()
+  await expect(rows(page)).toHaveCount(1)
+  await expect.poll(() => unloadAsks(page)).toBe(false)
+})
+
+for (const save of ['lands', 'fails'] as const) test(`C pressed while a photo is still saving says why it took none, and the save ${save}`, async ({ page }) => {
+  const wire = await open(page)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/capture$/, async (route) => {
+    await gate
+    return save === 'lands' ? route.fallback() : route.fulfill(serverFailed)
+  })
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && /\/capture$/.test(r.url()))
+  await page.keyboard.press('c')
+  await sent
+  const words = /still saving|not (taken|photographed|captured)|no photo/i
+  const before = await linesSaying(page, words)
+  await page.keyboard.press('c')
+  await expect.poll(() => linesSaying(page, words), { message: 'the second press was swallowed in silence' }).toBeGreaterThan(before)
+  release()
+  if (save === 'fails') {
+    await expect(page.locator('.capture-unsaved')).toBeVisible()
+    await expect(page.getByText(/the last one was still saving/), 'a held photo blocks Capture, and the line says to press it').toHaveCount(0)
+    return
+  }
+  await expect(rows(page)).toHaveCount(1)
+  expect(wire.captures).toBe(1)
+})
+
+const READ_FAILED = /could ?n[o\u2019']t (be )?(read|load)|not (be )?(read|loaded)|(read|load)[a-z]* failed|did ?n[o\u2019']t (answer|load)/i
+const ASK_AGAIN = /ask again|try again|read again|retry/i
+const serverFailed = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }) }
+
+test('a newest card that cannot be read says so, and asking again brings its undo back', async ({ page }) => {
+  let fail = true
+  await page.route(/\/inventory\/3$/, (route) =>
+    fail
+      ? route.fulfill(serverFailed)
+      : route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ version: 2, cards: { '3/7': { box: 3, index: 7, cid: '37'.repeat(32), capture_id: null, state: 'captured' } }, listings: {} }),
+        }),
+  )
+  await open(page, { nextIndex: { '3': 8 } })
+  await expect.poll(() => linesSaying(page, READ_FAILED), { message: 'the undo row is gone with no word' }).toBeGreaterThan(0)
+  fail = false
+  await page.getByRole('button', { name: ASK_AGAIN }).click()
+  await expect(rows(page)).toHaveCount(1)
+})
+
+const sittingRow = (index: number, box = 3) => ({
+  box, index, key: `${box}/${index}`, label: `Box ${box}, Section 1, Card ${index}`, section: 1, card: index,
+  new_box: index === 1, created: true, photo: `/tmp/${box}-${index}.jpg`, capture_id: null, place: { box_total: index },
+  captured_at: '2026-09-25T12:00:00+00:00', set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
+})
+const sittingOf = (cards: number) => ({
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify({ open: true, gap_minutes: 30, cards: Array.from({ length: cards }, (_, i) => sittingRow(i + 1)) }),
+})
+
+test('at 820, a sitting over eleven named boxes shows every name whole and nothing scrolls sideways', async ({ page }) => {
+  const names = [
+    'S key', 'Violet uncommons', 'Paldea rares', 'Obsidian holos', 'Temporal reverses', 'Surging commons',
+    'Twilight rares', 'Shrouded holos', 'Stellar uncommons', 'Prismatic singles', 'Journey trainers',
+  ]
+  const boxes = names.map((name, at) => ({ ...BOX, box: at + 3, bid: at + 13, name }))
+  await page.route(/\/capture\/sitting$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ open: true, gap_minutes: 30, cards: boxes.map((each) => sittingRow(1, each.box)) }),
+    }),
+  )
+  await setViewport(page, { width: 820, height: 1180 })
+  await open(page, { boxes })
+  const drawers = page.locator('.capture-odo-drawer')
+  await expect(drawers).toHaveCount(names.length)
+  await expect(drawers.locator('[data-typed]')).toHaveText(names)
+  const cut = await drawers.evaluateAll((all) =>
+    all
+      .filter((el) => {
+        const box = el.getBoundingClientRect()
+        return box.left < 0 || box.right > document.documentElement.clientWidth
+      })
+      .map((el) => el.textContent),
+  )
+  expect.soft(cut, 'these boxes run off the screen').toEqual([])
+  const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(sideways, 'the page scrolls sideways').toBeLessThanOrEqual(1)
+})
+
+test('a sitting that cannot be read says so, and asking again brings the recent cards', async ({ page }) => {
+  let fail = true
+  await page.route(/\/capture\/sitting$/, (route) => route.fulfill(fail ? serverFailed : sittingOf(2)))
+  await open(page)
+  await expect.poll(() => linesSaying(page, READ_FAILED), { message: 'the strip is empty with no word' }).toBeGreaterThan(0)
+  fail = false
+  await page.getByRole('button', { name: ASK_AGAIN }).click()
+  await expect(rows(page)).toHaveCount(2)
+})
+
+for (const [stop, sentence] of [
+  ['a lost camera', 'Nothing is recorded yet.'],
+  ['a refused save', 'Nothing has been recorded in this session.'],
+] as const) {
+  test(`${stop} says nothing is recorded only once the sitting is read`, async ({ page }) => {
+    let fail = true
+    await page.route(/\/capture\/sitting$/, (route) => route.fulfill(fail ? serverFailed : sittingOf(0)))
+    await open(page)
+    await expect.poll(() => linesSaying(page, READ_FAILED)).toBeGreaterThan(0)
+    // Only motion mode stops the run for a lost camera.
+    if (stop === 'a lost camera') await armMotion(page)
+    if (stop === 'a lost camera')
+      await page.evaluate(async () => {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true })
+        stream.getVideoTracks()[0]!.dispatchEvent(new Event('ended'))
+      })
+    else {
+      await page.route(/\/capture$/, (route) => route.fulfill(serverFailed))
+      await page.keyboard.press('c')
+    }
+    const halt = page.locator('.capture-halt')
+    await expect(halt).toBeVisible()
+    await expect(halt, 'a strip that was never read is called empty').not.toContainText(sentence)
+    fail = false
+    await page.getByRole('button', { name: ASK_AGAIN }).filter({ hasNotText: /saving/i }).click()
+    await expect(halt).toContainText(sentence)
+  })
+}
+
+test('a last capture whose stored photo cannot be read says there is no photo', async ({ page }) => {
+  await open(page)
+  await page.route(/\/photo\//, (route) => route.fulfill({ status: 404, body: '' }))
+  await shoot(page, 1)
+  const panel = page.locator('.capture-last')
+  await expect(panel, 'the panel holds a broken image').toContainText(/no photo/i)
+  await expect(panel.locator('img')).toHaveCount(0)
+})
+
+test('a tile woken while a removal is out has its remove button disabled', async ({ page }) => {
+  await page.route(/\/capture\/sitting$/, (route) => route.fulfill(sittingOf(40)))
+  await open(page)
+  await expect(rows(page)).toHaveCount(40)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/inventory\/3\/\d+\/remove$/, async (route) => {
+    await gate
+    return route.fallback()
+  })
+  await drops(page).first().click()
+  const sent = page.waitForRequest((r) => /\/remove$/.test(r.url()))
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await sent
+  await expect(rows(page).first()).toBeDisabled()
+  // The oldest tile is far from the view: it has no remove button yet.
+  const tail = page.locator('.capture-undo-list > li:has(.capture-undo-row)').last()
+  await expect(tail.locator('.capture-undo-drop'), 'the oldest tile is awake already, so this proves nothing').toHaveCount(0)
+  await tail.evaluate((el) => el.scrollIntoView({ block: 'nearest' }))
+  await expect(tail.locator('.capture-undo-drop'), 'the far tile did not wake').toHaveCount(1)
+  await expect(tail.locator('.capture-undo-drop'), 'a remove button is live during a write').toBeDisabled()
+  release()
 })

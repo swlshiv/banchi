@@ -49,11 +49,13 @@ card's photo is taken.
 - A save that rejects is retried once with the same bytes. A second failure stops the dealer, sends STOP
   and says "Stopped: a photo was not saved." The screen names the card that failed ("Box 5, Card 1 was not
   saved") and offers Retry saving. Saves queued behind a failure never send. Retry saving re-sends the held
-  frames in capture order. No card is lost silently.
+  frames in capture order. No card is lost silently. A photo that Retry saving cannot send is offered no
+  Retry saving (`docs/specs/capture-app.md`).
 - A press that would undo while a save is out says so and does nothing.
 - While any photo is unsaved, every control that adds, moves or re-claims cards (Capture, Start, Resume, Section, undo, box and section pick) waits until Retry saving succeeds. A failed save shows one notice that names the card.
 - No photo within `SAVE_WAIT_MS` (3000, exported) after COMPLETE: stop, send STOP, and say "Stopped: no
-  photo came after the last card. Check the tray." Stop cancels the wait. If the settle after the last
+  photo came after the last card. Check the tray." A photo saved after that line, or after the not-saved
+  one, clears it. Stop cancels the wait. If the settle after the last
   START read as an empty stand, the stage also says the baseline is likely wrong and offers Re-baseline.
   Dealing stops after one such card, so the three-in-a-row sentence (motion-trigger spec §3) never shows.
 - `createDealer({ onMark })` reports `photo-taken`, `save-answered`, `start-sent`, `complete` and `photo-refused` with the card number.
@@ -90,7 +92,7 @@ card's photo is taken.
 - One reserved status line in a kit `Slot`, always present (D313, nothing moves). Lines:
   "Not connected", "Connected", "Dealing, 12 cards", "Stopped after 12 cards", "Out of cards after 12",
   "Lost the dispenser. Check it is on, then connect again.", "No answer. Check it is on and nothing
-  else is using it.", "Stopped: a card was not photographed. Resume captures first.", "Stopped: no photo came after the last card. Check the tray.", "The dispenser
+  else is using it.", "Stopped: a card was not photographed.", "Stopped: no photo came after the last card. Check the tray.", "The dispenser
   reported a fault. Check it, then connect again.", "Bluetooth is off. Turn it on, then connect again.",
   "Could not connect. Check it is on, then try again." A canceled chooser says nothing. The line is
   muted small text with two lines reserved.

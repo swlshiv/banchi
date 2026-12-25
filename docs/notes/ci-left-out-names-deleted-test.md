@@ -1,0 +1,1 @@
+- ci-left-out-names-deleted-test: The `LEFT_OUT` list in `.github/workflows/lane-touched-tests.yml` still names the worktree-provision self-test, which is deleted. It has no effect. The shared guard `builder-test-edit` refused the removal to a builder, and a test-author may not edit a workflow. Seen: 2026-12-25 x1

@@ -484,8 +484,7 @@ class Snapshot(NamedTuple):
 class Reading:
     """One request's reading of the snapshot: the receipts (newest first), the store as read, and a
     cache of each SKU's figure, so a screen of twenty sends works each SKU out once. The figures
-    every SKU takes from the orders are worked out once too, when a SKU first asks, and so are the
-    store's `buried` records.
+    every SKU takes from the orders are worked out once too, when a SKU first asks.
 
     THEY LIVE HERE AND NOT ON THE LEDGER, so a write never reads a figure from before it."""
 
@@ -493,7 +492,6 @@ class Reading:
         self.receipts = receipts
         self.store = store
         self.cache: Dict[str, Optional[Snapshot]] = {}
-        self.buried: Callable[[], List[dict]] = functools.cache(store.buried)
 
     @functools.cached_property
     def owed(self) -> Dict[str, int]:
@@ -530,13 +528,12 @@ class Reading:
         lines = self.order_lines.get(sku)
         if not lines:
             return []
-        inventory = self.store.inventory
         return self.store.ledger.order_sales(
             sku,
             lines,
             since,
             self.pulled,
-            _sold_cards(inventory, self.buried, sku, since),
+            _sold_cards(self.store.inventory, sku, since),
         )
 
     def shipped_unpulled(self, sku: str, since: datetime) -> List[Tuple[Any, int]]:
@@ -674,7 +671,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     oldest_stamp, oldest = min(parts, key=lambda item: _press_order(*item))
     # SALES SINCE THE OLDEST COUNTED-OUT PRESS, not every sale ever: a copy sold before it is
     # already out of the baseline, and taking it off again would hide a send that did not land.
-    sold = _sold_since(oldest, sku, inventory, reading.buried)
+    sold = _sold_since(oldest, sku, inventory)
     # COPIES A TAKE-OFF REMOVED (settled, or still outstanding; a lapsed one never landed) are
     # off TCGplayer by the owner's hand, not missing.
     since = _press_order(oldest_stamp, oldest)
@@ -702,7 +699,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     later = [sale for sale, is_later in zip(sales, after) if is_later]
     later_pulled = {copy for sale in later for copy in sale.pulled}
     later_sold = sum(sale.marked for sale in later) + sum(
-        1 for capture_id, _ in _sold_cards(inventory, reading.buried, sku, pressed) if capture_id in later_pulled
+        1 for capture_id, _ in _sold_cards(inventory, sku, pressed) if capture_id in later_pulled
     )
 
     def outstanding(counted, sold_of: int, here: int, open_of: int) -> int:
@@ -3123,16 +3120,9 @@ def _baseline(record: dict) -> Dict[str, int]:
     return {str(sku): int(n) for sku, n in (before or {}).items()}
 
 
-def _sales(inventory, buried: Callable[[], List[dict]], sku: str) -> List[Tuple[Optional[str], Optional[datetime]]]:
-    """(capture id, when) for each copy of `sku` marked sold: the cards, and the records `buried`
-    with a deleted box, which are cards no longer."""
-    sales = [(card.capture_id, card.state_at) for card in inventory.positions_for_sku(sku) if card.state == master.SOLD]
-    sales += [
-        (event.get("capture_id"), event.get("state_at"))
-        for event in buried()
-        if event.get("state") == master.SOLD and event.get("sku") == sku
-    ]
-    return [(capture_id, store_clock.parse(at)) for capture_id, at in sales]
+def _sales(inventory, sku: str) -> List[Tuple[Optional[str], Optional[datetime]]]:
+    """(capture id, when) for each copy of `sku` marked sold (`Inventory.sales`), a deleted box's too."""
+    return [(capture_id, store_clock.parse(at)) for capture_id, at in inventory.sales(sku)]
 
 
 def _sent_moment(record: dict) -> Optional[datetime]:
@@ -3146,7 +3136,7 @@ def _sent_moment(record: dict) -> Optional[datetime]:
     return exact if exact.replace(microsecond=0) == at.replace(microsecond=0) else at
 
 
-def _sold_since(record: dict, sku: str, inventory, buried: Callable[[], List[dict]]) -> int:
+def _sold_since(record: dict, sku: str, inventory) -> int:
     """Copies of `sku` sold since this send, which the live figure no longer shows.
 
     EACH SALE IS COUNTED BY ITS OWN TIME (`_sales`), never as a difference of two totals: an
@@ -3156,14 +3146,12 @@ def _sold_since(record: dict, sku: str, inventory, buried: Callable[[], List[dic
     started = _sent_moment(record)
     if started is None:
         return 0
-    return sum(1 for _, at in _sales(inventory, buried, sku) if (at or started) >= started)
+    return sum(1 for _, at in _sales(inventory, sku) if (at or started) >= started)
 
 
-def _sold_cards(
-    inventory, buried: Callable[[], List[dict]], sku: str, since: datetime
-) -> List[Tuple[Optional[str], datetime]]:
+def _sold_cards(inventory, sku: str, since: datetime) -> List[Tuple[Optional[str], datetime]]:
     """(capture id, when) for each copy of `sku` marked sold since `since`, pulled or by hand."""
-    return [(capture_id, at) for capture_id, at in _sales(inventory, buried, sku) if at is not None and at >= since]
+    return [(capture_id, at) for capture_id, at in _sales(inventory, sku) if at is not None and at >= since]
 
 
 def do_live_check(payload: dict) -> dict:
@@ -3280,7 +3268,6 @@ def _credits(
     checked_at = {stamp: store_clock.parse(record.get("checked_at")) for stamp, record in receipts}
     skus = sorted({sku for stamp in due for sku in sent_by.get(stamp, {})})
     read_store = functools.cache(lambda: Store().read())
-    buried = functools.cache(lambda: read_store().buried())
     for sku in skus:
         members = [stamp for stamp in sent_by if sku in sent_by[stamp]]
         group = {stamp for stamp in members if stamp in due}
@@ -3303,7 +3290,7 @@ def _credits(
         anchor = min(group, key=lambda stamp: ranks[stamp])
         record = by_stamp[anchor]
         before = int(_baseline(record).get(sku, 0))
-        rise = live_now.get(sku, 0) - before + _sold_since(record, sku, read_store().inventory, buried)
+        rise = live_now.get(sku, 0) - before + _sold_since(record, sku, read_store().inventory)
         left = rise - sum(
             _credited(by_stamp[stamp], sku, sent_by[stamp][sku])
             for stamp in group

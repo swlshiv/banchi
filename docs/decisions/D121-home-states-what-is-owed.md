@@ -12,9 +12,12 @@ The slot shows what will not fix itself. `app/src/standing.ts` holds the order, 
 2. Copies to pull.
 3. The review queue.
 4. Runs owing a price.
-5. A live run.
-6. Cards photographed and never sent to a run.
-7. Clear.
+5. Runs read and not matched to TCGplayer.
+6. A live run.
+7. Cards photographed and never sent to a run.
+8. Clear.
+
+A stopped match may never clear. While every unmatched run is stopped, a live run and cards to identify rank above those runs, and the line behind them names them. With nothing else owed, the line keeps the stopped runs. It never says Clear over them.
 
 It is a module, not a component branch. A ranking that decides the front page every time it opens has to be somewhere a person can find it. A person must also be able to argue with it and test it.
 
