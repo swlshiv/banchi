@@ -993,9 +993,9 @@
   font-size: var(--bn-fs-sm);
   color: var(--vf-ink-2);
 }
-/* The box keeps its whole name and the Tuning readout gives way first. A long name stops at 60% of the foot,
-   which leaves the Tuning press its room. */
-.capture-foot-box { display: flex; align-items: center; gap: var(--bn-2); max-width: 60%; flex: none; overflow: hidden; }
+/* The box keeps its whole name and the Tuning readout gives way first: `.capture-tuning` takes only what the
+   box leaves, down to its press, and a name longer than that is cut with an ellipsis. */
+.capture-foot-box { display: flex; align-items: center; gap: var(--bn-2); min-width: 0; flex: 0 1 auto; overflow: hidden; }
 .capture-foot-box > .capture-foot-next { flex: none; }
 .capture-foot-box > .bn-icon { color: var(--vf-ink-3); flex: none; }
 .capture-foot-box-name { font-weight: 600; color: var(--vf-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1355,11 +1355,16 @@
 .capture-carried { animation: capture-drop var(--bn-t-slow) var(--bn-ease-spring) both; }
 
 /* ---- tuning drawer: a pill in the stage foot, a panel floating above it ------------------------------------------ */
-.capture-tuning { flex: 0 1 auto; min-width: 0; }
+/* No `min-width` here: the floor is the press's own width, and the readout counts nothing toward it. The
+   icons opt out of base.css's `max-width: 100%`, which would count them as nothing too. */
+.capture-tuning { flex: 1 1 0; }
+.capture-tuning > summary > .bn-icon { flex: none; max-width: none; }
 .capture-tuning > summary {
   display: flex;
   align-items: center;
   gap: var(--bn-1-5);
+  width: fit-content;
+  margin-left: auto;
   height: 26px;
   min-width: 0;
   padding: 0 var(--bn-2) 0 var(--bn-2);
@@ -1384,8 +1389,11 @@
   max-width: 220px;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  /* A `minmax(0, ...)` track has no minimum, so the readout is what the foot takes back first. */
+  display: grid;
+  grid-template-columns: minmax(0, auto);
 }
+.capture-tuning-text { overflow: hidden; text-overflow: ellipsis; }
 .capture-tuning-sum:empty { display: none; }
 .capture-tuning-body {
   position: absolute;

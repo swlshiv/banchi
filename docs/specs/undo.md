@@ -354,7 +354,8 @@ T7's `check_undo_until_built_on` proves each one.
   that can resolve a hydrated card's `game` key into a `GameEntry`. A second read would duplicate every row
   `shots` already holds. `undoNote` reads `capture_built_on` as it reads every other refusal: the server's own
   sentence and code, unchanged. It also offers an "Open on Inventory" button, which opens Inventory at the refused
-  card.
+  card. The answer to "Undo Move" keeps that button, because the refusal may say to delete the card after that
+  press.
 
 ### 11.10 The sale, Review and Pricing screens
 

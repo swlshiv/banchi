@@ -4817,9 +4817,10 @@ export function CaptureScreen() {
    *  strip, the counts and the next number are read again, whether or not the store answered the
    *  press. The note is drawn after that read, and calls the strip current only when the read
    *  succeeded. It counts no captures (`did` equals `want`): the press undoes a move, and one
-   *  with no answer may have undone it. */
+   *  with no answer may have undone it. `builtOn` is the card a refusal said to delete on
+   *  Inventory after this press, so every answer here keeps the press that opens it. */
   const undoTheMove = useCallback(
-    async (aim: CardAim) => {
+    async (aim: CardAim, builtOn: CardAim | null | undefined) => {
       if (refuseWhileSaving()) return
       busyRef.current = true
       setBusy(true)
@@ -4831,13 +4832,13 @@ export function CaptureScreen() {
       }
       const read = (await readStrip()) !== null
       if (failure === null) {
-        setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 0, want: 0 })
+        setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 0, want: 0, builtOn })
       } else {
         // NOT `U`: the strip leaves out a moved card, so `U` would take another one.
         const said = gotNoAnswer(failure)
           ? { ...unanswered(failure, 'undo', read, 'If the card is still moved, press Undo Move again.'), moveInTheWay: aim }
           : describe(failure)
-        setUndoNote({ done: false, position: null, did: 0, want: 0, ...said })
+        setUndoNote({ done: false, position: null, did: 0, want: 0, ...said, builtOn })
       }
       busyRef.current = false
       setBusy(false)
@@ -7139,20 +7140,25 @@ export function CaptureScreen() {
                 <Icon name="settings" size={14} />
                 <span className="capture-tuning-word">Tuning</span>
                 <span className="capture-tuning-sum">
-                  {triggerMode === 'manual' ? null : motionDiag === null ? (
-                    <>
-                      <span className="capture-list-part">armed</span>
-                      <span className="capture-list-part">no frames yet</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="capture-list-part">{motionDiag.phase}</span>
-                      <span className="capture-list-part">{motionDiag.fires} fires</span>
-                    </>
+                  {/* Nothing to read leaves the readout `:empty`, so it takes no gap. */}
+                  {triggerMode === 'manual' && swallowedTotal === 0 ? null : (
+                    <span className="capture-tuning-text">
+                      {triggerMode === 'manual' ? null : motionDiag === null ? (
+                        <>
+                          <span className="capture-list-part">armed</span>
+                          <span className="capture-list-part">no frames yet</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="capture-list-part">{motionDiag.phase}</span>
+                          <span className="capture-list-part">{motionDiag.fires} fires</span>
+                        </>
+                      )}
+                      {swallowedTotal > 0 ? (
+                        <span className="capture-list-part">{swallowedTotal} dropped</span>
+                      ) : null}
+                    </span>
                   )}
-                  {swallowedTotal > 0 ? (
-                    <span className="capture-list-part">{swallowedTotal} dropped</span>
-                  ) : null}
                 </span>
                 <Icon name="chevronUp" size={13} className="capture-chev" />
               </summary>
@@ -7987,7 +7993,7 @@ export function CaptureScreen() {
               disabled={busy}
               onClick={() => {
                 const aim = undoNote.moveInTheWay
-                if (aim != null) void undoTheMove(aim)
+                if (aim != null) void undoTheMove(aim, undoNote.builtOn)
               }}
               words="word-only-control"
             >
