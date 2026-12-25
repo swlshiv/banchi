@@ -600,6 +600,7 @@ def build_parser() -> argparse.ArgumentParser:
     emit.add_argument("--send-claim", metavar="STAMP", help=argparse.SUPPRESS)
     emit.add_argument("--claim-holder", type=int, metavar="PID", help=argparse.SUPPRESS)
     emit.add_argument("--take-outstanding", metavar="SKUS", help=argparse.SUPPRESS)
+    emit.add_argument("--typed-prices", metavar="DIGEST", help=argparse.SUPPRESS)
     _pricing_arguments(emit)
 
     # ------------------------------------------------------------------------ reconcile
@@ -628,6 +629,7 @@ def build_parser() -> argparse.ArgumentParser:
         "(ghost cards of a buried box). Read-only.",
     )
     reconcile.add_argument("--out", help="with --phantoms: write the worklist CSV here")
+    reconcile.add_argument("--json", action="store_true", help="with --live: also print one line of JSON counts")
 
     # --------------------------------------------------------------------------- queue
     #
@@ -658,7 +660,7 @@ def build_parser() -> argparse.ArgumentParser:
     refreshing.add_argument(
         "--json",
         action="store_true",
-        help="also print one line of machine-readable JSON. The prose is unchanged either way.",
+        help="also print machine-readable JSON lines. The prose is unchanged either way.",
     )
 
     # -------------------------------------------------------------------------- prices

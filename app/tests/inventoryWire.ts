@@ -1,4 +1,4 @@
-import { expect, type Page, type Route } from '@playwright/test'
+import { expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { settleAnimations } from './shell'
 import { card, group } from './cardFixtures'
@@ -182,3 +182,35 @@ export function owedByTwo(sku: string): readonly OwedOrder[] {
 }
 
 export const TWO_BUYERS_SAID = 'Older Buyer and Newer Buyer still need this card.'
+
+/* WHETHER `words` CAN BE READ WHERE THEY STAND, inside `root`: drawn, and cut off by no ancestor that clips. Empty when
+   they can, else what is wrong. A sentence behind a closed fold, cut by an ellipsis, or under a fixed height answers. */
+export async function unreadableWords(root: Locator, words: string): Promise<string> {
+  return root.evaluate((host, wanted) => {
+    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
+    let problem = 'the words are not on screen'
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const at = (node.textContent ?? '').indexOf(wanted)
+      const parent = node.parentElement
+      if (at < 0 || parent === null) continue
+      if (getComputedStyle(parent).visibility !== 'visible') continue
+      parent.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const range = document.createRange()
+      range.setStart(node, at)
+      range.setEnd(node, at + wanted.length)
+      const rects = [...range.getClientRects()]
+      if (rects.length === 0) continue
+      problem = ''
+      for (let up: Element | null = parent; up !== null && up !== document.body; up = up.parentElement) {
+        const style = getComputedStyle(up)
+        if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
+        const clip = up.getBoundingClientRect()
+        if (rects.some((r) => r.left < clip.left - 1 || r.right > clip.right + 1)) problem = `the words are cut off sideways by .${up.className}`
+        else if (rects.some((r) => r.top < clip.top - 2 || r.bottom > clip.bottom + 2)) problem = `the words are cut off in height by .${up.className}`
+      }
+      if (rects.some((r) => r.left < -1 || r.right > window.innerWidth + 1)) problem = 'the words run off the window'
+      if (problem === '') return ''
+    }
+    return problem
+  }, words)
+}

@@ -6,6 +6,7 @@ import { usePoll } from './usePoll'
 import { Button, Pill, ReloadButton } from './kit'
 import { LiveReconcile } from './LiveReconcile'
 import { RunPanel } from './RunPanel'
+import { cardsSent } from './RunsStage'
 import {
   NO_DRAFT,
   RunsComposer,
@@ -82,22 +83,24 @@ export function boxInHash(): number | null {
 }
 
 /** WHAT A CARD HAS COST TO IDENTIFY, ON THIS STORE'S OWN PAST RUNS OF THE MODEL A PRESS NOW USES:
- *  their recorded spend divided by the cards they read. The "~$X" on Review's Identify strip (D291) is this
- *  times the waiting count. It is not a quote, and nothing is gated on it: the composer's free
- *  preflight is still the one figure the spend press is confirmed against. A store with no run
- *  that recorded a spend has no rate, and the strip then says no figure at all rather than a
- *  guess. Both figures are the server's (`usage.cost_usd`, `counts.cards_in`); this only
- *  divides them, and multiplies no token count by any rate. */
+ *  their recorded spend divided by the cards they sent to be read. The "~$X" on Review's Identify strip
+ *  (D291) is this times the waiting count. It is not a quote, and nothing is gated on it: the composer's
+ *  free preflight is still the one figure the spend press is confirmed against. A store with no run
+ *  that recorded a spend and what it sent has no rate, and the strip then says no figure at all rather
+ *  than a guess. All figures are the server's (`usage.cost_usd`, and the counts `cardsSent` reads); this
+ *  only divides them, and multiplies no token count by any rate. Never `counts.cards_in`: it also holds
+ *  cards answered without being sent. */
 export function perCardRate(runs: readonly RunSummary[]): number | null {
   let usd = 0
   let cards = 0
   for (const run of runs) {
-    if (run.current_model === false) continue
+    /* An unfinished run's spend covers only the answers that are in, not every card it sent. */
+    if (run.current_model === false || !run.collected) continue
     const spent = run.usage.cost_usd
-    const read = run.counts.cards_in
-    if (typeof spent !== 'number' || spent <= 0 || typeof read !== 'number' || read <= 0) continue
+    const sent = cardsSent(run)
+    if (typeof spent !== 'number' || spent <= 0 || sent === null || sent <= 0) continue
     usd += spent
-    cards += read
+    cards += sent
   }
   return cards === 0 ? null : usd / cards
 }
@@ -139,6 +142,11 @@ export function RunsContent({
 
   /** The cards handed over from `#/inventory`'s mass-select, as position keys. */
   const [carried, setCarried] = useState<CarriedScope | null>(null)
+  /** The cards a run's Identify Again named. They stand in for the ticked cards while that composer is open,
+   *  and are never stored, so the inventory's own handoff is left as it was. */
+  const [named, setNamed] = useState<CarriedScope | null>(null)
+  const shownCarried = named ?? carried
+  const shownDraft = useMemo<SelectionDraft>(() => (named === null ? draft : { ...draft, start: 'ticked' }), [named, draft])
 
   const [composerOpen, setComposerOpen] = useState(() => compose || stateInHash())
   const started = useRef(false)
@@ -241,21 +249,33 @@ export function RunsContent({
   const onDraft = useCallback(
     (patch: Partial<SelectionDraft>) => {
       setDraft((held) => ({ ...held, ...patch }))
-      if (patch.start !== undefined && patch.start !== 'ticked') dropCarried()
+      if (patch.start === undefined || patch.start === 'ticked') return
+      /* Leaving a run's named cards lets those go, and leaves the inventory's handoff alone. */
+      if (named !== null) setNamed(null)
+      else dropCarried()
     },
-    [dropCarried],
+    [dropCarried, named],
   )
+
+  const openComposer = useCallback((keys?: readonly string[]) => {
+    if (keys !== undefined && keys.length > 0) {
+      setNamed({ keys, fromRun: true })
+      /* A leftover game or date would narrow the cards the run names. */
+      setDraft((held) => ({ ...held, game: null, gameSaid: null, since: null }))
+    }
+    setComposerOpen(true)
+  }, [])
 
   const rows = useMemo(() => (boxes === null ? [] : inOrder(boxes)), [boxes])
 
   /** The draft as the wire reads it. ONE derivation, in the composer, so the pill on this page
    *  and the payload the money press sends cannot describe different cards. The box NAMES travel
    *  for the screen (D56) and are never sent. */
-  const selection = useMemo<RunSelection>(() => selectionOf(draft, carried), [draft, carried])
-  const answered = useMemo(() => startAnswered(draft, carried), [draft, carried])
+  const selection = useMemo<RunSelection>(() => selectionOf(shownDraft, shownCarried), [shownDraft, shownCarried])
+  const answered = useMemo(() => startAnswered(shownDraft, shownCarried), [shownDraft, shownCarried])
   const scopeLine = useMemo(
-    () => (answered ? selectionLine(draft, carried, boxes) : ''),
-    [answered, draft, carried, boxes],
+    () => (answered ? selectionLine(shownDraft, shownCarried, boxes) : ''),
+    [answered, shownDraft, shownCarried, boxes],
   )
 
   const onStarted = useCallback((run: string) => {
@@ -266,6 +286,7 @@ export function RunsContent({
 
   const closeComposer = useCallback(() => {
     setComposerOpen(false)
+    setNamed(null)
     if (compose && !started.current) onLeave?.()
   }, [compose, onLeave])
   const closeSync = useCallback(() => setSyncOpen(false), [])
@@ -301,7 +322,7 @@ export function RunsContent({
       {/* WHAT A LIVE SEND IS HOLDING, AND THE WAY OUT OF A STUCK CLAIM
           (D174). Above the run list rather than inside it, because it is a
           fact about the PRESS and not about any one run: a claim can outlive the run that made
-          it, and the refusal an operator meets — "watch that run, or release its claim" —
+          it, and the refusal an operator meets — "watch that run, or release its cards" —
           points at both halves of this screen. It draws NOTHING when nothing is claimed,
           which on a healthy store is always, so it costs the page no height at rest. */}
       <SubmissionClaims />
@@ -314,19 +335,20 @@ export function RunsContent({
         openRun={openRun}
         onOpenRun={setOpenRun}
         reloadTick={reloads}
-        onIdentify={() => setComposerOpen(true)}
+        onIdentify={openComposer}
+        onQueue={onLeave}
       />
 
       <RunsComposer
         open={composerOpen}
         onClose={closeComposer}
         selection={selection}
-        draft={draft}
+        draft={shownDraft}
         onDraft={onDraft}
         boxes={rows}
         boxesFailure={failure}
         onToggleBox={toggleBox}
-        carried={carried}
+        carried={shownCarried}
         onDropCarried={dropCarried}
         onStarted={onStarted}
       />

@@ -76,7 +76,8 @@
                                            in the box since that divider was added
     POST   /pipeline/preflight             what a run would cost. FREE, creates no run
     POST   /pipeline/waiting               the photographed, unclaimed cards a spend over a
-                                           selection would buy. FREE, decodes nothing
+                                           selection would buy, and apart from them the ones a
+                                           claim holds. FREE, decodes nothing
     POST   /pipeline/crop-preview          what the reading sends: the cut, and the digits
     POST   /pipeline/identify              START A RUN. THE ONE THAT SPENDS MONEY (with the free
                                            engine it spends nothing, and still asks)
@@ -88,6 +89,8 @@
                                            paying to read. FREE, and the count that comes
                                            before the release control
     POST   /pipeline/submissions/<receipt>/release   give up a claim, on the operator's word
+    POST   /pipeline/submissions/unreadable/<key>/release   free a live claim the store cannot
+                                           read, and `.../restore` puts it back
     GET    /pipeline/runs                  every run, newest first, with its phase
     GET    /pipeline/runs/<name>           one run: manifest, console tail, artefacts
     GET    /pipeline/runs/<name>/file      one artefact's bytes — the import CSVs, the report
@@ -360,6 +363,7 @@ from store.photos import SIDECAR_SUFFIX  # noqa: E402
 from store import cache as cache_mod  # noqa: E402
 from store import orders as order_store  # noqa: E402
 from store import submissions as submission_store  # noqa: E402
+from store.skus import split_condition  # noqa: E402
 
 # The pipeline seam, in its own module because it is the one part of this server that can
 # cause money to be spent — see its header for what replaced the promise this file's own
@@ -729,6 +733,7 @@ _BOX_PHOTOS_RECLAIM_RE = re.compile(r"^/boxes/(\d+)/photos/reclaim$")
 # in one place (`store/submissions.py:new_receipt`) and nothing else ever should, so anything
 # carrying a separator or a dot-dot is not a receipt and never reaches the store.
 _SUBMISSION_RELEASE_RE = re.compile(r"^/pipeline/submissions/([A-Za-z0-9._-]+)/release$")
+_SUBMISSION_UNREADABLE_RE = re.compile(r"^/pipeline/submissions/unreadable/([A-Za-z0-9._-]+)/(release|restore)$")
 _RUN_ITEM_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)$")
 _RUN_FILE_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/file$")
 # The pricing table and this run's answers, in one read (D86). Matched before the
@@ -4346,8 +4351,10 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
 
 
 def _requeue_free_read(keys: List[str], filed: Sequence[str] = ()) -> None:
-    """After a correction commits: the free background reader reads these cards again. `filed` are the ones that keep a
-    product. A set-aside mark on one of those only says that it left a run, so the correction drops it."""
+    """After a correction commits: the free background reader's tried mark on these cards is dropped, so a card still
+    `captured` is read again. A card whose product the correction has just dropped stays `identified`, which the reader
+    does not take: it gets a product when its run is next joined. `filed` are the ones that keep a product. A set-aside
+    mark on one of those only says that it left a run, so the correction drops it."""
     if keys:
         from identify import sweep
 
@@ -4858,12 +4865,17 @@ def _unlink_moves_into(inventory: master.Inventory, gone: Mapping[str, master.Ca
 def _moved_marker_words(inventory: master.Inventory, box: int, index: int, card: master.Card, then: str) -> str:
     """What a refusal says about a card's old place after a move. `then` is what to press on the
     card where it stands now, `{at}` in it being that place, however many moves on. A link that
-    leads to no card means the card was deleted, so there is no place to name and nothing to
-    press on it."""
+    leads to no card leaves no place to name and nothing to press. Only a cleared link means the
+    card was deleted (`_clear_move_links`). A link that is there and does not hold says nothing
+    about the card, which may be on hand, so the words claim nothing about it."""
     where = join.said_place(inventory, box, index)
     end = _moved_card_stands_at(inventory, box, index)
     if end is None:
-        return f"{where} was moved, and the card was deleted afterwards. This place keeps only the record of the move."
+        if card.moved_to is None:
+            lost = "was moved, and the card was deleted afterwards"
+        else:
+            lost = "was moved. Banchi cannot follow this card's moves from here"
+        return f"{where} {lost}. This place keeps only the record of the move."
     at = join.said_place(inventory, *(int(part) for part in end.split("/")))
     # `replace`, because `then` may carry a box name, and a name may hold a brace.
     return f"{where} was moved to {at}. {then.replace('{at}', at)}"
@@ -5620,6 +5632,47 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
     raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
 
 
+def _left_data(how: str, card: master.Card) -> dict:
+    """The refusal data that names the card a move was refused over, at the place where its record stands."""
+    return {"left": {"how": how, "box": int(card.box), "index": int(card.index), "cid": card.cid, "name": card.name}}
+
+
+def _refuse_move_of_departed(inventory: master.Inventory, key: str, box: int, index: int) -> None:
+    """A card that left (sold, retired or moved) does not move.
+
+    A move route asks this BEFORE it reads the section it aims at: "that section is gone" reads as a card
+    that stays where it is, and a card that left is not there. The card is named in the refusal's data,
+    so the box sheet, which moves many cards, can name it and lead to it. A moved card is named where
+    it stands now, and not at all where its links lead to no card.
+    """
+    card = inventory.cards[key]
+    if card.state == master.SOLD:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_sold",
+            f"{join.said_place(inventory, box, index)} is sold, so it cannot be changed here. "
+            "If the sale was a mistake, undo it first, then try again.",
+            data=_left_data(card.state, card),
+        )
+    if card.state == master.RETIRED:
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_retired",
+            f"{join.said_place(inventory, box, index)} is retired ({card.retire_reason}), so it already left the inventory. "
+            "If it is back in the box, undo the retirement first, then try again.",
+            data=_left_data(card.state, card),
+        )
+    if card.state == master.MOVED:
+        end = _moved_card_stands_at(inventory, box, index)
+        there = None if end is None else inventory.cards[end]
+        raise BadRequest(
+            HTTPStatus.CONFLICT,
+            "card_moved",
+            _moved_marker_words(inventory, box, index, card, "Use the card at {at} instead."),
+            data=None if there is None else _left_data("moved" if master.is_on_hand(there) else there.state, there),
+        )
+
+
 def _move_one(
     snapshot,
     inventory: master.Inventory,
@@ -5634,7 +5687,7 @@ def _move_one(
     lifted out so `do_move_cards` can call it in a loop inside ONE `Store.write()` — the
     same reason `_sell` is snapshot-only rather than opening its own session.
 
-    THE STATE CHECKS ARE ROUTE-LEVEL, NOT `Inventory.move_card`'s, mirroring
+    THE STATE CHECKS (`_refuse_move_of_departed`) ARE ROUTE-LEVEL, NOT `Inventory.move_card`'s, mirroring
     `do_remove_card`'s three-way check rather than leaning on the generic `CardDeparted`
     that method itself raises as a backstop. The reason is the same one every other
     terminal-state refusal in this file gives: a person reading `card_sold` knows to send
@@ -5660,27 +5713,7 @@ def _move_one(
     remainder: this takes the box out of the photograph's address and leaves it in the
     queues' key, which `docs/specs/stable-card-id.md` §4 says is not this PR's to move.
     """
-    card = inventory.cards[key]
-    if card.state == master.SOLD:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_sold",
-            f"{join.said_place(inventory, box, index)} is sold, so it cannot be changed here. "
-            "If the sale was a mistake, undo it first, then try again.",
-        )
-    if card.state == master.RETIRED:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_retired",
-            f"{join.said_place(inventory, box, index)} is retired ({card.retire_reason}), so it already left the inventory. "
-            "If it is back in the box, undo the retirement first, then try again.",
-        )
-    if card.state == master.MOVED:
-        raise BadRequest(
-            HTTPStatus.CONFLICT,
-            "card_moved",
-            _moved_marker_words(inventory, box, index, card, "Use the card at {at} instead."),
-        )
+    _refuse_move_of_departed(inventory, key, box, index)
     # A CARD WITH A LIVE PAID READING DOES NOT MOVE (D262, D174).
     _refuse_being_read(snapshot, [key], join.said_place(inventory, box, index), "Move it", "moved")
 
@@ -5942,6 +5975,7 @@ def do_move_card(box: int, index: int, payload: dict) -> dict:
     with Store().write() as snapshot:
         inventory = snapshot.inventory
         inventory.aimed_card(box, index, payload.get("cid"))
+        _refuse_move_of_departed(inventory, key, box, index)
         result = _move_one(
             snapshot, inventory, key, box, index, to_box,
             slot=_section_slots(inventory, to_box, aim, 1)[0], one_card=True,
@@ -6001,9 +6035,10 @@ def do_move_cards(box: int, payload: dict, *, wire: bool = False) -> dict:
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
-        # A ticked list is aimed card by card. `null` names the box, not a card.
+        # A ticked list is aimed card by card. `null` names the box, not a card. `or_left`: a card that moved since
+        # it was ticked passes the aim and is refused below as moved, so the sheet can say where it is now.
         if raw_indices is not None:
-            inventory.aimed_cards(box, [int(v) for v in raw_indices], payload.get("cid"))
+            inventory.aimed_cards(box, [int(v) for v in raw_indices], payload.get("cid"), or_left=True)
         if raw_indices is None:
             _check_box_as_read(inventory, box, payload.get("content_digest"), wire)
             wanted = sorted(
@@ -6025,6 +6060,8 @@ def do_move_cards(box: int, payload: dict, *, wire: bool = False) -> dict:
             )
         # IN THE BOX'S ORDER (D294), so the cards land at the destination as they stood.
         wanted = sorted(wanted, key=inventory.box_order(box).of)
+        for at in wanted:
+            _refuse_move_of_departed(inventory, master.position_key(box, at), box, at)
         # THE TAIL IS READ ONCE, and each card takes the next slot, so they land in the
         # order sent and the lock is held for one read of the box, not one per card.
         slots = _section_slots(inventory, to_box, aim, len(wanted))
@@ -8893,6 +8930,8 @@ def _listing_decoration(card, skus: "Skus") -> Dict[str, object]:  # noqa: F821 
     listing = {
         "name": listing_name, "number": listing_number, "printed_total": listing_printed_total,
     }
+    if row.printing:  # omitted for a plain SKU: the screen draws no finish for one
+        listing["printing"] = row.printing
 
     shown_key = _read_number_key(strategy, card.number, card.printed_total)
     listing_key = _read_number_key(strategy, listing_number, listing_printed_total)
@@ -11968,7 +12007,8 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
 
 
 def do_reshoot(box: int, index: int, payload: dict) -> dict:
-    """Replace the photo and sidecar at an existing position. The record is untouched.
+    """Replace the photo and sidecar at an existing position. The record is untouched, with one exception:
+    a set-aside card with no product that only the free reader had named goes back to `captured`.
 
     D26's SECOND HALF, AND NOT A DELETE, NOT A CAPTURE: a bad photograph discovered later
     than D10's undo can reach — undo walks back only the newest capture — previously had no
@@ -12078,6 +12118,13 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
         held = snapshot.cache.get(key)
         if held is not None and held.engine == cache_mod.ENGINE_MATCHER and not held.cleared_by_human:
             del snapshot.cache.entries[key]
+            # A SET-ASIDE CARD WITH NO PRODUCT IS SHOT AGAIN BECAUSE ITS SHEET SAYS SO. The free reader takes
+            # a `captured` card only, so it goes back to that state: identified, it would be in no count.
+            from identify import sweep
+
+            if (capture_id != previous_capture_id and card.state == master.IDENTIFIED and not card.sku
+                    and sweep.aside().get(key) == (previous_capture_id or "")):
+                inventory.set_state(key, master.CAPTURED)
 
         # A MATCH AUDIT WARNING IS ABOUT THE OLD PHOTOGRAPH, and no join releases it
         # (`cmd_join.standing_audit`), so it goes with the bytes. An answered one stays.
@@ -15148,14 +15195,16 @@ def _walk_plan_take(
     # shelf. `condition` falls back to the listing's own recorded condition the same way.
     positions = inventory.positions_for_sku(take.sku)
     listing = inventory.listings.get(take.sku)
+    condition = _agreed(record.condition for record in positions) or (listing.condition if listing is not None else None)
     return {
         "sku": take.sku,
         "name": name,
         "number_display": number_display,
         "set": _agreed(record.set_name for record in positions),
         "rarity": _agreed(record.rarity for record in positions),
-        "condition": _agreed(record.condition for record in positions)
-        or (listing.condition if listing is not None else None),
+        "condition": condition,
+        # The walk's copies come from a route with no listing facts, so the take says the printing its head draws.
+        "printing": split_condition(condition or "")[1],
         "wanted": take.wanted,
         "for": _walk_plan_refs(ledger, take.orders, take.sku),
         "copies": rows,
@@ -18743,6 +18792,15 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return self._json(
                     HTTPStatus.OK, pipeline_routes.do_pricing_ticks(self._body())
                 )
+            match = _SUBMISSION_UNREADABLE_RE.match(path)
+            if match:
+                # Free a live claim the store cannot read, and the way back.
+                handler = (
+                    pipeline_routes.do_release_unreadable_submission
+                    if match.group(2) == "release"
+                    else pipeline_routes.do_restore_unreadable_submission
+                )
+                return self._json(HTTPStatus.OK, handler(match.group(1), self._body()))
             match = _SUBMISSION_RELEASE_RE.match(path)
             if match:
                 # THE NAMED WAY OUT OF A STUCK CLAIM (D174). It spends

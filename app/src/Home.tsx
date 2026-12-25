@@ -1,5 +1,5 @@
 import { count } from './kit/dataRules'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   getBoxes,
   getOrders,
@@ -11,12 +11,11 @@ import {
   getRecentStatus,
   getStatus,
   onServerBoot,
-  onServerReachable,
   photoUrl,
   storeFaultSentence,
   type Failure,
 } from './server'
-import { useRead } from './useRead'
+import { useRead, useReadAgainWhenServerBack } from './useRead'
 import { usePoll } from './usePoll'
 import type {
   BoxRecord,
@@ -32,11 +31,11 @@ import { Button, cropStyle, cropZoom, FailureNotice, Icon, Kbd, Loading, Page, S
 import { boxTitle } from './kit/data'
 import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
 import { missingCopies, openCopiesOwed } from './orderBuyers'
-import { pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
+import { isUnreadNote, pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
 import { photographed, ribbon, sittings, type Ribbon } from './storeHistory'
 import { StagePill, stageOf, whenLabel } from './RunsStage'
 import { placeWordsOf } from './position'
-import { runBoxLabel } from './runScope'
+import { runPlaceLabel } from './runScope'
 import { hubState } from './OrdersHubStore'
 import { useLiveCheck } from './liveCheck'
 import { matchesOut, matchWaiting, onMatches, waitingForMatch } from './autoMatch'
@@ -295,6 +294,23 @@ function StandingLine({ standing: say, busy, onRetry }: { readonly standing: Sta
       </div>
     )
   }
+  const again = say.retry ? (
+    <Button size="sm" icon="refresh" className="home-standing-retry" busy={busy} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
+      Try Again
+    </Button>
+  ) : null
+  /* THE "BEHIND THAT" LINE NEVER REPEATS A SPINE FIGURE. `standing.ts` hands over plain sentences only,
+     so this is a supplementary line, never a second copy of a number 24px below. */
+  const behind =
+    say.behind.length === 0 && say.problem === null ? null : (
+      <p className="home-standing-behind" ref={(el) => titled(el)}>
+        {say.behind.map((label, i) => (
+          <span key={i} className="home-standing-behind-lab" data-unread={isUnreadNote(label) ? 'true' : undefined}>
+            {label}
+          </span>
+        ))}
+      </p>
+    )
   /* A row that cannot be pressed is PROSE, not a control: it drops the surface, the ring and
      the shadow, so the shape says whether there is work before the colour or the words do. */
   const body = (
@@ -338,28 +354,21 @@ function StandingLine({ standing: say, busy, onRetry }: { readonly standing: Sta
       {say.href === null ? (
         <div className="home-standing-row" data-press="no">
           {body}
-          {say.retry ? (
-            <Button size="sm" icon="refresh" className="home-standing-retry" busy={busy} disabled={busy} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
-              Try Again
-            </Button>
-          ) : null}
+          {again}
         </div>
       ) : (
         <a className="home-standing-row" href={say.href}>
           {body}
         </a>
       )}
-      {/* THE "BEHIND THAT" LINE NEVER REPEATS A SPINE FIGURE (the owner's ruling, 2026-09-24).
-          `standing.ts` hands over plain sentences only — there is no figure left to draw here,
-          so this is a supplementary line, never a second copy of a number 24px below. */}
-      {say.behind.length === 0 && say.problem === null ? null : (
-        <p className="home-standing-behind" ref={(el) => titled(el)}>
-          {say.behind.map((label, i) => (
-            <span key={i} className="home-standing-behind-lab">
-              {label}
-            </span>
-          ))}
-        </p>
+      {/* A row that is a link holds no button, so its press sits beside the line that says what was not read. */}
+      {say.href === null || again === null ? (
+        behind
+      ) : (
+        <div className="home-standing-unread">
+          {behind}
+          {again}
+        </div>
       )}
       {/* The server's own words, verbatim. Never paraphrased and never swallowed. */}
       {say.problem === null ? null : (
@@ -541,11 +550,12 @@ function runCards(run: RunSummary): number | null {
   return typeof n === 'number' ? n : null
 }
 
-/** What the standing line may rank on. A read whose last ask failed is no reading, though the panels keep what it drew. */
-function ranked<T>(read: Loaded<T>): Loaded<T> {
-  return read.state === 'ready' && read.failure !== null
-    ? { state: 'failed', failure: read.failure, busy: read.busy, retry: read.retry, put: read.put }
-    : read
+/** What the standing line may rank on. A read whose last ask failed is no reading, though the panels keep what it drew.
+ *  While a match holds the next ask back (`held`), that failure is not the last word: the read is still to be made. */
+function ranked<T>(read: Loaded<T>, held = false): Loaded<T> {
+  if (read.state === 'loading' || read.failure === null) return read
+  const { failure, busy, retry, put } = read
+  return held ? { state: 'loading', failure: null, busy, retry, put } : { state: 'failed', failure, busy, retry, put }
 }
 
 /** The read failed and something answered it, so it is said as unread and never as silence. */
@@ -648,31 +658,10 @@ export function Home() {
   const reads = [status, boxes, runs, orders, pricing, book, shelf, history]
   const latestReads = useRef(reads)
   latestReads.current = reads
-  const retryFailed = useCallback(() => {
-    for (const read of latestReads.current) if (read.failure !== null) read.retry()
-  }, [])
-  /* THE SERVER IS BACK: every failed read runs again by itself. That is heard only on a change, which can come
-     before a failure just ahead of it is drawn. So a read still out then is owed one more ask if it fails, one
-     for each return, so a route that always fails cannot loop. */
-  const owed = useRef(new Set<number>())
-  useEffect(
-    () =>
-      onServerReachable((ok, returned) => {
-        if (!ok) return
-        if (returned)
-          latestReads.current.forEach((read, i) => {
-            if (read.state === 'loading' || (read.failure === null && read.busy)) owed.current.add(i)
-          })
-        retryFailed()
-      }),
-    [retryFailed],
+  /* Every failed read runs again by itself when the server is back. */
+  const retryFailed = useReadAgainWhenServerBack(
+    reads.map((read) => ({ failure: read.failure, out: read.state === 'loading' || read.busy, retry: read.retry })),
   )
-  useEffect(() => {
-    reads.forEach((read, i) => {
-      if (read.state === 'loading' || read.busy || !owed.current.delete(i)) return
-      if (read.failure !== null) read.retry()
-    })
-  })
   /* A RESTART CAN CUT OFF ANY READ, and a run's match (`autoMatch.ts`), so an open Home reads everything again. */
   useEffect(
     () =>
@@ -760,9 +749,9 @@ export function Home() {
   /* A failed read being tried again keeps its own sentence and its press, so it is not one of these. */
   const rereading = counting || [status, runs, pricing, book].some((r) => r.busy && r.failure === null)
   const statusNow = ranked(status)
-  const pricingNow = ranked(pricing)
+  const pricingNow = ranked(pricing, matching)
   const runsNow = ranked(runs)
-  const bookNow = ranked(book)
+  const bookNow = ranked(book, matching)
   const say = !settled ? null : standing({
     matching,
     rereading,
@@ -788,10 +777,11 @@ export function Home() {
       status: needsPress(statusNow),
       orders: needsPress(orders),
       pricing: needsPress(pricingNow),
-      /* A failed re-read keeps the list drawn, so no panel offers it and the line does. */
-      runs: runs.state === 'ready' && needsPress(runsNow),
+      runs: needsPress(runsNow),
       book: needsPress(bookNow),
     },
+    /* A failed re-read keeps the list drawn, so no panel offers it. A failed first read has the panel's press. */
+    runsPanelOffers: runs.state === 'failed',
     failedWhy: standingReason([statusNow, orders, pricingNow, runsNow, bookNow]),
   })
   if (say !== null) drawn.current = true
@@ -1098,11 +1088,11 @@ export function Home() {
               <p className="home-empty">No runs yet. Identify cards from Review.</p>
             ) : (
               runs.value.slice(0, 6).map((run) => {
-                // `runBoxLabel` AND NOT A SECOND SPELLING OF IT (D145). This line
+                // `runPlaceLabel` AND NOT A SECOND SPELLING OF IT (D145). This line
                 // composed the label itself, so `Box 1 (deleted)` reached `#/runs` and `#/pricing`
                 // and this panel went on drawing `Box 1` for a drawer that is not on the shelf —
                 // which is `runScope.ts`'s own founding defect (D56), repeated one screen over.
-                const boxLabel = runBoxLabel(run) ?? 'Run'
+                const boxLabel = runPlaceLabel(run) ?? 'Run'
                 const cards = runCards(run)
                 return (
                   /* The run's directory name rides a tooltip only (D196), as the Runs sheet's does:
