@@ -904,13 +904,16 @@ def _takeoffs(resolved_list, withheld, inventory, args):
     `keeping`, `next_batch`) gets ONE row, `Add to Quantity` minus the live quantity a FRESH
     live read (`--live-guard`, at most `TAKE_READ_FRESH_S` old) shows for it, less the copies
     sold since that read. The store's `pushed` and `live` never size it, and nothing in the
-    store moves at write time. A held SKU the read does not name takes off 0. A held SKU in
-    none of this send's runs is taken off too, on the live read's own row.
+    store moves at write time. A held SKU the read does not name takes off 0. EVERY HELD SKU
+    IN THE STORE comes off, whatever this press sends: one in none of its runs, of another
+    game, or in a press with no run at all is taken off on the live read's own row, filed under
+    that row's own game.
 
     AT MOST ONE TAKE-OFF IS OUTSTANDING PER SKU (`--take-outstanding`, the press's list): such a
     SKU gets no row and `notes` names it. `blocked` names a held SKU Banchi sent copies of when
     there is no fresh read: refused, nothing written. `notes` also names a held SKU in this
-    send with no fresh read and nothing sent, so it is never skipped in silence.
+    send with no fresh read and nothing sent, so it is never skipped in silence. A live row the
+    file cannot carry refuses the press (`PriceRefused`, `_fits_header`).
     """
     guard = _live_guard(args)
     read = guard[1] if guard else {}
@@ -927,10 +930,10 @@ def _takeoffs(resolved_list, withheld, inventory, args):
         live_price = sendguard.live_prices(export.rows)
     outstanding = {sku for sku in (getattr(args, "take_outstanding", None) or "").split(",") if sku}
     found = {}
-    sent_games = set()
+    headers = {}
     for resolved in resolved_list:
         for game_join in resolved.joins.values():
-            sent_games.add(game_join.game)
+            headers[game_join.game] = game_join.catalog.header
             for sku, match in game_join.report.matches.items():
                 found.setdefault(sku, (game_join.game, match))
     takes: Dict[str, _Take] = {}
@@ -941,7 +944,7 @@ def _takeoffs(resolved_list, withheld, inventory, args):
         if hold.reason not in decisions.WITHHOLD_REASONS:
             continue
         game, match = found.get(sku, (None, None))
-        name = match.name if match is not None else sku
+        name = match.name if match is not None else (rows_by_sku.get(sku) or {}).get(tcgcsv.NAME_COLUMN) or sku
         if sku in outstanding:
             notes.append(("outstanding", sku, name))
             continue
@@ -961,9 +964,11 @@ def _takeoffs(resolved_list, withheld, inventory, args):
         if game is None:
             # A SKU IN NO SELECTED RUN FILES UNDER ITS OWN GAME, read off its row's Product Line.
             game = games.game_for_product_line(row.get("Product Line"))
-        if game not in sent_games:
-            notes.append(("ungamed", sku, name))
-            continue
+            if game is None:
+                notes.append(("ungamed", sku, name))
+                continue
+        if match is None:
+            _fits_header(name, sku, row, game, headers, "take-off")
         # THE PRICE IS THE ONE TCGPLAYER ALREADY SHOWS, so the row moves nothing but the
         # quantity: the live export's, else the catalogue row's own, else the join's.
         price = live_price.get(sku) or row.get(tcgcsv.PRICE_COLUMN) or (match.list_price if match else None)
@@ -986,7 +991,7 @@ def _say_take_notes(notes, say) -> None:
         if kind == "outstanding":
             say(f"{name} ({sku}) already has a take-off outstanding, so no second one is written.")
         elif kind == "ungamed":
-            say(f"{name} ({sku}) is held and live, and no game in this send files it, so nothing is taken off it.")
+            say(f"{name} ({sku}) is held and live, and its Product Line is no game Banchi files, so nothing is taken off it.")
         else:
             say(f"{name} ({sku}) is held and there is no fresh live read, so nothing is taken off it.")
     say(json.dumps({"send_outstanding": {s: n for k, s, n in notes if k == "outstanding"}}, sort_keys=True))
@@ -1055,7 +1060,7 @@ def _zero_rows_single(resolved, priced, changes, args, say):
 
 
 def _orphan_join(resolved):
-    """The join whose header and catalog write a price-only file for a game no run of the send
+    """The join whose header and catalog write a price-only or take-off row for a game no run of the send
     holds. TCGplayer's import header is one for every game (`tcgcsv.CANONICAL_HEADER`), and
     `_merged_targets` still compares headers, so any sent game's join will do."""
     return next(iter(resolved.joins.values()))
@@ -1080,15 +1085,24 @@ def _suggested_rows(changes, headers) -> list:
                 f"{change.name or change.sku} ({change.sku}) is in a Product Line Banchi does not file "
                 f"({change.row.get('Product Line') or 'blank'}), so its suggested price has no file to ride in"
             )
-        target = headers.get(game) or next(iter(headers.values()), None)
-        if target is not None and set(change.row) != set(target):
-            odd = sorted(set(change.row) ^ set(target))
-            raise PriceRefused(
-                f"{change.name or change.sku} ({change.sku}) is on TCGplayer with different columns than the "
-                f"export its {game} file is written with ({', '.join(odd)}), so its suggested price has no file to ride in"
-            )
+        _fits_header(change.name or change.sku, change.sku, change.row, game, headers, "suggested price")
         out.append(_Take(change.sku, change.name, game, change.price, 0, change.row))
     return out
+
+
+def _fits_header(name, sku, row, game, headers, what) -> None:
+    """Refuse a live export's own row that the file it would ride in cannot carry.
+
+    TCGplayer's columns are one for every game, and a game no run of the send holds is written
+    with a sent game's header (`_orphan_join`). With no run the file takes the canonical header.
+    """
+    target = headers.get(game) or next(iter(headers.values()), tcgcsv.CANONICAL_HEADER)
+    if set(row) != set(target):
+        odd = sorted(set(row) ^ set(target))
+        raise PriceRefused(
+            f"{name} ({sku}) is on TCGplayer with different columns than the "
+            f"export its {game} file is written with ({', '.join(odd)}), so its {what} has no file to ride in"
+        )
 
 
 def _would(match, typed) -> int:
@@ -1386,7 +1400,7 @@ def _write_merged(resolved, priced, choice, run_dir, args, say, zero=None):
         if args.listed_only and sub:
             say(f"{'sub-threshold':<16} {len(sub)} SKU(s) left for a later emit "
                 "— --listed-only")
-    # A GAME NO RUN HOLDS, price-only rows from the kept suggestions (`_suggested_rows`).
+    # A GAME NO RUN HOLDS: kept suggestions' price-only rows (`_suggested_rows`) and take-offs.
     for game, extra in (zero or {}).items():
         if game not in rows_by_game:
             rows_by_game[game] = (_orphan_join(resolved), list(extra["listed"]) + list(extra["sub"]))
@@ -1443,37 +1457,54 @@ def _prices_from_today(named, overrides, say) -> bool:
 
 
 def run_prices_only(args, say) -> int:
-    """`banchi emit` naming no run: the kept suggestions in `--reprice-live`, as price-only rows.
+    """`banchi emit` naming no run: the named prices in `--reprice-live` as price-only rows, and
+    every held card's take-off (`_takeoffs`, D100). Either one is enough to write the file.
 
-    NO RUN MEANS NO PLAN, so every row is TCGplayer's own live row at Add to Quantity 0 and the
-    only judge is `_price_changes`. It needs `--live-guard` (the read each price is measured
-    against), `--reprice-live` and `--send-dir` (there is no run directory to write into). It
-    claims the SKUs at 0 copies and posts each price in one store write, as the run paths do.
+    NO RUN MEANS NO PLAN, so every row is TCGplayer's own live row and the only judges are
+    `_price_changes` and `_takeoffs`. It needs `--live-guard` (the read each price and take-off
+    is measured against), `--reprice-live` and `--send-dir` (there is no run directory to write
+    into). It claims the SKUs at 0 copies and posts each price in one store write, as the run
+    paths do.
     """
     if not (args.reprice_live and args.live_guard and getattr(args, "send_dir", None)):
-        say("emit with no run sends only named prices: it needs --live-guard, --reprice-live and --send-dir.")
+        say("emit with no run sends only named prices and take-offs: it needs --live-guard, --reprice-live and --send-dir.")
         return 1
+    # BEFORE THE READS BELOW, which is what makes it the take-offs' basis (`_listing_basis`).
+    basis = _listing_basis()
     try:
-        floor = pricing.check_threshold(corpus.Corpus.read().policy_for()["threshold"])
+        book = corpus.Corpus.read()
+        floor = pricing.check_threshold(book.policy_for()["threshold"])
         changes, left, moves = _price_changes(args, _apply_guard(_live_guard(args), {}, None, set()), {}, {}, floor, say, no_run=True)
+        takes, blocked, notes = _takeoffs([], book.for_run(None).withheld(), Store().read().inventory, args)
     except (decisions.MalformedDecisions, pricing.InvalidThreshold, GuardRefused, PriceRefused) as refusal:
         say(f"REFUSING to write: {refusal}. Nothing was written.")
         return 1
+    if blocked:
+        return _refuse_no_read(blocked, say)
+    _say_take_notes(notes, say)
+    # ONE ROW PER SKU: a card coming off takes no price row beside its take-off, and is named.
+    left = list(left) + [
+        sendguard.PriceNote(change.sku, change.name, sendguard.LEFT_HELD, price=change.price)
+        for change in changes
+        if change.sku in takes
+    ]
+    changes = [change for change in changes if change.sku not in takes]
     _say_prices(changes, left, moves, args, say)
-    if not changes:
+    if not changes and not takes:
         say(merge.NOTHING_NEW)
         return 1
+    _say_takeoffs(takes, say)
     rows = [
         tcgcsv.set_writable(change.row, add_to_quantity=0, marketplace_price=change.price)
         for change in changes
-    ]
+    ] + merge.import_rows(list(takes.values()))
     target = _out(None, runs.import_merged_name(None), args)
     tcgcsv.write_csv(target, tcgcsv.CANONICAL_HEADER, rows)
     say(f"import           {len(rows)} row(s), 0 card(s) -> {target}")
     cmd_prices.start_prices_file()  # before the store write: see the helper
     try:
         with Store().write() as writable:
-            _claim_or_refuse(writable, {}, {}, args, sorted(change.sku for change in changes))
+            _claim_or_refuse(writable, {}, basis, args, sorted(change.sku for change in changes), list(takes))
             _record_prices(writable, changes, None)
     except SendClaimRefused as refusal:
         _say_claim_refusal(refusal, args, say)
@@ -1708,9 +1739,13 @@ def run(args, say) -> int:
     withheld = set(choice.withheld())
     # A HOLD TAKES ITS LIVE COPIES OFF (D100, the owner's ruling). Refused before any file when
     # a held card has sent copies and no live read.
-    takes, blocked, notes = _takeoffs(
-        [resolved], book.for_run(run_dir.name).withheld(), snapshot.inventory, args
-    )
+    try:
+        takes, blocked, notes = _takeoffs(
+            [resolved], book.for_run(run_dir.name).withheld(), snapshot.inventory, args
+        )
+    except PriceRefused as refusal:
+        say(f"REFUSING to write: {refusal}. Nothing was written.")
+        return 1
     if blocked:
         return _refuse_no_read(blocked, say)
     _say_take_notes(notes, say)
@@ -1804,7 +1839,8 @@ def run(args, say) -> int:
         )
         zero, changes = _zero_rows_single(resolved, priced, changes, args, say)
         for take in takes.values():
-            zero[take.game]["listed"] += merge.import_rows([take])
+            # A GAME NO RUN HOLDS gets a bucket of its own, as a kept suggestion's does.
+            zero.setdefault(take.game, {"listed": [], "sub": []})["listed"] += merge.import_rows([take])
         # NOTHING LEFT TO SEND, SAID TRULY AND AS THE MERGED PATH SAYS IT (R3-3, R4 F4). A card
         # with no price stays back, and so does a priced card under the cut-off when
         # `--listed-only` is set. The flag is obeyed here as the merged plan obeys it.
@@ -1886,7 +1922,7 @@ def run(args, say) -> int:
                     "sub-threshold",
                     extra=zero[game]["sub"],
                 )
-            # A GAME NO RUN HOLDS: its kept suggestions' price-only rows get a listed file of their own.
+            # A GAME NO RUN HOLDS: its price-only and take-off rows get a listed file of their own.
             for game in [g for g in zero if g not in {j.game for j in resolved.joins.values()}]:
                 if multi:
                     say(f"[{game}]")
@@ -2571,9 +2607,13 @@ def _run_merged(args, say) -> int:
     rows = rows + suggested_rows
     # A HOLD TAKES ITS LIVE COPIES OFF (D100, the owner's ruling), one row per held SKU, filed
     # with the plan's rows by `_Take`'s own shape.
-    takes, blocked, notes = _takeoffs(
-        list(resolved_by_run.values()), book.for_run(dirs[-1].name).withheld(), snapshot.inventory, args
-    )
+    try:
+        takes, blocked, notes = _takeoffs(
+            list(resolved_by_run.values()), book.for_run(dirs[-1].name).withheld(), snapshot.inventory, args
+        )
+    except PriceRefused as refusal:
+        say(f"REFUSING to write: {refusal}. Nothing was written.")
+        return 1
     if blocked:
         return _refuse_no_read(blocked, say)
     _say_take_notes(notes, say)
@@ -2665,7 +2705,7 @@ def _run_merged(args, say) -> int:
     for name in resolved_by_run:
         for game, game_join in resolved_by_run[name].joins.items():
             catalogs[game] = game_join.catalog
-    # A GAME NO RUN HOLDS (a kept suggestion's, `_suggested_rows`) is written with a sent game's header.
+    # A GAME NO RUN HOLDS (a kept suggestion's or a take-off's) is written with a sent game's header.
     for game in merge.games_in(rows):
         catalogs.setdefault(game, next(iter(catalogs.values())))
 
