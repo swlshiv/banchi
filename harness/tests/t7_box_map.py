@@ -38,7 +38,7 @@ from harness.tests.t7_store_and_seams import (
     resolve,
     seam_run,
 )
-from harness.tests.t7.common import cid_at, command
+from harness.tests.t7.common import _as_http, answers, cid_at, command
 from harness.tests.t7_store_and_seams import request as http_request
 
 
@@ -448,6 +448,30 @@ def check_section_moves(checks: Checks) -> None:
             checks, lambda: capture_server.do_undo_section_move({"move": again["move"]}),
             "box_changed_since", "undo refuses once either box has changed since the move",
         )
+
+    # A SAVED WRITE ANSWERS AS SAVED, whatever the read of the boxes after it does.
+    with isolated_home():
+        _shelf()
+        no_read = mock.patch.object(capture_server, "_box_rows", side_effect=OSError("no read"))
+        with no_read:
+            saved = answers(
+                checks,
+                lambda: capture_server.do_move_sections_batch({
+                    "digests": _digests([1, 2]),
+                    "moves": [{"box": 1, "first": 2, "last": 2, "to_box": 2, "before": 2}],
+                }),
+                "a Confirm whose read after the save fails still answers",
+            )
+        if saved is not None:
+            checks.equal((saved["boxes"], _walk(2)[2]), ([], "o4"), "as saved, with no box rows")
+            with mock.patch.object(capture_server, "_box_rows", side_effect=OSError("no read")):
+                back = answers(
+                    checks, lambda: capture_server.do_undo_section_move({"move": saved["move"]}),
+                    "an Undo whose read after the save fails still answers",
+                )
+            checks.equal(
+                back and (back["undone"], back["boxes"]), (True, []), "as undone, with no box rows"
+            )
 
     with isolated_home():
         _shelf()
@@ -922,6 +946,114 @@ def check_card_move_refusals(checks: Checks) -> None:
             "a drag that names no gap into a box that holds cards is refused",
         )
         checks.equal((_walk(1), _walk(2)), walks, "and no card moved")
+        # A MOVE OF A SOLD CARD SAYS IT IS SOLD, whatever section it aims at. "That section is gone" reads on the
+        # screen as a card that stays where it is, and the sold card is not there.
+        stale = {"to_box": 2, **back_of(2), "layout_token": "an-old-token"}
+        capture_server.do_mark_sold(1, 3, {"cid": cid_at(1, 3)})
+        walks = (_walk(1), _walk(2))
+        # The control: the same aim refuses a card on hand. The route turns `SectionGone` into 409 `section_gone`.
+        try:
+            capture_server.do_move_card(1, 4, {"cid": cid_at(1, 4), **stale})
+            gone = False
+        except master.SectionGone:
+            gone = True
+        checks.ok(gone, "a move of a card on hand into a section that is gone is refused for the section")
+        refusal(
+            checks,
+            lambda: capture_server.do_move_card(1, 3, {"cid": cid_at(1, 3), **stale}),
+            "card_sold",
+            "a move of a sold card into a section that is gone is refused for the sale",
+        )
+        refusal(
+            checks,
+            lambda: capture_server.do_move_cards(1, {"indices": [3], "cid": [cid_at(1, 3)], **stale}),
+            "card_sold",
+            "and so is a ticked move of it",
+        )
+        checks.equal((_walk(1), _walk(2)), walks, "and no card moved")
+        # THE REFUSAL NAMES THE CARD THAT LEFT, so the box sheet, which ticks many cards, can say which and lead to it.
+        capture_server.do_retire(1, 4, {"cid": cid_at(1, 4), "reason": "lost"})
+        for index, how in ((3, "sold"), (4, "retired")):
+            cid = cid_at(1, index)
+            named = Store().read().inventory.cards[f"1/{index}"].name
+            left = {"how": how, "box": 1, "index": index, "cid": cid, "name": named}
+            for door, press in (
+                ("one-card", lambda i=index, c=cid: capture_server.do_move_card(1, i, {"cid": c, **stale})),
+                ("ticked", lambda i=index, c=cid: capture_server.do_move_cards(1, {"indices": [i], "cid": [c], **stale})),
+            ):
+                try:
+                    press()
+                    said = None
+                except capture_server.BadRequest as caught:
+                    said = (caught.code, caught.data)
+                checks.equal(said, (f"card_{how}", {"left": left}), f"a {door} move of a {how} card names the card in its refusal")
+
+    def refused(press):
+        try:
+            _as_http(press)()
+        except capture_server.BadRequest as caught:
+            return caught
+        return None
+
+    def ticked_move_of_old_place(cid):
+        return refused(lambda: capture_server.do_move_cards(1, {"indices": [3], "cid": [cid], "to_box": 2, **back_of(2)}))
+
+    def capture_undo_of_old_place(cid):
+        return refused(lambda: capture_server.do_delete_card(1, 3, cid))
+
+    def moved_to_box_2():
+        """Card o3 leaves 1/3. Answers its cid, as a screen ticked it, and its index in box 2."""
+        cid = cid_at(1, 3)
+        _drag_range(1, {"indices": [3], "to_box": 2, "section_end": 2})
+        return cid, next(index for index, _, card in Store().read().inventory.records_in(2) if card.name == "o3")
+
+    # A CARD THAT MOVED SINCE IT WAS TICKED is refused as moved, not as a different card, and the refusal names it
+    # where it stands now, so the sheet can lead there.
+    with isolated_home():
+        _shelf()
+        cid, at = moved_to_box_2()
+        walks = (_walk(1), _walk(2))
+        caught = ticked_move_of_old_place(cid)
+        checks.equal(
+            caught and (caught.code, caught.data),
+            ("card_moved", {"left": {"how": "moved", "box": 2, "index": at, "cid": cid, "name": "o3"}}),
+            "a ticked move of a card that already moved is refused as moved, and names its new place",
+        )
+        caught = ticked_move_of_old_place(fake_cid("another card"))
+        checks.equal(caught and caught.code, "card_changed", "a ticked move aimed with another card's cid is refused")
+        checks.equal((_walk(1), _walk(2)), walks, "and no card moved")
+        capture_server.do_mark_sold(2, at, {"cid": cid})
+        caught = ticked_move_of_old_place(cid)
+        checks.equal(
+            caught and caught.data,
+            {"left": {"how": "sold", "box": 2, "index": at, "cid": cid, "name": "o3"}},
+            "a card that moved and was then sold is named as sold at its new place",
+        )
+
+    # ONLY A CLEARED LINK SAYS THE CARD WAS DELETED. A link that is there and does not hold says nothing about the card.
+    with isolated_home():
+        _shelf()
+        cid, at = moved_to_box_2()
+        with Store().write() as snapshot:
+            snapshot.inventory.cards["1/3"].moved_to = "2/99"
+        caught = capture_undo_of_old_place(cid)
+        checks.ok(
+            caught is not None and "cannot follow" in str(caught) and "deleted" not in str(caught),
+            "a move link that does not hold reads as one Banchi cannot follow",
+            str(caught),
+        )
+        caught = ticked_move_of_old_place(cid)
+        checks.equal(caught and (caught.code, caught.data), ("card_moved", None), "a ticked move of it names no place")
+    with isolated_home():
+        _shelf()
+        cid, at = moved_to_box_2()
+        capture_server.do_remove_card(2, at, {"cid": cid})
+        caught = capture_undo_of_old_place(cid)
+        checks.ok(
+            caught is not None and "deleted afterwards" in str(caught),
+            "a move link that a delete cleared says the card was deleted",
+            str(caught),
+        )
 
 
 def check_divider_editor_keys(checks: Checks) -> None:
@@ -2391,7 +2523,7 @@ def check_layout_batch(checks: Checks) -> None:
                 "moves": [{"box": 1, "first": 2, "last": 2, "to_box": 2, "before": 2}],
             }),
             "draft_stale",
-            "a card removed from a DIFFERENT box the draft also saw still refuses the whole batch",
+            "a card removed from the box the move goes to still refuses the whole batch",
         )
 
     # THE OWNER'S RULING (2026-09-27): card ranges rejoin edit mode, drafted and confirmed
@@ -2521,6 +2653,146 @@ def check_layout_batch(checks: Checks) -> None:
             before,
             "and nothing was moved: the step in the box the map never drew did not run",
         )
+
+    # A CARD THAT CROSSES BOXES TWICE in one draft goes home on one Undo.
+    for label, second in (
+        ("there and back", {"box": 2, "first": 3, "last": 3, "to_box": 1}),
+        ("on into a new box", {"box": 2, "first": 3, "last": 3, "new_box": True}),
+    ):
+        with isolated_home():
+            _shelf()
+            before = {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)}
+            body = answers(
+                checks,
+                lambda second=second: capture_server.do_move_sections_batch({
+                    "digests": _digests([1, 2]),
+                    "moves": [{"box": 1, "first": 1, "last": 1, "to_box": 2}, second],
+                }),
+                f"a draft that takes a section {label} confirms",
+            )
+            if body is None:
+                continue
+            if answers(
+                checks,
+                lambda body=body: capture_server.do_undo_section_move({"move": body["move"]}),
+                f"Undo of a section taken {label} answers",
+            ) is None:
+                continue
+            checks.equal(
+                {b: capture_server._box_digest(Store().read().inventory, b) for b in (1, 2)},
+                before,
+                f"and Undo of a section taken {label} puts both boxes back exactly",
+            )
+            if body["created"] is not None:
+                checks.ok(
+                    Store().read().inventory.box(body["created"]) is None,
+                    "and the box the draft made is gone",
+                )
+            capture_server.do_mark_sold(1, 1, {"cid": cid_at(1, 1)})
+            answers(
+                checks,
+                lambda: capture_server.do_mark_sold(1, 1, {"cid": cid_at(1, 1), "undo": True}),
+                f"and a sale of a card taken {label} can still be undone",
+            )
+
+    # AFTER A MOVE AND ITS UNDO, a sale or a retirement of those cards can still be undone.
+    with isolated_home():
+        _shelf()
+        body = capture_server.do_move_sections_batch({
+            "digests": _digests([1, 2]),
+            "moves": [{"box": 1, "first": 1, "last": 1, "to_box": 2}],
+        })
+        capture_server.do_undo_section_move({"move": body["move"]})
+        for index, what, leave, back in (
+            (4, "a sale of a card that never moved", capture_server.do_mark_sold, {}),
+            (1, "a sale of a card a Map move and Undo touched", capture_server.do_mark_sold, {}),
+            (2, "a retirement of a card a Map move and Undo touched", capture_server.do_retire, {"reason": "damaged"}),
+        ):
+            was = Store().read().inventory.cards[f"1/{index}"].state
+            leave(1, index, {"cid": cid_at(1, index), **back})
+            if answers(
+                checks,
+                lambda leave=leave, index=index: leave(1, index, {"cid": cid_at(1, index), "undo": True}),
+                f"{what} can be undone",
+            ) is not None:
+                checks.equal(
+                    Store().read().inventory.cards[f"1/{index}"].state, was,
+                    f"and undoing {what} puts the card back as it was",
+                )
+
+    # A CONFIRM AND ITS UNDO LOOK ONLY AT THE BOXES THE MOVE TOUCHED (D264). The map sends a
+    # digest for every box it drew, so a third box is in every draft below.
+    move_one = [{"box": 1, "first": 2, "last": 2, "to_box": 2, "before": 2}]
+
+    def _third() -> None:
+        _shelf()
+        capture_server.do_create_box({"box": 3, "name": "Elsewhere"})
+        with Store().write() as snapshot:
+            card = master.Card(box=3, index=1, cid=fake_cid("shelf-3-1"))
+            snapshot.inventory.record_capture(card)
+
+    with isolated_home():
+        _third()
+        digests = _digests([1, 2, 3])
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        answers(
+            checks,
+            lambda: capture_server.do_move_sections_batch({"digests": digests, "moves": move_one}),
+            "a sale in a box the draft moves nothing in does not block Confirm",
+        )
+
+    with isolated_home():
+        _third()
+        body = capture_server.do_move_sections_batch({"digests": _digests([1, 2, 3]), "moves": move_one})
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        answers(
+            checks,
+            lambda: capture_server.do_undo_section_move({"move": body["move"]}),
+            "a sale in a box the move never touched does not block Undo",
+        )
+
+    with isolated_home():
+        _third()
+        body = capture_server.do_move_sections_batch({"digests": _digests([1, 2, 3]), "moves": move_one})
+        capture_server.do_mark_sold(2, 1, {"cid": cid_at(2, 1)})
+        refusal(
+            checks,
+            lambda: capture_server.do_undo_section_move({"move": body["move"]}),
+            "box_changed_since",
+            "a sale in a box the move did touch still blocks Undo",
+        )
+
+    from store import rows
+
+    # THE REPLY DOES NOT SCAN THE STORE ONCE PER HELD SKU. Same cards and same moves, with one
+    # listed SKU against ten: the count of card scans is the same, for Confirm and for Undo.
+    scans = {}
+    for held in (1, 10):
+        with isolated_home():
+            _shelf()
+            listed = [(1, i) for i in range(4, 10)] + [(2, i) for i in range(1, 5)]
+            with Store().write() as snapshot:
+                for at, (box, index) in enumerate(listed[:held]):
+                    sku = f"77000{at:02d}"
+                    snapshot.inventory.cards[f"{box}/{index}"].sku = sku
+                    snapshot.inventory.listing(sku, condition="Near Mint").set(master.PUSHED, 1)
+            digests = _digests([1, 2])
+            asked: List[int] = []
+            real = rows.Rows.select
+
+            def counting(self, *args, _asked=asked, _real=real, **kwargs):
+                _asked.append(1)
+                return _real(self, *args, **kwargs)
+
+            with mock.patch.object(rows.Rows, "select", counting):
+                body = capture_server.do_move_sections_batch(
+                    {"digests": digests, "moves": [{"box": 1, "first": 1, "last": 1, "to_box": 2}]}
+                )
+                confirmed = len(asked)
+                capture_server.do_undo_section_move({"move": body["move"]})
+            scans[held] = (confirmed, len(asked) - confirmed)
+    checks.equal(scans[10][0], scans[1][0], "Confirm scans the cards no more often with ten held SKUs than with one")
+    checks.equal(scans[10][1], scans[1][1], "Undo scans the cards no more often with ten held SKUs than with one")
 
 
 def check_move_receipt_lines(checks: Checks) -> None:

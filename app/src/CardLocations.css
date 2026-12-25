@@ -87,6 +87,9 @@
    lines is the same on every row, and a narrow pane changes the width of the row and nothing
    about its order. */
 .card-locations-owner .card-locations-row {
+  /* Holds the row's `.bn-sr` word inside the list's scroller. Without it the word of a row far down the
+     list is placed against the page, and the page grows into blank space. */
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
@@ -340,7 +343,7 @@
    this direction the RULERS are the hero and the identity is a caption above them, the way a
    photo caption sits under the photo rather than competing with it. Replaces `PositionLabel`'s
    stacked block for this row only; every other caller of that component is unchanged. */
-.card-locations-owner .card-locations-identity {
+.card-locations-owner :is(.card-locations-identity, .card-locations-identity-there) {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -393,15 +396,15 @@
 .card-locations-owner .card-locations-identity-note { font-weight: 600; }
 /* THE STRUCK FIGURE (D58, D41, D259): a departed copy keeps the card it left, struck through,
    never worded. */
-.card-locations-owner .card-locations-identity[data-departed='true'] .card-locations-identity-num {
+.card-locations-owner :is(.card-locations-identity, .card-locations-identity-there)[data-departed='true'] .card-locations-identity-num {
   text-decoration: line-through;
   text-decoration-color: var(--bn-ink-4);
   color: var(--bn-ink-3);
 }
-.card-locations-owner .card-locations-identity { flex: 1 1 auto; }
+.card-locations-owner :is(.card-locations-identity, .card-locations-identity-there) { flex: 1 1 auto; }
 /* Inside the walk-to the label does NOT grow: the arrow belongs beside the address it opens,
    not stranded at the far edge of a full-width row. */
-.card-locations-owner .card-locations-goto .card-locations-identity { flex: 0 1 auto; }
+.card-locations-owner .card-locations-goto :is(.card-locations-identity, .card-locations-identity-there) { flex: 0 1 auto; }
 .card-locations-owner .card-locations-boxname {
   font-family: var(--bn-font-mono);
   font-size: var(--bn-fs-xs);
@@ -446,6 +449,10 @@
 }
 .card-locations-owner .card-locations-goto:hover .card-locations-identity-num,
 .card-locations-owner .card-locations-goto:focus-visible .card-locations-identity-num { color: var(--bn-accent); }
+/* A moved record's row says where its card is now, in the action slot: its words and its arrow center in the slot's
+   height, and the words before the address are quieter. */
+.card-locations-owner .card-locations-action > .card-locations-goto { align-items: center; }
+.card-locations-owner .card-locations-now { flex: none; font-size: var(--bn-fs-sm); font-weight: 500; color: var(--bn-ink-3); }
 
 /* A thumb presses the walk-to, AND the claim pill — it is a link to the order screen, not a
    badge, so it takes the same floor as the `Mark sold` button beside it (`Button size="sm"`

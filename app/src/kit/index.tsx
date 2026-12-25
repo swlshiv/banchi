@@ -121,6 +121,16 @@ export function QueuedNote({ id, children }: { readonly id?: string; readonly ch
   )
 }
 
+/** THE BADGE ON A QUEUED PRESS, for a button that is not a kit `Button` (`PullConfirm`). `Button` and `IconButton`
+ *  draw the same span inline. The press needs `data-busy="queued"` and `position: relative`. */
+export function QueuedMark() {
+  return (
+    <span className="bn-queued-mark" aria-hidden="true">
+      <Icon name="queued" size={12} />
+    </span>
+  )
+}
+
 /* ---- IconButton ---------------------------------------------------------------
    THE ONE ICON-ONLY BUTTON (owner's ruling, 2026-09-24, ICONOGRAPHY; D288;
    `docs/specs/iconography.md`): a common, repeated action from the vocabulary — Mark sold,
@@ -841,20 +851,43 @@ export function EmptyState({
 }
 
 /* ---- Notice ---------------------------------------------------------------------------- */
-/** "What the server said": the machine's own words and code, closed until pressed. `Notice` draws
- *  it for its `code` and `detail`. A notice whose failure belongs to one line of its body draws it
- *  in that line. */
-export function ServerSaid({ code, detail }: { readonly code?: string; readonly detail?: ReactNode }) {
-  return code || detail ? (
-    <details className="bn-notice-said bn-said">
+/** THE ONE CLOSED "What the server said" (D269): the only place raw machine text may stand, closed until pressed.
+ *  `Notice` draws it for its `code` and `detail`, and a notice whose failure belongs to one line of its body draws
+ *  it in that line. A command's log or a receipt id outside a notice passes itself as `children`, with
+ *  `className="bn-said-alone"`. With nothing to say, nothing is drawn. */
+export function ServerSaid({
+  code,
+  detail,
+  children,
+  className,
+  onToggle,
+}: {
+  readonly code?: string
+  readonly detail?: ReactNode
+  readonly children?: ReactNode
+  readonly className?: string
+  readonly onToggle?: (open: boolean) => void
+}) {
+  if (!code && !detail && !children) return null
+  return (
+    <details
+      className={['bn-notice-said', 'bn-said', className ?? ''].filter(Boolean).join(' ')}
+      onToggle={onToggle === undefined ? undefined : (event) => onToggle(event.currentTarget.open)}
+    >
       <summary>What the server said</summary>
-      <div className="bn-notice-said-body">
-        {detail ? <div>{detail}</div> : null}
-        {code ? <code className="bn-notice-code">{code}</code> : null}
-      </div>
+      {children}
+      {code || detail ? (
+        <div className="bn-notice-said-body">
+          {detail ? <div>{detail}</div> : null}
+          {code ? <code className="bn-notice-code">{code}</code> : null}
+        </div>
+      ) : null}
     </details>
-  ) : null
+  )
 }
+
+/** The class `tight` writes: `kit.css` holds its rule. */
+const TIGHT_NOTICE = 'bn-notice-tight'
 
 /** A refusal, a warning, a standing condition. The sentence is the person's; the machine's own
  *  words — the `code`, and any server text with a path or a command in it (`detail`) — sit
@@ -871,6 +904,7 @@ export function Notice({
   detail,
   action,
   compact,
+  tight,
   children,
   className,
 }: {
@@ -880,6 +914,8 @@ export function Notice({
   readonly detail?: ReactNode
   readonly action?: ReactNode
   readonly compact?: boolean
+  /** In a tight room a notice with a sentence to say keeps it whole, and its `NoticePress` draws the mark alone. */
+  readonly tight?: boolean
   readonly children?: ReactNode
   readonly className?: string
 }) {
@@ -888,7 +924,7 @@ export function Notice({
   const icon: IconName = tone === 'danger' ? 'alert' : tone === 'warn' ? 'alert' : tone === 'ok' ? 'check' : 'info'
   return (
     <div
-      className={['bn-notice', tone !== 'info' ? `bn-notice-${tone}` : '', compact ? 'bn-notice-compact' : '', className ?? ''].filter(Boolean).join(' ')}
+      className={['bn-notice', tone !== 'info' ? `bn-notice-${tone}` : '', compact ? 'bn-notice-compact' : '', tight ? TIGHT_NOTICE : '', className ?? ''].filter(Boolean).join(' ')}
       role={tone === 'danger' ? 'alert' : 'status'}
     >
       <Icon name={icon} size={16} />
@@ -899,6 +935,31 @@ export function Notice({
       <ServerSaid code={code} detail={detail} />
       {action ? <div className="bn-notice-action">{action}</div> : null}
     </div>
+  )
+}
+
+/** The press of a notice that reads again. Its word is an element of its own, so a tight notice can draw the mark
+ *  alone (`kit.css`). */
+export function NoticePress({
+  children,
+  title,
+  busy,
+  disabled,
+  tabIndex,
+  onPress,
+}: {
+  readonly children: ReactNode
+  readonly title?: string
+  readonly busy?: boolean
+  /** The press is off without being busy. */
+  readonly disabled?: boolean
+  readonly tabIndex?: number
+  readonly onPress: () => void
+}) {
+  return (
+    <Button size="sm" icon="refresh" title={title} tabIndex={tabIndex} busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onPress}>
+      <span className="bn-notice-word">{children}</span>
+    </Button>
   )
 }
 
@@ -971,9 +1032,9 @@ export function Retry({
       compact={compact}
       className={['bn-retry', className].filter(Boolean).join(' ')}
       action={
-        <Button size="sm" icon="refresh" tabIndex={retryTabIndex} busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onRetry}>
+        <NoticePress tabIndex={retryTabIndex} busy={busy} disabled={disabled} onPress={onRetry}>
           {retryLabel}
-        </Button>
+        </NoticePress>
       }
     >
       {children}
@@ -985,36 +1046,45 @@ export function Retry({
  *  own text is NEVER the title (D196, D269): the title is a plain sentence, the one
  *  passed, or a default that says only whether trying again can help. The server's words and its
  *  code sit behind "What the server said". A full disk and a damaged store are the exception: their
- *  sentence says what to do, so it stands in sight (`storeFaultSentence`), once. */
+ *  sentence says what to do, so it stands in sight (`storeFaultSentence`), once. `saidAbove` is the fault sentence an
+ *  earlier notice on the same panel already draws: this one then draws its title and press alone. */
 export function FailureNotice({
   failure,
   title,
   onRetry,
   busy,
+  disabled,
   compact,
   retryLabel,
   retryTabIndex,
   className,
+  saidAbove,
+  tight,
 }: {
   readonly failure: { readonly code: string; readonly message: string; readonly kind?: 'refusal' | 'retry' }
+  readonly saidAbove?: string | null
+  readonly tight?: boolean
   readonly title?: ReactNode
   readonly onRetry?: () => void
   readonly busy?: boolean
+  /** The retry is off without being busy (`Retry`'s own). */
+  readonly disabled?: boolean
   readonly compact?: boolean
   readonly retryLabel?: string
   readonly retryTabIndex?: number
   readonly className?: string
 }) {
   const fault = storeFaultSentence(failure)
-  const said = fault === title ? null : fault
+  const said = fault === title || fault === saidAbove ? null : fault
+  const classes = [tight ? TIGHT_NOTICE : '', className ?? ''].filter(Boolean).join(' ')
   if (failure.kind === 'retry' && onRetry !== undefined) {
     return (
-      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className}>
+      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} disabled={disabled} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={classes}>
         {said}
       </Retry>
     )
   }
-  return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} className={className}>{said}</Refusal>
+  return <Refusal title={title ?? 'That cannot be done here.'} code={failure.code} detail={failure.message} compact={compact} className={classes}>{said}</Refusal>
 }
 
 /** A part that could not be read, said in one line with its press, where a notice would move what is under it. */

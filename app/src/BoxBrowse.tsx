@@ -4,16 +4,18 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 
 import { isEditableTarget } from './keys'
-import { placePartsOf, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
+import { placePartsOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { SectionTitle } from './SectionTitle'
 import type {
   BoxRecord,
   BoxSummary,
+  CardAim,
   FacetCell,
   Inventory,
   InventoryCard,
   Listing,
   MovedCard,
+  LeftCard,
   QueueEntryWire,
   QueueSnapshot,
   RemoveResult,
@@ -46,8 +48,13 @@ import {
   storeFaultSentence,
   SALE_BUILT_ON,
   cardAim,
+  undoMove,
+  moveInTheWay,
+  gotNoAnswer,
+  unconfirmedLine,
+  unconfirmedWrite,
 } from './server'
-import { BoxIdentity, BoxOps, ClaimEditor, type ClaimPatch } from './BoxOps'
+import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
@@ -64,12 +71,14 @@ import {
   photoSrc,
   useStandDown,
   type MarketRead,
+  type MovedWhere,
   type Row,
 } from './CardHero'
 import { buriedKeys, DeletedPane, DeletedWalk, useBuried } from './DeletedBoxes'
-import { stateLabel } from './cardState'
+import { isGone, stateLabel } from './cardState'
 import { storeKeyText } from './storeKey'
 import { useSearch } from './useSearch'
+import { useReadAgainWhenServerBack } from './useRead'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { writeOut } from './writeLine'
 import { Button, Chip, EmptyState, FailureNotice, FilterBar, Icon, IconButton, Loading, Money, Notice, PickPanel, Pill, Popover, boxesMostRecentFirst, countFacets, filterRows, matchQuery, Retry, useHeld, useScreenKeys, type PickGroup, type SortValue } from './kit'
@@ -638,6 +647,9 @@ type BoxBrowseProps = {
   figuresEmpty?: boolean
   figuresNote?: ReactNode
 
+  /** Where the selected moved record's card is now, read by the screen above. The photo pane says it and leads there. */
+  movedWhere?: MovedWhere | null
+
   /** Which card the walk is pointing at, reported on every change and `null` when the filter
    *  leaves nothing to point at. */
   onSelect?: (row: Row | null) => void
@@ -647,6 +659,9 @@ type BoxBrowseProps = {
 
   /** The cards a Move from the box sheet took. */
   onCardsMoved?: (taken: readonly MovedCard[]) => void
+
+  /** A Move from the box sheet refused because a ticked card was sold, retired or moved. */
+  onCardLeft?: (left: LeftCard, picked: number) => void
 
   /** Every SKU's listing record, as this component's own `GET /inventory` answered it. Handed
    *  up so the screen above can put a reading age beside the live count it draws — the same
@@ -662,6 +677,9 @@ type BoxBrowseProps = {
    *  for the key the way it used to when `rows` held the whole store. Null for a pooled
    *  card, which has no box to switch to. */
   goTo?: WalkTo | null
+
+  /** A name the screen above asks this walk to search for. `at` tells one ask from the next. */
+  searchAsked?: { readonly text: string; readonly at: number } | null
 
   /** FOLD DEPARTED ROWS AWAY (D132). The state is the route's, because the same answer reaches
    *  the copies list beside this walk; this component draws the control and applies it. Hidden,
@@ -930,12 +948,15 @@ export function BoxBrowse({
   figuresPending,
   figuresEmpty,
   figuresNote,
+  movedWhere = null,
   actionBar,
   onSelect,
   onBoxes,
   onListings,
   onCardsMoved,
+  onCardLeft,
   goTo,
+  searchAsked,
   reloadToken = 0,
   hideSold = false,
   onHideSold,
@@ -991,6 +1012,8 @@ export function BoxBrowse({
   const [boxesAnswered, setBoxesAnswered] = useState(false)
   const [boxesFailure, setBoxesFailure] = useState<Failure | null>(null)
   const [boxesBusy, setBoxesBusy] = useState(false)
+  /* THE BOXES WERE NEVER READ: a failed read is not an empty store. */
+  const unread = boxesAnswered ? null : boxesFailure
   /* WHEN THIS BROWSER LAST OPENED EACH BOX (D132) — the rail's first sort key. READ ONCE, ON
      ARRIVAL, AND NEVER RE-READ HERE (UX-215, the owner's "nothing jumps"). A press writes the
      device's map (`touchBox`), and the rail takes the new order on the next visit. Re-sorting on
@@ -1154,6 +1177,14 @@ export function BoxBrowse({
   const cardPickId = useId().replace(/:/g, '')
   const countLine = useRef<HTMLParagraphElement | null>(null)
   const searchInput = useRef<HTMLInputElement | null>(null)
+  /* The phone's Search press opens the box sheet at the field. The box chip opens it on the list, as the sheet
+     marks it. This runs before the sheet's own first focus, which leaves a layer that already holds focus. */
+  const searchOnOpen = useRef(false)
+  useEffect(() => {
+    if (!railOpen || !searchOnOpen.current) return
+    searchOnOpen.current = false
+    searchInput.current?.focus()
+  }, [railOpen])
   /* MORE THAN ONE SKU FOR ONE ANSWER — the shape a name search returns when it is not really
      naming one card. `null`-SKU cards (not yet identified) count as a group like any other:
      CLAUDE.md's own hard rule is never to drop a card silently, and a card the pipeline
@@ -1419,10 +1450,13 @@ export function BoxBrowse({
     const current = mapRef.current?.querySelector('.browse-list [aria-current="true"]')
     if (current instanceof HTMLElement) scrollWithin(current, mapRef.current, 'nearest')
   }, [shelf, shownDeletedKey])
-  const shelves = useMemo(() => {
+  const shelves = useMemo((): Shelf[] => {
+    const hasBuried = buried !== null && buried.length > 0
+    /* While the boxes are unread no box can be walked: a search must not open one this screen has no record of. */
+    if (unread !== null) return hasBuried ? ['deleted'] : []
     const base = shelvesOf(inQuery, reachableBoxes, order)
-    return buried !== null && buried.length > 0 && !filtered && !facetActive ? [...base, 'deleted' as const] : base
-  }, [inQuery, reachableBoxes, order, buried, filtered, facetActive])
+    return hasBuried && !filtered && !facetActive ? [...base, 'deleted'] : base
+  }, [unread, inQuery, reachableBoxes, order, buried, filtered, facetActive])
 
   /* The filter bar's count line counts BOXES, the list it sits over: `3 of 13 boxes, filtered by
    * Pokémon`. */
@@ -1527,6 +1561,14 @@ export function BoxBrowse({
     return boxRecords.find((record) => record.box === shelf) ?? null
   }, [boxRecords, shelf])
 
+  /* A refused re-shoot is said once: beside the button that was pressed while that button is on screen, else in a
+     toast that names the card. */
+  const sayReshootFailure = (row: Row, failure: Failure) => {
+    setReshootFailure({ key: row.key, failure })
+    if (document.querySelector(`[data-reshoot="${row.key}"]`) !== null) return
+    toast({ kind: 'refusal', tone: failureTone(failure), title: failure.message, body: cardSaid(row.card) })
+  }
+
   /* The re-shoot, from a picked file to the server. A fresh capture id per pick. */
   const beginReshoot = (row: Row, file: File) => {
     setReshootBusy(row.key)
@@ -1540,21 +1582,17 @@ export function BoxBrowse({
           setReshot((held) => ({ ...held, [row.key]: captureId }))
           setReshootBusy(null)
           setReshootFailure(null)
-          toast({ kind: 'ok', title: 'Photo replaced', body: row.key, icon: 'camera' })
+          toast({ kind: 'ok', title: 'Photo replaced', body: cardSaid(row.card), icon: 'camera' })
         })
         .catch((err: unknown) => {
           setReshootBusy(null)
-          const failed = describeFailure(err)
-          setReshootFailure({ key: row.key, failure: failed })
-          toast({ kind: 'refusal', tone: failureTone(failed), title: failed.message })
+          sayReshootFailure(row, describeFailure(err))
         })
     }
     reader.onerror = () => {
       setReshootBusy(null)
-      setReshootFailure({
-        key: row.key,
-        failure: describeFailure(reader.error ?? new Error('the picked file could not be read')),
-      })
+      console.error('The picked photo could not be read.', reader.error)
+      sayReshootFailure(row, { code: 'photo_unread', kind: 'refusal', message: 'The picked photo could not be read. Nothing was written. Pick it again.' })
     }
     reader.readAsDataURL(file)
   }
@@ -1600,12 +1638,16 @@ export function BoxBrowse({
   const loadsOut = useRef(0)
   /* The newest read of the box's cards is still out: a walk-to waits for it, and for no other load. */
   const rowsReading = useRef(false)
+  /* The same, for a render to see, and the ask that reads the box's cards alone. */
+  const [cardsBusy, setCardsBusy] = useState(false)
+  const [cardsAsked, setCardsAsked] = useState(0)
 
   useEffect(() => {
     if (typeof shelf !== 'number') return
     let live = true
     loadsOut.current += 1
     rowsReading.current = true
+    setCardsBusy(true)
     getInventoryBox(shelf)
       .then((inventory) => {
         if (live) takeBox(shelf, inventory)
@@ -1617,13 +1659,16 @@ export function BoxBrowse({
       })
       .finally(() => {
         loadsOut.current -= 1
-        if (live) rowsReading.current = false
+        if (!live) return
+        rowsReading.current = false
+        setCardsBusy(false)
       })
     return () => {
       live = false
       rowsReading.current = false
+      setCardsBusy(false)
     }
-  }, [shelf, reloads, reloadToken, takeBox])
+  }, [shelf, reloads, reloadToken, cardsAsked, takeBox])
 
   /* B2: A ROW THE WALK STANDS ON IS "DRAWN DURING THIS BOX LOAD" EVEN WHEN IT ARRIVED SOLD.
    *
@@ -1686,6 +1731,14 @@ export function BoxBrowse({
     }
   }, [reloads, reloadToken, readBoxes])
 
+  /* THE SERVER IS BACK: the walk's failed reads run again by themselves, each alone, so a read that landed is not
+     asked twice. */
+  useReadAgainWhenServerBack([
+    { failure: boxesFailure, out: boxesBusy, retry: () => void readBoxes() },
+    { failure, out: cardsBusy, retry: () => setCardsAsked((n) => n + 1) },
+    { failure: buriedFailure, out: buried === null && buriedFailure === null, retry: retryBuried },
+  ])
+
   /* A LATER READ THAT FAILED keeps the old list, and one toast says so. A good read takes it down. So does a failed
      read of the box's own cards: `rows` is cleared then, so no old list is drawn. Another toast that says the boxes
      could not be read is that one toast (`SAYS_BOXES_UNREAD`). A press on it writes, and the write reads the boxes
@@ -1732,6 +1785,7 @@ export function BoxBrowse({
     if (writeOut('inventory') !== null || held.reshootBusy !== null || loadsOut.current > 0) throw new WriteOut()
     const box = typeof held.shelf === 'number' && held.rows !== null && held.rowsShelf === held.shelf ? held.shelf : null
     const inventory = box === null ? null : await getInventoryBox(box)
+    const newest = boxReads.current
     const summary = held.boxesAnswered ? await getBoxes() : null
     const unmoved = () =>
       drawn.current.shelf === held.shelf && drawn.current.rows === held.rows && drawn.current.boxRecords === held.boxRecords
@@ -1741,6 +1795,9 @@ export function BoxBrowse({
       inventory !== null && !(same(rowsOf(inventory.cards), held.rows) && same(inventory.listings ?? NO_LISTINGS, held.listings))
     const rosterChanged =
       summary !== null && !(same(rosterOf(summary), held.boxRecords) && same(cellsOf(summary), held.facetCells))
+    /* This read worked and the box list it found is the one on screen, so that list is not old. A newer read's own
+       failure stays said. */
+    if (summary !== null && !rosterChanged && boxReads.current === newest) setBoxesFailure(null)
     if (!boxChanged && !rosterChanged) return null
     return () => {
       if (!unmoved()) return
@@ -2173,6 +2230,14 @@ export function BoxBrowse({
   const panelFiguresPending = useHeld(figuresPending, dimPanel)
   const panelFiguresEmpty = useHeld(figuresEmpty, dimPanel)
   const panelFiguresNote = useHeld(figuresNote, dimPanel)
+  const panelMoved = useHeld(movedWhere, dimPanel)
+  /* A moved record whose trail the screen above has not handed down yet is still being read. */
+  const panelWhere: MovedWhere | undefined =
+    panelRow === null || panelRow.card.state !== 'moved'
+      ? undefined
+      : panelMoved?.of === panelRow.key
+        ? panelMoved
+        : { of: panelRow.key, at: 'reading' }
 
   /* What Manage box may narrow a Move or a Claims write to: this box's cards, by section
    * and in box order, off every row of the shelf and not the filtered list. */
@@ -2330,6 +2395,14 @@ export function BoxBrowse({
       pick: chosenCard !== null && chosenCard.query === query ? chosenCard.card : null,
     })
   }, [query, chosenCard])
+  /* A search asked for from above. After the seed, so the asked name outranks the address's old text. */
+  const searchedAt = useRef(0)
+  useEffect(() => {
+    if (searchAsked === undefined || searchAsked === null || searchedAt.current === searchAsked.at) return
+    searchedAt.current = searchAsked.at
+    direct()
+    setQuery(searchAsked.text)
+  }, [searchAsked, direct, setQuery])
   useEffect(() => {
     if (goTo === undefined || goTo === null) return
     if (askedAt.current === goTo.at) return
@@ -2439,7 +2512,6 @@ export function BoxBrowse({
   const selectedLabel = panelRow === null ? null : positionLabel(panelRow.card)
   const at = visible.findIndex((row) => row.key === selected)
   const boxMap = useMemo(() => new Map(boxRecords.map((record) => [record.box, record])), [boxRecords])
-
   /* The box list: every reachable shelf, and under a query the boxes with no match, dimmed. */
   const cells = useMemo(() => {
     const out: { shelf: Shelf; reachable: boolean }[] = shelves.map((s) => ({ shelf: s, reachable: true }))
@@ -2507,6 +2579,8 @@ export function BoxBrowse({
       {/* THE KIT'S FILTER BAR (FLT-09): the search, the three facets in any order and the one
           count line. In stock only sits in the Filters menu, its resting state on. The rail is narrow, so the facets sit behind one Filters
           press: a popover beside it on a desk, a sheet on a phone. */}
+      {/* While the boxes are unread there is no box to search or count, so the rail draws the deleted boxes alone. */}
+      {unread !== null ? null : (
       <FilterBar
         className="browse-filterbar"
         facets={countedFacets}
@@ -2578,11 +2652,12 @@ export function BoxBrowse({
           )
         }
       />
+      )}
       {/* THE PICK OPENS UNDER THE COUNT LINE, as wide as the rail (the field box is 42px narrower
           than the line and would leave the end of its press showing). Focus goes back to the
           field, not the anchor, so the caller sets where it lands. The kit's own narrowing entry is
           off: the search field above already narrows the list. */}
-      {cardPickOpen ? (
+      {cardPickOpen && unread === null ? (
         <PickPanel
           id={cardPickId}
           label="Which Card?"
@@ -2603,7 +2678,7 @@ export function BoxBrowse({
           it should be told rather than left to notice the pile silently reordered under a
           card it never asked for. `Hide sold` is the ONE control that reveals it — no second
           toggle. */}
-      {!topTierSoldOut ? null : (
+      {!topTierSoldOut || unread !== null ? null : (
         <Notice
           tone="warn"
           compact
@@ -2619,7 +2694,7 @@ export function BoxBrowse({
         />
       )}
 
-      {sort.key !== 'value' || valueFailure === null ? null : (
+      {sort.key !== 'value' || valueFailure === null || unread !== null ? null : (
         <FailureNotice
           failure={valueFailure}
           title="Could not read the box values."
@@ -2889,7 +2964,9 @@ export function BoxBrowse({
                       <ul className="browse-group-rows">
                         {section.rows.map((row) => {
                           const departed = hasDeparted(row.card)
-                          const claim = departed || row.card.sku === null ? null : (owed?.get(row.card.sku) ?? null)
+                          /* Only a copy still in the box is wanted. The state is asked too: a pooled card has no
+                             place to have departed from. */
+                          const claim = departed || isGone(row.card.state) || row.card.sku === null ? null : (owed?.get(row.card.sku) ?? null)
                           return (
                             <li
                               className={departed ? 'browse-rowline is-departed' : 'browse-rowline'}
@@ -3028,9 +3105,13 @@ export function BoxBrowse({
   /* AND THE SCREEN WAITS FOR THEM, so the shelf never arrives after first paint and pushes the walk
    * under it down (D313): until the read has answered or failed, the loading shape stands. */
   const buriedPending = buried === null && buriedFailure === null
-  const buriedOnly = boxesAnswered && storeCards === 0 && buried !== null && buried.length > 0
-  /* THE BOXES WERE NEVER READ: a failed read is not an empty store. */
-  const unread = boxesAnswered ? null : boxesFailure
+  /* The Deleted boxes shelf opened while the boxes were unread reads no box, so there are no box rows to wait for once
+   * they answer: the rail draws, and it is the way to a box. It stays while the pressed box is read. */
+  const buriedFirst = onDeleted && rows === null && failure === null
+  /* The rail draws for the deleted boxes alone: that shelf, no card on hand, or boxes that could not be read while
+   * their records could. */
+  const buriedOnly =
+    buriedFirst || (((boxesAnswered && storeCards === 0) || unread !== null) && buried !== null && buried.length > 0)
   /* THE KIT'S LOADING SHAPE (D275): the rail's rows, then the card. */
   const loadingShape = (
     <div className="browse-body browse-body-loading" aria-hidden={unread === null ? undefined : true}>
@@ -3059,9 +3140,10 @@ export function BoxBrowse({
       )}
 
       {unread !== null ? (
-        /* The notice takes the loading shape's place, and the shape stays under it, unseen, so nothing moves (D313). */
+        /* The notice takes the loading shape's place, and the shape stays under it, unseen, so nothing moves (D313).
+           The deleted boxes' rail stands in that place when their records were read. */
         <div className="browse-unread">
-          {loadingShape}
+          {buriedOnly ? null : loadingShape}
           <Retry
             title="Could not read your boxes"
             code={unread.code}
@@ -3073,7 +3155,7 @@ export function BoxBrowse({
             {storeFaultSentence(unread)}
           </Retry>
         </div>
-      ) : (rows === null && failure === null && !noBoxesYet) || (boxesAnswered && buriedPending && failure === null) ? (
+      ) : (rows === null && failure === null && !noBoxesYet && !buriedFirst) || (boxesAnswered && buriedPending && failure === null) ? (
         loadingShape
       ) : null}
 
@@ -3128,7 +3210,16 @@ export function BoxBrowse({
                 {at >= 0 ? <span className="browse-boxchip-count">{at + 1}/{visible.length}</span> : null}
                 <Icon name="chevronDown" size={14} className="browse-boxchip-chev" />
               </button>
-              <IconButton icon="search" label="Search" onClick={() => setRailOpen(true)} />
+              {unread !== null ? null : (
+                <IconButton
+                  icon="search"
+                  label="Search"
+                  onClick={() => {
+                    searchOnOpen.current = true
+                    setRailOpen(true)
+                  }}
+                />
+              )}
             </div>
           ) : null}
 
@@ -3139,6 +3230,8 @@ export function BoxBrowse({
               {onDeleted ? (
                 <DeletedPane buried={buried} selected={shownDeletedKey} dimmed={holdDeleted} />
               ) : panelRow === null ? (
+                /* With the boxes unread there is no box to pick, and the notice above says why. */
+                unread !== null ? null : (
                 <div className="bn-panel">
                   {chooserActive && searchGroups !== null ? (
                     <VariantChooser
@@ -3182,6 +3275,7 @@ export function BoxBrowse({
                     />
                   )}
                 </div>
+                )
               ) : (
                 <>
                   {/* NO `key` ON THIS PANE (2026-09-19, the owner's "fix the product"
@@ -3275,6 +3369,7 @@ export function BoxBrowse({
                     photo={{
                       label: selectedLabel,
                       boxes: boxRecords,
+                      moved: panelWhere,
                       absent: photoAbsent === panelRow.key,
                       onAbsent: () => setPhotoAbsent(panelRow.key),
                       nonce: reshot[panelRow.key] ?? null,
@@ -3362,6 +3457,7 @@ export function BoxBrowse({
           open={manage}
           onClose={() => setManage(false)}
           onMoved={onCardsMoved}
+          onCardLeft={onCardLeft}
         />
       )}
 
@@ -3377,7 +3473,14 @@ export function BoxBrowse({
   )
 }
 
-/* The re-shoot control — a file, not a camera. Never drawn for a sold or retired card. */
+/* How a toast names a card: by its name and its place, never by its store key. */
+function cardSaid(card: InventoryCard): string {
+  const label = positionLabel(card)
+  return [nameOf(card) ?? 'The card', ...(label === null ? [] : [sayPlace(label)])].join(', ')
+}
+
+/* The re-shoot control — a file, not a camera. Never drawn for a card that has left its place:
+ * sold, retired, or moved. */
 type ReshootControlProps = {
   row: Row
   busy: boolean
@@ -3388,13 +3491,13 @@ type ReshootControlProps = {
 function ReshootControl({ row, busy, failure, onPick }: ReshootControlProps) {
   const inputRef = useRef<HTMLInputElement | null>(null)
 
-  if (row.card.state === 'sold' || row.card.state === 'retired') return null
+  if (row.card.state === 'sold' || row.card.state === 'retired' || row.card.state === 'moved') return null
 
   /* The label stays put while busy; the button's own spinner says the replacement is in flight. */
   const label = row.card.photo === null ? 'Add a photo' : 'Re-Shoot This Photo'
 
   return (
-    <div className="browse-reshoot">
+    <div className="browse-reshoot" data-reshoot={row.key}>
       <input
         ref={inputRef}
         type="file"
@@ -3421,7 +3524,8 @@ function ReshootControl({ row, busy, failure, onPick }: ReshootControlProps) {
  * second time. Correct-claims and delete are drawn only for a card still on hand; the
  * resurrect item is drawn only for the terminal states, and moved is excluded — a move is a
  * transplant reached through `Inventory.move_card` alone, and reversing one wears the same
- * word for a different write. */
+ * word for a different write. A moved card's old place offers Reread alone: it keeps only the
+ * record of the move, and the server refuses every write on it. */
 function CardOps({
   row,
   reshoot,
@@ -3447,6 +3551,7 @@ function CardOps({
   const anchor = useRef<HTMLButtonElement | null>(null)
 
   const terminal = row.card.state === 'sold' || row.card.state === 'retired'
+  const moved = row.card.state === 'moved'
   const addressable =
     typeof row.card.box === 'number' &&
     Number.isFinite(row.card.box) &&
@@ -3459,7 +3564,8 @@ function CardOps({
     setTrouble(null)
     try {
       await afterWrite(() => updateCard(cardAim(row.card), patch))
-      toast({ kind: 'ok', icon: 'wand', title: 'Claims written', body: `${row.key}: ${Object.keys(patch).join(', ')}` })
+      const changed = (Object.keys(patch) as (keyof ClaimPatch)[]).map((field) => CLAIM_LABELS[field]).join(', ')
+      toast({ kind: 'ok', icon: 'wand', title: 'Claims written', body: `${cardSaid(row.card)}. Changed: ${changed}.` })
       setOpen(null)
     } catch (err) {
       setTrouble(describeFailure(err))
@@ -3491,6 +3597,28 @@ function CardOps({
       setBusy(false)
     }
   }
+
+  /* The move a refused delete names as in the way, taken back from the same dialog: a move made on
+     another device left no Undo on this one. */
+  const undoTheMove = async (aim: CardAim) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await afterWrite(() => undoMove(aim))
+      setTrouble(null)
+      toast({ kind: 'ok', icon: 'undo', title: 'Move undone' })
+    } catch (err) {
+      const failure = describeFailure(err)
+      setTrouble(
+        gotNoAnswer(err)
+          ? { ...failure, message: unconfirmedLine(unconfirmedWrite('undo', 'Reload the page to see what the store holds now.')) }
+          : failure,
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  const blockingMove = moveInTheWay(trouble)
 
   /* THE SLOW PATH: bring a departed card back, exactly where it was. No confirm — this route
    * IS the reversal, and `docs/DESIGN.md` bans a confirm on an action that already is one.
@@ -3595,25 +3723,28 @@ function CardOps({
         onClick={() => setMenu((held) => !held)}
       />
       <Popover open={menu} onClose={() => setMenu(false)} anchor={anchor} label="Card actions" role="menu" className="browse-menu">
-          <button
-            role="menuitem"
-            type="button"
-            className="bn-menu-item"
-            data-autofocus=""
-            onClick={() => {
-              setMenu(false)
-              setTrouble(null)
-              setOpen('claims')
-            }}
-          >
-            <Icon name="pencil" size={16} /> Correct
-          </button>
+          {moved ? null : (
+            <button
+              role="menuitem"
+              type="button"
+              className="bn-menu-item"
+              data-autofocus=""
+              onClick={() => {
+                setMenu(false)
+                setTrouble(null)
+                setOpen('claims')
+              }}
+            >
+              <Icon name="pencil" size={16} /> Correct
+            </button>
+          )}
           {/* The screen re-reads after every write of its own; this is for a write made on
               another device. */}
           <button
             role="menuitem"
             type="button"
             className="bn-menu-item"
+            data-autofocus={moved ? '' : undefined}
             onClick={() => {
               setMenu(false)
               rereadNow()
@@ -3621,7 +3752,9 @@ function CardOps({
           >
             <Icon name="refresh" size={16} /> Reread
           </button>
-          {terminal || !addressable ? (
+          {moved ? (
+            <p className="browse-menu-note">This card moved. This place keeps only the record of the move.</p>
+          ) : terminal || !addressable ? (
             <>
               {!terminal || !addressable ? null : (
                 <>
@@ -3737,6 +3870,12 @@ function CardOps({
             </p>
             <p className="bn-muted">Refused if a card after it was sold, retired or listed.</p>
             {trouble === null ? null : <Notice tone={failureTone(trouble)} title={trouble.message} code={trouble.code} />}
+            {blockingMove === null ? null : (
+              /* words="word-only-control" (rule 5): the refusal above names this press by its words. */
+              <Button variant="ghost" size="sm" icon="undo" busy={busy} disabled={busy} onClick={() => void undoTheMove(blockingMove)} words="word-only-control">
+                Undo Move
+              </Button>
+            )}
           </div>
           <div className="inv-dialog-foot">
             <Button variant="ghost" onClick={() => setOpen(null)} data-autofocus="">

@@ -955,6 +955,12 @@ export async function settleAnimations(page: Page): Promise<void> {
   })
 }
 
+/** Opens every closed "What the server said" under `scope`, so a case can read the raw text kept there. */
+export async function revealServerSaid(scope: Page | Locator): Promise<void> {
+  const closed = scope.locator('details:not([open]) > summary').filter({ hasText: 'What the server said' }).locator('visible=true')
+  while ((await closed.count()) > 0) await closed.first().click()
+}
+
 /** The owner's ruling for the Pricing header: Item's label stays on the column's left edge; every other
  *  label is centered over its column cell. Values are not asserted here. A column the screen drops
  *  (Range 7d at 820, Qty with no copies) is skipped. */
