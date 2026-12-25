@@ -1,5 +1,5 @@
 import { Icon, Pill, type PillTone } from './kit'
-import { absoluteDate, dayDate, monthDay, relativeDate, toDate } from './dates'
+import { absoluteDate, calendarDays, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
 import { matchFailure } from './autoMatch'
 import type { RunSummary } from './types'
 import './Runs.css'
@@ -170,14 +170,19 @@ export function whenLabel(iso: string | null | undefined): string {
 }
 
 /** A run's age beside the day its own name holds, which is the day a refused answer in Review names. Past a
- *  week the age is a date already, so the day stands alone. */
+ *  week the age is a date already, so the day stands alone. A name can hold another day than the stamp's local
+ *  one (a UTC day, or another zone). The age is then counted from the name's day, so the two agree. */
 export function runWhen(run: string, iso: string | null | undefined): string {
   const age = whenLabel(iso)
   const day = /^(\d{4}-\d{2}-\d{2})-/.exec(run)?.[1]
   if (day === undefined) return age
-  if (age !== '' && age === absoluteDate(iso)) return dayDate(day)
-  const said = monthDay(`${day}T12:00:00`)
-  return age === '' ? said : `${said}, ${age}`
+  const noon = `${day}T12:00:00`
+  const said = monthDay(noon)
+  if (age === '') return said
+  if (stampDay(iso) === day) return age === absoluteDate(iso) ? dayDate(day) : `${said}, ${age}`
+  const days = calendarDays(new Date(noon), new Date())
+  if (days >= 7) return dayDate(day)
+  return days > 0 ? `${said}, ${daysAgo(days)}` : said
 }
 
 /** The six-segment stage bar. */

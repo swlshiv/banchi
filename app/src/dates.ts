@@ -92,6 +92,11 @@ export function relativeDate(at: Date | string | number | null | undefined, now:
     return `${hours} hour${hours === 1 ? '' : 's'} ago`
   }
   if (days >= 7) return absoluteDate(when)
+  return daysAgo(days)
+}
+
+/** `yesterday`, `3 days ago`. THE words for a count of days past. */
+export function daysAgo(days: number): string {
   return days === 1 ? 'yesterday' : `${days} days ago`
 }
 

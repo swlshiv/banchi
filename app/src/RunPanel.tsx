@@ -571,7 +571,14 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
         taken === 1 ? 'its answer is' : 'their answers are'
       } no longer kept. ${cardsOf(never)} ${never === 1 ? 'was' : 'were'} never sent.`
       if (noneWaits(detail)) return { held: `${lapsed} ${NONE_WAITS}`, free: `${lapsed} ${NONE_WAITS}`, again: false }
-      return { held: `${lapsed} Unlock them above, then identify these cards.`, free: `${lapsed} Identify these cards.`, again: true }
+      /* A later press may have read some of these cards, so the sentence counts those that still wait. */
+      const waiting = detail.to_identify?.length ?? taken + never
+      const those = waiting === 1 ? 'that card' : waiting < taken + never ? `those ${count(waiting)}` : 'these cards'
+      return {
+        held: `${lapsed} Unlock ${waiting === 1 ? 'it' : 'them'} above, then identify ${those}.`,
+        free: `${lapsed} Identify ${those}.`,
+        again: true,
+      }
     }
     if (noneWaits(detail)) return { held: `${why} ${NONE_WAITS}`, free: `${why} ${NONE_WAITS}`, again: false }
     return { held: `${why} ${held}`, free: `${why} ${free}`, again: true }
