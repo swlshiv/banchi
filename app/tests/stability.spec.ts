@@ -1302,6 +1302,75 @@ test('L2 shell: a toast past the fifth leaves the others where they are (S16)', 
    file until it lets them go, draws one probe line in each of the three stacks, and measures it before and
    after the files land. The boxes must be the same, and no layout-shift entry may follow the release. The
    outcome is the same on every platform, whatever fallback face the system supplies. */
+/* The banner stands over the page, so the page must be able to scroll its last lines out from under it. */
+test('at 820 the offline banner leaves the last lines of a long page reachable', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  await page.goto(screen('gallery'))
+  await settleFonts(page)
+  await page.unroute(/\/status$/)
+  await page.route(/\/status$/, (route) => route.abort())
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator('.bn-banner')).toBeVisible()
+  await settleMotion(page)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await afterPaint(page)
+  const under = await page.evaluate(() => {
+    const banner = document.querySelector('.bn-banner')!.getBoundingClientRect()
+    const words = document.createTreeWalker(document.querySelector('.bn-view')!, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    const found: string[] = []
+    for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+      if (node.textContent?.trim() === '' || !node.parentElement!.checkVisibility({ visibilityProperty: true })) continue
+      range.selectNodeContents(node)
+      const hit = [...range.getClientRects()].some((r) => r.width > 0 && r.left < banner.right && r.right > banner.left && r.top < banner.bottom && r.bottom > banner.top)
+      if (hit) found.push(node.textContent!.trim().slice(0, 40))
+    }
+    return found
+  })
+  expect(under, 'at the end of the page the banner still covers these words').toEqual([])
+})
+
+/* Each failed try answers with the same toast after the pressed one has faded. It takes that one's place, so the press
+   does not climb away from the pointer. An older refusal
+   stands under it, so the pressed toast's box is not the last one in the stack to go. */
+test('L2 shell: a Try Again that fails again stands where it stood', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await page.goto('/#/')
+  await settleFonts(page)
+  await page.evaluate(async () => {
+    const { toast } = await import(/* @vite-ignore */ ['/src/kit', 'toast.tsx'].join('/'))
+    let tries = 0
+    const failed = () =>
+      toast({
+        kind: 'refusal',
+        title: 'Could not read your boxes',
+        body: `Try ${tries} failed.`,
+        action: {
+          label: 'Try Again',
+          onPress: () => {
+            tries += 1
+            window.setTimeout(failed, 400)
+          },
+        },
+      })
+    toast({ kind: 'refusal', title: 'Nothing was paid for', body: 'An older refusal.' })
+    failed()
+  })
+  const press = page.locator('.bn-toast:not([data-leaving]) button.bn-toast-action')
+  await expect(press).toBeVisible()
+  await settleMotion(page)
+  const older = page.locator('.bn-toast', { hasText: 'An older refusal.' })
+  const [at, under] = [await press.boundingBox(), await older.boundingBox()]
+  for (const n of [1, 2]) {
+    await press.click()
+    await expect(page.locator('.bn-toast:not([data-leaving])', { hasText: `Try ${n} failed.` })).toBeVisible()
+    await settleMotion(page)
+    await afterPaint(page)
+    expect.soft(await press.boundingBox(), `after failed try ${n} the press has moved`).toEqual(at)
+    expect.soft(await older.boundingBox(), `failed try ${n} moved the older refusal`).toEqual(under)
+  }
+})
+
 test('L2 shell: web fonts arriving late move nothing (S17)', async ({ page }) => {
   let release: () => void = () => {}
   const gate = new Promise<void>((done) => {
