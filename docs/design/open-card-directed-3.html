@@ -12,7 +12,7 @@
   color-scheme:light;
   --bg:#f4f5f8; --surface:#fff; --sunk:#eceef2; --ink:#0f1217; --ink2:#3b414b; --ink3:#666c76; --ink4:#7f8791;
   --line:rgba(15,18,23,.09); --line2:rgba(15,18,23,.17);
-  --way:#3d5af1; --on-way:#fff; --money:#0f1217; --cash:#15803d; --live:#d63d2b; --wrong:#b3123e;
+  --way:#3d5af1; --on-way:#fff; --money:#15803d; --cash:#15803d; --live:#c2500a; --wrong:#b3123e;
   --lit:rgba(61,90,241,.10); --bloom:0;
   --panel-shadow:0 1px 2px rgba(15,18,23,.05),0 0 0 1px rgba(15,18,23,.05);
   --float-shadow:0 2px 4px rgba(15,18,23,.08),0 24px 56px -18px rgba(15,18,23,.38),0 0 0 1px rgba(15,18,23,.09);
@@ -22,7 +22,7 @@
   color-scheme:dark;
   --bg:#02080e; --surface:#0a1c2c; --sunk:#040b12; --ink:#eaf7ff; --ink2:#bfe3ee; --ink3:#8bb3c4; --ink4:#6d95a8;
   --line:rgba(180,230,255,.10); --line2:rgba(180,230,255,.20);
-  --way:#35e4ff; --on-way:#031017; --money:#ffd76a; --cash:#ffd76a; --live:#ff5a36; --wrong:#ff2ec4;
+  --way:#35e4ff; --on-way:#031017; --money:#ffd76a; --cash:#ffd76a; --live:#ff9452; --wrong:#ff2ec4;
   --lit:rgba(53,228,255,.11); --bloom:.75;
   --panel-shadow:none;
   --float-shadow:0 0 0 1px rgba(53,228,255,.45),0 30px 80px -20px rgba(0,0,0,.9),0 0 46px -14px rgba(53,228,255,.55);
@@ -32,7 +32,7 @@
   color-scheme:dark;
   --bg:#0a0511; --surface:#1c0f28; --sunk:#0b0512; --ink:#f8f1ff; --ink2:#dcc8ee; --ink3:#ad95c6; --ink4:#8c76a8;
   --line:rgba(240,210,255,.10); --line2:rgba(240,210,255,.21);
-  --way:#2de0d0; --on-way:#03130f; --money:#ffe066; --cash:#ffe066; --live:#ff3b3b; --wrong:#ff2ec4;
+  --way:#2de0d0; --on-way:#03130f; --money:#ffe066; --cash:#ffe066; --live:#ff9a3c; --wrong:#ff2ec4;
   --lit:rgba(45,224,208,.11); --bloom:.75;
   --panel-shadow:none;
   --float-shadow:0 0 0 1px rgba(45,224,208,.45),0 30px 80px -20px rgba(0,0,0,.9),0 0 46px -14px rgba(45,224,208,.5);
@@ -50,7 +50,7 @@ button{cursor:pointer}
 :focus-visible{outline:2px solid var(--way);outline-offset:2px}
 kbd{font:600 10.5px/1 'Inter',sans-serif;color:var(--ink3);border:1px solid var(--line2);border-bottom-width:2px;border-radius:4px;padding:2px 5px 1px;display:inline-block;min-width:18px;text-align:center}
 
-.app{position:relative;display:grid;grid-template-columns:64px 280px minmax(0,1fr);min-height:100vh}
+.app{position:relative;display:grid;grid-template-columns:56px 316px minmax(0,1fr);min-height:100vh}
 
 /* ---- way through the app ---- */
 .rail{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;align-items:center;padding:12px 0 10px;border-right:1px solid var(--line);background:color-mix(in srgb,var(--surface) 55%,transparent);z-index:5}
@@ -74,19 +74,23 @@ kbd{font:600 10.5px/1 'Inter',sans-serif;color:var(--ink3);border:1px solid var(
 .find svg{width:15px;height:15px;fill:none;stroke:var(--ink3);stroke-width:2;flex:none}
 .find input{flex:1;min-width:0;outline:0;font-size:14px}
 .find input::placeholder{color:var(--ink3)}
-.cols,.row{display:grid;grid-template-columns:30px minmax(0,1fr) 42px 48px;column-gap:8px;align-items:center;padding:0 8px}
+.cols,.row{display:grid;grid-template-columns:30px minmax(0,1fr) 22px 50px;column-gap:7px;align-items:center;padding:0 6px}
 .cols{margin:8px 6px 0;height:26px;border-bottom:1px solid var(--line);font-size:11px;color:var(--ink3)}
-.cols button{font-size:11px;color:var(--ink3);text-align:right;white-space:nowrap}
-.cols button:first-of-type{text-align:left;grid-column:1/3}
+.cols button{font-size:11px;color:var(--ink3);text-align:right;white-space:nowrap;justify-self:end}
+.cols button:first-of-type{text-align:left;grid-column:1/3;justify-self:start}
 .cols button[aria-pressed=true]{color:var(--way);font-weight:600}
 .rows{flex:1;overflow:auto;padding:4px 6px 8px;scrollbar-width:none}
-.row{width:100%;height:46px;border-radius:8px;text-align:left;border:1px solid transparent}
+.row{width:100%;height:46px;flex:none;border-radius:8px;text-align:left;border:1px solid transparent;position:relative}
 .row:hover{background:var(--lit)}
 .row[aria-selected=true]{background:var(--lit);border-color:color-mix(in srgb,var(--way) 55%,transparent);box-shadow:0 0 22px -8px color-mix(in srgb,var(--way) calc(var(--bloom)*100%),transparent)}
 .row[aria-selected=true] .rn{color:var(--way)}
+/* The cursor is not the open card: a dashed edge and the key that opens it, on the photo. */
+.row.cur{border:1.5px dashed var(--ink3)}
+.row kbd{position:absolute;left:8px;top:50%;transform:translateY(-50%);z-index:3;background:var(--surface);color:var(--ink);border-color:var(--ink3)}
+.pin{border-bottom:1px solid var(--line);padding-bottom:4px;margin-bottom:4px}
 .th{width:28px;height:42px;position:relative;border-radius:3px}
 .th img{width:100%;height:100%;object-fit:contain;display:block;border-radius:2px}
-.rn{font-size:15.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rn{font-size:15px;font-weight:600;line-height:1.08;text-wrap:balance}
 .rn mark{background:none;color:var(--way);font-weight:800;box-shadow:inset 0 -2px 0 var(--way)}
 .row .h{font-size:19px;text-align:right;color:var(--ink2);padding-top:3px}
 .row .m{font-size:19px;text-align:right;color:var(--money);padding-top:3px}
@@ -95,34 +99,51 @@ kbd{font:600 10.5px/1 'Inter',sans-serif;color:var(--ink3);border:1px solid var(
 .none{padding:18px 10px;color:var(--ink2)}
 .none b{display:block;margin-bottom:10px;font-size:15px}
 
+/* Boxes, then the sections of one box, under the list. */
+.tree{flex:none;border-top:1px solid var(--line);display:flex;flex-direction:column;min-height:0;max-height:52%}
+.tree>button{display:flex;align-items:baseline;gap:8px;padding:0 14px;height:38px;flex:none;font-size:12px;color:var(--ink3);text-align:left}
+.tree>button b{font-size:13px;color:var(--ink)}
+.tree>button em{margin-left:auto;font-style:normal;font-weight:600;color:var(--way)}
+.tree ul{list-style:none;overflow:auto;padding:0 6px 8px;scrollbar-width:none}
+.tree li button{display:flex;width:100%;justify-content:space-between;align-items:center;height:28px;padding:0 8px;border-radius:6px;border:1px solid transparent}
+.tree li button:hover{background:var(--lit)}
+.tree li button span:first-child{font-size:15px;font-weight:700}
+.tree li button .fig{font-size:18px;color:var(--ink2);padding-top:3px}
+.tree li li button{padding-left:22px;height:24px}
+.tree li li button span:first-child{font-size:12px;font-weight:500;color:var(--ink2)}
+.tree li li button .fig{font-size:15px}
+.tree button[aria-current=true]{background:var(--lit);border-color:color-mix(in srgb,var(--way) 55%,transparent)}
+.tree button[aria-current=true] span{color:var(--way)}
+
 /* Foil: only the dearest tenth of the stock wears it. */
 .foil{--holo:conic-gradient(from var(--a,210deg),#8ef6ff,#b9a4ff,#ff9fd8,#ffe08a,#9dffc8,#8ef6ff)}
 .foil::before{content:'';position:absolute;inset:-2px;border-radius:inherit;padding:1.5px;background:var(--holo);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;opacity:.8;pointer-events:none}
 
 /* ---- the thing in hand ---- */
-.stage{min-width:0;padding:14px 22px 10px;display:flex;flex-direction:column;position:relative}
+.stage{min-width:0;padding:14px 16px 10px;display:flex;flex-direction:column;position:relative}
 .hand{position:relative;padding:14px 10px 18px;border-radius:14px;background:transparent}
 :root[data-theme=light] .hand{background:var(--surface);box-shadow:var(--panel-shadow)}
-.br{position:absolute;width:74px;height:55px;fill:var(--way);pointer-events:none;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--way) calc(var(--bloom)*100%),transparent))}
-.br.tl{left:-6px;top:-6px}
-.br.bb{right:-6px;bottom:-6px;transform:rotate(180deg)}
+.br{position:absolute;width:46px;height:34px;fill:var(--way);pointer-events:none;filter:drop-shadow(0 0 6px color-mix(in srgb,var(--way) calc(var(--bloom)*100%),transparent))}
+.br.tl{left:0;top:0}
+.br.bb{right:0;bottom:0;transform:rotate(180deg)}
 
-.head{display:grid;grid-template-columns:minmax(264px,310px) 150px minmax(0,1fr);column-gap:18px;height:154px;padding:4px 2px 0 16px;align-items:stretch}
-.who{min-width:0}
-.who h2{font-size:66px;font-weight:800;line-height:.94;letter-spacing:-.012em;white-space:nowrap;overflow:hidden}
+.head{display:grid;grid-template-columns:minmax(290px,324px) 160px minmax(0,1fr);column-gap:18px;height:164px;padding:0 2px 0 0;align-items:stretch}
+.who{min-width:0;position:relative;padding:12px 18px 10px 16px;align-self:start;justify-self:start;min-width:290px;max-width:100%}
+.who h2{font-size:64px;font-weight:800;line-height:.94;letter-spacing:-.012em;white-space:nowrap;overflow:hidden}
 .who h2.two{white-space:normal;line-height:1;text-wrap:balance;max-height:2.05em}
 .meta{display:flex;flex-wrap:wrap;column-gap:12px;row-gap:2px;color:var(--ink2);margin-top:4px;font-size:12.5px}
 .meta .f{display:inline-flex;align-items:center;gap:5px;font-weight:600;color:var(--ink)}
 .meta .f i{width:9px;height:9px;transform:rotate(45deg);background:conic-gradient(#8ef6ff,#b9a4ff,#ff9fd8,#ffe08a,#8ef6ff);border-radius:1px}
-.stock{display:flex;gap:26px;margin-top:14px;align-items:flex-end}
+.stock{display:flex;gap:26px;margin-top:10px;align-items:flex-end}
 .stat{display:flex;align-items:last baseline;gap:7px}
 .stat b{font-size:46px}
 .stat span{font-size:12px;color:var(--ink3);line-height:1.2;white-space:nowrap}
 .stat.live b{color:var(--live);text-shadow:0 0 18px color-mix(in srgb,var(--live) calc(var(--bloom)*70%),transparent)}
-.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--live);margin-right:5px;vertical-align:1px;box-shadow:0 0 8px color-mix(in srgb,var(--live) calc(var(--bloom)*100%),transparent)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--live);margin-right:5px;vertical-align:middle;position:relative;top:-1px;box-shadow:0 0 8px color-mix(in srgb,var(--live) calc(var(--bloom)*100%),transparent)}
+.stat.live{gap:11px}
 .stat.over b{color:var(--wrong)} .stat.over span{color:var(--wrong)}
 
-.money{display:flex;flex-direction:column;justify-content:flex-start;gap:6px;text-align:left;border-radius:10px;padding:2px 6px;margin:0 -6px;position:relative;cursor:pointer}
+.money{display:flex;flex-direction:column;justify-content:flex-start;align-self:start;gap:7px;text-align:left;border-radius:10px;padding:11px 10px 8px;margin:0 -10px;position:relative;cursor:pointer}
 .money:hover,.money[aria-expanded=true]{background:var(--lit)}
 .money .big{font-size:58px;color:var(--money);text-shadow:0 0 24px color-mix(in srgb,var(--money) calc(var(--bloom)*45%),transparent);display:block}
 .money .lab{font-size:12px;color:var(--ink3);display:flex;justify-content:space-between;align-items:center;margin-top:1px}
@@ -130,12 +151,17 @@ kbd{font:600 10.5px/1 'Inter',sans-serif;color:var(--ink3);border:1px solid var(
 .money .two b{font-size:27px;color:var(--money)}
 .money .two span{font-size:11px;color:var(--ink3);display:block;white-space:nowrap}
 
-.mini{position:relative;min-width:0;cursor:pointer;border-radius:10px}
+.mini{position:relative;min-width:0;cursor:pointer;border-radius:10px;height:164px}
+.mini kbd{position:absolute;right:2px;top:2px}
 .mini:hover{background:var(--lit)}
 .mini svg{display:block;width:100%;height:100%;overflow:visible}
 
 svg.ch text{font:600 11px 'Inter',sans-serif;fill:var(--ink3);font-variant-numeric:tabular-nums}
-svg.ch text.s{font-family:'DIN Condensed','DIN Alternate',sans-serif;font-weight:700;font-size:16px;fill:var(--money)}
+svg.ch text.s{font-family:'DIN Condensed','DIN Alternate',sans-serif;font-weight:700;font-size:16px;fill:var(--money);paint-order:stroke;stroke:var(--halo);stroke-width:4px;stroke-linejoin:round}
+svg.ch text.o{fill:var(--ink2)}
+svg.ch .over{fill:var(--ink2)}
+svg.ch{--halo:var(--bg)}
+:root[data-theme=light] svg.ch{--halo:#fff}
 svg.ch text.y{fill:var(--live)}
 svg.ch .mk{fill:none;stroke:var(--money);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 svg.ch .band{fill:var(--money);opacity:.11}
@@ -147,7 +173,7 @@ svg.ch .vol{fill:var(--ink4);opacity:.55}
 svg.ch .cross{stroke:var(--way);stroke-width:1}
 
 /* ---- the copies: equal lanes ---- */
-.copies{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));column-gap:12px;margin-top:20px;position:relative}
+.copies{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));column-gap:12px;margin-top:22px;padding:0 6px;position:relative}
 .copy{display:flex;flex-direction:column;min-width:0;position:relative}
 .photo{position:relative;aspect-ratio:2/3;border-radius:6px;cursor:zoom-in;display:block;width:100%}
 .photo img{position:relative;width:100%;height:100%;object-fit:contain;display:block;border-radius:5px;z-index:1}
@@ -172,29 +198,36 @@ svg.ch .cross{stroke:var(--way);stroke-width:1}
 .ruler .t{stroke:var(--ink4);opacity:.6}
 .ruler .here{stroke:var(--way);stroke-width:2.5;stroke-linecap:round}
 .ruler .pin{fill:var(--way)}
+.ruler .gone{stroke:var(--ink3);stroke-width:1.5;stroke-dasharray:3 3}
 .copy:hover .ruler .here,.copy:focus-within .ruler .here{filter:drop-shadow(0 0 4px var(--way))}
-.ends{display:flex;justify-content:space-between;font-size:11px;color:var(--ink3);margin-top:2px}
-.nbs{display:grid;grid-template-columns:minmax(0,1fr) 14px minmax(0,1fr);margin-top:14px;align-items:start;border-top:1px solid var(--line);padding-top:10px}
+.track{position:relative}
+/* One pair of end labels, on the first lane, reads for all seven. */
+.ends{position:absolute;left:0;right:0;top:100%;display:flex;justify-content:space-between;font-size:11px;color:var(--ink3)}
+.copy:not(:first-child) .ends{display:none}
+.nbs{display:grid;grid-template-columns:minmax(0,1fr) 14px minmax(0,1fr);margin-top:20px;align-items:start;border-top:1px solid var(--line);padding-top:12px}
 .nb{min-width:0;text-align:center}
+/* Each neighbor's name has the whole lane: Back reads from the left, Front from the right. */
+.names{grid-column:1/-1;margin-top:5px;font-size:12.5px;font-weight:600;line-height:16px;color:var(--ink2)}
+.names span{display:block;height:16px;white-space:nowrap}
+.names span+span{text-align:right}
 .nb .p{aspect-ratio:2/3;width:100%;border-radius:4px;overflow:hidden}
 .nb img{width:100%;height:100%;object-fit:contain;display:block;border-radius:4px}
 .nb .edge{width:100%;height:100%;border:1px dashed var(--line2);border-radius:4px;display:grid;place-items:center;color:var(--ink3);font-size:11px;padding:4px}
-.nb .n{font-size:12.5px;font-weight:600;line-height:1.15;margin-top:4px;height:44px;overflow:hidden;color:var(--ink2);text-wrap:balance}
-.slot{align-self:start;aspect-ratio:14/99;position:relative;display:flex;justify-content:center}
-.slot::before{content:'';width:2px;height:100%;background:var(--way);border-radius:2px;box-shadow:0 0 10px color-mix(in srgb,var(--way) calc(var(--bloom)*100%),transparent)}
-.slot svg{position:absolute;top:50%;left:50%;width:14px;height:19px;transform:translate(-50%,-50%) rotate(8deg);fill:var(--bg);stroke:var(--way);stroke-width:1.6}
+.slot{align-self:stretch;position:relative;display:flex;justify-content:center}
+.slot::before{content:'';width:2px;height:100%;background:var(--line2);border-radius:2px}
+.slot svg{position:absolute;top:50%;left:50%;width:14px;height:19px;transform:translate(-50%,-50%) rotate(8deg);fill:var(--bg);stroke:var(--ink2);stroke-width:1.6}
 :root[data-theme=light] .slot svg{fill:#fff}
 
-.sell{margin-top:8px;height:44px;border-radius:9px;display:flex;align-items:center;gap:7px;padding:0 7px 0 10px;font-weight:700;font-size:13px;white-space:nowrap;color:var(--money);border:1.5px solid color-mix(in srgb,var(--money) 48%,transparent)}
-:root[data-theme=light] .sell{border-color:var(--line2);background:#fff}
+.sell{margin-top:10px;height:48px;border-radius:9px;display:flex;align-items:center;gap:7px;padding:0 7px 0 10px;font-weight:700;font-size:13px;white-space:nowrap;color:var(--money);border:1.5px solid color-mix(in srgb,var(--money) 48%,transparent)}
+:root[data-theme=light] .sell{border-color:color-mix(in srgb,var(--money) 55%,#fff);background:color-mix(in srgb,var(--money) 9%,#fff)}
 .sell svg{width:22px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6}
 .sell kbd{margin-left:auto;color:inherit;opacity:1;border-color:color-mix(in srgb,var(--money) 30%,transparent)}
 .sell:hover,.sell:focus-visible{border-color:var(--money);background:color-mix(in srgb,var(--money) 11%,transparent);box-shadow:0 0 22px -6px color-mix(in srgb,var(--money) calc(var(--bloom)*100%),transparent)}
-:root[data-theme=light] .sell:hover,:root[data-theme=light] .sell:focus-visible{border-color:var(--ink);background:var(--sunk)}
+:root[data-theme=light] .sell:hover,:root[data-theme=light] .sell:focus-visible{border-color:var(--money);background:color-mix(in srgb,var(--money) 18%,#fff)}
 .minor{display:flex;justify-content:center;gap:10px;margin-top:2px}
 .minor button{font-size:12px;color:var(--ink3);padding:0 8px;height:28px}
 .minor button:hover{color:var(--ink)}
-.undo{margin-top:8px;height:44px;border-radius:9px;display:flex;align-items:center;gap:8px;justify-content:center;font-weight:700;color:var(--way);border:1.5px solid var(--way);background:var(--lit);box-shadow:0 0 22px -6px color-mix(in srgb,var(--way) calc(var(--bloom)*100%),transparent)}
+.undo{margin-top:10px;height:48px;border-radius:9px;display:flex;align-items:center;gap:8px;justify-content:center;font-weight:700;color:var(--way);border:1.5px solid var(--way);background:var(--lit);box-shadow:0 0 22px -6px color-mix(in srgb,var(--way) calc(var(--bloom)*100%),transparent)}
 .undo svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .undo kbd{color:var(--way);border-color:color-mix(in srgb,var(--way) 45%,transparent)}
 .copy.sold .photo{cursor:default;box-shadow:none}
@@ -216,31 +249,31 @@ svg.ch .cross{stroke:var(--way);stroke-width:1}
 .cash.back{animation-direction:reverse}
 .frozen .cash{animation-play-state:paused;animation-delay:var(--hold)}
 
-/* ---- price over time, opened from the price ---- */
-.float{position:absolute;left:30px;right:30px;top:187px;height:533px;border-radius:14px;background:var(--surface);box-shadow:var(--float-shadow);z-index:9;padding:14px 16px 10px;display:grid;grid-template-columns:minmax(0,1fr) 212px;column-gap:18px;grid-template-rows:auto minmax(0,1fr)}
-.fhead{grid-column:1/-1;display:flex;align-items:baseline;gap:22px;height:40px}
+/* ---- price over time: opens under the header and pushes the lanes down ---- */
+.float{margin:12px 6px 0;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2);padding:10px 4px 6px;display:flex;flex-direction:column;height:322px}
+.fhead{display:flex;align-items:baseline;gap:22px;height:32px;flex:none}
 .fhead h3{font-size:24px;font-weight:800;line-height:1;white-space:nowrap}
-.read{display:flex;gap:20px;align-items:baseline;color:var(--ink3);font-size:12px}
+.read{display:flex;gap:18px;align-items:baseline;color:var(--ink3);font-size:12px;white-space:nowrap}
 .read b{font-size:24px;color:var(--ink);margin-left:6px}
 .read b.g{color:var(--money)}
 .fhead .x{margin-left:auto;font-size:12px;color:var(--ink3);display:flex;gap:6px;align-items:center}
-.plot{min-width:0;min-height:0;position:relative}
+.plot{flex:1;min-height:0;position:relative}
 .plot svg{position:absolute;inset:0;width:100%;height:100%}
-.sales{border-left:1px solid var(--line);padding-left:16px}
-.sales h4{font-size:12px;color:var(--ink3);font-weight:600;margin-bottom:6px}
-.sales table{width:100%;border-collapse:collapse}
-.sales td,.sales th{padding:7px 0;border-bottom:1px solid var(--line);text-align:right}
-.sales th{font-size:11px;color:var(--ink3);font-weight:500;padding:0 0 4px}
-.sales td:first-child,.sales th:first-child{text-align:left}
-.sales td .fig{font-size:21px}
+.sales{min-width:0;align-self:start;padding:8px 0 0 6px}
+.sales h4{font-size:12px;color:var(--ink3);font-weight:600;margin-bottom:4px}
+.sales table{width:100%;max-width:470px;border-collapse:collapse}
+.sales td,.sales th{padding:5px 0;border-bottom:1px solid var(--line);text-align:right}
+.sales thead th{font-size:12px;color:var(--ink2);font-weight:600}
+.sales th[scope=row],.sales thead th:first-child{text-align:left;font-size:11px;color:var(--ink3);font-weight:500;width:64px}
+.sales td .fig{font-size:24px}
 .sales td.g .fig{color:var(--money)}
-.key{display:flex;flex-direction:column;gap:7px;margin-top:16px;font-size:11.5px;color:var(--ink2)}
-.key span{display:flex;align-items:center;gap:8px}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:11.5px;color:var(--ink2);flex:none;padding-left:42px}
+.key span{display:flex;align-items:center;gap:7px}
 .key i{width:18px;height:2px;background:var(--money);flex:none}
 .key i.b{height:10px;opacity:.22}
 .key i.y{height:0;border-top:2px dashed var(--live);background:none}
-.key i.d{width:8px;height:8px;transform:rotate(45deg);margin:0 5px}
-.key i.v{height:10px;width:6px;margin:0 6px;background:var(--ink4);opacity:.55}
+.key i.d{width:8px;height:8px;transform:rotate(45deg)}
+.key i.v{height:10px;width:6px;background:var(--ink4);opacity:.55}
 
 /* ---- foot of the stage ---- */
 .under{display:flex;align-items:center;gap:20px;padding:12px 6px 0;color:var(--ink3);font-size:12px}
@@ -248,40 +281,44 @@ svg.ch .cross{stroke:var(--way);stroke-width:1}
 .under button:hover{color:var(--way)}
 .keys{margin-left:auto;display:flex;gap:16px}
 .keys span{display:inline-flex;gap:5px;align-items:center}
-.details{margin-top:10px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;display:flex;gap:34px;color:var(--ink3);font-size:12px}
-.details b{font-size:24px;color:var(--ink);margin-right:6px}
-.details button{margin-left:auto;font-weight:600;color:var(--way)}
+.under{min-height:36px}
+.facts{display:flex;gap:18px;align-items:baseline;border-left:1px solid var(--line2);padding-left:18px}
+.facts b{font-size:22px;color:var(--ink);margin-right:5px}
+.facts button{font-weight:600;color:var(--way)}
 
-.zoom{position:fixed;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 78%,transparent);z-index:20;cursor:zoom-out}
+.zoom{position:fixed;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 93%,transparent);z-index:20;cursor:zoom-out}
 .zoom .z{position:relative;height:min(86vh,810px);aspect-ratio:2/3;border-radius:14px;box-shadow:var(--float-shadow)}
 .zoom img{width:100%;height:100%;object-fit:contain;border-radius:14px;display:block}
 .zoom p{position:absolute;left:calc(100% + 18px);top:0;white-space:nowrap;font-size:26px;font-weight:700}
 .zoom p small{display:block;font:500 12px 'Inter',sans-serif;color:var(--ink3);margin-top:6px}
+.zoom p em{display:flex;gap:5px;align-items:center;font:500 12px 'Inter',sans-serif;font-style:normal;color:var(--ink3);margin-top:14px}
 .toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--surface);box-shadow:var(--float-shadow);border-radius:10px;padding:10px 16px;z-index:30}
 
 @media (max-width:1360px){
   .where{flex-direction:column;gap:0}
   .sell{justify-content:center;padding:0 4px}
   .sell kbd{display:none}
-  .nb .n{font-size:11px;hyphens:auto}
+  .names{font-size:11.5px}
 }
 @media (max-width:1100px){
-  .app{grid-template-columns:56px 252px minmax(0,1fr)}
+  .app{grid-template-columns:56px 264px minmax(0,1fr)}
   .stage{padding:12px 12px}
-  .head{grid-template-columns:minmax(0,1fr) 140px;height:auto;row-gap:10px}
+  .head{grid-template-columns:minmax(0,1fr) 150px;height:auto;row-gap:10px}
+  .who{min-width:0}
   .who h2{font-size:48px}
-  .mini{grid-column:1/-1;height:110px}
+  .mini,.sales{grid-column:1/-1;height:120px}
   .copies{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:22px}
-  .float{left:12px;right:12px;top:250px;grid-template-columns:minmax(0,1fr);height:420px}
-  .sales{display:none}
+  .sales table{max-width:none}
+  .key{padding-left:0}
   .keys{display:none}
   .views h1{font-size:19px}
-  .cols,.row{grid-template-columns:26px minmax(0,1fr) 42px 40px;column-gap:4px}
+  .cols,.row{grid-template-columns:26px minmax(0,1fr) 20px 40px;column-gap:5px}
   .rn{font-size:14px}
   .row .h,.row .m{font-size:17px}
   .th{width:26px;height:39px}
   .fhead{flex-wrap:wrap;height:auto;column-gap:14px}
   .read span:nth-child(3),.read span:nth-child(4){display:none}
+  .facts{gap:10px;padding-left:10px}
   .fhead .x{display:none}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.cash{display:none}.frozen .cash{display:block;opacity:0}}
@@ -306,6 +343,7 @@ svg.ch .cross{stroke:var(--way);stroke-width:1}
     </label>
     <div class="cols" id="cols"></div>
     <div class="rows" id="rows" role="listbox" aria-label="Cards"></div>
+    <div class="tree" id="tree"></div>
   </aside>
   <main class="stage" id="stage"></main>
 </div>
@@ -324,7 +362,9 @@ const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','
 const day = d => MON[+d.slice(5,7)-1] + ' ' + (+d.slice(8,10));
 
 let st;
-function fresh(){ return { sold:[], q:'', sel:0, sort:null, price:false, pinned:false, zoom:null, details:false, glint:true }; }
+function fresh(){ return { sold:[], q:'', cur:null, sort:null, price:false, zoom:null, details:false, glint:true, tree:false, box:null, sec:null }; }
+/* The sample holds the copies of one card, so it is the open card. */
+const OPEN = 0;
 
 /* ---------- address ---------- */
 function params(){ return new URLSearchParams(location.hash.slice(1)); }
@@ -339,8 +379,8 @@ function boot(){
   document.documentElement.dataset.theme = themeOf(p.get('t'));
   st = fresh();
   if(s === 'sold') st.sold = [1];
-  if(s === 'price'){ st.price = true; st.pinned = true; }
-  if(s === 'search'){ st.q = 'sh'; st.sel = shown()[0].i; }
+  if(s === 'price') st.price = true;
+  if(s === 'search'){ st.q = 'sh'; st.cur = shown()[0].i; }
   render();
   $('#app').classList.toggle('frozen', s === 'sold');
   if(s === 'sold') cash(1, true);
@@ -390,41 +430,64 @@ function list(){
   $('#cols').innerHTML = `<button data-act="sort" data-k="" aria-pressed="false">${st.q ? l.length + (l.length===1?' Card':' Cards') : S.list.length + ' Cards'}</button>`
     + `<button data-act="sort" data-k="onHand" aria-pressed="${st.sort==='onHand'}" >On Hand</button>`
     + `<button data-act="sort" data-k="market" aria-pressed="${st.sort==='market'}">Market</button>`;
-  $('#rows').innerHTML = l.length ? l.map(c => `<button class="row" role="option" data-act="open" data-i="${c.i}" aria-selected="${c.i===st.sel}">
-      <span class="th${c.foil && c.market>=DEAR ? ' foil':''}"><img src="${PH(c.photo)}" alt=""></span>
+  const row = c => {
+    const open = c.i === OPEN, cur = c.i === st.cur && !open;
+    return `<button class="row${cur?' cur':''}" role="option" data-act="open" data-i="${c.i}" aria-selected="${open}"${open?' aria-current="true"':''}>
+      <span class="th${c.foil && c.market>=DEAR ? ' foil':''}"><img src="${PH(c.photo)}" alt=""></span>${cur?'<kbd title="Enter opens">↵</kbd>':''}
       <span class="rn nm">${hl(c.name)}</span>
-      <span class="h fig">${c.i===0 ? onHand : c.onHand}</span>
-      <span class="m fig">${usd(c.market)}</span></button>`).join('')
-    : `<div class="none"><b>No Card Matches “${esc(st.q)}”</b><button data-act="clear">Clear Search <kbd>Esc</kbd></button></div>`;
+      <span class="h fig">${open ? onHand : c.onHand}</span>
+      <span class="m fig">${usd(c.market)}</span></button>`;
+  };
+  /* A search never hides the open card: it stays at the top, marked. */
+  const pin = st.q && !l.some(c => c.i === OPEN) ? `<div class="pin">${row({...S.list[OPEN], i:OPEN})}</div>` : '';
+  $('#rows').innerHTML = pin + (l.length ? l.map(row).join('')
+    : `<div class="none"><b>No Card Matches “${esc(st.q)}”</b><button data-act="clear">Clear Search <kbd>Esc</kbd></button></div>`);
   if(st.q && l.length) $('#rows').insertAdjacentHTML('beforeend', `<div class="answer"><span><kbd>↑</kbd><kbd>↓</kbd>Move</span><span><kbd>Enter</kbd>Open</span><span><kbd>Esc</kbd>Clear</span></div>`);
+  tree();
   $('#qk').textContent = st.q ? 'Esc' : '/';
   if($('#q').value !== st.q) $('#q').value = st.q;
 }
 
+function tree(){
+  const gone = (box, sec) => st.sold.filter(i => S.copies[i].box === box && (sec === undefined || S.copies[i].section === sec)).length;
+  $('#tree').innerHTML = `<button data-act="tree" aria-expanded="${st.tree}"><b>${S.boxes.length} Boxes</b><em>${st.tree?'Hide':'Show'}</em></button>`
+    + (st.tree ? `<ul>${S.boxes.map(b => `<li><button data-act="box" data-b="${esc(b.name)}" aria-expanded="${st.box===b.name}" aria-current="${st.box===b.name && st.sec===null}"><span class="nm">${esc(b.name)}</span><span class="fig">${b.cards - gone(b.name)}</span></button>`
+      + (st.box === b.name ? `<ul>${b.sections.map(x => `<li><button data-act="sec" data-n="${x.n}" aria-current="${st.sec===x.n}"><span>Section ${x.n}</span><span class="fig">${x.cards - gone(b.name, x.n)}</span></button></li>`).join('')}</ul>` : '') + '</li>').join('')}</ul>` : '');
+}
+
 /* ---------- charts ---------- */
 function chart(W, H, big){
-  const h = S.history, n = h.length, L = big?42:30, R = big?56:52, T = big?22:20, B = big?22:18;
-  const vh = big ? 58 : 0, ph = H - T - B - vh - (big?10:0);
-  const top = 16, bot = big ? 2 : 4;
+  const h = S.history, n = h.length, L = big?42:30, R = big?56:52, T = big?26:16, B = big?20:18;
+  const vh = big ? 40 : 0, ph = H - T - B - vh - (big?10:0);
+  /* The small chart draws the market and your sales only; the large one also draws each day's sales from low to high. */
+  const top = big ? 18 : 15, bot = big ? 0 : 3;
   const x = i => L + i*(W-L-R)/(n-1);
-  const y = v => T + (top - Math.max(bot, Math.min(top, v)))/(top-bot)*ph;
+  const y = v => T + (top - Math.min(top, v))/(top-bot)*ph;
   const line = h.map((d,i) => (i?'L':'M') + x(i).toFixed(1) + ' ' + y(d.market).toFixed(1)).join('');
-  const band = h.map((d,i) => (i?'L':'M') + x(i).toFixed(1) + ' ' + y(d.high).toFixed(1)).join('')
-    + h.map((d,i) => [i,d]).reverse().map(([i,d]) => 'L' + x(i).toFixed(1) + ' ' + y(d.low).toFixed(1)).join('') + 'Z';
   let o = '';
-  (big ? [4,8,12,16] : [5,10]).forEach(v => o += `<line class="grid" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">$${v}</text>`);
-  o += `<path class="band" d="${band}"/><path class="mk" d="${line}"/>`;
+  (big ? [0,4,8,12,16] : [5,10]).forEach(v => o += `<line class="grid" x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">$${v}</text>`);
+  if(big){
+    const band = h.map((d,i) => (i?'L':'M') + x(i).toFixed(1) + ' ' + y(d.high).toFixed(1)).join('')
+      + h.map((d,i) => [i,d]).reverse().map(([i,d]) => 'L' + x(i).toFixed(1) + ' ' + y(d.low).toFixed(1)).join('') + 'Z';
+    o += `<path class="band" d="${band}"/>`;
+    /* A day over the top of the scale is marked and named, never cut in silence. */
+    h.forEach((d,i) => { if(d.high > top) o += `<path class="over" d="M${x(i)-6} ${T}L${x(i)} ${T-8}L${x(i)+6} ${T}Z"/><text class="o" x="${x(i)+10}" y="${T-3}">${usd(d.high)} on ${day(d.at)}, above the scale</text>`; });
+  }
+  o += `<path class="mk" d="${line}"/>`;
   o += `<line class="yours" x1="${L}" x2="${W-R}" y1="${y(S.card.price)}" y2="${y(S.card.price)}"/>`;
   o += `<text class="y" x="${W-R+7}" y="${y(S.card.price)-3}">Yours</text><text class="y" x="${W-R+7}" y="${y(S.card.price)+11}">${usd(S.card.price)}</text>`;
   S.mySales.forEach(s => {
     const i = h.findIndex(d => d.at === s.at), px = x(i), py = y(s.price), r = big?6.5:5;
-    o += `<path class="sale" d="M${px} ${py-r}L${px+r} ${py}L${px} ${py+r}L${px-r} ${py}Z"/><text class="s" x="${px}" y="${py - r - 4}" text-anchor="middle">${usd(s.price)}</text>`;
+    /* The price sits on the far side of its diamond from the market line, clear of the line across its width. */
+    const near = h.filter((d,k) => Math.abs(x(k)-px) <= 22).map(d => y(d.market));
+    const ty = s.price >= h[i].market ? Math.min(py - r, ...near) - 5 : Math.max(py + r, ...near) + 15;
+    o += `<path class="sale" d="M${px} ${py-r}L${px+r} ${py}L${px} ${py+r}L${px-r} ${py}Z"/><text class="s" x="${px}" y="${ty}" text-anchor="middle">${usd(s.price)}</text>`;
   });
   if(big){
     const vmax = Math.max(...h.map(d => d.sold)), base = H - B;
     h.forEach((d,i) => o += `<rect class="vol" x="${x(i)-2.5}" width="5" y="${base - d.sold/vmax*vh}" height="${d.sold/vmax*vh}"/>`);
-    o += `<text x="${L-6}" y="${base-vh+9}" text-anchor="end">${vmax}</text><text x="${L-6}" y="${base}" text-anchor="end">0</text><text x="${W-R+7}" y="${base}">Sold</text>`;
-    [0,10,40,71].forEach(i => o += `<text x="${x(i)}" y="${H-5}" text-anchor="${i?'middle':'start'}">${day(h[i].at)}</text>`);
+    o += `<text x="${W-R+7}" y="${base-vh+10}">${vmax}</text><text x="${W-R+7}" y="${base}">Sold</text>`;
+    (W > 700 ? [0,10,40,71] : [0,40]).forEach(i => o += `<text x="${x(i)}" y="${H-5}" text-anchor="${i?'middle':'start'}">${day(h[i].at)}</text>`);
     o += `<text x="${x(n-1)}" y="${H-5}" text-anchor="end">${day(h[n-1].at)}</text><line class="cross" id="cross" y1="${T}" y2="${base}" x1="-9" x2="-9"/>`;
   } else {
     o += `<text x="${L}" y="${H-3}">${day(h[0].at)}</text><text x="${x(n-1)}" y="${H-3}" text-anchor="end">${day(h[n-1].at)}</text>`;
@@ -432,23 +495,26 @@ function chart(W, H, big){
   }
   return `<svg class="ch" viewBox="0 0 ${W} ${H}" data-l="${L}" data-r="${R}" data-w="${W}" role="img" aria-label="Market price, ${day(h[0].at)} to ${day(h[n-1].at)}, with your four sales">${o}</svg>`;
 }
+function sales(){
+  const l = [...S.mySales].sort((a,b) => a.at.localeCompare(b.at));
+  const market = at => S.history.find(d => d.at === at).market;
+  return `<div class="sales"><h4>Your Sales</h4><table>
+    <thead><tr><th>Date</th>${l.map(s => `<th>${day(s.at)}</th>`).join('')}</tr></thead>
+    <tbody><tr><th scope="row">You Got</th>${l.map(s => `<td class="g"><span class="fig">${usd(s.price)}</span></td>`).join('')}</tr>
+    <tr><th scope="row">Market</th>${l.map(s => `<td><span class="fig">${usd(market(s.at))}</span></td>`).join('')}</tr></tbody></table></div>`;
+}
 function floater(){
-  const h = S.history, last = h[h.length-1];
-  const rows = [...S.mySales].sort((a,b) => b.at.localeCompare(a.at)).map(s => {
-    const m = h.find(d => d.at === s.at).market;
-    return `<tr><td>${day(s.at)}</td><td class="g"><span class="fig">${usd(s.price)}</span></td><td><span class="fig">${usd(m)}</span></td></tr>`;
-  }).join('');
-  return `<section class="float" id="float" role="dialog" aria-label="Price over time">
+  const last = S.history[S.history.length-1];
+  return `<section class="float" id="float" aria-label="Price over time">
     <div class="fhead"><h3 class="nm">Price, 85 Days</h3>
       <div class="read" id="read">${readout(last)}</div>
       <button class="x" data-act="price">Close <kbd>Esc</kbd></button></div>
     <div class="plot" id="plot"></div>
-    <div class="sales"><h4>Your Sales</h4><table><tr><th>Date</th><th>You Got</th><th>Market</th></tr>${rows}</table>
-      <div class="key"><span><i></i>Market</span><span><i class="b"></i>Low to High</span><span><i class="y"></i>Your Price Now</span><span><i class="d"></i>Your Sale</span><span><i class="v"></i>Sold That Day, All Sellers</span></div></div>
+    <div class="key"><span><i></i>Market</span><span><i class="b"></i>Sales, Low to High</span><span><i class="y"></i>Your Price Now</span><span><i class="d"></i>Your Sale</span><span><i class="v"></i>Sold per Day, All Sellers</span></div>
   </section>`;
 }
 function readout(d){
-  return `<span>${day(d.at)}</span><span>Market<b class="fig g">${usd(d.market)}</b></span><span>Low<b class="fig">${usd(d.low)}</b></span><span>High<b class="fig">${usd(d.high)}</b></span><span>Sold<b class="fig">${d.sold}</b></span>`;
+  return `<span>${day(d.at)}</span><span>Market<b class="fig g">${usd(d.market)}</b></span><span>Low Sale<b class="fig">${usd(d.low)}</b></span><span>High Sale<b class="fig">${usd(d.high)}</b></span><span>Sold, All Sellers<b class="fig">${d.sold}</b></span>`;
 }
 
 /* ---------- copies ---------- */
@@ -458,7 +524,7 @@ function placeNow(i){
   const before = same.filter(s => s.card < c.card).length;
   return st.sold.includes(i) ? {card:c.card, of:c.of, was:null} : {card:c.card-before, of:c.of-same.length, was: before ? c.card : null};
 }
-function ruler(card, of){
+function ruler(card, of, gone){
   const W = 140; let o = '';
   for(let i=1;i<=of;i++){
     if(i===card) continue;
@@ -466,27 +532,29 @@ function ruler(card, of){
     o += `<line class="t" x1="${x}" x2="${x}" y1="${tall?7:11}" y2="24" stroke-width="1"/>`;
   }
   const hx = ((card-.5)/of*W).toFixed(2);
-  o += `<line class="here" x1="${hx}" x2="${hx}" y1="3" y2="28"/><circle class="pin" cx="${hx}" cy="2.5" r="3.5"/>`;
-  return `<svg class="ruler" viewBox="0 0 ${W} 30" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Card ${card} of ${of}, counted from the back">${o}</svg>`;
+  /* A sold copy leaves a gap where it stood. */
+  o += gone ? `<line class="gone" x1="${hx}" x2="${hx}" y1="3" y2="28"/>`
+            : `<line class="here" x1="${hx}" x2="${hx}" y1="3" y2="28"/><circle class="pin" cx="${hx}" cy="2.5" r="3.5"/>`;
+  return `<svg class="ruler" viewBox="0 0 ${W} 30" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${gone?'Sold from':'Card'} ${card}${gone?'':' of '+of}, counted from the back">${o}</svg>`;
 }
 function neighbor(n, side){
-  return n ? `<div class="nb"><div class="p"><img src="${PH(n.photo)}" alt="${side} neighbor"></div><div class="n nm">${esc(n.name)}</div></div>`
-           : `<div class="nb"><div class="p"><div class="edge">${side==='Back'?'Nothing behind':'Nothing in front'}</div></div><div class="n nm">${side} of Section</div></div>`;
+  return `<div class="nb"><div class="p">${n ? `<img src="${PH(n.photo)}" alt="${side} neighbor">` : `<div class="edge">${side} of Section</div>`}</div></div>`;
 }
 function copy(c, i){
   const sold = st.sold.includes(i), p = placeNow(i);
+  const latest = st.sold[st.sold.length-1] === i;
+  const name = n => `<span class="nm">${n ? esc(n.name) : ''}</span>`;
   return `<article class="copy${sold?' sold':''}${p.was?' moved':''}" data-c="${i}" style="--d:${i*.07}s">
     <div class="photo foil" data-act="zoom" data-i="${i}" role="button" tabindex="0" aria-label="Enlarge the photo of ${c.box} card ${c.card}">
       <span class="glow" style="background-image:url(${PH(c.photo)})"></span>
       <img src="${PH(c.photo)}" alt="Moonfall, ${c.box} section ${c.section} card ${c.card}">
       <span class="sheen"></span>${sold?'<span class="stamp fig">Sold</span>':''}</div>
-    <div class="where"><button class="box nm" data-act="away" title="Open this box">${c.box}</button><span class="sec">Section ${c.section}</span></div>
-    <div class="pos"><b class="fig">${p.card}</b><span>${p.was?`<em>was ${p.was}</em>`:''}of ${p.of}</span></div>
-    ${ruler(p.card, p.of)}
-    <div class="ends"><span>Back</span><span>Front</span></div>
-    <div class="nbs">${neighbor(c.back,'Back')}<div class="slot"><svg viewBox="0 0 14 19"><rect x="1" y="1" width="12" height="17" rx="2.500"/></svg></div>${neighbor(c.front,'Front')}</div>
+    <div class="where"><button class="box nm" data-act="show" data-i="${i}" title="Show this box">${c.box}</button><span class="sec">Section ${c.section}</span></div>
+    <div class="pos"><b class="fig">${p.card}</b><span>${sold?'was here':`${p.was?`<em>was ${p.was}</em>`:''}of ${p.of}`}</span></div>
+    <div class="track">${ruler(p.card, p.of, sold)}<div class="ends"><span>Back</span><span>Front</span></div></div>
+    <div class="nbs">${neighbor(c.back,'Back')}<div class="slot"><svg viewBox="0 0 14 19"><rect x="1" y="1" width="12" height="17" rx="2.500"/></svg></div>${neighbor(c.front,'Front')}<div class="names">${name(c.back)}${name(c.front)}</div></div>
     ${sold
-      ? `<button class="undo" data-act="undo" data-i="${i}"><svg viewBox="0 0 24 24"><path d="M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3"/></svg>Undo <kbd>U</kbd></button><div class="minor"><button tabindex="-1" aria-hidden="true" style="visibility:hidden">Move</button></div>`
+      ? `<button class="undo" data-act="undo" data-i="${i}"><svg viewBox="0 0 24 24"><path d="M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3"/></svg>Undo${latest?' <kbd>U</kbd>':''}</button><div class="minor"><button tabindex="-1" aria-hidden="true" style="visibility:hidden">Move</button></div>`
       : `<button class="sell" data-act="sell" data-i="${i}" aria-keyshortcuts="${i+1}"><svg viewBox="0 0 22 15"><use href="#bill"/></svg>Mark Sold<kbd>${i+1}</kbd></button><div class="minor"><button data-act="away">Move</button><button data-act="away">Retire</button></div>`}
   </article>`;
 }
@@ -496,9 +564,9 @@ function stage(){
   const c = S.card, on = c.onHand - st.sold.length, over = c.live > on;
   $('#stage').innerHTML = `
   <div class="hand">
-    <svg class="br tl" viewBox="0 0 106 78"><use href="#arm"/></svg><svg class="br bb" viewBox="0 0 106 78"><use href="#arm"/></svg>
     <header class="head">
       <div class="who">
+        <svg class="br tl" viewBox="0 0 106 78"><use href="#arm"/></svg><svg class="br bb" viewBox="0 0 106 78"><use href="#arm"/></svg>
         <h2 class="nm">${esc(c.name)}</h2>
         <div class="meta"><span class="f"><i></i>Foil</span><span>${c.rarity}</span><span>${c.number}</span><span>${c.set}</span><span>${c.condition}</span></div>
         <div class="stock">
@@ -508,31 +576,34 @@ function stage(){
       </div>
       <button class="money" data-act="price" aria-expanded="${st.price}" aria-label="Price over time">
         <span><span class="big fig">${usd(c.market)}</span><span class="lab">Market, ${day(S.history[S.history.length-1].at)}<kbd>P</kbd></span></span>
-        <span class="two"><span><b class="fig">${usd(c.price)}</b><span>Your Price</span></span><span><b class="fig">${usd(c.low)}</b><span>Lowest</span></span></span>
+        <span class="two"><span><b class="fig">${usd(c.price)}</b><span>Your Price</span></span><span><b class="fig">${usd(c.low)}</b><span>Lowest Listing</span></span></span>
       </button>
-      <div class="mini" id="mini" data-act="price"></div>
+      ${st.price ? sales() : '<div class="mini" id="mini" data-act="price"></div>'}
     </header>
+    ${st.price ? floater() : ''}
     <div class="copies${st.glint?' glint':''}">${S.copies.map(copy).join('')}</div>
   </div>
   <div class="under">
-    <button data-act="nodata">${c.sold + st.sold.length} Sold Copies Hidden</button>
+    <button data-act="nodata">${c.sold} Sold Copies Hidden</button>
     <button data-act="details" aria-expanded="${st.details}">${st.details?'Hide':'Show'} Details <kbd>D</kbd></button>
-    <span class="keys"><span><kbd>←</kbd><kbd>→</kbd>Card</span><span><kbd>1</kbd>to<kbd>7</kbd>Mark Sold</span><span><kbd>U</kbd>Undo</span><span><kbd>Z</kbd>Enlarge</span></span>
-  </div>
-  ${st.details ? `<div class="details"><span><b class="fig">${c.onHand + c.sold}</b>Captured</span><span><b class="fig">${c.sold + st.sold.length}</b>Sold</span><span><b class="fig">${on}</b>On Hand</span><span>${c.game}</span><button data-act="away">Wrong Card?</button></div>` : ''}
-  ${st.price ? floater() : ''}`;
+    ${st.details
+      ? `<span class="facts"><span><b class="fig">${c.onHand + c.sold}</b>Captured</span><span><b class="fig">${c.sold + st.sold.length}</b>Sold</span><span><b class="fig">${on}</b>On Hand</span><span>${c.game}</span><button data-act="away">Wrong Card?</button></span>`
+      : `<span class="keys"><span><kbd>↑</kbd><kbd>↓</kbd>Move</span><span><kbd>Enter</kbd>Open</span><span><kbd>1</kbd>to<kbd>7</kbd>Mark Sold</span><span><kbd>U</kbd>Undo</span><span><kbd>Z</kbd>Enlarge</span></span>`}
+  </div>`;
   st.glint = false;
   fit();
   draw();
   if(st.zoom !== null){
     const k = S.copies[st.zoom], p = placeNow(st.zoom);
-    $('#stage').insertAdjacentHTML('beforeend', `<div class="zoom" data-act="unzoom"><div class="z foil"><img src="${PH(k.photo)}" alt=""><p class="nm">${k.box}<small>Section ${k.section}, card ${p.card} of ${p.of}</small></p></div></div>`);
+    $('#stage').insertAdjacentHTML('beforeend', `<div class="zoom" data-act="unzoom"><div class="z foil"><img src="${PH(k.photo)}" alt=""><p class="nm">${k.box}<small>Section ${k.section}, card ${p.card} of ${p.of}</small><em><kbd>←</kbd><kbd>→</kbd>Copy<kbd>Esc</kbd>Close</em></p></div></div>`);
   }
 }
 /* The name is as large as its column allows: one line down to 40px, then two lines. */
 function fit(){
   const h = document.querySelector('.who h2'); if(!h) return;
   h.classList.remove('two'); h.style.fontSize = '';
+  /* A long neighbor name gets smaller, never cut. */
+  document.querySelectorAll('.names span').forEach(n => { n.style.fontSize = ''; let z = parseFloat(getComputedStyle(n).fontSize); while(n.scrollWidth > n.clientWidth && z > 10.5) n.style.fontSize = (z -= .25) + 'px'; });
   let px = parseFloat(getComputedStyle(h).fontSize);
   while(h.scrollWidth > h.clientWidth && px > 40) h.style.fontSize = (--px) + 'px';
   if(h.scrollWidth > h.clientWidth){ h.classList.add('two'); h.style.fontSize = '30px'; }
@@ -569,7 +640,7 @@ function cash(i, hold, back){
 function sell(i){
   if(st.sold.includes(i)) return;
   $('#app').classList.remove('frozen');
-  st.sold.push(i); st.price = false; render(); cash(i, false);
+  st.sold.push(i); render(); cash(i, false);
 }
 function undo(i){
   if(!st.sold.length) return;
@@ -582,8 +653,12 @@ function toast(t){
   const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d);
   clearTimeout(tt); tt = setTimeout(() => d.remove(), 2200);
 }
-function price(on, pin){ st.price = on; st.pinned = on && pin; stage(); }
-function open(i){ if(i === 0){ st.sel = 0; st.glint = true; render(); } else { st.sel = i; list(); toast('The sample holds the copies of Moonfall only'); } }
+function price(on){ st.price = on; stage(); if(on) scrollTo(0, 0); }
+function open(i){ if(i === OPEN){ st.cur = null; st.glint = true; render(); } else { st.cur = i; list(); toast('The sample holds the copies of Moonfall only'); } }
+function show(box, sec){
+  st.tree = true; st.box = box; st.sec = sec; tree();
+  document.querySelector('.tree [aria-current=true]')?.scrollIntoView({block:'nearest'});
+}
 function setTheme(t){ const p = params(); p.set('t', t); history.replaceState(null, '', '#' + p); document.documentElement.dataset.theme = themeOf(t); }
 
 document.addEventListener('click', e => {
@@ -594,8 +669,12 @@ document.addEventListener('click', e => {
   else if(a==='undo') undo(i);
   else if(a==='open') open(i);
   else if(a==='sort'){ st.sort = el.dataset.k || null; list(); }
-  else if(a==='clear'){ st.q = ''; st.sel = 0; list(); }
-  else if(a==='price') price(!(st.price && st.pinned), true);
+  else if(a==='clear'){ st.q = ''; st.cur = null; list(); }
+  else if(a==='price') price(!st.price);
+  else if(a==='tree'){ st.tree = !st.tree; tree(); }
+  else if(a==='box'){ st.box = st.box === el.dataset.b ? null : el.dataset.b; st.sec = null; tree(); }
+  else if(a==='sec'){ st.sec = +el.dataset.n; tree(); }
+  else if(a==='show') show(S.copies[i].box, S.copies[i].section);
   else if(a==='zoom'){ if(!st.sold.includes(i)){ st.zoom = i; stage(); } }
   else if(a==='unzoom'){ st.zoom = null; stage(); }
   else if(a==='details'){ st.details = !st.details; stage(); }
@@ -603,37 +682,32 @@ document.addEventListener('click', e => {
   else if(a==='nodata') toast('The sample holds no sold copies');
   else if(a==='away') toast('This mockup draws the open card only');
 });
-/* The history floats in by itself over the price, and leaves with the pointer. */
-let hov, out;
-document.addEventListener('mouseover', e => {
-  if(e.target.closest('.money,#mini,#float')){ clearTimeout(out); if(!st.price && !e.target.closest('#float')) hov = setTimeout(() => price(true, false), 420); }
-});
-document.addEventListener('mouseout', e => {
-  if(e.target.closest('.money,#mini,#float') && !e.relatedTarget?.closest('.money,#mini,#float')){
-    clearTimeout(hov); if(st.price && !st.pinned) out = setTimeout(() => price(false), 260);
-  }
-});
-$('#q').addEventListener('input', e => { st.q = e.target.value; const l = shown(); if(st.q && l.length) st.sel = l[0].i; else st.sel = 0; list(); });
+$('#q').addEventListener('input', e => { st.q = e.target.value; const l = shown(); st.cur = st.q && l.length ? l[0].i : null; list(); });
 document.addEventListener('keydown', e => {
   if(e.metaKey || e.ctrlKey || e.altKey) return;
   const inq = document.activeElement === $('#q'), k = e.key;
   if(k==='Escape'){
     if(st.zoom!==null){ st.zoom = null; stage(); }
     else if(st.price) price(false);
-    else { st.q = ''; st.sel = 0; $('#q').blur(); list(); }
+    else { st.q = ''; st.cur = null; $('#q').blur(); list(); }
     return;
+  }
+  if(st.zoom !== null && (k==='ArrowLeft'||k==='ArrowRight')){
+    e.preventDefault(); const l = S.copies.map((c,i) => i).filter(i => !st.sold.includes(i));
+    st.zoom = l[(l.indexOf(st.zoom) + (k==='ArrowRight'?1:l.length-1)) % l.length]; stage(); return;
   }
   if(k==='ArrowDown'||k==='ArrowUp'||(!inq&&(k==='ArrowLeft'||k==='ArrowRight'))){
     e.preventDefault(); const l = shown(); if(!l.length) return;
-    let at = l.findIndex(c => c.i===st.sel); at = Math.max(0, Math.min(l.length-1, at + (k==='ArrowDown'||k==='ArrowRight'?1:-1)));
-    st.sel = l[at].i; list(); document.querySelector('.row[aria-selected=true]').scrollIntoView({block:'nearest'}); return;
+    let at = l.findIndex(c => c.i===(st.cur ?? OPEN)); at = Math.max(0, Math.min(l.length-1, at + (k==='ArrowDown'||k==='ArrowRight'?1:-1)));
+    st.cur = l[at].i; list(); document.querySelector(`.rows .row[data-i="${st.cur}"]`).scrollIntoView({block:'nearest'}); return;
   }
-  if(inq){ if(k==='Enter'){ const l = shown(); if(l.length){ $('#q').blur(); open(st.sel); } } return; }
+  if(inq){ if(k==='Enter'){ const l = shown(); if(l.length){ $('#q').blur(); open(st.cur ?? l[0].i); } } return; }
+  if(k==='Enter' && st.cur !== null && !document.activeElement?.closest('button,[role=button]')){ open(st.cur); return; }
   if(k==='/'){ e.preventDefault(); $('#q').focus(); return; }
   if(/^[1-9]$/.test(k) && +k <= S.copies.length && st.zoom===null){ sell(+k-1); return; }
   const low = k.toLowerCase();
   if(low==='u') undo();
-  else if(low==='p') price(!st.price, true);
+  else if(low==='p') price(!st.price);
   else if(low==='d'){ st.details = !st.details; stage(); }
   else if(low==='z'){ const at = document.querySelector('.copy:hover,.copy:focus-within'); st.zoom = st.zoom===null ? +(at?.dataset.c ?? 0) : null; stage(); }
 });
