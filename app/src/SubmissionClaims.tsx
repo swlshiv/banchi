@@ -26,7 +26,7 @@ import './SubmissionClaims.css'
  * component draws NOTHING when no claim is live, which is the state it is in almost always. A
  * route for that would be a nav item leading to an empty page. It belongs on `#/runs` because
  * that is where the press that makes a claim lives and where the run holding one is watched:
- * the refusal an operator meets says "watch that run, or release its claim", and both of those
+ * the refusal an operator meets says "watch that run, or release its cards", and both of those
  * are one screen.
  *
  * THE FREE COUNT COMES BEFORE THE CONTROL THAT FIRES, which is the box photo reclaim's shape
@@ -235,7 +235,7 @@ export function SubmissionClaims() {
             ? {
                 kind: 'receipt',
                 title: `Released ${cardCount(answer.cards)}`,
-                body: `${answer.run ?? answer.receipt} no longer holds ${answer.cards === 1 ? 'it. Another send may buy it' : 'them. Another send may buy them'} now.`,
+                body: `${answer.run ?? answer.receipt} no longer locks ${answer.cards === 1 ? 'it. Another send may buy it' : 'them. Another send may buy them'} now.`,
                 icon: 'unlock',
               }
             : {
@@ -251,7 +251,7 @@ export function SubmissionClaims() {
             ? noAnswerToast(err, () =>
                 unconfirmedWrite('release', `${claim.run ?? claim.receipt}. If its Release button is still there, press it again.`),
               )
-            : refusalToast(err, 'That claim was not released'),
+            : refusalToast(err, 'That lock was not released'),
         )
       } finally {
         setReleasing(null)
@@ -297,18 +297,18 @@ export function SubmissionClaims() {
       <header className="claims-head">
         <h2 className="claims-title" id="claims-heading">
           {/* Read off the rows on screen, like the notice below, so a release moves nothing. */}
-          {staleDrawn.length > 0 ? 'Cards held by a send' : 'Cards claimed by a live send'}
+          {staleDrawn.length > 0 ? 'Cards locked by a send' : 'Cards locked by a running send'}
         </h2>
         {/* THE WORK, ON THE SCREEN. The count of rows and the count of CARDS are different
             facts and both are worth seeing: one claim over four hundred cards and four claims
             over one card each are the same row count and completely different situations. */}
         <Pill tone={stale.length > 0 ? 'warn' : 'accent'} icon="lock">
-          {cardCount(held)} held by {standing.length} send{standing.length === 1 ? '' : 's'}
+          {cardCount(held)} locked by {standing.length} send{standing.length === 1 ? '' : 's'}
         </Pill>
       </header>
 
       <p className="claims-lede">
-        A send holds its cards until answers are banked — avoids billing twice.
+        A send locks its cards until answers are banked — avoids billing twice.
         {/* A send that has ended has no finish to wait for. */}
         {staleDrawn.length > 0 ? null : ' Clears when the run finishes.'}
       </p>
@@ -319,7 +319,7 @@ export function SubmissionClaims() {
             ? 'One of these sends is'
             : `${staleDrawn.length} of these sends are`}{' '}
           no longer running, and {staleDrawn.length === 1 ? 'its' : 'their'}{' '}
-          {staleCards === 1 ? 'card stays' : 'cards stay'} held.
+          {staleCards === 1 ? 'card stays' : 'cards stay'} locked.
           {boughtCards > 0 ? ` ${billSentence(boughtCards, mixed)}` : null}
           {unboughtCards > 0 ? ` ${freeSentence(unboughtCards, mixed)}` : null}
           {collectFirst ? " If a run offers Collect Answers, press it before you release that run's cards." : null}

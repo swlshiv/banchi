@@ -76,7 +76,8 @@
                                            in the box since that divider was added
     POST   /pipeline/preflight             what a run would cost. FREE, creates no run
     POST   /pipeline/waiting               the photographed, unclaimed cards a spend over a
-                                           selection would buy. FREE, decodes nothing
+                                           selection would buy, and apart from them the ones a
+                                           claim holds. FREE, decodes nothing
     POST   /pipeline/crop-preview          what the reading sends: the cut, and the digits
     POST   /pipeline/identify              START A RUN. THE ONE THAT SPENDS MONEY (with the free
                                            engine it spends nothing, and still asks)
