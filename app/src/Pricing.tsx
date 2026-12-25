@@ -18,6 +18,7 @@ import {
   describeFailure,
   applyMarkdown,
   fetchLiveExport,
+  LIVE_READ_CODES,
   getMarkdownTable,
   getMarkdowns,
   getOrders,
@@ -919,8 +920,10 @@ function shipTroubleTitle(code: string, step?: 'write' | 'send'): string {
 /** A held send whose upload may still wait at TCGplayer. */
 const HELD_STAGED = 'TCGplayer did not confirm these prices. Do not send them again, or publish the Staged upload.'
 
-/** Why a read of what is live failed, by the server's code, never its sentence. */
-function readFailedTitle(code: string): string {
+/** Why a read of what is live failed. A sentence the app wrote itself is said as it is. A server's failure is told by
+ *  its code, never its sentence. */
+function readFailedTitle({ code, message }: Failure): string {
+  if (LIVE_READ_CODES.has(code) && message !== '') return message
   switch (code) {
     case 'not_live_export':
       return 'That file is not a TCGplayer live export.'
@@ -928,19 +931,15 @@ function readFailedTitle(code: string): string {
       return 'That read found no live listing.'
     case 'file_unreadable':
       return 'That file could not be read.'
-    case 'live_read_restarted':
-      return 'The server restarted during the read.'
-    case 'live_read_slow':
-      return 'The live listings are still being read. Try again in a minute.'
     default:
       return 'Could not read what is live.'
   }
 }
 
-/** What goes under "What the server said" for a failed read. Nothing for a restart or a wait that ended: the app found
- *  those itself, and the title says the whole sentence. */
+/** What goes under "What the server said" for a failed read. Nothing for a failure the app found itself: the title
+ *  says the whole of it. */
 const readSaid = ({ code, message }: Failure): { code?: string; detail?: string } =>
-  code === 'live_read_restarted' || code === 'live_read_slow' ? {} : { code, detail: message }
+  LIVE_READ_CODES.has(code) ? {} : { code, detail: message }
 
 /** The batches the worklist left out, each named by its box, with its reason behind the disclosure. */
 function SkippedNotice({ skipped, runs }: { readonly skipped: NonNullable<PricingWorklist['skipped']>; readonly runs: readonly RunSummary[] }) {
@@ -3926,9 +3925,11 @@ export function Pricing() {
         <span className="pricing-line-trouble" role="status">
           <Icon name="alert" size={16} />
           <span>
-            {readFailedTitle(lineTrouble.code)}
-            {/* THE LINE IS AS WIDE AS THE READ'S OWN WORDS, so the long sentence stands alone. */}
-            {newest?.at && lineTrouble.code !== 'live_read_slow' ? ` List from ${clockTime(newest.at)}.` : ''}
+            {readFailedTitle(lineTrouble)}
+            {/* THE LINE IS AS WIDE AS THE READ'S OWN WORDS, so a long sentence of the app's stands alone. */}
+            {newest?.at && (lineTrouble.code === 'live_read_restarted' || readFailedTitle(lineTrouble) !== lineTrouble.message)
+              ? ` List from ${clockTime(newest.at)}.`
+              : ''}
           </span>
           <ServerSaid detail={readSaid(lineTrouble).detail} />
         </span>
@@ -4144,7 +4145,7 @@ export function Pricing() {
       <Retry
         compact
         className="pricing-send-trouble"
-        title={`${readFailedTitle(readTrouble.code)} Your price is kept, not sent.`}
+        title={`${readFailedTitle(readTrouble)} Your price is kept, not sent.`}
         {...readSaid(readTrouble)}
         retryLabel="Try Again"
         busy={liveBusy}
@@ -4264,7 +4265,7 @@ export function Pricing() {
           {readTrouble === null ? null : (
             <div className="pricing-line-trouble" role="status">
               <Icon name="alert" size={16} />
-              <span>{readFailedTitle(readTrouble.code)} Nothing was sent.</span>
+              <span>{readFailedTitle(readTrouble)} Nothing was sent.</span>
               <ServerSaid detail={readSaid(readTrouble).detail} />
             </div>
           )}
@@ -5630,7 +5631,7 @@ function LiveSheet({
         {failure === null || signInRefusal !== null ? null : (
           <div className="pricing-sheet-trouble" role="status">
             <Icon name="alert" size={16} />
-            <b>{readFailedTitle(failure.code)}</b>
+            <b>{readFailedTitle(failure)}</b>
             <ServerSaid detail={readSaid(failure).detail} />
           </div>
         )}
