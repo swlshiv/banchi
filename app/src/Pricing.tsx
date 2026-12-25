@@ -19,6 +19,7 @@ import {
   describeFailure,
   applyMarkdown,
   fetchLiveExport,
+  LIVE_READ_CODES,
   getMarkdownTable,
   getMarkdowns,
   getOrders,
@@ -785,8 +786,9 @@ function LiveCount({ live, soldHere, age }: { live: number; soldHere: number | u
 }
 
 /* THE ROW THUMBNAILS ARE CROPPED TO THE CARD (D125): one card per call, only what an observer
-   has brought near the viewport, answered once per session. 0.34 keeps the art and the name. */
-const THUMB_FOCUS = 0.34
+   has brought near the viewport, answered once per session. The 36x48 window is almost as tall as
+   the card, so 0.48 starts it at the card's top edge and cuts a little off the bottom. */
+const THUMB_FOCUS = 0.48
 
 function PricingThumb({
   at,
@@ -827,7 +829,7 @@ function PricingThumb({
           className="bn-crop"
           /* BY NAME (D172): `_relabel_positions` decorates each position with the card's cid at read
              time. The frozen run file is untouched; the slot route remains where none is found. */
-          src={photoUrl(at.box, at.index, at) ?? undefined}
+          src={photoUrl(at.box, at.index, at, null, 480) ?? undefined}
           alt=""
           loading="lazy"
           /* `data-cropped` BELONGS ON THE IMG, NOT THE BUTTON (the owner's review, 2026-09-26):
@@ -1572,10 +1574,23 @@ export function Pricing() {
   /* THE PRICES THE OWNER TYPED ON THIS WORKLIST, THIS VISIT (round 6). Only these may ride a send
      as a price change. Remembered nowhere, and spent by a send. */
   const [typedHere, setTypedHere] = useState<ReadonlySet<string>>(() => new Set())
+  /* THE MARKS A CLEAR TOOK, by the clear's id, so its Restore or Undo puts them back as they were: a new copy's
+     (`typedHere`), and a listed card's (`listedTyped`). */
+  const typedCleared = useRef(new Map<string, { here: readonly string[]; listed: Readonly<Record<string, string>> }>())
+  const forgetTyped = useCallback(() => {
+    setTypedHere(new Set())
+    typedCleared.current.clear()
+  }, [])
+  const retype = useCallback((clear: string | undefined, restored: readonly string[]) => {
+    const taken = typedCleared.current.get(clear ?? '')
+    if (taken === undefined) return
+    setTypedHere((held) => new Set([...held, ...restored.filter((sku) => taken.here.includes(sku))]))
+    setListedTyped((held) => ({ ...held, ...Object.fromEntries(Object.entries(taken.listed).filter(([sku]) => restored.includes(sku))) }))
+  }, [])
 
   const afterSend = useCallback(() => {
     clearAsked()
-    setTypedHere(new Set())
+    forgetTyped()
     /* WHAT WAS SENT IS NO LONGER A CHANGE TO MAKE: the prices typed on listings and the ticks leave
        with the send, and the list reads again, so a sent suggestion stops reading as one. */
     setListedTyped({})
@@ -1583,7 +1598,7 @@ export function Pricing() {
     setTicks({})
     setListedTicks({})
     reload()
-  }, [clearAsked, reload])
+  }, [clearAsked, reload, forgetTyped])
 
   /** Write one or more answers as ONE undo entry (UN-12), pushing each one's previous value —
    *  including its ABSENCE — onto the undo stack together. Returns the entry's own id
@@ -1711,8 +1726,8 @@ export function Pricing() {
   }, [sheet])
   /* A NEW READ STARTS A NEW VISIT: what was typed over another read is not typed over this one. */
   useEffect(() => {
-    setTypedHere(new Set())
-  }, [stamp])
+    forgetTyped()
+  }, [stamp, forgetTyped])
 
 
   /** The tick pressed this visit that still stands: the same suggested figure in the same group. An untick stands until
@@ -1879,16 +1894,29 @@ export function Pricing() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load
     [landed, book === null],
   )
-  /* A FIELD THAT FOLLOWS ITS ROW: on a listed card a run holds, and on a row offered its suggestion at load, the field
-     shows what `shownOn` says, else the rule's figure. One effect writes it, so no press writes it by hand. */
-  const fieldFollows = useCallback(
-    (sku: string): boolean => (listed.has(sku) && backed.has(sku)) || (!readView && offeredAtLoad.has(sku)),
-    [listed, backed, readView, offeredAtLoad],
+  /* A PRICE SAVED BEFORE THE LOAD CAN KEEP A ROW FROM ITS OFFER. Where the server holds a tick and the row would take
+     the offer with no price on it, clearing or erasing that price gives the row its offer in this visit, as the next
+     load would. The row stays in the group the load gave it. */
+  const offeredWhenBare = useMemo(
+    () => new Set(book === null ? [] : partitioned.filter((row) => liveBySku.get(row.sku)?.ticked === true && offerable(row, undefined) !== null).map((row) => row.sku)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load
+    [landed, book === null],
   )
-  /** The offer a row still holds: taken at load, still open, and nothing typed on it this visit. */
+  /** The rows drawn with an offer now. */
+  const offerRows = useMemo(
+    () => new Set([...offeredAtLoad, ...partitioned.filter((row) => offeredWhenBare.has(row.sku) && answerFor(row) === undefined).map((row) => row.sku)]),
+    [offeredAtLoad, offeredWhenBare, partitioned, answerFor],
+  )
+  /* A FIELD THAT FOLLOWS ITS ROW: on a listed card a run holds, and on a row that is or may be offered its suggestion,
+     the field shows what `shownOn` says, else the rule's figure. One effect writes it, so no press writes it by hand. */
+  const fieldFollows = useCallback(
+    (sku: string): boolean => (listed.has(sku) && backed.has(sku)) || (!readView && (offeredAtLoad.has(sku) || offeredWhenBare.has(sku))),
+    [listed, backed, readView, offeredAtLoad, offeredWhenBare],
+  )
+  /** The offer a row still holds: drawn on it, still open, and nothing typed on it this visit. */
   const offerOf = useCallback(
-    (row: PricingSku): LiveListing | null => (offeredAtLoad.has(row.sku) && !typedHere.has(row.sku) ? offerable(row, answerFor(row)) : null),
-    [offeredAtLoad, typedHere, offerable, answerFor],
+    (row: PricingSku): LiveListing | null => (offerRows.has(row.sku) && !typedHere.has(row.sku) ? offerable(row, answerFor(row)) : null),
+    [offerRows, typedHere, offerable, answerFor],
   )
   /** The kept suggestion a row goes at, or null. Its tick is the one the server keeps, so a suggestion past the
    *  limit never goes on a tick the server does not hold. Copies that wait are released by the same tick. */
@@ -1903,7 +1931,7 @@ export function Pricing() {
   const priceAnswer = useCallback((row: PricingSku): unknown => offerPrice(row) ?? answerFor(row), [offerPrice, answerFor])
   /** What a row's field shows: what it goes at, else the saved price drawn on it. */
   const shownOn = useCallback((row: PricingSku): unknown => savedOn(row) ?? priceAnswer(row), [priceAnswer, savedOn])
-  const oneList = listed.size > 0 || offeredAtLoad.size > 0
+  const oneList = listed.size > 0 || offeredAtLoad.size > 0 || offeredWhenBare.size > 0
   /** THE SEND COLUMN is drawn where any row can carry a tick: a live listing's suggestion, or a new copy that can wait for one. */
   const sendOn = useMemo(() => oneList || rows.some(canTick), [oneList, rows, canTick])
   /* THE SEND AND NOW COLUMNS TAKE THE RANGE COLUMN'S ROOM: with either, the item column would shrink to a few letters and its facts line run over three. */
@@ -2111,7 +2139,7 @@ export function Pricing() {
           setSentOuts((all) => new Map(all).set(stamp, count))
           setFilesWritten((all) => without(all, stamp))
           /* THE TYPED MARKS BELONG TO THE READ ON SCREEN, so only a send of its own prices clears them. */
-          if (markdownInHash() === stamp) setTypedHere(new Set())
+          if (markdownInHash() === stamp) forgetTyped()
           reloadLatest.current()
           toast({ kind: 'ok', title: `${count} ${count === 1 ? 'price is' : 'prices are'} live` })
         } else if (result.wrote && markdownInHash() === stamp) {
@@ -2136,7 +2164,7 @@ export function Pricing() {
         setPush('idle')
       }
     })()
-  }, [push, stamp, pushable, dirty, saving, book, kind, typedHere, takeRevision, holds, wasSent])
+  }, [push, stamp, pushable, dirty, saving, book, kind, typedHere, takeRevision, holds, wasSent, forgetTyped])
 
   /* THE HOLD ENDS WHEN A CHECK HAS ANSWERED AND THE STATUS READ AFTER IT SAYS THIS MARK-DOWN IS LIVE OR IS NOT. */
   useEffect(() => {
@@ -2165,9 +2193,9 @@ export function Pricing() {
     }
     const live = ended.filter(({ outcome }) => outcome === 'live')
     /* THE TYPED MARKS BELONG TO THE READ ON SCREEN, so only a send of its own prices clears them. */
-    if (live.some(({ hold }) => hold.stamp === stamp && hold.carried)) setTypedHere(new Set())
+    if (live.some(({ hold }) => hold.stamp === stamp && hold.carried)) forgetTyped()
     if (live.length > 0) void load(picked, hashStamp)
-  }, [holds, sends, stamp, load, picked, hashStamp])
+  }, [holds, sends, stamp, load, picked, hashStamp, forgetTyped])
 
   const sendHold = stamp === null ? null : (holds.get(stamp) ?? null)
   const sendHeld = sendHold !== null
@@ -2537,8 +2565,8 @@ export function Pricing() {
       ? [{ head: titleCase('Kept off', true), lede: 'Not in this send. Release one to put it back.', rows: kept }]
       : [
           { head: titleCase('Needs you', true), lede: 'Nothing here goes until you tick it or type a price.', rows: needs },
-          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and newly typed prices go with the next send. Untick a row to keep its live price.', rows: suggested },
-          { head: titleCase('Going at the rule', true), lede: 'These go at your rule, at the floor, or at a price you typed.', rows: ready },
+          { head: titleCase('Suggested changes', true), lede: 'Ticked rows and prices typed on this visit go. New copies go, ticked or not.', rows: suggested },
+          { head: titleCase('Going at the rule', true), lede: 'New copies go at your rule, the floor or a price you chose.', rows: ready },
         ]
     /* THE SERVER'S SENTENCE, VERBATIM (D59): the client never composes a reason. */
     for (const [why, group] of closed) groups.push({ head: why, rows: group })
@@ -3073,7 +3101,7 @@ export function Pricing() {
       }
       const asked = askedByHand(row.sku)
       /* AN OFFERED ROW TAKES ITS OFFER BACK when no typed price is put back (`offerOf`), so its tick is the offer's. */
-      const offer = !typed && offeredAtLoad.has(row.sku) ? offerable(row, restored) : null
+      const offer = !typed && (offeredAtLoad.has(row.sku) || offeredWhenBare.has(row.sku)) ? offerable(row, restored) : null
       const offered = offer !== null && tickedOf(row.sku) ? moneyField(offer.price) : null
       const share = rowShare(row, restored, offered !== null)
       if (share.needsPrice) return 'It needs a price before it can go out.'
@@ -3088,7 +3116,7 @@ export function Pricing() {
       const reprices = price !== null && (row.at_cap || asked === 0) && now.copies > 0 && (now.price === null || Number(price) !== Number(now.price))
       return reprices ? goes : stays
     },
-    [readView, readStale, source, askingOf, listed, backed, tickedOf, canTick, ticks, askedByHand, offeredAtLoad, offerable],
+    [readView, readStale, source, askingOf, listed, backed, tickedOf, canTick, ticks, askedByHand, offeredAtLoad, offeredWhenBare, offerable],
   )
 
   const toggleHold = useCallback(
@@ -3385,6 +3413,7 @@ export function Pricing() {
       takeRevision(held.revision)
       savedBook.current = held.corpus
       setBook(held.corpus)
+      retype(clear.id, back.restored)
       setClearable(held.clearable ?? null)
       for (const sku of back.restored) {
         const input = inputs.current.get(sku)
@@ -3414,7 +3443,7 @@ export function Pricing() {
       restoring.current = false
       setRestoreBusy(false)
     }
-  }, [takeRevision, listed, fieldFollows])
+  }, [takeRevision, listed, fieldFollows, retype])
 
   /** A clear landed: drop those answers, clear the fields, re-read, and offer the way back. */
   const onCleared = useCallback(
@@ -3428,6 +3457,13 @@ export function Pricing() {
         savedBook.current = next
         setBook(next)
       }
+      /* A CLEARED PRICE IS NO LONGER A TYPED ONE, so an offered row takes its offer back (`offerOf`), and a listed
+         card's saved price reads as saved if an older clear puts it back. A listing no run holds keeps its price: the
+         store never held it, so the clear did not take it. */
+      const listedGone = Object.fromEntries(Object.entries(listedTypedNow.current).filter(([sku]) => sku in result.cleared && backed.has(sku)))
+      typedCleared.current.set(result.clear_id ?? '', { here: gone.filter((sku) => typedHere.has(sku)), listed: listedGone })
+      setTypedHere((held) => new Set([...held].filter((sku) => !(sku in result.cleared))))
+      setListedTyped((held) => Object.fromEntries(Object.entries(held).filter(([sku]) => !(sku in listedGone))))
       takeRevision(result.revision)
       for (const sku of gone) {
         const input = inputs.current.get(sku)
@@ -3461,6 +3497,7 @@ export function Pricing() {
                   savedBook.current = next
                   setBook(next)
                 }
+                retype(result.clear_id, back.restored)
                 for (const sku of back.restored) {
                   const input = inputs.current.get(sku)
                   const was = result.cleared[sku]
@@ -3482,7 +3519,7 @@ export function Pricing() {
         },
       })
     },
-    [takeRevision, listed, fieldFollows],
+    [takeRevision, listed, backed, fieldFollows, typedHere, retype],
   )
 
   const activePreset = PRESETS.find((p) => p.rule === doc?.rule && p.basis === doc?.basis) ?? null
@@ -4111,7 +4148,18 @@ export function Pricing() {
           }
         />
       ) : (
-        <Retry compact title="Banchi could not read what is live." code={liveFailure.code} detail={liveFailure.message} busy={liveBusy} retryLabel="Try Again" onRetry={() => setLiveSettings(true)} />
+        /* A sentence no server wrote is read in the open, with no "What the server said" around it. */
+        <Retry
+          compact
+          title="Banchi could not read what is live."
+          code={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.code}
+          detail={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
+          busy={liveBusy}
+          retryLabel="Try Again"
+          onRetry={() => setLiveSettings(true)}
+        >
+          {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
+        </Retry>
       )}
     </>
   )
@@ -4294,9 +4342,9 @@ export function Pricing() {
                   </h2>
                 )}
                 {group.rows.map((sku, index) => {
-                  /* The listing this row prices from, or whose suggestion it was offered at load. */
+                  /* The listing this row prices from, or whose suggestion it is offered. */
                   const own = listed.get(sku.sku)
-                  const offer = offeredAtLoad.has(sku.sku) ? liveBySku.get(sku.sku) : undefined
+                  const offer = offerRows.has(sku.sku) ? liveBySku.get(sku.sku) : undefined
                   const offered = offerPrice(sku)
                   const standing = offered === null ? shownOn(sku) : undefined
                   return (
@@ -4531,7 +4579,7 @@ function fieldState(
     const label = reason === 'keeping' ? '' : ((HOLD_SHORT as Record<string, string>)[reason] ?? '')
     return label === '' ? null : { text: label, tone: 'quiet', title: `withheld: ${reason}` }
   }
-  if (unsent) return { text: 'Saved, not sent', tone: 'quiet', title: 'Type the price again to send it.' }
+  if (unsent) return { text: 'Not sent. Retype it.', tone: 'quiet', title: 'Type the saved price again to send it.' }
   if (asking !== undefined && asking !== null && typeof standing === 'string') {
     const now = Number(standing)
     const was = Number(asking)
@@ -5576,7 +5624,7 @@ function LiveSheet({
           {note === null ? null : <p className="pricing-sheet-bad">{note}</p>}
         </div>
       )}
-      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={failure.code} />)}
+      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code} />)}
     </Sheet>
   )
 }

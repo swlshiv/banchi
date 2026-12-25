@@ -27,11 +27,11 @@ import type {
   RunSummary,
   ServerStatus,
 } from './types'
-import { useCardCrop } from './cardCrop'
-import { Button, cropStyle, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
+import { useCardCrop, usePhotoWidth } from './cardCrop'
+import { Button, cropStyle, cropZoom, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
 import { boxTitle } from './kit/data'
 import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
-import { openCopiesOwed } from './orderBuyers'
+import { missingCopies, openCopiesOwed } from './orderBuyers'
 import { pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
 import { photographed, ribbon, sittings, type Ribbon } from './storeHistory'
 import { StagePill, stageOf, whenLabel } from './RunsStage'
@@ -243,7 +243,7 @@ function deckFromCards(cards: Record<string, InventoryCard> | null): DeckCard[] 
       /* BY NAME (D172): an inventory row carries the card's own `cid`, so the hero addresses
          the photograph rather than the slot it happens to sit in. A card whose name is no
          photograph's has none to draw, so it is not in a picture of photographs. */
-      const photo = photoUrl(card.box, card.index, card)
+      const photo = photoUrl(card.box, card.index, card, null, 480)
       return photo === null ? [] : [{ key, box: card.box, index: card.index, photo, card }]
     })
     .slice(0, DECK_DEPTH)
@@ -701,6 +701,13 @@ export function Home() {
      more screens. The behaviour here is unchanged except that the cache is the app's: a hero
      answered on this screen is already answered when the box walk reaches that card. */
   const crop = useCardCrop(front === undefined ? null : { box: front.box, index: front.index })
+  /* The crop draws the front photograph wider than its frame, so its file is sized by both. */
+  const [heroFrame, setHeroFrame] = useState<Element | null>(null)
+  const heroWidth = usePhotoWidth(heroFrame, cropZoom(crop))
+  const heroPhoto =
+    front === undefined || heroWidth === null
+      ? undefined
+      : (photoUrl(front.box, front.index, front.card, null, heroWidth) ?? undefined)
 
   const boxCount = boxes.state === 'ready' ? boxes.value.length : null
   const sold = boxes.state === 'ready' ? boxes.value.reduce((n, b) => n + b.sold, 0) : null
@@ -722,20 +729,13 @@ export function Home() {
   const captured = status.state === 'ready' ? (status.value.states.captured ?? 0) : null
 
   /* Orders: the figure is open orders; the note is the PULL BACKLOG the Orders screen itself
-     draws as "N of M pulled" — `openCopiesOwed` (per line not stood down) over the ledger's open rows. The resolver's
-     `outstanding` is a different fact (copies the store cannot FIND) and is named as such. */
+     draws as "N of M pulled" — `openCopiesOwed` (per line not stood down) over the ledger's open rows. What no box
+     holds is a different fact and is named as such: `standing.ts`'s own count (`missingCopies`, D121). */
   const openRows = orders.state === 'ready' ? orders.value.orders.filter((o) => o.open) : null
   const openOrders = openRows === null ? null : openRows.length
   const toPull = openRows === null ? null : openCopiesOwed(openRows)
-  /* Same join `standing.ts` makes, for the same reason: `resolution.orders` is already a
-     subset of the open orders (`do_orders`'s own `open_keys`, D63 amended), and this counts
-     a resolved line only where ITS order reads `open: true` here too, rather than trusting
-     that upstream shape blind. See `# D121`. */
-  const openKeys = openRows === null ? null : new Set(openRows.map((o) => o.key))
   const unfindable =
-    orders.state === 'ready' && openKeys !== null
-      ? orders.value.resolution.orders.reduce((n, o) => n + (openKeys.has(o.key) ? (o.outstanding ?? 0) : 0), 0)
-      : 0
+    orders.state === 'ready' ? missingCopies(orders.value.orders, orders.value.resolution.orders).copies : 0
   /* Pricing: the runs the worklist says still owe an answer — `owes` is emit's own reason. A match that is out
      changes that count and holds the read, and a second read still draws the old answer while it is out, so there is
      none to draw until they end. */
@@ -933,10 +933,10 @@ export function Home() {
                   const depth = deck.length - at
                   return (
                     <div key={one.key} className={`home-deck-card home-deck-card-${depth}`}>
-                      <span className="home-deck-frame">
+                      <span className="home-deck-frame" ref={depth === 1 ? setHeroFrame : undefined}>
                         <img
                           className="home-deck-photo bn-crop"
-                          src={one.photo}
+                          src={depth === 1 ? heroPhoto : one.photo}
                           alt=""
                           loading="lazy"
                           decoding="async"

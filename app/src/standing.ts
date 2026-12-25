@@ -317,10 +317,9 @@ export function standing(input: StandingInput): Standing | null {
      read (D91 — no status vocabulary in `app/`), so a resolution row is counted only where
      its own order reads `open: true` on the wire, never derived from `status` text and never
      assumed pre-filtered. See `# D121`. */
-  /* THE SAME RULE THE ORDERS LIST FILTERS ON (`orderBuyers.ts:groupMissing`, summed by
-     `missingCopies`): every missing copy on an open order, and only the open orders that miss one.
-     `groupBuyers` keeps only rows that read `open: true` as open (D121). */
-  const missing = orders === null ? null : missingCopies(orders.orders, orders.resolution.orders, Date.now())
+  /* THE SAME COUNT THE ORDERS HEADLINE DRAWS (`missingCopies`): the copies the open orders owe that no box holds,
+     and the open orders that want one. Only rows that read `open: true` count (D121). */
+  const missing = orders === null ? null : missingCopies(orders.orders, orders.resolution.orders)
   const unfindable = missing === null ? null : missing.copies
   /* WHAT IS READY, AND WHAT OWES A PRICE: `#/pricing`'s bar rule, per SKU (R4 F1). A run with
      one unpriced card still sends its priced ones, so the count is never per run. */

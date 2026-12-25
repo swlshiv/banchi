@@ -36,6 +36,7 @@ from cli import runs
 from identify.matchconst import UNREAD_EMPTY_SLOT
 from pipeline import games, join, orders, pricing, routing, sendguard, tcgcsv, variant
 from store import files, master, photos, queues
+from store.cache import ENGINE_MATCHER
 from store.session import Store
 
 
@@ -451,6 +452,13 @@ READING_NONE = "none"
 READING_UNAVAILABLE = "unavailable"
 
 
+def one_signal(engine: Optional[str], card: Optional[master.Card]) -> bool:
+    """A free read's name and number are copied from one catalog row, so they are one signal and
+    release no claim. A card already bound to a product is not asked about again. The one home of
+    that rule, for every builder of `join.IdentifiedCard` that routes."""
+    return engine == ENGINE_MATCHER and not (card is not None and card.sku)
+
+
 class CardReading(NamedTuple):
     """`card_reading`'s own answer — never constructed by a caller."""
 
@@ -828,10 +836,10 @@ def _copies_out(
 
     THE FLOOR IS THE NEWEST READING OF `live`, AND IT CANNOT BE ARGUED BELOW. D8 and D11
     put the authority in `Total Quantity`, and it keeps it — for the moment the file was
-    read. Where the store has read `live` LATER (a sale, a D34 release, a `reconcile
+    read. Where the store has set `live` LATER (a D34 release, a `reconcile
     --live` against a fresher export), the store's figure is the floor instead, and the
     older file cannot re-open the cap OR close it. `Listing.live_reading` is the one rule,
-    the store's `live_as_of` is what it reads, and `live_now` carries the figure it chose
+    the store's `live_observed_at` is what it reads, and `live_now` carries the figure it chose
     to `SkuMatch.live_out` so no sentence downstream is printed off the reading it lost.
 
     Returns `(copies_out, live_now)`: the first is what the cap subtracts, the second the
@@ -877,7 +885,7 @@ def _out_for(
     # export re-opening the cap) and opened its mirror, where a stale-HIGH stored value
     # outranked a fresh-LOW export and the SKU never refilled after a sale — T7's own
     # stale-export case went red. Both directions were a `max` over two readings nobody
-    # had dated. `Listing.live_as_of` dates the store's, the file's mtime dates the
+    # had dated. `Listing.live_observed_at` dates the store's, the file's mtime dates the
     # export's, and `Listing.live_reading` picks the newer: the D59 hazard ("after a
     # reconcile nothing is standing") is closed by time rather than by trusting either
     # side, and the mirror cannot come back because an older store reading loses.
@@ -2404,17 +2412,22 @@ def store_payload(keys: Sequence[str], inventory: master.Inventory) -> Dict[str,
 
 
 def record_cards(run: runs.Run, keys: Sequence[str], inventory: master.Inventory) -> None:
-    """Record the manifest's `cards`, `{key: {"cid", "name"}}`, for each key not yet recorded.
+    """Record in the manifest's `cards`, `{id: {"cid", "name"}}`, the card now at each of `keys`
+    whose `cid` no entry holds yet.
 
     The card's `cid` is its identity wherever it later slides to; `name` is its last-known name,
-    which a refusal prints if the card is gone. Writes into the manifest in memory only: the
-    caller's next `run.set` / `save` flushes it.
+    which a refusal prints if the card is gone. Asked by `cid` and never by place: Undo and Remove
+    free a place, and the next card there is another card. An entry's own dict key is never read
+    (some manifests hold the place there). A moved card's tombstone is not a card. Writes into the
+    manifest in memory only: the caller's next `run.set` / `save` flushes it.
     """
     cards = dict(run.manifest.get("cards") or {})
+    recorded = {entry["cid"] for entry in cards.values()}
     for key in keys:
         card = inventory.cards.get(key)
-        if key not in cards and card is not None and card.cid:
-            cards[key] = {"cid": card.cid, "name": card_reading(card).name or card.name or key}
+        if card is None or card.state == master.MOVED or not card.cid or card.cid in recorded:
+            continue
+        cards[card.cid] = {"cid": card.cid, "name": card_reading(card).name or card.name or key}
     run.manifest["cards"] = cards
 
 
@@ -2427,7 +2440,7 @@ def gone_sentence(names: Sequence[str]) -> str:
 def store_backed_payload(run: runs.Run, inventory: master.Inventory) -> Dict[str, Any]:
     """A store-backed run's cards, read FROM THE STORE and FOLLOWING EACH CARD by its `cid`.
 
-    The manifest's `cards` records `{key: {cid, name}}` when the run is made (`record_cards`).
+    The manifest's `cards` records `{cid, name}` per card (`record_cards`).
     Each cid is followed to where its card is NOW; the `run` stamp is never read once the map
     exists, because a later sweep re-stamps a card. SEND THE REST: a recorded cid that is gone
     is skipped, and its `{cid, name}` (last-known name) rides out in the payload's `gone`. A run whose every
@@ -2706,6 +2719,12 @@ def _resolve(
         # already holds is never pinned to a copy: it is a count per SKU, spent off
         # `SkuMatch.unsent` (D147).
         committed = held is not None and held.state in master.TERMINAL_STATES
+        # WHO READ IT: a run's own record carries the engine; a store-backed payload does not, so the
+        # saved answer says.
+        engine = identification.get("engine")
+        if engine is None:
+            saved = snapshot.cache.get(key)
+            engine = saved.engine if saved is not None else None
         join_reads[f"{int(box)}/{int(index)}"] = JoinRead(
             cid=held.cid if held is not None else None,
             name=identification.get("name") or "",
@@ -2751,6 +2770,7 @@ def _resolve(
                 answered_sku=held.sku if answered else None,
                 answered_condition=held.condition if answered else None,
                 committed=committed,
+                one_signal=one_signal(engine, held),
             )
         )
 
@@ -3010,6 +3030,9 @@ def queue_entry(queued: join.QueuedCard) -> queues.QueueEntry:
             "rarity_claim": (
                 None if card.rarity_claim is None else list(card.rarity_claim)
             ),
+            # The free reader matched a picture and read no number, so the screen says that and not
+            # "misread". Absent for every other card.
+            **({"free_reader": True} if card.one_signal else {}),
             # THE FREE READER'S TOP PICK, on a card whose paid answer is held for review. Absent
             # for every other card, so no entry written before the flow existed changes.
             **(

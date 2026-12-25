@@ -133,10 +133,15 @@ def check_price_movers(checks: Checks) -> None:
 
 def check_stale_history_counts_central_days(checks: Checks) -> None:
     """At 19:30 Central the newest finished day is still yesterday in Central, whatever zone this
-    machine is set to. History saved through that day is current, and an older one is not."""
+    machine is set to. History saved through that day is current, and an older one is not.
+
+    No row here has a run, so the live walk alone reads the listed cards. A row that no reader reads
+    stays out, though it has no history."""
     saved = {"current": {"through": "2026-10-26"}, "old": {"through": "2026-10-25"}}
-    work = {"skus": [{"sku": "current"}, {"sku": "old"}, {"sku": "none"}]}
+    work = {"skus": [{"sku": "current"}, {"sku": "old"}, {"sku": "none"}, {"sku": "nobody"}]}
+    listed = {sku: {} for sku in ("current", "old", "none")}
     with mock.patch.object(pipeline_routes.pricerefresh, "read_trends", lambda: saved), \
+            mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda: listed), \
             central_clock("2026-10-27T19:30", pipeline_routes, machine_zone="UTC"):
         stale = pipeline_routes._stale_history(work)
     checks.equal(stale, {"old", "none"}, "history saved through yesterday, Central, is not read again in the evening")
@@ -1098,6 +1103,7 @@ def check_price_trends_preload(checks: Checks) -> None:
     listed = ("CAPPED", "LIVEONLY")
     asked = []
     live_asked = []
+    live_ends = []
     mode = {"raise_on": None, "worklist_fails": False, "refuse_all": False}
     sales = [{"range": "month", "points": ["1"]}]
 
@@ -1106,8 +1112,9 @@ def check_price_trends_preload(checks: Checks) -> None:
             raise RuntimeError("worklist unreadable")
         return {"skus": rows, "live": [{"sku": one} for one in listed]}
 
-    def live_walk(entries, wanted, _source, *, missing, skip_at_cap):
+    def live_walk(entries, wanted, _source, *, missing, skip_at_cap, ends_on_long_wait):
         live_asked.extend(wanted)
+        live_ends.append(ends_on_long_wait)
         if mode["refuse_all"]:
             return {"skus": {}, "refused": {one: "the mirror refused the request" for one in wanted}}
         return {"skus": {one: {"ranges": sales} for one in wanted}, "refused": {}}
@@ -1172,6 +1179,7 @@ def check_price_trends_preload(checks: Checks) -> None:
                 sorted(live_asked), ["CAPPED", "LIVEONLY"],
                 "the live walk reads every listed card no run reads, the at-cap one too, and no unlisted card",
             )
+            checks.equal(live_ends, [True], "and it is one walk, which ends when the price host asks for a long wait")
             checks.equal(
                 (note["ok"], note["asked"], note["read"], note["no_history"], note["unreadable"]),
                 (True, 12, 9, 2, 1),
@@ -1320,7 +1328,7 @@ def _walk_against_a_busy_host(run_rows: int, live_rows: int, wait: str, some_rea
         with isolated_home(), \
                 mock.patch.object(pipeline_routes, "do_pipeline_worklist", lambda _wanted: {"skus": rows}), \
                 mock.patch.object(pipeline_routes, "do_pipeline_trends", trends), \
-                mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda _taken: live), \
+                mock.patch.object(pipeline_routes, "_live_rows_for_trends", lambda: live), \
                 mock.patch.object(pipeline_routes, "_history_market", Market), \
                 mock.patch.object(pricehistory, "catalogued_row", lambda _row: True):
             answer = pipeline_routes.do_price_trends_preload()

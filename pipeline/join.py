@@ -848,6 +848,10 @@ class IdentifiedCard:
     # card on the paid read's word after the free reader could not accept it.
     second_look: Optional[MatcherPick] = None
 
+    # The name and number are the free reader's, copied off the one catalog row it picked, on a card
+    # that has no product yet. One signal: its name agreeing with its number releases no claim (D23).
+    one_signal: bool = False
+
     # D23's multi-select rarity claim: the exact `Rarity` cells the operator said this
     # card's stack holds, read off the capture sidecar by `cli/resolve.py`. A TUPLE, not a
     # list, because this dataclass is frozen and a frozen carrier of a mutable member is a
@@ -3066,7 +3070,7 @@ def join_batch(
                 game=card.game,
                 # D23's cross-check released by two agreeing signals. The ladder decides
                 # what to do with it; this module decides what it IS.
-                name_corroborated=corroborated and not claim_splits_one_name(
+                name_corroborated=corroborated and not card.one_signal and not claim_splits_one_name(
                     card.rarity_claim, found.rows, catalog.rows_for_name(card.name)
                 ),
             )

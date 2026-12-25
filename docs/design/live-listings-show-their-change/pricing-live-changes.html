@@ -7,7 +7,8 @@
 <script>
   /* The system picks the theme before first paint; the hash's t= overrides it. */
   (function () {
-    var t = new URLSearchParams(location.hash.slice(1)).get('t') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    var asked = new URLSearchParams(location.hash.slice(1)).get('t')
+    var t = ['light', 'dark', 'abyssal-bloom', 'carnival-midway'].find(function (id) { return id === asked }) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     var root = document.documentElement
     if (t === 'abyssal-bloom' || t === 'carnival-midway') { root.dataset.theme = 'dark'; root.dataset.palette = t }
     else { root.dataset.theme = t }
@@ -3630,7 +3631,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   var CLOSED = 'every copy is already at TCGplayer or has left the box'
   var LEDE_N = 'Nothing here goes until you tick it or type a price.'
   var LEDE_S = 'Ticked rows go with the next send. Untick one to keep its live price.'
-  var LEDE_S_NEW = 'Ticked rows and newly typed prices go with the next send. Untick a row to keep its live price.'
+  var LEDE_S_NEW = 'Ticked rows and prices typed on this visit go. New copies go, ticked or not.'
   function gap(text) { return '<div class="mk-gap">' + text + '</div>' }
 
   /* ---- the send bar --------------------------------------------------------------------- */
@@ -3787,8 +3788,21 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   var THEMES = ['light', 'dark', 'abyssal-bloom', 'carnival-midway']
   var main = document.getElementById('mk-main')
 
-  function params() { return new URLSearchParams(location.hash.slice(1)) }
-  function setParam(k, v) { var p = params(); p.set(k, v); location.hash = p.toString() }
+  /* Only a name from this page's own lists is written into it, never the text of the address. */
+  function own(list, k) {
+    var asked = new URLSearchParams(location.hash.slice(1)).get(k)
+    return list.find(function (id) { return id === asked })
+  }
+  function picks() {
+    return {
+      s: own(STATES.map(function (s) { return s.id }), 's') || 'all',
+      t: own(THEMES, 't'),
+      w: own(['820'], 'w') || 'full',
+      l: own(['0'], 'l') || '1',
+      check: own(['1'], 'check'),
+    }
+  }
+  function setParam(k, v) { var p = new URLSearchParams(location.hash.slice(1)); p.set(k, v); location.hash = p.toString() }
   function theme(t) {
     var root = document.documentElement
     var pal = t === 'abyssal-bloom' || t === 'carnival-midway'
@@ -3858,41 +3872,42 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   }
 
   function controls(p) {
-    var t = p.get('t') || document.documentElement.dataset.palette || document.documentElement.dataset.theme
+    var t = p.t || document.documentElement.dataset.palette || document.documentElement.dataset.theme
     function grp(name, key, items, current) {
       return '<div><b>' + name + '</b>' + items.map(function (i) {
         return '<button type="button" data-k="' + key + '" data-v="' + i[0] + '" aria-pressed="' + (i[0] === current) + '">' + i[1] + '</button>'
       }).join('') + '</div>'
     }
     document.getElementById('mk-controls').innerHTML =
-      grp('State', 's', [['all', 'All']].concat(STATES.map(function (s) { return [s.id, s.tab] })), p.get('s') || 'all') +
+      grp('State', 's', [['all', 'All']].concat(STATES.map(function (s) { return [s.id, s.tab] })), p.s) +
       grp('Theme', 't', THEMES.map(function (x) { return [x, x] }), t) +
-      grp('Width', 'w', [['full', 'This window'], ['820', '820']], p.get('w') || 'full') +
-      grp('Labels', 'l', [['1', 'On'], ['0', 'Off']], p.get('l') || '1')
+      grp('Width', 'w', [['full', 'This window'], ['820', '820']], p.w) +
+      grp('Labels', 'l', [['1', 'On'], ['0', 'Off']], p.l)
   }
   function tags(kind, list_) {
     return '<span class="mk-tags">' + list_.map(function (t) { return '<span class="mk-tag' + (kind === 'new' ? ' is-new' : '') + '">' + (kind === 'new' ? 'New: ' : 'Today: ') + t + '</span>' }).join('') + '</span>'
   }
 
   function render() {
-    var p = params()
-    if (p.get('t')) theme(p.get('t'))
-    document.body.dataset.labels = p.get('l') || '1'
+    var p = picks()
+    if (p.t) theme(p.t)
+    document.body.dataset.labels = p.l
     controls(p)
     document.getElementById('mk-check').hidden = true
-    if (p.get('w') === '820' && window.innerWidth > 860) {
-      var inner = new URLSearchParams(p); inner.delete('w')
-      main.innerHTML = '<iframe class="mk-frame" title="The page at 820 wide" height="' + (p.get('s') && p.get('s') !== 'all' ? 1900 : 7600) + '" src="' + location.pathname.split('/').pop() + '#' + inner.toString() + '"></iframe>'
+    if (p.w === '820' && window.innerWidth > 860) {
+      var inner = new URLSearchParams({ s: p.s, l: p.l })
+      if (p.t) inner.set('t', p.t)
+      main.innerHTML = '<iframe class="mk-frame" title="The page at 820 wide" height="' + (p.s !== 'all' ? 1900 : 7600) + '" src="pricing-live-changes.html#' + inner.toString() + '"></iframe>'
       return
     }
-    var want = p.get('s') || 'all'
+    var want = p.s
     main.innerHTML = STATES.filter(function (s) { return want === 'all' || s.id === want }).map(function (s) {
       var spacer = s.id === 'open' ? ' style="min-height:40rem"' : ''
       return '<section class="mk-state" id="' + s.id + '"><h2>' + s.head + '</h2><p>' + s.why + '</p>' +
         '<div class="mk-cap"><span><b>Today.</b> ' + s.todayText + '</span>' + tags('today', s.todayTags) + '</div><div' + spacer + '>' + s.today() + '</div>' +
         '<div class="mk-cap"><span><b>New.</b> ' + s.newText + '</span>' + tags('new', s.newTags) + '</div><div' + spacer + '>' + s.now() + '</div></section>'
     }).join('')
-    if (p.get('check') === '1') document.fonts.ready.then(check)
+    if (p.check) document.fonts.ready.then(check)
   }
 
   main.addEventListener('click', function (e) {
