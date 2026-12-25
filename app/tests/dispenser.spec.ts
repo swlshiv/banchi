@@ -815,6 +815,82 @@ test('two held photos that cannot be sent are both counted by the way out', asyn
 })
 
 /* ---- an S that got no answer, and the card the dispenser brings after it ---- */
+/** The dispenser started, and its first card photographed and saved. It is still dealing. */
+async function firstDealt(page: Page, wire: Awaited<ReturnType<typeof slowCapture>>): Promise<void> {
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  await cardLanded(page, 1)
+  await sceneTo(page, CARD)
+  await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
+}
+
+async function stopDealing(page: Page): Promise<void> {
+  await control(page, 'Stop dispenser').click()
+  await expect(control(page, 'Start dispenser')).toBeEnabled({ timeout: 8_000 })
+}
+
+/** The stopped dispenser started again, and the card it deals put in front of the lens. */
+async function dealAgain(page: Page, level: number): Promise<void> {
+  const dealt = await page.evaluate(() => (window as unknown as { __completes: number }).__completes)
+  await control(page, 'Start dispenser').click()
+  await cardLanded(page, dealt + 1)
+  await sceneTo(page, level)
+}
+
+test('an S with no answer while the dispenser is stopped: the card it deals next is not sent', async ({ page }) => {
+  await ready(page, true)
+  await page.route(/\/boxes\/5\/sections/, (route) => route.abort('connectionreset'))
+  const wire = await slowCapture(page, 100)
+  const note = page.locator('.capture-section-note')
+  await firstDealt(page, wire)
+  await stopDealing(page)
+  await page.keyboard.press('s')
+  await expect(note).toContainText('did not confirm')
+  await dealAgain(page, CARD - 40)
+  // The fire has its end: the card was sent, or the note says that it was not saved.
+  await expect
+    .poll(async () => wire.posts() === 2 || (await note.innerText()).includes('The next card was not saved'), { timeout: 8_000 })
+    .toBe(true)
+  expect.soft(wire.posts(), 'the card dealt behind the lost S was sent').toBe(1)
+  await expect(note, 'the note does not say that the card was not saved').toContainText('The next card was not saved')
+})
+
+test('an S with no answer while the dispenser deals: a card fed by hand is sent, and the next dealt card waits', async ({
+  page,
+}) => {
+  await ready(page, true)
+  await page.route(/\/boxes\/5\/sections/, (route) => route.abort('connectionreset'))
+  const wire = await slowCapture(page, 100)
+  const note = page.locator('.capture-section-note')
+  const warn = page.locator('.capture-stage-warn')
+  await firstDealt(page, wire)
+  await page.keyboard.press('s')
+  await expect(note).toContainText('did not confirm')
+  await stopDealing(page)
+  await sceneTo(page, CARD - 40)
+  await expect.poll(wire.answered, { timeout: 8_000, message: 'the card fed by hand was not sent' }).toBe(2)
+  await expect(note, 'the note does not say where that card may be').toContainText('Cards saved since may be in the old section')
+
+  await dealAgain(page, CARD - 80)
+  await expect
+    .poll(async () => wire.posts() === 3 || (await warn.allTextContents()).join(' ').includes('1 card passed'), {
+      timeout: 8_000,
+    })
+    .toBe(true)
+  expect(wire.posts(), 'the card dealt behind the lost S was sent').toBe(2)
+
+  // A later S lands: the waiting card passed behind the first one, so no line puts it before S.
+  await page.unroute(/\/boxes\/5\/sections/)
+  await page.route(/\/boxes\/5\/sections/, (route) =>
+    route.fulfill(json({ ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S })),
+  )
+  await page.keyboard.press('s')
+  await expect(note).toContainText('from card')
+  await expect(warn).toContainText('1 card passed')
+  await expect(warn, 'the waiting card is counted in front of the divider').not.toContainText('passed before S')
+})
+
 for (const answer of ['lost', 'given'] as const) {
   test(`the card dealt after an S whose answer is ${answer} ${answer === 'lost' ? 'waits, or is named with its section' : 'goes into the new section'}`, async ({ page }) => {
     await ready(page, true)
@@ -824,12 +900,7 @@ for (const answer of ['lost', 'given'] as const) {
         : route.fulfill(json({ ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S })),
     )
     const wire = await slowCapture(page, 100)
-    const start = control(page, 'Start dispenser')
-    await expect(start).toBeEnabled({ timeout: 5_000 })
-    await start.click()
-    await cardLanded(page, 1)
-    await sceneTo(page, CARD)
-    await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
+    await firstDealt(page, wire)
     await page.keyboard.press('s')
     await expect(page.locator('.capture-section-note')).toContainText(answer === 'lost' ? 'did not confirm' : 'from card 2')
     await cardLanded(page, 2)
