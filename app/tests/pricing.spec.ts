@@ -14558,6 +14558,55 @@ test('a Release that could not be saved stands through a read of the hold this s
   expect(file.book.skus['8608859']?.value, 'the next save carries the Release').toBe('5.00')
 })
 
+/* A SAVE THAT GOT NO ANSWER MAY HOLD ANOTHER VALUE than the saved one, so a value put back with U is a change too: of a
+   card that was saved, and of a card that had no price, which only the unconfirmed save holds. */
+for (const { title, saved, change } of [
+  {
+    title: 'a Release that landed unanswered and was taken back with U stays taken back through a read',
+    saved: async (page: Page) => {
+      await priceFor(page, 'Articuno').fill('5.00')
+      await priceFor(page, 'Articuno').press('Tab')
+      await keepOff(page, 'Articuno - 161/159')
+    },
+    change: (page: Page) => page.getByRole('button', { name: 'Release Articuno - 161/159', exact: true }).click(),
+  },
+  {
+    title: 'a new price that landed unanswered and was taken back with U stays taken back through a read',
+    saved: async () => {},
+    change: async (page: Page) => {
+      await priceFor(page, 'Articuno').fill('5.00')
+      await priceFor(page, 'Articuno').press('Tab')
+    },
+  },
+]) {
+  test(title, async ({ page }) => {
+    const wire = await open(page, { skus: [sku(), DUNSPARCE_BESIDE()], sends: TAKE_BACK_SENDS })
+    const file = await movingFile(page, wire)
+    await saved(page)
+    await expect.poll(() => file.accepted.length, { message: 'precondition: what was there first is saved' }).toBe(putCount(wire))
+    const before = file.book.skus['8608859']?.value
+    const puts = putCount(wire)
+
+    file.next = 'unanswered'
+    await change(page)
+    await expect.poll(() => putCount(wire), { message: 'precondition: the change was tried' }).toBe(puts + 1)
+    await expect(page.locator('.bn-toast-refusal').first(), 'precondition: the unanswered save is said').toBeVisible()
+    expect(file.book.skus['8608859']?.value, 'precondition: the change landed').not.toEqual(before)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.keyboard.press('u')
+    await expect.poll(() => putCount(wire), { message: 'precondition: the U was tried' }).toBe(puts + 2)
+    await expect(page.locator('.bn-status-slot'), 'precondition: the U is refused as moved').toContainText('changed since this screen read it')
+
+    const read = page.waitForResponse((answer) => answer.request().method() === 'GET' && /\/pricing$/.test(answer.url()))
+    await takeBackPress(page).click()
+    await (await read).finished()
+    await expect
+      .poll(() => file.book.skus['8608859']?.value, { message: 'what U put back is saved again over what landed' })
+      .toEqual(before)
+    await expect(page.locator('.bn-toast', { hasText: /somewhere else/i }), 'nobody else wrote').toHaveCount(0)
+  })
+}
+
 /* ANOTHER WRITER PRICED THE SAME CARD, so this screen's save is refused as moved and the read that follows meets both figures. */
 test("a price another writer saved first is shown and said, and this screen's next save does not wipe it", async ({ page }) => {
   const wire = await open(page, { skus: [sku(), DUNSPARCE_BESIDE()], sends: TAKE_BACK_SENDS })
