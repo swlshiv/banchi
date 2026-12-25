@@ -1658,6 +1658,20 @@ def check_undo_refused_after_shipped_elsewhere_then_canceled(checks: Checks) -> 
         ),
     )
 
+    # A FULLY PULLED LINE is not stood down, and "it shipped elsewhere" is still remembered for this check.
+    def pressed_over_a_pulled_line():
+        _sold_to_order("pulled-elsewhere", "PULLED-ELSEWHERE", "Ready to Ship")
+        capture_server.do_order_close({
+            "lines": [{"source": "TCGplayer", "number": "PULLED-ELSEWHERE", "sku": "9191486"}],
+            "reason": order_store.CLOSE_SHIPPED_ELSEWHERE,
+        })
+        _feed_order("PULLED-ELSEWHERE", "Canceled")
+
+    _refused_on_both_routes(
+        checks, "pulled-elsewhere", "a fully pulled line pressed as shipped elsewhere, then canceled",
+        pressed_over_a_pulled_line, lambda c: None,
+    )
+
 
 def check_undo_refused_legacy_order_canceled(checks: Checks) -> None:
     """An order held before `OrderRecord.seen_shipped` existed reads it back None. Its history is
