@@ -14463,6 +14463,19 @@ const FLOATING = [
     },
     list: (page: Page) => page.locator('.send-owed ul.send-names'),
   },
+  {
+    name: 'the cards held for their read',
+    toggle: /^(Show|Hide) 2 Cards$/,
+    reach: async (page: Page) => {
+      const answered = sendSummary({ disputed: ['Guardian Angel (11 copies)', 'Jax, Unmatched'], disputed_copies: 12 })
+      await open(page, {
+        send: () => ({ status: 200, body: { send: answered, console: '' } }),
+        sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [answered] } : SENDS_NONE),
+      })
+      await sendPress(page).click()
+    },
+    list: (page: Page) => page.locator('.send-not-sent ul.send-names'),
+  },
 ] as const
 
 for (const floating of FLOATING) {
