@@ -5328,8 +5328,11 @@ def check_queue_refresh_command(checks: Checks) -> None:
     own keeps every card in Review.
     """
     from types import SimpleNamespace
+    from unittest import mock
 
+    from cli import __main__ as cli_main
     from cli import cmd_queue
+    from server import pipeline_routes
 
     checks.note("")
     checks.note("QUEUE REFRESH COMMAND — cli/cmd_queue.py, preview, write gate and receipt")
@@ -5568,6 +5571,50 @@ def check_queue_refresh_command(checks: Checks) -> None:
                 "over a lost prices.json every card stays in Review and gets no product",
             )
             checks.ok(not files.prices_path().is_file(), "and no default prices.json is written over the lost one")
+
+            # ----------------------------------- the route answers figures the sheet can say
+            run_dir = runs.create("t7-recheck-route")
+            run_dir.save("collected")  # never joined, so it records no export
+            run = run_dir.directory.name
+
+            def route(write: bool, exports: tuple) -> dict:
+                def in_process(argv, _timeout):
+                    args = cli_main.build_parser().parse_args(argv[1:])
+                    args.export = [str(path) for path in exports]
+                    lines: list = []
+                    code = cmd_queue.run(args, lines.append)
+                    return code, "".join(f"{line}\n" for line in lines)
+
+                with mock.patch.object(pipeline_routes, "_run_sync", in_process):
+                    return pipeline_routes.do_queue_refresh({"write": write})
+
+            def no_export(answer: dict) -> tuple:
+                said = answer.get("no_export") or {}
+                return said.get("total"), [(row["run"], row["left"]) for row in said.get("runs") or []], said.get("stopped")
+
+            answer = route(True, (export,))
+            said = answer.get("lost") or {}
+            checks.equal(
+                (answer["ok"], answer["wrote"], said.get("held")),
+                (False, False, 2),
+                "the route answers how many cards a lost price file holds in Review",
+            )
+            checks.ok("prices.json" in said.get("message", ""), "with the command's own refusal sentence", repr(said))
+            checks.ok('{"queue_refresh"' not in answer["console"], "and the machine line stays out of the printed text")
+
+            with Store().write() as snapshot:  # one card of a game this export does not cover, held by a run
+                snapshot.inventory.cards["1/3"].game = "riftbound"
+                snapshot.inventory.cards["1/3"].run = run
+            checks.equal(
+                no_export(route(False, (export,))),
+                (1, [(run, 1)], False),
+                "the route counts the cards with no export for their game, and names the run that holds them",
+            )
+            checks.equal(
+                no_export(route(False, ())),
+                (3, [(run, 1)], True),
+                "with no export at all it counts every open card, those in no run too, and says the pass stopped",
+            )
 
 CHECKS = (
     check_undo,

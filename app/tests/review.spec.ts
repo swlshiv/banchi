@@ -3229,6 +3229,77 @@ test.describe('the Review summary band', () => {
       await expect(links, 'the older links are gone').toHaveCount(1)
     })
 
+    test('over a lost price file, Re-Check says how many cards stay in Review and offers Try Again', async ({ page }) => {
+      await seed(page)
+      const message = 'prices.json is missing. If your backup holds it, make restore puts it back, or run prices defaults --write.'
+      const lost = { ok: false, exit_code: 1, wrote: false, console: 'THE PRINTED LOG', lost: { held: 6, message } }
+      const sent: boolean[] = []
+      /* the file goes missing after the first preview: the write and every later press are refused */
+      await page.route(/\/queues\/refresh$/, (route) => {
+        sent.push((route.request().postDataJSON() as { write: boolean }).write)
+        return route.fulfill(json(sent.length === 1 ? { ok: true, exit_code: 0, wrote: false, console: 'what would change' } : lost))
+      })
+      await openReview(page)
+      await page.getByRole('button', { name: 'Re-Check Every Waiting Card' }).click()
+      const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+      await expect.soft(recheck, 'the opening sentence does not promise that a placed card always leaves').toContainText('unless something it needs is missing')
+      await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+      const notice = recheck.locator('.bn-notice').filter({ hasText: '6 cards could be settled and stay in Review' })
+      await expect(notice, 'the sheet itself says how many cards could be settled and stay').toBeVisible()
+      await expect.soft(notice, 'and what happened to the price file, in plain words').toContainText('The file with your typed prices and the cards you keep off TCGplayer is missing')
+      await expect.soft(recheck.getByText('The re-check refused'), 'the generic refusal is not drawn beside it').toHaveCount(0)
+      await expect.soft(recheck.getByText('THE PRINTED LOG').filter({ visible: true }), 'the printed log is not drawn').toHaveCount(0)
+      await expect.soft(recheck.getByRole('button', { name: 'Apply the refresh' }), 'a refused write offers no second Apply').toHaveCount(0)
+      await expect.soft(recheck.getByText(message), 'the command and file names wait behind the disclosure').toBeHidden()
+      await notice.locator('summary', { hasText: 'What the server said' }).click()
+      await expect.soft(notice.getByText(message), 'the server text is one press away').toBeVisible()
+      await notice.getByRole('button', { name: 'Try Again' }).click()
+      await expect.poll(() => sent, 'Try Again asks for a preview, never a write').toEqual([false, true, false])
+    })
+
+    test('with no export for a game, Re-Check says how many cards stay in Review and links their runs', async ({ page }) => {
+      await seed(page)
+      const runs = [
+        { ...runRow({ run: '2026-09-25-box3-01', box: 3, box_name: 'Band box' }), left: 20 },
+        { ...runRow({ run: '2026-09-25-box4-01', box: 4, box_name: 'Starter' }), left: 15 },
+      ]
+      const answers = [
+        { ok: true, exit_code: 0, wrote: false, console: 'THE PRINTED PREVIEW', no_export: { total: 37, runs, stopped: false } },
+        { ok: false, exit_code: 1, wrote: false, console: 'THE STOPPED LOG', no_export: { total: 37, runs, stopped: true } },
+        { ok: false, exit_code: 1, wrote: false, console: 'ANOTHER REFUSAL', no_export: { total: 37, runs, stopped: false } },
+      ]
+      let asked = 0
+      await page.route(/\/queues\/refresh$/, (route) => route.fulfill(json(answers[Math.min(asked++, answers.length - 1)])))
+      await openReview(page)
+      const open = page.getByRole('button', { name: 'Re-Check Every Waiting Card' })
+      const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+      const notice = recheck.locator('.bn-notice').filter({ hasText: '37 cards stay in Review' })
+      const links = recheck.getByRole('link')
+
+      await open.click()
+      await expect(notice, 'the sheet itself says how many cards have no export and stay').toBeVisible()
+      await expect.soft(notice, 'and what to press').toContainText('open each run below, open its Match step and press Fetch from TCGplayer.')
+      await expect.soft(notice, 'the cards that no run holds are counted').toContainText('2 of them are in no run.')
+      await expect.soft(links, 'each run that holds those cards is linked').toHaveCount(2)
+      await expect.soft(links.nth(0)).toHaveAttribute('href', '#/runs?run=2026-09-25-box3-01')
+      await expect.soft(links.nth(0)).toContainText('20 cards')
+      await expect.soft(recheck.getByText('THE PRINTED PREVIEW'), 'a pass that ran still prints its preview').toBeVisible()
+
+      /* no export at all can be read: the command stops, and the notice says it all */
+      await recheck.getByRole('button', { name: 'Close' }).click()
+      await open.click()
+      await expect(notice.getByRole('button', { name: 'Try Again' })).toBeVisible()
+      await expect.soft(recheck.getByText('The re-check refused'), 'no generic refusal beside a notice that explains it').toHaveCount(0)
+      await expect.soft(recheck.getByText('THE STOPPED LOG').filter({ visible: true }), 'its printed log waits behind the disclosure').toHaveCount(0)
+      await notice.locator('summary', { hasText: 'What the server said' }).click()
+      await expect.soft(notice.getByText('THE STOPPED LOG')).toBeVisible()
+
+      /* a refusal for another reason still says that it refused */
+      await notice.getByRole('button', { name: 'Try Again' }).click()
+      await expect(recheck.getByText('The re-check refused'), 'another refusal is still said').toBeVisible()
+      await expect.soft(recheck.getByText('ANOTHER REFUSAL'), 'with what it printed').toBeVisible()
+    })
+
     test('the health line says matching now while a worker runs', async ({ page }) => {
       await seed(page, { running: true })
       await openReview(page)
