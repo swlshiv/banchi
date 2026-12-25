@@ -434,7 +434,7 @@ function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null): { 
   )
   /* A run with no prices file, and a run the public demo did not record, are answers. A read the app dropped has none to give. */
   const code = read.failure?.code
-  const failed = code !== undefined && code !== 'pricing_not_written' && code !== 'demo_not_recorded' && code !== 'aborted'
+  const failed = code !== undefined && code !== 'aborted'
   return {
     table: read.data?.kind === 'table' ? read.data : null,
     unread: failed ? { retry: read.retry, busy: read.busy } : null,
