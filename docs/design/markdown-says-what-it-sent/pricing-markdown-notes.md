@@ -73,10 +73,11 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    send and nothing owed), the builder swaps it into the read line, as item 12 does. That case is
    not drawn.
 10. **The Staged warning is in the line**: "2 prices did not change. Do not publish the upload." The
-    full sentence (`STAGED_WARNING`) heads the list. On the read view the held title gains "or
-    publish the Staged upload".
-11. **A closed read says so and turns both presses off**: "These prices went live at 2:25 PM. Your
-    next price starts a new read." Download File is off too, also while held, so nothing writes over
+    full sentence (`STAGED_WARNING`) heads the list. On the read view the held title gains "and do
+    not publish the Staged upload".
+11. **A closed read says so and turns both presses off**: "TCGplayer took 8 prices at 2:25 PM. Your
+    next price starts a new read.", with "2 cards were left out." after the time where the send
+    left some out. Download File is off too, also while held, so nothing writes over
     the sent file. The typed price, the focus and the row's place carry into the new read.
     Loss: Send is off for the seconds the read takes. Pick: off.
 12. **A failed Read Again is said on the line that held the press.** On the read line the words swap:

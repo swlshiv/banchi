@@ -4564,8 +4564,8 @@ export type MarkdownPush = {
     published_at?: string | null
     /** Set while nothing has confirmed whether these went live. `stage` is where the press stopped: `error` is Banchi's own failure. */
     unknown?: { resolved?: string; staged?: boolean; stage?: string } | null
-    /** What the check after the wait found, once it has read this mark-down. */
-    outcome?: { unchanged?: MarkdownOutcome['unchanged'] } | null
+    /** The rows the send left out of the file. A row the file write refused is not among them. */
+    left?: MarkdownPublish['left']
   }
   stamp: string
 }

@@ -451,6 +451,15 @@ function corpusAsDoc(book: PricingCorpus | null, run: string | null = null): Dec
   }
 }
 
+/** The SKUs whose saved answer differs between two reads of the pricing file. */
+function movedAnswers(before: PricingCorpus | null, after: PricingCorpus): ReadonlySet<string> {
+  const held = before?.skus ?? {}
+  const now = after.skus ?? {}
+  return new Set(
+    [...Object.keys(held), ...Object.keys(now)].filter((sku) => JSON.stringify(held[sku]?.value) !== JSON.stringify(now[sku]?.value)),
+  )
+}
+
 /** Every kept clear the server offers, newest first. An older server sends `last_clear` only. */
 function keptOf(held: { last_clear?: KeptClear | null; clears?: KeptClear[] }): KeptClear[] {
   if (held.clears !== undefined) return held.clears
@@ -893,12 +902,12 @@ function holdOutcome(hold: SendHold, sends: LiveCheckState): 'live' | 'not_live'
 }
 
 /* A HELD SEND'S WORDS. `lead` says what is not known. A held send is also Banchi's own failure after TCGplayer answered.
-   The press's answer says which (`silent`), and after a reload the held receipt does (stage `error`): TCGplayer's silence
-   is not named over either. */
+   TCGplayer's silence is named only where something says it: this press's answer (`silent`, or none at all), or after a
+   reload the held receipt (a stage other than `error`). With neither, Banchi's own write may be what failed. */
 const TCG_SILENT = 'TCGplayer did not confirm these prices'
 const heldWaits = (lead: string): string => `${lead}. Do not send them again. Banchi checks after the wait.`
 /** A held send whose upload may still wait at TCGplayer. */
-const heldStaged = (lead: string): string => `${lead}. Do not send them again, or publish the Staged upload.`
+const heldStaged = (lead: string): string => `${lead}. Do not send them again, and do not publish the Staged upload.`
 
 /** One sentence for a mark-down press that did not land. A failed file sent nothing. A send that may have reached TCGplayer
  *  never comes here (`SendHold`). */
@@ -1159,6 +1168,16 @@ export function Pricing() {
   /* THE SAVE THAT FAILED GOT NO ANSWER, so it may have committed: the Send line says so rather than "could not be saved". */
   const failedUnconfirmed = useRef(false)
   const touched = useRef(new Set<string>())
+  /* THE SKUS WHOSE SAVED ANSWER THE LAST LOAD CHANGED. A mounted field keeps what was typed in it, so each of these
+     takes the answer it now draws, unless it is being typed in. A load that met a save in flight names none. */
+  const movedByLoad = useRef<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    for (const sku of movedByLoad.current) {
+      const input = inputs.current.get(sku)
+      /* WRITTEN ONLY WHERE IT DIFFERS: a field written by script no longer follows its own default. */
+      if (input !== undefined && !touched.current.has(sku) && input.value !== input.defaultValue) input.value = input.defaultValue
+    }
+  }, [landed])
   const phone = usePhone()
 
   const hashRuns = useRef(runsInHash().join('\n'))
@@ -1263,6 +1282,7 @@ export function Pricing() {
       setClearable(held.clearable ?? null)
       setKept(keptOf(held))
       takeRevision(held.revision)
+      movedByLoad.current = inFlight.current ? new Set() : movedAnswers(savedBook.current, held.corpus)
       savedBook.current = held.corpus
       failedBook.current = null
       setFailure(null)
@@ -1663,11 +1683,8 @@ export function Pricing() {
       return null
     }
     if (inFlight.current || bookNow.current !== savedBook.current) return null
-    const before = savedBook.current?.skus ?? {}
     const after = held.corpus.skus ?? {}
-    const moved = new Set(
-      [...Object.keys(before), ...Object.keys(after)].filter((sku) => JSON.stringify(before[sku]?.value) !== JSON.stringify(after[sku]?.value)),
-    )
+    const moved = movedAnswers(savedBook.current, held.corpus)
     takeRevision(held.revision)
     savedBook.current = held.corpus
     setBook(held.corpus)
@@ -2207,7 +2224,8 @@ export function Pricing() {
   }, [sendHold, dismissStaysOff])
   const silent = (sendHold?.failure.data as { silent?: boolean } | undefined)?.silent === true
   const ownFailure = (recordHeld && readPushed?.unknown?.stage === 'error') || (sendHold?.failure.code === 'send_unknown' && !silent)
-  const heldLead = ownFailure ? 'These prices may be live' : TCG_SILENT
+  const tcgSilent = sendHold !== null ? !ownFailure : recordHeld && readPushed?.unknown?.stage !== 'error'
+  const heldLead = tcgSilent ? TCG_SILENT : 'These prices may be live'
   /* A CHECK THAT FAILED, OR SENDS THAT COULD NOT BE READ: nothing now says a check will follow. */
   const checkFailed = sendHold !== null && (sends.unread !== null || (sends.failure !== null && sends.failure !== sendHold.checkFailure))
   /** Check What Is Live never sends. A check that settles the send is answered by the effect above; any other answer is said here. */
@@ -3858,8 +3876,14 @@ export function Pricing() {
     result.took !== null &&
     check.outcome !== null &&
     ((result.of !== null && result.took < result.of) || check.outcome.unchanged.length > 0 || check.outcome.staged)
+  /* WHY THE PRESSES ARE OFF: another read's press runs, and one press runs at a time. Said only where this read's Send
+     comes back when that one ends. It takes the line from anything a press could not act on until then. */
+  const waitsOn =
+    push === 'idle' || running !== 'idle' || closed !== null || going.length === 0 || moved
+      ? null
+      : `A ${push === 'sending' ? 'send' : 'file write'} is running on another read. Send and Download File come back when it ends.`
   const trouble =
-    sendHeld ? (
+    waitsOn !== null ? null : sendHeld ? (
       <Retry
         compact
         className="pricing-send-trouble"
@@ -3927,19 +3951,18 @@ export function Pricing() {
   /* WHAT THE LINE SAYS OF THE READ WHEN NOTHING ELSE TAKES IT. A published read says what TCGplayer took, not what was asked. */
   const took = publishedHere?.stamp === stamp ? publishedHere.took : (readPushed?.accepted ?? 0)
   const asked = publishedHere?.stamp === stamp ? publishedHere.of : (readPushed?.rows ?? 0)
-  const stayed = readPushed?.outcome?.unchanged?.length
   const wentAt = publishedAt === null ? '' : clockTime(publishedAt)
-  /* A SEND THE CHECK AFTER THE WAIT FOUND LIVE CARRIES THE CHECK'S TIME, not the publish's, so it names none. */
+  const leftOut = readPushed?.left?.length ?? 0
+  /* NEVER "ALL WENT": a row the file write refused is on no receipt, so the line says TCGplayer's count and the rows the
+     send left out. A SEND THE CHECK AFTER THE WAIT FOUND LIVE CARRIES THE CHECK'S TIME, not the publish's, so it names none. */
   const liveWords =
-    readPushed?.unknown?.resolved === 'live'
-      ? 'These prices are live.'
-      : stayed === 0 || (stayed === undefined && took >= asked)
-        ? `These prices went live at ${wentAt}.`
-        : took < asked
-          ? `TCGplayer took ${took} of ${count(asked, 'price')} at ${wentAt}.`
-          : `These prices were sent at ${wentAt}.`
-  const says =
-    closed === 'published' && liveBusy
+    (readPushed?.unknown?.resolved === 'live'
+      ? 'The prices in that send are live.'
+      : `TCGplayer took ${took < asked ? `${took} of ${count(asked, 'price')}` : count(took, 'price')} at ${wentAt}.`) +
+    (leftOut === 0 ? '' : ` ${count(leftOut, 'card')} ${leftOut === 1 ? 'was' : 'were'} left out.`)
+  const says = waitsOn !== null
+    ? waitsOn
+    : closed === 'published' && liveBusy
       ? 'Reading what is live at TCGplayer…'
       : wasSent && ((stamp !== null && sentOuts.has(stamp)) || closed !== 'published')
         ? sentCount === null
