@@ -299,8 +299,14 @@ def check_worklist_carries_live_listings(checks: Checks) -> None:
                 "the live-only reverse is carried too, with no run row under it, at its asking price",
             )
 
-            # A box delete keeps a sold card's sale on the listing (`Listing.buried_sales`): it is still the last sale.
-            _set_listing(ARTICUNO_SKU, buried_sales=[_noon(_day(3))])
+            # A box delete removes a sold card's record and keeps its sale: it is still the last sale.
+            capture_server.do_capture(capture_payload(4))
+            _sell_card(4, 1, ARTICUNO_SKU, _noon(_day(3)))
+            capture_server.do_delete_box(4)
+            checks.equal(
+                Store().read().inventory.positions_for_sku(ARTICUNO_SKU), [],
+                "precondition: the sold Articuno card went with its box",
+            )
             checks.equal(
                 _pinned(_live_row(pipeline_routes.do_pipeline_worklist([]), ARTICUNO_SKU)),
                 {
