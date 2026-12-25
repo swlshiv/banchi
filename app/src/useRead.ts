@@ -1,8 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { describeFailure, serverDidNotAnswer, type Failure } from './server'
+import { describeFailure, onServerReachable, serverDidNotAnswer, type Failure } from './server'
 
 /* ONE READ THAT SAYS WHY IT HAS NOTHING, AND CAN BE ASKED AGAIN. */
+
+/** A read as `useReadAgainWhenServerBack` asks it again. `out`: an ask of it has no answer yet. */
+export type ServerRead = { readonly failure: unknown; readonly out: boolean; readonly retry: () => void }
+
+/** THE SERVER IS BACK: every failed read runs again by itself. That is heard only on a change, which can come
+ *  before a failure just ahead of it is drawn. So a read still out then is owed one more ask if it fails, one
+ *  for each return, so a route that always fails cannot loop. A read is known by its place in `reads`, so a
+ *  screen lists the same reads in the same order on every render. Answers the press that reads every failed one. */
+export function useReadAgainWhenServerBack(reads: readonly ServerRead[]): () => void {
+  const latest = useRef(reads)
+  latest.current = reads
+  const retryFailed = useCallback(() => {
+    for (const read of latest.current) if (read.failure !== null) read.retry()
+  }, [])
+  const owed = useRef(new Set<number>())
+  useEffect(
+    () =>
+      onServerReachable((ok, returned) => {
+        if (!ok) return
+        if (returned)
+          latest.current.forEach((read, i) => {
+            if (read.failure === null && read.out) owed.current.add(i)
+          })
+        retryFailed()
+      }),
+    [retryFailed],
+  )
+  useEffect(() => {
+    latest.current.forEach((read, i) => {
+      if (read.out || !owed.current.delete(i)) return
+      if (read.failure !== null) read.retry()
+    })
+  })
+  return retryFailed
+}
 
 export type Read<T> = {
   /** The last answer for this key, or null before one and after a failure. */
