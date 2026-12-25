@@ -2704,13 +2704,24 @@ test('send card: every receipt that offers Take Back is reachable, the newest th
 })
 
 for (const height of [800, 1180]) {
-  test(`send card, ${height} px tall: the older sends open upward, in a list that scrolls and moves nothing`, async ({ page }) => {
+  test(`send card, ${height} px tall: the older sends open below their press, covering no drawn press, in a list that scrolls`, async ({ page }) => {
     await setViewport(page, { width: height === 800 ? 1440 : 820, height })
     const sends = [19, 18, 17, 16, 15, 14, 13, 12, 11].map((hour) => shortReceipt({ stamp: `20260924-${hour}0000` }))
     await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
     const show = page.getByRole('button', { name: 'Show 6 More Sends', exact: true })
     await expect(show, 'six receipts wait behind one press').toBeVisible()
     const bar = (await settledBox(page.locator('.pricing-bar')))!
+    const drawn = page.locator('.send-card > .send-short-check').getByRole('button', { name: /^Take 1 copy back$/i })
+    /* A PRESS IS REACHABLE when the point at its middle is the press itself, not a list over it. */
+    const reachable = () =>
+      drawn.evaluateAll((all) =>
+        all.map((el) => {
+          const r = el.getBoundingClientRect()
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        }),
+      )
+    await expect(drawn, 'the newest three are drawn').toHaveCount(3)
+    expect(await reachable(), 'control: each drawn press is reachable with the list closed').toEqual([true, true, true])
     await show.click()
     const list = page.locator('.send-older-list')
     await expect(list.getByRole('button', { name: /^Take 1 copy back$/i }), 'the six are in the list').toHaveCount(6)
@@ -2718,8 +2729,9 @@ for (const height of [800, 1180]) {
     const press = (await page.getByRole('button', { name: 'Hide 6 More Sends', exact: true }).boundingBox())!
     expect(box.height, 'the list is capped').toBeLessThanOrEqual(Math.min(height * 0.4, 360) + 1)
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight), 'and scrolls to the rest').toBe(true)
-    expect(box.y + box.height, 'it opens above its press').toBeLessThanOrEqual(press.y + 1)
-    expect(box.y, 'and stays inside the window').toBeGreaterThanOrEqual(0)
+    expect(await reachable(), 'the open list covers no drawn receipt’s press').toEqual([true, true, true])
+    expect(box.y, 'it opens below its press').toBeGreaterThanOrEqual(press.y + press.height - 1)
+    expect(box.y + box.height, 'and stays inside the window').toBeLessThanOrEqual(height + 1)
     expect((await settledBox(page.locator('.pricing-bar')))!.height, 'the bar keeps its height').toBe(bar.height)
   })
 }
@@ -2756,13 +2768,34 @@ test('send card: a sign-in that stops Fetch Orders on an older send closes the o
 /* THE SERVER OFFERS A COPY ON A RECEIPT IT READS AS `checked` TOO: a newer receipt of the same card
    can absorb a shortfall that its own copies cover. */
 test('send card: a checked receipt that still offers copies has its Take Back button', async ({ page }) => {
+  /* `offered` is the server's list of what the press would move. Past a receipt's own short rows,
+     those copies are another send's. */
+  const offered = (copies: number, sku = '8608459', name = 'Dunsparce') => [{ sku, name, copies }]
+  const oneShort = { export: 'live.csv', found: 2, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 2 }] }
   const sends = [
-    shortReceipt({ stamp: '20260924-150000' }),
-    checkedReceipt({ stamp: '20260924-110000', takeable: 2 }),
+    shortReceipt({ stamp: '20260924-150000', takeable: 3, check: oneShort, offered: offered(3) }),
+    shortReceipt({ stamp: '20260924-140000', check: oneShort, offered: offered(1) }),
+    checkedReceipt({ stamp: '20260924-110000', takeable: 2, offered: offered(2, '8608999', 'Yasuo, Unforgiven') }),
   ]
   await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
   await expect(page.getByRole('button', { name: /^Take 1 copy back$/i }), 'the short receipt is drawn').toBeVisible()
   await expect(page.getByRole('button', { name: /^Take 2 copies back$/i }), 'and the older checked one can be taken back').toBeVisible()
+
+  const checked = page.locator('.send-standing').filter({ hasText: 'An earlier send is live.' })
+  await expect(checked, 'a checked receipt says whose copies its press moves').toContainText('2 copies from another send are not at TCGplayer.')
+  const named = checked.getByRole('region', { name: 'Cards Short From Another Send' })
+  await expect(named.locator('.send-name'), 'and names the card').toHaveText(['Yasuo, Unforgiven'])
+  const figure = named.locator('.send-figure')
+  await expect(figure, 'with its copies').toHaveText('2 copies')
+  /* The muted ink is under 4.5:1 on a receipt's tint, so the figure takes the notice's own color. */
+  expect(await figure.evaluate((el) => getComputedStyle(el).color), 'the figure reads in the notice’s ink').toBe(
+    await figure.evaluate((el) => getComputedStyle(el.closest('.bn-notice-body')!).color),
+  )
+
+  const partly = page.locator('.send-short-check').filter({ has: page.getByRole('button', { name: /^Take 3 copies back$/i }) })
+  await expect(partly, 'a short receipt counts only what is past its own shortfall').toContainText('2 copies from another send are not at TCGplayer.')
+  const own = page.locator('.send-short-check').filter({ has: page.getByRole('button', { name: /^Take 1 copy back$/i }) })
+  await expect(own, 'control: a receipt that offers its own shortfall names no other send').not.toContainText('from another send')
 })
 
 test('send card: after Take Back the card says how many copies moved, and names each card not taken back on a row', async ({ page }) => {
@@ -2782,8 +2815,19 @@ test('send card: after Take Back the card says how many copies moved, and names 
   /* AND ONE CARD THAT ANOTHER SEND OFFERS FIRST: judged already, so no judgment is pending for it. */
   const offered = { sku: '8608999', name: 'Yasuo, Unforgiven', sent: 1, found: 0, offered_elsewhere: true }
   const taken = sendSummary({ ...short, takeable: 0, check: { export: 'live.csv', found: 0, expected: 13, missing: [...missing, offered] } })
+  /* A LATER READ: a newer receipt offers three of the held cards, and the one already marked as
+     another send's. */
+  let later = false
+  const offering = shortReceipt({
+    stamp: '20260924-180000',
+    takeable: 4,
+    offered: [...missing.slice(0, 3), offered].map((row) => ({ sku: row.sku, name: row.name, copies: 1 })),
+  })
   const wire = await open(page, {
-    sends: (seen) => ({ ...SENDS_NONE, sends: [seen.some((r) => r.path.endsWith('/take-back')) ? taken : short] }),
+    sends: (seen) => ({
+      ...SENDS_NONE,
+      sends: later ? [offering, taken] : [seen.some((r) => r.path.endsWith('/take-back')) ? taken : short],
+    }),
   })
   /* FEWER THAN THE BUTTON NAMED: the server reads the figure again inside its write. */
   await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, async (route) => {
@@ -2799,15 +2843,23 @@ test('send card: after Take Back the card says how many copies moved, and names 
   const notice = page.locator('.send-took-back')
   await expect(notice, 'the screen says the number the server moved').toContainText(/\b2 copies back on the list/i)
   await expect(notice, 'and not the number the button named').not.toContainText(/\b4 copies\b/i)
-  await expect(notice.getByRole('list').first().getByRole('listitem'), 'one row a card, at most six, then the count of the rest').toHaveText([
-    ...held.slice(0, 6),
-    'and 2 more',
-  ])
-  await expect(notice, 'it says that some are not back yet').toContainText('Not taken back yet. Banchi offers Take Back again once it can tell.')
-  await expect(notice, 'a card another send offers is not told to wait').toContainText(
-    'Not taken back yet. Another send offers Take Back for this card first.',
+  const unjudged = notice.getByRole('region', { name: 'Cards Not Taken Back' }).getByRole('listitem')
+  const elsewhere = notice.getByRole('region', { name: 'Cards Another Send Offers' }).getByRole('listitem')
+  await expect(unjudged, 'every card is named, one row a card').toHaveText(held)
+  await expect(notice, 'it counts the cards that are not back yet').toContainText(
+    '8 cards are not taken back yet. Banchi offers Take Back for them again once it can tell.',
   )
-  await expect(notice.getByRole('list').nth(1).getByRole('listitem'), 'and it is named under that sentence').toHaveText([offered.name])
+  await expect(notice, 'a card another send offers is not told to wait').toContainText(
+    '1 more card is not taken back yet. Another send offers Take Back for it first.',
+  )
+  await expect(elsewhere, 'and it is named under that sentence').toHaveText([offered.name])
+  await expect(notice, 'and the notice warns while any card is left').toHaveClass(/\bbn-notice-warn\b/)
+
+  later = true
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(unjudged, 'a card that a send now offers leaves the answer').toHaveText(held.slice(3))
+  await expect(notice, 'and the count follows').toContainText('5 cards are not taken back yet.')
+  await expect(elsewhere, 'control: the card another send takes first stays').toHaveText([offered.name])
 })
 
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
@@ -3168,12 +3220,18 @@ test('an unconfirmed send the check found whole still names the upload that may 
    list again, so the old upload published by hand, or the old file uploaded, would list them
    twice. The round-3 card drew no taken-back receipt at all, so the warning went at the one
    moment it matters most. It stays until the owner dismisses it. */
-for (const [kind, warning, said] of [
-  ['send', 'staged', 'may still wait in TCGplayer’s Staged list. Do not publish it there.'],
-  ['download', 'old_file', 'Do not upload the file written at'],
+for (const [kind, warning, said, folded] of [
+  ['send', 'staged', ['may still wait in TCGplayer’s Staged list. Do not publish it there.'], 'Do not publish the upload.'],
+  ['download', 'old_file', ['Do not upload the file written at'], 'Do not upload the old file.'],
+  [
+    'download',
+    'staged',
+    ['Do not upload the file written at', 'If it still waits in TCGplayer’s Staged list, do not publish it there.'],
+    'Do not upload or publish the file.',
+  ],
 ] as const) {
-  test(`a taken-back ${kind} keeps its warning until the owner dismisses it`, async ({ page }) => {
-    const staged = kind === 'send' ? { stage: 'publish', upload_id: 'u-1', staged: true, file: 'import.csv', at: '2026-09-24T12:00:05+00:00' } : null
+  test(`a taken-back ${kind} with a ${warning} warning keeps it until the owner dismisses it`, async ({ page }) => {
+    const staged = warning === 'staged' ? { stage: 'publish', upload_id: 'u-1', staged: true, file: 'import.csv', at: '2026-09-24T12:00:05+00:00' } : null
     const short = sendSummary({
       kind,
       state: 'short',
@@ -3196,14 +3254,19 @@ for (const [kind, warning, said] of [
     await expect.poll(() => wire.filter((r) => r.path.endsWith('/take-back')).length).toBe(1)
     const warned = page.locator('.send-taken-back')
     await expect(warned).toContainText('Copies taken back at')
-    await expect(warned).toContainText(said)
+    for (const words of said) await expect(warned).toContainText(words)
+    await expect(warned.locator('.send-fold-line'), 'the folded line names each danger').toHaveText(folded)
     await warned.getByRole('button', { name: 'Dismiss' }).click()
     await expect.poll(() => wire.filter((r) => r.path.endsWith('/dismiss')).length).toBe(1)
     await expect(page.locator('.send-taken-back')).toHaveCount(0)
   })
 }
 
-test('a Take back that fails says so, and never offers a retry that would send', async ({ page }) => {
+for (const [code, title] of [
+  [null, 'Banchi could not take these copies back.'],
+  ['already_taken_back', 'These copies are already back.'],
+  ['partly_taken_back', 'Some of these copies are already back.'],
+] as const) test(`a Take back that fails ${code === null ? 'with no answer' : `as ${code}`} says so, and never offers a retry that would send`, async ({ page }) => {
   /* THE ROUND-3 CARD PUT A FAILED TAKE BACK IN THE PRESS'S OWN FAILURE LINE: it read "the copies
      are back on the list", and a network failure there offered "Try again", which sends. */
   const short = sendSummary({
@@ -3213,10 +3276,14 @@ test('a Take back that fails says so, and never offers a retry that would send',
     check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
   })
   const wire = await open(page, { sends: () => ({ ...SENDS_NONE, sends: [short] }) })
-  await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, (route) => route.abort())
+  await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, (route) =>
+    code === null
+      ? route.abort()
+      : route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code, message: 'Nothing changed.' } }) }),
+  )
   await page.locator('.send-short-check').getByRole('button', { name: /^Take 3 copies back$/i }).click()
   const failed = page.locator('.send-undo-failure')
-  await expect(failed).toContainText('Banchi could not take these copies back.')
+  await expect(failed).toContainText(title)
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
   await expect(page.locator('.send-card')).not.toContainText('the copies are back on the list')
   expect(sendPosts(wire)).toHaveLength(0)
