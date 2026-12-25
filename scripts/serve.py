@@ -195,6 +195,11 @@ DIST_PREV = "app/dist.prev"
 # survive a failed swap and claim a build that is not there.
 BUILD_STAMP = ".built"
 
+# The stamp is also the build's NAME. A build carries it in its own page, under this meta name, and the
+# server sends it on every answer (`server/capture_server.py` `build_name`): an open tab that reads
+# another name than its own page's offers a reload (`app/src/server.ts` `onNewerBuild`).
+BUILD_META = "banchi-build"
+
 # THIS SUPERVISOR'S OWN RECEIPT FOR WHAT IT INSTALLED: the sha256 of the `package-lock.json`
 # that `npm ci` last ran against, written inside `node_modules` so it is removed with it.
 #
@@ -817,6 +822,12 @@ def _run_build_step(argv: list[str], root: Path, label: str,
     return (finished.returncode, first)
 
 
+def name_page(page: Path, stamp: int) -> None:
+    """Write the build's name into the built page. A page with no `</head>` is left as it is."""
+    tag = f'<meta name="{BUILD_META}" content="{stamp}">'.encode()
+    page.write_bytes(page.read_bytes().replace(b"</head>", tag + b"</head>", 1))
+
+
 def build_app(root: Path = REPO_ROOT) -> bool:
     """Compile the app into `dist/`, atomically. True if `dist/` now holds a current build.
 
@@ -869,6 +880,8 @@ def build_app(root: Path = REPO_ROOT) -> bool:
         write_build_verdict("fail", first or f"vite build exited {code}", root)
         return app_built(root)
 
+    with contextlib.suppress(OSError):
+        name_page(nxt / "index.html", stamp)
     with contextlib.suppress(OSError):
         (nxt / BUILD_STAMP).write_text(f"{stamp}\n", "utf-8")
     try:

@@ -51,6 +51,7 @@ import type { MotionControls, MotionDiagnostics, MotionPhase } from './motion'
 import { MotionTrace } from './trace'
 import { DEFAULT_PARAMS } from './motion'
 import { useCamera, CameraRefusal, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
+import { useHoldUnsavedWork } from './useLeaveWarning'
 import {
   forgetCaptureSetup,
   forgetSectionPick,
@@ -1528,6 +1529,8 @@ export function CaptureScreen() {
   const [noteDraft, setNoteDraft] = useState('')
   const [noteBusy, setNoteBusy] = useState(false)
   const [noteSaved, setNoteSaved] = useState<(Note & { done: boolean }) | null>(null)
+  /* What the last Save note stored, and for which card: a draft that differs from it is not saved. */
+  const [noteKept, setNoteKept] = useState<{ readonly key: string; readonly text: string } | null>(null)
 
   // The server's own high-water mark per box, from GET /status. Display only — the docstring
   // on `Inventory.next_index` says so, and the allocator takes no index for exactly that
@@ -4256,6 +4259,7 @@ export function CaptureScreen() {
         await updateCard(cardAim(target.card), {
           note: trimmed === '' ? null : trimmed,
         })
+        setNoteKept({ key: target.card.key, text: trimmed })
         setNoteSaved({
           done: true,
           code: null,
@@ -4284,6 +4288,11 @@ export function CaptureScreen() {
     setNoteDraft('')
     setNoteSaved(null)
   }, [lastKey])
+
+  /* A HELD PHOTO AND A TYPED NOTE LIVE IN THIS SCREEN ALONE, so a reload would lose them: the page asks
+   * first. A save that is out holds the page by itself (`server.ts` `request`). */
+  const noteStored = noteKept !== null && noteKept.key === lastKey ? noteKept.text : ''
+  useHoldUnsavedWork(heldView.length > 0 || noteDraft.trim() !== noteStored)
 
   const canCapture =
     halt === null &&

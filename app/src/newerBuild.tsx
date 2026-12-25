@@ -1,0 +1,44 @@
+/* app/src/newerBuild.tsx: the one home of the offer of a newer build (D138, D313).
+ *
+ * The server serves another build than this page was made from (`server.ts` `onNewerBuild`), so one toast
+ * stands with a Reload press, until it is pressed or closed. It is offered once for one build, nothing else
+ * on screen moves, and nothing reloads by itself. While something is not saved the page holds unload
+ * (`useLeaveWarning.ts`), so the press asks first, as every other way out of the page does. */
+import { useEffect } from 'react'
+import { ToastLine, ToastPress, toast, toastStands } from './kit/toast'
+import { onNewerBuild } from './server'
+import { useUnsavedWork } from './useLeaveWarning'
+
+/** The build last offered, and its toast. Kept past a remount of the shell, so a closed offer stays closed. */
+let offered: string | null = null
+let offer: number | null = null
+
+/** The line says so while something waits on the person. Both states sit in one box, so the press does not move. */
+function OfferLine() {
+  const waits = useUnsavedWork()
+  const press = <ToastPress onPress={() => window.location.reload()}>Reload</ToastPress>
+  return (
+    <div className="build-offer">
+      <ToastLine
+        current={waits ? 'unsaved' : 'ready'}
+        states={{
+          ready: { text: 'This page still runs the old one.', press },
+          unsaved: { tone: 'warn', icon: 'alert', text: 'Not saved yet. Reload asks first.', press },
+        }}
+      />
+    </div>
+  )
+}
+
+function say(served: string): void {
+  if (served === offered) return
+  offered = served
+  /* An offer still standing covers a later build: Reload takes the newest one. */
+  if (offer !== null && toastStands(offer)) return
+  offer = toast({ kind: 'status', icon: 'refresh', title: 'A newer Banchi is ready', ttlMs: 0, keep: true, extra: <OfferLine /> })
+}
+
+/** The shell's own: the screen that has no toast stack offers nothing. */
+export function useNewerBuildOffer(enabled: boolean): void {
+  useEffect(() => (enabled ? onNewerBuild(say) : undefined), [enabled])
+}

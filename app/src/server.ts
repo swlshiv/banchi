@@ -129,6 +129,7 @@ import type {
   SessionSaved,
   SessionStatus,
 } from './types'
+import { holdUnload } from './useLeaveWarning'
 
 /* The only module in this app that talks to the capture server.
  *
@@ -950,6 +951,33 @@ export function onServerBoot(listener: BootListener): () => void {
   }
 }
 
+/* WHICH BUILD IS SERVED, beside the boot header (D138). A built page carries the name it was made from
+ * (`scripts/serve.py` `name_page`), and the server names the one it serves now. They differ once the app was
+ * rebuilt under an open tab, with or without a restart. A dev page, the public demo and an older server
+ * name nothing, and then nothing is said. Nothing here reloads. */
+type BuildListener = (served: string) => void
+const buildListeners = new Set<BuildListener>()
+/** The newest served name that is not this page's own. */
+let newerBuild: string | null = null
+
+/** Hears each newer build once, and at once the one already seen. */
+export function onNewerBuild(listener: BuildListener): () => void {
+  buildListeners.add(listener)
+  if (newerBuild !== null) listener(newerBuild)
+  return () => {
+    buildListeners.delete(listener)
+  }
+}
+
+function noteBuild(response: Response): void {
+  const served = response.headers.get('X-Banchi-Build')
+  if (served === null || served === '' || served === newerBuild || typeof document === 'undefined') return
+  const own = document.querySelector<HTMLMetaElement>('meta[name="banchi-build"]')?.content
+  if (own === undefined || own === '' || own === served) return
+  newerBuild = served
+  for (const listener of buildListeners) listener(served)
+}
+
 function noteBoot(response: Response): void {
   const seen = response.headers.get('X-Banchi-Boot')
   /* A server that does not send it says nothing. Absent means either a server predating the header
@@ -1091,7 +1119,10 @@ function request(path: string, init?: RequestInit, reads = false, asFile = false
     }
     ended()
     writesOut += 1
+    /* The page asks before it unloads while a write is out: a reload would drop the request. */
+    const release = holdUnload()
     return send(path, init).finally(() => {
+      release()
       writesOut -= 1
       ended()
     })
@@ -1140,6 +1171,7 @@ async function send(path: string, init?: RequestInit, asFile = false): Promise<u
   try {
     response = await fetch(url, init)
     noteBoot(response)
+    noteBuild(response)
     noteReachable(true)
   } catch {
     /* A READ THE APP ITSELF ABORTED (the screen was left) IS NOT A SERVER FAULT: no probe, no
