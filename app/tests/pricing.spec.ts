@@ -2678,6 +2678,14 @@ test('an order Undo pressed on Pricing reads the row’s copies and the shipped 
   await page.route(/\/orders$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloadOf([shipped], [])) }),
   )
+  /* The buyer's walk, which the Orders screen asks for before it draws that buyer's panel. */
+  const counts = { stops: 0, boxes: 0, copies: 0, sections_considered: 0, sections_candidate: 0, exact: true, solve_ms: 0 }
+  await page.route(/\/orders\/walk-plan$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ cost: 'default', stops: [], shortfall: [], counts }) }),
+  )
+  await page.route(/\/inventory\/copies$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"cards": {}, "listings": {}}' }))
+  await page.route(/\/orders\/picks$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"orders": []}' }))
+  await page.route(/\/boxes(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"boxes": [], "facet_cells": []}' }))
   await page.route(/\/orders\/close$/, async (route) => {
     stoodDown = (route.request().postDataJSON() as { undo?: boolean }).undo !== true
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ closed: 1, still_open: 0, moved: 1 }) })
@@ -2685,7 +2693,7 @@ test('an order Undo pressed on Pricing reads the row’s copies and the shipped 
   const facts = page.locator('.pricing-row .pricing-where')
   await expect(facts, 'precondition: the order holds two copies').toContainText('2 bought, not pulled')
 
-  await page.evaluate(() => void (window.location.hash = '#/orders'))
+  await page.evaluate(() => void (window.location.hash = '#/orders?pullable=0'))
   await showDoneOnly(page)
   await page.locator('.orders-index-row').first().click()
   await page.locator('main.orders .orders-manage').first().click()
