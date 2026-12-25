@@ -1098,6 +1098,8 @@ for (const run of [
   /* With nothing spent, only a run with no batch and every card answered before it says "cached". */
   { name: 'every card was answered before it', sent: 0, before: 5, said: '5 cards already answered', money: 'Nothing spent — every card was already cached' },
   { name: 'no card was answered before it', sent: 5, before: 0, said: '5 cards read', money: 'Nothing spent' },
+  /* No batch is on record, but the run submitted cards, so not every card was cached. */
+  { name: 'it submitted cards beside answered ones and no batch went out', sent: 2, before: 3, said: '2 cards sent to be read, 3 already answered', money: 'Nothing spent' },
   /* Three cards: one answered before, and one of the two the run was over was never sent. */
   { name: 'one card was answered before it and one was never sent', sent: 2, batched: 1, before: 1, said: '1 card sent to be read, 1 already answered' },
   { name: 'the free reader matched cards and one was answered before it', sent: 4, matched: 4, before: 1, said: '4 cards matched free, 1 already answered' },
@@ -2343,8 +2345,8 @@ test('a box the send could not start is named, not swallowed', async ({ page }) 
 const CUT_OFF = { phase: 'identify', collected: false, batch_ids: ['msgbatch_x'], live: false, pid: null, usage: {} }
 
 /* `press` is the line right after the Collect press, and `later` the one on a later visit. A collect that saved no
- * answer names none as saved or cached, and says what to press. */
-for (const { saved, left, over, press, later } of [
+ * answer names none as saved or cached, and says what to press while a card still waits. */
+for (const { saved, left, over, press, later, named = '' } of [
   {
     saved: 1,
     left: 1,
@@ -2374,7 +2376,25 @@ for (const { saved, left, over, press, later } of [
     press: 'No answer came back for this card. Nothing new was sent. 1 card of this run was not read and went back to waiting. Press Identify to read what still waits.',
     later: 'No answer came back for this card. 1 card of this run was not read and went back to waiting. Press Identify to read what still waits.',
   },
-]) test(`a run sent and not collected offers Collect, which never presses a new read, ${left} left unread${saved === 0 ? ', none answered' : ''}`, async ({ page }) => {
+  /* Output tokens show that an answer did come back, and none of it was saved. */
+  {
+    saved: 0,
+    left: 1,
+    named: ', the answer not usable',
+    over: { usage: { cost_usd: 0.01, output_tokens: 40 }, batched: 1 },
+    press: 'No usable answer came back for this card. Nothing new was sent. 1 card of this run was not read and went back to waiting. Press Identify to read what still waits.',
+    later: 'No usable answer came back for this card. 1 card of this run was not read and went back to waiting. Press Identify to read what still waits.',
+  },
+  /* A later read took the run's cards, so no press is named. */
+  {
+    saved: 0,
+    left: 2,
+    named: ', none still waiting',
+    over: { usage: { cost_usd: 0 }, to_identify: [] },
+    press: 'No answer came back for these cards. Nothing new was sent. 2 cards of this run were not read and went back to waiting. None of this run’s cards waits for a read now.',
+    later: 'No answer came back for these cards. 2 cards of this run were not read and went back to waiting. None of this run’s cards waits for a read now.',
+  },
+]) test(`a run sent and not collected offers Collect, which never presses a new read, ${left} left unread${saved === 0 ? ', none answered' : ''}${named}`, async ({ page }) => {
   const wire = await open(page, { runs: [runRow(CUT_OFF)], detail: CUT_OFF })
   const asked: string[] = []
   await page.route(/\/pipeline\/runs\/[^/]+\/collect$/, (route) => {
@@ -2392,7 +2412,9 @@ for (const { saved, left, over, press, later } of [
     await expect.soft(panel.getByText(/(is|are) saved/).filter({ visible: true })).toHaveCount(0)
     await expect.soft(panel.getByText('Answers saved', { exact: true }).filter({ visible: true })).toHaveCount(0)
     await expect.soft(panel.getByText(/already cached/).filter({ visible: true })).toHaveCount(0)
-    await expect.soft(panel.locator('.runs-kv-row').getByText('Nothing spent', { exact: true }).filter({ visible: true })).toHaveCount(1)
+    if (((over as { usage?: { cost_usd: number } }).usage?.cost_usd ?? 0) === 0) {
+      await expect.soft(panel.locator('.runs-kv-row').getByText('Nothing spent', { exact: true }).filter({ visible: true })).toHaveCount(1)
+    }
   }
   await openRun(page)
   const panel = page.locator('.runs-detail-panel')
