@@ -3386,6 +3386,145 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
     _check_shipped_order_statements(checks)
     _check_shipped_order_old_send(checks, cards)
     _check_shipped_order_taken_back(checks, cards)
+    _check_copy_gone_and_shipped(checks, cards)
+    _check_orders_after_the_reading(checks)
+    _check_shipped_order_filled_by_hand(checks, cards)
+
+
+def _check_copy_gone_and_shipped(checks: Checks, cards) -> None:
+    """A copy that left the shelf without a mark as sold is not taken off a second time as shipped."""
+    shipped = "Shipped - In Transit"
+    #        label, how one sent copy left, live, copies offered back
+    rows = (
+        ("control: marked sold", "mark", 2, 1),
+        ("retired in place of the mark", "retire", 2, 1),
+        ("control: retired, every other copy live", "retire", 3, 0),
+    )
+    for label, how, live, takeable in rows:
+        with _case(checks, f"gone and shipped: {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            _open_order(ARTICUNO_SKU, 1, "O-GONE", _from_press(stamp, 0), shipped)
+            if how == "mark":
+                capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+            else:
+                capture_server.do_retire(3, 1, {"reason": "damaged", "cid": cid_at(3, 1)})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+            send_routes.do_live_check({})
+            checks.equal(
+                _banner_send(stamp)["takeable"], takeable,
+                f"ONE COPY IS TAKEN OFF ONCE ({label}): a copy missing at TCGplayer is offered back",
+            )
+
+    # THE COPY LEFT BEFORE THE PRESS, and the order cannot be shown to be older than the press.
+    #        label, the order's date ("day" is the press's own, with no time), one card retired before, offered back
+    rows = (
+        ("control: no date, no card gone before", None, False, 0),
+        ("no date", None, True, 1),
+        ("control: a date and no time, no card gone before", "day", False, 0),
+        ("a date and no time", "day", True, 1),
+    )
+    for label, placed, gone, takeable in rows:
+        with _case(checks, f"gone before the send: {label}"), send_portal() as portal, synced_home():
+            if gone:
+                seam_run(checks, [(4, 1, "Articuno", "161", None)])
+                with Store().write() as snapshot:
+                    snapshot.inventory.cards[master.position_key(4, 1)].sku = ARTICUNO_SKU
+                capture_server.do_retire(4, 1, {"reason": "damaged", "cid": cid_at(4, 1)})
+            stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 3)), {ARTICUNO_SKU: 0})
+            if gone:
+                with Store().write() as snapshot:
+                    snapshot.inventory.cards[master.position_key(4, 1)].state_at = _from_press(stamp, -3600)
+            day = clock.central_day(clock.parse(_from_press(stamp, 0))).isoformat()
+            _open_order(ARTICUNO_SKU, 1, "O-UNTIMED", day if placed == "day" else None, shipped)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            send_routes.do_live_check({})
+            checks.equal(
+                _banner_send(stamp)["takeable"], takeable,
+                f"A COPY GONE BEFORE THE SEND IS NOT TAKEN OFF AGAIN ({label}): copies offered back",
+            )
+
+    with _case(checks, "gone and shipped: marked sold, then its box deleted"), send_portal() as portal, synced_home():
+        split = [(3, 1, "Articuno", "161", None)] + [(4, i, "Articuno", "161", None) for i in range(1, 4)]
+        stamp = _press_and_age(checks, portal, split, {ARTICUNO_SKU: 0})
+        _open_order(ARTICUNO_SKU, 1, "O-BURIED", _from_press(stamp, 0), shipped)
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        capture_server.do_delete_box(3)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["takeable"], summary.get("sold_unpulled") or 0),
+            (1, 0),
+            "A SALE WHOSE BOX WAS DELETED IS TAKEN OFF ONCE: the missing copy is offered back, "
+            "and no order is named as not pulled",
+        )
+
+
+def _check_orders_after_the_reading(checks: Checks) -> None:
+    """An order placed after TCGplayer was read cannot be why that reading showed a copy short.
+
+    Two copies are sent and one shows live, so one is missing."""
+    cards = _articuno_cards(range(1, 3))
+    #        label, status, pulled here
+    kinds = (
+        ("shipped and not pulled", "Shipped - In Transit", False),
+        ("open", "Pending", False),
+        ("pulled", "Ready to Ship", True),
+    )
+    for label, status, pulled in kinds:
+        #                  when, offered back
+        for when, takeable in (("before the reading", 0), ("after the reading", 1)):
+            name = f"order {label}, placed {when}"
+            with _case(checks, name), send_portal() as portal, synced_home():
+                stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+                portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+                send_routes.do_live_check({})
+                checks.equal(_banner_send(stamp)["takeable"], 1, f"PRECONDITION ({name}): one copy is missing")
+                read = clock.parse(send_routes._read(send_routes.sends_dir() / stamp)["checked_at"])
+                placed = _from_press(stamp, 0) if takeable == 0 else clock.iso(read + timedelta(seconds=60))
+                _open_order(ARTICUNO_SKU, 1, "O-WHEN", placed, status)
+                if pulled:
+                    with Store().write() as snapshot:
+                        snapshot.inventory.cards[master.position_key(3, 1)].capture_id = "pulled-when"
+                    capture_server.do_order_pull(
+                        {
+                            "source": "TCGplayer", "number": "O-WHEN", "sku": ARTICUNO_SKU,
+                            "targets": [{"box": 3, "index": 1, "cid": cid_at(3, 1)}],
+                        }
+                    )
+                summary = _banner_send(stamp)
+                checks.equal(
+                    summary["takeable"], takeable,
+                    f"ONLY AN ORDER PLACED BEFORE THE READING EXPLAINS A SHORTFALL ({name}): copies offered back",
+                )
+                if status.startswith("Shipped"):
+                    checks.equal(summary.get("sold_unpulled") or 0, 1, f"({name}) the copy is still named as not pulled")
+
+
+def _check_shipped_order_filled_by_hand(checks: Checks, cards) -> None:
+    """A line closed by hand, with no card marked sold, does not put its copy back on offer.
+
+    Four copies are sent and one shows live. One is in an order, so two are missing."""
+    #        label, status, the reason the press sends
+    rows = (
+        ("shipped, Already Sent", "Shipped - In Transit", "sold_separately"),
+        ("shipped, Shipped by Hand", "Shipped - In Transit", "off_system"),
+        ("open, Already Sent", "Pending", "sold_separately"),
+    )
+    for label, status, reason in rows:
+        with _case(checks, f"filled by hand: {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            _open_order(ARTICUNO_SKU, 1, "O-HAND", _from_press(stamp, 0), status)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            send_routes.do_live_check({})
+            checks.equal(_banner_send(stamp)["takeable"], 2, f"PRECONDITION ({label}): two copies are missing")
+            capture_server.do_order_fill(
+                {"source": "TCGplayer", "number": "O-HAND", "sku": ARTICUNO_SKU, "count": 1, "reason": reason}
+            )
+            checks.equal(
+                _banner_send(stamp)["takeable"], 2,
+                f"A HAND FILL OFFERS NO SOLD COPY BACK ({label}): copies offered back",
+            )
 
 
 def _check_shipped_order_taken_back(checks: Checks, cards) -> None:
@@ -3791,6 +3930,7 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
                 capture_server.do_order_ingest({"orders": found["orders"]})
         checks.equal(_banner_send(stamp)["takeable"], 1, "control: once every order is read, the copy is offered back")
 
+    _check_unreadable_held_order(checks)
 
     checks.note("SEND SNAPSHOT 6 — Take Back while one card of the send still waits on the orders")
     with _case(checks, "take back with one card held"), send_portal() as portal, isolated_home():
@@ -3900,6 +4040,86 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
         )
 
 
+def _check_unreadable_held_order(checks: Checks) -> None:
+    """An order the store already holds, which can no longer be read, holds only the cards it lists.
+
+    Three Articuno are sent and none shows live. The held order's status moves, so the next fetch
+    reads it again and fails on it."""
+    checks.note("SEND SNAPSHOT 6 — a held order that cannot be read again")
+    #        label, the SKU the held order lists, whether the Articuno copies are held
+    rows = (
+        ("control: it lists this card", ARTICUNO_SKU, True),
+        ("it lists another card", DUNSPARCE_SKU, False),
+    )
+    for label, sku, held in rows:
+        window = portal_window(["Ready to Ship"])
+        number = window[0]["orderNumber"]
+        lines = {"products": [{"skuId": int(sku), "quantity": 1, "name": "A card", "unitPrice": 1.0}]}
+        with _case(checks, f"unreadable held order: {label}"), send_portal() as portal, isolated_home():
+            # THE ORDER PORTAL AND THE SEND PORTAL both answer `urlopen`, so it is open for the fetches alone.
+            with order_portal(window) as canned:
+                canned.faults = {number: lines}
+                found = capture_server.do_order_fetch({"all_statuses": True, "skip_known": True})
+                capture_server.do_order_ingest({"orders": found["orders"]})
+            stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 4)), {ARTICUNO_SKU: 0})
+            with _patched(order_store, "now", lambda: "2000-01-01T00:00:00.000+00:00"):
+                _complete_sync()
+            send_routes.do_live_check({})
+            checks.equal(_banner_send(stamp)["takeable"], 0, f"PRECONDITION ({label}): the old sync holds the copies")
+            window[0]["orderStatus"] = "Shipped - In Transit"
+            with order_portal(window) as canned, \
+                    _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
+                canned.faults = {number: {"products": []}}
+                again = capture_server.do_order_fetch({"all_statuses": True, "skip_known": True})
+            checks.equal(
+                [row["number"] for row in again["unread"]], [number], f"PRECONDITION ({label}): the order is unread"
+            )
+            takeable = _banner_send(stamp)["takeable"]
+            if held:
+                checks.equal(takeable, 0, f"AN UNREADABLE ORDER HOLDS ITS OWN CARD ({label}): copies offered back")
+            else:
+                checks.ok(takeable > 0, f"AN UNREADABLE ORDER HOLDS NO OTHER CARD ({label}): copies offered back")
+
+
+def _check_checked_release_fails(checks: Checks) -> None:
+    """A check whose release of the send claim fails once leaves no live claim after the next check."""
+    with _case(checks, "the release after a check fails"), send_portal() as portal, synced_home():
+        # ONLY A SEND NOT CONFIRMED STILL HOLDS ITS CLAIM at the check: a confirmed one released it.
+        portal["published_then_5xx"] = True
+        run_dir, _ = seam_run(checks, [(3, 1, "Articuno", "161", None)])
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        attempt(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+        stamp = send_routes.do_sends()["sends"][0]["stamp"]
+        _age_receipt(stamp)
+        checks.equal(
+            getattr(Store().read().send_claims.get(stamp), "state", None) == "released", False,
+            "PRECONDITION: the unconfirmed send holds its claim",
+        )
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        claims = type(Store().read().send_claims)
+        real = claims.release
+        failed: List[str] = []
+
+        def release(self, key, by, *args, **kwargs):
+            if by == "checked" and not failed:
+                failed.append(key)
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(self, key, by, *args, **kwargs)
+
+        with _patched(claims, "release", release):
+            try:
+                send_routes.do_live_check({})
+            except OSError:  # the disk error is the stop itself
+                pass
+        checks.equal(failed, [stamp], "PRECONDITION: the first check's release failed")
+        send_routes.do_live_check({})
+        checks.equal(
+            getattr(Store().read().send_claims.get(stamp), "state", None),
+            "released",
+            "A RELEASE THAT FAILED IS MADE BY THE NEXT CHECK: the send keeps no live claim",
+        )
+
+
 def check_send_snapshot_short_rechecked(checks: Checks) -> None:
     """Snapshot case 7 (R-S3): a short send is re-checked after the next wait, with no press.
 
@@ -3924,6 +4144,7 @@ def check_send_snapshot_short_rechecked(checks: Checks) -> None:
                 "checked",
                 "A SHORT SEND IS RE-CHECKED: the copy that landed late is found",
             )
+    _check_checked_release_fails(checks)
 
 
 def check_send_one_rise(checks: Checks) -> None:
