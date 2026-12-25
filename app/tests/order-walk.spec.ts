@@ -4870,11 +4870,12 @@ test('a sale that closes one of a buyer’s orders keeps the card strip, the sol
       ],
       sold,
     )
+  /* The server lists no sold copy, in the plan or the on-hand read. */
+  const unsold = () => walkPlanOf(all.stops.filter((stop) => !sold.has(stop.takes[0]!.sku)))
   await open(page, {
-    /* The server lists no sold copy. */
-    plan: () => walkPlanOf(all.stops.filter((stop) => !sold.has(stop.takes[0]!.sku))),
+    plan: unsold,
     orders,
-    cards: groupedCards(all),
+    cards: () => groupedCards(unsold()),
     onPull: (body) => {
       for (const target of (body as { targets: PullTarget[] }).targets) sold.add(skuOf[target.index]!)
     },
@@ -4882,30 +4883,31 @@ test('a sale that closes one of a buyer’s orders keeps the card strip, the sol
   const hide = page.locator('.orders-walk-tools').getByRole('button', { name: /^Picked/ })
   const folded = page.locator('.orders-walk-tools .bn-hidetoggle-count')
   const list = page.locator('.orders-walk-list')
+  const rowOf = (key: string) => page.locator(`${CURRENT_PICK} [data-copy-key="${key}"]`)
   const sell = async (name: string, key: string) => {
     await page.locator('.orders-walk-press', { hasText: name }).click()
-    const row = page.locator(`${CURRENT_PICK} [data-copy-key="${key}"]`)
-    await row.getByRole('button', { name: /^Mark Sold/ }).click()
-    await expect(row.getByRole('button', { name: /^Undo/ }), `control: ${name} is sold`).toBeEnabled()
-    return row
+    await rowOf(key).getByRole('button', { name: /^Mark Sold/ }).click()
   }
 
   /* Hide Picked folds at the press: sell Tricksy Tentacles with it off, then press it on. */
   if ((await hide.getAttribute('aria-pressed')) === 'true') await hide.click()
   await sell('Tricksy Tentacles', '5/40')
+  await expect(walkLines(page).filter({ hasText: 'Tricksy Tentacles' }), 'control: Tricksy Tentacles is picked').toContainText('Picked')
   await hide.click()
   await expect(folded, 'control: one picked line is folded').toHaveText('1')
   await expect(list, 'control: the folded line is off the list').not.toContainText('Tricksy Tentacles')
   await expect(page.locator(STRIP_CARD), 'control: the strip draws the three cards').toHaveCount(3)
 
   const replanned = page.waitForResponse(/\/orders\/walk-plan$/)
-  const row = await sell('Volcanion', '3/21')
+  await sell('Volcanion', '3/21')
   await (await replanned).finished()
   await afterPaint(page)
 
   await expect.soft(page.locator(STRIP_CARD), 'the strip keeps its three cards').toHaveCount(3)
   await expect.soft(folded, 'the picked line stays folded').toHaveText('1')
   await expect.soft(list, 'the folded line stays off the list').not.toContainText('Tricksy Tentacles')
-  await expect.soft(walkLines(page).filter({ hasText: 'Volcanion' }), 'the sold line stays on the list').toHaveCount(1)
-  await expect.soft(row.getByRole('button', { name: /^Undo/ }), 'the card pane keeps the sold row and its Undo').toBeEnabled()
+  await expect(walkLines(page).filter({ hasText: 'Volcanion' }), 'the sold line stays on the list').toHaveCount(1)
+  /* The sale filled its line, so the walk has stepped to the next card: go back to it. */
+  await page.locator('.orders-walk-press', { hasText: 'Volcanion' }).click()
+  await expect(rowOf('3/21').getByRole('button', { name: /^Undo/ }), 'the card pane keeps the sold row and its Undo').toBeEnabled()
 })
