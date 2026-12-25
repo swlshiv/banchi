@@ -5666,7 +5666,7 @@ export function CaptureScreen() {
   const lastPhoto =
     last === undefined
       ? undefined
-      : photoOrTaken(last.card.box, last.card.index, last.card, slotNonce(last.card.box, last.card.index))
+      : photoOrTaken(last.card.box, last.card.index, last.card, slotNonce(last.card.box, last.card.index), 960)
 
   const boxName = box === null ? null : (boxRecords.find((record) => record.box === box)?.name ?? null)
 
