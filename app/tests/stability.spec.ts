@@ -32,7 +32,7 @@ const BUDGET = 0.01
 
 /** A store with priced holdings, so the shelf draws its figure and spark. The shell's default
  *  answers "nothing priced", which is a thinner frame than a real store's. */
-async function pricedShelf(page: Page, { recentLeftOff = false } = {}): Promise<void> {
+async function pricedShelf(page: Page, { earlyLeftOff = false, recentLeftOff = false } = {}): Promise<void> {
   await page.route(/\/pipeline\/holdings-value(\?|$)/, (route) =>
     route.fulfill({
       status: 200,
@@ -45,6 +45,8 @@ async function pricedShelf(page: Page, { recentLeftOff = false } = {}): Promise<
         on_hand_names: 10,
         headline: { value: '120.00', priced_names: 9, oldest: '2026-08-01' },
         totals: [
+          /* A first reading that priced under half as many cards is left off the line too. */
+          ...(earlyLeftOff ? [{ start: '2026-07-01', value: '20.00', priced_names: 2, unpriced_names: 8, gap_before: false }] : []),
           { start: '2026-08-01', value: '100.00', priced_names: 8, unpriced_names: 2, gap_before: false },
           { start: '2026-09-01', value: '120.00', priced_names: 9, unpriced_names: 1, gap_before: false },
           /* A newest sweep that priced only some cards is left off the line, and the shelf says so. */
@@ -1386,12 +1388,18 @@ test('L2 shell: a Sales podium thumbnail arriving moves nothing (S18)', async ({
   expect(sumOf(moved), describeShifts(moved)).toBe(0)
 })
 
-for (const width of [1440, 820]) {
-  test(`held frame: the Sales shelf with one recent reading left off moves nothing when it lands, at ${width}`, async ({ page }) => {
+/* The shelf says two notes on readings left off, one or none, and ends at the same place in each. */
+const LEFT_OFF = [
+  { name: 'one recent reading', seed: { recentLeftOff: true }, says: ['1 recent reading left off'] },
+  { name: 'no reading', seed: {}, says: [] },
+  { name: 'one early and one recent reading', seed: { earlyLeftOff: true, recentLeftOff: true }, says: ['1 early reading left off', '1 recent reading left off'] },
+]
+for (const state of LEFT_OFF) for (const width of [1440, 820]) {
+  test(`held frame: the Sales shelf with ${state.name} left off moves nothing when it lands, at ${width}`, async ({ page }) => {
     let release!: () => void
     const held = new Promise<void>((done) => (release = done))
     await oneSale(page)
-    await pricedShelf(page, { recentLeftOff: true })
+    await pricedShelf(page, state.seed)
     await page.route(/\/pipeline\/holdings-value(\?|$)/, async (route) => {
       await held
       await route.fallback()
@@ -1399,23 +1407,31 @@ for (const width of [1440, 820]) {
     await setViewport(page, { width, height: 1000 })
     await page.goto(screen('revenue'))
     const shelf = page.locator('.revenue-shelf')
-    /* How far down the shelf its last note ends: everything under the shelf sits below that. */
-    const end = async (note: Locator) => {
-      const last = (await note.boundingBox())!
-      return last.y + last.height - (await shelf.boundingBox())!.y
-    }
-    const hold = shelf.locator('.revenue-shelf-hold > :last-child')
-    await expect(hold, 'the shelf read is still out').toBeAttached()
+    /* The shelf's own height, and how far down it its lowest content ends: a shelf stretched by
+       its row keeps the first while the second moves. */
+    const size = () =>
+      shelf.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const ends = Array.from(el.querySelectorAll('*'), (child) => child.getBoundingClientRect())
+          .filter((r) => r.height > 0)
+          .map((r) => r.bottom - box.top)
+        return { height: box.height, end: Math.max(...ends) }
+      })
+    const hold = shelf.locator('.revenue-shelf-hold')
+    await expect(hold, 'the shelf read is still out').toHaveCount(1)
     await expect(page.locator('.revenue-podium .revenue-tile').first()).toBeVisible()
     await settleFonts(page)
     await settleMotion(page)
-    const before = await end(hold)
+    const before = await size()
     release()
-    await expect(shelf).toContainText('1 recent reading left off')
+    await expect(shelf).toContainText('2 sealed')
     await expect(hold).toHaveCount(0)
+    for (const says of state.says) await expect(shelf).toContainText(says)
+    if (state.says.length === 0) await expect(shelf).not.toContainText('left off')
     await afterPaint(page)
-    const after = await end(shelf.locator('.revenue-shelf-note', { hasText: /sealed$/ }))
-    expect(Math.abs(after - before), `the shelf's end moved from ${before} to ${after}px when the read landed`).toBeLessThan(1)
+    const after = await size()
+    expect(Math.abs(after.end - before.end), `the shelf's content ended at ${before.end}px loading and ${after.end}px loaded`).toBeLessThan(1)
+    expect(Math.abs(after.height - before.height), `the shelf was ${before.height}px tall loading and ${after.height}px loaded`).toBeLessThan(1)
   })
 }
 
