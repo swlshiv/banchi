@@ -579,7 +579,7 @@ test('the newest pull stays undoable well past the old twenty-second window', as
 
 /* -------------------------------------------------------------------------------------- 4 */
 
-test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold', async ({ page }) => {
+for (let rep = 0; rep < 12; rep++) test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold #' + rep, async ({ page }) => {
   const wire = await open(page)
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
 
@@ -599,6 +599,7 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
   /* THE OLDER RECEIPT REGAINS "NEWEST" ONCE IT IS THE ONLY ONE LEFT — a rank, and ranks are
      recomputed each time the set of receipts changes, exactly as a stack's own top does when
      the item above it is popped. */
+  await page.waitForTimeout(1500)
   await expect(rows.nth(0).getByRole('button', { name: 'Undo' })).toBeVisible()
 })
 
