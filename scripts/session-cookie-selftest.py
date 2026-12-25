@@ -61,7 +61,7 @@ loopback port. They import no route module, so a route that is not there fails a
   S4  a session the export host refuses answers 409 refused, writes nothing and records no time
   S5  several signed-in profiles answer 409 with a label and a folder each, and the picked folder is written
   S6  an unreadable Chrome folder never falls back to the clipboard
-  S7  a profile with no TCGplayer sign-in never falls back to the clipboard
+  S7  a profile with no TCGplayer sign-in never falls back to the clipboard; beside an unread cookie file it is not "no sign-in"
   S8  a Keychain refusal is named and never falls back to the clipboard
   S9  the clipboard press writes the copied header as copied
   S10 a clipboard with no TCGAuthTicket_Production is refused and writes nothing
@@ -1762,6 +1762,32 @@ def no_login_is_refused_without_a_clipboard_fallback() -> None:
             "with no profile signed in, the press offers no choice",
             f"status {status}, state {state_of(body)!r}, {offered(body)}",
         )
+
+    # The pressed profile is signed out and another's cookie file is broken.
+    with fixture(profiles=(PERSON_1, SHOP, SAME_NAME[0])) as ctx:
+        ctx.clipboard = CLIPBOARD_OK
+        (ctx.chrome / "Default" / "Network" / "Cookies").write_bytes(b"synthetic: not a database\n")
+        write_profile(ctx.chrome, *SHOP[:2], NO_LOGIN[2])
+        before = ctx.env.read_bytes()
+        with running(ctx) as port:
+            _, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Profile 2"})
+            ok(
+                state_of(body) == "profiles" and folders_of(body) == ["Profile 4"],
+                "beside an unread file, a readable signed-in profile is still offered",
+                f"state {state_of(body)!r}, {offered(body)}",
+            )
+            write_profile(ctx.chrome, *SAME_NAME[0][:2], NO_LOGIN[2])
+            status, body = call(ctx, port, "POST", "/session/save", payload={"profile": "Profile 2"})
+        said = str(error_of(body).get("message"))
+        ok(
+            status == 409 and error_of(body).get("code") == "no_chrome_login" and state_of(body) == "unreadable",
+            "with none to offer and a file unread, the signed-out press answers state unreadable, not no_login",
+            f"status {status}, code {error_of(body).get('code')!r}, state {state_of(body)!r}",
+        )
+        ok(not offered(body), "and offers no profile", f"{offered(body)}")
+        ok("cookie file could not be read" in said, "and its message names the unread cookie file", said)
+        ok(names_no_flag(said), "and the message names no terminal flag (signed out, unread)", said)
+        ok(ctx.clipboard_reads == 0 and ctx.env.read_bytes() == before, "and reads no clipboard and writes nothing", "")
 
 
 @case("S8")
