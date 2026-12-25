@@ -185,8 +185,6 @@ type MoveRefusal = { readonly kind: 'final' | 'pick' | 'wait'; readonly said: st
 const PICK_A_SECTION = 'Choose a section, then press Move.'
 const ALREADY_MOVED = 'This card was already moved. Press Cancel, then pick it where it is now.'
 const FINAL_MOVE: Readonly<Record<string, string>> = {
-  card_sold: 'This card is sold. Press Cancel. Undo the sale only if it was a mistake.',
-  card_retired: 'This card is retired. Press Cancel. Undo that only if it is in the box.',
   card_moved: ALREADY_MOVED,
   card_departed: ALREADY_MOVED,
   card_changed: 'This place holds a different card now. Press Cancel, then find it again.',
@@ -1003,15 +1001,15 @@ function InventoryWalk({
           },
         })
       } catch (err) {
-        if (!gotNoAnswer(err) && movingRef.current?.key === copy.key) {
-          setMoveRefused(moveRefusal(describeFailure(err), sectionLabel))
-          return
-        }
-        const how = LEFT_BY.get(code)
+        const how = LEFT_BY.get(refusalCode(err))
         if (how !== undefined) {
-          /* No section can take a card that left, so the dialog goes. */
+          /* No section can take a card that left, so the dialog goes, and the toast leads to the card. */
           setMoving(null)
           tellLeft(how, { key: copy.key, box: copy.place.box }, seat.cid, `This press did not move ${selected?.card.name ?? 'this card'}.`)
+          return
+        }
+        if (!gotNoAnswer(err) && movingRef.current?.key === copy.key) {
+          setMoveRefused(moveRefusal(describeFailure(err), sectionLabel))
           return
         }
         reportWrite(err, copy, selected?.card.name ?? null, unconfirmedCopyMove)

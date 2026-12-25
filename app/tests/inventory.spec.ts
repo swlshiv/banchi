@@ -6670,24 +6670,31 @@ test('UN-14 back — the row of a record that moved offers no Mark Sold, Retire 
 const soldMove = (place: string) =>
   refusedMove(409, 'card_sold', `${place} is sold, so it cannot be changed here. If the sale was a mistake, undo it first, then try again.`)
 
-test('a Move refused for a sale made elsewhere names no Undo the screen does not have', async ({ page }) => {
-  const { cards } = await openAimed(page)
-  await answerMoves(page, () => {
-    cards['2/6'] = card({ index: 6, at: 4, state: 'sold', name: 'Inteleon', sku: '8937373', section: 2, sectionStart: 4, sectionEnd: 5 })
-    return soldMove('ME01 commons, Section 2, Card 1')
-  })
-  await expandAll(page)
-  await page.locator('.browse-row', { hasText: 'Inteleon' }).click()
-  await moveToSpares(page)
+for (const [state, refused] of [
+  ['sold', soldMove('ME01 commons, Section 2, Card 1')],
+  ['retired', refusedMove(409, 'card_retired', 'ME01 commons, Section 2, Card 1 is retired, so it cannot be moved. If it is back in the box, undo the retirement first, then try again.')],
+] as const) {
+  test(`a Move of a card that was ${state} elsewhere closes the dialog, leads to the card, and names no Undo the screen does not have`, async ({ page }) => {
+    const { cards } = await openAimed(page)
+    await answerMoves(page, () => {
+      cards['2/6'] = card({ index: 6, at: 4, state, name: 'Inteleon', sku: '8937373', section: 2, sectionStart: 4, sectionEnd: 5 })
+      return refused
+    })
+    await expandAll(page)
+    await page.locator('.browse-row', { hasText: 'Inteleon' }).click()
+    await moveToSpares(page)
 
-  const told = standingToasts(page).filter({ hasText: /\bsold\b/i })
-  await expect(told, 'nothing says the card is sold').toBeVisible()
-  await expect(currentIdentity(page)).toHaveAttribute('data-departed', 'true')
-  await afterPaint(page)
-  if ((await page.getByRole('button', { name: /^Undo/ }).count()) === 0) {
-    await expect(told, 'the refusal says to undo a sale, and nothing on screen undoes it').not.toContainText(/\bundo\b/i)
-  }
-})
+    const told = standingToasts(page).filter({ hasText: `It is ${state}.` })
+    await expect(told, `nothing says the card is ${state}`).toBeVisible()
+    await expect(told.getByRole('button', { name: 'Show Card' }), 'the refusal offers no way to the card').toBeVisible()
+    await expect(page.getByRole('dialog', { name: /^Move/ }), 'the dialog stays open for a card that no section can take').toHaveCount(0)
+    await expect(currentIdentity(page)).toHaveAttribute('data-departed', 'true')
+    await afterPaint(page)
+    if ((await page.getByRole('button', { name: /^Undo/ }).count()) === 0) {
+      await expect(told, 'the refusal says to undo it, and nothing on screen undoes it').not.toContainText(/\bundo\b/i)
+    }
+  })
+}
 
 test('UN-14 back — a move’s Undo refused for a sale made elsewhere leads to the sold card', async ({ page }) => {
   const { cards, moved } = await movedWithNamedCard(page)
@@ -12528,15 +12535,14 @@ test('a sold card loses its review badge and its pane question without a reload'
 /* ux-wave1 A17. The Inventory box search writes its query into the address, so a reload restores
    what was typed. The case types a query, reads the hash, reloads, and reads the field again. */
 /* A REFUSED MOVE IS ANSWERED WHERE IT WAS PRESSED. The messages are `do_move_card`'s own refusals (`_aim_refusal`, `_move_one`,
-   `_refuse_being_read`, `_refuse_unmoved_photos`, and the demo's `demo_read_only`). A final one is refused on every further press, so Move goes off. A
+   `_refuse_being_read`, `_refuse_unmoved_photos`, and the demo's `demo_read_only`). A sold or a retired card closes the dialog: its case stands with
+   the Undo of a move. A final one is refused on every further press, so Move goes off. A
    paid run's hold ends by itself or, once its read has stopped, by a release on Runs, and one sentence is true of both. */
 const PLACE = 'ME01 commons, Section 1, Card 1'
 for (const [code, status, message, said, final] of [
   ['card_changed', 409, `${PLACE} holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.`, /different card/i, true],
   ['card_moved', 409, `${PLACE} was already moved to 7/41. Use the card at 7/41 instead.`, /moved/i, true],
   ['card_not_found', 404, 'No card at that place in ME01 commons. Nothing was changed. Reload the page and pick the card again.', /no card|not found|gone/i, true],
-  ['card_sold', 409, `${PLACE} is sold, so it cannot be moved. If the sale was a mistake, undo it first, then try again.`, /Undo the sale only if it was a mistake\./, true],
-  ['card_retired', 409, `${PLACE} is retired, so it cannot be moved. If it is back in the box, undo the retirement first, then try again.`, /Undo that only if it is in the box\./, true],
   ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, release the claim on Runs, then move it. Nothing was moved.`, /^A paid run holds this card\. Press Move once it ends or you release it on Runs\.$/, false],
   ['photos_not_moved', 409, 'Some photographs are still filed by box and card number, so removing or moving a card would give cards the wrong photograph. Run ./banchi cards photos --write in Terminal, in the app\'s folder, and follow what it says, then try again. Nothing was changed.', /^No card can move until the photos are moved once on the Mac\. .*Run it in Terminal on the Mac, then press Cancel and try again\.$/, true],
   ['demo_read_only', 409, 'Not in this demo.', /^Not in this demo\.$/, true],
