@@ -1492,7 +1492,7 @@ export function Fulfillment() {
    * box-scoped, and the candidate primitive. */
   /* A READ OLDER THAN A SALE'S ANSWER IS NEVER LAID OVER IT. It can land after the answer and before the draw that ends
    * it (`livePage`), with the sold card still on hand in it, and would take the newest receipt and its Undo away. The
-   * cards are read again instead: a press that sent nothing also counts as answered, and starts no read of its own. */
+   * cards are read again instead, since a press that sent nothing also counts as answered and may start no read. */
   useEffect(() => {
     let livePage = true
     const answered = writesAnswered(LINE)
@@ -1597,7 +1597,7 @@ export function Fulfillment() {
    * `keys` list by name (`keys_required`) rather than answering an empty plan. */
   useEffect(() => {
     let livePage = true
-    /* An answer that came while either call was out has put its own count on the plan (`noteOwed`): an older plan is not
+    /* A sale or an Undo answered while either call was out may have changed the plan (`noteOwed`): an older plan is not
      * laid over it. */
     const answered = writesAnswered(LINE)
     const overtaken = () => {
