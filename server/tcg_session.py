@@ -210,7 +210,7 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
             label = ", ".join(_label(p) for p in picked)
             raise SessionProblem(
                 "ambiguous_profile",
-                f"More than one Chrome profile has that name: {label}. Run again with --profile and a folder name.",
+                f"More than one Chrome profile has that name: {label}.",
                 exit_code=2,
                 choices=picked,
             )
@@ -250,7 +250,7 @@ def choose_profile(chrome_dir: Path, wanted: str = "", now: Optional[float] = No
         why = f"More than one Chrome profile holds a TCGplayer sign-in: {label}."
     else:
         return signed_in[0]
-    ways = "Run again with --profile NAME, or copy the store's header and run with --clipboard."
+    ways = ""
     raise SessionProblem("needs_profile", f"{why} {ways}", exit_code=2, choices=signed_in)
 
 

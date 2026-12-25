@@ -87,7 +87,7 @@ _STATES = {
     "needs_profile": "profiles",
     "unknown_profile": "profiles",
     "ambiguous_profile": "profiles",
-    "no_chrome_login": "no_login",
+    "no_chrome_login": "profiles",
     "keychain_refused": "keychain_refused",
     "keychain_unavailable": "keychain_refused",
 }
