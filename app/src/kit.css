@@ -386,7 +386,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 .bn-btn-danger { color: var(--bn-danger); }
 .bn-btn-danger:hover { background: var(--bn-danger-tint); }
 .bn-btn-danger-solid { color: var(--bn-on-accent); background: var(--bn-danger); box-shadow: none; }
-.bn-btn-danger-solid:hover { filter: brightness(1.08); }
+.bn-btn-danger-solid:hover { background: var(--bn-danger); filter: brightness(1.08); }
 .bn-btn-danger-solid .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); border-color: transparent; }
 
 /* The tinted primary: accent ink on the accent tint, no fill and no shadow. The one coloured
