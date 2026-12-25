@@ -338,11 +338,7 @@ The gate machinery and the tools around it: the pre-commit hook, the docs audit 
   - Decisions: `D18`
 - `scripts/harness-files.sh` — The `harness files` step of `.session-setup.json`: copies the main checkout's T1 replay cache into a worktree and links its image mirror.
   - Decisions: `D47`
-- `scripts/venv-files.py` — The `venv` step of `.session-setup.json`: gives a worktree a copy-on-write copy of the main checkout's `.venv`, pointed at the tree, and runs `make venv` where it cannot.
+- `scripts/venv-files.py` — The `venv` step of `.session-setup.json`: gives a worktree a copy-on-write copy of the main checkout's `.venv`, pointed at the tree, runs `make venv` where it cannot or where `requirements.txt` changed, and records the digest it installed.
   - Decisions: `D257`
-- `scripts/worktree-guard.sh` — The SessionStart hook: writes the launch config, syncs or reports on the main checkout, starts a worktree's shared setup, and prints its ports.
+- `scripts/worktree-guard.sh` — The SessionStart hook: writes the launch config, syncs or reports on the main checkout, starts the shared setup of a worktree or a cloud clone, and prints a worktree's ports.
   - Decisions: `D47`, `D43`, `D18`, `D261`, `D176`, `D158`, `D16`, `D42`, `D138`, `D257`
-- `scripts/worktree-provision-selftest.sh` — `make worktree-provision-selftest` — worktree-provision.sh's app/node_modules clone/install/staleness logic, proved against a throwaway two-tree fixture with a stubbed `npm` rather than a real network install.
-  - Decisions: `D257`, `D18`
-- `scripts/worktree-provision.sh` — The setup of a cloud session, called by worktree-guard.sh (above): the clone's app packages, and a worktree's cache, image link and app packages where the shared command is absent.
-  - Decisions: `D47`, `D18`, `D257`
