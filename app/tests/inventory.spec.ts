@@ -4916,16 +4916,22 @@ test('a product claim armed against the code game leaves with it, rather than ri
 
 // ---------------------------------------------------------------- the destructive controls
 
-test('the mid-box delete aims with the target’s own cid and reports the shift', async ({
+/* A card number counts inside its own section, and `shifted` counts the whole box: the toast gives the count
+   only where the two are one number. */
+for (const sections of [2, 1] as const) test(sections === 2
+  ? 'the mid-box delete aims with the target’s own cid and reports the shift'
+  : 'a mid-box delete in a box of one section counts the cards that take a new number', async ({
   page,
 }) => {
   /* THE AIM IS THE CID, so the target has to carry one: a card with none would send the empty
      string and assert nothing about which card it is. */
+  const held = sections === 2 ? Object.entries(CARDS) : Object.entries(CARDS).filter(([, row]) => row.section === 1)
+  const boxes = sections === 2 ? BOXES : { boxes: [{ ...BOXES.boxes[0]!, sections: [1], sections_detail: [{ section: 1, start: 1, end: 3, count: 3 }] }] }
   const cards: Cards = {
-    ...CARDS,
+    ...Object.fromEntries(held),
     '2/3': card({ index: 3, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 3, cid: 'd3'.repeat(32) }),
   }
-  const wire = await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE)
+  const wire = await open(page, boxes, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE)
 
   await expandAll(page)
   await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
@@ -4948,7 +4954,13 @@ test('the mid-box delete aims with the target’s own cid and reports the shift'
 
   /* `shifted > 0` means every label above the deleted card has changed, and the receipt has to
      say so: it is the one operation in the product that renumbers. */
-  await expect(page.locator('.bn-toast')).toContainText('the number before')
+  const toast = page.locator('.bn-toast', { hasText: 'is deleted' })
+  if (sections === 1) {
+    await expect(toast, 'a box of one section does not count the renumbered cards').toContainText('2 cards after it take the number before.')
+    return
+  }
+  await expect(toast, 'the toast does not say that other sections keep their numbers').toContainText('Other sections keep their card numbers.')
+  await expect(toast, 'the toast counts cards of later sections as renumbered').not.toContainText(/\d+ cards? after it/i)
 })
 
 test('and the photograph follows the shift, because the URL names the capture', async ({
@@ -14192,7 +14204,8 @@ for (const opener of ['Search', 'box chip'] as const) {
 
 /* EACH MESSAGE NAMES THE CARD AND ITS PLACE, and a place that cannot be read is said as that, never as the store key. */
 function unreadPlace(cards: Cards, key: string): Cards {
-  const held = cards[key]!
+  /* The server draws no flat `label`, `section` or `card` on a row whose place has no label (`_flat_place`). */
+  const { label: _label, section: _section, card: _card, ...held } = cards[key]!
   return { ...cards, [key]: { ...held, place: { ...held.place, label: null } } as unknown as Cards[string] }
 }
 

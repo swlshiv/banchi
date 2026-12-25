@@ -974,7 +974,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
      where there is no CSS to draw the ` · ' with, so `sayPlace` reads it as a sentence
      instead. Shared by `#/inventory` (`BoxBrowse.tsx`) and `#/orders`
      (`OrdersWalkPane.tsx`), so fixing it here fixes both callers at once. */
-  const where = label === null ? 'place unknown' : sayPlace(label)
+  const where = label === null ? `store key ${row.key}` : sayPlace(label)
   /* The card column is 180 px in one layout and past 240 in another, so the frame is read. */
   const [frame, setFrame] = useState<HTMLButtonElement | null>(null)
   const width = usePhotoWidth(frame)

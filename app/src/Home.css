@@ -76,7 +76,7 @@ a.home-standing-row:hover .home-standing-rule { scale: 1.5 1; }
 .home-standing-say, .home-foot-sum, .home-foot-last { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--clamp, 1); overflow: hidden; }
 .home-foot-sum, .home-foot-last { --clamp: 2; }
 /* The sum takes one line or two by its figures and the face, so both of its lines are held, loading and loaded (D313). */
-.home-foot-sum { min-height: 3em; }
+
 .home-foot-last { --home-foot-lh: 1.5; }
 .home-standing-say { --clamp: var(--standing-lines, 1); }
 .home-standing-retry { flex: none; }

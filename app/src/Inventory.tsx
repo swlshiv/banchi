@@ -1093,7 +1093,7 @@ function InventoryWalk({
         remember({
           ...seat,
           name: selected?.card.name ?? null,
-          place: sayPlace(landed ?? copy.place.label ?? PLACE_UNKNOWN),
+          place: sayPlace(landed ?? copy.place.label ?? copy.key),
           kind: 'move',
           said: `Moved to ${where}`,
           canUndo: true,
