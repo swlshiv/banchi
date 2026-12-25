@@ -17,7 +17,9 @@
  *
  * NOTHING MOVES (D313). The card is `position: fixed`, so the list under it never shifts. Its
  * size is the same while the history loads: the chart box and the four prices are held, and a
- * dash stands in for a figure not read yet.
+ * dash stands in for a figure not read yet. A live price named in the legend may wrap it to one
+ * more line, so the card is then placed again and still clears its row. No room is held for it:
+ * a card with none to name keeps its legend on one line.
  *
  * NO PRICE IN THE LAST 90 DAYS still draws the window: the asking line, the suggestion and the sales, with words over
  * them that give the day of the last price. A window too short for any chart says so on the heading line.
@@ -355,8 +357,9 @@ export function HistoryFloat({
       window.removeEventListener('scroll', move, true)
       watch.disconnect()
     }
-    // A failed history read does not give up height, so its arrival is measured again.
-  }, [anchor, wide, historyFailed])
+    // A failed history read does not give up height, and a named live price can add a legend line, so the arrival
+    // of either is measured again.
+  }, [anchor, wide, historyFailed, liveBeside])
 
   useEffect(() => {
     if (mode === 'door') cardRef.current?.focus({ preventScroll: true })
@@ -402,7 +405,7 @@ export function HistoryFloat({
       <p className="hfloat-legend">
         <span><i className="hfloat-sw" />Market</span>
         <span className="hfloat-spread"><i className="hfloat-sw hfloat-sw-spread" />{spreadWords(range)}</span>
-        <span className="hfloat-ask">
+        <span>
           <i className="hfloat-sw hfloat-sw-ask" />
           {liveBeside === null ? 'Price you set' : 'Price you set,'}
           {liveBeside === null ? null : <span>live <Money value={liveBeside} /></span>}

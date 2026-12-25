@@ -536,6 +536,8 @@
 .browse-hero-fig[data-read='false'] .browse-hero-fig-value { color: var(--bn-ink-3); }
 .browse-hero-fig-value .bn-money { font-size: inherit; font-weight: 800; color: inherit; }
 .browse-hero-fig-value .bn-datalink { display: inline-flex; align-items: center; min-width: var(--bn-control-h-lg); min-height: var(--bn-control-h-lg); color: inherit; text-decoration: none; }
+/* A failed price read stands in the figure's own box, two small lines in the link's height, so the band keeps its height (D313). */
+.browse-hero-fig-value .bn-unread { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; height: var(--bn-control-h-lg); font-family: var(--bn-font-ui); font-weight: 400; line-height: var(--bn-4); letter-spacing: normal; white-space: nowrap; }
 .browse-hero-age { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap; }
 .browse-hero-fig .bn-meter { margin-top: var(--bn-1-5); }
 /* THE LIVE FIGURE IS ONE WIDTH FOR EVERY CAP (D313). Its meter drew one 14px cell per unit of cap
