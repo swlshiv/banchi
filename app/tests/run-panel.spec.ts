@@ -3024,7 +3024,7 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
   await expect(
     page.getByText(
-      'Fixed a rarity or a finish on Inventory? Press Join Again. It is free. A listing you chose yourself, or one whose copy may be at TCGplayer, does not change.',
+      'Corrected a set, a rarity, a finish or a game on Inventory? Press Join Again. It is free. A listing you chose yourself, or one whose copy may be at TCGplayer, does not change.',
       { exact: true },
     ),
   ).toBeVisible()
@@ -3040,7 +3040,7 @@ for (const phase of ['failed', 'ready', 'identify']) {
     const head = page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head')
     if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
     await expect(head).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByText(/Fixed a rarity or a finish on Inventory/)).toHaveCount(0)
+    await expect(page.getByText(/Corrected a set, a rarity, a finish or a game on Inventory/)).toHaveCount(0)
   })
 }
 
@@ -5127,6 +5127,16 @@ test('a run that wrote its answers to no card says so, and names no empty slot',
   await expect(panel.getByRole('button', { name: /Join Again|Try again/i })).toHaveCount(0)
   await expect(page.locator('.runs-detail-head')).toContainText('No card written')
   await expect(page.locator('.run-row').first()).toContainText('No card written')
+})
+
+test('a run whose cards stand outside the open sitting does not send the person to Review', async ({ page }) => {
+  const finished = { phase: 'done', nothing_to_join: true, nothing_written: true, joined: false, counts: {} }
+  await open(page, { runs: [runRow(finished)], detail: { ...finished, outside_sitting: true } })
+  await openRun(page)
+
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel).toContainText('that its photograph is the one this batch sent.')
+  await expect(panel).not.toContainText('read again from Review')
 })
 
 /* THE LIST'S OWN ERROR BANNER BELONGS TO THE OUTAGE: a good read takes it down, and the next outage puts it
