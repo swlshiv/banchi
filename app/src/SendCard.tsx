@@ -620,10 +620,10 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
 }
 
 /** The fold's press under a notice that counts cards (`.send-moves`). */
-function CardsToggle({ open, onToggle, total, listId }: { readonly open: boolean; readonly onToggle: () => void; readonly total: number; readonly listId: string }) {
+function CardsToggle({ open, onToggle, total, listId, ref }: { readonly open: boolean; readonly onToggle: () => void; readonly total: number; readonly listId: string; readonly ref?: Ref<HTMLButtonElement> }) {
   const cards = count(total, 'Card')
   return (
-    <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={onToggle} aria-expanded={open} aria-controls={listId} words="word-only-control">
+    <Button ref={ref} variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={onToggle} aria-expanded={open} aria-controls={listId} words="word-only-control">
       {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the price list's does. */}
       <span className="send-toggle">
         <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${cards}`}</span>
@@ -640,6 +640,7 @@ function CardsToggle({ open, onToggle, total, listId }: { readonly open: boolean
 function HeldForRead({ held, copies }: { readonly held?: readonly string[]; readonly copies?: number }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
+  const floating = useFloatingList<HTMLUListElement>(open && (held?.length ?? 0) > 1, setOpen)
   if (held === undefined || held.length === 0) return null
   const total = Math.max(copies ?? 0, held.length)
   const why =
@@ -656,9 +657,9 @@ function HeldForRead({ held, copies }: { readonly held?: readonly string[]; read
       compact
       className="send-not-sent send-moves"
       title={`Not sent: ${total > held.length ? `${count(total, 'copy', 'copies')} of ${cards}` : cards}. ${why}`}
-      action={<CardsToggle open={open} onToggle={() => setOpen((on) => !on)} total={held.length} listId={listId} />}
+      action={<CardsToggle ref={floating.press} open={open} onToggle={() => setOpen((on) => !on)} total={held.length} listId={listId} />}
     >
-      <ul className="send-names" id={listId} hidden={!open}>
+      <ul ref={floating.list} className="send-names" id={listId} hidden={!open}>
         {held.map((name) => (
           <li key={name}>
             <span className="send-name" data-typed>{name}</span>
@@ -721,15 +722,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
       compact
       className="send-suggestions send-moves"
       title={`${said.join(' and ')}. Their prices changed ${since}.`}
-      action={
-        <Button ref={floating.press} variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} aria-controls={listId} words="word-only-control">
-          {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the price list's does. */}
-          <span className="send-toggle">
-            <span aria-hidden={open ? undefined : 'true'} data-hidden={open ? undefined : 'true'}>{`Hide ${cards}`}</span>
-            <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${cards}`}</span>
-          </span>
-        </Button>
-      }
+      action={<CardsToggle ref={floating.press} open={open} onToggle={() => setOpen((on) => !on)} total={total} listId={listId} />}
     >
       <ul ref={floating.list} className="send-names" id={listId} hidden={!open}>
         {left.length === 0 ? null : (
