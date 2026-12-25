@@ -1499,23 +1499,44 @@ def check_each_game_has_its_own_run(checks: Checks) -> None:
         got = sorted((sorted(_run_keys(r)), _manifest(r).get("joined")) for r in _sweep_runs())
         checks.equal(got, sorted([([poke], True), ([rift], True)]), "2. two games in one chunk give two joined runs")
 
-    with isolated_home():
-        _seed_export().write_bytes(b"one,two,three\ncut short,\n")  # a torn file: it parses on no pass
-        _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
-        poke = _shoot(ARTICUNO)  # the oldest card: its game's file is the damaged one
-        rift = _shoot(ADAPTATRON, hint="", game="riftbound")
-        engine_sweep._worker_until_done({poke: ARTICUNO, rift: ADAPTATRON}, runs=3)
-        cards = Store().read().inventory.cards
-        checks.equal((cards[poke].state, poke in sweep.aside(), poke in sweep.tried()), (master.CAPTURED, False, False),
-                     "3. (control) the card behind the damaged file still waits for the free reader, and is not set aside")
-        checks.equal(cards[rift].state, master.IDENTIFIED, "3. one game's damaged price list does not hold the other game's card")
-        checks.ok(re.search(r"price list|export", sweep.fault() or "", re.I) is not None,
-                  "4. and the fault names the price list as its cause", f"the cause shown: {sweep.fault()!r}")
-        from server import pipeline_routes
+    class PoolNames:  # an index that spells no set as the card's hint does, so the reader asks the price lists
+        def set_names(self, _game):
+            return ("Journey Together",)
 
-        read = pipeline_routes.do_pipeline_match_sweep(f"{poke},{rift}")
-        checks.equal((sweep.fault_games(), read.get("fault_games")), ("Pokémon", "Pokémon"),
-                     "4. and it names the game whose cards alone it stops, on the record and on the screen's read")
+    # A torn file parses on no pass. A file that is not UTF-8 does not even decode.
+    for kind, damaged in (("torn", b"one,two,three\ncut short,\n"), ("not UTF-8", b"\xff\xfeone,two,three\n")):
+        with isolated_home():
+            poke = _shoot(ARTICUNO)  # the oldest card: its game's file is the damaged one
+            rift = _shoot(ADAPTATRON, hint="", game="riftbound")
+            _seed_export().write_bytes(damaged)
+            _seed_export(game="riftbound", source=RIFTBOUND_EXPORT, category=89)
+            answers = _results(None, {poke: ARTICUNO, rift: ADAPTATRON})
+
+            def read(requests, *_a, answers=answers, **_k):
+                for r in requests:  # the set-hint lookup of `match.read`, which reads the lists' set names
+                    if r.game == "pokemon":
+                        match._resolve_pool(PoolNames(), r.game, r.set_hint)
+                return answers(requests)
+
+            engine_sweep._worker_until_done({}, runs=3, read=read)
+            cards = Store().read().inventory.cards
+            checks.equal((cards[poke].state, poke in sweep.aside(), poke in sweep.tried()), (master.CAPTURED, False, False),
+                         f"3. (control, {kind}) the card behind the damaged file still waits for the free reader, not set aside")
+            checks.equal(cards[rift].state, master.IDENTIFIED,
+                         f"3. ({kind}) one game's damaged price list does not hold the other game's card")
+            checks.ok(re.search(r"price list|export", sweep.fault() or "", re.I) is not None,
+                      f"4. ({kind}) and the fault names the price list as its cause", f"the cause shown: {sweep.fault()!r}")
+            from server import pipeline_routes
+
+            said = pipeline_routes.do_pipeline_match_sweep(f"{poke},{rift}")
+            checks.equal((sweep.fault_games(), said.get("fault_games")), ("Pokémon", "Pokémon"),
+                         f"4. ({kind}) and it names the game whose cards alone it stops, on the record and on the screen's read")
+            try:
+                _shoot(ARTICUNO)
+                refused = ""
+            except Exception as exc:  # the claim is that nothing is raised
+                refused = f"{type(exc).__name__}: {exc}"
+            checks.equal(refused, "", f"5. ({kind}) a card with a set hint is still captured beside that file")
 
 
 def _join_run(run_dir: Path, export: Path) -> tuple:

@@ -718,15 +718,16 @@ def _bad_claim(key: str) -> None:
         snap.inventory.cards[key].metadata_finish = "no-such-finish"
 
 
-def _worker_until_done(cards: dict, *, runs: int = 6) -> list:
+def _worker_until_done(cards: dict, *, runs: int = 6, read=None) -> list:
     """The worker as the watcher restarts it: again after each non-zero exit, at most `runs` times.
-    `cards` maps a key to the answer the fake reader accepts for it. Returns the exit codes."""
+    `cards` maps a key to the answer the fake reader accepts for it; `read` stands in for that reader.
+    Returns the exit codes."""
     from cli import cmd_match
     from harness.tests.t7 import free_adopt as fa  # lazy: it imports this module
 
     codes: list = []
     _switch(True)
-    with fa._fake_matcher(fa._results(None, cards)), quiet():
+    with fa._fake_matcher(read or fa._results(None, cards)), quiet():
         while len(codes) < runs and (not codes or codes[-1] != 0):
             codes.append(cmd_match.sweep_worker(lambda _line: None))
     return codes
