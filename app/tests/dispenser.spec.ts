@@ -289,22 +289,44 @@ test('R1: Retry saving sends card 1 then card 2, in order, each once, and the no
   await expect(unsaved(page)).toHaveCount(0)
 })
 
-test('Reload of a newer build, pressed while a photo is held unsaved, does not drop the photo', async ({ page }) => {
-  await pageBuiltFrom(page, () => 'build-1')
-  const loads = pageLoads(page)
-  await held(page, (n) => n <= 2)
+/** The server starts serving a newer build; Reload is pressed once it is offered, and any question is refused. */
+async function pressReloadOfNewerBuild(page: Page): Promise<void> {
   const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, { cards: 0, next_index: { '5': 1 } })
   const reload = page.getByRole('button', { name: 'Reload', exact: true })
   await expect(async () => {
     await poll()
     await expect(reload, 'the server serves a newer build and the page never says so').toBeVisible({ timeout: 500 })
   }).toPass({ timeout: 10_000 })
-
   page.on('dialog', (dialog) => void dialog.dismiss())
   await reload.click()
   await poll() // an answered read after the press: a reload would have asked for the document by now
+}
+
+test('Reload of a newer build, pressed while a photo is held unsaved, does not drop the photo', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  const loads = pageLoads(page)
+  await held(page, (n) => n <= 2)
+  await pressReloadOfNewerBuild(page)
   expect(loads.count, 'Reload dropped the photo that is not saved').toBe(1)
   await expect(unsaved(page)).toBeVisible()
+})
+
+/* A typed note has no other guard on leaving, so the browser asks nothing for it by itself. */
+test('Reload of a newer build, pressed with a note typed and not saved, keeps the note', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  const loads = pageLoads(page)
+  await ready(page, true)
+  const wire = await slowCapture(page, 50)
+  await control(page, 'Start dispenser').click()
+  await cardLanded(page, 1) // the screen photographs a card only once it has landed
+  await sceneTo(page, CARD)
+  await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
+  await control(page, 'Stop dispenser').click()
+  const note = page.locator('input[name="capture-note"]')
+  await note.fill('water damage')
+  await pressReloadOfNewerBuild(page)
+  expect(loads.count, 'Reload threw away the typed note').toBe(1)
+  await expect(note).toHaveValue('water damage')
 })
 
 test('R2: on retry card 1 saves and card 2 fails: card 2 stays held, the dealer stays stopped, the notice names card 2', async ({ page }) => {
