@@ -780,8 +780,18 @@ const oldestLanded = (landed: Landed): Landed => (landed.earlier === null ? land
  *  cards that went with them and passed after that S, null for one behind a divider not yet written. `to` is
  *  the new section of the first S that any of them is from before, null until it lands: only `U` on that
  *  divider drops the step. `next` is the newest new section. `later`: an S came after the first, so each
- *  section goes by its number. */
-type Kept = { box: number; olds: Spot[]; after: (Spot | null)[]; from: Spot; to: Spot | null; next: Spot | null; later: boolean }
+ *  section goes by its number. `quietTo`: the count of saved cards (`captureTick`) at which every card of the
+ *  step can be in, so the question about a new section, which covers the note, may come again. */
+type Kept = {
+  box: number
+  olds: Spot[]
+  after: (Spot | null)[]
+  from: Spot
+  to: Spot | null
+  next: Spot | null
+  later: boolean
+  quietTo: number
+}
 const SAME_SECTION = 'the section you were in'
 /* The steps that put each card from before an S in the section it passed in. `from` is the section just before
  * the new one, called `the section you were in`; null names every section by its number. A card whose section
@@ -5651,12 +5661,13 @@ export function CaptureScreen() {
     askSnooze.box === box &&
     askSnooze.section === pickedSection?.section &&
     askCards < askSnooze.count + SECTION_ASK_CARDS
-  /* The ask covers the note line, so it also waits while that line says an S did not start a section, or keeps the
-   * step for a card set aside. */
+  /* The ask covers the note line, so it also waits while that line says an S did not start a section, and until the
+   * step for the cards set aside can be done. */
   const sectionFault = sectionNote !== null && !sectionNote.done && !sectionNote.quiet
+  const stepOpen = kept !== null && kept.box === box && captureTick < kept.quietTo
   const askShown =
     !sectionFault &&
-    kept?.box !== box &&
+    !stepOpen &&
     askPauseRan &&
     captureTick > 0 &&
     box !== null &&
@@ -6937,6 +6948,7 @@ export function CaptureScreen() {
                         to,
                         next: chain?.to ?? keptHere?.next ?? null,
                         later: keptHere?.later === true || (to !== null && (owed !== null || to.div !== chain?.to.div)),
+                        quietTo: Math.max(keptHere?.quietTo ?? 0, captureTick) + taken.olds.length + passedOn.length,
                       })
                     }
                     setLanded(null)
