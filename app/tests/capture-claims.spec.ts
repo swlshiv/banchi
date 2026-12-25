@@ -1466,7 +1466,7 @@ test('the clear is disabled while there is nothing to clear, rather than absent'
  * A GAME WHOSE EXPORT NEEDS THE HINT SAYS SO AT THE RIG — AND STILL TAKES THE CLAIM
  *
  * `pokemon` carries `export_needs_hint` in the registry: its whole TCGplayer category is
- * 32,629,598 B, 97% of the ceiling the download is refused past, so a run whose own cards
+ * 32,629,598 B, too wide to widen into on a guess, so a run whose own cards
  * under-specify the scope is refused at the fetch rather than quietly widened. That refusal
  * lives on the server. What lives HERE is telling the operator while it is still free to
  * fix, because the alternative is learning it an hour of captures later — which is the exact
@@ -1513,6 +1513,8 @@ test('a game whose export needs a set hint says so, in all three states of the f
   await expect(hintNote(page)).not.toContainText('#/')
   await expect(hintNote(page)).toContainText('Review')
   await expect(hintNote(page)).toContainText('Manage box')
+  /* the whole list is downloaded on Runs, so the note does not call it too wide to download */
+  await expect(hintNote(page)).not.toContainText(/too wide to download/i)
 
   /* AND IT NAMES THE WAY BACK. A note saying only "this will be refused" leaves an operator
      who has already captured the box with nowhere to go; the retroactive claim editor is

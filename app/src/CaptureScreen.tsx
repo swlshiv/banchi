@@ -588,8 +588,8 @@ function hintMetaText(verdict: HintVerdict, needsHint = false): string {
 function hintNoteText(verdict: HintVerdict, game: string, needsHint = false): string {
   /* WHEN THE EXPORT CANNOT BE FETCHED WITHOUT ONE, THE NOTE SAYS THAT AND NOT "OPTIONAL".
    *
-   * `GameEntry.export_needs_hint` marks a game whose whole category is too close to the
-   * download's own ceiling to widen into, so every state that fails to name a set —
+   * `GameEntry.export_needs_hint` marks a game whose whole category is too wide to widen
+   * into on a guess, so every state that fails to name a set —
    * blank, ambiguous, unmatched — is a run `#/runs` will refuse rather than a run that
    * merely fetches wide. Saying "optional" there is the sentence that costs an hour of
    * captures, which is the defect `setHint.ts` was written for in the first place.
@@ -605,8 +605,7 @@ function hintNoteText(verdict: HintVerdict, game: string, needsHint = false): st
           : `No set of ${game} answers to that`
     return (
       `${why}. ${game} needs one: without it the export asks for the whole category, ` +
-      `which is too wide to download, and the fetch in Past Runs on Review will refuse the run rather ` +
-      `than spend it. Set it here — or later, under Manage box on Inventory.`
+      `so the fetch in Past Runs on Review will refuse the run. Set it here — or later, under Manage box on Inventory.`
     )
   }
   if (verdict.state === 'blank') {
@@ -8499,7 +8498,7 @@ export function CaptureScreen() {
             on={sweepOn}
             busy={sweepBusy}
             down={sweepDown}
-            title="Matches captured cards to their stock photos in the gaps between captures. Free, and it never changes a card."
+            title="Matches captured cards to their stock photos in the gaps between captures, and files the cards it matches. Free."
             onToggle={flipSweep}
           />
             </>

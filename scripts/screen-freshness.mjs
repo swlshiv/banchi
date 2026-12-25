@@ -307,6 +307,7 @@ const RECORDED = {
     'undoSectionMove',                        // D264, the undo of a box map move
     'closeSection',                           // UN-15, S's own undo
     'releaseUnreadableClaim', 'restoreUnreadableClaim', // DEBT59, a stuck live claim's way out and back
+    'releaseUnreadableSubmission', 'restoreUnreadableSubmission', // the same, for a paid read's claim
     'startPricesRefresh',                     // spec 7b: Refresh now; the screen re-reads rows and strips when it ends
     'moveSectionsBatch',                      // D264, the Map's edit-mode Confirm: a whole
                                                // draft — sections and ranges — in one write

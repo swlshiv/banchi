@@ -1967,6 +1967,9 @@ test.describe('Background Match', () => {
     await expect(row(page)).toHaveAttribute('aria-checked', 'false')
     await settleMotion(page)
     expect((await boxOf(row(page))).height, 'the row changed height when the state arrived').toBe(before.height)
+    /* the free reader files the cards it matches, so the hover text says so */
+    await expect(row(page)).toHaveAttribute('title', /\bfiles?\b|identif/i)
+    await expect(row(page)).not.toHaveAttribute('title', /never changes a card/i)
   })
 
   test('a press calls PUT with the flipped state and shows it', async ({ page }) => {

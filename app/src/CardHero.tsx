@@ -56,6 +56,7 @@ import {
   confirmIdentity,
   correctAnswer,
   describeFailure,
+  type Failure,
   getPriceFacts,
   getPricing,
   previewUrl,
@@ -1169,7 +1170,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState('')
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
-  const [failed, setFailed] = useState<string | null>(null)
+  const [failed, setFailed] = useState<Failure | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmBusy, setConfirmBusy] = useState(false)
   const [written, setWritten] = useState<Written | null>(null)
@@ -1208,7 +1209,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
         if (inflight.current === mine) setLookup(found)
       })
       .catch((err: unknown) => {
-        if (inflight.current === mine) setFailed(describeFailure(err).message)
+        if (inflight.current === mine) setFailed(describeFailure(err))
       })
   }
 

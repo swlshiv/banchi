@@ -76,7 +76,8 @@
                                            in the box since that divider was added
     POST   /pipeline/preflight             what a run would cost. FREE, creates no run
     POST   /pipeline/waiting               the photographed, unclaimed cards a spend over a
-                                           selection would buy. FREE, decodes nothing
+                                           selection would buy, and apart from them the ones a
+                                           claim holds. FREE, decodes nothing
     POST   /pipeline/crop-preview          what the reading sends: the cut, and the digits
     POST   /pipeline/identify              START A RUN. THE ONE THAT SPENDS MONEY (with the free
                                            engine it spends nothing, and still asks)
@@ -88,6 +89,8 @@
                                            paying to read. FREE, and the count that comes
                                            before the release control
     POST   /pipeline/submissions/<receipt>/release   give up a claim, on the operator's word
+    POST   /pipeline/submissions/unreadable/<key>/release   free a live claim the store cannot
+                                           read, and `.../restore` puts it back
     GET    /pipeline/runs                  every run, newest first, with its phase
     GET    /pipeline/runs/<name>           one run: manifest, console tail, artefacts
     GET    /pipeline/runs/<name>/file      one artefact's bytes — the import CSVs, the report
@@ -729,6 +732,7 @@ _BOX_PHOTOS_RECLAIM_RE = re.compile(r"^/boxes/(\d+)/photos/reclaim$")
 # in one place (`store/submissions.py:new_receipt`) and nothing else ever should, so anything
 # carrying a separator or a dot-dot is not a receipt and never reaches the store.
 _SUBMISSION_RELEASE_RE = re.compile(r"^/pipeline/submissions/([A-Za-z0-9._-]+)/release$")
+_SUBMISSION_UNREADABLE_RE = re.compile(r"^/pipeline/submissions/unreadable/([A-Za-z0-9._-]+)/(release|restore)$")
 _RUN_ITEM_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)$")
 _RUN_FILE_RE = re.compile(r"^/pipeline/runs/([A-Za-z0-9._-]+)/file$")
 # The pricing table and this run's answers, in one read (D86). Matched before the
@@ -4309,8 +4313,10 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
 
 
 def _requeue_free_read(keys: List[str], filed: Sequence[str] = ()) -> None:
-    """After a correction commits: the free background reader reads these cards again. `filed` are the ones that keep a
-    product. A set-aside mark on one of those only says that it left a run, so the correction drops it."""
+    """After a correction commits: the free background reader's tried mark on these cards is dropped, so a card still
+    `captured` is read again. A card whose product the correction has just dropped stays `identified`, which the reader
+    does not take: it gets a product when its run is next joined. `filed` are the ones that keep a product. A set-aside
+    mark on one of those only says that it left a run, so the correction drops it."""
     if keys:
         from identify import sweep
 
@@ -11921,7 +11927,8 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
 
 
 def do_reshoot(box: int, index: int, payload: dict) -> dict:
-    """Replace the photo and sidecar at an existing position. The record is untouched.
+    """Replace the photo and sidecar at an existing position. The record is untouched, with one exception:
+    a set-aside card with no product that only the free reader had named goes back to `captured`.
 
     D26's SECOND HALF, AND NOT A DELETE, NOT A CAPTURE: a bad photograph discovered later
     than D10's undo can reach — undo walks back only the newest capture — previously had no
@@ -12031,6 +12038,13 @@ def do_reshoot(box: int, index: int, payload: dict) -> dict:
         held = snapshot.cache.get(key)
         if held is not None and held.engine == cache_mod.ENGINE_MATCHER and not held.cleared_by_human:
             del snapshot.cache.entries[key]
+            # A SET-ASIDE CARD WITH NO PRODUCT IS SHOT AGAIN BECAUSE ITS SHEET SAYS SO. The free reader takes
+            # a `captured` card only, so it goes back to that state: identified, it would be in no count.
+            from identify import sweep
+
+            if (capture_id != previous_capture_id and card.state == master.IDENTIFIED and not card.sku
+                    and sweep.aside().get(key) == (previous_capture_id or "")):
+                inventory.set_state(key, master.CAPTURED)
 
         # A MATCH AUDIT WARNING IS ABOUT THE OLD PHOTOGRAPH, and no join releases it
         # (`cmd_join.standing_audit`), so it goes with the bytes. An answered one stays.
@@ -18657,6 +18671,15 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return self._json(
                     HTTPStatus.OK, pipeline_routes.do_pricing_ticks(self._body())
                 )
+            match = _SUBMISSION_UNREADABLE_RE.match(path)
+            if match:
+                # Free a live claim the store cannot read, and the way back.
+                handler = (
+                    pipeline_routes.do_release_unreadable_submission
+                    if match.group(2) == "release"
+                    else pipeline_routes.do_restore_unreadable_submission
+                )
+                return self._json(HTTPStatus.OK, handler(match.group(1), self._body()))
             match = _SUBMISSION_RELEASE_RE.match(path)
             if match:
                 # THE NAMED WAY OUT OF A STUCK CLAIM (D174). It spends

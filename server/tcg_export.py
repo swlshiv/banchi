@@ -179,10 +179,10 @@ LIST_TIMEOUT_S = 8
 # quick failure, never after a silence. `net.REQUEST_TIMEOUT_SECONDS` still caps it.
 RETRY_ROOM_S = 2
 
-# The widest export this project has ever read is ~1.5 MB (riftbound, 10,078 rows). Thirty-two
-# megabytes is far past anything real and is a backstop against a body that never ends, not a
-# judgement about how large an export may be.
-MAX_BYTES = 32 * 1024 * 1024
+# A backstop against a body that never ends, not a judgement about how large an export may be.
+# The widest real one is a game's whole list, which the free reader needs (`_export_for`): the whole
+# Pokemon category measured 32.6 MB (D166), and it grows with every set. The limit stands well past it.
+MAX_BYTES = 128 * 1024 * 1024
 
 
 # ------------------------------------------------- THE FIELDS THAT ARE NOT A PER-REQUEST CHOICE
@@ -499,8 +499,8 @@ def _check_body(body: bytes, headers: dict) -> bytes:
     if len(body) > MAX_BYTES:
         raise FetchRefusal(
             "tcg_export_too_large",
-            f"The download passed {MAX_BYTES // (1024 * 1024)} MB and was abandoned. The "
-            f"widest export this project has read is under 2 MB, so this is not one.",
+            f"The download passed this app's limit of {MAX_BYTES // (1024 * 1024)} MB and was "
+            f"abandoned. Nothing was written.",
         )
     if not body.strip():
         raise FetchRefusal(
