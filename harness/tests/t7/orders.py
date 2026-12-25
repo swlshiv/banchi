@@ -667,6 +667,31 @@ def check_listing_commands(checks: Checks) -> None:
             "and a second reconcile stages nothing twice — there is no pushed count left",
         )
 
+    # --- what Runs is told about a compare ---------------------------------------------------
+    # A compare that found mismatches exits non-zero, as a refused one does. The route says which it was.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards)
+
+        def compared(staged: dict) -> tuple:
+            path = write_staged(run_dir.path("uploaded.csv"), staged)
+            upload = {"name": "staged.csv", "content": path.read_text("utf-8")}
+            answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "reconcile", {"staged_export": upload})
+            return answer["ok"], answer.get("differences")
+
+        checks.equal(
+            compared({DUNSPARCE_SKU: 3}), (False, False),
+            "a compare of a run that has sent nothing is refused, and is not said to have found differences",
+        )
+        command(checks, "emit", str(run_dir.directory))
+        checks.equal(
+            compared({DUNSPARCE_SKU: 3}), (False, True),
+            "a compare where a sent row did not land says it ran and found differences",
+        )
+        checks.equal(
+            compared({DUNSPARCE_SKU: 3, ARTICUNO_SKU: 1}), (True, False),
+            "a clean compare says no differences",
+        )
+
     # --- reconcile reads `Add to Quantity`, never `Total Quantity` -------------------------
     with isolated_home():
         run_dir, _ = seam_run(checks, cards)

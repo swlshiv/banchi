@@ -851,19 +851,39 @@ export function EmptyState({
 }
 
 /* ---- Notice ---------------------------------------------------------------------------- */
-/** "What the server said": the machine's own words and code, closed until pressed. `Notice` draws
- *  it for its `code` and `detail`. A notice whose failure belongs to one line of its body draws it
- *  in that line. */
-export function ServerSaid({ code, detail }: { readonly code?: string; readonly detail?: ReactNode }) {
-  return code || detail ? (
-    <details className="bn-notice-said bn-said">
+/** THE ONE CLOSED "What the server said" (D269): the only place raw machine text may stand, closed until pressed.
+ *  `Notice` draws it for its `code` and `detail`, and a notice whose failure belongs to one line of its body draws
+ *  it in that line. A command's log or a receipt id outside a notice passes itself as `children`, with
+ *  `className="bn-said-alone"`. With nothing to say, nothing is drawn. */
+export function ServerSaid({
+  code,
+  detail,
+  children,
+  className,
+  onToggle,
+}: {
+  readonly code?: string
+  readonly detail?: ReactNode
+  readonly children?: ReactNode
+  readonly className?: string
+  readonly onToggle?: (open: boolean) => void
+}) {
+  if (!code && !detail && !children) return null
+  return (
+    <details
+      className={['bn-notice-said', 'bn-said', className ?? ''].filter(Boolean).join(' ')}
+      onToggle={onToggle === undefined ? undefined : (event) => onToggle(event.currentTarget.open)}
+    >
       <summary>What the server said</summary>
-      <div className="bn-notice-said-body">
-        {detail ? <div>{detail}</div> : null}
-        {code ? <code className="bn-notice-code">{code}</code> : null}
-      </div>
+      {children}
+      {code || detail ? (
+        <div className="bn-notice-said-body">
+          {detail ? <div>{detail}</div> : null}
+          {code ? <code className="bn-notice-code">{code}</code> : null}
+        </div>
+      ) : null}
     </details>
-  ) : null
+  )
 }
 
 /** The class `tight` writes: `kit.css` holds its rule. */

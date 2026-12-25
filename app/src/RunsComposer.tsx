@@ -28,11 +28,12 @@ import type {
   RunStartedRun,
   RunSummary,
 } from './types'
-import { Button, Chip, EmptyState, Icon, IconButton, Kbd, Loading, Notice, Refusal, Segmented, Select } from './kit'
+import { Button, Chip, EmptyState, Icon, IconButton, Kbd, Loading, Notice, Refusal, Segmented, Select, ServerSaid } from './kit'
 import { toast } from './kit/toast'
 import { Dialog } from './kit/overlay'
 import { LogWell } from './RunsLog'
-import { boxesLabel, boxLabel, runBoxLabel } from './runScope'
+import { whenLabel } from './RunsStage'
+import { boxesLabel, boxLabel, runPlaceLabel } from './runScope'
 import { money } from './money'
 import { usePoll } from './usePoll'
 import { afterWrite } from './afterWrite'
@@ -144,6 +145,10 @@ export type SelectionDraft = {
    *  instant. `sinceOnTheWire` converts, and the comment there is the whole reason for the
    *  distinction. */
   readonly since: string | null
+  /** The picked run and game in the screen's own words, set beside them: the line over the list says these,
+   *  never an id or a key. */
+  readonly runSaid: string | null
+  readonly gameSaid: string | null
 }
 
 /** Nothing pointed at yet: the store-wide start, no drawer picked, nothing narrowed. */
@@ -154,6 +159,8 @@ export const NO_DRAFT: SelectionDraft = {
   game: null,
   section: null,
   since: null,
+  runSaid: null,
+  gameSaid: null,
 }
 
 /**
@@ -299,15 +306,18 @@ export function selectionLine(
   } else if (draft.start === 'ticked') {
     if (carried === null || carried.keys.length === 0) return 'No cards were handed over.'
     const legs = carriedByBox(carried)
-    parts.push(`${nounCount(carried.keys.length, 'ticked card')} in ${boxesLabel(legs) ?? ''}`)
+    const counted = carried.fromRun
+      ? nounCount(carried.keys.length, 'card of this run', 'cards of this run')
+      : nounCount(carried.keys.length, 'ticked card')
+    parts.push(`${counted} in ${boxesLabel(legs) ?? ''}`)
   } else {
     if (draft.run === null) return 'Pick a run to read again.'
-    parts.push(`the cards of ${draft.run}`)
+    parts.push(`the cards of ${draft.runSaid ?? 'an earlier run'}`)
   }
   if (draft.section !== null && draft.boxes.length === 1 && draft.start === 'drawers') {
     parts.push(`section ${draft.section}`)
   }
-  if (draft.game !== null) parts.push(draft.game)
+  if (draft.game !== null) parts.push(draft.gameSaid ?? 'one game')
   if (draft.since !== null) parts.push(`photographed since ${draft.since.replace('T', ' ')}`)
   return parts.join(', ')
 }
@@ -328,6 +338,17 @@ const TITLES: Record<StageKey, string> = {
 
 function count(value: number | null | undefined): string {
   return typeof value === 'number' ? String(value) : '—'
+}
+
+/** A run in the screen's words: where it was and how long ago. Never its directory name (D196). */
+function runSaid(row: RunSummary): string {
+  const when = whenLabel(row.created_at)
+  return `${runPlaceLabel(row) ?? 'No box'}${when === '' ? '' : `, ${when}`}`
+}
+
+/** A custom Max edge the reading can be sent at. */
+function edgeInRange(value: number): boolean {
+  return Number.isInteger(value) && value >= 256 && value <= 4096
 }
 
 /** A card the free reader's pool rules leave unread, in a sentence. The codes are the reader's own
@@ -421,7 +442,10 @@ function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly f
           </div>
           {cacheLine ? <p className="run-step-fine runs-quote-cache">&nbsp;</p> : null}
           <div className="runs-quote-consoles">
-            <span className="runs-disclose">&nbsp;</span>
+            {/* The closed line `LogWell` draws in the answered step. */}
+            <ServerSaid className="bn-said-alone">
+              <span />
+            </ServerSaid>
           </div>
         </div>
         <Refusal
@@ -439,14 +463,14 @@ function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly f
   )
 }
 
-/** A RUN'S ROW IN THE PICKER: its box, its cards and the time it was made, so two runs of one box and one
- *  day read apart. The box is named, never the run's directory (D196); the directory name still narrows a
+/** A RUN'S ROW IN THE PICKER: its box or its count of boxes, its cards and the time it was made, so two runs of
+ *  one box and one day read apart. The box is named, never the run's directory (D196); the directory name still narrows a
  *  typed search. The count is the cards picking the row selects: `answered`, or `nothing_sent` for a run
  *  that sent nothing. A run with no answers file gives the join's count, and before a join the row states
  *  none. A run whose answers are not in says so: picking it is refused. A run that sent nothing and
  *  recorded no cards has phase `failed` and no count, and picking it is refused too. */
 function runOption(row: RunSummary) {
-  const box = runBoxLabel(row) ?? 'No box'
+  const box = runPlaceLabel(row) ?? 'No box'
   const cards = row.nothing_sent ?? row.answered ?? row.counts?.cards_in
   const facts = [
     typeof cards === 'number' ? nounCount(cards, 'card') : null,
@@ -604,6 +628,9 @@ export function RunsComposer({
   const patchReading = useCallback((patch: Partial<Reading>) => {
     setReading((held) => ({ ...held, ...patch }))
   }, [])
+  /* What the Max edge box holds while it is typed. The reading takes every keystroke, so it never keeps
+     a shorter number typed on the way to another. Out of range, nothing is previewed, quoted or sent. */
+  const [edgeText, setEdgeText] = useState<string | null>(null)
 
   /* WHO READS THE CARDS (`engines.ts`). The free read is the default pick every time the sheet opens, and
      the pick is not stored on the device. `rereadMatcher` is the paid press's explicit ask, and it
@@ -614,6 +641,8 @@ export function RunsComposer({
   const [matchTrouble, setMatchTrouble] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
   const free = engine === 'marqo-b'
+  /* The free reader is sent no reading, so its Max edge cannot be wrong. */
+  const edgeWrong = !free && reading.custom && !edgeInRange(reading.maxEdge)
   const matchReady = matchState?.ready === true
   /* A FRESH OPENING IS THE FREE READ, AND ASKS AGAIN. The pick is a fact about one press, never a
      preference the device keeps. */
@@ -629,7 +658,6 @@ export function RunsComposer({
   /* A long free press names no cost, only the most it can cost. */
   const ceiling = quote?.total.ceiling_usd ?? null
   const [ticket, setTicket] = useState('')
-  const [showPreflight, setShowPreflight] = useState(false)
 
   const [starting, setStarting] = useState(false)
   /* The send whose cost check is out, by `sendKey`, and the number of the newest check. */
@@ -772,11 +800,8 @@ export function RunsComposer({
         const answer = await getGames()
         if (live) setGames(answer.games)
       } catch {
-        /* The game chip is a NARROWING control and nothing depends on it: a registry that will
-           not answer leaves the chip out and every other term still presses. The page's own
-           failure statement is drawn by the run panel, and a second one here for an optional
-           filter would be noise over a screen that still works. */
-        if (live) setGames([])
+        /* The game chip is a NARROWING control and nothing depends on it, so a failed read is not said.
+           It is not kept either: the next opening asks again. */
       }
     })()
     return () => {
@@ -820,7 +845,9 @@ export function RunsComposer({
       return
     }
     const want = `${previewKey}:${previewOffset}`
-    if (previewFor === want) return
+    /* A Max edge out of range is asked of nobody. The card already up stays, and is not left dimmed. */
+    if (edgeWrong) setPreviewBusy(false)
+    if (previewFor === want || edgeWrong) return
     let live = true
     const timer = setTimeout(() => {
       setPreviewBusy(true)
@@ -846,7 +873,7 @@ export function RunsComposer({
       live = false
       clearTimeout(timer)
     }
-  }, [showing, scoped, previewKey, previewOffset, previewFor, send])
+  }, [showing, scoped, previewKey, previewOffset, previewFor, send, edgeWrong])
 
   useEffect(() => {
     setAim(null)
@@ -940,7 +967,7 @@ export function RunsComposer({
 
   /* ------------------------------------------------------------------- the two presses */
   const doQuote = useCallback(async () => {
-    if (free && !matchReady) return
+    if ((free && !matchReady) || edgeWrong) return
     const mine = ++checks.current
     /* A LATE ANSWER OR ERROR IS DROPPED: only the newest check, of the send still on screen, lands. */
     const wanted = () => mine === checks.current && sendKeyNow.current === sendKey
@@ -952,14 +979,13 @@ export function RunsComposer({
       setLost(null)
       setQuote(answer)
       setTicket(sendKey)
-      setShowPreflight(false)
       setStage('quote')
     } catch (err) {
       if (wanted()) setTrouble(describeFailure(err))
     } finally {
       if (mine === checks.current) setChecking(null)
     }
-  }, [send, sendKey, free, matchReady])
+  }, [send, sendKey, free, matchReady, edgeWrong])
   const doQuoteRef = useRef(doQuote)
   doQuoteRef.current = doQuote
 
@@ -1008,10 +1034,10 @@ export function RunsComposer({
     if (autoQuoted.current || !scoped || stage !== 'select' || quote !== null || starting || quoting) return
     /* The free reader quotes only once it is known to be prepared. Until then the second stage
        says what is missing and offers Prepare, and Check cost waits. */
-    if (free && !matchReady) return
+    if ((free && !matchReady) || edgeWrong) return
     autoQuoted.current = true
     void doQuote()
-  }, [open, scoped, stage, quote, starting, quoting, doQuote, free, matchReady])
+  }, [open, scoped, stage, quote, starting, quoting, doQuote, free, matchReady, edgeWrong])
 
   const doStart = async () => {
     if (quote === null) return
@@ -1104,7 +1130,7 @@ export function RunsComposer({
     { value: 'drawers' as StartKey, label: 'Boxes', icon: 'box' as const },
     ...(carried === null
       ? []
-      : [{ value: 'ticked' as StartKey, label: 'The cards you ticked', icon: 'check' as const }]),
+      : [{ value: 'ticked' as StartKey, label: carried.fromRun ? 'This run’s cards' : 'The cards you ticked', icon: 'check' as const }]),
     { value: 'run' as StartKey, label: 'A previous run’s cards', icon: 'history' as const },
   ]
 
@@ -1274,6 +1300,16 @@ export function RunsComposer({
                          today — keeps the exact wording this button has always had. */
                       const legs = carriedByBox(carried)
                       const only = legs.length === 1 ? legs[0] : undefined
+                      if (carried.fromRun) {
+                        return (
+                          <div className="runs-pick-said">
+                            <p className="runs-pick-lede">
+                              {nounCount(carried.keys.length, 'card')} of this run in {boxesLabel(legs) ?? ''}. Only those
+                              cards are sent.
+                            </p>
+                          </div>
+                        )
+                      }
                       return (
                         <div className="runs-pick-said">
                           <p className="runs-pick-lede">
@@ -1316,7 +1352,10 @@ export function RunsComposer({
                           className="runs-run-pick"
                           value={draft.run}
                           options={runs.map(runOption)}
-                          onChange={(next) => onDraft({ run: next })}
+                          onChange={(next) => {
+                            const row = runs.find((other) => other.run === next)
+                            onDraft({ run: next, runSaid: row === undefined ? null : runSaid(row) })
+                          }}
                         />
                         <p className="run-step-fine">
                           The cards that run answered, read again at the reading you choose next. Useful when a
@@ -1345,7 +1384,12 @@ export function RunsComposer({
                     { value: '', label: 'Any game' },
                     ...(games ?? []).map((entry) => ({ value: entry.key, label: entry.display })),
                   ]}
-                  onChange={(next) => onDraft({ game: next === '' ? null : next })}
+                  onChange={(next) =>
+                    onDraft({
+                      game: next === '' ? null : next,
+                      gameSaid: (games ?? []).find((entry) => entry.key === next)?.display ?? null,
+                    })
+                  }
                 />
 
                 <Select
@@ -1451,6 +1495,7 @@ export function RunsComposer({
                     value={readingValue}
                     options={readingOptions}
                     onChange={(next) => {
+                      setEdgeText(null)
                       if (next === 'custom') {
                         patchReading({ custom: true })
                         return
@@ -1479,11 +1524,18 @@ export function RunsComposer({
                           min={256}
                           max={4096}
                           step={100}
-                          value={reading.maxEdge}
-                          onChange={(event) => patchReading({ maxEdge: Number(event.target.value) })}
+                          value={edgeText ?? String(reading.maxEdge)}
+                          aria-invalid={edgeWrong}
+                          onChange={(event) => {
+                            setEdgeText(event.target.value)
+                            patchReading({ maxEdge: Number(event.target.value) })
+                          }}
                         />
                         <span className="bn-muted">px</span>
                       </label>
+                      <p className="run-step-fine" role="status">
+                        {edgeWrong ? 'Use a whole number from 256 to 4096.' : 'Max edge runs from 256 to 4096.'}
+                      </p>
                     </div>
                   ) : null}
                   {/* THE CLASS IS A TEST HOOK AND IS KEPT ON PURPOSE. `run-panel.spec.ts` reads
@@ -1512,11 +1564,11 @@ export function RunsComposer({
                     /* The walk lives up here, above the frame, so it is on screen at every
                        viewport height — the arrow keys are only discoverable from it. */
                     <span className="run-preview-walk" role="group" aria-label="Walk the selection" data-pending={preview === null ? "" : undefined}>
-                      <IconButton size="sm" icon="chevronLeft" label="The card before this one" onClick={() => setPreviewOffset((was) => was - 1)} />
+                      <IconButton size="sm" icon="chevronLeft" label="The card before this one" onClick={() => stepPreview(-1)} />
                       <span className="run-preview-count">
                         card {(preview?.offset ?? 0) + 1} of {count(preview?.total ?? 0)}
                       </span>
-                      <IconButton size="sm" icon="chevronRight" label="The card after this one" onClick={() => setPreviewOffset((was) => was + 1)} />
+                      <IconButton size="sm" icon="chevronRight" label="The card after this one" onClick={() => stepPreview(1)} />
                     </span>
                   )}
                 </div>
@@ -1849,28 +1901,15 @@ export function RunsComposer({
               )}
 
               <div className="runs-quote-consoles">
-                <button
-                  type="button"
-                  className="runs-disclose"
-                  aria-expanded={showPreflight}
-                  onClick={() => setShowPreflight((v) => !v)}
-                >
-                  <Icon name="chevronDown" size={14} />
-                  What the preflight printed
-                </button>
-                {showPreflight ? (
-                  <>
-                    {/* ONE WELL, WHERE THE CART HAD ONE PER LEG. There is one command and one
-                        console: `_preflight` shells `identify --dry-run` once over the whole
-                        selection, so a press over five drawers is one dry run rather than five
-                        each re-walking a drawer. */}
-                    <LogWell text={quote.console} label="Preflight" maxHeight={220} />
-                    <p className="run-step-fine">
-                      Scanned under {quote.capture_dirs.join(', ')}
-                      {quote.exit_code === 0 ? '' : ` (exit ${quote.exit_code})`}
-                    </p>
-                  </>
-                ) : null}
+                {/* ONE WELL, WHERE THE CART HAD ONE PER LEG. There is one command and one console: `_preflight`
+                    shells `identify --dry-run` once over the whole selection. It and the folders it scanned
+                    stand behind "What the server said" (D210). */}
+                <LogWell text={quote.console} label="Preflight" maxHeight={220}>
+                  <p className="run-step-fine">
+                    Scanned under {quote.capture_dirs.join(', ')}
+                    {quote.exit_code === 0 ? '' : ` (exit ${quote.exit_code})`}
+                  </p>
+                </LogWell>
               </div>
             </div>
           ) : null}
@@ -1947,7 +1986,7 @@ export function RunsComposer({
                 variant="primary"
                 icon={free ? 'check' : 'dollar'}
                 busy={quoting}
-                disabled={!scoped || starting || quoting || (free && !matchReady)}
+                disabled={!scoped || starting || quoting || (free && !matchReady) || edgeWrong}
                 onClick={() => void doQuote()}
               >
                 {free ? 'Check what it will read' : 'Check cost'}

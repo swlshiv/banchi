@@ -35,7 +35,7 @@ import { isUnreadNote, pricingTileNote, runsOwingPrice, sendCounts, standing, ty
 import { photographed, ribbon, sittings, type Ribbon } from './storeHistory'
 import { StagePill, stageOf, whenLabel } from './RunsStage'
 import { placeWordsOf } from './position'
-import { runBoxLabel } from './runScope'
+import { runPlaceLabel } from './runScope'
 import { hubState } from './OrdersHubStore'
 import { useLiveCheck } from './liveCheck'
 import { matchesOut, matchWaiting, onMatches, waitingForMatch } from './autoMatch'
@@ -1088,11 +1088,11 @@ export function Home() {
               <p className="home-empty">No runs yet. Identify cards from Review.</p>
             ) : (
               runs.value.slice(0, 6).map((run) => {
-                // `runBoxLabel` AND NOT A SECOND SPELLING OF IT (D145). This line
+                // `runPlaceLabel` AND NOT A SECOND SPELLING OF IT (D145). This line
                 // composed the label itself, so `Box 1 (deleted)` reached `#/runs` and `#/pricing`
                 // and this panel went on drawing `Box 1` for a drawer that is not on the shelf —
                 // which is `runScope.ts`'s own founding defect (D56), repeated one screen over.
-                const boxLabel = runBoxLabel(run) ?? 'Run'
+                const boxLabel = runPlaceLabel(run) ?? 'Run'
                 const cards = runCards(run)
                 return (
                   /* The run's directory name rides a tooltip only (D196), as the Runs sheet's does:

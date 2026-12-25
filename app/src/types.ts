@@ -2931,7 +2931,8 @@ export type RunFile = {
 /** A run that holds cards a re-check counted, with how many of its cards the count holds. */
 export type MovedRun = RunSummary & { left: number }
 
-/** A re-check's answer. `lost` counts the cards held in Review because the typed-prices file is lost.
+/** A re-check's answer. `counts` is what the command counted, null where it printed none. `left` and
+ *  `runs` answer a write. `lost` counts the cards held in Review because the typed-prices file is lost.
  *  `no_export` counts the cards with no export for their game, and names the runs to fetch one from.
  *  `stopped` says that no export at all could be read, so the pass ended there. */
 export type RefreshAnswer = {
@@ -2939,6 +2940,7 @@ export type RefreshAnswer = {
   exit_code: number
   wrote: boolean
   console: string
+  counts?: { touched: number; refreshed: number; resolved: number } | null
   left?: number
   runs?: MovedRun[]
   lost?: { held: number; message: string }
@@ -3014,6 +3016,15 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
+  /** How many boxes the run's cards stand in now, sent for a run with no scope box where that is more
+   *  than one. */
+  boxes?: number
+  /** The places of the cards this run's read retired as empty slots, and their names by place. */
+  retired_empty?: string[]
+  retired_cids?: Record<string, string>
+  /** The places of this run's cards that still wait for a read, on a run that may ask for one. Null where the
+   *  server does not know, and on every other run. Optional because an older server sends no key. */
+  to_identify?: string[] | null
   /** Cards this run answered, which picking it as a selection takes, a card that failed before the join
    *  included. Null where the run has no answers file. */
   answered?: number | null
@@ -3291,7 +3302,12 @@ export type SubmissionClaim = {
 export type SubmissionClaims = {
   claims: SubmissionClaim[]
   counts: { claims: number; keys: number; stale: number }
+  /** Live claims the server cannot read. Each blocks every press until released. Absent from an older server. */
+  unreadable?: UnreadableSubmission[]
 }
+
+/** A live claim the server cannot read. Only its indexed facts survive. */
+export type UnreadableSubmission = { key: string; run: string | null; started_at: string; holder_alive?: boolean }
 
 /** What a release did. `released: false` is an ordinary answer and not a failure — the claim
  *  was already released, which is what a replayed request and a stale screen both land on. */
@@ -3454,6 +3470,10 @@ export type RunStepResult = {
   step: 'join' | 'emit' | 'reconcile'
   run: string
   console: string
+  /** A refusal's own line for the screen, drawn in plain view. Null where the command's words stay in `console`. */
+  sentence?: string | null
+  /** A compare that ran and found mismatches. `ok` is false then too. */
+  differences?: boolean
   dry_run: boolean
   files: RunFile[]
   summary: RunSummary
