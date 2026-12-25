@@ -949,16 +949,22 @@ async function tabStops(page: Page, root: string, n: number): Promise<boolean[]>
   return inside
 }
 
-/* A phone has no keyboard, so the sheet may not offer the key that reloads the screen. */
+/* A phone has no keyboard, so no screen's group in the sheet may offer R. */
 for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   const phone = size.width < 768
-  test(`the shortcuts sheet on Pricing ${phone ? 'lists no R on a phone' : 'lists R on a desktop'}`, async ({ page }) => {
+  test(`the shortcuts sheet on every screen ${phone ? 'lists no R on a phone' : 'lists R on a desktop'}`, async ({ page }) => {
     await setViewport(page, size)
     await open(page, '#/pricing')
     await page.keyboard.press('?')
     const sheet = page.locator('.app-keys[role="dialog"]')
     await expect(sheet).toBeVisible()
-    await expect(sheet.locator('kbd', { hasText: /^R$/ })).toHaveCount(phone ? 0 : 1)
+    await sheet.locator('.app-keys-show-all').click()
+    const groups = sheet.locator('.app-keys-group')
+    const title = page.locator('.app-keys-group-title')
+    const screens = ['Capture', 'Review', 'Pricing', 'Codes', 'Slabs']
+    for (const screen of screens) await expect(title.filter({ hasText: screen }), `the sheet draws no ${screen} group`).toHaveCount(1)
+    const withR = groups.filter({ has: page.locator('kbd', { hasText: /^R$/ }) }).locator('.app-keys-group-title')
+    await expect.poll(async () => (await withR.allTextContents()).map((t) => t.trim()).sort()).toEqual(phone ? [] : [...screens].sort())
   })
 }
 
