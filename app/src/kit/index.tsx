@@ -899,13 +899,16 @@ const TIGHT_NOTICE = 'bn-notice-tight'
  *
  *  `compact` draws one line that fits `StatusSlot`, and the disclosure opens OVER the page, so
  *  the answer to a press moves nothing below it (D313). `action` is one control beside the
- *  sentence: a retry, a way forward. */
+ *  sentence: a retry, a way forward. `actionUnder` gives `action` a row of its own under the
+ *  sentence, for presses that would squeeze a long sentence beside them. Such a notice is not one
+ *  line, so `actionUnder` overrides `compact`. */
 export function Notice({
   tone = 'info',
   title,
   code,
   detail,
   action,
+  actionUnder,
   compact,
   tight,
   children,
@@ -916,6 +919,7 @@ export function Notice({
   readonly code?: string
   readonly detail?: ReactNode
   readonly action?: ReactNode
+  readonly actionUnder?: boolean
   readonly compact?: boolean
   /** In a tight room a notice with a sentence to say keeps it whole, and its `NoticePress` draws the mark alone. */
   readonly tight?: boolean
@@ -927,7 +931,7 @@ export function Notice({
   const icon: IconName = tone === 'danger' ? 'alert' : tone === 'warn' ? 'alert' : tone === 'ok' ? 'check' : 'info'
   return (
     <div
-      className={['bn-notice', tone !== 'info' ? `bn-notice-${tone}` : '', compact ? 'bn-notice-compact' : '', tight ? TIGHT_NOTICE : '', className ?? ''].filter(Boolean).join(' ')}
+      className={['bn-notice', tone !== 'info' ? `bn-notice-${tone}` : '', compact && !actionUnder ? 'bn-notice-compact' : '', actionUnder ? 'bn-notice-under' : '', tight ? TIGHT_NOTICE : '', className ?? ''].filter(Boolean).join(' ')}
       role={tone === 'danger' ? 'alert' : 'status'}
     >
       <Icon name={icon} size={16} />

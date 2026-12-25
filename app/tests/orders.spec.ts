@@ -30,8 +30,8 @@ import type {
   WalkPlanStop,
   WalkPlanTake,
 } from '../src/types'
-import { setViewport } from './phoneSwitch'
-import { expectPressesReach } from './noticePresses'
+import { phoneOff, setViewport } from './phoneSwitch'
+import { expectPressesReach, expectPressesUnder } from './noticePresses'
 
 /* THE ORDER SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
  *
@@ -7063,7 +7063,9 @@ const SIGN_IN_CHOICES: [string, { label: string; folder: string }[]][] = [
 for (const [what, profiles] of SIGN_IN_CHOICES) {
   test(`the sign-in choice of ${what} draws each label and sends its folder`, async ({ page }) => {
     const choice = choiceReply(profiles)
-    const saved = savedReply('Work', 'saved')
+    /* `do_save` names the taken profile by the choice's label where two choices share a name, else by the name. */
+    const taken = profiles.length === 1 ? 'Personal' : profiles.at(-1)!.label
+    const saved = savedReply(taken, 'saved')
     const { notice, sent } = await pressSignIn(page, [choice, saved, choice, saved])
     for (const one of profiles) {
       await expect(notice.getByRole('button', { name: one.label, exact: true }), `a press labelled ${one.label}`).toBeVisible()
@@ -7097,6 +7099,10 @@ for (const [what, profiles] of SIGN_IN_CHOICES) {
     const pick = profiles.at(-1)!
     await notice.getByRole('button', { name: pick.label, exact: true }).click()
     await expect.poll(() => sent[1], 'the pick sends the folder, not the label').toEqual({ source: 'chrome', profile: pick.folder })
+    await expect(notice, 'the notice says which profile was taken').toContainText(`Taken from the Chrome profile ${taken}.`)
+    await expect(page.locator('.bn-toast-receipt'), 'the receipt says which profile was taken').toContainText(
+      `Taken from the Chrome profile ${taken}.`,
+    )
 
     /* The store's profile may not be among the choices, so the choice says and offers the other ways to its sign-in. */
     await page.getByRole('dialog').getByRole('button', { name: /Use Chrome.s Sign-in/i }).first().click()
@@ -7114,6 +7120,115 @@ for (const [what, profiles] of SIGN_IN_CHOICES) {
     await expect.poll(() => sent[3], 'Use a Copied Header takes the clipboard').toEqual({ source: 'clipboard' })
   })
 }
+
+/* `server/session_routes.py` sends `no_chrome_login` for a pressed profile that holds no sign-in: with the choice of
+   those still signed in (`state: profiles`), or with none (`state: no_login`, or `state: unreadable` where another
+   profile's cookie file went unread). */
+test('a profile that signed out before its press is said to be signed out, and the others are offered', async ({ page }) => {
+  const others = [
+    { label: 'Personal (Default)', folder: 'Default' },
+    { label: 'Work (Profile 4)', folder: 'Profile 4' },
+  ]
+  const refusal = (message: string, data: unknown) => ({ status: 409, body: { error: { code: 'no_chrome_login', message, data } } })
+  const signedOut = "Chrome profile 'Shop' holds no TCGplayer sign-in."
+  const { notice, sent } = await pressSignIn(page, [
+    choiceReply([...others, { label: 'Shop (Profile 2)', folder: 'Profile 2' }]),
+    refusal(signedOut, { state: 'profiles', profiles: others }),
+    refusal('No Chrome profile holds a TCGplayer sign-in.', { state: 'no_login' }),
+    refusal(`${signedOut} Another profile's cookie file could not be read, and it may hold one.`, { state: 'unreadable' }),
+    savedReply('Personal', 'saved'),
+  ])
+  await notice.getByRole('button', { name: 'Shop (Profile 2)', exact: true }).click()
+  await expect(notice.locator('.bn-notice-code'), 'control: the second answer is drawn').toHaveText('no_chrome_login')
+  await expect.soft(notice, 'the title names the pressed profile by its button’s label').toContainText(
+    'The Chrome profile Shop (Profile 2) is signed out of TCGplayer. Nothing was saved.',
+    { useInnerText: true },
+  )
+  await expect
+    .soft(notice, 'the notice does not deny every sign-in in Chrome while others hold one')
+    .not.toContainText('Chrome holds no TCGplayer sign-in', { useInnerText: true })
+  for (const one of others) {
+    await expect.soft(notice.getByRole('button', { name: one.label, exact: true }), `still signed in, so offered: ${one.label}`).toBeVisible()
+  }
+  await expect(notice.getByRole('button', { name: 'Shop (Profile 2)', exact: true }), 'the signed-out profile is not offered').toHaveCount(0)
+
+  await notice.getByRole('button', { name: 'Personal (Default)', exact: true }).click()
+  await expect.poll(() => sent[2], 'an offered profile is pressed by its folder').toEqual({ source: 'chrome', profile: 'Default' })
+  await expect(notice, 'with no profile signed in, the notice says Chrome holds no sign-in').toContainText('Chrome holds no TCGplayer sign-in', {
+    useInnerText: true,
+  })
+
+  await page.getByRole('dialog').getByRole('button', { name: /Use Chrome.s Sign-in/i }).first().click()
+  await expect.poll(() => sent.length, 'control: the fourth press was sent').toBe(4)
+  await expect.soft(notice, 'with a cookie file unread, the notice says the profile is signed out').toContainText('That Chrome profile is signed out', {
+    useInnerText: true,
+  })
+  await expect
+    .soft(notice, 'and that another profile could not be read')
+    .toContainText('Another Chrome profile could not be read', { useInnerText: true })
+  await expect
+    .soft(notice, 'and does not say Chrome holds no sign-in')
+    .not.toContainText('Chrome holds no TCGplayer sign-in', { useInnerText: true })
+  await notice.getByRole('button', { name: 'Use a Copied Header' }).click()
+  await expect.poll(() => sent[4], 'and it offers the copied header').toEqual({ source: 'clipboard' })
+})
+
+/* Answers whose presses take a row of their own, each with the buttons it draws. */
+const UNDER_ANSWERS = [
+  {
+    what: 'the two-profile choice',
+    reply: choiceReply(SIGN_IN_CHOICES[0]![1]),
+    presses: [...SIGN_IN_CHOICES[0]![1].map((one) => one.label), 'Use Chrome’s Sign-in', 'Use a Copied Header'],
+  },
+  {
+    what: 'a signed-out profile beside an unread one',
+    reply: {
+      status: 409,
+      body: { error: { code: 'no_chrome_login', message: "Another profile's cookie file could not be read.", data: { state: 'unreadable' } } },
+    },
+    presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
+  },
+  {
+    what: 'no sign-in in Chrome at all',
+    reply: { status: 409, body: { error: { code: 'no_chrome_login', message: 'No Chrome profile holds a TCGplayer sign-in.', data: { state: 'no_login' } } } },
+    /* Open TCGplayer is a link, so the buttons are one. */
+    presses: ['Use Chrome’s Sign-in'],
+  },
+  {
+    what: 'a copied header that holds no sign-in',
+    reply: {
+      status: 409,
+      body: { error: { code: 'clipboard_no_ticket', message: 'The copied header holds no sign-in.', data: { state: 'clipboard_refused' } } },
+    },
+    presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
+  },
+]
+
+for (const { what, reply, presses } of UNDER_ANSWERS) test(`on the page, ${what} wraps its presses under the text`, async ({ page }) => {
+  const wire = await open(page, {})
+  await answerWhen(page, wire, /\/orders\/fetch$/, () => true, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+  await page.route(/\/session\/save$/, (route) =>
+    route.fulfill({ status: reply.status, contentType: 'application/json', body: JSON.stringify(reply.body) }),
+  )
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: 'Fetch from TCGplayer' }).click()
+  await expect(page.locator('.orders-signin .bn-notice'), 'control: the fetch stopped on the sign-in').toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
+  await page.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
+  const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: reply.body.error.code }) })
+
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 820, height: 1180 },
+    { width: 390, height: 844 },
+  ]) {
+    if (phoneOff(size.width)) continue
+    await setViewport(page, size)
+    await expectPressesReach(page, notice, presses, `the page at ${size.width}`)
+    await expectPressesUnder(page, notice, `the page at ${size.width}`)
+  }
+})
 
 for (const code of ['order_seller_key_missing', 'order_seller_key_rejected']) {
   test(`a save the order service did not confirm for ${code} names the seller key`, async ({ page }) => {
