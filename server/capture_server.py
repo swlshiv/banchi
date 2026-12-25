@@ -6098,7 +6098,8 @@ def do_move_card(box: int, index: int, payload: dict) -> dict:
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
-        inventory.aimed_card(box, index, payload.get("cid"))
+        # `or_left`: a screen that drew the card before it moved is told of the move, and where the card stands.
+        inventory.aimed_card(box, index, payload.get("cid"), or_left=True)
         _refuse_move_of_departed(inventory, key, box, index)
         result = _move_one(
             snapshot, inventory, key, box, index, to_box,

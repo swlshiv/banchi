@@ -1,6 +1,6 @@
 import { byteSize } from './kit/dataRules'
 import { titleCase } from './CardHero'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { afterWrite } from './afterWrite'
 
 import type {
@@ -42,7 +42,7 @@ import {
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
-import { figureWrittenAt, readingAgo, readingBound } from './cardState'
+import { figureWrittenAt, readingAgo, readingBound, staleReading } from './cardState'
 import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
@@ -80,8 +80,8 @@ const NO_LISTINGS: Readonly<Record<string, Listing>> = {}
  * cell said `read 3 hours ago` directly above a release plan whose every line said
  * `read 1 day ago`. The oldest is a BOUND rather than a stamp — nothing in the map is older
  * than it — so it can understate freshness and can never overstate it, and it is worded as a
- * bound (`read within 4 days`) so it is not mistaken for a reading taken then. The per-SKU
- * age, which is exact and box-scoped, is on every line of the plan below. */
+ * bound so it is not mistaken for a reading taken then. The per-SKU age, which is exact and
+ * box-scoped, is on every line of the plan below. */
 /** The oldest `live_as_of` in the store — a BOUND on staleness, not any one SKU's age.
  *
  *  `live_as_of` AND NOT `at` SINCE D115, and the switch matters more than it looks. `at` is
@@ -349,6 +349,14 @@ export function BoxOps({
    * `moveTo`, cleared whenever `moveTo` changes. */
   const [sectionDiv, setSectionDiv] = useState<string | null>(null)
   const [moved, setMoved] = useState<MoveCardsResult | null>(null)
+  /* A refused Move's choices, for the box they were made in. The sheet closes so the card can be shown, and the next
+   * press of Move on that box starts from them. */
+  const kept = useRef<{
+    readonly box: number
+    readonly ticks: ReadonlyMap<number, string> | null
+    readonly moveTo: string
+    readonly sectionDiv: string | null
+  } | null>(null)
   /* S4: MOST RECENT FIRST — the same rule `Inventory.tsx:MovePanel` and the rail sort by.
      `boxes` arrives in the server's own order (box number), which said nothing about which
      box the hand was likeliest to reach for. */
@@ -514,6 +522,11 @@ export function BoxOps({
       }),
     )
     if (result !== null && 'left' in result) {
+      /* Only the card that left drops out of a hand pick. A moved card is named at its new place, so its cid finds it. */
+      const { left } = result
+      const stays = ([index, cid]: readonly [number, string]) =>
+        !((left.cid !== '' && cid === left.cid) || (left.box === record.box && index === left.index))
+      kept.current = { box: record.box, ticks: ticks === null ? null : new Map([...ticks].filter(stays)), moveTo, sectionDiv }
       /* The sheet goes, so the toast's press can walk to the card. */
       closeEdit()
       onClose()
@@ -580,10 +593,12 @@ export function BoxOps({
     setProposed(null)
     setClaimed(null)
     setMoved(null)
-    setTicks(null)
+    const held = which === 'move' && kept.current?.box === record.box ? kept.current : null
+    if (which === 'move') kept.current = null
+    setTicks(held?.ticks ?? null)
     setBySection(false)
-    setMoveTo('')
-    setSectionDiv(null)
+    setMoveTo(held?.moveTo ?? '')
+    setSectionDiv(held?.sectionDiv ?? null)
     setEditing(which)
     const next = {
       draft: which === 'name' ? (record.name ?? '') : writeIndices(record),
@@ -651,15 +666,19 @@ export function BoxOps({
               {/* A LIVE FIGURE NEVER STANDS WITHOUT ITS AGE — and this age is a BOUND, not
                   a stamp, because it is store-wide: a box record carries a count of held
                   cards and no SKUs. The oldest reading can only understate freshness, and
-                  the wording says `within` so it is not read as a moment. The exact,
-                  box-scoped age is on every line of the release plan below. */}
+                  the line says it is a bound (`Recent`, or `Oldest read`), so it is not
+                  read as this box's own. The exact, box-scoped age is on every line of the
+                  release plan below. */}
               <SettingsCensus
                 label="Listing-held"
                 value={record.listed}
                 note={
                   record.listed === 0 || readAt === null ? undefined : (
                     <span className="inv-readage boxops-readbound" title={boundHelp}>
-                      {readingBound(readAt)}
+                      {/* A recent reading says so. Past that, one old SKU anywhere in the store sets this age, so it is
+                          said as the oldest read and never as when this box was read. The words are short so the line
+                          holds one line of the tile and the tile row keeps its height. */}
+                      {staleReading(readAt) ? `Oldest read ${readingBound(readAt)}` : readingBound(readAt)}
                     </span>
                   )
                 }
@@ -833,9 +852,12 @@ export function BoxOps({
                   }}
                 />
                 <p className="bn-field-hint">
-                  {selection.length > 0
-                    ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
-                    : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
+                  {/* An empty pick also sends no list, and it is not the whole box. */}
+                  {emptyPick
+                    ? 'No card is picked.'
+                    : selection.length > 0
+                      ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
+                      : `Moves all ${count(record.on_hand ?? 0, 'card', 'cards')} on hand in ${record.name ?? UNNAMED_BOX} — the same operation a merge is, from this side.`}
                 </p>
               </div>
             )}
