@@ -6274,6 +6274,17 @@ def do_markdown_list(payload: dict) -> dict:
     that scraped that sentence would break the moment the sentence was reworded.
     """
     path = _live_export_from(payload)
+    # An unreadable file is a refusal with its own sentence: the command's output reaches no screen as words.
+    try:
+        tcgcsv.read_export(path)
+    except tcgcsv.MalformedCsv as said:
+        raise PipelineRefusal(
+            HTTPStatus.BAD_REQUEST, "export_unreadable", f"{said}. Nothing was read from this price file."
+        ) from None
+    except tcgcsv.UNREADABLE:
+        raise PipelineRefusal(
+            HTTPStatus.BAD_REQUEST, "export_unreadable", "This is not a price export. Nothing was read from this price file."
+        ) from None
 
     argv = [str(BANCHI), "reprice", "list", str(path)]
     argv += _markdown_flags(payload)
