@@ -15,6 +15,7 @@ import type {
   InventoryCard,
   Listing,
   MovedCard,
+  LeftCard,
   QueueEntryWire,
   QueueSnapshot,
   RemoveResult,
@@ -70,6 +71,7 @@ import {
   photoSrc,
   useStandDown,
   type MarketRead,
+  type MovedWhere,
   type Row,
 } from './CardHero'
 import { buriedKeys, DeletedPane, DeletedWalk, useBuried } from './DeletedBoxes'
@@ -644,6 +646,9 @@ type BoxBrowseProps = {
   figuresEmpty?: boolean
   figuresNote?: ReactNode
 
+  /** Where the selected moved record's card is now, read by the screen above. The photo pane says it and leads there. */
+  movedWhere?: MovedWhere | null
+
   /** Which card the walk is pointing at, reported on every change and `null` when the filter
    *  leaves nothing to point at. */
   onSelect?: (row: Row | null) => void
@@ -653,6 +658,9 @@ type BoxBrowseProps = {
 
   /** The cards a Move from the box sheet took. */
   onCardsMoved?: (taken: readonly MovedCard[]) => void
+
+  /** A Move from the box sheet refused because a ticked card was sold, retired or moved. */
+  onCardLeft?: (left: LeftCard, picked: number) => void
 
   /** Every SKU's listing record, as this component's own `GET /inventory` answered it. Handed
    *  up so the screen above can put a reading age beside the live count it draws — the same
@@ -668,6 +676,9 @@ type BoxBrowseProps = {
    *  for the key the way it used to when `rows` held the whole store. Null for a pooled
    *  card, which has no box to switch to. */
   goTo?: WalkTo | null
+
+  /** A name the screen above asks this walk to search for. `at` tells one ask from the next. */
+  searchAsked?: { readonly text: string; readonly at: number } | null
 
   /** FOLD DEPARTED ROWS AWAY (D132). The state is the route's, because the same answer reaches
    *  the copies list beside this walk; this component draws the control and applies it. Hidden,
@@ -936,12 +947,15 @@ export function BoxBrowse({
   figuresPending,
   figuresEmpty,
   figuresNote,
+  movedWhere = null,
   actionBar,
   onSelect,
   onBoxes,
   onListings,
   onCardsMoved,
+  onCardLeft,
   goTo,
+  searchAsked,
   reloadToken = 0,
   hideSold = false,
   onHideSold,
@@ -997,6 +1011,8 @@ export function BoxBrowse({
   const [boxesAnswered, setBoxesAnswered] = useState(false)
   const [boxesFailure, setBoxesFailure] = useState<Failure | null>(null)
   const [boxesBusy, setBoxesBusy] = useState(false)
+  /* THE BOXES WERE NEVER READ: a failed read is not an empty store. */
+  const unread = boxesAnswered ? null : boxesFailure
   /* WHEN THIS BROWSER LAST OPENED EACH BOX (D132) — the rail's first sort key. READ ONCE, ON
      ARRIVAL, AND NEVER RE-READ HERE (UX-215, the owner's "nothing jumps"). A press writes the
      device's map (`touchBox`), and the rail takes the new order on the next visit. Re-sorting on
@@ -1433,10 +1449,13 @@ export function BoxBrowse({
     const current = mapRef.current?.querySelector('.browse-list [aria-current="true"]')
     if (current instanceof HTMLElement) scrollWithin(current, mapRef.current, 'nearest')
   }, [shelf, shownDeletedKey])
-  const shelves = useMemo(() => {
+  const shelves = useMemo((): Shelf[] => {
+    const hasBuried = buried !== null && buried.length > 0
+    /* While the boxes are unread no box can be walked: a search must not open one this screen has no record of. */
+    if (unread !== null) return hasBuried ? ['deleted'] : []
     const base = shelvesOf(inQuery, reachableBoxes, order)
-    return buried !== null && buried.length > 0 && !filtered && !facetActive ? [...base, 'deleted' as const] : base
-  }, [inQuery, reachableBoxes, order, buried, filtered, facetActive])
+    return hasBuried && !filtered && !facetActive ? [...base, 'deleted'] : base
+  }, [unread, inQuery, reachableBoxes, order, buried, filtered, facetActive])
 
   /* The filter bar's count line counts BOXES, the list it sits over: `3 of 13 boxes, filtered by
    * Pokémon`. */
@@ -1750,6 +1769,7 @@ export function BoxBrowse({
     if (writeOut('inventory') !== null || held.reshootBusy !== null || loadsOut.current > 0) throw new WriteOut()
     const box = typeof held.shelf === 'number' && held.rows !== null && held.rowsShelf === held.shelf ? held.shelf : null
     const inventory = box === null ? null : await getInventoryBox(box)
+    const newest = boxReads.current
     const summary = held.boxesAnswered ? await getBoxes() : null
     const unmoved = () =>
       drawn.current.shelf === held.shelf && drawn.current.rows === held.rows && drawn.current.boxRecords === held.boxRecords
@@ -1759,6 +1779,9 @@ export function BoxBrowse({
       inventory !== null && !(same(rowsOf(inventory.cards), held.rows) && same(inventory.listings ?? NO_LISTINGS, held.listings))
     const rosterChanged =
       summary !== null && !(same(rosterOf(summary), held.boxRecords) && same(cellsOf(summary), held.facetCells))
+    /* This read worked and the box list it found is the one on screen, so that list is not old. A newer read's own
+       failure stays said. */
+    if (summary !== null && !rosterChanged && boxReads.current === newest) setBoxesFailure(null)
     if (!boxChanged && !rosterChanged) return null
     return () => {
       if (!unmoved()) return
@@ -2191,6 +2214,14 @@ export function BoxBrowse({
   const panelFiguresPending = useHeld(figuresPending, dimPanel)
   const panelFiguresEmpty = useHeld(figuresEmpty, dimPanel)
   const panelFiguresNote = useHeld(figuresNote, dimPanel)
+  const panelMoved = useHeld(movedWhere, dimPanel)
+  /* A moved record whose trail the screen above has not handed down yet is still being read. */
+  const panelWhere: MovedWhere | undefined =
+    panelRow === null || panelRow.card.state !== 'moved'
+      ? undefined
+      : panelMoved?.of === panelRow.key
+        ? panelMoved
+        : { of: panelRow.key, at: 'reading' }
 
   /* What Manage box may narrow a Move or a Claims write to: this box's cards, by section
    * and in box order, off every row of the shelf and not the filtered list. */
@@ -2348,6 +2379,14 @@ export function BoxBrowse({
       pick: chosenCard !== null && chosenCard.query === query ? chosenCard.card : null,
     })
   }, [query, chosenCard])
+  /* A search asked for from above. After the seed, so the asked name outranks the address's old text. */
+  const searchedAt = useRef(0)
+  useEffect(() => {
+    if (searchAsked === undefined || searchAsked === null || searchedAt.current === searchAsked.at) return
+    searchedAt.current = searchAsked.at
+    direct()
+    setQuery(searchAsked.text)
+  }, [searchAsked, direct, setQuery])
   useEffect(() => {
     if (goTo === undefined || goTo === null) return
     if (askedAt.current === goTo.at) return
@@ -2457,7 +2496,6 @@ export function BoxBrowse({
   const selectedLabel = panelRow === null ? null : positionLabel(panelRow.card)
   const at = visible.findIndex((row) => row.key === selected)
   const boxMap = useMemo(() => new Map(boxRecords.map((record) => [record.box, record])), [boxRecords])
-
   /* The box list: every reachable shelf, and under a query the boxes with no match, dimmed. */
   const cells = useMemo(() => {
     const out: { shelf: Shelf; reachable: boolean }[] = shelves.map((s) => ({ shelf: s, reachable: true }))
@@ -2525,6 +2563,8 @@ export function BoxBrowse({
       {/* THE KIT'S FILTER BAR (FLT-09): the search, the three facets in any order and the one
           count line. In stock only sits in the Filters menu, its resting state on. The rail is narrow, so the facets sit behind one Filters
           press: a popover beside it on a desk, a sheet on a phone. */}
+      {/* While the boxes are unread there is no box to search or count, so the rail draws the deleted boxes alone. */}
+      {unread !== null ? null : (
       <FilterBar
         className="browse-filterbar"
         facets={countedFacets}
@@ -2596,11 +2636,12 @@ export function BoxBrowse({
           )
         }
       />
+      )}
       {/* THE PICK OPENS UNDER THE COUNT LINE, as wide as the rail (the field box is 42px narrower
           than the line and would leave the end of its press showing). Focus goes back to the
           field, not the anchor, so the caller sets where it lands. The kit's own narrowing entry is
           off: the search field above already narrows the list. */}
-      {cardPickOpen ? (
+      {cardPickOpen && unread === null ? (
         <PickPanel
           id={cardPickId}
           label="Which Card?"
@@ -2621,7 +2662,7 @@ export function BoxBrowse({
           it should be told rather than left to notice the pile silently reordered under a
           card it never asked for. `Hide sold` is the ONE control that reveals it — no second
           toggle. */}
-      {!topTierSoldOut ? null : (
+      {!topTierSoldOut || unread !== null ? null : (
         <Notice
           tone="warn"
           compact
@@ -2637,7 +2678,7 @@ export function BoxBrowse({
         />
       )}
 
-      {sort.key !== 'value' || valueFailure === null ? null : (
+      {sort.key !== 'value' || valueFailure === null || unread !== null ? null : (
         <FailureNotice
           failure={valueFailure}
           title="Could not read the box values."
@@ -3046,9 +3087,13 @@ export function BoxBrowse({
   /* AND THE SCREEN WAITS FOR THEM, so the shelf never arrives after first paint and pushes the walk
    * under it down (D313): until the read has answered or failed, the loading shape stands. */
   const buriedPending = buried === null && buriedFailure === null
-  const buriedOnly = boxesAnswered && storeCards === 0 && buried !== null && buried.length > 0
-  /* THE BOXES WERE NEVER READ: a failed read is not an empty store. */
-  const unread = boxesAnswered ? null : boxesFailure
+  /* The Deleted boxes shelf opened while the boxes were unread reads no box, so there are no box rows to wait for once
+   * they answer: the rail draws, and it is the way to a box. It stays while the pressed box is read. */
+  const buriedFirst = onDeleted && rows === null && failure === null
+  /* The rail draws for the deleted boxes alone: that shelf, no card on hand, or boxes that could not be read while
+   * their records could. */
+  const buriedOnly =
+    buriedFirst || (((boxesAnswered && storeCards === 0) || unread !== null) && buried !== null && buried.length > 0)
   /* THE KIT'S LOADING SHAPE (D275): the rail's rows, then the card. */
   const loadingShape = (
     <div className="browse-body browse-body-loading" aria-hidden={unread === null ? undefined : true}>
@@ -3077,9 +3122,10 @@ export function BoxBrowse({
       )}
 
       {unread !== null ? (
-        /* The notice takes the loading shape's place, and the shape stays under it, unseen, so nothing moves (D313). */
+        /* The notice takes the loading shape's place, and the shape stays under it, unseen, so nothing moves (D313).
+           The deleted boxes' rail stands in that place when their records were read. */
         <div className="browse-unread">
-          {loadingShape}
+          {buriedOnly ? null : loadingShape}
           <Retry
             title="Could not read your boxes"
             code={unread.code}
@@ -3091,7 +3137,7 @@ export function BoxBrowse({
             {storeFaultSentence(unread)}
           </Retry>
         </div>
-      ) : (rows === null && failure === null && !noBoxesYet) || (boxesAnswered && buriedPending && failure === null) ? (
+      ) : (rows === null && failure === null && !noBoxesYet && !buriedFirst) || (boxesAnswered && buriedPending && failure === null) ? (
         loadingShape
       ) : null}
 
@@ -3146,14 +3192,16 @@ export function BoxBrowse({
                 {at >= 0 ? <span className="browse-boxchip-count">{at + 1}/{visible.length}</span> : null}
                 <Icon name="chevronDown" size={14} className="browse-boxchip-chev" />
               </button>
-              <IconButton
-                icon="search"
-                label="Search"
-                onClick={() => {
-                  searchOnOpen.current = true
-                  setRailOpen(true)
-                }}
-              />
+              {unread !== null ? null : (
+                <IconButton
+                  icon="search"
+                  label="Search"
+                  onClick={() => {
+                    searchOnOpen.current = true
+                    setRailOpen(true)
+                  }}
+                />
+              )}
             </div>
           ) : null}
 
@@ -3164,6 +3212,8 @@ export function BoxBrowse({
               {onDeleted ? (
                 <DeletedPane buried={buried} selected={shownDeletedKey} dimmed={holdDeleted} />
               ) : panelRow === null ? (
+                /* With the boxes unread there is no box to pick, and the notice above says why. */
+                unread !== null ? null : (
                 <div className="bn-panel">
                   {chooserActive && searchGroups !== null ? (
                     <VariantChooser
@@ -3207,6 +3257,7 @@ export function BoxBrowse({
                     />
                   )}
                 </div>
+                )
               ) : (
                 <>
                   {/* NO `key` ON THIS PANE (2026-09-19, the owner's "fix the product"
@@ -3300,6 +3351,7 @@ export function BoxBrowse({
                     photo={{
                       label: selectedLabel,
                       boxes: boxRecords,
+                      moved: panelWhere,
                       absent: photoAbsent === panelRow.key,
                       onAbsent: () => setPhotoAbsent(panelRow.key),
                       nonce: reshot[panelRow.key] ?? null,
@@ -3387,6 +3439,7 @@ export function BoxBrowse({
           open={manage}
           onClose={() => setManage(false)}
           onMoved={onCardsMoved}
+          onCardLeft={onCardLeft}
         />
       )}
 

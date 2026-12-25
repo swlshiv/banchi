@@ -1,7 +1,7 @@
 import { count } from './kit/dataRules'
 import { useEffect, useLayoutEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode, type RefObject } from 'react'
 
-import type { BoxRecord, SearchCopy, SearchGroup, SectionDetail } from './types'
+import type { BoxRecord, Place, SearchCopy, SearchGroup, SectionDetail } from './types'
 import { isDeparted, placeSentence, previewUrl, storeFaultSentence, type Failure, type PhotoWidth } from './server'
 import { usePhotoWidth } from './cardCrop'
 import { PlaceNeighbors } from './PlaceNeighbors'
@@ -152,6 +152,7 @@ function RowIdentity({
   sectionName,
   departed,
   sectionTotal,
+  there = false,
   noNumber = false,
 }: {
   label: string
@@ -159,15 +160,18 @@ function RowIdentity({
   sectionName: string | null
   departed: boolean
   sectionTotal: number | null
+  /** The address is another record's (`GoToNow`), not this row's own, so it takes its own class. */
+  there?: boolean
   /** The figure is drawn as a dash: the number this copy stood at belongs to the next card now. */
   noNumber?: boolean
 }): ReactNode {
+  const own = there ? 'card-locations-identity-there' : 'card-locations-identity'
   const parts = placePartsOf(label)
   if (parts === null) {
     // UNPARSEABLE FALLS BACK TO THE WHOLE STRING (the same refusal `PositionLabel` makes) —
     // no caller of this component reaches it today, since a pooled or placeless copy takes
     // the `pooled` branch above this one, but a later server shape may still emit one.
-    return <span className="card-locations-identity is-unparsed">{label}</span>
+    return <span className={`${own} is-unparsed`}>{label}</span>
   }
 
   const gone = departed || noNumber || parts.card === null
@@ -177,7 +181,7 @@ function RowIdentity({
   const aria = gone ? `Was at ${said}` : said
 
   return (
-    <span className="card-locations-identity" role="group" aria-label={aria} data-departed={gone ? 'true' : undefined}>
+    <span className={own} role="group" aria-label={aria} data-departed={gone ? 'true' : undefined}>
       <span className="card-locations-identity-fact card-locations-identity-box">{named}</span>
       {parts.section === null ? null : (
         <span className="card-locations-identity-fact">
@@ -192,6 +196,37 @@ function RowIdentity({
         </span>
       )}
     </span>
+  )
+}
+
+const WAY_WORDS = { held: 'Now at', sold: 'Sold from', retired: 'Retired from' } as const
+
+/** A moved record's walk-to: how the card stands there, the address, and the arrow. A card that has left keeps its
+ *  number struck. */
+export function GoToNow({ how, place, onPress }: { readonly how: keyof typeof WAY_WORDS; readonly place: Place; readonly onPress: () => void }): ReactNode {
+  const { label } = place
+  if (label === null) return null
+  const parts = placePartsOf(label)
+  const named = place.box_name?.trim() || parts?.box
+  const said =
+    parts === null
+      ? sayPlace(label)
+      : [named, parts.section === null ? null : `Section ${parts.section}`, parts.card === null ? null : `Card ${parts.card}`]
+          .filter((part) => part !== null)
+          .join(', ')
+  return (
+    <button className="card-locations-goto" type="button" aria-label={`${WAY_WORDS[how]} ${said}`} onClick={onPress}>
+      <span className="card-locations-now">{WAY_WORDS[how]}</span>
+      <RowIdentity
+        there
+        label={label}
+        boxName={place.box_name}
+        sectionName={place.section_name ?? null}
+        departed={how !== 'held'}
+        sectionTotal={sectionCountOf(place)?.of ?? null}
+      />
+      <Icon name="arrowUpRight" size={14} className="card-locations-goto-icon" />
+    </button>
   )
 }
 
