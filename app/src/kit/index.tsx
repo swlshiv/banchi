@@ -849,7 +849,7 @@ export function EmptyState({
  *  in that line. */
 export function ServerSaid({ code, detail }: { readonly code?: string; readonly detail?: ReactNode }) {
   return code || detail ? (
-    <details className="bn-notice-said">
+    <details className="bn-notice-said bn-said">
       <summary>What the server said</summary>
       <div className="bn-notice-said-body">
         {detail ? <div>{detail}</div> : null}
