@@ -1,4 +1,4 @@
-import { describeFailure, masterTakeOff, type Failure } from './server'
+import { describeFailure, masterTakeOff, needsSignIn, type Failure } from './server'
 import type { CardAim, MasterTakeOff } from './types'
 
 /* THE MASTER-SET TAKE-OFF'S ONE VOCABULARY (`docs/specs/master-set.md`, section 5), read by the
@@ -38,11 +38,11 @@ function afterPress(take: MasterTakeOff, checkAfter: string | null): TakeOffOutc
   return { view: view === 'offer' ? 'failed' : view, taken: take.taken_off, checkAfter, failure: null }
 }
 
-/** A refusal or a failed push, as a view. A take-off already on its way and a missing sign-in
- *  are states of their own; any other refusal leaves the take-off owed, with the press again. */
+/** A refusal or a failed push, as a view. A take-off already on its way and a sign-in that is
+ *  missing or expired are states of their own; any other refusal leaves the take-off owed, with the press again. */
 export function refused(failure: Failure): TakeOffOutcome {
   if (failure.code === 'take_off_outstanding') return { view: 'onway', taken: 0, checkAfter: null, failure }
-  if (failure.code === 'take_off_no_session') return { view: 'nosession', taken: 0, checkAfter: null, failure }
+  if (failure.code === 'take_off_no_session' || needsSignIn(failure.code)) return { view: 'nosession', taken: 0, checkAfter: null, failure }
   return { view: 'failed', taken: 0, checkAfter: null, failure }
 }
 

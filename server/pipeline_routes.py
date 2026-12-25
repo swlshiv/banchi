@@ -152,6 +152,7 @@ from pipeline import pricing as pricing_mod  # noqa: E402
 from server import ports  # noqa: E402
 from server import tcg_export  # noqa: E402
 from server import tcg_import  # noqa: E402
+from server import tcg_session  # noqa: E402
 # STDLIB-ONLY AT MODULE SCOPE, LIKE EVERY OTHER IMPORT HERE. `pipeline/pricehistory.py`
 # reaches `json`, `time`, `urllib`, `dataclasses`, `datetime`, `decimal` and `pathlib`
 # and nothing else — verified under bare `/usr/bin/python3`, which is what the Makefile
@@ -9184,15 +9185,20 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
             "ran": True, "ok": True, "was": _day_iso(min(stale.values())),
             "export_day": _day_iso(min(run_files.export_moments(reopened).values())),
         }
+    signed_out = None
     if answer.get("running"):
         cause = "another refresh is running. Try again when it ends."
     else:
         steps = answer.get("steps") or {}
-        said = next(
-            (str(steps[k]["message"]) for k in ("listings", "catalog", "join") if steps.get(k, {}).get("message") and not steps[k].get("ok")), ""
-        )
+        failed = [steps[k] for k in ("listings", "catalog", "join") if k in steps and not steps[k].get("ok")]
+        said = next((str(step["message"]) for step in failed if step.get("message")), "")
         cause = (said.rstrip(".") + ".") if said else "it brought in no new prices for these runs."
-    raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_stale", f"{start} Refreshing them failed: {cause}")
+        signed_out = next((str(step["code"]) for step in failed if step.get("code") in tcg_session.SIGN_IN_CODES), None)
+    sentence = f"{start} Refreshing them failed: {cause}"
+    # A SIGN-IN THAT STOPPED THE REFRESH KEEPS ITS OWN CODE, so the screen draws the press that fixes it.
+    if signed_out is not None:
+        raise PipelineRefusal(HTTPStatus.CONFLICT, signed_out, sentence)
+    raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_stale", sentence)
 
 
 def _live_rows_for_trends() -> Optional[Dict[str, dict]]:

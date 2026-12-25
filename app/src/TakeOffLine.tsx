@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { count } from './kit/dataRules'
 import { holdToast, ToastLine, ToastPress } from './kit/toast'
+import { pressRefusedSays, SignInPress, useSignIn } from './SignIn'
 import { pressTakeOff, viewOf, type TakeOffView } from './takeOff'
 import type { CardAim, MasterTakeOff } from './types'
 
@@ -30,7 +31,20 @@ export function TakeOffLine({
   const listed = Math.max(1, start.excess)
   const off = taken > 0 ? taken : listed
 
+  /* A sign-in that is missing or expired draws its press here. Once one is saved, the take-off press is back. */
+  const signIn = useSignIn(null, view === 'nosession')
+  if (view === 'nosession' && signIn.phase.kind === 'done') setView('offer')
+  const unsaved = pressRefusedSays(signIn.phase)
+  /* THE RECEIPT WAITS WHILE THE MAC IS ASKED FOR CHROME'S KEY, as it does while the take-off runs. */
+  useEffect(() => {
+    if (!signIn.working) return
+    const id = toastId.current
+    holdToast(id, true)
+    return () => holdToast(id, false)
+  }, [signIn.working, toastId])
+
   const press = async () => {
+    signIn.reset()
     setBusy(true)
     holdToast(toastId.current, true)
     const outcome = await pressTakeOff(at)
@@ -69,7 +83,11 @@ export function TakeOffLine({
         nosession: {
           tone: 'warn',
           icon: 'alert',
-          text: `TCGplayer is not signed in, so ${count(listed, 'copy', 'copies')} ${listed === 1 ? 'stays' : 'stay'} listed. It waits on Pricing until you sign in.`,
+          text:
+            unsaved === null
+              ? `TCGplayer is not signed in, so ${count(listed, 'copy', 'copies')} ${listed === 1 ? 'stays' : 'stay'} listed. It waits on Pricing until you sign in.`
+              : `${unsaved} The card waits on Pricing.`,
+          press: <SignInPress signIn={signIn} inToast />,
         },
       }}
     />

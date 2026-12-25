@@ -184,14 +184,14 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D61`, `D69`
 - `app/src/Slabs.css` — The Slabs screen's look: a fixed-width column set inside its own sideways-scrolling frame, so the header keeps its shape while the rows load and the page never scrolls sideways.
   - Decisions: `D320`, `D313`
-- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every refusal that a sign-in fixes, expired or none saved, draws it, and makes its title there. A save reads the screens again and has a stopped match asked once more. `fetchStoppedSays` says why an orders fetch stopped where another press cannot fix it.
+- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every refusal that a sign-in fixes, expired or none saved, draws it, and makes its title there. A take-off and the capture screen's set list say why in their own words and draw the press alone. A save reads the screens again and has a stopped match asked once more. `fetchStoppedSays` says why an orders fetch stopped where another press cannot fix it.
 - `app/src/Slabs.tsx` — The Slabs screen: one ledger of the owner's graded slabs, sorted by Card Ladder's estimate with a slab that never sold last.
   - Decisions: `D320`, `D313`, `D196`, `D218`, `D221`, `D275`
 - `app/src/SubmissionClaims.css` — That panel's own styles: the row's two columns and nothing else — the kit supplies the panel, the list, the pills and the buttons.
   - Decisions: `D174`, `D313`, `D117`, `D94`
 - `app/src/SubmissionClaims.tsx` — The panel on #/runs saying what a live send is holding, and the ONE way out of a stuck claim (D174).
   - Decisions: `D174`, `D89`, `D50`, `D196`, `D313`, `D57`, `D207`, `D33`, `D39`, `D94`, `D73`, `D269`
-- `app/src/TakeOffLine.tsx` — The take-off line on a master-set retire receipt: Take It Off TCGplayer at the pull and the answer in the same place, drawn in the toast kit's changing line.
+- `app/src/TakeOffLine.tsx` — The take-off line on a master-set retire receipt: Take It Off TCGplayer at the pull and the answer in the same place, drawn in the toast kit's changing line. A missing or expired sign-in draws its press there.
   - Decisions: `D100`, `D196`, `D313`
 - `app/src/afterWrite.ts` — The one home of re-reading after a write for a screen that registers its reads: `afterWrite` runs a write and starts the re-reads when it answers or is refused, merged to one in flight and one pending, never awaited. Each write names its kind (a sale, a kept tick, a price save or clear, a Refresh Now, a send), and a registered read answers only the kinds it touches. `corpusKind` names the kind a price write owes: one that answered lets its re-read take the digest, one refused or unanswered does not. `sendKind` names the kind a send owes: one that answered leaves the rest to the screen's own reload, one that did not reads all.
   - Decisions: `D73`, `D86`, `D313`

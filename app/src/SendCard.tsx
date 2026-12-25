@@ -409,6 +409,7 @@ function OwedTakeOffsLine({
   setTaking,
   signIn,
   answersHere,
+  onSignInStop,
 }: {
   readonly owed: readonly OwedTakeOff[]
   readonly lastRead: OwedRead
@@ -422,6 +423,8 @@ function OwedTakeOffsLine({
   readonly signIn: SignIn
   /** The card draws no other sign-in notice, so this line draws what its own press answers. */
   readonly answersHere: boolean
+  /** A take-off press was stopped by the sign-in. */
+  readonly onSignInStop: () => void
 }) {
   const [answers, setAnswers] = useState<Readonly<Record<string, TakeOffOutcome>>>({})
   const [open, setOpen] = useState(false)
@@ -447,6 +450,8 @@ function OwedTakeOffsLine({
   const off = taking !== null || locked
 
   const pressOne = async (entry: OwedTakeOff) => {
+    /* A receipt of an earlier save is not an answer to what this press meets. */
+    if (answersHere) signIn.reset()
     setTaking(entryKey(entry))
     /* THE OWED LIST IS READ AGAIN WHATEVER THE PRESS CAME TO (`afterWrite`, D73): `pressTakeOff` turns a refusal or a 5xx into an outcome, and a take-off that got no answer may still have gone. */
     const outcome = await afterWrite(async () => {
@@ -457,6 +462,7 @@ function OwedTakeOffsLine({
       }
     }, 'send')
     setAnswers((held) => ({ ...held, [entryKey(entry)]: outcome }))
+    if (outcome.view === 'nosession') onSignInStop()
     setTaking(null)
   }
   const press = (entry: OwedTakeOff, label: string, again = false) => (
@@ -543,7 +549,8 @@ function OwedTakeOffsLine({
     const answer = answers[entryKey(entry)]
     return answer?.view === 'sent' ? sum + (answer.taken > 0 ? answer.taken : ownedCopies(entry)) : sum
   }, 0)
-  const mode = left === 0 ? 'done' : shown.every((entry) => viewOfEntry(entry) === 'nosession') ? 'nosession' : 'several'
+  /* ONE ENTRY STOPPED BY THE SIGN-IN STOPS THEM ALL, so the head says so and draws the press. */
+  const mode = left === 0 ? 'done' : shown.some((entry) => viewOfEntry(entry) === 'nosession') ? 'nosession' : 'several'
   const cards = count(shown.length, 'Card')
   return (
     <>
@@ -558,7 +565,9 @@ function OwedTakeOffsLine({
             several: `TCGplayer still lists ${count(left, 'copy', 'copies')} from your master set.${
               accepted > 0 ? ` TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.` : ''
             }`,
-            nosession: `TCGplayer is not signed in, so these ${count(left, 'copy', 'copies')} stay listed. Sign in, then press Refresh.`,
+            nosession: `TCGplayer is not signed in, so ${left === 1 ? '1 copy stays' : `these ${count(left, 'copy', 'copies')} stay`} listed. Sign in, then press Refresh.${
+              accepted > 0 ? ` TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.` : ''
+            }`,
             done:
               accepted > 0
                 ? `TCGplayer accepted: ${count(accepted, 'copy', 'copies')} ${accepted === 1 ? 'is' : 'are'} off.`
@@ -1961,7 +1970,8 @@ export function SendCard({
   /* The copies held cards still have for sale, which this press takes off. */
   const heldCopies = owed.held.reduce((sum, card) => sum + card.copies, 0)
   /* A missing TCGplayer sign-in stops a send, a Refresh or a take-off, and one press answers it (`SignIn.tsx`).
-     One hook for all, so a save answers all; a live read it answered is not drawn as expired again. */
+     One hook for all, so a save answers all. A live read that a save answered, here or on another press, is not
+     drawn as stopped again: this card's own save keeps its receipt and Try Again while it stands. */
   const expired = failure !== null && needsSignIn(failure.code) ? failure : null
   const liveExpired = live.failure !== null && needsSignIn(live.failure.code) ? live.failure : null
   /* A FETCH ORDERS PRESS THE SIGN-IN STOPPED, answered by the same press beside its own. */
@@ -1970,10 +1980,10 @@ export function SendCard({
   )[0]
   const stopped = expired ?? fetchExpired?.failure ?? liveExpired
   const owedStopped = owed.owed.some((entry) => entry.state === 'no_session') ? 'owed' : null
-  const signIn = useSignIn(stopped ?? owedStopped, stopped !== null || owedStopped !== null)
-  const [answeredLive, setAnsweredLive] = useState<object | null>(null)
-  if (signIn.phase.kind === 'done' && liveExpired !== null && answeredLive !== liveExpired) setAnsweredLive(liveExpired)
-  const liveAnswered = liveExpired !== null && (expired !== null || fetchExpired !== undefined || (answeredLive === liveExpired && signIn.phase.kind !== 'done'))
+  /* A take-off press that the sign-in stopped: the owed list may still draw its entry as offered. */
+  const [takeOffStopped, setTakeOffStopped] = useState(false)
+  const signIn = useSignIn(stopped ?? owedStopped, stopped !== null || takeOffStopped || owedStopped !== null)
+  const liveAnswered = liveExpired !== null && (expired !== null || fetchExpired !== undefined || (live.answeredBySignIn && signIn.phase.kind !== 'done'))
   const [sent, setSent] = useState<SendSummary | null>(null)
   /* WHAT THE PRESS DID TO THE KEPT SUGGESTIONS (a price that moved, one left out), answered with this visit's own press. */
   const [answered, setAnswered] = useState<SendAnswer | null>(null)
@@ -2460,7 +2470,8 @@ export function SendCard({
           setTaking(key)
         }}
         signIn={signIn}
-        answersHere={stopped === null}
+        answersHere={stopped === null || (stopped === liveExpired && liveAnswered)}
+        onSignInStop={() => setTakeOffStopped(true)}
       />
       <UnfiledHeld cards={owed.unfiled} />
       {owed.failure === null ? null : (

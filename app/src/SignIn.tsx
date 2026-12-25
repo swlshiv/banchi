@@ -1,7 +1,8 @@
 /* USE CHROME'S SIGN-IN: the one press that takes the TCGplayer sign-in from Chrome on the Mac and saves it
  * (`docs/design/session-button/`, `server/session_routes.py`). One home for the press, its states and its
  * receipt: every refusal a sign-in fixes and the Add Orders sheet draw these. The sentence that such a
- * refusal opens with is written here alone, so no screen says it without the press.
+ * refusal opens with is written here. A line that says why in its own words (a take-off, the capture
+ * screen's set list) draws the press beside them (`SignInPress`).
  *
  * A screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place is
  * answered in every place on that screen. A save reads every screen again and asks a stopped match once
@@ -14,7 +15,7 @@ import { Icon } from './kit/Icon'
 import { SettingsGroup, SettingsOp } from './kit/settings'
 import { count } from './kit/dataRules'
 import { calendarDays, toDate } from './dates'
-import { clearToastAction, toast } from './kit/toast'
+import { clearToastAction, toast, ToastPress } from './kit/toast'
 import { rereadNow } from './afterWrite'
 import { askStoppedMatchesAgain } from './autoMatch'
 import { checkAnsweredBySignIn } from './liveCheck'
@@ -154,10 +155,18 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
   return { phase, status, off, working: phase.kind === 'working', press, reset }
 }
 
-/** The press alone, for a line that already says why. What it answers is drawn by a `SignInNotice` with nothing stopped. */
-export function SignInPress({ signIn }: { readonly signIn: SignIn }) {
+/** The press alone, for a line that already says why. What it answers is drawn by a `SignInNotice` with nothing stopped.
+ *  `inToast` draws it as a toast's press, which has no room to say why this device cannot: it draws none there. */
+export function SignInPress({ signIn, inToast = false }: { readonly signIn: SignIn; readonly inToast?: boolean }) {
   const why = useId()
   const tip = useTip(MAC_ONLY)
+  if (inToast) {
+    return signIn.off ? null : (
+      <ToastPress busy={signIn.working} onPress={() => signIn.press('chrome')}>
+        {ACT}
+      </ToastPress>
+    )
+  }
   if (signIn.off) {
     return (
       <>
@@ -309,6 +318,11 @@ function refused(failure: Failure, source: Source, pressed: string | undefined):
     }
   }
   return { title: 'Banchi could not use Chrome’s sign-in. Nothing was saved.', presses: 'copied' }
+}
+
+/** Why a press saved nothing, in one sentence, for a place with no room for the notice. Null where none failed. */
+export function pressRefusedSays(phase: Phase): string | null {
+  return phase.kind === 'failed' ? refused(phase.failure, phase.source, phase.pressed).title : null
 }
 
 /**

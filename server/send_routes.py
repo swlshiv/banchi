@@ -1020,17 +1020,17 @@ def _fetch_live(step: str) -> Tuple[str, Path]:
     """Fetch the live export, or refuse by name. `step` says which press is asking.
 
     EVERY FAILURE HERE CARRIES THE SENTENCE "Banchi could not read what is live", with
-    TCGplayer's own reason beside it, and refuses as `live_check_failed`. An expired sign-in
-    alone keeps its own code, `tcg_session_expired`: the send card answers it with the Use
-    Chrome's Sign-in press beside "Try again". The take-off and the mark-down send word their
-    failure the same for either code. A send never goes ahead blind (D273).
+    TCGplayer's own reason beside it, and refuses as `live_check_failed`. A refusal that a fresh
+    sign-in fixes (expired, none saved, or not a whole one) keeps its own code
+    (`tcg_session.SIGN_IN_CODES`): each screen answers it with the Use Chrome's Sign-in press. A send
+    never goes ahead blind (D273).
     """
     try:
         fetched = pipeline_routes.do_live_export()
     except PipelineRefusal as refusal:
         raise PipelineRefusal(
             HTTPStatus.BAD_GATEWAY,
-            refusal.code if refusal.code in tcg_session.DEAD else "live_check_failed",
+            refusal.code if refusal.code in tcg_session.SIGN_IN_CODES else "live_check_failed",
             f"Banchi could not read what is live at TCGplayer, so nothing was {step}. "
             f"{refusal}",
         ) from None
