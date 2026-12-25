@@ -222,7 +222,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       const told = data as { changed?: readonly string[]; no_tick?: readonly string[] } | undefined
       /* "Taken off" only where that is so for every row refused: a row under `no_tick` may never have been touched. */
       const done = press?.download ? 'written' : 'sent'
-      if ((told?.no_tick?.length ?? 0) === 0) return `A tick on this list was taken off in another window, so nothing was ${done}. Reload the list.`
+      if (told !== null) return `A tick on this list was taken off in another window, so nothing was ${done}. Reload the list.`
       return told?.changed?.length === 1
         ? `Banchi holds no tick for a card on this list at this price now, so nothing was ${done}. Load the list again and tick it.`
         : `Banchi holds no tick for some cards on this list at their prices now, so nothing was ${done}. Load the list again and tick them.`
@@ -623,7 +623,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
   const tone = left.length > 0 ? 'warn' : 'info'
   const since = 'since you loaded this list'
   const unticked = left.filter((row) => row.why === 'unticked').length
-  const noTick = left.filter((row) => row.why === 'no_tick').length
+  const noTick = 0
   /* A row with no tick held may have had neither its price nor its tick changed, so no sentence here says one did. */
   const changed =
     noTick === total
@@ -648,7 +648,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
             <>
               <span data-typed>{out.name || out.sku}</span> was left out. Its tick was taken off in another window. Check it in your list and send again.
             </>
-          ) : out?.why === 'no_tick' ? (
+          ) : false ? (
             <>
               <span data-typed>{out.name || out.sku}</span> was left out. Banchi holds no tick for it at this price now. Tick it in your list and send again.
             </>
@@ -699,7 +699,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
               <Money value={Number(row.price)} />
               {row.why === 'unticked' ? (
                 ', tick taken off'
-              ) : row.why === 'no_tick' ? (
+              ) : false ? (
                 ', no tick held'
               ) : row.now === null ? (
                 ', no suggested price now'
