@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { describeFailure, noAnswerFailure, rescueRun, unconfirmedWrite, type Failure, failureTone } from './server'
+import { afterWrite } from './afterWrite'
 import type { RescueResult } from './types'
 import { Button, Notice, Sheet, Stat } from './kit'
 import { boxTitle } from './kit/data'
@@ -27,8 +28,12 @@ const REASON_COPY: Record<NonNullable<RescueResult['reason']>, string> = {
   digest_twice_in_run: 'Two records in this run point at the same photograph, so nothing was rebound.',
 }
 
-function reasonSentence(reason: RescueResult['reason']): string {
-  return reason === null ? 'The rebind did not run.' : REASON_COPY[reason]
+/* A COMMAND THAT ENDED WITH NO REASON STOPPED PARTWAY. A write may have made its run by then, so nothing says
+ * that it did not, and a second press finds that run only where it was marked. */
+function stoppedSaid(write: boolean): Failure {
+  if (!write) return { code: 'rescue_check_stopped', message: 'Close this and press Rebind to check again.', title: 'The check did not finish' }
+  const said = unconfirmedWrite('rebind', 'Look for a new run in the list before you press Rebind these cards again.')
+  return { code: 'rescue_stopped', message: said.body, title: said.title }
 }
 
 function destinationLabel(destination: RescueResult['destination']): string {
@@ -66,7 +71,12 @@ export function RunRescue({
       setBusy(true)
       setFailure(null)
       try {
-        const answer = await rescueRun(run, { write })
+        /* A write is read back, so a run it made stands in the list whatever it answered. */
+        const answer = write ? await afterWrite(() => rescueRun(run, { write })) : await rescueRun(run, { write })
+        if (!answer.ok && answer.reason === null) {
+          setFailure(stoppedSaid(write))
+          return
+        }
         setResult(answer)
         if (answer.wrote) {
           toast({
@@ -154,7 +164,7 @@ export function RunRescue({
 
           {result === null || failure !== null ? null : !result.ok ? (
             <Notice tone="danger" title="Nothing to rebind">
-              {reasonSentence(result.reason)}
+              {result.reason === null ? null : REASON_COPY[result.reason]}
             </Notice>
           ) : result.already_rescued !== null ? (
             <div className="bn-receipt rescue-receipt">

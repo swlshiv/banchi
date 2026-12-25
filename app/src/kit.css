@@ -1044,13 +1044,15 @@ span.bn-slot { display: inline-block; }
 /* THE NOTE HOLDS ITS LONGEST TEXT'S ROOM BY CONSTRUCTION (D313): `data-room`, the longest note the tile can carry,
    is laid out unseen in the same cell as the note, so the cell is as tall as that text wraps at this tile's width,
    in every state. Generated content stays out of the tile's text. */
-.bn-tile-note::before {
+/* `.bn-room` is the same room for any other words: its one child stands in the cell of `data-room`. */
+.bn-room { display: grid; grid-template-columns: minmax(0, 1fr); }
+.bn-tile-note::before, .bn-room::before {
   content: attr(data-room);
   visibility: hidden;
-  /* AT THE ACTION'S WEIGHT, so the room is never narrower than a note that carries one. */
-  font-weight: 600;
 }
-.bn-tile-note::before, .bn-tile-say { grid-area: 1 / 1; }
+/* AT THE ACTION'S WEIGHT, so the room is never narrower than a note that carries one. */
+.bn-tile-note::before { font-weight: 600; }
+.bn-tile-note::before, .bn-tile-say, .bn-room::before, .bn-room > * { grid-area: 1 / 1; }
 .bn-tile-say { display: block; min-width: 0; }
 /* THE ACTION IS A `Button` WORN AS A LINK IN THE NOTE'S OWN LINE, so a note that gains or loses it
    keeps its height (D313). */
@@ -1265,6 +1267,9 @@ span.bn-slot { display: inline-block; }
 }
 .bn-said[open] > summary::before { transform: rotate(90deg); }
 .bn-said > summary:hover { color: var(--bn-ink); }
+/* Outside a notice there is no icon column to indent past. */
+.bn-notice-said.bn-said-alone { flex: none; order: 0; align-self: stretch; min-width: 0; padding-left: 0; }
+.bn-said-alone > :not(summary) { margin-top: var(--bn-2); }
 .bn-notice-said-body {
   display: flex;
   flex-direction: column;
@@ -1337,6 +1342,13 @@ span.bn-slot { display: inline-block; }
 .bn-narrow-column .bn-notice-compact .bn-notice-text { grid-column: 2 / -1; min-height: 0; padding-block: 0; }
 .bn-narrow-column .bn-notice-compact .bn-notice-said { grid-column: 2; grid-row: 2; justify-self: start; }
 .bn-narrow-column .bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 2; }
+
+/* IN A TIGHT ROOM (`.bn-notice-tight`, under 480px of its container) a notice with a sentence to say keeps the sentence
+   whole, and its press draws the mark alone. The word stays the button's name. */
+@container (max-width: 479px) {
+  .bn-notice-tight:has(.bn-notice-body) .bn-notice-action .bn-btn { width: var(--btn-h); padding: 0; }
+  .bn-notice-tight:has(.bn-notice-body) .bn-notice-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 
 /* ---- the status slot (Page) ---------------------------------------------------------------
    AT LEAST one notice high whether or not a notice is in it (D313), and that height is exactly
@@ -1790,6 +1802,8 @@ img.bn-crop[data-cropped='true'] {
 .bn-toast-line-state[data-tone='warn'] .bn-icon { color: var(--bn-warn); }
 .bn-toast-line-state[data-tone='danger'] .bn-icon { color: var(--bn-danger); }
 .bn-toast-action { position: relative; justify-content: center; }
+/* A second press with no line of its own words, under the body. */
+.bn-toast-text > .bn-toast-action { margin-top: var(--bn-2); }
 .bn-toast-action[data-busy='true'] { color: transparent; pointer-events: none; }
 .bn-toast-action[data-busy='true']::after {
   content: '';

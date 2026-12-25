@@ -8,8 +8,10 @@ from a checkout root with bare `python3`, and keeps only the changed suites the 
 
 THE CONTRACT THIS PROVES
 - Prints one repo-relative suite per line, exact strings: `harness/tests/tN_*.py` (a module that defines a
-  top-level `run`), `harness/tests/t7/<group>.py` (a group that defines a top-level `CHECKS`), and
-  `app/tests/unit/*.unit.ts`. No `./`, no absolute path, no duplicate.
+  top-level `run`), `harness/tests/t7/<group>.py` (a group that defines a top-level `CHECKS`),
+  `app/tests/unit/*.unit.ts`, the browser specs `app/tests/*.spec.ts` and the script self-tests
+  (`scripts/*-selftest.py`, `scripts/*-selftest.sh`, `scripts/docs_audit/selftest_*.py`).
+  No `./`, no absolute path, no duplicate.
 - A file no suite reaches: exit 0, empty output. Nonzero exit only on a bad argument.
 - Stdlib only. A missing `vendor/`, `demo-assets/` or `node_modules/` is no error.
 - Reuses `scripts/guard-scope.py` and `scripts/browser-scope.py`; a copy of either is a defect.
@@ -24,6 +26,13 @@ THE REACH RULES DECIDED HERE (the builder implements them; each rule has a case 
 - Every T7 group inherits the import-time closure of `harness/tests/t7/common.py` (the hermetic setup, which
   every group's checks run inside) and of `harness/tests/t7_store_and_seams.py` (the module every group run
   loads). A group that does not import `common` still inherits it.
+- The aggregator's imports of the groups are not inherited. A group module, `t7_box_map.py`, and a file that only
+  one group loads are reached by the aggregator, that group, and a suite that names the group (`from` import,
+  `import`, or `t7_store_and_seams.<group>`).
+- A browser spec reaches what the spec map gives it, what it reads as text, and itself. A shared surface reaches
+  every spec. A `SCOPE` path outside `app/` reaches the specs that read it, or every spec when none does. An
+  `app/` file the spec map does not hold reaches every spec, as `classify_specs` answers for it.
+- A script self-test reaches what it imports, runs or names by a literal, and itself.
 - A file a group reaches only inside a check body selects that group alone, plus `t7_store_and_seams.py`.
 - A `tN_*.py` module with no top-level `run` is not a suite. `t7_box_map.py` is one: its checks run inside
   `t7_store_and_seams.py`, so a file it reaches prints `t7_store_and_seams.py`.
@@ -67,7 +76,12 @@ from harness.tests.home import run_folder  # noqa: E402  the one home of a run f
 SELECTOR = ROOT / "scripts" / "tests-for.py"
 TIMEOUT = 120
 UNIT_TIMEOUT = 300
-SUITE_FORMAT = re.compile(r"^(harness/tests/t\d+_\w+\.py|harness/tests/t7/\w+\.py|app/tests/unit/[\w-]+\.unit\.ts)$")
+# The kinds the real-tree cases compare exactly, then the browser specs and script self-tests.
+_OLD_KINDS = r"harness/tests/t\d+_\w+\.py|harness/tests/t7/\w+\.py|app/tests/unit/[\w-]+\.unit\.ts"
+_NEW_KINDS = (r"app/tests/[\w-]+\.spec\.ts|scripts/[\w-]+-selftest\.(?:py|sh)|"
+              r"scripts/docs_audit/selftest_\w+\.py")
+SUITE_FORMAT = re.compile(rf"^({_OLD_KINDS}|{_NEW_KINDS})$")
+NEW_KIND = re.compile(rf"^({_NEW_KINDS})$")
 
 FAILED: List[Tuple[str, str]] = []  # (case, one cause)
 CASES: List[Tuple[str, object]] = []
@@ -173,7 +187,17 @@ def expect_suites(label: str, lines: List[str], want: List[str]) -> None:
     expect(not extra, f"{label}: a suite is printed that does not reach the file: {extra}")
 
 
-def select_expect(label: str, args: List[str], cwd: Path, want: List[str]) -> None:
+def harness_and_unit(label: str, lines: List[str]) -> List[str]:
+    """Every line is a suite string, printed once. Returns the lines that are no browser spec and no self-test."""
+    bad = [line for line in lines if not SUITE_FORMAT.match(line)]
+    expect(not bad, f"{label}: a line is not a suite string: {bad[:3]}")
+    expect(len(lines) == len(set(lines)), f"{label}: a suite is printed twice")
+    return [line for line in lines if not NEW_KIND.match(line)]
+
+
+def select_expect(label: str, args: List[str], cwd: Path, want: List[str], old_kinds: bool = False) -> None:
+    """`old_kinds` compares the harness suites and unit tests alone, exactly; a spec or self-test line may sit beside
+    them."""
     code, lines, err = run_selector(args, cwd)
     if code is None:
         expect(False, f"{label}: the selector {err}")
@@ -181,7 +205,7 @@ def select_expect(label: str, args: List[str], cwd: Path, want: List[str]) -> No
     last = err.strip().splitlines()[-1:] or [""]
     expect(code == 0, f"{label}: the selector exited {code}, expected 0 ({last[0][-200:]})")
     expect("Traceback" not in err, f"{label}: the selector raised on a module it read, so it printed a traceback")
-    expect_suites(label, lines, want)
+    expect_suites(label, harness_and_unit(label, lines) if old_kinds else lines, want)
 
 
 # --------------------------------------------------------------------------------- fixture trees
@@ -221,10 +245,12 @@ def does_not_parse(text: str) -> bool:
     return False
 
 
-def load_guard_scope():
-    """scripts/guard-scope.py, loaded for its `derive_subjects`. No bytecode is written beside it."""
-    spec = importlib.util.spec_from_file_location("_guard_scope_for_selftest", ROOT / "scripts" / "guard-scope.py")
+def load_scope_script(filename: str):
+    """One of the two scope scripts, loaded to read what it holds. No bytecode is written beside it."""
+    alias = "_" + filename[:-3].replace("-", "_") + "_for_selftest"
+    spec = importlib.util.spec_from_file_location(alias, ROOT / "scripts" / filename)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[alias] = module
     was = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
@@ -372,12 +398,10 @@ def real_walkplan_reaches_t11_and_every_group() -> None:
     if not all(scope) or not require_selector():
         return
     want = ["harness/tests/t11_walk_plan.py", "harness/tests/t7_store_and_seams.py"] + real_groups()
-    select_expect("pipeline/walkplan.py", ["pipeline/walkplan.py"], ROOT, want)
+    select_expect("pipeline/walkplan.py", ["pipeline/walkplan.py"], ROOT, want, old_kinds=True)
     code, lines, _ = run_selector(["pipeline/walkplan.py"], ROOT)
     if code == 0:
-        bad = [line for line in lines if not SUITE_FORMAT.match(line)]
-        expect(not bad, f"format: a line is not a suite string: {bad[:3]}")
-        expect(len(lines) < len(real_python_suites()) + len(real_unit_suites()),
+        expect(len(harness_and_unit("format", lines)) < len(real_python_suites()) + len(real_unit_suites()),
                "typical file: it selects every suite, not fewer")
 
 
@@ -400,7 +424,7 @@ def real_rows_reaches_every_python_suite_through_the_package_init() -> None:
         return
     # slab-graders.unit.ts runs `from store import slabs` in a subprocess, and store/slabs.py imports store.rows.
     want = sorted(set(registered_tests()) | set(real_groups()) | {"app/tests/unit/slab-graders.unit.ts"})
-    select_expect("store/rows.py", ["store/rows.py"], ROOT, want)
+    select_expect("store/rows.py", ["store/rows.py"], ROOT, want, old_kinds=True)
 
 
 @case
@@ -437,7 +461,8 @@ def real_pipeline_routes_reaches_groups_that_never_import_the_hermetic_setup() -
 
 @case
 def real_unreached_file_prints_nothing_and_exits_zero() -> None:
-    """Class 6, empty state, on a real file: scripts/janitor.py. The control is the case above, which is not empty."""
+    """Class 6, empty state, on a real file: scripts/janitor.py. No harness suite and no unit test reaches it; its
+    self-tests may print. The control is the case above, which is not empty."""
     CURRENT[0] = "real_unreached_file_prints_nothing_and_exits_zero"
     mentions = []
     for base in (ROOT / "harness", ROOT / "app/tests/unit"):
@@ -451,7 +476,8 @@ def real_unreached_file_prints_nothing_and_exits_zero() -> None:
         expect(False, f"scripts/janitor.py: the selector {err}")
         return
     expect(code == 0, f"scripts/janitor.py: the selector exited {code}, expected 0")
-    expect(lines == [], f"scripts/janitor.py: the selector printed {lines[:3]}, expected nothing")
+    old = harness_and_unit("scripts/janitor.py", lines)
+    expect(old == [], f"scripts/janitor.py: the selector printed {old[:3]}, expected no harness suite and no unit test")
 
 
 @case
@@ -464,7 +490,7 @@ def real_registry_is_the_full_python_set() -> None:
         return
     want = real_python_suites()
     expect("harness/tests/t7_box_map.py" not in want, "scope: t7_box_map.py is listed as a suite")
-    select_expect("harness/tests/__init__.py", ["harness/tests/__init__.py"], ROOT, want)
+    select_expect("harness/tests/__init__.py", ["harness/tests/__init__.py"], ROOT, want, old_kinds=True)
 
 
 # --------------------------------------------------------------------------------- real repo: unit tests (TypeScript)
@@ -797,17 +823,17 @@ def group_common_import_reaches_every_group_including_ones_that_never_import_it(
 
 
 @case
-def group_helper_loaded_at_import_time_is_inherited_and_the_helper_is_no_suite() -> None:
-    """Class 4, decided: helper.py has no CHECKS, so it is never a suite, but g_a loads it at import time, so
-    pipeline/helper_leaf.py reaches every group."""
-    CURRENT[0] = "group_helper_loaded_at_import_time_is_inherited_and_the_helper_is_no_suite"
+def group_helper_loaded_by_one_group_reaches_that_group_and_is_no_suite() -> None:
+    """Class 4: helper.py has no CHECKS, so it is never a suite. Only g_a loads it, so pipeline/helper_leaf.py
+    reaches g_a and the aggregator, not g_b."""
+    CURRENT[0] = "group_helper_loaded_by_one_group_reaches_that_group_and_is_no_suite"
     run = _current_run()
     tree = group_tree(run)
     if not all([expect("CHECKS" not in (tree / "harness/tests/t7/helper.py").read_text(encoding="utf-8"),
                        "scope: helper.py now defines CHECKS")]) or not require_selector():
         return
     select_expect("pipeline/helper_leaf.py", ["pipeline/helper_leaf.py"], tree,
-                  ["harness/tests/t7/g_a.py", "harness/tests/t7/g_b.py", "harness/tests/t7_store_and_seams.py"])
+                  ["harness/tests/t7/g_a.py", "harness/tests/t7_store_and_seams.py"])
 
 
 @case
@@ -847,6 +873,345 @@ def group_aggregator_module_import_is_inherited_by_every_group() -> None:
         return
     select_expect("cli/resolve_like.py", ["cli/resolve_like.py"], tree,
                   ["harness/tests/t7/g_a.py", "harness/tests/t7/g_b.py", "harness/tests/t7_store_and_seams.py"])
+
+
+# --------------------------------------------------------------------------------- T7: a group is reached by its name
+
+# The aggregator imports every group at module level, as the real one does. g_a is named by four other groups, each
+# in one import form, and by one plain suite. g_e and g_f share a product module. g_r imports the aggregator and
+# names no group.
+_AGG = "harness/tests/t7_store_and_seams.py"
+_NAMED_GROUPS = ("a", "b", "c", "d", "e", "f", "h", "r")
+_NAMES_G_A = ["harness/tests/t7/g_a.py", "harness/tests/t7/g_b.py", "harness/tests/t7/g_c.py",
+              "harness/tests/t7/g_d.py", "harness/tests/t7/g_h.py", "harness/tests/t3_named.py", _AGG]
+_CHECK = "CHECKS = (check,)\n\n\ndef check(checks):\n    return None\n"
+NAMED_TREE = {
+    "harness/__init__.py": "",
+    "harness/tests/__init__.py": "",
+    _AGG: (
+        "from harness.tests.t7 import g_a, g_b, g_c, g_d, g_e, g_f, g_h, g_r\n"
+        "from harness.tests.t7.common import helper_hermetic\n\n\n"
+        "def run():\n"
+        "    from harness.tests import t7_box_map\n"
+        "    return t7_box_map.check_box, g_a, g_b, g_c, g_d, g_e, g_f, g_h, g_r, helper_hermetic\n"),
+    "harness/tests/t7/__init__.py": "",
+    "harness/tests/t7/common.py": "def helper_hermetic():\n    return 1\n",
+    "harness/tests/t7/g_a.py": "from pipeline import only_a\n\nX = only_a.X\n" + _CHECK,
+    "harness/tests/t7/g_b.py": "from harness.tests.t7.g_a import X\n\n" + _CHECK,
+    "harness/tests/t7/g_c.py": "from harness.tests.t7 import g_a\n\n" + _CHECK,
+    "harness/tests/t7/g_h.py": "import harness.tests.t7.g_a\n\n" + _CHECK,
+    "harness/tests/t7/g_d.py": (
+        "CHECKS = (check,)\n\n\n"
+        "def check(checks):\n"
+        "    from harness.tests import t7_store_and_seams\n"
+        "    return t7_store_and_seams.g_a.X\n"),
+    "harness/tests/t7/g_e.py": "from pipeline import both\n\n" + _CHECK,
+    "harness/tests/t7/g_f.py": "from pipeline import both\n\n" + _CHECK,
+    "harness/tests/t7/g_r.py": (
+        "from harness.tests import t7_store_and_seams\n\n"
+        "CHECKS = (check,)\n\n\n"
+        "def check(checks):\n    return t7_store_and_seams.run\n"),
+    "harness/tests/t3_named.py": "from harness.tests.t7 import g_a\n\n\ndef run():\n    return g_a.X\n",
+    "harness/tests/t7_box_map.py": (
+        "from pipeline import boxmap_leaf\n\n\ndef check_box(checks):\n    return boxmap_leaf.X\n"),
+    "pipeline/__init__.py": "",
+    "pipeline/only_a.py": "X = 1\n",
+    "pipeline/both.py": "X = 2\n",
+    "pipeline/boxmap_leaf.py": "X = 3\n",
+}
+
+_NAMED: Dict[str, Path] = {}
+
+
+def named_tree(run: Path) -> Path:
+    if "root" not in _NAMED:
+        _NAMED["root"] = write_tree(run / "named-groups", NAMED_TREE)
+    return _NAMED["root"]
+
+
+@case
+def group_module_is_reached_only_by_itself_the_aggregator_and_the_suites_that_name_it() -> None:
+    """g_a.py is named by g_b (`from ...g_a import`), g_c (`from ...t7 import g_a`), g_h (`import ...g_a`), g_d
+    (`t7_store_and_seams.g_a`) and t3. g_e, g_f and g_r name it nowhere, though the aggregator imports it."""
+    CURRENT[0] = "group_module_is_reached_only_by_itself_the_aggregator_and_the_suites_that_name_it"
+    tree = named_tree(_current_run())
+    if not require_selector():
+        return
+    select_expect("harness/tests/t7/g_a.py", ["harness/tests/t7/g_a.py"], tree, _NAMES_G_A)
+
+
+@case
+def product_module_of_one_group_is_reached_only_where_that_group_is() -> None:
+    """Only g_a imports pipeline/only_a.py, at module level, so it reaches what g_a.py reaches."""
+    CURRENT[0] = "product_module_of_one_group_is_reached_only_where_that_group_is"
+    tree = named_tree(_current_run())
+    if not require_selector():
+        return
+    select_expect("pipeline/only_a.py", ["pipeline/only_a.py"], tree, _NAMES_G_A)
+
+
+@case
+def box_map_is_reached_only_by_the_aggregator() -> None:
+    """g_r imports the aggregator, which imports t7_box_map inside run(). g_r names no box map, so neither the box
+    map nor its product module reaches g_r."""
+    CURRENT[0] = "box_map_is_reached_only_by_the_aggregator"
+    tree = named_tree(_current_run())
+    if not require_selector():
+        return
+    for rel in ("harness/tests/t7_box_map.py", "pipeline/boxmap_leaf.py"):
+        select_expect(rel, [rel], tree, [_AGG])
+
+
+@case
+def shared_t7_files_still_reach_their_groups_and_the_aggregator() -> None:
+    """Control for the narrowing: a product module two groups import names both, common.py names every group, and
+    the aggregator is in every group file's answer."""
+    CURRENT[0] = "shared_t7_files_still_reach_their_groups_and_the_aggregator"
+    tree = named_tree(_current_run())
+    if not require_selector():
+        return
+    groups = [f"harness/tests/t7/g_{n}.py" for n in _NAMED_GROUPS]
+    wanted = {"pipeline/both.py": ["harness/tests/t7/g_e.py", "harness/tests/t7/g_f.py", _AGG],
+              "harness/tests/t7/common.py": groups + [_AGG]}
+    wanted.update({group: [group, _AGG] for group in groups})
+    for rel, want in wanted.items():
+        code, lines, err = run_selector([rel], tree)
+        if code != 0:
+            expect(False, f"{rel}: the selector exited {code}, expected 0 ({err.strip()[-200:]})")
+            continue
+        missing = sorted(set(want) - set(lines))
+        expect(not missing, f"{rel}: a reaching suite is not printed: {missing}")
+
+
+# --------------------------------------------------------------------------------- browser specs (a synthetic app)
+
+_ORDERS_SPEC = "app/tests/orders.spec.ts"
+_HOME_SPEC = "app/tests/home.spec.ts"
+BROWSER_TREE = {
+    "app/src/main.tsx": "import './App'\n",
+    "app/src/App.tsx": (
+        "import { Orders } from './Orders'\n"
+        "import { Home } from './Home'\n"
+        "import './deviceMemory'\n"
+        "export const ROUTES = [\n"
+        "  { path: '/orders', view: Orders },\n"
+        "  { path: '/home', view: Home },\n"
+        "]\n"),
+    "app/src/Orders.tsx": "import './Orders.css'\nexport const Orders = 1\n",
+    "app/src/Orders.css": ".orders { color: inherit }\n",
+    "app/src/Home.tsx": "export const Home = 1\n",
+    "app/src/deviceMemory.ts": "export const theme = 1\n",
+    "app/src/kit/index.tsx": "export const Button = 1\n",
+    "app/src/stray.ts": "export const stray = 1\n",
+    _ORDERS_SPEC: (
+        "const url = '#/orders'\n"
+        "const words = readFileSync(new URL('../../docs/words.json', import.meta.url), 'utf8')\n"
+        "const script = readFileSync(new URL('../../scripts/kit-adoption.mjs', import.meta.url), 'utf8')\n"),
+    _HOME_SPEC: "const url = '#/home'\n",
+    "docs/words.json": "{}\n",
+    "docs/later.txt": "later\n",
+    "scripts/kit-adoption.mjs": "export const x = 1\n",
+    "scripts/machine-words.json": "{}\n",
+}
+
+_BROWSER: Dict[str, Path] = {}
+
+
+def browser_tree(run: Path) -> Path:
+    if "root" not in _BROWSER:
+        _BROWSER["root"] = write_tree(run / "browser", BROWSER_TREE)
+    return _BROWSER["root"]
+
+
+@case
+def screen_file_and_its_css_reach_the_spec_that_names_its_route() -> None:
+    """A screen and its stylesheet reach the spec that names the route alone. app/src/stray.ts, which no screen
+    imports, is unmapped, so it reaches every spec. docs/later.txt, outside app/ and read by nothing, reaches none."""
+    CURRENT[0] = "screen_file_and_its_css_reach_the_spec_that_names_its_route"
+    tree = browser_tree(_current_run())
+    if not require_selector():
+        return
+    for rel, want in (("app/src/Orders.tsx", [_ORDERS_SPEC]), ("app/src/Orders.css", [_ORDERS_SPEC]),
+                      ("app/src/Home.tsx", [_HOME_SPEC]),
+                      ("app/src/stray.ts", [_HOME_SPEC, _ORDERS_SPEC]), ("docs/later.txt", [])):
+        select_expect(rel, [rel], tree, want)
+
+
+@case
+def shared_surface_reaches_every_spec() -> None:
+    """The kit and a support file of the shell reach both specs."""
+    CURRENT[0] = "shared_surface_reaches_every_spec"
+    tree = browser_tree(_current_run())
+    if not require_selector():
+        return
+    for rel in ("app/src/kit/index.tsx", "app/src/deviceMemory.ts"):
+        select_expect(rel, [rel], tree, [_HOME_SPEC, _ORDERS_SPEC])
+
+
+@case
+def browser_spec_prints_itself() -> None:
+    CURRENT[0] = "browser_spec_prints_itself"
+    tree = browser_tree(_current_run())
+    if not require_selector():
+        return
+    select_expect(_HOME_SPEC, [_HOME_SPEC], tree, [_HOME_SPEC])
+
+
+@case
+def file_a_spec_reads_and_a_scope_path_reach_specs() -> None:
+    """A file one spec reads reaches that spec. A `SCOPE` path outside app/ reaches the spec that reads it, and every
+    spec when none does."""
+    CURRENT[0] = "file_a_spec_reads_and_a_scope_path_reach_specs"
+    tree = browser_tree(_current_run())
+    if not require_selector():
+        return
+    for rel, want in (("docs/words.json", [_ORDERS_SPEC]), ("scripts/kit-adoption.mjs", [_ORDERS_SPEC]),
+                      ("scripts/machine-words.json", [_HOME_SPEC, _ORDERS_SPEC])):
+        select_expect(rel, [rel], tree, want)
+
+
+@case
+def real_unmapped_app_file_reaches_every_spec() -> None:
+    """Three real `app/` files a spec loads and the spec map does not hold: the filters harness page, a worker and a
+    stylesheet. Each prints every spec. A gated spec is left out of the demand: it needs its own closure."""
+    CURRENT[0] = "real_unmapped_app_file_reaches_every_spec"
+    bs = load_scope_script("browser-scope.py")
+    every = set(bs.all_specs()) - set(bs.GATED_SPECS)
+    unmapped = ("app/tests/filters/harness.tsx", "app/src/encode-worker.ts", "app/src/fonts.css")
+    mapped = bs.build_reverse_map()
+    scope = [
+        expect("app/tests/filters.spec.ts" in every, "scope: app/tests/filters.spec.ts is not an ungated spec"),
+        expect(all((ROOT / rel).is_file() for rel in unmapped), "scope: an unmapped file of this case left the tree"),
+        expect(not [rel for rel in unmapped if rel in mapped or bs.is_shared_surface(rel)],
+               "scope: the spec map now holds a file of this case, so it proves nothing"),
+    ]
+    if not all(scope) or not require_selector():
+        return
+    for rel in unmapped:
+        code, lines, err = run_selector([rel], ROOT)
+        if not expect(code == 0, f"{rel}: the selector exited {code}, expected 0 ({err.strip()[-200:]})"):
+            continue
+        missing = sorted(every - set(lines))
+        expect(not missing, f"{rel}: {len(missing)} of {len(every)} specs are not printed, such as {missing[:2]}")
+
+
+# --------------------------------------------------------------------------------- script self-tests
+
+_PY_TEST = "scripts/alpha-selftest.py"
+_SH_TEST = "scripts/beta-selftest.sh"
+_AUDIT_TEST = "scripts/docs_audit/selftest_gamma.py"
+SELFTEST_TREE = {
+    _PY_TEST: (
+        "import subprocess\nimport sys\nfrom pathlib import Path\n\n"
+        "from pipeline import imported_leaf\n\n"
+        "ROOT = Path(__file__).resolve().parent.parent\n"
+        "NAMED = 'docs/alpha.txt'\n"
+        "subprocess.run([sys.executable, str(ROOT / 'scripts' / 'alpha_tool.py')])\n"),
+    _SH_TEST: (
+        "#!/usr/bin/env bash\n"
+        "HERE=\"$(dirname \"$0\")\"\n"
+        "python3 scripts/beta_tool.py\n"
+        "SIB=\"$HERE/beta_sib.py\"\n"
+        "cat app/beta.ts\n"),
+    _AUDIT_TEST: (
+        "from pathlib import Path\n\n"
+        "from pipeline import audit_leaf\n\n"
+        "ROOT = Path(__file__).resolve().parents[2]\n"
+        "TOOL = ROOT / 'scripts' / 'gamma_tool.py'\n"
+        "NAMED = 'docs/gamma.md'\n"),
+    "scripts/alpha_tool.py": "from pipeline import run_leaf\n",
+    "scripts/beta_tool.py": "from pipeline import shell_leaf\n",
+    "scripts/beta_sib.py": "X = 1\n",
+    "scripts/gamma_tool.py": "X = 1\n",
+    "app/beta.ts": "export const x = 1\n",
+    "docs/alpha.txt": "alpha\n",
+    "docs/gamma.md": "gamma\n",
+    "pipeline/__init__.py": "",
+    "pipeline/imported_leaf.py": "from pipeline import deep_leaf\n",
+    "pipeline/deep_leaf.py": "X = 1\n",
+    "pipeline/run_leaf.py": "X = 1\n",
+    "pipeline/shell_leaf.py": "X = 1\n",
+    "pipeline/audit_leaf.py": "X = 1\n",
+    "pipeline/far_leaf.py": "X = 1\n",
+}
+
+_SELFTEST: Dict[str, Path] = {}
+
+
+def selftest_tree(run: Path) -> Path:
+    if "root" not in _SELFTEST:
+        _SELFTEST["root"] = write_tree(run / "selftests", SELFTEST_TREE)
+    return _SELFTEST["root"]
+
+
+def expect_selftest(tree: Path, test: str, reached: Tuple[str, ...]) -> None:
+    """`test` is printed, alone, for itself and for each file of `reached`; a file no self-test reaches prints
+    nothing."""
+    for rel in (test, *reached):
+        select_expect(rel, [rel], tree, [test])
+    select_expect("pipeline/far_leaf.py", ["pipeline/far_leaf.py"], tree, [])
+
+
+@case
+def python_selftest_reaches_what_it_imports_runs_or_names() -> None:
+    CURRENT[0] = "python_selftest_reaches_what_it_imports_runs_or_names"
+    tree = selftest_tree(_current_run())
+    if not require_selector():
+        return
+    expect_selftest(tree, _PY_TEST, ("pipeline/imported_leaf.py", "pipeline/deep_leaf.py", "scripts/alpha_tool.py",
+                                     "pipeline/run_leaf.py", "docs/alpha.txt"))
+
+
+@case
+def shell_selftest_reaches_what_it_runs_or_names() -> None:
+    CURRENT[0] = "shell_selftest_reaches_what_it_runs_or_names"
+    tree = selftest_tree(_current_run())
+    if not require_selector():
+        return
+    expect_selftest(tree, _SH_TEST, ("scripts/beta_tool.py", "pipeline/shell_leaf.py", "scripts/beta_sib.py",
+                                     "app/beta.ts"))
+
+
+@case
+def docs_audit_selftest_reaches_what_it_imports_runs_or_names() -> None:
+    CURRENT[0] = "docs_audit_selftest_reaches_what_it_imports_runs_or_names"
+    tree = selftest_tree(_current_run())
+    if not require_selector():
+        return
+    expect_selftest(tree, _AUDIT_TEST, ("pipeline/audit_leaf.py", "scripts/gamma_tool.py", "docs/gamma.md"))
+
+
+@case
+def real_eslint_config_reaches_the_selftest_that_runs_it() -> None:
+    """scripts/hand-search-selftest.py shells out to eslint and names app/eslint.config.js as its real subject."""
+    CURRENT[0] = "real_eslint_config_reaches_the_selftest_that_runs_it"
+    test, rel = "scripts/hand-search-selftest.py", "app/eslint.config.js"
+    scope = [expect((ROOT / rel).is_file(), f"scope: {rel} left the tree"),
+             expect((ROOT / test).is_file() and rel in (ROOT / test).read_text(encoding="utf-8"),
+                    f"scope: {test} no longer names {rel}")]
+    if not all(scope) or not require_selector():
+        return
+    code, lines, err = run_selector([rel], ROOT)
+    if expect(code == 0, f"{rel}: the selector exited {code}, expected 0 ({err.strip()[-200:]})"):
+        expect(test in lines, f"{rel}: {test} is not printed")
+
+
+@case
+def edit_to_a_spec_or_a_selftest_changes_the_next_cached_answer() -> None:
+    """docs/later.txt is read by nothing at first. An edit to a spec, then to a self-test, each shows in the next
+    answer from the same cache folder."""
+    CURRENT[0] = "edit_to_a_spec_or_a_selftest_changes_the_next_cached_answer"
+    run = _current_run()
+    tree = write_tree(run / "cached-kinds", {**BROWSER_TREE, _PY_TEST: "X = 1\n"})
+    args = ["docs/later.txt", "--root", str(tree), "--cache-dir", str(run / "kinds-cache")]
+    if not require_selector():
+        return
+    select_expect("before any edit", args, run, [])
+    write_tree(tree, {_HOME_SPEC: BROWSER_TREE[_HOME_SPEC]
+                      + "const t = readFileSync(new URL('../../docs/later.txt', import.meta.url), 'utf8')\n"})
+    select_expect("after an edit to a spec", args, run, [_HOME_SPEC])
+    write_tree(tree, {_PY_TEST: "NAMED = 'docs/later.txt'\n"})
+    select_expect("after an edit to a self-test", args, run, [_HOME_SPEC, _PY_TEST])
 
 
 # --------------------------------------------------------------------------------- --root reads the tree it is pointed at
@@ -1157,7 +1522,7 @@ def derived_subjects_keep_the_subscript_widening() -> None:
                         "scope: price-refresh-daily.py no longer imports launchagent, so launchagent.py is not a subject"))
     if not all(scope):
         return
-    gs = load_guard_scope()
+    gs = load_scope_script("guard-scope.py")
     for rel, subjects in want.items():
         got = set(gs.derive_subjects(ROOT / rel))
         missing = sorted(set(subjects) - got)
