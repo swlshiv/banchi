@@ -1321,6 +1321,9 @@ class Listing:
     # counts them as out. The live check (`server/send_routes._live_check`) writes it; the
     # absent key of a row written before this field reads as zero.
     held_copies: int = 0
+    # WHEN THE FIRST OF THE HELD COPIES WAS HELD (`hold`). A send pressed after it recorded them as
+    # live, and added none of them (`unhold`).
+    held_since: Optional[str] = None
 
     @classmethod
     def from_record(cls, record: dict) -> "Listing":
@@ -1690,24 +1693,80 @@ class Listing:
 
     def unpush(self, copies: int, send: Optional[str]) -> int:
         """`copies` come back off `pushed`. A later send that is taken back gives up its own copies in
-        `later_sends`. With no send, the copies left TCGplayer by no sale (an Unhold, a take-off), so
-        each live figure a later send recorded falls with them."""
+        `later_sends`.
+
+        With no send, the copies left TCGplayer by no sale (a take-off). They are copies it holds
+        now, so they come off the newest sends (`_give_up_newest`): an older send's copy can have
+        sold already, and taking these off it would free nothing. A later send whose own copies left
+        that way, or by an Unhold, takes back the newest others instead."""
         before = int(self.pushed)
         value = self.bump(PUSHED, -copies)
         if not send:
-            self._move_live_seen(value - before)
+            self._give_up_newest(before - value)
         else:
-            left, kept = int(copies), []
+            left, kept, later = int(copies), [], False
             for at, added, sent, *reading in self.later_sends:
                 gone = min(left, added) if sent == send else 0
                 left -= gone
-                if added > gone:
+                later = later or sent == send
+                if sent != send or added > gone:
                     kept.append([at, added - gone, sent, *reading])
             self.later_sends = kept
+            if later:
+                self._give_up_newest(left)
         return value
 
+    def _give_up_newest(self, copies: int, before: Optional[str] = None) -> None:
+        """Take `copies` off what the later sends added, newest first, and the rest off the first. A
+        send pressed after the one that gives a copy up recorded it as live, so its figure falls too.
+        With `before`, a send pressed after that time gives none up."""
+        left, rows = int(copies), []  # `rows` is newest first
+        for at, added, send, live, read in reversed(self.later_sends):
+            gone = 0 if before and newer_stamp(at, before) is True else max(0, min(left, added))
+            left -= gone
+            for newer in rows:
+                newer[3] -= gone
+            rows.append([at, added - gone, send, live, read])
+        self.later_sends = rows[::-1]
+        self._move_live_seen(-left)
+
+    def hold(self, copies: int) -> None:
+        """`copies` of this card are held as removed by hand (R-S4). `pushed` counts a held copy, so
+        a newly held one that only the first reading counted moves into `pushed`: a Take Back of the
+        copies sent then leaves it counted. What the claim and that reading hold together does not
+        move. With no claim left to hold them (a take-off emptied it), they start one beside what
+        is live."""
+        newly = max(0, int(copies) - int(self.held_copies))
+        if newly and not self.held_copies:
+            self.held_since = now()
+        if newly and self.held == 0:
+            self.bump(PUSHED, newly)
+            self.pushed_at, self.first_reading, self.later_sends = self.at, [self.live, self.live_observed_at], []
+        elif newly and self.first_reading is not None:
+            moved = max(0, min(newly, int(self.first_reading[0])))
+            self.bump(PUSHED, moved)
+            self.first_reading = [self.first_reading[0] - moved, self.first_reading[1]]
+        self.held_copies = int(copies)
+
+    def unhold(self) -> int:
+        """The held copies leave the claim (R-S4). A send pressed while they were held added none of
+        them, so they come off what the claim held before it. Returns how many left `pushed`."""
+        before = int(self.pushed)
+        value = self.bump(PUSHED, -int(self.held_copies))
+        self._give_up_newest(before - value, self.held_since)
+        self.held_copies = 0
+        return before - value
+
+    def rehold(self, copies: int) -> None:
+        """The way back from an Unhold: `copies` return to `pushed`, on the newest send, and are held."""
+        self.bump(PUSHED, copies)
+        if self.later_sends:
+            at, added, sent, *reading = self.later_sends[-1]
+            self.later_sends = [*self.later_sends[:-1], [at, added + int(copies), sent, *reading]]
+        self.held_copies = int(self.held_copies) + int(copies)
+
     def put_back(self, stage: str, copies: int) -> int:
-        """`copies` return to the claim: held copies held again, or a release undone."""
+        """`copies` return to the claim: a release undone."""
         value = self.bump(stage, copies)
         self._move_live_seen(copies)
         return value

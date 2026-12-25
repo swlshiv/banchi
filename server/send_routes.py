@@ -1157,13 +1157,13 @@ def _take_back(copies: Dict[str, int], stamp: str, by: str) -> int:
     return moved
 
 
-def _bump_back(writable, copies: Dict[str, int], send: Optional[str] = None) -> int:
-    """Lower `pushed` by these copies, inside a store write the caller holds.
+def _bump_back(writable, copies: Dict[str, int], send: str) -> int:
+    """Lower `pushed` by these copies of one send, inside a store write the caller holds.
 
     `pushed` is a QUANTITY per SKU (D7 amended), and `emit` raised it by exactly the file's
     `Add to Quantity`. Lowering it by the same figure is the whole undo: `cli/resolve.py:
     _copies_out` reads it, so the next worklist offers these copies again. `unpush` floors at 0.
-    `send` is the stamp of the send that is taken back, or None where the copies belong to no one send.
+    `send` is the stamp of the send that is taken back.
     """
     moved = 0
     for sku, count in copies.items():
@@ -3001,11 +3001,12 @@ def do_unhold(sku: str, payload: dict) -> dict:
     """`POST /pipeline/held/<sku>/unhold` — the copies the owner removed by hand go back on the list.
 
     A copy a send check saw live that later left TCGplayer with no sale and no open order is
-    held (R-S4). This press is the way back: it lowers `pushed` by the held copies, the same
-    undo as Take Back (`_bump_back`), so the next worklist offers them, and clears the listing's
-    held count. It also writes the copies on the newest receipt that still counts the SKU out and
-    whose press is not running (`unheld`), so the next live check does not hold them again. With no
-    such receipt it refuses and changes nothing. It takes nothing off TCGplayer.
+    held (R-S4). This press is the way back: it lowers `pushed` by the held copies
+    (`store/master.py` `Listing`'s `unhold`), so the next worklist offers them, and clears the
+    listing's held count. It also writes the copies on the newest receipt that still counts the SKU out and
+    whose press is not running (`unheld`), so the next live check does not hold them again. Where
+    every send of the SKU was taken back, the newest one that carried it takes the mark. With only a
+    running press to write on, it refuses and changes nothing. It takes nothing off TCGplayer.
     """
     # THE LIVE CHECK'S OWN LOCK (`_CHECK`): the check writes the held count, and an Unhold racing it
     # must neither read a count the check is about to move nor lower `pushed` twice.
@@ -3041,21 +3042,27 @@ def _unhold(sku: str, payload: dict) -> dict:
         # NEVER A RECEIPT WHOSE PRESS IS STILL RUNNING (`_press_running`): that press writes its
         # whole record back from memory, which would erase `unheld` and hold the copies again
         # (review F1). Every other writer of a receipt re-reads it under this lock or the store's.
-        for stamp, record in _receipts():
-            if not record.get("failure") and not _press_running(record) and _kept(record, sku) > 0:
-                unheld = dict(record.get("unheld") or {})
-                unheld[sku] = int(unheld.get(sku, 0)) + count
-                undo.append((sends_dir() / stamp, record, ("unheld",)))
-                _write(sends_dir() / stamp, dict(record, unheld=unheld))
-                break
-        else:
+        # EVERY COPY OF EVERY SEND CAN HAVE BEEN TAKEN BACK. No check judges the card then, and the
+        # newest send that carried it keeps the mark, so Rehold still finds it.
+        sent = [
+            (stamp, record)
+            for stamp, record in _receipts()
+            if not record.get("failure") and int((record.get("copies") or {}).get(sku, 0)) > 0
+        ]
+        counting = [(stamp, record) for stamp, record in sent if _kept(record, sku) > 0]
+        ready = [(stamp, record) for stamp, record in counting or sent if not _press_running(record)]
+        if not ready:
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "send_in_progress",
                 "A send of this card is still going out. Unhold it once that send is done. Nothing changed.",
             )
-        moved = _bump_back(writable, {sku: count})
-        entry.held_copies = 0
+        stamp, record = ready[0]
+        unheld = dict(record.get("unheld") or {})
+        unheld[sku] = int(unheld.get(sku, 0)) + count
+        undo.append((sends_dir() / stamp, record, ("unheld",)))
+        _write(sends_dir() / stamp, dict(record, unheld=unheld))
+        moved = entry.unhold()
     return {"sku": sku, "moved": moved, "unheld": count, "pushed": int(entry.pushed)}
 
 
@@ -3093,8 +3100,7 @@ def _rehold(sku: str, payload: dict) -> dict:
                 break
         else:
             raise PipelineRefusal(HTTPStatus.CONFLICT, "not_unheld", "No unhold of these copies is on record. Nothing changed.")
-        entry.put_back(master.PUSHED, copies)
-        entry.held_copies = int(entry.held_copies) + copies
+        entry.rehold(copies)
     return {"sku": sku, "held": copies}
 
 
@@ -3599,7 +3605,7 @@ def _hold_removed(skus) -> None:
         return
     with Store().write() as writable:
         for sku, removed in _changed_holds(changed, _reading(writable)).items():
-            writable.inventory.listings[sku].held_copies = removed
+            writable.inventory.listings[sku].hold(removed)
 
 
 def _live_check(force: bool) -> dict:
