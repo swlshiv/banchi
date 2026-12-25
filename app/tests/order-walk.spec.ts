@@ -4795,46 +4795,66 @@ test('a return after a sale moved a copy to another section titles its stop with
   await expect(walkHeads(page).filter({ hasText: 'Section 3' }), 'the stop the copy is walked at is titled with its section now').toHaveCount(1)
 })
 
-test('a copy back in the boxes on a return is counted by the head, the strip, the panel and the missing cards', async ({ page }) => {
-  test.slow() // each soft assert waits out its own timeout on a red run
-  /* Two wanted and one in the boxes. A copy then comes back: the plan and the orders read both know it. */
-  let back = false
-  const orders = (): OrdersPayload => {
-    const payload = payloadOf(
-      [order({ wanted: 2 })],
-      [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: back ? 0 : 1, lines: [line({ wanted: 2, owed: 2, fulfilled: 0, reason: back ? 'resolved' : 'short', outstanding: back ? 0 : 1, on_hand: back ? 2 : 1, picks: [pick(), pick({ index: 22 })].slice(back ? 0 : 1) })] }],
-    )
-    return { ...payload, orders: [{ ...payload.orders[0]!, progress: progressOf({ wanted: 2, recorded: 0 }) }] }
-  }
-  const plan = (): WalkPlan =>
-    back
-      ? walkPlanOf(twoCopyPlan().stops.map((stop) => ({ ...stop, takes: stop.takes.map((take) => ({ ...take, for: [owedRef(2)] })) })))
-      : walkPlanOf(
-          twoCopyPlan(new Set(['3/21'])).stops.map((stop) => ({ ...stop, takes: stop.takes.map((take) => ({ ...take, for: [owedRef(2)] })) })),
-          [volcanionShort(1, { wanted: 2, for: [owedRef(2)] })],
-        )
-  await open(page, { plan, orders, cards: () => groupedCards(plan()) })
-  await saysShort(page, 'control, with one copy in the boxes', 1)
-  await expect(panelFigure(page, 'not in boxes'), 'control: one copy is missing').toHaveText('1')
+/* One case for a card one copy short and one for a card with no copy left. */
+for (const left of [1, 0]) {
+  const where = left === 0 ? ', where no copy was left' : ''
+  test(`a copy back in the boxes on a return is counted by the head, the strip, the panel and the missing cards${where}`, async ({ page }) => {
+    test.slow() // each soft assert waits out its own timeout on a red run
+    /* `left` copies are in the boxes and one more is wanted. A copy then comes back: the plan and the orders read both know it. */
+    const wanted = left + 1
+    const cards = `${wanted} ${wanted === 1 ? 'card' : 'cards'}`
+    let back = false
+    const orders = (): OrdersPayload => {
+      const picks = [pick(), pick({ index: 22 })].slice(0, wanted).slice(back ? 0 : 1)
+      const reason = back ? 'resolved' : left === 0 ? 'no_copies_on_hand' : 'short'
+      const payload = payloadOf(
+        [order({ wanted })],
+        [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: back ? 0 : 1, lines: [line({ wanted, owed: wanted, fulfilled: 0, reason, outstanding: back ? 0 : 1, on_hand: picks.length, picks })] }],
+      )
+      return { ...payload, orders: [{ ...payload.orders[0]!, progress: progressOf({ wanted, recorded: 0 }) }] }
+    }
+    const stopsOf = (from: WalkPlan) => from.stops.map((stop) => ({ ...stop, takes: stop.takes.map((take) => ({ ...take, for: [owedRef(wanted)] })) }))
+    const plan = (): WalkPlan => {
+      if (back) return walkPlanOf(stopsOf(twoCopyPlan(new Set(left === 0 ? ['5/22'] : []))))
+      return walkPlanOf(left === 0 ? [] : stopsOf(twoCopyPlan(new Set(['3/21']))), [volcanionShort(left, { wanted, for: [owedRef(wanted)] })])
+    }
+    await open(page, { plan, orders, cards: () => groupedCards(plan()) })
+    await expect(panelFigure(page, 'not in boxes'), 'control: one copy is missing').toHaveText('1')
 
-  back = true
-  await returnRead(page)
-  await expect(walkLines(page).first().locator('.orders-walk-pick'), 'control: the row offers both').toContainText('Pick 2')
-  await saysShort(page, 'after the copy came back', 0)
-  await expect.soft(panelFigure(page, 'to pick'), 'the panel: to pick').toHaveText('2', { timeout: 2000 })
-  await expect.soft(page.locator('.orders-buyerchip-text'), 'the narrow chip').toContainText('2 cards to pick', { timeout: 2000 })
-  await expect.soft(missingRegion(page), 'no card is listed as missing').toHaveCount(0, { timeout: 2000 })
+    const manage = page.locator(`${VIEW} .orders-manage`).first()
+    const sheet = page.locator('.orders-manage-sheet')
+    const row = sheet.locator('.bn-set-op', { hasText: ORDER_NUMBER })
+    const standDowns = sheet.locator('.orders-line').getByRole('button', { name: /Already Sent|Isn.t Shipping/ })
+    if (left === 0) {
+      /* Before the return the line has no copy to offer, so it says so and offers both stand-down presses. */
+      await manage.click()
+      await row.click()
+      await expect(sheet.locator('.orders-line'), 'control: the line with no copy says so').toContainText('Every copy has left the boxes')
+      await expect(standDowns, 'control: and offers both stand-down presses').toHaveCount(2)
+      await page.keyboard.press('Escape')
+      await expect(sheet, 'control: the sheet closed').toHaveCount(0)
+    } else {
+      await saysShort(page, 'control, with one copy in the boxes', 1)
+    }
 
-  /* The orders read is not asked again, so it still calls the line short: Manage says what the plan says. */
-  await page.locator(`${VIEW} .orders-manage`).first().click()
-  const sheet = page.locator('.orders-manage-sheet')
-  const row = sheet.locator('.bn-set-op', { hasText: ORDER_NUMBER })
-  await expect.soft(row, 'the Manage order row says Ready').toContainText('Ready, 2 cards owed', { timeout: 2000 })
-  await row.click()
-  await expect.soft(sheet.locator('.bn-pill').getByText('Ready', { exact: true }), 'the opened order’s pill says Ready').toBeVisible({ timeout: 2000 })
-  await expect(sheet.locator('.orders-line'), 'control: the opened order draws its line').toHaveCount(1)
-  await expect.soft(sheet.locator('.orders-line'), 'the line under that pill says no shortage').not.toContainText(/fewer copies|not in boxes|short/i, { timeout: 2000 })
-})
+    back = true
+    await returnRead(page)
+    await expect(walkLines(page).first().locator('.orders-walk-pick'), 'control: the row offers every copy').toContainText(`Pick ${wanted}`)
+    await saysShort(page, 'after the copy came back', 0)
+    await expect.soft(panelFigure(page, 'to pick'), 'the panel: to pick').toHaveText(`${wanted}`, { timeout: 2000 })
+    await expect.soft(page.locator('.orders-buyerchip-text'), 'the narrow chip').toContainText(`${cards} to pick`, { timeout: 2000 })
+    await expect.soft(missingRegion(page), 'no card is listed as missing').toHaveCount(0, { timeout: 2000 })
+
+    /* The orders read is not asked again, so it still calls the line short: Manage says what the plan says. */
+    await manage.click()
+    await expect.soft(row, 'the Manage order row says Ready').toContainText(`Ready, ${cards} owed`, { timeout: 2000 })
+    await row.click()
+    await expect.soft(sheet.locator('.bn-pill').getByText('Ready', { exact: true }), 'the opened order’s pill says Ready').toBeVisible({ timeout: 2000 })
+    await expect(sheet.locator('.orders-line'), 'control: the opened order draws its line').toHaveCount(1)
+    await expect.soft(sheet.locator('.orders-line'), 'the line under that pill says no shortage').not.toContainText(/fewer copies|not in boxes|short|every copy has left/i, { timeout: 2000 })
+    await expect.soft(standDowns, 'and offers no stand-down press').toHaveCount(0, { timeout: 2000 })
+  })
+}
 
 /* The buyer's pill turns from "1 short" into the wider "Partly picked" on the first sale. It holds that width from the
  * start, so the figures beside it never wrap and nothing under them moves (D313). A buyer with two orders that share a
