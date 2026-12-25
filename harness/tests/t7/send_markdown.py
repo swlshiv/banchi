@@ -10402,6 +10402,38 @@ def check_markdown_says_what_it_sent(checks: Checks) -> None:
             "THE RESULT NAMES THE CARD THE FILE REFUSED, with the price it keeps, and then the card the send left out",
         )
 
+    # ------------------------------------- the read's table says what its send left behind
+    with _case(checks, "the table of a read says what its send left behind"), send_portal() as portal, synced_home() as home:
+        directory = _readable_markdown(
+            home, "20260924-167000", extra={DUNSPARCE_SKU: "3.00", DUNSPARCE_REVERSE_SKU: "3.00"}
+        )
+        _apply_outcome(
+            directory,
+            [*edit, {"sku": DUNSPARCE_SKU, "price": "0.01"}, {"sku": DUNSPARCE_REVERSE_SKU, "price": "2.75"}],
+        )
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0})
+        send_routes.do_markdown_send(directory.name, {"confirm": True})
+
+        def stayed_on(stamp: str) -> list:
+            table = pipeline_routes.do_markdown_table(stamp)
+            return sorted((row["sku"], row["why"], row["here"], row.get("price")) for row in table.get("stayed") or [])
+
+        checks.equal(
+            stayed_on(directory.name),
+            sorted([(DUNSPARCE_SKU, reprice.BELOW_FLOOR, True, "0.01"), (DUNSPARCE_REVERSE_SKU, "not_live", True, None)]),
+            "THE TABLE OF A SENT READ NAMES EACH CARD THAT NEVER WENT, the refused one with its price",
+        )
+        later = _readable_markdown(home, "20260924-167100", extra={DUNSPARCE_SKU: "3.00"})
+        checks.equal(
+            stayed_on(later.name),
+            [(DUNSPARCE_SKU, reprice.BELOW_FLOOR, False, "0.01")],
+            "A LATER READ CARRIES ONLY THE PRICE UNDER THE FLOOR",
+        )
+        portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 1})
+        took = _markdown_dir(home, "20260924-167200", extra={DUNSPARCE_SKU: "3.00"})
+        send_routes.do_markdown_send(took.name, {"confirm": True})
+        checks.equal(stayed_on(later.name), [], "and a later send that takes the card ends it")
+
     # ------------------------------------------------------- the file moved under the press
     with _case(checks, "the price file moved under the press"), synced_home() as home:
         directory = _readable_markdown(home, "20260924-165000")

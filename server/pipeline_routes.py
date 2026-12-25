@@ -6949,7 +6949,7 @@ def do_markdown_table(stamp: str) -> dict:
         # WHAT THIS READ SENT, once it is published: the screen never works it out from a field.
         **({"sent": sent} if sent else {}),
         # EVERY CARD A PRESS LEFT BEHIND, so a reload says it as the press did.
-        **({"stayed": stayed} if stayed else {}),
+        
         "asked": payload.get("asked") or {},
         "counts": payload.get("counts") or {},
         "source": payload.get("source") or {},
