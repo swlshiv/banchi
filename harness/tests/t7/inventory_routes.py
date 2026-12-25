@@ -22,6 +22,7 @@ from server import capture_server
 from store import db, files, master
 from store.session import Store
 from harness.tests.t7.common import (
+    _bind,
     _as_http,
     _refusal_text,
     answers,
@@ -1233,6 +1234,17 @@ def check_inventory_recent_route(checks: Checks) -> None:
             "which a `{key, box, index, cid, name}` shape could carry",
         )
 
+        # THE DECK DRAWS THE FINISH THE CARD IS SOLD AS, so a card with a SKU carries its SKU's finish.
+        with Store().write() as snapshot:
+            _bind(snapshot, "1/2", "7000002")
+            snapshot.skus.entries["7000002"] = snapshot.skus.entries["7000002"]._replace(printing="Foil")
+        finished = capture_server.do_inventory_recent(2)["cards"]
+        checks.equal(
+            (finished["1/2"].get("listing") or {}).get("finish"), "Foil",
+            "Home's deck gets the finish of the card's SKU",
+        )
+        checks.ok(not (finished["1/3"].get("listing") or {}).get("finish"), "a card with no SKU gets no listing finish")
+
         # A sold card is skipped even though it is otherwise the newest named candidate.
         capture_server.do_mark_sold(1, 3, {"cid": cid_at(1, 3)})
         after_sale = capture_server.do_inventory_recent(2)
@@ -1468,6 +1480,7 @@ def check_box_claims(checks: Checks) -> None:
     """
     checks.note("")
     checks.note("BOX-LEVEL CLAIMS — PUT /inventory/<box>")
+    _check_claim_says_what_it_unbound(checks)
 
     with isolated_home():
         for _i in range(1, 6):
@@ -1766,6 +1779,28 @@ def check_box_claims(checks: Checks) -> None:
                 [f"Scarlet {game}" for game in games_in_box],
                 f"and every card of a box of {label} takes its own game's set",
             )
+
+
+def _check_claim_says_what_it_unbound(checks: Checks) -> None:
+    """A claim a join reads takes the join's SKU off the card, and both claim routes say how many came off."""
+    with isolated_home():
+        for _i in range(1, 4):
+            capture_server.do_capture(capture_payload(6))
+        with Store().write() as snapshot:
+            for index, by in ((1, "join"), (2, "join"), (3, "answer")):
+                snapshot.inventory.set_state(f"6/{index}", master.IDENTIFIED)
+                _bind(snapshot, f"6/{index}", f"700001{index}", bound_by=by)
+        one = capture_server.do_put_card(6, 1, {"variant": ["holo"]})
+        checks.equal(Store().read().inventory.cards["6/1"].sku, None, "scope: the card route's claim took the join's SKU off")
+        checks.equal(one.get("unbound"), 1, "the card route says one listing came off")
+        swept = capture_server.do_put_box_claims(6, {"variant": ["reverse_holo"]})
+        checks.equal(
+            [Store().read().inventory.cards[f"6/{index}"].sku for index in (2, 3)], [None, "7000013"],
+            "scope: the box claim took the join's SKU off and kept the one a person chose",
+        )
+        checks.equal(swept.get("unbound"), 1, "the box route says how many listings came off")
+        again = capture_server.do_put_box_claims(6, {"variant": ["reverse_holo"]})
+        checks.equal(again.get("unbound"), 0, "and a claim that changes nothing says none came off")
 
 
 def check_place_neighbors(checks: Checks) -> None:
@@ -3101,7 +3136,7 @@ def check_card_decoration_one_home(checks: Checks) -> None:
         # "The ratchet"), so they must match on the shared fields and carry no listing facts.
         # `/inventory/copies` also leaves `neighbors` and `section_gaps` null on purpose.
         listing_keys = ("listing", "listing_differs", "reading_differs")
-        listing_routes = ("box", "card_row")
+        listing_routes = ("box", "card_row", "recent")
         shared = ("number_display", "label", "section", "place")
 
         def trim(record, name):
@@ -3152,13 +3187,14 @@ def check_card_decoration_one_home(checks: Checks) -> None:
 
         # A card with a SKU is the printing its SKU names, so the screen needs it beside the listing's name and number.
         checks.ok(
-            not (base_full.get("listing") or {}).get("printing"),
-            "a plain Near Mint SKU carries no printing", str(base_full.get("listing")),
+            not (base_full.get("listing") or {}).get("finish"),
+            "a plain Near Mint SKU carries no finish", str(base_full.get("listing")),
         )
         with Store().write() as snapshot:
             snapshot.skus.entries[sku] = snapshot.skus.entries[sku]._replace(condition="Near Mint Foil", printing="Foil")
         foil = capture_server.do_inventory_box(1)["cards"]["1/1"].get("listing") or {}
-        checks.equal(foil.get("printing"), "Foil", "the box route sends the printing of the card's SKU")
+        checks.equal(foil.get("finish"), "Foil", "the box route sends the finish of the card's SKU")
+        checks.ok("printing" not in foil, "and the finish has that one name on the wire", str(sorted(foil)))
 
 
     # A CARD MOVED TWICE. Its first old place says where it stands now, and a refusal there names that place.
