@@ -73,6 +73,7 @@ from pipeline.pricehistory import (
     EXTENDED_NUMBER,
     PriceHistoryError,
     Market,
+    NotResolvable,
     ProductIndex,
     Unreachable,
     extended,
@@ -99,15 +100,15 @@ VENDOR_ROOT = Path(__file__).resolve().parent.parent / "vendor" / "pokemon-tcg-d
 
 POKEMON_KEY = "pokemon"
 
-# A STORE'S OWN `set_name` OFTEN CARRIES A COMMUNITY CODE THE VENDORED TREE DOES NOT
+# A STORE'S OWN `set_name` OFTEN CARRIES A COMMUNITY CODE OR A SERIES NAME THE VENDORED TREE DOES NOT
 # (measured on a real-store copy, the review round: "ME01: Mega Evolution" against the
 # vendored set's plain "Mega Evolution", 0 of 542 Pokemon rows resolving before this).
 # `pipeline/join.py:normalize_set` is NOT touched for this — that fold drives the pricing
 # join (D25) and D22's own taxonomies, and this resolver is neither. The prefix is stripped
 # here, once, and only as a SECOND try after the unstripped name has already missed, so a
-# set genuinely named "SM - Celestial Storm" (a real hyphen, not a code colon) still matches
-# on its first try.
-_CODE_PREFIX = re.compile(r"^[^:]+:\s*")
+# name the tree holds as written is never cut. TCGplayer also writes two series with a dash
+# ("SM - Cosmic Eclipse", "XY - Evolutions"), which the tree names without it.
+_CODE_PREFIX = re.compile(r"^(?:[^:]+:\s*|(?:SM|XY) - )")
 
 # A RAW ON-HAND NUMBER SOMETIMES CARRIES SPACES AROUND THE SLASH ("019 / 166"). This used to
 # need a lookup-only fold ahead of `join.number_index_key`, because that function used to keep
@@ -199,6 +200,10 @@ class _PokemonImages:
         if stripped == set_name:
             return None
         return ids.get(join.normalize_set(stripped))
+
+    def lacks(self, set_name: str) -> bool:
+        """True when the set list was read and does not name this set. An unread list is False."""
+        return self._set_id_for(set_name) is None and bool(self._set_ids)
 
     def url_for(self, set_name: str, number: str) -> Optional[str]:
         set_id = self._set_id_for(set_name)
@@ -771,6 +776,23 @@ class StockImages:
                 entry = self._cache.get((game, set_name))
                 if entry is not None and entry[1].urls_by_product_id:
                     return
+
+    def catalog_lacks(self, game: str, set_name: str) -> bool:
+        """Why `catalog_products` answered None. True when the catalogue answered and holds no such
+        set, so asking again changes nothing. False when its list could not be read. BLOCKING."""
+        if game == POKEMON_KEY:
+            return self._pokemon.lacks(set_name)
+        category_id = None
+        try:
+            with self._market_lock:
+                category_id = self._market.category_id(str(game_registry.get(game)["product_line"]))
+                self._market.group_id(category_id, set_name)
+        except NotResolvable:
+            # A miss on a list served stale after a failed refresh says nothing about the catalogue.
+            return category_id is not None and not self._market.serving_stale(f"tcgcsv/{category_id}/groups")
+        except (PriceHistoryError, KeyError):
+            return False
+        return False
 
     def catalog_products(
         self, game: str, set_name: str, group_id: Optional[int] = None

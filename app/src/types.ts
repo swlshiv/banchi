@@ -753,6 +753,8 @@ export type QueueRead = {
   /** The free reader's top pick, present only on a card it did not accept, whose paid answer is
    *  held here. Absent on every other entry. */
   matcher_pick?: { name: string | null; number: string | null; set: string | null; reason: string } | null
+  /** True when the free reader named the card: it matched a picture and read no number. Absent otherwise. */
+  free_reader?: boolean
 }
 
 /** One card waiting for a human. `store/queues.py:QueueEntry`, minus the two Python
@@ -799,6 +801,8 @@ export type QueueEntryWire = {
   place?: Place
   cid?: string | null
   capture_id?: string | null
+  /** DECORATED BY THE ROUTE on a `free_reader_disagrees` entry: what the card is filed as now. */
+  filed?: { name: string | null; number: string | null; printed_total: string | null } | null
 }
 
 /** `GET /queues`. Both queues, each already in `store/queues.py:sort_key` order. */
@@ -2953,6 +2957,9 @@ export type RunFile = {
   is_import: boolean
 }
 
+/** A run that holds cards a re-check moved out of Review, with how many of its cards left. */
+export type MovedRun = RunSummary & { left: number }
+
 export type RunSummary = {
   run: string
   path: string
@@ -3148,20 +3155,28 @@ export type MatchSweep = {
   unhinted?: number
   /** Only on the keys-scoped read: named cards the free reader has not looked at yet (not set aside). */
   unread?: number
+  /** Only on the keys-scoped read: switched on, and no watcher runs. */
+  down?: boolean
+  /** Only on the keys-scoped read: what stopped the last read, in words that read after "because". */
+  fault?: string
+  /** Only on the keys-scoped read: named cards the reader matched that are not identified yet. */
+  unadopted?: number
   /** Only on the keys-scoped read: the watcher's state file names a worker. */
   worker?: boolean
-  /** Cards the reader set aside for crashing it alone: out of the free queue, never paid. */
+  /** Cards the reader set aside for a fault in their own photograph or data: out of the free queue, never paid. On the
+   *  keys-scoped read it counts a card that keeps its product too. */
   aside: number
   /** Only with `detail=`: the rows of that one count, in position order (`MatchSweepCard`). */
   cards?: MatchSweepCard[]
 }
 
 /** The counts the band's sheets open, and the `detail=` value that names each. */
-export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted'
+export type MatchSweepDetail = 'paid' | 'unread' | 'matched' | 'unhinted' | 'unadopted' | 'aside'
 
 /** One card of one band count (`GET /pipeline/match/sweep?keys=&detail=`): the box name and the slot only, never a layout walk.
  *  `code` and `candidates` ride a paid row (null code: a mark made before reasons were kept); `name`, `set`, `number` and
- *  `accept` ride a matched row. */
+ *  `accept` ride a matched row and an unadopted one, and `game` (its name on screen) and `game_id` an unadopted one;`cause` ("" where none was kept), `has_product` and the card's own
+ *  `name`, `set` and `number` ride a set-aside one. */
 export type MatchSweepCard = {
   key: string
   box: number
@@ -3176,6 +3191,10 @@ export type MatchSweepCard = {
   set?: string
   number?: string
   accept?: string
+  game?: string
+  game_id?: string
+  cause?: string
+  has_product?: boolean
 }
 
 /** `GET /pipeline/match`: is the free reader prepared, and is a Prepare running. Free; the server
@@ -3192,6 +3211,8 @@ export type MatchState = {
   /** Stock photos read, printings with none, and sets covered. Absent until an index exists. */
   fingerprints?: number
   no_image?: number
+  /** Printings whose stock photo could not be read; they are asked again by themselves. */
+  unreadable?: number
   sets?: number
   running: boolean
   /** The reader's runtime cannot load, so Prepare is refused (409 runtime_missing). */
@@ -3202,6 +3223,10 @@ export type MatchState = {
     done: number
     total: number
     message: string
+    /** How many sets' card lists a finished Prepare could not read. Another press may read them. */
+    unresolved?: number
+    /** The sets not found in the card catalog by name, so their cards are not matched. */
+    absent?: string[]
   } | null
   /** Where the model file is fetched from, so the screen can say so before anything downloads. */
   model_url: string
@@ -5128,7 +5153,10 @@ export type PriceFacts = {
  *  only `no_history` means the card has none, `unreadable` is a read the mirror or network
  *  refused, and `failed` counts chunks that raised. */
 export type TrendsPreloadNote = {
+  /** What a saved strip's age is judged against: the last whole read that saved one. */
   at: number
+  /** When the read these counts describe ran. A note saved before this field has `at` alone. */
+  read_at?: number
   ok: boolean
   asked: number
   read: number
