@@ -315,6 +315,7 @@ import base64
 import binascii
 import contextlib
 import errno
+import functools
 import hashlib
 import json
 import os
@@ -341,7 +342,7 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Callable, Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 # `make server` runs this by path, so sys.path[0] is server/ and the project packages are
@@ -350,7 +351,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from codes import products  # noqa: E402
 from pipeline import games, join, setnames, stockimages, stockmix, tcgcsv  # noqa: E402
-from pipeline.identity_binding import _read_number_key  # noqa: E402
+from pipeline.identity_binding import CHOICES_AND_TAKE_BACKS, _read_number_key, newest_human_sku  # noqa: E402
 from pipeline import orders as order_engine  # noqa: E402
 from pipeline import routing  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
@@ -4137,16 +4138,22 @@ def do_inventory_copies(
 JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
 
 
-def _unbind_join_match(snapshot, key: str, changed) -> bool:
+def _unbind_join_match(snapshot, key: str, changed, box_lines: Callable[[], Sequence[dict]]) -> bool:
     """A claim a join reads was corrected on a card a join bound: the binding goes, so the next join
-    reads the card again. A SKU a person chose stays. So does the SKU of a copy that may be out at
-    TCGplayer, which Correct Answer moves and releases. Copies of one SKU are interchangeable (D7), so
-    the SKU goes while the other copies on hand cover every one that is out. True where it went: the
-    card then waits for a join."""
+    reads the card again. A SKU a person chose stays. The mark `join` does not say that nobody chose
+    it, since a join has written over the mark of an answer, so the history is asked too:
+    `box_lines()` is the box's lines, read once for all its cards. So does the SKU of a copy that may
+    be out at TCGplayer, which Correct Answer moves and releases. Copies of one SKU are
+    interchangeable (D7), so the SKU goes while the other copies on hand cover every one that is out.
+
+    A closed question goes with the product, unless the card is stood down (D37): the answer was
+    about the claim that has just changed. True where the product went."""
     card = snapshot.inventory.cards.get(key)
     if card is None or card.bound_by != "join" or not card.sku or not master.is_on_hand(card):
         return False
     if not set(changed) & set(JOIN_CLAIM_FIELDS):
+        return False
+    if newest_human_sku(box_lines(), key, card.captured_at, CHOICES_AND_TAKE_BACKS) == str(card.sku):
         return False
     listing = snapshot.inventory.listings.get(card.sku)
     out = run_resolve._out_for(
@@ -4163,6 +4170,10 @@ def _unbind_join_match(snapshot, key: str, changed) -> bool:
         return False
     snapshot.inventory.keep_identity_as_read(key)
     snapshot.inventory.unbind_sku(key, skus=snapshot.skus, sku=None, bound_by=None)
+    if snapshot.review.closed(key) and key not in snapshot.stood_down():
+        gone = [queue.name for queue in (snapshot.review, snapshot.parked) if queue.withdraw(key)]
+        # The answer is taken back: the reversal readers stop at this line.
+        _history(snapshot.inventory, UNANSWERED, key, queues=", ".join(gone))
     return True
 
 
@@ -4341,7 +4352,7 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         unbound = False
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
-            unbound = _unbind_join_match(snapshot, key, changed)
+            unbound = _unbind_join_match(snapshot, key, changed, functools.partial(snapshot.events_at, key))
 
         body = _card_summary(snapshot.inventory, card, created=False)
         body["join_again"] = int(unbound)
@@ -4576,16 +4587,14 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
                 )
                 sidecars += 1
 
-        join_again = 0
-        waiting: Counter = Counter()
+        unbound: List[str] = []
+        # One key of the box reads the lines of the whole box.
+        box_lines = functools.cache(lambda: snapshot.events_at(master.position_key(box, 1)))
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
-            if not _unbind_join_match(snapshot, key, changed):
-                continue
-            join_again += 1
-            run = inventory.cards[key].run
-            if run:
-                waiting[str(run)] += 1
+            if _unbind_join_match(snapshot, key, changed, box_lines):
+                unbound.append(key)
+        waiting = Counter(str(inventory.cards[key].run) for key in unbound if inventory.cards[key].run)
         filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
 
     _requeue_free_read([key for _at, key, _changed in applied], filed)
@@ -4604,7 +4613,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
         ],
         "sidecars_rewritten": sidecars,
         # Cards that lost their listing and wait for Join Again, and the runs that hold them.
-        "join_again": join_again,
+        "join_again": len(unbound),
         "join_again_runs": _join_again_runs(waiting),
     }
 

@@ -53,6 +53,7 @@ from pipeline import games as games_module
 from pipeline import tcgcsv
 from pipeline.join import _name_compare_key, name_disputes, number_index_key
 from store.master import IDENTITY_READ, IDENTITY_SKU, Card, is_on_hand
+from store.queues import slid_into
 
 if TYPE_CHECKING:
     # `held_review_entry`'s own return type only — its BODY imports `QueueEntry` locally
@@ -91,6 +92,14 @@ HELD_CLASSES = (T4S, T5)
 # docstring: "Each position gets its own `answered` history line ... exactly as a single
 # answer writes it") — so there is no third event name to add.
 HUMAN_ACT_EVENTS = ("answered", "sku_corrected")
+
+#: Each act by which a person chose a card's SKU, and the line that takes that act back. A claim
+#: correction reads these: the confirm press chose the SKU too, and an act taken back chose nothing.
+CHOICES_AND_TAKE_BACKS = {
+    "answered": "unanswered",
+    "sku_corrected": "sku_correction_undone",
+    "identity_confirmed": "identity_confirm_undone",
+}
 
 
 def derives(cls: str) -> bool:
@@ -253,7 +262,10 @@ def matching_products(
 
 
 def newest_human_sku(
-    events: Sequence[Mapping[str, object]], key: str, captured_at: Optional[str]
+    events: Sequence[Mapping[str, object]],
+    key: str,
+    captured_at: Optional[str],
+    take_backs: Optional[Mapping[str, str]] = None,
 ) -> Optional[str]:
     """The SKU the newest `answered`/`sku_corrected` line at this position chose, scoped to
     AFTER the card's own `captured_at` (§3.1's "6/53" finding: a position reused by a later
@@ -266,16 +278,32 @@ def newest_human_sku(
 
     None when nothing qualifies — no human ever answered this card, or the newest human line
     predates its own capture (the reused-position case) and so belongs to whatever card sat
-    here before.
+    here before, or a mid-box delete has since slid another card into `key`.
+
+    `take_backs` (`CHOICES_AND_TAKE_BACKS`) names the acts to read in place of `HUMAN_ACT_EVENTS`
+    and the line that takes each one back: an act taken back is skipped.
     """
-    result: Optional[str] = None
+    acts = HUMAN_ACT_EVENTS if take_backs is None else tuple(take_backs)
+    undoes = {} if take_backs is None else {back: act for act, back in take_backs.items()}
+    chosen: List[Tuple[str, object]] = []  # (act, sku), oldest first
     for event in events:
-        if event.get("position") != key or event.get("event") not in HUMAN_ACT_EVENTS:
+        if slid_into(event, key):
+            chosen.clear()
+            continue
+        if event.get("position") != key:
             continue
         at = event.get("at")
         if captured_at and isinstance(at, str) and at < captured_at:
             continue
-        result = event.get("sku")
+        name = str(event.get("event"))
+        if name in acts:
+            chosen.append((name, event.get("sku")))
+        elif name in undoes:
+            for place in range(len(chosen) - 1, -1, -1):
+                if chosen[place][0] == undoes[name]:
+                    del chosen[place]
+                    break
+    result = chosen[-1][1] if chosen else None
     return str(result) if result else None
 
 
