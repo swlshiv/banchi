@@ -197,6 +197,10 @@ LEGACY_FILES = (
     LEGACY_HISTORY,
 )
 
+# Table -> fields a `select` also reads out of `payload`, in the same statement, so a caller that
+# needs them for every row builds no object. They are not columns: none can filter a query.
+PAYLOAD_FIELDS: Dict[str, Tuple[str, ...]] = {"cards": ("read_name", "bound_by")}
+
 # Table -> indexed columns. The `payload` column and the key are implied. Column VALUES come
 # from each dataclass module's `TableSpec.columns`; this is only the DDL's word for them.
 TABLES: Dict[str, Tuple[str, ...]] = {
@@ -1956,6 +1960,7 @@ class SqliteSource:
         self.conn = conn
         self.table = table
         self.columns = tuple(columns)
+        self.payload_fields = PAYLOAD_FIELDS.get(table, ())
         # A composite-keyed table (`queues`) is one `Rows` per fixed value: every query
         # carries `queue = ?` and every write stores it.
         self.fixed = dict(fixed or {})
@@ -2005,10 +2010,16 @@ class SqliteSource:
 
     def select(self, columns: Sequence[str], equals: Dict[str, Any]) -> Iterable[Tuple[str, tuple]]:
         for name in columns:
-            if name not in self.columns:
+            if name not in self.columns and name not in self.payload_fields:
                 raise KeyError(f"{self.table} has no indexed column {name!r}")
         where, params = self._where(equals)
-        wanted = ", ".join(columns)
+        # A row whose payload is not JSON reads as having none of these, never as a failed query.
+        wanted = ", ".join(
+            f"CASE WHEN json_valid(payload) THEN json_extract(payload, '$.{name}') END"
+            if name in self.payload_fields
+            else name
+            for name in columns
+        )
         rows = self.conn.execute(
             f"SELECT key, {wanted} FROM {self.table}{where} ORDER BY key", params
         ).fetchall()

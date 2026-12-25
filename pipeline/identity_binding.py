@@ -52,7 +52,7 @@ from typing import TYPE_CHECKING, Dict, List, Mapping, Optional, Sequence, Set, 
 from pipeline import games as games_module
 from pipeline import tcgcsv
 from pipeline.join import _name_compare_key, name_disputes, number_index_key
-from store.master import IDENTITY_READ, IDENTITY_SKU, Card, is_on_hand
+from store.master import IDENTITY_READ, IDENTITY_SKU, PERSON_BOUND_BY, Card, is_on_hand
 
 if TYPE_CHECKING:
     # `held_review_entry`'s own return type only — its BODY imports `QueueEntry` locally
@@ -709,9 +709,9 @@ def held_review_entry(card: Card, row: SkuRow, plan: "MigrationPlan") -> "QueueE
 # `--write` reported all 38 T3 names and 217 numbers, unbounded. `identity_drift` above is
 # NOT gated on this tuple — a migration-bound card whose SKU facts later change (a real
 # TCGplayer rename) must still be caught, and it is, because that check runs before this
-# one. Named `APPROVED_BOUND_BY` rather than `HUMAN_BOUND_BY`, because "the owner approved
+# one. Named `APPROVED_BOUND_BY` rather than `PERSON_BOUND_BY`, because "the owner approved
 # this identity" is what every member now has in common, not "a human clicked it".
-APPROVED_BOUND_BY = ("answer", "group_answer", "correction", "confirm", "migration")
+APPROVED_BOUND_BY = PERSON_BOUND_BY + ("migration",)
 
 
 @dataclass(frozen=True)

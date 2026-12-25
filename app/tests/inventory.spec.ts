@@ -13660,6 +13660,19 @@ for (const panel of ['Move', 'Retire'] as const) {
       })
       expect.soft(foot.line, 'the foot has no line between it and the scrolling body').toBe('1px')
       expect.soft(foot.overPresses, 'the foot’s line made the foot taller').toBe(foot.token)
+      /* The same line under the head, so words scrolled out of the body do not read as printed over the title. Its pixel
+         comes out of the body's top padding, so the body's first line stands where it did. */
+      const head = await dialog.evaluate((el) => {
+        const under = getComputedStyle(el.querySelector('.inv-dialog-head')!)
+        const body = getComputedStyle(el.querySelector('.inv-dialog-body')!)
+        return {
+          line: under.borderBottomWidth,
+          overBody: parseFloat(under.borderBottomWidth) + parseFloat(body.paddingTop),
+          token: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bn-4')),
+        }
+      })
+      expect.soft(head.line, 'the head has no line between it and the scrolling body').toBe('1px')
+      expect.soft(head.overBody, 'the head’s line moved what the body holds').toBe(head.token)
       await everyStackHidesNothingItNeedNot(page, dialog)
     })
   }
@@ -13744,8 +13757,13 @@ for (const [panel, width, height, refusals] of [
 for (const [press, raise, target] of [
   ['Undo', (page: Page) => raiseReceipt(page), '.bn-toasts .bn-toast-receipt button.bn-toast-action'],
   ['Dismiss', (page: Page) => raiseRefusal(page), '.bn-toasts .bn-toast-close'],
+  ['timeout', (page: Page) => raiseReceipt(page, 5_000), '.bn-toasts .bn-toast-receipt button.bn-toast-action'],
 ] as const) {
-  test(`a second press where the last toast’s ${press} stood does not reach a Retire reason under it`, async ({ page }) => {
+  const title =
+    press === 'timeout'
+      ? 'a press where a toast has just timed out by itself reaches the Retire reason under it'
+      : `a second press where the last toast’s ${press} stood does not reach a Retire reason under it`
+  test(title, async ({ page }) => {
     await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
     await setViewport(page, { width: 820, height: 640 })
     const dialog = await openCopyDialog(page, 'Retire', 9)
@@ -13784,6 +13802,17 @@ for (const [press, raise, target] of [
       { x, y },
     )
     expect(under, `no Retire reason could be put under the ${press} press, so nothing is tested`).toBe(true)
+    /* Nobody pressed a toast that timed out, so no second press of the same hand is coming. */
+    if (press === 'timeout') {
+      /* In two steps, so the stack draws the toast leaving before its box goes. */
+      await page.clock.runFor(5_050)
+      await expect(page.locator('.bn-toasts .bn-toast[data-leaving]'), 'the toast has not timed out').toHaveCount(1)
+      await page.clock.runFor(250)
+      await expect(page.locator('.bn-toasts .bn-toast'), 'the toast has not timed out').toHaveCount(0)
+      await page.mouse.click(x, y)
+      expect(await reached(), 'the press was lost where the timed-out toast had stood').toBe(1)
+      return
+    }
     await page.mouse.click(x, y)
     await page.clock.runFor(300)
     await expect(page.locator('.bn-toasts .bn-toast'), 'the pressed toast has not left').toHaveCount(0)
@@ -13832,6 +13861,45 @@ test('a receipt that expired over the Retire dialog keeps its row as the dialog 
   await raiseRefusal(page)
   await expect(page.locator('.bn-toasts .bn-toast'), 'a blank box still stands in the stack').toHaveCount(3)
 })
+
+/* The answer to an Undo takes the row its receipt left. Dropping that row from under the refusals would move each of them
+ * down, and put the answer in front of them. A receipt pressed in the one cell takes its answer in the cell: an answer
+ * that stands apart from it would push the cell, and each refusal in it, up. */
+for (const order of [
+  { layout: 'apart', title: '', size: { width: 820, height: 1180 } },
+  { layout: 'cell', title: ', also from the one cell', size: { width: 820, height: 820 } },
+] as const) {
+  test(`the toast that answers an Undo over the Retire dialog moves no standing refusal and covers none${order.title}`, async ({ page }) => {
+    await setViewport(page, order.size)
+    await openCopyDialog(page, 'Retire', 9)
+    await settleAnimations(page)
+    const receipt = page.locator('.bn-toasts .bn-toast-receipt')
+    const raise = () => raiseReceipt(page, 600_000, 'Sale undone')
+    if (order.layout === 'apart') await raise()
+    for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+    if (order.layout === 'cell') await raise()
+    if (order.layout === 'apart') {
+      await expect(receipt, 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
+    } else {
+      await expect(page.locator('.bn-toasts[data-cell]'), 'the stack is not one cell, so no press is made in one').toHaveCount(1)
+      await expect(receipt, 'the receipt stands apart, not in the cell').not.toHaveAttribute('data-apart')
+    }
+    const refusals = page.locator('.bn-toasts .bn-toast-refusal')
+    const standing: Control[] = [0, 1, 2].map((at): Control => [`refusal ${at + 1}`, refusals.nth(at)])
+    const before = await placesOf(standing)
+    await receipt.locator('button.bn-toast-action').click()
+    const answer = page.locator('.bn-toasts .bn-toast-ok', { hasText: 'Sale undone' })
+    await expect(answer).toBeVisible()
+    await settleAnimations(page)
+    await afterPaint(page)
+    expect.soft(await placesOf(standing), 'a refusal moved when the Undo was answered').toEqual(before)
+    /* In the cell the answer is in front, as the receipt was. */
+    if (order.layout === 'cell') return
+    const [said, held] = [(await answer.boundingBox())!, (await refusals.last().boundingBox())!]
+    const overlap = said.y < held.y + held.height && said.y + said.height > held.y && said.x < held.x + held.width && said.x + said.width > held.x
+    expect.soft(overlap, 'the answer to the Undo stands on the newest refusal').toBe(false)
+  })
+}
 
 test('the stack goes back to the free corner when the window grows, and a dismissed toast leaves the next in its place', async ({ page }) => {
   await setViewport(page, { width: 1180, height: 820 })

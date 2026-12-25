@@ -177,7 +177,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/SendCard.css` — The send card's own rows: the press and its two quiet doors on one line that wraps as a unit, the download door, and the card lists under a notice.
   - Decisions: `D277`, `D313`, `D117`, `D273`
 - `app/src/SendCard.tsx` — THE SEND CARD on Pricing's send bar: one press from priced to live (D273).
-  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`, `D100`
+  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`, `D221`, `D100`
 - `app/src/Shipping.css` — The lane table and its chips, at owner density.
   - Decisions: `D197`, `D218`, `D117`, `D61`, `D38`, `D50`, `D69`
 - `app/src/Shipping.tsx` — The shipping route: points the route at the orders hub on its ship stage.
@@ -239,6 +239,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/fonts/OFL-manrope.txt` — The SIL Open Font License text for the Manrope font.
 - `app/src/frozenRank.ts` — THE ORDER IS TAKEN ONCE AND HELD UNTIL SOMEBODY ASKS FOR A NEW ONE — the copies that have left since the ranking on screen was computed, as a set of store keys, plus the three predicates every ranking under a search asks of it (`ranksAsLive`, `ranksAsShown`, `stalenessSentence`).
   - Decisions: `D132`, `D28`, `D26`, `D31`, `D68`, `D97`, `D313`
+- `app/src/goneCards.ts` — The one sentence that names the cards a send left behind because the store no longer has them, for the send receipt.
 - `app/src/holds.ts` — The withhold vocabulary on this side of the wire — the three reasons, their human labels and their panel keys.
   - Decisions: `D86`, `D16`, `D22`, `D26`, `D37`
 - `app/src/keys.ts` — The one question every keyboard handler asks first: is the event target an editable field.
