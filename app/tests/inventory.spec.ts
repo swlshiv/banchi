@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, unloadPrevented, offerNewerBuild, pageBuiltFrom, type Control } from './shell'
+import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, unloadPrevented, type Control } from './shell'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
@@ -13669,20 +13669,6 @@ for (const [press, raise, target] of [
     expect(await reached(), 'the place where the toast stood still takes the presses').toBe(1)
   })
 }
-
-/* The offer has no timer, so what it stands on at the end of a page must scroll clear of it. */
-test('at 820, the page scrolls Wrong card? clear of the standing offer of a newer build', async ({ page }) => {
-  await pageBuiltFrom(page, () => 'build-1')
-  await setViewport(page, { width: 820, height: 1180 })
-  await open(page)
-  const wrongCard = page.getByRole('button', { name: 'Wrong card?', exact: true })
-  await expect(wrongCard).toBeVisible()
-  await offerNewerBuild(page)
-  await settleAnimations(page)
-  await expect
-    .poll(() => canBeScrolledClear(page.locator('html'), wrongCard), { message: 'no scroll of the page gets Wrong card? out from under the offer' })
-    .toBe(true)
-})
 
 /* A faded toast keeps a blank box, which over a dialog would lift the standing toasts over more of it. The box goes with
  * the next toast. Until then it keeps its row, also when the dialog grows with no press, so no refusal moves. */

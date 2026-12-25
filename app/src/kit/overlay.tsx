@@ -93,7 +93,7 @@ function isTop(root: HTMLElement): boolean {
 function keepToastsOffTop(): void {
   const top = [...stack].reverse()
   const panel = top.find((root) => root.matches('.bn-dialog, .bn-sheet:not(.bn-drawer)'))
-  keepToastsOff(panel ?? top.find((root) => root.matches('.bn-popover')) ?? null)
+  keepToastsOff(panel ?? null)
 }
 
 /** `.bn-scrim`/`.bn-dialog`'s own z-index (kit.css) — the floor a layer's inline z-index never
@@ -358,7 +358,7 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active = true):
 
 /** A toast sits above every layer, so a press or focus in the stack never leaves a layer. Nor does a press on the
  *  place of a toast that has just gone, which its guard takes. */
-const inToasts = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.bn-toasts, .bn-toast-guard') !== null
+const inToasts = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.bn-toasts') !== null
 
 /* ---- focus given back ------------------------------------------------------------------------ */
 

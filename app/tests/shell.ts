@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { CAPTURE_PORT, DEV_PORT } from '../devPort'
+import { afterPaint } from './motionSettled'
 import { NO_FREE_FIELDS, stubMatchState, stubSlabs } from './routeFixtures'
 
 /* NOTHING IN THIS DIRECTORY MAY REACH THE CAPTURE SERVER, AND UNTIL THIS FILE EXISTED TEN
@@ -900,19 +901,34 @@ export const SERVER_STATUS = {
 /** The toast stack's own Reload, the press of the newer-build offer. */
 export const offerReload = (page: Page) => page.locator('.bn-toasts').getByRole('button', { name: 'Reload', exact: true })
 
-/** Polls until the offer is drawn. A poll can join a read that was already out, so one is not enough. */
-export async function offered(page: Page, poll: () => Promise<void>, why: string): Promise<void> {
+/** Opens the screen at `hash` by its address, as a link does, and waits two frames. */
+export async function openScreen(page: Page, hash: string): Promise<void> {
+  await page.evaluate((next) => {
+    window.location.hash = next
+  }, hash)
+  await afterPaint(page)
+}
+
+/** Polls until the offer is drawn on `screen`. It comes on a change of screen alone, so another screen is opened
+ *  first where `screen` is the open one. A poll can join a read that was already out, so one is not enough. */
+export async function offered(page: Page, poll: () => Promise<void>, why: string, screen = '#/'): Promise<void> {
   await expect(async () => {
     await poll()
+    if (page.url().endsWith(screen)) await openScreen(page, screen === '#/gallery' ? '#/' : '#/gallery')
+    await openScreen(page, screen)
     await expect(offerReload(page), why).toBeVisible({ timeout: 500 })
   }).toPass({ timeout: 10_000 })
 }
 
-/** A screen that is already open is offered `build-2`. The page needs `pageBuiltFrom(page, () => 'build-1')`
- *  before its `goto`, and this comes after the case's own stubs, so its `/status` answers. */
-export async function offerNewerBuild(page: Page): Promise<void> {
-  const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, SERVER_STATUS)
-  await offered(page, poll, 'no offer of the newer build')
+/** The server now names `build-2` to an open page built from `build-1` (`pageBuiltFrom`). The offer comes on the
+ *  Gallery and is held there past its 20 seconds, so it stands on whatever screen the case opens next. */
+export async function offerKeptUp(page: Page, body: unknown = SERVER_STATUS): Promise<void> {
+  const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, body)
+  await offered(page, poll, 'no offer of the newer build', '#/gallery')
+  await page.evaluate(async () => {
+    const kit = (await import('/src/kit/toast.tsx' as string)) as { holdToast: (id: number, held: boolean) => void }
+    for (let id = 1; id <= 20; id += 1) kit.holdToast(id, true)
+  })
 }
 
 /** How many times the page has asked for a document: one for the first load, one more for each reload. */

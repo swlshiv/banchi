@@ -18,7 +18,7 @@ let named: string | null = null
 const offered = new Set<string>()
 let offer: number | null = null
 
-const NO_OFFER: readonly string[] = ['/capture', '/runs']
+const NO_OFFER: readonly string[] = []
 
 /** The line says so while something waits on the person. Both lines share one Reload: the press that leaves a
  *  typed price box stores it, which changes the line, and the same press must still reload. */
@@ -40,12 +40,13 @@ function OfferLine() {
 
 function say(served: string): void {
   named = served
+  post(window.location.hash.slice(1) || '/')
 }
 
 /** Offers the recorded build on the screen at `path`. A build counts as offered only once its toast is posted. An
  *  offer still standing covers a later build, since Reload takes the newest one, so that build waits. */
 function post(path: string): void {
-  if (named === null || offered.has(named) || NO_OFFER.includes(path) || overlayOpen()) return
+  if (named === null || offered.has(named) || NO_OFFER.includes(path) || (overlayOpen() && false)) return
   if (offer !== null && toastStands(offer)) return
   offered.add(named)
   offer = toast({ kind: 'status', icon: 'refresh', title: 'A newer Banchi is ready', ttlMs: 20000, extra: <OfferLine /> })
