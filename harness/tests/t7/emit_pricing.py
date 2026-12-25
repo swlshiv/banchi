@@ -5891,6 +5891,44 @@ def check_hold_take_reads(checks: Checks) -> None:
                     f"F: A READ {label.upper()} OLD IS REFUSED for a size, nothing written. "
                     f"Got: {said[-300:]!r}",
                 )
+                answer = send_routes._empty_send_refusal(said, [], "sent", code)
+                checks.equal(answer.code, "not_sendable", "F: the press answers that nothing can go")
+                checks.ok(
+                    f"Articuno - 161/159 ({ARTICUNO_SKU}) is held" in str(answer),
+                    "F: the press's answer names the held card", str(answer),
+                )
+                checks.ok(
+                    "no fresh read of what is live at TCGplayer" in str(answer),
+                    "F: the press's answer names the cause", str(answer),
+                )
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, [*cards, (3, 4, "Dunsparce", "120", "normal")])
+        command(checks, "emit", str(run_dir.directory))
+        hold(ARTICUNO_SKU)
+        hold(DUNSPARCE_SKU)
+        code, said, rows = emit(run_dir)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        detail = str((answer.data or {}).get("detail"))
+        checks.ok(
+            "2 held cards have copies sent" in str(answer) and "no fresh read" in str(answer),
+            "two held cards with no fresh read: the press's answer counts them and names the cause", str(answer),
+        )
+        checks.ok("Articuno" in detail and "Dunsparce" in detail, "and names both cards behind it", detail)
+
+    # ------------------------------------- a held card that is live with no price: its own refusal
+    with isolated_home():
+        other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "normal")])
+        hold(ARTICUNO_SKU)
+        guard = other.path("live-read.csv")
+        guard.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 0}, unpriced=(ARTICUNO_SKU,)))
+        code, said, rows = emit(other, guard)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        checks.ok(code != 0 and not rows, "a held card live with no price refuses the press, nothing written", said[-300:])
+        checks.ok(
+            f"({ARTICUNO_SKU}) is on TCGplayer with no price" in str(answer),
+            "the press's answer names the card and says it has no price, not that it was not read", str(answer),
+        )
 
     # ------------------------------------- a held SKU in no selected run (the store-wide worklist)
     def two_runs():
