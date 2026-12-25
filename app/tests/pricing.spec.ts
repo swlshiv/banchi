@@ -2975,7 +2975,7 @@ test('send card, checked: names the last send, not a bare "Live and checked"', a
   await open(page, { sends: () => ({ ...SENDS_NONE, sends: [done] }) })
   const card = page.locator('.send-standing')
   await expect(card).toContainText('Your last send is live.')
-  await expect(card).toContainText(/3 of 3 found at TCGplayer at \d{1,2}:\d{2} [AP]M\./)
+  await expect(card).toContainText(/3 of 3 found at TCGplayer, checked at \d{1,2}:\d{2} [AP]M\./)
   await expect(card).not.toContainText('Live and checked')
   await expect(card).not.toContainText('yesterday')
 })
@@ -2992,7 +2992,7 @@ test('send card, checked before midnight and viewed after: the time carries its 
   await open(page, { sends: () => ({ ...SENDS_NONE, sends: [done] }) })
   const card = page.locator('.send-standing')
   await expect(card).toContainText('Your last send is live.')
-  await expect(card).toContainText('3 of 3 found at TCGplayer at 11:30 PM yesterday.')
+  await expect(card).toContainText('3 of 3 found at TCGplayer, checked at 11:30 PM yesterday.')
 })
 
 test('send card, checked 25 hours ago: no card', async ({ page }) => {
@@ -3018,7 +3018,7 @@ test('send card, short: names the last send', async ({ page }) => {
   await open(page, { sends: () => ({ ...SENDS_NONE, sends: [short] }) })
   const card = page.locator('.send-short-check')
   await expect(card).toContainText('Your last send')
-  await expect(card).toContainText(/0 of 3 found at TCGplayer at \d{1,2}:\d{2} [AP]M\./)
+  await expect(card).toContainText(/0 of 3 found at TCGplayer, checked at \d{1,2}:\d{2} [AP]M\./)
 })
 
 /* COPIES SOLD AND SHIPPED WITH NO PULL HERE are counted as sold by the check, so the send offers
