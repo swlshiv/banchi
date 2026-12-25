@@ -1997,6 +1997,16 @@ test('a card whose claim took its listing off names that listing, with its rarit
   )
 })
 
+/* A claim can take the listing off a card that already waits for a warning, and that question stays. */
+for (const reason of ['free_reader_disagrees', 'listing_disputed']) {
+  test(`a ${reason} card whose claim took its listing off says that too`, async ({ page }) => {
+    const off = { name: 'Dunsparce', number: '120/159', set: 'SV09: Journey Together', rarity: 'Common', condition: 'Near Mint' }
+    await open(page, [{ ...entry(14, reason, '0.31', []), listing_off: off }])
+
+    await expect(page.locator('.review-sentence')).toContainText('A claim on this card also changed, so its listing came off.')
+  })
+}
+
 test('a card the export holds no row for says that none matched', async ({ page }) => {
   await open(page, [entry(14, 'no_catalog_row', null, [])])
 
