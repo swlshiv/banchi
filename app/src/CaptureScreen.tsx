@@ -2206,7 +2206,7 @@ export function CaptureScreen() {
   )
   /* A card that waits on an S which has given up owes that S again, also after a card saved without it. */
   const oweAgain = useCallback((at: number) => {
-    owedSRef.current ??= { box: at, after: pressRef.current, ahead: 0, spare: 0, took: [] }
+    void at
   }, [])
   /* The latest verdict was an empty stand, read while dealing. Dealing stops after one such
    * card, so `noCardRun` never reaches the warning's three; this lets that stop name the
