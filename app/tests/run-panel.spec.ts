@@ -2887,7 +2887,7 @@ test('the routing lever reaches join', async ({ page }) => {
      Pressing Join while the kit's panel was still closing raced the pick once in a full run. */
   await expect(page.getByRole('listbox', { name: 'Send to review at or below' })).toHaveCount(0)
   await expect(page.locator('.bn-pick', { hasText: 'Send to review at or below' }).locator('.bn-pick-value')).toHaveText(/Medium/)
-  await page.getByRole('button', { name: 'Join again' }).click()
+  await page.getByRole('button', { name: 'Join Again', exact: true }).click()
 
   /* `--review-below-confidence` was reachable only from a terminal. `--rule` and `--basis`
      are deliberately NOT here: D86 makes `inventory/prices.json` the one place a pricing answer is
@@ -2973,7 +2973,7 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
      Manage box → Rarity rewrites a whole box's claim and its capture sidecars, and on its own
      it changes nothing on this run: the run's rows and queue are what the last Join wrote. A
      Join reads each card's claims as the card makes them now (`current_claims` in
-     `cli/resolve.py`), so pressing Join again is enough, and it is free. A correction drops the
+     `cli/resolve.py`), so pressing Join Again is enough, and it is free. A correction drops the
      SKU a join bound (`server/capture_server.py` `_unbind_join_match`), but not one a person
      chose, nor one whose copy may be at TCGplayer, and the sentence says so. Without this
      sentence the operator corrects the box, sees the same questions, and concludes the
@@ -2988,7 +2988,8 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
   await expect(
     page.getByText(
-      'Fixed a rarity or a finish on Inventory? Press Join again. It is free. A listing you chose yourself, or one whose copy may be at TCGplayer, does not change.',
+      'Fixed a rarity or a finish on Inventory? Press Join Again. It is free. A listing you chose yourself, or one whose copy may be at TCGplayer, does not change.',
+      { exact: true },
     ),
   ).toBeVisible()
 })

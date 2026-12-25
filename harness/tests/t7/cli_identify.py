@@ -45,6 +45,7 @@ from store.skus import SkuRow
 from server import capture_server, pipeline_routes, ports, send_routes
 from store import cache as cache_mod
 from store import db, files, master, photos, queues, submissions
+from store import rows as store_rows
 from store.session import Store
 from harness.tests.home import central_clock
 from harness.tests.t7.common import (
@@ -11594,7 +11595,25 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                 source = tcgcsv.read_export(FIXTURE_EXPORT)
                 row = {**source.by_sku()[normal], "Set Name": held[1]}
                 tcgcsv.write_csv(saved / "other.csv", source.header, [row])
-            capture_server.do_put_box_claims(3, claim)
+            read, completed = [], []
+            select, resolve_hint = store_rows.Rows.select, setnames.resolve_for_game
+
+            def counted_select(table, columns, _select=select, _read=read, **equals):
+                _read.extend(["set names"] if tuple(columns) == ("set_name",) else [])
+                return _select(table, columns, **equals)
+
+            def counted_resolve(hint, game, _resolve=resolve_hint, _completed=completed):
+                _completed.append(hint)
+                return _resolve(hint, game)
+
+            with mock.patch.object(store_rows.Rows, "select", counted_select), \
+                    mock.patch.object(setnames, "resolve_for_game", counted_resolve):
+                capture_server.do_put_box_claims(3, claim)
+            checks.equal(len(read), 1, f"Set claims with {label}: two cards, and the SKU table's sets are read once")
+            checks.equal(
+                len(completed), 1 if "set_hint" in claim else 0,
+                f"Set claims with {label}: two cards, and a typed set is completed once",
+            )
             checks.equal(
                 [_held_card(f"3/{i}").sku for i in (1, 2)], [None, None],
                 f"Set claims with {label}: each card loses its product",

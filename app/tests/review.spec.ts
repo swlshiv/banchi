@@ -1897,7 +1897,7 @@ test('a card whose claim took its listing off says so, and names the press that 
   await open(page, [entry(14, 'claim_changed', null, [])], [], [])
 
   await expect(page.locator('.review-sentence')).toContainText(
-    'A claim on this card changed, so its listing came off. Press Join again on its run, or pick the listing here.',
+    'A claim on this card changed, so its listing came off. Press Join Again on its run, or pick the listing here.',
   )
   await expect(page.locator('.review-question-title')).toHaveText('Which listing is this card?')
   await expect(page.locator('.review-question-sub')).toHaveText('The claim no longer fits the listing')

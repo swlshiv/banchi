@@ -6232,7 +6232,7 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
 
 def check_a_send_stopped_by_a_changed_game_names_the_card(checks: Checks) -> None:
     """A game corrected after a join stops the whole send. The refusal is read on the screen, so it names
-    the card, the run and Join again, and never a command."""
+    the card, the run and Join Again, and never a command."""
     cards = [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")]
     with send_markdown.send_portal() as portal, send_markdown.synced_home():
         run_dir, _ = seam_run(checks, cards, join=False)
@@ -6259,7 +6259,7 @@ def check_a_send_stopped_by_a_changed_game_names_the_card(checks: Checks) -> Non
         )
         checks.ok(place in said, "the refusal names the card", said)
         checks.ok(run_dir.name in said, "it names the run", said)
-        checks.ok("join again" in said.lower(), "it names Join again", said)
+        checks.ok("Join Again" in said, "it names the Join Again press as the button spells it", said)
         checks.ok("banchi" not in said.lower() and "`" not in said, "and never a command", said)
 
 
