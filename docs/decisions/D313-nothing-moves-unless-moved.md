@@ -19,6 +19,8 @@ task never moves; if opening would move it, the content covers instead, or its r
 A press that writes, and any change the person did not ask for, moves nothing and covers no
 control.
 
+**An exception on Cards to Pull: a press on Pull may scroll the page to bring the "Mark it sold" it opens clear of the receipt sheet or the stale notice** (`app/src/Fulfillment.tsx` `scrollClear`).
+
 **One exception: the Review band sheet's title count.** The sheet titled "N Waiting for a Paid
 Look" (and its three siblings) shows the band's live count in its title, so the count updates when a
 run ends. The sheet's rows stay a snapshot, and the held line "The count has moved" with "Show it
