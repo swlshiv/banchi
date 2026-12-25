@@ -2,20 +2,15 @@
 
 ## Already planned, and what it needs
 
-- Ask for a new section after more than 10 cards and a pause. It calls `doSection`, so idea 4 comes first. The line has its own reserved place (D313, nothing moves unless moved).
+- Ask for a new section after more than 10 cards and a pause. It calls `doSection`. The line has its own reserved place (D313, nothing moves unless moved).
 
 ## Ideas, by harm over effort
 
 Each test fails on the code above.
 
-1. **An expired section pick records no photo.** `app/src/CaptureScreen.tsx` `doCapture` clears the pick, shows a note and returns. Harm: every later card in the box is one position off if the card was fed. Fix, Capture: raise the existing section halt, with "Keep section N" and "Use the last section". Departs from: a note only. Test, `app/tests/capture-section.spec.ts`: an expired pick, press `C`, expect the halt. The restore effect drops an expired pick on load with the same note, and the next press files into the last section. It needs the same halt.
-2. **Leaving loses work with no warning.** Capture never calls `useLeaveWarning`, so a held or saving photo dies with the tab. On `#/fulfillment`, "Pull" writes nothing. A reload keeps the pulled card, but closing the tab drops it with no warning, and it stays on hand and listed. Fix: call `app/src/useLeaveWarning.ts` in both. Departs from: nothing. Whether it covers in-app navigation is unverified. Test: each screen, leave with a held photo or a pulled card, expect the confirm.
+2. **Leaving the pull walk loses work with no warning.** On `#/fulfillment`, "Pull" writes nothing. A reload keeps the pulled card, but closing the tab drops it with no warning, and it stays on hand and listed. Fix: call `app/src/useLeaveWarning.ts` there. Departs from: nothing. Test: leave with a pulled card, expect the confirm.
 3. **Inventory offers no press that fills an order.** Its Wanted mark names who waits, but Mark Sold is a plain sale, so the order still owes the card. Fix, Inventory: add a "Send for order" press beside Mark Sold that calls `pullCopy`. Mark Sold stays a plain sale (D113, a line closes three ways; D212, every copy is fungible). Departs from: one sale press. Test: stub `/orders` with one owed SKU, expect the press.
-4. **`S` and `C` do not wait for each other.** `doSection` does not await `applyTail`, and `doCapture` does not await `sectionInFlightRef`. While dealing, frames queued behind a slow save can be filed after a later divider. Timing is unproven. Fix, Capture: each awaits the other's promise. Departs from: nothing. Test: hold the capture answer, press `S`, expect no section request until it answers.
-5. **A refused or dropped capture is quiet.** Manual presses during a save do nothing. Motion drops show only in the Tuning disclosure, and `switchTrigger` zeroes them. Fix, Capture: a warn line for `swallowedTotal` that stays until dismissed, and `shutterNote` for a manual refusal. Departs from: the count is hidden. Test: drop one motion fire, pause and resume, expect the count.
-8. **The divider's undo lives in memory.** After a reload `U` deletes a card instead. After `S`, `C`, `U`, a second `U` deletes an earlier card and leaves the divider. Fix, Capture: a "Remove empty section" control drawn from the store whenever the last section is empty, over `store/master.py` `Inventory`'s `close_section`. Departs from: `U` is the only way (D10). Test: press `S`, reload, expect the control, and the card count unchanged after it.
 9. **A skipped or doubled card shows nowhere.** The `S` receipt names the new section only. Fix, Capture: it also says how many cards the closed section holds, so the person can count the plastic section. Departs from: nothing. Test: three captures, `S`, expect the count of three.
-10. **Enter on a box number takes a partial match.** With no box 4, typing `4` can take box 14 (`takeBoxEntry`, `boxTop`). Fix, Capture: a number takes `boxExact`, else `createOfferedBox`. Departs from: Enter takes the top row. Test: boxes 1 and 14, type `4`, Enter, expect no switch to 14.
 13. **An order canceled after the pull has no put-back list.** The card stays marked sold and in the person's hand or box. Fix, Orders: a "Put back" row on a canceled order with pulls, over `undoPull`. Test: cancel a pulled order, expect the row.
 14. **One Recent tile press deletes many cards.** The count on the tile is the designed guard (D10, `docs/DESIGN.md`). Fix without a dialog: the receipt from `undoNote` says which cards to shoot again. Departs from: "Undone" only. Test: undo three, expect the three named.
 15. **The box and claims carry into the next sitting.** Fix, Capture: reuse `restoreNote` and open the box field once at a new sitting. Departs from D142 (the setup outlives the browser), which restores silently. Test: an old sitting's setup, expect the note.
@@ -23,7 +18,6 @@ Each test fails on the code above.
 ## Smaller, not ranked
 
 - Typing fields swallow `C`, `U` and `S`, and a `C` typed in the set hint changes the saved hint.
-- Camera loss during hand-fed motion raises no halt. Read from code, not run.
 - Orders walk keys sell at once, and only the newest sale keeps Undo in its row.
 - On Inventory, Undo replaces Mark Sold in place, so a double tap reverses the sale (D57 names this).
 - Two devices into one box interleave positions with no warning. Not run.

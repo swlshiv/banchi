@@ -84,12 +84,12 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D301`, `D313`, `D63`
 - `app/src/OrdersShipStage.tsx` — The SHIP stage of that hub: TCGplayer's Orders -> Export Shipping read into D61's three lanes, with the Pirate Ship import CSV as a download and a way to forget the batch.
   - Decisions: `D61`, `D73`, `D221`, `D218`, `D5`, `D69`, `D94`
-- `app/src/OrdersWalkPane.tsx` — The walk's own hook and list, over `docs/specs/order-walk-plan.md` §`13`: `useOrderWalk` re-fetches `POST /orders/walk-plan` LIVE whenever the walked set (the selected order plus every ticked one) changes, the same way selecting a box opens it, and `WalkList` draws the plan's boxes and sections, one row per physical pick (`here: true` copy). While the same buyers are walked, a re-read keeps the stops and copies and takes only their places and figures (`holdWalk`).
+- `app/src/OrdersWalkPane.tsx` — The walk's own hook and list, over `docs/specs/order-walk-plan.md` §`13`: `useOrderWalk` re-fetches `POST /orders/walk-plan` LIVE whenever the walked set (the selected order plus every ticked one) changes, the same way selecting a box opens it, and `WalkList` draws the plan's boxes and sections, one row per physical pick (`here: true` copy). While one walk stands, through a sale that closes one of its orders too (`closedInWalk`), a re-read keeps the stops and copies and takes only their places and figures (`holdWalk`).
   - Decisions: `D212`, `D279`, `D304`, `D93`, `D97`, `D218`, `D58`, `D164`, `D313`, `D171`, `D57`, `D263`, `D195`, `D24`, `D301`, `D132`, `D181`, `D193`, `D220`, `D252`, `D260`, `D277`, `D278`, `D296`, `D329`, `D63`, `D172`, `D259`
 - `app/src/PlaceNeighbors.css` — The one-line shape: a flex row that wraps rather than truncates, an arrow between the two names, no key column and no mono — undoing the borrow of `.card-locations-boxname`, whose `10px` uppercase tracked mono once made the only running English in the product a rectangle.
   - Decisions: `D58`, `D260`, `D218`, `D313`, `D31`, `D41`
 - `app/src/PlaceNeighbors.tsx` — D58's neighbors, RANKED rather than joined, as ONE LINE.
-  - Decisions: `D58`, `D260`, `D41`, `D31`, `D92`, `D24`, `D218`, `D22`
+  - Decisions: `D58`, `D260`, `D41`, `D31`, `D92`, `D24`, `D218`, `D22`, `D313`
 - `app/src/PositionBar.css` — The two scales at two densities: the section ruler with its fill, graduations, edge labels and crossing pin, the demoted box strip with the caret that replaced the bracket, and both marks' knockout ring as `--pb-knockout` so the row the walk stands on can answer it.
   - Decisions: `D155`, `D218`, `D310`, `D313`, `D260`, `D5`, `D20`, `D41`, `D50`
 - `app/src/PositionBar.tsx` — Where a card sits: its SECTION drawn as a ticked (`5`, `10`) ruler that marks the exact card (its own cell filled, the pin at the cell's center) with section numbers at both ends, and under it a strip of the box's sections, numbered, with this section outlined, so the sections before and after show.
@@ -292,7 +292,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D275`, `D314`, `D313`
 - `app/src/kit/sheets.ts` — One way to open a thing from wherever it is named: `registerSheet`, `openSheet`, `closeSheet`, and `useOpenSheet` for the shell's host.
   - Decisions: `D212`, `D227`
-- `app/src/kit/toast.tsx` — One toast stack for the product: any screen calls `toast()`, the shell renders `<Toaster/>` once.
+- `app/src/kit/toast.tsx` — One toast stack for the product: any screen calls `toast()`, the shell renders `<Toaster/>` once. The stack keeps off the title and buttons of the dialog or sheet on top (`keepToastsOff`).
   - Decisions: `D313`, `D5`, `D28`, `D138`, `D57`, `D94`
 - `app/src/kit/undo.ts` — THE ONE `U` PRIMITIVE (UN-`10`, `docs/specs/undo.md` §`11.3`): `useUndoHotkey` arms `U` for the newest reversible write on a screen, in place of five screens' own near-identical listeners.
 - `app/src/kit/viewState.ts` — THE ONE URL VIEW STATE (D285, the owner's ruling: filter memory lives in the URL on every screen).
