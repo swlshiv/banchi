@@ -5555,8 +5555,8 @@ test('a backlog stand-down of a part-pulled order marked as sent elsewhere says 
   await openStore(page)
   await page.locator('.orders-backlog').getByRole('button', { name: /Stand down/ }).click()
 
-  await expect(page.locator('.bn-toast', { hasText: 'Those orders are already' }), 'the answer names what the other screen did').toContainText(
-    'Those orders are already pulled, sent or closed.',
+  await expect(page.locator('.bn-toast', { hasText: 'already pulled' }), 'one order reads as one, and names what the other screen did').toContainText(
+    'That order is already pulled, sent or closed.',
   )
 })
 
