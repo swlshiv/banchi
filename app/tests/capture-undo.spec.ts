@@ -1033,17 +1033,22 @@ for (const answer of ['a refused remove', 'a damaged store after U', 'a remove t
 }
 
 test('under a refusal that says to press Undo Move first, Undo Move stands above Open on Inventory', async ({ page }) => {
-  await open(page)
-  await shoot(page, 2)
-  await page.route(/\/inventory\/3\/2(\?.*)?$/, (route) => {
+  // The card read back off the store has a cid, so "Open on Inventory" can name it.
+  await open(page, { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'read-cid-1' } })
+  await expect(rows(page)).toHaveCount(1)
+  await page.route(/\/inventory\/3\/1(\?.*)?$/, (route) => {
     if (route.request().method() !== 'DELETE') return route.fallback()
     const data = { undo_move: { box: 3, index: 3, cid: 'moved:three' } }
     const message =
-      'Box 3, Section 1, Card 2 is not the newest capture, and a position is never reused once it is passed. ' +
+      'Box 3, Section 1, Card 1 is not the newest capture, and a position is never reused once it is passed. ' +
       'A later card, Box 3, Section 1, Card 4, was moved here after this card, and Undo does not delete a moved card. ' +
-      'The card after it, now at Box 4, Section 1, Card 1, was moved: press Undo Move to undo that move first, then delete Box 3, Section 1, Card 2 on Inventory.'
+      'The card after it, Card 2, now at Box 4, Section 1, Card 1, was moved: press Undo Move to undo that move first, then delete Box 3, Section 1, Card 1 on Inventory.'
     return route.fulfill({ status: 409, json: { error: { code: 'capture_built_on', message, data } } })
   })
+  // The first Undo Move gets no answer, the second undoes the move.
+  let moveUndos = 0
+  await page.route(/\/inventory\/3\/3\/move$/, (route) => (++moveUndos === 1 ? route.abort() : route.fulfill({ json: {} })))
+  await page.route(/\/capture\/sitting$/, (route) => route.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }))
   await page.keyboard.press('u')
   const move = page.getByRole('button', { name: 'Undo Move' })
   const open_ = page.locator('.capture-undo').getByRole('button', { name: 'Open on Inventory' })
@@ -1052,6 +1057,35 @@ test('under a refusal that says to press Undo Move first, Undo Move stands above
   expect((await move.boundingBox())!.y, 'the press to make first stands below the other one').toBeLessThan(
     (await open_.boundingBox())!.y,
   )
+
+  /* The refusal says to delete the card on Inventory after that press, so the way to the card stays through
+   * each answer to it. */
+  await move.click()
+  await expect(page.locator('.capture-undo-note'), 'scope: the press got no answer').toContainText('press Undo Move again')
+  await expect(open_, 'Open on Inventory is gone after Undo Move got no answer').toBeVisible()
+  await move.click()
+  await expect(page.getByText('Move undone')).toBeVisible()
+  await expect(open_, 'Open on Inventory is gone after the move was undone').toBeVisible()
+
+  // Inventory mounts on the press: its own reads are answered here.
+  await page.route(/\/graveyard(\?.*)?$/, (route) => route.fulfill({ json: { departed: [] } }))
+  await page.route(/\/queues$/, (route) => route.fulfill({ json: { review: [], parked: [] } }))
+  await page.route(/\/orders$/, (route) =>
+    route.fulfill({
+      json: {
+        summary: '0 orders',
+        orders: [],
+        resolution: { orders: [], counts: { resolved: 0, short: 0, no_copies_on_hand: 0, sku_unknown: 0, sku_unseen: 0, not_a_single: 0 } },
+      },
+    }),
+  )
+  await page.route(/\/inventory\/\d+(\?.*)?$/, (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { version: 2, cards: {} } }) : route.fallback(),
+  )
+  await open_.click()
+  await expect
+    .poll(() => page.evaluate(() => window.location.hash), { message: 'Inventory does not open at the refused card' })
+    .toBe('#/inventory?box=3&card=read-cid-1')
 })
 
 /* UN-2's fix-after: once the sitting has ended, the ordinary
