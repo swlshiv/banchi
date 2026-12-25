@@ -394,13 +394,13 @@ test('no typed middle dot or bullet reaches the pricing lens (D218)', async ({ p
   expect(text).not.toMatch(/[·•]/)
 })
 
-/* `POST /pipeline/markdowns` runs `reprice list` and answers 200 whether it worked or not: a file it could not read
- * comes back `ok: false` with no stamp and the command's own output. */
-async function readThisFile(page: Page, answer: Record<string, unknown>): Promise<void> {
+/* `POST /pipeline/markdowns` refuses a price file it cannot read with `export_unreadable`, before `reprice list` runs.
+ * A command that then fails answers 200 with `ok: false`, no stamp and its own output. */
+async function readThisFile(page: Page, answer: Record<string, unknown>, status = 200): Promise<void> {
   await open(page)
   await page.route(/\/pipeline\/markdowns$/, (route) =>
     route.request().method() === 'POST'
-      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
+      ? route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(answer) })
       : route.fallback(),
   )
   await page.getByRole('button', { name: 'Change', exact: true }).click()
@@ -414,14 +414,21 @@ async function readThisFile(page: Page, answer: Record<string, unknown>): Promis
 const NOT_READ = /nothing was read|was not read|could not (be )?read/i
 
 test('a price file that was not read says so on the screen', async ({ page }) => {
+  await readThisFile(page, { error: { code: 'export_unreadable', message: 'Line 3: 1 fields, header has 2. Nothing was read from this price file.' } }, 400)
+  await expect(page.getByText(NOT_READ).first(), 'a file that was not read is refused with no message').toBeVisible()
+  await expect(page.getByText('Line 3: 1 fields, header has 2. Nothing was read from this price file.'), 'the refusal does not name the short line in the open').toBeVisible()
+})
+
+test('a command that fails after the file was read does not blame the file', async ({ page }) => {
   await readThisFile(page, {
     ok: false,
     exit_code: 1,
     wrote: false,
     stamp: null,
-    console: 'Traceback (most recent call last):\npipeline.tcgcsv.MalformedCsv: Line 3: 1 fields, header has 2\n',
+    console: 'Traceback (most recent call last):\npipeline.decisions.MalformedDecisions: the saved prices could not be read\n',
   })
-  await expect(page.getByText(NOT_READ).first(), 'a file that was not read is refused with no message').toBeVisible()
+  await expect(page.getByText('The new prices were not worked out, and nothing was written.'), 'the failed command is not said').toBeVisible()
+  await expect(page.getByText(/price file was not read/i), 'a file that was read is blamed').toHaveCount(0)
   await expect(page.getByText(/Traceback/).first(), 'the command’s own traceback is drawn').toBeHidden()
 })
 
