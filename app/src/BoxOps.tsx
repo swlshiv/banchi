@@ -653,7 +653,7 @@ export function BoxOps({
               {/* A LIVE FIGURE NEVER STANDS WITHOUT ITS AGE — and this age is a BOUND, not
                   a stamp, because it is store-wide: a box record carries a count of held
                   cards and no SKUs. The oldest reading can only understate freshness, and
-                  the line says it is a bound (`Recent`, or `Oldest reading`), so it is not
+                  the line says it is a bound (`Recent`, or `Oldest read`), so it is not
                   read as this box's own. The exact, box-scoped age is on every line of the
                   release plan below. */}
               <SettingsCensus
@@ -663,8 +663,9 @@ export function BoxOps({
                   record.listed === 0 || readAt === null ? undefined : (
                     <span className="inv-readage boxops-readbound" title={boundHelp}>
                       {/* A recent reading says so. Past that, one old SKU anywhere in the store sets this age, so it is
-                          said as the oldest reading and never as when this box was read. */}
-                      {staleReading(readAt) ? `Oldest reading ${readingBound(readAt)} old` : readingBound(readAt)}
+                          said as the oldest read and never as when this box was read. The words are short so the line
+                          holds one line of the tile and the tile row keeps its height. */}
+                      {staleReading(readAt) ? `Oldest read ${readingBound(readAt)}` : readingBound(readAt)}
                     </span>
                   )
                 }
