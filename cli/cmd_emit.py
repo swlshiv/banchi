@@ -891,11 +891,7 @@ class _Take:
 
 def _sold_since(inventory, sku, as_of) -> int:
     """Copies of `sku` marked sold after `as_of`: the read still shows them live."""
-    return sum(
-        1
-        for card in inventory.positions_for_sku(sku)
-        if card.state == master.SOLD and master.newer_stamp(card.state_at, as_of) is True
-    )
+    return sum(1 for at in inventory.sale_stamps(sku) if master.newer_stamp(at, as_of) is True)
 
 
 #: HOW OLD A LIVE READ MAY BE AND STILL SIZE A TAKE-OFF. A size is a count of copies live right
