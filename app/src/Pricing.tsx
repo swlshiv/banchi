@@ -2065,6 +2065,12 @@ export function Pricing() {
     return typeof raw === 'string' || typeof raw === 'number' ? moneyField(String(raw)) : null
   }, [book])
 
+  /* A SENT SUGGESTION READS AS ONE. A price typed on a listing no run holds is held in `listedTyped` alone, so there it is his. */
+  const readsAsSuggestion = useCallback(
+    (sku: string) => sentSuggestions.has(sku) && (backed.has(sku) || listedTyped[sku] === undefined),
+    [sentSuggestions, backed, listedTyped],
+  )
+
   /** Where a row's price comes from, in the mockup's words. Nothing on a lens, which has no such column. */
   const fromWord = useCallback(
     (row: MergedSku): string | null => {
@@ -2072,8 +2078,7 @@ export function Pricing() {
       if (offerPrice(row) !== null) return 'Suggested'
       const standing = shownOn(row)
       const one = listed.get(row.sku)
-      /* A SENT SUGGESTION READS AS ONE. A price typed on a listing no run holds is held in `listedTyped` alone, so there it is his. */
-      const whose = sentSuggestions.has(row.sku) && (backed.has(row.sku) || listedTyped[row.sku] === undefined) ? 'Suggested' : 'You'
+      const whose = readsAsSuggestion(row.sku) ? 'Suggested' : 'You'
       if (one !== undefined) {
         const typed = typeof standing === 'string' && standing.trim() !== '' ? (moneyField(standing) ?? standing.trim()) : null
         return typed !== null && centsOf(typed) !== centsOf(one.asking) ? whose : one.source
@@ -2082,7 +2087,7 @@ export function Pricing() {
       if (shareOf(row, standing).needsPrice) return 'No price yet'
       return row.bucket === 'sub_threshold' ? 'Floor' : 'Rule'
     },
-    [readView, shownOn, listed, offerPrice, shareOf, sentSuggestions, backed, listedTyped],
+    [readView, shownOn, listed, offerPrice, shareOf, readsAsSuggestion],
   )
 
   /* THE ROWS WITH COPIES TO ADD AND NO PRICE, AS THE LOAD FOUND THEM. Each draws its reason line for the whole visit, so
@@ -3872,7 +3877,8 @@ export function Pricing() {
     rows.filter((row) => {
       /* A HELD 'unlisted' ANSWER IS A STRING AND A HOLD, not a typed price: the held tile counts it. */
       const answer = answerFor(row)
-      return (listed.has(row.sku) || !addsNoCopy(row)) && offerPrice(row) === null && typeof answer === 'string' && !isWithheld(answer)
+      if (readsAsSuggestion(row.sku) || isWithheld(answer)) return false
+      return (listed.has(row.sku) || !addsNoCopy(row)) && offerPrice(row) === null && typeof answer === 'string'
     }).length + priceChanges.filter((change) => change.source !== 'suggested').length
   const showRows = (picks: typeof facetPicks, held: boolean) => {
     setQuery('')

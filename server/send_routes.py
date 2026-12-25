@@ -1870,7 +1870,7 @@ def _refuse_stale_readings(payload: dict, drawn: Any, step: str) -> None:
     )
     if stale:
         names = [drawn.readings.entries[sku].name or sku for sku in stale]
-        behind = names[0] if len(names) == 1 else f"{len(names)} suggested prices ({resolve.a_few(names)})"
+        behind = names[0] if len(names) == 1 else f"{len(names)} cards ({resolve.a_few(names)})"
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "readings_stale",
@@ -2018,7 +2018,7 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
             said = "; ".join(f"{note.name or note.sku}: ${note.price} is {far} the ${note.live} TCGplayer shows" for note in over)
         else:
             said = (
-                f"{len(over)} suggested prices are {far} what TCGplayer shows, among them "
+                f"{len(over)} prices are {far} what TCGplayer shows, among them "
                 f"{resolve.a_few([note.name or note.sku for note in over])}"
             )
         raise PipelineRefusal(

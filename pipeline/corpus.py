@@ -897,10 +897,11 @@ def clearable(
     button."* So there is no expiry here, no TTL and no auto-stale — `older_than_days` is a
     filter the operator points, spent by one press, and an answer nobody clears stands forever.
 
-    THE SET IT MAY TOUCH IS EXACTLY THE SET `stamp_answers` DATES, and that symmetry is the
-    whole safety argument rather than a tidy coincidence. That function stamps an answer when
-    `channel == "price" and not is_hold`, and its three rules each say why the other two are
-    not answers at all:
+    THE SET IT MAY TOUCH IS THE TYPED PRICES: WHAT `stamp_answers` DATES, LESS A SENT SUGGESTION,
+    and that tie to the date is the safety argument. That function stamps an answer when
+    `channel == "price" and not is_hold`. A sent suggestion (`Answer.source`) passes that test and
+    is dated, and the owner did not type it, so it is left out here. The other answers it must not
+    touch are these:
 
     - A HOLD IS NOT A PRICE (D86). `withheld` carries a reason, a watch and a note — a
       judgement the operator wrote in words. Removing one does not return a row to a blank
