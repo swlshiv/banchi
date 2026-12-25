@@ -1008,7 +1008,7 @@ function scrollClear(cell: Element | null, pull: DOMRect): void {
   if (hidden <= 0) return
   /* Short of the Pull's spot where that is enough, else wholly above it. */
   const short = slot.getBoundingClientRect().top - hidden >= pull.bottom + TARGET_GAP
-  const by = short ? hidden : Math.max(hidden, box.bottom + TARGET_GAP - pull.top)
+  const by = hidden
   if (box.top - by < (document.querySelector<HTMLElement>('.ff-bar')?.offsetHeight ?? 0)) return
   window.scrollBy({ top: by, behavior: 'instant' })
 }
@@ -2010,7 +2010,7 @@ export function Fulfillment() {
           .catch((error: unknown): Undone['answer'] => ({ saved: false, error }))
         /* On the newest screen's plan, which a waiting sale is aimed from, open or not. */
         if (answer.saved && answer.pulled !== null) saleDesk.note(answer.pulled)
-        sayUndo({ card, fromKey, answer })
+        takeUndo({ card, fromKey, answer })
       } finally {
         undosAnswered += 1
         undoOut.current = null
