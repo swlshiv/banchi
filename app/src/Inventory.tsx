@@ -55,7 +55,7 @@ import { TakeOffLine } from './TakeOffLine'
 import { PositionBar } from './PositionBar'
 import { PositionLabel } from './PositionLabel'
 import { sayPlace } from './position'
-import { RETIRE_REASONS, reasonWord } from './cardState'
+import { figureWrittenAt, RETIRE_REASONS, reasonWord } from './cardState'
 import { useSearch } from './useSearch'
 import { holdUnload } from './useLeaveWarning'
 import { useChangedElsewhere } from './changedElsewhere'
@@ -1280,7 +1280,7 @@ function InventoryWalk({
       ? null
       : {
           group: heroGroup,
-          listedAt: heroGroup.sku === null ? null : (listings[heroGroup.sku]?.live_as_of ?? null),
+          listedAt: heroGroup.sku === null ? null : figureWrittenAt(listings[heroGroup.sku]),
           hidden: hiddenCopies(heroGroup, { soldKeys, hideSold, currentKey: selected.key, frozen }),
           cap: heroGroup.listable,
           /* HOW STALE THE ORDER IS, counted over the copies THIS card holds: `frozen` is the
@@ -1416,11 +1416,16 @@ function CopiesPanel({
 
   /* Re-ask on a write, and never on the first render. */
   const seen = useRef(reloadToken)
+  /* The card's record as a write found it. The write outdates it until the box read answers with another: a correction
+     moves the card to another SKU, so a search by the old one rightly does not return it. */
+  const [beforeWrite, setBeforeWrite] = useState<Row['card'] | null>(null)
   useEffect(() => {
     if (seen.current === reloadToken) return
     seen.current = reloadToken
+    setBeforeWrite(row.card)
     reload()
-  }, [reloadToken, reload])
+  }, [reloadToken, reload, row.card])
+  const outdated = beforeWrite === row.card
 
   /* Matched by key, not by SKU: this row's own store key is in exactly one group. */
   const group = useMemo(
@@ -1453,7 +1458,7 @@ function CopiesPanel({
   useEffect(() => {
     if (loading) askedFor.current = handle
   }, [loading, handle])
-  const gaveUp = !loading && askedFor.current === handle
+  const gaveUp = !outdated && !loading && askedFor.current === handle
 
   /* The copy the walk is pointing at, as the search knows it — or the lone copy when the
      search cannot reach it. */
@@ -1485,7 +1490,7 @@ function CopiesPanel({
     onGroup(bandGroup)
   }, [bandGroup, onGroup])
 
-  const bandPending = handle !== null && group === null && !gaveUp && (loading || !settled)
+  const bandPending = handle !== null && group === null && !gaveUp && (outdated || loading || !settled)
   /* A LAYOUT EFFECT, SO THE PARENT'S FRAME HOLDS THE COLUMN FROM THE FIRST PAINT. A passive effect
      reports this after the card has painted without its figures column, and the column then adds
      itself and moves the photograph (D313). */
@@ -1595,7 +1600,7 @@ function CopiesPanel({
             currentKey={shown.key}
             mark={markFor(row.card.game, row.card.rarity)}
             glint={glint}
-            listedAt={group === null || shown.group.sku === null ? null : (listings[shown.group.sku]?.live_as_of ?? null)}
+            listedAt={group === null || shown.group.sku === null ? null : figureWrittenAt(listings[shown.group.sku])}
             claims={wanted}
             ordersUnread={ordersAbove === null ? ordersUnread : null}
             onGoTo={group === null ? undefined : onGoTo}
@@ -1948,7 +1953,7 @@ function RetirePanel({
   onCancel: () => void
 }) {
   const [broken, setBroken] = useState(false)
-  const src = previewUrl(copy.place.box, copy.place.index, copy)
+  const src = previewUrl(copy.place.box, copy.place.index, copy, null, 480)
   const gone = !copy.has_photo || src === null || broken
 
 

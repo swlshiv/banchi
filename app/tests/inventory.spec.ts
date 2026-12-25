@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, settleAnimations } from './shell'
+import { sealEveryTest, expectSizedPhoto, expectWholePhoto, settleAnimations } from './shell'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
@@ -667,7 +667,7 @@ function searchAnswer(query: string, cards: Cards = CARDS) {
  *  — a search answer that described cards the walk does not hold would be a store contradicting
  *  itself, which is the shape of the bug the jump tests are about rather than a fixture to
  *  build. Defaulted, so every case written before this stays a one-argument `open(page)`. */
-type Store = { cards: Cards; search: (query: string) => unknown }
+type Store = { cards: Cards; search: (query: string) => unknown; listings?: Record<string, unknown> }
 const STORE: Store = { cards: CARDS, search: (query) => searchAnswer(query) }
 
 /** What the pricing route answers, called per request. A THUNK rather than a value, because the
@@ -1117,7 +1117,7 @@ async function open(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ version: 2, cards: store.cards, boxes: {}, listings: {} }),
+      body: JSON.stringify({ version: 2, cards: store.cards, boxes: {}, listings: store.listings ?? {} }),
     })
   })
 
@@ -1138,7 +1138,7 @@ async function open(
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ version: 2, cards, listings: {} }),
+      body: JSON.stringify({ version: 2, cards, listings: store.listings ?? {} }),
     })
   })
 
@@ -3209,6 +3209,12 @@ for (const [name, answer, cropped] of [
     const retire = page.locator('.inventory-confirm-photo')
     await expect(retire).toHaveAttribute('src', /[?&]crop=card(&|$)/)
     expect(asked.length).toBeGreaterThan(0)
+    await expectSizedPhoto(retire, 'the retire dialog')
+    await page.keyboard.press('Escape')
+    await expect(retire).toHaveCount(0)
+    await expectSizedPhoto(preview, 'the card page')
+    await page.getByRole('button', { name: 'Open the photograph full size' }).click()
+    await expectWholePhoto(page.getByRole('dialog', { name: 'The photograph, full size' }).locator('img'), 'the full view')
   })
 }
 
@@ -3850,7 +3856,7 @@ test('a departed card draws no number, and the cards behind it count past it', a
    * D58 that is invisible on screen and load-bearing everywhere else: the sixth row draws
    * `Card 1` of section 2 and its photograph is still `/photo/2/6`. Nothing was renamed. */
   await page.locator('.browse-row').nth(5).click()
-  await expect(page.locator('.browse-photo')).toHaveAttribute('src', /\/photo\/2\/6\?v=cap-6(&crop=card)?$/)
+  await expect(page.locator('.browse-photo')).toHaveAttribute('src', /\/photo\/2\/6\?v=cap-6(&|$)/)
   await expect(page.locator('.card-locations-row.is-current .card-locations-label .card-locations-identity')).toHaveAttribute(
     'aria-label',
     'Box 2, Section 2, Card 1',
@@ -4750,7 +4756,7 @@ test('and the photograph follows the shift, because the URL names the capture', 
 
   /* Before: the slot's URL carries the id of the card standing in it. */
   const photo = page.locator('.browse-photo')
-  await expect(photo).toHaveAttribute('src', /\/photo\/2\/3\?v=cap-3(&crop=card)?$/)
+  await expect(photo).toHaveAttribute('src', /\/photo\/2\/3\?v=cap-3(&|$)/)
 
   await openCardOps(page)
   await page.getByRole('menuitem', { name: 'Remove' }).click()
@@ -4760,7 +4766,7 @@ test('and the photograph follows the shift, because the URL names the capture', 
      is re-fetched rather than reused. The facts beside it moved on their own and always
      did; it is the photograph that used to lie. */
   await expect(page.locator('.browse-about')).toContainText('Eiscue')
-  await expect(photo).toHaveAttribute('src', /\/photo\/2\/3\?v=cap-slid-into-3(&crop=card)?$/)
+  await expect(photo).toHaveAttribute('src', /\/photo\/2\/3\?v=cap-slid-into-3(&|$)/)
 })
 
 /* AND WHERE THE ROW CARRIES A NAME, THE ADDRESS IS THE NAME (D172).
@@ -4810,7 +4816,7 @@ test('a card whose row carries a name is addressed by the name, stamp and all', 
 
   await expect(page.locator('.browse-photo')).toHaveAttribute(
     'src',
-    new RegExp(`/photo/by-card/${NAME}\\?v=cap-1(&crop=card)?$`),
+    new RegExp(`/photo/by-card/${NAME}\\?v=cap-1(&|$)`),
   )
 })
 
@@ -8917,6 +8923,28 @@ test('a card with no catalogue rarity draws no rarity pill in the header, though
   /* Scope first: the card is open and its claim is read, so the absence below is the header's, not a missing card. */
   await expect(page.locator('.browse-fact', { hasText: 'Rarity' }).locator('dd')).toHaveText('Common, Uncommon')
   await expect(page.locator('.browse-hero-sub .bn-pill').filter({ hasText: /^(Common|Uncommon|Rare)$/ })).toHaveCount(0)
+})
+
+/* A BOX RELEASE LOWERS THE LIVE FIGURE and is no reading, so the age beside the figure is the
+   release's and not the last reading's. */
+test('the Listed figure’s age counts a box release after the last reading', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-13T18:00:00Z'))
+  const listing = {
+    sku: '8937370',
+    condition: 'Near Mint',
+    pushed: 0,
+    staged: 0,
+    live: 3,
+    sold_here: 0,
+    at: '2026-12-11T18:00:00+00:00',
+    live_as_of: '2026-12-01T18:00:00+00:00',
+    released_at: '2026-12-11T18:00:00+00:00',
+  }
+  await open(page, BOXES, { ...STORE, listings: { [listing.sku]: listing } })
+
+  const listed = page.locator('.browse-fact', { hasText: 'Listed' }).locator('dd')
+  await expect(listed.locator('.bn-tnum'), 'the card draws its listing').toHaveText('3')
+  await expect(listed, 'the age is the release’s, two days, not the reading’s, twelve').toContainText('read 2 days ago')
 })
 
 test('the card carries what its run said the market was, and how old that reading is', async ({

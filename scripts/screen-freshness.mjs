@@ -260,6 +260,7 @@ const RECORDED = {
     'undoStandDown', 'undoAnswer', 'answerReviewGroup', 'markSold', 'undoSale', 'retireCard',
     'undoRetire', 'createBox', 'updateBox', 'openSection', 'applyBoxClaims', 'removeCardInPlace',
     'deleteBox', 'releaseBoxListings', 'startRun', 'fetchExport', 'runStep',
+    'fetchGameExport',                        // one game's price list, from the not-filed sheet
     'ingestOrders', 'pullCopy', 'undoPull', 'readShippingExport', 'forgetShippingExport',
     'moveCard', 'moveCards', 'putPricingCorpus', 'emitMerged', 'reconcileLive', 'reclaimBoxPhotos',
     'markdownListings', 'applyMarkdown',

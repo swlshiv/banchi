@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { sealEveryTest, stubStore } from './shell'
+import { sealEveryTest, stubStore, expectSizedPhoto } from './shell'
 import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -1218,6 +1218,7 @@ test('the crop is drawn before it is paid for, and the cut is where the route pu
      thing being changed was the one thing it could not show. */
   const sent = page.locator('.run-preview-sent')
   await expect(sent).toHaveAttribute('src', /crop-1200$/)
+  await expectSizedPhoto(page.locator('.run-preview-ghost'), 'the sample photo of a run')
 
   /* AND THE 1:1 WINDOW READS THE SAME FILE, which is why the two can never disagree about
      what is being sent: there is no second file to disagree with. */
@@ -1614,10 +1615,12 @@ test('this run\'s own receipts download here; the import CSVs do not', async ({ 
 // ------------------------------------------------------------- which drawer a run was over
 
 test('a run row names the drawer, and takes the name from the server', async ({ page }) => {
+  const own = runRow({ run: '2026-08-24-match-sweep-01', box: undefined, box_name: undefined, scope: null })
   await open(page, {
     runs: [
       runRow({ run: '2026-08-24-box12-01', box: 12, box_name: 'codes', phase: 'emit' }),
       runRow(),
+      own,
     ],
   })
 
@@ -1640,6 +1643,15 @@ test('a run row names the drawer, and takes the name from the server', async ({ 
      `boxTitle`'s single name-or-number answer. */
   await expect(rowScope('2026-08-24-box12-01')).toHaveText('codes')
   await expect(rowScope('2026-08-24-box9-01')).toHaveText('Box 9')
+
+  /* The free reader's own run holds cards from any box: it is named for who made it, and its header claims no box. */
+  await page.route(/\/pipeline\/runs\/2026-08-24-match-sweep-01$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...own, console: '', files: [], manifest: {} }) }),
+  )
+  await expect(rowScope(own.run)).toHaveText('Free reader run')
+  await page.locator(`.run-row[title="${own.run}"]`).click()
+  await expect(page.locator('.runs-detail-title')).toContainText(/\S/)
+  await expect(page.locator('.runs-detail-title')).not.toContainText('Whole box')
 })
 
 test('a run over a deleted drawer says so, and the drawer on the shelf does not', async ({
@@ -4724,13 +4736,55 @@ test('while a Prepare runs the line says how far, and the press cannot be made t
   await expect(page.getByRole('button', { name: 'Prepare matching' })).toBeDisabled()
 })
 
-test('a prepared reader says how many stock photos it holds, and the quote is open to ask', async ({ page }) => {
-  await open(page)
+for (const [title, state, said] of [
+  ['many printings with none', {}, /Ready\. 52,?000 stock photos read, 120 printings have none/],
+  ['one of each', { no_image: 1, unreadable: 1 }, /, 1 printing has none\. 1 stock photo could not be read yet and is asked again\./],
+  ['several unread', { unreadable: 3 }, /3 stock photos could not be read yet and are asked again\./],
+] as const) {
+  test(`a prepared reader says how many stock photos it holds, and the quote is open to ask: ${title}`, async ({ page }) => {
+    await open(page, { matchState: state })
+    await atReading(page, 9, 'free')
+    await expect(page.locator('.runs-match-ready')).toContainText(said)
+    await expect(page.getByRole('button', { name: 'Check what it will read' })).toBeEnabled()
+  })
+}
+
+for (const [unresolved, said] of [
+  [1, 'The card list for 1 set could not be read. Press Refresh stock photos to try again.'],
+  [3, 'The card lists for 3 sets could not be read. Press Refresh stock photos to try again.'],
+  [0, null],
+] as const) {
+  test(`the sets line after a Prepare that could not read ${unresolved} of the card lists`, async ({ page }) => {
+    await open(page, {
+      matchState: { progress: { state: 'done', phase: 'fingerprints', done: 3, total: 3, message: '', unresolved } },
+    })
+    await atReading(page, 9, 'free')
+    const line = page.locator('.runs-match-ready')
+    await expect(line).toContainText('stock photos read')
+    if (said === null) await expect(line).not.toContainText('could not be read')
+    else await expect(line).toContainText(said)
+  })
+}
+
+test('the sets line names the sets not found in the card catalog, with no press for them, before the failed read', async ({ page }) => {
+  await open(page, {
+    matchState: { progress: { state: 'done', phase: 'fingerprints', done: 3, total: 3, message: '', unresolved: 1, absent: ['Jumbo Cards', 'Trick or Trade'] } },
+  })
   await atReading(page, 9, 'free')
   await expect(page.locator('.runs-match-ready')).toContainText(
-    /Ready\. 52,?000 stock photos read, 120 printings have none/,
+    '2 sets were not found by name in the card catalog, so their cards are not matched for free: Jumbo Cards, Trick or Trade. The card list for 1 set could not be read. Press Refresh stock photos to try again.',
   )
-  await expect(page.getByRole('button', { name: 'Check what it will read' })).toBeEnabled()
+})
+
+test('a ready reader that is refreshing shows no one-time setup', async ({ page }) => {
+  await open(page, {
+    matchState: { running: true, progress: { state: 'running', phase: 'fingerprints', done: 1, total: 3, message: '' } },
+  })
+  await atReading(page, 9, 'free')
+  await expect(page.locator('.runs-match-ready')).toContainText(/Ready\. 52,?000 stock photos read/)
+  await expect(page.locator('.runs-match-ready')).toContainText('Reading stock photos, 1 of 3 sets')
+  await expect(page.locator('.runs-composer')).not.toContainText('one-time setup')
+  await expect(page.getByRole('button', { name: 'Refresh stock photos' })).toBeDisabled()
 })
 
 test('a counted free quote says it was counted, and gives the free read and the second look', async ({
