@@ -1173,14 +1173,22 @@ test('a run over one ticked card counts it in the singular, in its row and its h
 
 /* A refused answer in Review sends the person to "the run with the date in the card's run name". That date is
  * the folder's, which on a run made late in the evening can differ from the local day of `created_at`. */
-test('a row of Past Runs says the day in the run’s name, beside its age', async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
-  const late = { run: '2026-08-24-box9-01', created_at: '2026-08-23T12:00:00-05:00' }
-  await open(page, { runs: [runRow(late)], detail: late })
-  const row = page.locator('.run-row')
-  await expect(row).toContainText(/days ago/)
-  await expect(row, 'the row does not show the day that the refusal names').toContainText(/Aug 24/)
-})
+/* The age is counted from the day the row says, also where the name holds another day than the stamp's local
+ * one. Each `said` is the whole line, at 18:00 on Aug 26 in the suite's zone. */
+for (const at of [
+  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 2 days ago' },
+  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 24, 2 days ago' },
+  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 27' },
+  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 20, 6 days ago' },
+  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 19, 2026' },
+]) {
+  test(`a row of Past Runs says the day in the run’s name, beside its age, the name ${at.when}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
+    const late = { run: `${at.day}-box9-01`, created_at: at.stamp }
+    await open(page, { runs: [runRow(late)], detail: late })
+    await expect(page.locator('.run-row-when'), 'the day and the age in the row do not agree').toHaveText(at.said)
+  })
+}
 
 /* `photographed` is how many cards the run was sent over. A card whose read failed is one of them. */
 test('the list counts a card whose read failed among the cards to read', async ({ page }) => {
@@ -2277,9 +2285,31 @@ for (const state of [
   {
     name: 'expired with no answer saved and most cards never sent',
     over: { answers_expired: true, batched: 2, unsent: 6, photographed: 8, claim_held: false, collectable: false },
-    says: /\b6 (cards )?(of them )?(were )?never sent/,
+    says: /\b6 cards were never sent\. Identify these cards\.$/,
     never: /These cards were sent more than 29 days ago/,
     collect: 'hidden',
+  },
+  /* A later press may have read some of the run's cards, so the Identify sentence counts those that wait. */
+  {
+    name: 'expired with no answer saved and one card left to identify',
+    over: { answers_expired: true, unsent: 1, claim_held: false, collectable: false, to_identify: ['9/3'] },
+    says: /^2 cards were sent more than 29 days ago, and their answers are no longer kept\. 1 card was never sent\. Identify that card\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
+  {
+    name: 'expired with no answer saved and one card left to identify, held',
+    over: { answers_expired: true, unsent: 1, claim_held: true, collectable: false, to_identify: ['9/3'] },
+    says: /1 card was never sent\. Unlock it above, then identify that card\.$/,
+    collect: 'hidden',
+    again: 'disabled',
+  },
+  {
+    name: 'expired with no answer saved and some cards left to identify',
+    over: { answers_expired: true, unsent: 6, photographed: 8, claim_held: false, collectable: false, to_identify: ['9/3', '9/4', '9/5'] },
+    says: /6 cards were never sent\. Identify those 3\.$/,
+    collect: 'hidden',
+    again: 'enabled',
   },
   {
     name: 'offer with saved answers and one batch of several not in',
