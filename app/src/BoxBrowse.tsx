@@ -46,6 +46,8 @@ import {
   failureTone,
   storeFaultSentence,
   SALE_BUILT_ON,
+  SALE_CHANGED,
+  saleChangedSaid,
   cardAim,
   undoMove,
   moveInTheWay,
@@ -1074,6 +1076,9 @@ export function BoxBrowse({
   const [railOpen, setRailOpen] = useState(false)
   const [railCollapsed, setRailCollapsed] = useState(false)
   const [manage, setManage] = useState(false)
+  /* The Manage sheet as a refused press read it (`box_changed`): it stays drawn so until Show It Again, though the
+     screen reads the boxes again, and even where the box is gone. */
+  const [heldManage, setHeldManage] = useState<{ readonly record: BoxRecord; readonly cards: PickGroup[] } | null>(null)
   const [zoomed, setZoomed] = useState(false)
 
   /* The search is the server's matcher filtering this screen's own list: the answer is read
@@ -1673,7 +1678,8 @@ export function BoxBrowse({
     loadsOut.current += 1
     setBoxesBusy(true)
     try {
-      const summary = await getBoxes()
+      /* With each box's `content_digest`, which the Manage sheet's whole-box writes name. */
+      const summary = await getBoxes(undefined, { withDigest: true })
       if (mine === boxReads.current) takeBoxes(summary)
       return true
     } catch (err) {
@@ -1738,7 +1744,7 @@ export function BoxBrowse({
     if (writeOut('inventory') !== null || held.reshootBusy !== null || loadsOut.current > 0) throw new WriteOut()
     const box = typeof held.shelf === 'number' && held.rows !== null && held.rowsShelf === held.shelf ? held.shelf : null
     const inventory = box === null ? null : await getInventoryBox(box)
-    const summary = held.boxesAnswered ? await getBoxes() : null
+    const summary = held.boxesAnswered ? await getBoxes(undefined, { withDigest: true }) : null
     const unmoved = () =>
       drawn.current.shelf === held.shelf && drawn.current.rows === held.rows && drawn.current.boxRecords === held.boxRecords
     if (!unmoved()) return null
@@ -2204,6 +2210,7 @@ export function BoxBrowse({
       }),
     }))
   }, [rows, shelf])
+  const managedBox = heldManage?.record ?? shelfBox
 
   const isOpen = (section: Section) => opened.includes(section.key)
   const anyExpanded = sections.some((section) => opened.includes(section.key))
@@ -3359,15 +3366,23 @@ export function BoxBrowse({
         </Overlay>
       ) : null}
 
-      {shelfBox === null ? null : (
+      {managedBox === null ? null : (
         <BoxOps
-          record={shelfBox}
-          cards={manageCards}
+          record={managedBox}
+          cards={heldManage?.cards ?? manageCards}
           boxes={boxRecords}
           listings={listings}
           open={manage}
-          onClose={() => setManage(false)}
+          onClose={() => {
+            setManage(false)
+            setHeldManage(null)
+          }}
           onMoved={onCardsMoved}
+          onStale={(record) => setHeldManage((held) => held ?? { record, cards: manageCards })}
+          onShowAgain={() => {
+            setHeldManage(null)
+            void readBoxes()
+          }}
         />
       )}
 
@@ -3522,6 +3537,11 @@ function CardOps({
     }
   }
   const blockingMove = moveInTheWay(trouble)
+  /* The words for an Undo refused because the card was sold again since (`sale_changed`). */
+  const soldSince =
+    trouble?.code === SALE_CHANGED
+      ? saleChangedSaid(nameOf(row.card) ?? 'This card', `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`) // sigil-ok: a sold card is in no slot, so the store key is drawn (D92)
+      : null
 
   /* THE SLOW PATH: bring a departed card back, exactly where it was. No confirm — this route
    * IS the reversal, and `docs/DESIGN.md` bans a confirm on an action that already is one.
@@ -3545,7 +3565,7 @@ function CardOps({
        * §11.9): a true reversal is always "<what it undid> undone", the same words
        * `Inventory.tsx` uses for the identical write reached from its own screen. */
       if (row.card.state === 'sold') {
-        const result: SaleResult = await afterWrite(() => undoSale(cardAim(row.card)))
+        const result: SaleResult = await afterWrite(() => undoSale({ ...cardAim(row.card), state_at: row.card.state_at }))
         toast({
           kind: 'ok',
           icon: 'undo',
@@ -3598,7 +3618,7 @@ function CardOps({
       // sigil-ok: a store key, the same shape `resurrect`'s own label above draws and the
       // same reason (D92) — this card is not in a slot to count, same as that one.
       const label = `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`
-      const result = await afterWrite(() => saleStillHere(cardAim(row.card)))
+      const result = await afterWrite(() => saleStillHere({ ...cardAim(row.card), state_at: row.card.state_at }))
       toast({
         kind: 'ok',
         icon: 'undo',
@@ -3676,7 +3696,7 @@ function CardOps({
                       role="menuitem"
                       type="button"
                       className="bn-menu-item"
-                      disabled={busy}
+                      disabled={busy || soldSince !== null}
                       onClick={() => void stillHere()}
                     >
                       <Icon name="undo" size={16} /> This card is still here
@@ -3686,7 +3706,7 @@ function CardOps({
                       role="menuitem"
                       type="button"
                       className="bn-menu-item"
-                      disabled={busy}
+                      disabled={busy || soldSince !== null}
                       onClick={() => void resurrect()}
                     >
                       <Icon name="undo" size={16} /> Bring this card back
@@ -3700,7 +3720,27 @@ function CardOps({
                   : 'This card has no usable place in its box, so it cannot be removed from here.'}
               </p>
               {/* The note above says why an unknown origin is refused, so the server's sentence sits behind its fold. */}
-              {trouble === null ? null : (
+              {soldSince !== null ? (
+                /* The press named the sale this menu showed. Another one stands now, so the same press is refused again. */
+                <Notice
+                  tone="warn"
+                  title={`${soldSince.title}.`}
+                  action={
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setTrouble(null)
+                        setMenu(false)
+                        rereadNow()
+                      }}
+                    >
+                      Show It Again
+                    </Button>
+                  }
+                >
+                  {soldSince.body}
+                </Notice>
+              ) : trouble === null ? null : (
                 <Notice
                   tone={failureTone(trouble)}
                   title={isOriginUnknown(trouble.code) ? 'Nothing was changed.' : trouble.message}

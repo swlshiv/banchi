@@ -122,6 +122,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false): st
       return 'The market prices behind some suggestions are from an earlier day, so nothing was sent.'
     case 'suggestion_changed':
       return 'A suggested price changed since you loaded this list, so nothing was sent. Reload the list.'
+    case 'suggestion_unticked':
+      return 'A tick on this list was taken off in another window, so nothing was sent. Reload the list.'
     case 'suggestion_past_cap':
       return 'A suggested price moves further from TCGplayer than your limit allows, so nothing was sent.'
     case 'quantities_invalid':
@@ -484,7 +486,8 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
 }
 
 /** KEPT SUGGESTIONS THE PRESS CHANGED, on one compact line: a price that moved a few cents since the person loaded the list
- *  (sent at the fresh one), and a suggestion left out because it changed further or is gone. The sentence counts and the fold
+ *  (sent at the fresh one), and a suggestion left out because it changed further or is gone, or its tick was taken off
+ *  since (`why: 'unticked'`). The sentence counts and the fold
  *  names (`MovesList`'s fold: `.send-moves`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
  *  look. One card is named in the sentence, with no fold. "Check it in your list" holds for both kinds of left-out row: a
  *  Needs-you row is unticked, a Suggested row is ticked again by default at its new price. */
@@ -497,6 +500,8 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
   if (total === 0) return null
   const tone = left.length > 0 ? 'warn' : 'info'
   const since = 'since you loaded this list'
+  const unticked = left.filter((row) => row.why === 'unticked').length
+  const changed = unticked === 0 ? 'Their prices changed' : unticked === total ? 'Their ticks were taken off' : 'Their prices or ticks changed'
   if (total === 1) {
     const one = moved[0]
     const out = left[0]
@@ -509,6 +514,10 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
           one !== undefined ? (
             <>
               <span data-typed>{one.name || one.sku}</span> went at <Money value={Number(one.price)} />, not <Money value={Number(one.was)} />. Its price moved {since}.
+            </>
+          ) : out?.why === 'unticked' ? (
+            <>
+              <span data-typed>{out.name || out.sku}</span> was left out. Its tick was taken off in another window. Check it in your list and send again.
             </>
           ) : out !== undefined && out.now !== null ? (
             <>
@@ -533,7 +542,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
       tone={tone}
       compact
       className="send-suggestions send-moves"
-      title={`${said.join(' and ')}. Their prices changed ${since}.`}
+      title={`${said.join(' and ')}. ${changed} ${since}.`}
       action={
         <Button variant="quiet" icon={open ? 'chevronUp' : 'chevronDown'} onClick={() => setOpen((on) => !on)} aria-expanded={open} aria-controls={listId} words="word-only-control">
           {/* THE LABEL HOLDS THE WIDER OF ITS TWO STATES, as the moves list's does. */}
@@ -555,7 +564,9 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
             <span className="send-name" data-typed>{row.name || row.sku}</span>
             <span className="send-figure">
               <Money value={Number(row.price)} />
-              {row.now === null ? (
+              {row.why === 'unticked' ? (
+                ', tick taken off'
+              ) : row.now === null ? (
                 ', no suggested price now'
               ) : (
                 <>

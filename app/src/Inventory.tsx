@@ -33,6 +33,8 @@ import {
   undoSale,
   failureTone,
   ALREADY_SOLD,
+  SALE_CHANGED,
+  saleChangedSaid,
   gotNoAnswer,
   sectionGoneLine,
   ROW_CONTROL_SEEN,
@@ -82,7 +84,7 @@ import { markFor } from './kit/rarityMarks'
 import { clearToastAction, dismissToast, toast, toastStands } from './kit/toast'
 import { rememberHideSold, storedHideSold } from './deviceMemory'
 import { RANK_IS_CURRENT, stalenessSentence, type FrozenRank } from './frozenRank'
-import { afterWrite, useRereadOnWrite } from './afterWrite'
+import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { isQueued, queueWrite, sayQueued, writeOut, type LineJob } from './writeLine'
 import { Dialog as Overlay } from './kit/overlay'
 import './Inventory.css'
@@ -303,6 +305,8 @@ type Receipt = {
   index: number
   /** The card this receipt's write reached: every way back aims at it. */
   cid: string
+  /** SALE ONLY: the time of the sale (`state_at`), which its Undo names, so it never takes back a later one. */
+  stateAt?: string | null
   /** The card's name, for the words of a press that did not go through. Null for a card with none. */
   name: string | null
   place: string
@@ -698,26 +702,26 @@ function InventoryWalk({
         place: sayPlace(copy.place.label ?? `pooled, ${copy.key}`),
       }
       try {
-        const reversible = canTakeBack(
-          await afterWrite(async () => {
-            try {
-              return await markSold(cardAim(seat))
-            } catch (err) {
-              /* A SALE THAT GOT NO ANSWER MAY HAVE COMMITTED, AND ANOTHER DEVICE'S SALE OR RETIREMENT HAS: either way the
-                 re-read `afterWrite` starts next brings the departure back. The row is held first, so that read cannot
-                 fold it away under a search (D313, D181), and the refused press still has a row to return focus to.
-                 Any other refusal wrote nothing and holds nothing. */
-              const code = refusalCode(err)
-              if (gotNoAnswer(err) || code === ALREADY_SOLD || code === CARD_RETIRED) holdRank(copy.key)
-              throw err
-            }
-          }, 'sale'),
-        )
+        const sale = await afterWrite(async () => {
+          try {
+            return await markSold(cardAim(seat))
+          } catch (err) {
+            /* A SALE THAT GOT NO ANSWER MAY HAVE COMMITTED, AND ANOTHER DEVICE'S SALE OR RETIREMENT HAS: either way the
+               re-read `afterWrite` starts next brings the departure back. The row is held first, so that read cannot
+               fold it away under a search (D313, D181), and the refused press still has a row to return focus to.
+               Any other refusal wrote nothing and holds nothing. */
+            const code = refusalCode(err)
+            if (gotNoAnswer(err) || code === ALREADY_SOLD || code === CARD_RETIRED) holdRank(copy.key)
+            throw err
+          }
+        }, 'sale')
+        const reversible = canTakeBack(sale)
         setSold((held) => (held.includes(copy.key) ? held : [...held, copy.key]))
         holdRank(copy.key)
         remember({
           ...seat,
           kind: 'sale',
+          stateAt: sale.card?.state_at,
           said: 'Marked sold',
           canUndo: reversible,
           note: [renumberNote(copy.place), reversible ? null : NO_UNDO].filter(Boolean).join(' ') || null,
@@ -1007,7 +1011,7 @@ function InventoryWalk({
        * it, so it never names a card that went back. A move back lands at a FRESH index in the origin box. */
       let movedBackTo: string | null = null
       try {
-        if (receipt.kind === 'sale') await afterWrite(() => undoSale(cardAim(receipt)))
+        if (receipt.kind === 'sale') await afterWrite(() => undoSale({ ...cardAim(receipt), state_at: receipt.stateAt }))
         else if (receipt.kind === 'retirement') await afterWrite(() => undoRetire(cardAim(receipt)))
         else {
           const result = await afterWrite(() => undoMove(cardAim(receipt)))
@@ -1085,7 +1089,16 @@ function InventoryWalk({
           const settled = receipt.kind === 'sale' ? NOT_SOLD : receipt.kind === 'retirement' ? NOT_RETIRED : NOT_MOVED
           if (refusalCode(err) !== settled) {
             if (receipt.kind === 'move') moveUndoFailed(receipt, err)
-            else report(describeFailure(err))
+            else if (refusalCode(err) === SALE_CHANGED) {
+              /* The card was sold again since, so that sale stands and this receipt is spent. */
+              dropReceipt(receipt.key)
+              const said = saleChangedSaid(receipt.name ?? 'This card', receipt.place)
+              const again = () => {
+                rereadNow()
+                showCard(receipt.key, receipt.box)
+              }
+              toast({ kind: 'refusal', tone: 'warn', ...said, keep: true, action: onScreen.current ? { label: 'Show It Again', onPress: again } : undefined })
+            } else report(describeFailure(err))
             setBusyKey(null)
             return
           }
@@ -1116,7 +1129,7 @@ function InventoryWalk({
       })
       setBusyKey(null)
     },
-    [releaseRank, dropReceipt, keepUndo, moveUndoFailed, goToCard, tellWhere],
+    [releaseRank, dropReceipt, keepUndo, moveUndoFailed, goToCard, tellWhere, showCard],
   )
 
   /* A PRESS OF U, OR OF AN UNDO OR A TRY AGAIN. It names one receipt, and that receipt is the act: a later write on the

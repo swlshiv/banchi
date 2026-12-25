@@ -1178,6 +1178,9 @@ export type SaleResult = {
    *  line as a hand-fill (`sold_separately`) instead. Optional: an older server sends
    *  neither this nor a body a screen can build a sentence from at all. */
   order_effect?: 'none' | 'released' | 'filled_by_hand'
+
+  /** The card as this write left it. On a sale, its `state_at` is what the Undo names (`SaleAim`). */
+  card?: { state_at?: string | null }
 }
 
 /** Why a retired card left (D26). The send-side union — the words the server's
@@ -4141,6 +4144,10 @@ export type OrderCloseResult = {
   still_open: number
   /** The lines a close moved, which its Undo sends back. Empty on an undo. */
   closed?: ClosedLine[]
+  /** The lines a close left alone because they owe nothing: another screen pulled them. */
+  pulled?: ClosedLine[]
+  /** The lines a close left alone because they were stood down already, each with the reason it keeps. */
+  kept?: (ClosedLine & { reason: OrderCloseReason | null })[]
   /** The lines an undo could not reopen, because they have left their order since. Empty on a close. */
   not_reopened?: ClosedLine[]
 }
@@ -4331,8 +4338,12 @@ export type OrdersFetched = {
  *  `index` is the stored index (D58), never the slot a person counts to. */
 export type CardAim = { readonly box: number; readonly index: number; readonly cid: string }
 
+/** A card a sale undo aims at: the card, and the `state_at` of the sale it takes back. The server refuses the undo
+ *  (`sale_changed`) when the card was sold again since. */
+export type SaleAim = CardAim & { readonly state_at?: string | null }
+
 /** One copy coming out of a box, in both directions. */
-export type PullTarget = CardAim
+export type PullTarget = SaleAim
 
 /** One card a Move from the box sheet took: its store key before the move, and the `cid` the screen saw there, `''`
  *  where it never read one. */
@@ -5044,7 +5055,7 @@ export type SendAnswer = {
   moved?: Array<{ sku: string; name: string; was: string; price: string }>
   /** Kept suggestions left out because the card's suggestion changed past the drift allowed or is
    *  gone (`now` is null). The rest of the press still went. Absent when none. */
-  left_out?: Array<{ sku: string; name: string; price: string; now: string | null }>
+  left_out?: Array<{ sku: string; name: string; price: string; now: string | null; why?: 'unticked' }>
 }
 
 export type LiveCheckAnswer = {

@@ -942,7 +942,7 @@ CONFIRM_FIELDS = ("undo", "cid")
 # second `/unsold` path, because the two are one control on screen with one undo window
 # (docs/DESIGN.md: undo present on every mark-sold, at least 10 seconds), and splitting them
 # would let a client reach the reversal without ever having been told what it reverses.
-SOLD_FIELDS = ("undo", "still_here", "cid")
+SOLD_FIELDS = ("undo", "still_here", "cid", "state_at")
 
 # The retirement's whole body (D26). The recording direction carries `reason` — required,
 # one of `master.RETIRE_REASONS` — and `{"undo": true}` reverses. One route rather than a
@@ -978,7 +978,7 @@ MOVE_UNDO_FIELDS = ("undo", "cid")
 # the shape that makes a whole-box move (merge, from the caller's side) the same request as
 # a ticked selection, with no second field to mean "everything". `to_box` is required either
 # way; there is no such thing as moving nowhere.
-MOVE_CARDS_FIELDS = ("indices", "cid", "to_box", "section", "layout_token")
+MOVE_CARDS_FIELDS = ("indices", "cid", "to_box", "section", "layout_token", "content_digest")
 # `section` ON BOTH MOVES is a divider key of `to_box` (`docs/specs/subbox-capture.md` 1.5):
 # each card goes to the tail of that section. IT IS REQUIRED. The owner's ruling, 2026-09-26:
 # "i need to specify where it goes there no auto default". A body with no `section` used to
@@ -1014,6 +1014,43 @@ def _aim_token(payload: dict, aimed: bool) -> Optional[str]:
             "Send `layout_token` from GET /boxes beside the section it names.",
         )
     return token.strip()
+
+
+def _check_as_read(read, stored: Optional[str], wire: bool, code: str, message: str) -> None:
+    """THE ONE CHECK THAT A PRESS STILL MEANS WHAT ITS SCREEN READ. `read` is what the request says the
+    screen read, and `stored` is what the store holds now, under the write lock. A different one is
+    refused `code`, so a press on an old screen changes nothing another device did since. A request off
+    the wire (`wire`) must say what it read. A caller in this process holds the store itself."""
+    if read == stored:
+        return
+    if read is None:
+        if not wire:
+            return
+        raise BadRequest(
+            HTTPStatus.BAD_REQUEST,
+            "read_required",
+            "This page did not say what it had read, so nothing was changed. Reload the page, then try again.",
+        )
+    raise BadRequest(HTTPStatus.CONFLICT, code, message)
+
+
+def _check_box_as_read(inventory: master.Inventory, box: int, read, wire: bool) -> None:
+    """A write over a whole box names it as its screen read it: the `content_digest` of
+    `GET /boxes?with_digest=1`. A card count can stay equal while the box changes."""
+    _check_as_read(
+        read, _layout_digest(inventory, box), wire, "box_changed",
+        f"{inventory.box_title(box)} changed since this screen read it. Nothing was changed.",
+    )
+
+
+def _check_sale_as_read(card: master.Card, state_at, wire: bool) -> None:
+    """A sale undo names the sale it takes back by the card's `state_at`, so it never reverses a sale
+    made since. A card that is not sold passes here: `_sell` answers `not_sold` for it."""
+    if card.state == master.SOLD:
+        _check_as_read(
+            state_at, card.state_at, wire, "sale_changed",
+            "This card was sold again since this screen read it, so that sale stands. Nothing was changed.",
+        )
 
 
 def _require_section(payload: dict) -> Tuple[str, str]:
@@ -1059,7 +1096,7 @@ RECLAIM_FIELDS = ("confirm",)
 # the seventh refuses on a per-game vocabulary and the first six are already written, which
 # is the partial bulk correction this route's all-or-nothing exists to prevent (D29's shape).
 # One call keeps one validate-everything-then-write-everything block and one lock.
-BOX_CLAIM_FIELDS = PUT_FIELDS + ("indices", "cid")
+BOX_CLAIM_FIELDS = PUT_FIELDS + ("indices", "cid", "content_digest")
 
 # What POST /boxes accepts. Only `box` is required: D20 makes capacity retroactive and a
 # name optional, so the minimum useful creation is a number and nothing else. `sections` is
@@ -1073,7 +1110,7 @@ BOX_POST_FIELDS = ("box", "name", "sections")
 # from it.
 # No `state` since `D299`: a box has no lid, so a body naming one is an
 # unknown field and refused as one.
-BOX_PUT_FIELDS = ("name", "sections", "section_names")
+BOX_PUT_FIELDS = ("name", "sections", "section_names", "content_digest")
 
 # ----------------------------------------------------------- the order screen, on the wire
 #
@@ -1174,7 +1211,7 @@ ORDER_WALK_PLAN_FIELDS = ("keys", "cost")
 # cut list would leave wrong card numbers on the rows past the cut.
 ORDER_PULL_FIELDS = ("source", "number", "sku", "targets", "undo", "refresh")
 ORDER_PULL_UNDO_FIELDS = ("undo", "targets", "refresh")
-ORDER_PULL_TARGET_FIELDS = ("box", "index", "cid")
+ORDER_PULL_TARGET_FIELDS = ("box", "index", "cid", "state_at")
 ORDER_PULL_REFRESH_FIELDS = ("box", "index")
 
 # What `POST /orders/fill` and `POST /orders/line-kind` carry. The fill takes two tuples for
@@ -4273,7 +4310,7 @@ def _requeue_free_read(keys: List[str]) -> None:
         sweep.forget_tried(keys)
 
 
-def do_put_box_claims(box: int, payload: dict) -> dict:
+def do_put_box_claims(box: int, payload: dict, *, wire: bool = False) -> dict:
     """Apply capture-claim corrections to every eligible card in one box, in one write.
 
     THE OWNER'S ASK, 2026-08-23, verbatim: "if i accidentally didn't do it at the capture
@@ -4364,6 +4401,9 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
+        # A ticked list is aimed card by card. With none, the write names the box.
+        if selected is None:
+            _check_box_as_read(inventory, box, payload.get("content_digest"), wire)
         if inventory.box(box) is None and not _box_holds_cards(inventory, box):
             raise BadRequest(
                 HTTPStatus.NOT_FOUND,
@@ -5868,7 +5908,7 @@ def do_move_card(box: int, index: int, payload: dict) -> dict:
     return result
 
 
-def do_move_cards(box: int, payload: dict) -> dict:
+def do_move_cards(box: int, payload: dict, *, wire: bool = False) -> dict:
     """Move several cards from `box` to `to_box` in one write. D83.
 
     `indices: null` MOVES EVERY ON-HAND CARD — a whole-box move, which is what a merge
@@ -5919,6 +5959,7 @@ def do_move_cards(box: int, payload: dict) -> dict:
         if raw_indices is not None:
             inventory.aimed_cards(box, [int(v) for v in raw_indices], payload.get("cid"))
         if raw_indices is None:
+            _check_box_as_read(inventory, box, payload.get("content_digest"), wire)
             wanted = sorted(
                 at
                 for at, _, card in inventory.records_in(box)
@@ -6011,8 +6052,8 @@ def _box_digest(inventory: master.Inventory, box: int) -> str:
 
 
 def _layout_digest(inventory: master.Inventory, box: int) -> str:
-    """THE MAP'S CONFIRM GATE, AND ONLY THE MAP'S (the owner's ruling, 2026-09-27: "Only
-    layout changes"). `_box_digest` hashes every field of every card — a note, a photo, a
+    """THE BOX AS A SCREEN READ IT: the Map's Confirm gate, and the name a delete, a whole-box move,
+    a whole-box claim and a sections save carry (`_check_box_as_read`). `_box_digest` hashes every field of every card — a note, a photo, a
     SKU, a price — and the re-review proved that a plain note edit between Edit layout and
     Confirm refuses the whole draft over a fact no layout move reads. This digest is narrower
     on purpose: the box's own dividers, and each card's `cid` (identity), `order` (its key),
@@ -6026,7 +6067,11 @@ def _layout_digest(inventory: master.Inventory, box: int) -> str:
     one call earlier in every move already in this file.
     """
     entry = inventory.box(box)
-    sections = inventory.layout_of(box)
+    try:
+        sections = inventory.layout_of(box)
+    except master.BadSections:
+        # A layout that will not validate has no sections to read. The box is still read and repaired.
+        return _box_digest(inventory, box)
     dividers = [(sec["div"], sec.get("name")) for sec in sections]
     cards = []
     for ordinal, sec in enumerate(sections, start=1):
@@ -7363,7 +7408,7 @@ def _runs_that_lost_their_cards(names) -> List[str]:
     return lost
 
 
-def do_delete_box(box: int) -> dict:
+def do_delete_box(box: int, content_digest: Optional[str] = None, *, wire: bool = False) -> dict:
     """Delete a whole box: records, photos, sidecars, queue entries, cache, registry.
 
     D10, OWNER RULING 3 (2026-08-23), AMENDED BY D134 (2026-09-11), and the third door out
@@ -7426,6 +7471,7 @@ def do_delete_box(box: int) -> dict:
     """
     with Store().write() as snapshot:
         inventory = snapshot.inventory
+        _check_box_as_read(inventory, box, content_digest, wire)
         registered = inventory.box(box)
 
         holds: List[Tuple[int, str, master.Card]] = []
@@ -11543,7 +11589,7 @@ def _sell(
     return body
 
 
-def do_mark_sold(box: int, index: int, payload: dict) -> dict:
+def do_mark_sold(box: int, index: int, payload: dict, *, wire: bool = False) -> dict:
     """Mark one copy sold, or put its state back. D10, and the server half of undo.
 
     SOLD IS A STATE, NEVER A REMOVAL (D10). The record stays, the position stays, and the
@@ -11646,6 +11692,7 @@ def do_mark_sold(box: int, index: int, payload: dict) -> dict:
         card = snapshot.inventory.aimed_card(box, index, payload.get("cid"))
         holder = None
         if undo:
+            _check_sale_as_read(card, payload.get("state_at"), wire)
             capture_id = card.capture_id
             if capture_id:
                 holder = snapshot.ledger.holder_of(str(capture_id))
@@ -13846,7 +13893,9 @@ def do_boxes(
     rows = _box_rows(snapshot, sorted(numbers), filters=filters, hide_sold=hide_sold)
     if with_digest:
         for row in rows:
-            row["content_digest"] = _layout_digest(inventory, int(row["box"]))
+            # A box whose records cannot be read carries none: a write over it is refused for that fault.
+            with contextlib.suppress(master.BadPosition):
+                row["content_digest"] = _layout_digest(inventory, int(row["box"]))
     return {
         "boxes": rows,
         "facets": _card_facets(inventory, cells, filters=filters, hide_sold=hide_sold),
@@ -13923,7 +13972,7 @@ def do_create_box(payload: dict) -> Tuple[HTTPStatus, dict]:
     return HTTPStatus.CREATED, body
 
 
-def do_put_box(box: int, payload: dict) -> dict:
+def do_put_box(box: int, payload: dict, *, wire: bool = False) -> dict:
     """Rename a box, declare its dividers, or name its sections.
 
     THE FOUR FIELDS ARE THE FOUR THINGS A BOX HAS THAT A HUMAN DECIDES — `section_names` is
@@ -13969,6 +14018,9 @@ def do_put_box(box: int, payload: dict) -> dict:
 
     with Store().write() as snapshot:
         inventory = snapshot.inventory
+        # A rename carries no layout, so it names nothing. Before `ensure_box`, which would change what is read.
+        if sections is not None or section_names is not None:
+            _check_box_as_read(inventory, box, payload.get("content_digest"), wire)
         if inventory.box(box) is None and not _box_holds_cards(inventory, box):
             raise BadRequest(
                 HTTPStatus.NOT_FOUND,
@@ -15974,7 +16026,8 @@ def do_order_names(payload: dict) -> dict:
 
 
 def _pull_target(at: int, raw) -> dict:
-    """One position coming out of the box: `{box, index, cid}`.
+    """One position coming out of the box, `{box, index, cid}`, or going back into it, with the
+    `state_at` of the sale the undo takes back.
 
     `cid` IS THE AIM, IN BOTH DIRECTIONS (`master.Inventory.aimed_card`, which refuses a
     missing one). The ledger is keyed by the capture id, and the server reads that off the
@@ -16003,7 +16056,7 @@ def _pull_target(at: int, raw) -> dict:
             f"index — the `/inventory/<box>/<index>` path and the `<index>.jpg` the "
             f"photograph is named after — never the slot a person counts to (D58).",
         )
-    return {"box": box, "index": index, "cid": raw.get("cid")}
+    return {"box": box, "index": index, "cid": raw.get("cid"), "state_at": raw.get("state_at")}
 
 def _pull_refresh(payload: dict) -> List[Tuple[int, int]]:
     """`POST /orders/pull`'s `refresh` list: positions the caller is still DRAWING.
@@ -16209,7 +16262,7 @@ def _ledger_pull(
     return key, sku, int(newly)
 
 
-def do_order_pull(payload: dict) -> dict:
+def do_order_pull(payload: dict, *, wire: bool = False) -> dict:
     """`POST /orders/pull` — record copies against an order line and mark them sold. D63.
 
     BODY-ADDRESSED, NOT PATH-ADDRESSED, and that is forced rather than chosen. An order key
@@ -16323,7 +16376,9 @@ def do_order_pull(payload: dict) -> dict:
         # ---------------------------------------------------------------- phase one
         # EVERY AIM BEFORE ANY STATE REFUSAL: one stale card refuses the whole pull.
         for target in parsed:
-            snapshot.inventory.aimed_card(target["box"], target["index"], target["cid"])
+            card = snapshot.inventory.aimed_card(target["box"], target["index"], target["cid"])
+            if undo:
+                _check_sale_as_read(card, target["state_at"], wire)
         prepared, refused = _prepare_targets(snapshot, places, parsed, sku, undo, set())
         if refused:
             named = "; ".join(f"{where}: {exc}" for where, exc in refused)
@@ -16564,8 +16619,11 @@ def do_order_close(payload: dict) -> dict:
     written — `do_order_pull`'s phase rule. A backlog press that stood 40 orders down and
     then refused would leave the operator unable to tell which 40.
 
-    AN ORDER-SHAPED CLOSE LEAVES A CLOSED LINE AS IT WAS, and every close answers `closed`, the
-    `{source, number, sku}` it moved: the Undo sends those back as `lines`. An undo has no
+    A CLOSE LEAVES A CLOSED LINE AS IT WAS, and names it under `kept` with the reason it holds. A line
+    that owes nothing (another screen pulled it) is not stood down either, and is named under `pulled`;
+    "Shipped elsewhere" over it is still remembered (`Ledger.say_shipped`). The exception is
+    `order_not_shipping`, which names filled lines so their cards are held back (D113). Every close
+    answers `closed`, the `{source, number, sku}` it moved: the Undo sends those back as `lines`. An undo has no
     ceiling of its own, because it must take back whatever one press closed. A line that has left
     its order since is named in `not_reopened`, and the others are reopened.
     """
@@ -16710,6 +16768,8 @@ def do_order_close(payload: dict) -> dict:
         moved = 0
         lines = 0
         closed: List[dict] = []
+        pulled: List[dict] = []
+        kept: List[dict] = []
         for key, sku in aimed:
             record = ledger.orders.get(key)
             # `None` is every line of the order; a SKU is exactly that one. The two scopes are
@@ -16720,8 +16780,14 @@ def do_order_close(payload: dict) -> dict:
                 if undo:
                     changed = ledger.reopen_line(key, line.sku)
                 else:
-                    # A named line may be re-stamped as a correction; a whole order picks none.
-                    if sku is None and ledger.recorded(key, line.sku).closed:
+                    row = ledger.recorded(key, line.sku)
+                    if row.closed:
+                        kept.append(dict(_closed_line(record, line.sku), reason=row.closed_reason))
+                        continue
+                    if reason != order_store.CLOSE_ORDER_NOT_SHIPPING and not ledger.outstanding(key, line.sku):
+                        pulled.append(_closed_line(record, line.sku))
+                        if reason == order_store.CLOSE_SHIPPED_ELSEWHERE:
+                            ledger.say_shipped(key, line.sku)
                         continue
                     changed = ledger.close_line(key, line.sku, reason)
                     if changed:
@@ -16739,6 +16805,8 @@ def do_order_close(payload: dict) -> dict:
             "moved": int(moved),
             "lines": int(lines),
             "closed": closed,
+            "pulled": pulled,
+            "kept": kept,
             "not_reopened": not_reopened,
             "reason": reason or None,
             # What the press was FOR, recomputed after it: how many orders still owe.
@@ -18296,7 +18364,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # DELETE paths — a sale is a different verb on a longer path, not a mode of them.
             match = _SOLD_RE.match(path)
             if match:
-                body = do_mark_sold(int(match.group(1)), int(match.group(2)), self._body())
+                body = do_mark_sold(int(match.group(1)), int(match.group(2)), self._body(), wire=True)
                 return self._json(HTTPStatus.OK, body)
             # D26's two, matched the same way and for the same reason as the sale: each is
             # a different verb on a longer path than `/inventory/<box>/<index>`, whose own
@@ -18365,7 +18433,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # which is a merge, from the caller's side, with no separate route for it.
             match = _MOVE_CARDS_RE.match(path)
             if match:
-                body = do_move_cards(int(match.group(1)), self._body())
+                body = do_move_cards(int(match.group(1)), self._body(), wire=True)
                 return self._json(HTTPStatus.OK, body)
             # D34's release, matched before the pipeline block for no reason but that it is
             # a box route and belongs beside the other ones. It is a POST rather than a PUT
@@ -18682,7 +18750,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             if path == "/orders/names":
                 return self._json(HTTPStatus.OK, do_order_names(self._body()))
             if path == "/orders/pull":
-                return self._json(HTTPStatus.OK, do_order_pull(self._body()))
+                return self._json(HTTPStatus.OK, do_order_pull(self._body(), wire=True))
             # D113's two. `fill` closes a line with no card behind it and sells nothing;
             # `line-kind` records the operator's own classification, which routes the
             # shipment and must therefore be sayable BEFORE the fill rather than with it.
@@ -18760,12 +18828,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # all-or-nothing.
             match = _INVENTORY_BOX_RE.match(path)
             if match:
-                body = do_put_box_claims(int(match.group(1)), self._body())
+                body = do_put_box_claims(int(match.group(1)), self._body(), wire=True)
                 return self._json(HTTPStatus.OK, body)
             match = _BOXES_ITEM_RE.match(path)
             if match:
                 return self._json(
-                    HTTPStatus.OK, do_put_box(int(match.group(1)), self._body())
+                    HTTPStatus.OK, do_put_box(int(match.group(1)), self._body(), wire=True)
                 )
             if path == "/pipeline/match/sweep":
                 # THE SETUP SWITCH. One meta row, and the watcher starts when it is on. It never
@@ -18798,7 +18866,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
         self._dispatch(run)
 
     def do_DELETE(self) -> None:  # noqa: N802
-        """Undo, and the whole-box delete. No body is read: the path and `?cid=` are the request.
+        """Undo, and the whole-box delete. No body is read: the path and its query (`?cid=`,
+        `?content_digest=`) are the request.
 
         Answers 200 with a body rather than 204, because the app names what it just
         removed and this response is where that name comes from. A 204 would make the app
@@ -18825,7 +18894,8 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # other box pattern — a non-numeric box falls through to `no_such_route`.
             match = _BOXES_ITEM_RE.match(path)
             if match:
-                body = do_delete_box(int(match.group(1)))
+                digest = parse_qs(urlparse(self.path).query).get("content_digest", [None])[0]
+                body = do_delete_box(int(match.group(1)), digest, wire=True)
                 return self._json(HTTPStatus.OK, body)
             # UN-15: the capture screen's divider undo, aimed by `?div=<divider_key>`.
             match = _BOX_SECTIONS_RE.match(path)

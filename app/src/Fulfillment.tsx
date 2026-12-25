@@ -43,6 +43,7 @@ import {
   cardAim,
   describeFailure,
   isFinalUndoRefusal,
+  SALE_CHANGED,
 } from './server'
 import { PullConfirm } from './PullConfirm'
 import { shipToOf } from './orderBuyers'
@@ -160,7 +161,7 @@ function refusalCode(err: unknown): string {
 /** Reverse a sale, through its order when it has one. A `not_sold` refusal on either route means the card is already
  *  back, which is the outcome he wanted. Returns the order's answer, or null where no order's figure moved. */
 async function unsell(card: Sellable): Promise<PullResult | null> {
-  const at = cardAim(card)
+  const at = { ...cardAim(card), state_at: card.stateAt }
   try {
     if (card.order === null) {
       await undoSale(at)
@@ -225,6 +226,8 @@ type Sellable = {
   /** Set when an open order is waiting for this copy. The sale then goes through the order
    *  rather than around it, so the owner's ledger counts the pull. */
   order: OrderRef | null
+  /** Set on a card this screen sold: the time of that sale (`state_at`), which its Undo names. */
+  stateAt?: string | null
 }
 
 /** A sale this session recorded, and what can still be done about it.
@@ -1427,17 +1430,23 @@ export function Fulfillment() {
       sending.current = card
       keepSitting({ ...readSitting(), out: unsettled(lost.current, card) })
       try {
+        let stateAt: string | null | undefined
         const reversible = await afterWrite(async () => {
-          if (card.order === null) return canTakeBack(await markSold(cardAim(card)))
+          if (card.order === null) {
+            const sold = await markSold(cardAim(card))
+            stateAt = sold.card?.state_at
+            return canTakeBack(sold)
+          }
           const pulled = await pullCopy(card.order, [cardAim(card)])
           noteOwed(pulled)
+          stateAt = pulled.sales[0]?.card?.state_at
           return pulled.sales.every(canTakeBack)
         })
         sending.current = null
         lost.current = others()
         drop(card)
         remember({
-          card,
+          card: { ...card, stateAt },
           said: 'Marked sold.',
           canUndo: reversible,
           note: reversible
@@ -1547,7 +1556,9 @@ export function Fulfillment() {
       } catch (err) {
         /* A final "no" answers the same way every time, so the Undo goes. */
         const dead = isFinalUndoRefusal(describeFailure(err))
-        const note = dead
+        const note = refusalCode(err) === SALE_CHANGED
+          ? 'This card was sold again, so it was not put back.'
+          : dead
           ? 'This card stays sold. Ask for help to put it back.'
           : gotNoAnswer(err)
             ? 'The store did not confirm the undo. If the card still shows sold, press Undo again.'

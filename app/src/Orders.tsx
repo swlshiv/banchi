@@ -99,6 +99,8 @@ import {
   isFinalUndoRefusal,
   COPY_ALREADY_PULLED,
   SALE_BUILT_ON,
+  SALE_CHANGED,
+  saleChangedSaid,
   gotNoAnswer,
   failureGotNoAnswer,
   noAnswerFailure,
@@ -1235,6 +1237,53 @@ async function reopenAndSay(lines: readonly ClosedLine[], names: ReadonlyMap<str
   return done
 }
 
+/** The way out of a refusal of an old screen: read the store again, the walk too. */
+const SHOW_IT_AGAIN = {
+  label: 'Show It Again',
+  onPress: () => {
+    rereadNow()
+    rereadWalk()
+  },
+}
+
+/** What a stand-down left as it was because another screen got there first (`pulled`, `kept`), of the lines this screen
+ *  showed as open. `beside` rides the receipt of a press that moved something, `alone` is the refusal of one that did
+ *  not. Null where the press found the lines as this screen showed them. */
+function skippedSaid(done: OrderCloseResult, shown: ReadonlySet<string>, names: ReadonlyMap<string, string>, what: 'order' | 'line') {
+  const at = (line: ClosedLine) => `${line.source}:${line.number}/${line.sku}`
+  const pulled = (done.pulled ?? []).filter((line) => shown.has(at(line)))
+  const kept = (done.kept ?? []).filter((line) => shown.has(at(line)))
+  if (pulled.length === 0 && kept.length === 0) return null
+  const named = (lines: readonly ClosedLine[]) => lines.map((line) => names.get(at(line)) ?? 'One card')[0]
+  const pulledSaid = pulled.length === 0 ? null : pulled.length === 1 ? `${named(pulled)} was already pulled, so it stays sold.` : `${pulled.length} lines were already pulled, so they stay sold.`
+  const keptSaid = kept.length === 0 ? null : kept.length === 1 ? `${named(kept)} was already stood down, so it keeps its first reason.` : `${kept.length} lines were already stood down, so they keep their first reason.`
+  const reasons = [...new Set(kept.map((line) => line.reason))]
+  const [reason] = reasons
+  const allPulled = what === 'order' ? 'Every copy of this order was pulled in another window. Those cards stay sold.' : 'This card was pulled in another window, so it stays sold.'
+  const allKept =
+    reasons.length === 1 && reason
+      ? `This ${what} was already stood down in another window as ${STAND_DOWN_REASON_LABEL[reason]}. That reason stays.`
+      : `This ${what} was already stood down in another window. Each line keeps its first reason.`
+  return {
+    beside: [pulledSaid, keptSaid].filter((part) => part !== null).join(' '),
+    alone: (kept.length === 0 ? [allPulled] : pulled.length === 0 ? [allKept] : [pulledSaid, keptSaid]).join(' '),
+  }
+}
+
+/** A stand-down that moved nothing because another screen got there first: nothing to undo, and the way to see it. */
+function refuseStandDown(body: string): void {
+  toast({ kind: 'refusal', title: 'Nothing to stand down', body, action: SHOW_IT_AGAIN })
+}
+
+/** A backlog press's answer to the same (`onStandDown`): how many of its orders were left whole as they were. */
+function ordersLeft(done: OrderCloseResult, shown: ReadonlySet<string>): number {
+  const at = (line: ClosedLine) => `${line.source}:${line.number}/${line.sku}`
+  const order = (line: ClosedLine) => `${line.source}:${line.number}`
+  const closed = new Set((done.closed ?? []).map(order))
+  const skipped = [...(done.pulled ?? []), ...(done.kept ?? [])].filter((line) => shown.has(at(line)) && !closed.has(order(line)))
+  return new Set(skipped.map(order)).size
+}
+
 /** A stand-down that moved nothing: there is nothing to say was done, and nothing to undo. */
 function sayNothingToStandDown(body: string): void {
   toast({ kind: 'ok', icon: 'info', title: 'Nothing to stand down', body })
@@ -1246,6 +1295,7 @@ function undoFailure(err: unknown, place: string, name: string): Failure {
   /* A 5xx or a lost connection may have reversed the sale, so the server's "Try again" is not said. */
   if (gotNoAnswer(err)) return noAnswerFailure(err, () => unconfirmedSaleUndo(name, sayPlace(place)))
   const trouble = describeFailure(err)
+  if (trouble.code === SALE_CHANGED) return { ...trouble, message: saleChangedSaid(name, sayPlace(place)).body }
   if (trouble.code !== SALE_BUILT_ON) return trouble
   return { ...trouble, message: `${sayPlace(place)} stays sold: its order has moved on.` }
 }
@@ -1255,7 +1305,7 @@ function undoFailure(err: unknown, place: string, name: string): Failure {
  *  `retry`, an Undo that sends the reversal again (`undoFromReceipt`, which says why when it can send nothing). */
 function undoFailureToast(err: unknown, trouble: Failure, retry: { readonly label: string; readonly onPress: () => void }) {
   const tone = failureTone(trouble)
-  const action = isFinalUndoRefusal(trouble) ? undefined : retry
+  const action = trouble.code === SALE_CHANGED ? SHOW_IT_AGAIN : isFinalUndoRefusal(trouble) ? undefined : retry
   if (gotNoAnswer(err) && trouble.title !== undefined) return { kind: 'refusal' as const, tone, title: trouble.title, body: trouble.message, action }
   return { kind: 'refusal' as const, tone, title: 'The card was not put back', body: trouble.message, action }
 }
@@ -1302,6 +1352,12 @@ function forgetPull(cid: string): void {
   for (const id of retryToasts.get(cid) ?? []) clearToastAction(id)
   retryToasts.delete(cid)
   setHub((current) => ({ pulls: current.pulls.filter((one) => one.target.cid !== cid) }))
+}
+
+/** The walk holds each copy as it was before its sale. The pull this screen recorded holds the sale's own time
+ *  (`state_at`), which an Undo names. */
+function soldTarget(target: PullTarget): PullTarget {
+  return hubState().pulls.find((one) => one.target.cid === target.cid)?.target ?? target
 }
 
 /** A reversal failed: its toast says so. A final refusal drops the pull, because a second press gets the same answer. */
@@ -2359,17 +2415,18 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const rawPlace = done.places[0]?.label ?? pick.place.label ?? `box ${target.box}, index ${target.index}`
         const place = sayPlace(rawPlace)
         const name = pick.card_name ?? line.line.name ?? line.sku
+        const sale = { ...target, state_at: done.sales?.[0]?.card?.state_at }
         const receipt = toast({
           kind: 'receipt',
           icon: 'hand',
           title: `Marked sold: ${name}`,
           body: `from ${place}, order ${order.number}`,
           ttlMs: UNDO_WINDOW_MS,
-          action: { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) },
+          action: { label: 'Undo', onPress: () => undoFromReceipt(sale, place, name) },
         })
         /* THE NEWEST PULL THIS SCREEN MADE — `docs/specs/undo.md` §3's fast path, reached by `U`. It takes the
            rank from the pull before it, which `U` reaches again once this one is undone. */
-        notePull({ target, place, name, receipt })
+        notePull({ target: sale, place, name, receipt })
       } catch (err) {
         if (!live.current) return
         setFailure({ ...pullFailure(err, pick.place.label ?? null, pick.card_name ?? line.line.name ?? line.sku), from: 'manage' })
@@ -2406,15 +2463,16 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
          refusal. The buyer's name, when the order carries one; nothing beyond the place when
          it does not. */
       const buyer = order.buyer?.trim()
+      const sale = { ...target, state_at: done.sales?.[0]?.card?.state_at }
       const receipt = toast({
         kind: 'receipt',
         icon: 'hand',
         title: `Marked sold: ${name}`,
         body: buyer ? `from ${resolvedPlace}, for ${buyer}` : `from ${resolvedPlace}`,
         ttlMs: UNDO_WINDOW_MS,
-        action: { label: 'Undo', onPress: () => undoFromReceipt(target, resolvedPlace, name) },
+        action: { label: 'Undo', onPress: () => undoFromReceipt(sale, resolvedPlace, name) },
       })
-      notePull({ target, place: resolvedPlace, name, receipt })
+      notePull({ target: sale, place: resolvedPlace, name, receipt })
       return { ok: true, place: resolvedPlace, refreshed: done.refreshed ?? [], owed: done.owed }
     } catch (err) {
       /* The walk's toast says it (`saleNotMarkedToast`), and nothing else on the screen says it a second time. */
@@ -2429,10 +2487,11 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
    *  back into the pressable state; `undoFromToast` only ever reports through a toast. */
   const onWalkUndo: WalkUndoFn = async (target, place, name, refresh, rowPlace) => {
     setHub({ busy: `undo/${target.cid}` })
+    const sale = soldTarget(target)
     try {
       /* The copy goes back in the drawer, so the rows still ahead of it take their old
          numbers back too — the same `refresh` list the pull sent, answered the other way. */
-      const done = await afterWrite(() => undoPull([target], refresh))
+      const done = await afterWrite(() => undoPull([sale], refresh))
       toast({ kind: 'ok', icon: 'undo', title: 'Pull undone', body: `${place} holds ${name} again.` })
       forgetPull(target.cid)
       return { ok: true, refreshed: done.refreshed ?? [], owed: done.owed }
@@ -2447,7 +2506,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       /* A BODY THAT SENDS THE READER TO A CARD NAMES THE PLACE THE ROW DRAWS NOW: a later sale may have renumbered the
          section since this copy was sold. The success receipt and the refusals keep the place it was sold at. */
       const trouble = undoFailure(err, gotNoAnswer(err) ? rowPlace : place, name)
-      sayUndoFailed(err, trouble, target, place, name)
+      sayUndoFailed(err, trouble, sale, place, name)
       return { ok: false, failure: trouble }
     } finally {
       setHub({ busy: null })
@@ -2548,18 +2607,22 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const names = lineNames(rows, rawCards)
       try {
         const aim = rows.map((row) => ({ source: row.source, number: row.number }))
+        const shown = new Set(rows.flatMap((row) => row.progress.filter((line) => line.closed_at == null && line.outstanding > 0).map((line) => `${row.source}:${row.number}/${line.sku}`)))
         const done = await afterWrite(() => closeOrders(aim, reason))
         if (!live.current) return
+        const left = ordersLeft(done, shown)
         if (done.moved === 0) {
-          sayNothingToStandDown('Those orders are already closed.')
+          if (left === 0) sayNothingToStandDown('Those orders are already closed.')
+          else refuseStandDown('Those orders are already pulled or closed.')
           return
         }
         const receipt = `Stood down ${countOf(done.moved, 'order')}`
+        const leftSaid = left === 0 ? '' : left === 1 ? ' 1 order was already pulled or closed, and was left as it is.' : ` ${left} orders were already pulled or closed, and were left as they are.`
         toast({
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: `${done.still_open} still open. Nothing was marked sold.`,
+          body: `${done.still_open} still open. Nothing was marked sold.${leftSaid}`,
           ttlMs: UNDO_WINDOW_MS,
           action: {
             label: 'Undo',
@@ -2596,8 +2659,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
     setFailure(null)
     try {
       let effect: Parameters<typeof stillHereOrderNote>[0] = 'released'
-      if (stillHere) effect = (await afterWrite(() => saleStillHere(cardAim(card)))).order_effect
-      else await afterWrite(() => undoPull([cardAim(card)]))
+      const sale = { ...cardAim(card), state_at: card.state_at }
+      if (stillHere) effect = (await afterWrite(() => saleStillHere(sale))).order_effect
+      else await afterWrite(() => undoPull([sale]))
       /* A sale of this copy made on this screen no longer stands, so its receipt and `U` offer no undo. */
       if (card.cid != null) forgetPull(card.cid)
       toast({ kind: 'ok', icon: 'undo', title: 'Card put back', body: `${name} is back in stock.${stillHereOrderNote(effect)}` })
@@ -2606,6 +2670,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       if (!stillHere && code === SALE_BUILT_ON) return true
       if (code === PULL_NOT_RECORDED) {
         toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${name} was put back from somewhere else.` })
+      } else if (code === SALE_CHANGED) {
+        const place = sayPlace(card.place?.label ?? `box ${card.box}, index ${card.index}`)
+        toast({ kind: 'refusal', ...saleChangedSaid(name, place), action: SHOW_IT_AGAIN })
       } else {
         const label = stillHere ? STILL_HERE_LABEL : PUT_BACK_LABEL
         toast({ ...noAnswerToast(err, () => unconfirmedStillThere(label, name)), icon: 'alert' })
@@ -2620,9 +2687,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   }
 
   /* ONE ORDER, STOOD DOWN BY THE LINES THAT ARE OPEN NOW (the Manage panel). `Ledger.close_line` skips
-     a line already closed with the same reason and re-stamps one closed with another, and
-     `reopen_line` reopens every closed line it is given. So the order-shaped call, and an Undo over
-     it, would reopen a line closed earlier on purpose. This names only the open lines, and Undo
+     a line already closed, so its first reason stays, and `reopen_line` reopens every closed line it is
+     given. So the order-shaped call, and an Undo over it, would reopen a line closed earlier on purpose. This names only the open lines, and Undo
      names that same list. A whole order that is not going out names its fully pulled lines too,
      so their cards are held back. Nothing open, or nothing moved, is a plain sentence with no Undo. */
   const onStandDownOrder = (order: OrderRow, reason: OrderCloseReason) => {
@@ -2636,21 +2702,25 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const names = lineNames([order], rawCards)
         const done = aim.length === 0 ? null : await afterWrite(() => closeLines(aim, reason))
         if (!live.current) return
+        const skipped = done === null ? null : skippedSaid(done, new Set(aim.map((line) => `${line.source}:${line.number}/${line.sku}`)), names, 'order')
         if (done === null || done.moved === 0) {
-          sayNothingToStandDown('Every line of this order is already closed.')
+          if (skipped === null) sayNothingToStandDown('Every line of this order is already closed.')
+          else refuseStandDown(skipped.alone)
         } else {
+          /* A line another screen got to first is not this press's to reopen. */
+          const stood = skipped === null ? aim : (done.closed ?? [])
           toast({
             kind: 'receipt',
             icon: 'check',
             title: STOOD_DOWN_ORDER_RECEIPT,
-            body: `${done.still_open} still open. Nothing was marked sold.`,
+            body: `${done.still_open} still open. Nothing was marked sold.${skipped === null ? '' : ` ${skipped.beside}`}`,
             ttlMs: UNDO_WINDOW_MS,
             action: {
               label: 'Undo',
               onPress: () => {
                 void (async () => {
                   try {
-                    await reopenAndSay(aim, names)
+                    await reopenAndSay(stood, names)
                   } catch (err) {
                     toast({ ...noAnswerToast(err, () => unconfirmedListUndo(STOOD_DOWN_ORDER_RECEIPT, STAND_DOWN_ORDER_LABEL)), icon: 'alert' })
                   }
@@ -2732,8 +2802,13 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const names = lineNames([order], rawCards)
       try {
         const aim = [{ source: order.source, number: order.number, sku: line.sku }]
-        await afterWrite(() => closeLines(aim, reason))
+        const done = await afterWrite(() => closeLines(aim, reason))
         if (!live.current) return
+        const skipped = skippedSaid(done, new Set([`${order.source}:${order.number}/${line.sku}`]), names, 'line')
+        if (skipped !== null) {
+          refuseStandDown(skipped.alone)
+          return
+        }
         const receipt = `Closed ${name}`
         toast({
           kind: 'receipt',
@@ -2795,7 +2870,9 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
                   onPress: () => {
                     void (async () => {
                       try {
-                        await afterWrite(() => closeLines(aim, reason))
+                        const again = await afterWrite(() => closeLines(aim, reason))
+                        const skipped = skippedSaid(again, new Set([`${order.source}:${order.number}/${sku}`]), new Map(), 'line')
+                        if (skipped !== null) refuseStandDown(skipped.alone)
                       } catch (err) {
                         toast({ ...noAnswerToast(err, () => unconfirmedListUndo(receipt, label)), icon: 'alert' })
                       }

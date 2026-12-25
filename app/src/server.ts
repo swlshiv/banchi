@@ -104,6 +104,7 @@ import type {
   PullResult,
   PullRefresh,
   PullTarget,
+  SaleAim,
   ShippingBatch,
   ShippingForgotten,
   SlabDetail,
@@ -385,6 +386,43 @@ export function unconfirmedLine(said: Unconfirmed): string {
  *  `section` is the label the person saw, never a divider key. */
 export function sectionGoneLine(section: string): string {
   return `${section} is gone. Choose another, then press Move.`
+}
+
+/** A whole-box press from a screen that another device has passed: the box is not as `content_digest` named it. */
+export const BOX_CHANGED = 'box_changed'
+/** An Undo of a sale when the card was sold again since: it named another `state_at`. */
+export const SALE_CHANGED = 'sale_changed'
+
+/** Which whole-box press was refused. */
+export type BoxPress = 'delete' | 'move' | 'claims' | 'names' | 'sections'
+const BOX_PRESS_UNDONE: Readonly<Record<BoxPress, string>> = {
+  delete: 'Nothing was deleted.',
+  move: 'Nothing was moved.',
+  claims: 'Nothing was changed.',
+  names: 'Nothing was saved.',
+  sections: 'Nothing was saved.',
+}
+
+/** What a refused whole-box press says (`BOX_CHANGED`): what was not done, then what changed. `read` is the box as the
+ *  press named it. `now` is the box as read after the refusal: null when it is gone, undefined when that read failed. */
+export function boxChangedSaid(press: BoxPress, read: BoxRecord, now: BoxRecord | null | undefined): { title: string; body: string } {
+  const title = BOX_PRESS_UNDONE[press]
+  if (now === null) return { title, body: 'This box was deleted in another window.' }
+  const opened = 'This box changed since you opened it.'
+  if (now === undefined) return { title, body: opened }
+  const [was, is, noun] =
+    press === 'names' || press === 'sections'
+      ? [read.sections_detail.length, now.sections_detail.length, 'section']
+      : press === 'move'
+        ? [read.on_hand ?? 0, now.on_hand ?? 0, 'card']
+        : [read.cards, now.cards, 'card']
+  const counted = was === is ? 'Its cards or sections are not the same.' : `It had ${was} ${noun}${was === 1 ? '' : 's'}. It has ${is} now.`
+  return { title, body: `${opened} ${counted}` }
+}
+
+/** What a refused Undo says (`SALE_CHANGED`). `place` is already said (`sayPlace`). */
+export function saleChangedSaid(name: string, place: string): { title: string; body: string } {
+  return { title: 'The card was not put back', body: `${name}, ${place}. It was sold again in another window, and that sale stands.` }
 }
 
 /** THE WRITE ON A NAMED COPY, WHERE THE ROW HAS ONE BUTTON FOR IT (a sale, an undo, a retirement, a move). The body names the card and
@@ -1903,8 +1941,11 @@ export async function answerReviewGroup(
  * `restores_to` COMES BACK WITH THE ANSWER AND IS THE CALLER'S TO ACT ON. See `SaleResult` in
  * types.ts for what it means and for the two casts that used to discard it.
  */
-async function sale(at: CardAim, undo: boolean, stillHere = false): Promise<SaleResult> {
-  const body = stillHere ? { still_here: true } : undo ? { undo: true } : {}
+/** The sale an undo takes back, as its wire field. A card with no `state_at` names none. */
+const saleNamed = (at: SaleAim) => (typeof at.state_at === 'string' ? { state_at: at.state_at } : {})
+
+async function sale(at: SaleAim, undo: boolean, stillHere = false): Promise<SaleResult> {
+  const body = stillHere ? { still_here: true, ...saleNamed(at) } : undo ? { undo: true, ...saleNamed(at) } : {}
   return (await cardWrite('inventory', at, '/sold', body)) as SaleResult
 }
 
@@ -1940,7 +1981,7 @@ export function markSold(at: CardAim): Promise<SaleResult> {
  * `restores_to` on THIS answer is always null, and means nothing beyond "there is nothing left
  * to reverse". Do not read it as a second undo being available.
  */
-export function undoSale(at: CardAim): Promise<SaleResult> {
+export function undoSale(at: SaleAim): Promise<SaleResult> {
   return sale(at, true)
 }
 
@@ -1950,7 +1991,7 @@ export function undoSale(at: CardAim): Promise<SaleResult> {
  * shipped or closed, and this puts the card back anyway. A shipped order keeps its count:
  * the card's id comes off the line as a hand-fill, so `order_released` stays null.
  */
-export function saleStillHere(at: CardAim): Promise<SaleResult> {
+export function saleStillHere(at: SaleAim): Promise<SaleResult> {
   return sale(at, true, true)
 }
 
@@ -2220,6 +2261,8 @@ export async function updateBox(
     sections?: number[]
     /** Section names by ORDINAL, as the screen numbers them (D132). A blank clears one. */
     section_names?: Record<number, string>
+    /** The box as the screen read it, sent with a layout or names (`BOX_CHANGED`). A rename needs none. */
+    content_digest?: string
   },
 ): Promise<BoxRecord> {
   /* Built key by key rather than spread, so an `undefined` cannot reach `JSON.stringify` and
@@ -2230,6 +2273,9 @@ export async function updateBox(
   if (patch.name !== undefined) payload.name = patch.name
   if (patch.sections !== undefined) payload.sections = patch.sections
   if (patch.section_names !== undefined) payload.section_names = patch.section_names
+  if (patch.content_digest !== undefined && (patch.sections !== undefined || patch.section_names !== undefined)) {
+    payload.content_digest = patch.content_digest
+  }
 
   return (await request(`/boxes/${box}`, {
     method: 'PUT',
@@ -2385,6 +2431,8 @@ export async function applyBoxClaims(
     note?: string | null
   },
   cards?: readonly CardAim[],
+  /** The box as the screen read it, for a write over the whole box (no `cards`). */
+  contentDigest?: string,
 ): Promise<BoxClaimResult> {
   const payload: Record<string, string | readonly string[] | readonly number[] | null> = {}
   if ('setHint' in fields) payload.set_hint = fields.setHint ?? null
@@ -2394,6 +2442,7 @@ export async function applyBoxClaims(
   if ('product' in fields) payload.product = fields.product ?? null
   if ('note' in fields) payload.note = fields.note ?? null
   if (cards !== undefined) Object.assign(payload, aimedList(cards))
+  else if (contentDigest !== undefined) payload.content_digest = contentDigest
 
   return (await request(`/inventory/${box}`, {
     method: 'PUT',
@@ -2492,12 +2541,14 @@ export async function moveCards(
   cards: readonly CardAim[] | null,
   toBox: number,
   section?: MoveSection,
+  /** The box as the screen read it, for a move of the whole box (`cards` null). */
+  contentDigest?: string,
 ): Promise<MoveCardsResult> {
   return (await request(`/inventory/${box}/move`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      ...(cards === null ? { indices: null } : aimedList(cards)),
+      ...(cards === null ? { indices: null, ...(contentDigest === undefined ? {} : { content_digest: contentDigest }) } : aimedList(cards)),
       to_box: toBox,
       ...(section === undefined ? {} : { section: section.div, layout_token: section.layoutToken }),
     }),
@@ -2616,8 +2667,10 @@ export async function undoSectionMove(move: string): Promise<SectionUndoResult> 
  * `cards` that left through a departure door rather than as ordinary on-hand junk.
  * `directory_removed: false` is not a failure; see `BoxDeleteResult`.
  */
-export async function deleteBox(box: number): Promise<BoxDeleteResult> {
-  return (await request(`/boxes/${box}`, { method: 'DELETE' })) as BoxDeleteResult
+export async function deleteBox(box: number, contentDigest?: string): Promise<BoxDeleteResult> {
+  /* The box as the screen read it, in the query: a DELETE carries no body. */
+  const named = contentDigest === undefined ? '' : `?content_digest=${encodeURIComponent(contentDigest)}`
+  return (await request(`/boxes/${box}${named}`, { method: 'DELETE' })) as BoxDeleteResult
 }
 
 /**
@@ -4830,7 +4883,7 @@ export async function undoPull(
 ): Promise<PullResult> {
   return pull({
     undo: true,
-    targets: targets.map(({ box, index, cid }) => ({ box, index, cid })),
+    targets: targets.map((at) => ({ box: at.box, index: at.index, cid: at.cid, ...saleNamed(at) })),
     /* AN UNDO PUTS THE DESCRIPTION BACK TOO. The copy returns to the drawer, so every card
      * behind it takes its old number again (D58) — the same list, the same answer, the
      * other way round. */

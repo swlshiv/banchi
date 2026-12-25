@@ -98,6 +98,8 @@ from store.submissions import proc_start, process_alive  # noqa: E402
 #: there reads it too and a second spelling would be a second directory.
 SENDS = cmd_reprice.SENDS
 RECEIPT = "send.json"
+#: Why a kept suggestion is named under `left_out` though its price did not change: its tick was taken off.
+UNTICKED = "unticked"
 #: The screen's own list of price changes, beside the receipt: what `emit --reprice-live` reads.
 NAMED_PRICES = "named-prices.json"
 #: A mark-down's rollback receipt, beside its `push.json` (round 6, B3 and S4).
@@ -1612,6 +1614,9 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
          naming each card. It is measured on the price in the FRESH live read, never on the `was` the
          screen drew. A row the send marks `ticked` AND whose tick the server kept and still holds
          (`worklist.with_ticks`: same group, within the drift) is not refused (spec: a bigger move needs a tick).
+      3. A suggestion whose tick was taken off stays out, named under `left_out` with `why: "unticked"`, because
+         the screen that sent it may not have seen the untick: a kept untick that still holds, or a Needs you
+         row marked `ticked` with no kept tick that holds. A press left with nothing refuses `suggestion_unticked`.
     """
     checked = {row["sku"]: (row["price"], row["was"]) for row in _checked_prices(payload)}
     if not checked:
@@ -1637,6 +1642,9 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
     wired = worklist.with_ticks(pipeline_routes._live_wire(drawn, book), corpus.read_ticks())
     rebuilt = {row["sku"]: row["price"] for row in wired if row["source"] == suggest.SOURCE}
     kept_ticks = {row["sku"] for row in wired if row["source"] == suggest.SOURCE and row["ticked"] is True}
+    unticks = {row["sku"] for row in wired if row["source"] == suggest.SOURCE and row["ticked"] is False}
+    # A Needs you row goes on a tick alone, so there a `ticked` flag with no tick behind it was taken off.
+    needs_tick = {row["sku"] for row in wired if row["source"] == suggest.SOURCE and row.get("group") == "needs_you"}
     names = {tcgcsv.sku_cell(row): row.get(tcgcsv.NAME_COLUMN) for row in fresh.rows}
     moved: List[dict] = []
     left_out: List[dict] = []
@@ -1670,6 +1678,11 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
     # A past-cap suggestion goes on the owner's tick, and the tick is the SERVER'S: the client's `ticked` flag
     # only names the row, and a flag with no kept tick that still holds behind it exempts nothing.
     ticked = {row["sku"] for row in payload["prices"] if row.get("ticked") is True} & kept_ticks
+    unticked = {
+        row["sku"] for row in payload["prices"]
+        if row.get("source") == postings.SUGGESTED
+        and (row["sku"] in unticks or (row.get("ticked") is True and row["sku"] in needs_tick - kept_ticks))
+    }
     payload = _keep_server_ticks(payload, kept_ticks)
     over = sendguard.suggestions_past_cap({s: v for s, v in checked.items() if s not in ticked}, prices, limit, names)
     if over:
@@ -1683,6 +1696,23 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
             f"{'; '.join(parts)}. Nothing was {step}.",
             data={"refused": [note.as_dict() for note in over]},
         )
+    if unticked:
+        rest = [row for row in payload["prices"] if row["sku"] not in unticked]
+        gone = [
+            {"sku": row["sku"], "name": names.get(row["sku"]) or row["sku"], "price": row["price"], "now": None, "why": UNTICKED}
+            for row in payload["prices"] if row["sku"] in unticked
+        ]
+        if not payload.get("runs") and not rest and not payload.get("moves"):
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "suggestion_unticked",
+                f"The tick on {', '.join(row['name'] for row in gone)} was taken off since you loaded this list. "
+                f"Nothing was {step}. Reload the list.",
+                data={"changed": sorted(unticked)},
+            )
+        payload = dict(payload, prices=rest)
+        moved = [row for row in moved if row["sku"] not in unticked]
+        left_out += gone
     return payload, moved, left_out
 
 
@@ -1785,10 +1815,10 @@ def _name_held(refusal: PipelineRefusal, held: List[str], names: Dict[str, str],
         )
         refusal.data = dict(refusal.data or {}, held=held)
     if left_out:
-        refusal.args = (
-            f"{refusal.args[0]} {', '.join(row['name'] for row in left_out)} "
-            "changed since you loaded this list, so the suggested price stayed out of this send.",
-        )
+        for unticked, words in ((False, "changed since you loaded this list"), (True, "had its tick taken off")):
+            named = [row["name"] for row in left_out if (row.get("why") == UNTICKED) is unticked]
+            if named:
+                refusal.args = (f"{refusal.args[0]} {', '.join(named)} {words}, so the suggested price stayed out of this send.",)
         refusal.data = dict(refusal.data or {}, left_out=list(left_out))
 
 

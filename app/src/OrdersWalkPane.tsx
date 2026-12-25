@@ -26,7 +26,7 @@ import { orderBuyerLabel, withOwed } from './orderView'
 import { SectionTitle } from './SectionTitle'
 import { cancel, queueWrite, sayQueued, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
-import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, describeFailure, failureGotNoAnswer, failureTone, photoUrl, unconfirmedSaid, unconfirmedSale, walkPlan } from './server'
+import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, SALE_CHANGED, describeFailure, failureGotNoAnswer, failureTone, photoUrl, unconfirmedSaid, unconfirmedSale, walkPlan } from './server'
 import type { Failure } from './server'
 import type {
   InventoryCard,
@@ -562,8 +562,9 @@ async function runUndo(job: Extract<LineWrite, { kind: 'undo' }>): Promise<void>
   if (lineSales.get(sale.copyKey) === sale) lineSales.delete(sale.copyKey)
   if (outcome.ok) {
     dropLineSale(sale, outcome.refreshed, outcome.moved === false ? undefined : { owed: outcome.owed })
-  } else if (outcome.failure?.code === SALE_BUILT_ON) {
-    /* THE ORDER HAS MOVED ON: no control here can undo this sale, so its row keeps no Undo (undo.md §3). */
+  } else if (outcome.failure?.code === SALE_BUILT_ON || outcome.failure?.code === SALE_CHANGED) {
+    /* THE ORDER HAS MOVED ON, OR THE CARD WAS SOLD AGAIN SINCE: this sale cannot be undone from here, so its row keeps
+       no Undo (undo.md §3). */
     strandLineSale(sale, 'spent')
   } else {
     sale.undoAfter = false
