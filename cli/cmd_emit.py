@@ -328,7 +328,9 @@ def _pool_rooms(snapshot, matches_by_sku) -> Dict[str, int]:
     down = snapshot.stood_down()
     # A BOUGHT COPY PULLED SINCE THE PLAN IS OFF THE POOL ALREADY, so the plan's count of bought
     # copies is never more than what orders still owe now.
-    owed_now = resolve.bought_copies(inventory, snapshot.ledger, lambda _sku: None, skus=matches_by_sku)
+    owed_now = resolve.bought_copies(
+        inventory, snapshot.ledger, lambda _sku: None, skus=matches_by_sku, by_sku=by_sku
+    )
     rooms = {}
     for sku, match in matches_by_sku.items():
         keys = []
@@ -2001,6 +2003,7 @@ def run(args, say) -> int:
                 writable, resolved, emitted, priced_flat, run_dir, sku_game, sku_source,
                 skipped, moved, ahead,
                 _pool_rooms(writable, {sku: resolved.matches[sku] for sku in going}),
+                getattr(args, "send_claim", None),
             )
             _record_prices(writable, changes, run_dir.name)
             queue_line = writable.queue_summary
@@ -2041,11 +2044,12 @@ def _count_sent(match, rooms, present, gone, stamped: int, ahead: List[str]) -> 
 
 def _stamp_single(
     writable, resolved, emitted, priced_flat, run_dir, sku_game, sku_source, skipped=None, moved=None, ahead=None,
-    rooms=None,
+    rooms=None, send=None,
 ):
     """The single-run write: stamp every matched copy, count the sent ones. `(pushed, skus, unstamped)`.
     `skipped` and `moved` are lists the caller passes to hear which copies left (see `_left`).
-    `rooms` is `_pool_rooms`, the most each SKU may count; `None` for a SKU is no bound.
+    `rooms` is `_pool_rooms`, the most each SKU may count; `None` for a SKU is no bound. `send` is the
+    press's send claim, which `Listing.push` records.
 
     THE COUNT IS A COUNT (D147). Which copy went is not chosen: every on-hand matched copy is
     stamped, and `pushed` rises by the file's quantity, less what the pool no longer holds.
@@ -2201,7 +2205,7 @@ def _stamp_single(
             # so those copies are no longer `sendable` at all — the idempotence lives there
             # rather than in a special case here, and it is untouched by the stamp above:
             # that count reads the `Listing`, never which card was sent.
-            writable.inventory.listing(match.sku, condition=match.condition).push(copies)
+            writable.inventory.listing(match.sku, condition=match.condition).push(copies, send)
             pushed += copies
             pushed_skus += 1
             # THE PRICE THIS PRESS JUST PUT IN A FILE, RECORDED THE MOMENT THE PUSH IS
@@ -2771,6 +2775,7 @@ def _run_merged(args, say) -> int:
                     writable,
                     {row.sku: row.match for row in merged_plan.skus if row.sku in going},
                 ),
+                getattr(args, "send_claim", None),
             )
             _record_prices(writable, changes, ",".join(d.name for d in dirs))
             queue_line = writable.queue_summary
@@ -2786,9 +2791,11 @@ def _run_merged(args, say) -> int:
     )
 
 
-def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None, moved=None, ahead=None, rooms=None):
+def _stamp_merged(
+    writable, merged_plan, shipped, resolved_by_run, skipped=None, moved=None, ahead=None, rooms=None, send=None
+):
     """The merged write: stamp every copy once, count the sent ones. `(pushed, skus, unstamped)`;
-    `skipped`, `moved`, `ahead` and `rooms` as in `_stamp_single`."""
+    `skipped`, `moved`, `ahead`, `rooms` and `send` as in `_stamp_single`."""
     skipped = [] if skipped is None else skipped
     moved = [] if moved is None else moved
     ahead = [] if ahead is None else ahead
@@ -2874,7 +2881,7 @@ def _stamp_merged(writable, merged_plan, shipped, resolved_by_run, skipped=None,
         # THE MERGED MATCH'S QUANTITY IS THE FILE'S, spent once over every leg (`merge.plan`).
         copies = _count_sent(row.match, rooms, present, gone, stamped_count, ahead)
         if copies:
-            writable.inventory.listing(row.sku, condition=row.match.condition).push(copies)
+            writable.inventory.listing(row.sku, condition=row.match.condition).push(copies, send)
             pushed += copies
             pushed_skus += 1
             # THE MERGED PLAN'S OWN PRICE, THE SAME `row.price` `merge.import_rows` WROTE

@@ -3584,12 +3584,17 @@ class UnsentLedger(NamedTuple):
         return min(len(mine), sendguard.unsent(self.held_out.get(sku, 0), pool, self.bought_count(sku)))
 
     def held_for_orders(self, sku: str, runs: Iterable[str]) -> bool:
-        """Whether orders are why these runs can send no copy: they hold one, and TCGplayer's
-        figure alone would leave it room."""
-        mine = set(self.own(sku, runs))
-        if not mine or not self.bought_count(sku) or self.unsent(sku, runs):
+        """Whether orders are why these runs can send no copy. Orders bought every copy on hand, or
+        every one that TCGplayer does not hold, in these runs or not; or these runs hold a copy that
+        TCGplayer's figure alone would leave room for."""
+        bought = self.bought_count(sku)
+        if not bought or self.unsent(sku, runs):
             return False
-        return sendguard.unsent(self.held_out.get(sku, 0), self.stamped.get(sku, set()) | mine) > 0
+        on_hand = self.on_hand.get(sku, 0)
+        if 0 < on_hand <= bought or 0 < on_hand - self.held_out.get(sku, 0) <= bought:
+            return True
+        mine = set(self.own(sku, runs))
+        return bool(mine) and sendguard.unsent(self.held_out.get(sku, 0), self.stamped.get(sku, set()) | mine) > 0
 
 
 def _run_live_by_sku(
@@ -3811,7 +3816,7 @@ def _unsent_ledger(
                 per_run[row.run].setdefault(sku, set()).add(row.key)
 
     bought = run_resolve.bought_copies(
-        inventory, order_ledger, run_resolve.read_times(inventory, readings), skus=positions
+        inventory, order_ledger, run_resolve.read_times(inventory, readings), skus=positions, by_sku=by_sku
     )
     held_out, live_out = run_resolve._copies_out(inventory, readings, by_sku=by_sku, bought=bought)
     # What the store says about each table key: its card's SKU and state. `by_sku` already holds

@@ -1031,17 +1031,18 @@ def _sold_by_sku(skus) -> Dict[str, int]:
 def _take_back(copies: Dict[str, int], stamp: str, by: str) -> int:
     """Put these copies back on the list and release the send's claim. One store write."""
     with Store().write() as writable:
-        moved = _bump_back(writable, copies)
+        moved = _bump_back(writable, copies, stamp)
         writable.send_claims.release(stamp, by)
     return moved
 
 
-def _bump_back(writable, copies: Dict[str, int]) -> int:
+def _bump_back(writable, copies: Dict[str, int], send: Optional[str] = None) -> int:
     """Lower `pushed` by these copies, inside a store write the caller holds.
 
     `pushed` is a QUANTITY per SKU (D7 amended), and `emit` raised it by exactly the file's
     `Add to Quantity`. Lowering it by the same figure is the whole undo: `cli/resolve.py:
-    _copies_out` reads it, so the next worklist offers these copies again. `bump` floors at 0.
+    _copies_out` reads it, so the next worklist offers these copies again. `unpush` floors at 0.
+    `send` is the stamp of the send that is taken back, or None where the copies belong to no one send.
     """
     moved = 0
     for sku, count in copies.items():
@@ -1049,7 +1050,7 @@ def _bump_back(writable, copies: Dict[str, int]) -> int:
         if listing is None or count <= 0:
             continue
         before = listing.pushed
-        listing.bump(master.PUSHED, -int(count))
+        listing.unpush(int(count), send)
         moved += before - listing.pushed
     return moved
 
@@ -2469,7 +2470,7 @@ def do_take_back(stamp: str, payload: dict) -> dict:
         # own moves only what is missing now, never the copies the screen showed.
         offer = _judge(stamp, record, _reading(writable)).offer
         if offer:
-            moved = _bump_back(writable, offer)
+            moved = _bump_back(writable, offer, stamp)
             writable.send_claims.release(stamp, "taken_back")
             record["taken_back_at"] = store_clock.iso(store_clock.now())
             record["taken_back"] = offer

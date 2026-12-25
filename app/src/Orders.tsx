@@ -5052,14 +5052,16 @@ function ManagePanel({
           />
           {/* A line already closed says so in its own box (`OrderLineRow`); every other failure is said here. */}
           <SettingsTrouble failure={refused === undefined ? failure : null} />
-          {order.open ? (
+          {/* A SHIPPED ORDER THAT STILL OWES COPIES holds them off every send, and its cards may still be owned: it
+              takes "Already Shipped" and no other stand-down. Pull and Mark Sold would both take a card out of stock. */}
+          {order.open || (order.terminal && !isCanceled(order.status) && copiesOwedOf(order) > 0) ? (
             <SettingsGroup title={STAND_DOWN_ORDER_LABEL} note="Marks nothing sold" danger>
               {(
                 [
                   ['order_not_shipping', STAND_DOWN_REASON_LABEL.order_not_shipping, 'x'],
                   ['shipped_elsewhere', STAND_DOWN_REASON_LABEL.shipped_elsewhere, 'truck'],
                 ] as const
-              ).map(([reason, label, icon]) => (
+              ).filter(([reason]) => order.open || reason === 'shipped_elsewhere').map(([reason, label, icon]) => (
                 <SettingsOp
                   key={reason}
                   icon={icon}

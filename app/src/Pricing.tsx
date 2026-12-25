@@ -4304,6 +4304,7 @@ export function Pricing() {
                     suggestion={offered ?? suggestionFor(sku)}
                     fieldKey={offered ?? 'own'}
                     from={fromWord(sku)}
+                    hasLive={own !== undefined || liveBySku.has(sku.sku)}
                     was={!nowTrack ? undefined : (() => {
                       const one = own ?? offer
                       if (one === undefined) return null
@@ -4614,6 +4615,7 @@ function PricingRow({
   listed,
   fresh,
   from,
+  hasLive,
   was,
   asking,
   note,
@@ -4657,8 +4659,10 @@ function PricingRow({
   fresh?: { reason: ReactNode; tick: { on: boolean; onChange: (on: boolean) => void } | null }
   /** Where the price in the field comes from (Rule, Floor, You, Suggested, Live, or No price yet), or null. */
   from: string | null
+  /** The card has a live listing, so "Now $x" can come to stand in its Now cell. */
+  hasLive: boolean
   /** The price TCGplayer holds now, drawn before the arrow when the field holds a different one. Undefined
-   *  where the list has no live listing, and so no track for it. */
+   *  where the list has no track for it. */
   was: string | null | undefined
   asking: string | null | undefined
   note: string | null
@@ -4725,6 +4729,7 @@ function PricingRow({
       onPointerLeave={() => onHover(false)}
       data-answer={withheld ? 'held' : typeof standing === 'string' ? 'typed' : 'suggested'}
       data-cap={sku.at_cap ? 'full' : 'room'}
+      data-has-live={hasLive ? 'true' : undefined}
       data-listed={listed?.suggested ? 'true' : undefined}
       data-flag={flag?.kind}
       data-hold={holding ? 'open' : undefined}

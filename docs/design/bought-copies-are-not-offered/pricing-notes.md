@@ -35,7 +35,9 @@ reads each row's height with and without the bought part. It read 0px of differe
    nothing there, and the cell's width is held by its own hidden figure. Gain: no price of any
    length reaches it, and it sits beside the figure that fell. Loss: it takes three short lines, away
    from the facts. At 820 the facts column has no room: one more line adds 20px to the row. Pick:
-   this.
+   this. A card with a live listing is the exception, because "Now $x" stands in that cell. Its part
+   stays with the facts wherever it would take the Now cell (the Range column too), and its row is
+   taller by the lines it wraps to, from the load.
 5. **The way to the orders is a link in the row's link ink, not a button.** One order: "Open the
    Order", to `#/orders?order=<order key>` (`app/src/SendCard.tsx` `orderHref`,
    `app/src/Orders.tsx` `ORDER_PARAM`). Gain: it adds no height. A button is 28px tall, and 40px on
@@ -55,8 +57,9 @@ reads each row's height with and without the bought part. It read 0px of differe
    no tick, and the price field, so a price change still goes. The part and its link keep full ink
    there, because they are the way out. Pick: this.
 8. **No new color or screen, and no write from Pricing.** The way out is on Orders: pull the card,
-   record it by hand, or close the line with `Cancelled or refunded` or `Shipped elsewhere`. The
-   next read of the list drops the part. An undo there brings it back. Pick: this.
+   record it by hand, or close the line with `Cancelled or refunded` or `Shipped elsewhere`. A
+   shipped order that still owes copies takes the second one alone, as "Already Shipped" under This
+   Order. The next read of the list drops the part. An undo there brings it back. Pick: this.
 9. **Nothing moves.** The part takes room the row already has empty in both layouts, so a row is as
    tall with it as without. A row moves to the limit group only when the list loads, as today.
 

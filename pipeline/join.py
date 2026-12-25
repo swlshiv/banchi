@@ -2359,13 +2359,13 @@ class SkuMatch:
 
     @property
     def held_for_orders(self) -> bool:
-        """Whether orders are why no copy can go: this run holds one, and TCGplayer's figure alone
-        would leave it room."""
+        """Whether orders are why no copy can go: this run holds one, and orders bought every copy
+        on the shelf or TCGplayer's figure alone would leave one room."""
         return bool(
             self.bought
             and not self.sendable
             and self.uncommitted_positions
-            and sendguard.unsent(self.copies_out, self._on_shelf)
+            and (self.bought >= len(self._on_shelf) or sendguard.unsent(self.copies_out, self._on_shelf))
         )
 
     @property

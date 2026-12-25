@@ -892,20 +892,34 @@ def bought_copies(
     ledger: order_store.Ledger,
     read_at: Callable[[str], Optional[str]],
     skus: Optional[Iterable[str]] = None,
+    by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]] = None,
 ) -> Dict[str, order_store.Bought]:
     """SKU -> what orders have bought of it as of `read_at(sku)` (`Ledger.bought`), for each SKU an
-    order names. `skus` scopes the answer. Every reader of the unsent count takes this beside
-    `_copies_out` (D147, D273)."""
+    order names. `skus` scopes the answer, and `by_sku` is the card rows a caller already read.
+    Every reader of the unsent count takes this beside `_copies_out` (D147, D273)."""
     index = ledger.lines_by_sku()
     pulled = functools.lru_cache(maxsize=None)(ledger.pulled)  # one walk, however many SKUs ask
     out: Dict[str, order_store.Bought] = {}
     for sku in index if skus is None else {str(sku) for sku in skus} & set(index):
         answer = ledger.bought(
-            sku, read_at(sku), functools.partial(_sold_marks, inventory, sku), index[sku], pulled
+            sku,
+            read_at(sku),
+            functools.partial(_sold_marks, inventory, sku),
+            index[sku],
+            pulled,
+            functools.partial(_captured, inventory, sku, by_sku),
         )
         if answer.orders or answer.marks:
             out[sku] = answer
     return out
+
+
+def _captured(
+    inventory: master.Inventory, sku: str, by_sku: Optional[Mapping[str, Sequence[_SkuCardRow]]]
+) -> List[Optional[str]]:
+    """When each copy of `sku` that is on hand was captured."""
+    rows = _rows_for(inventory, [sku])[sku] if by_sku is None else by_sku.get(sku, ())
+    return [row.captured_at for row in rows if master.is_on_hand(row)]
 
 
 def _sold_marks(inventory: master.Inventory, sku: str) -> List[Tuple[Optional[str], datetime]]:
@@ -958,9 +972,8 @@ def _out_for(
     # and it is not taken off again.
     read_at = _read_at(entry, reading)
     seen = clock.parse(read_at)
-    shown = sum(1 for at in bought.marks if seen is not None and at > seen) if bought else 0
     pending = entry.sales_pending(as_of) if entry is not None else 0
-    pending = max(0, pending - shown)
+    pending = max(0, pending - (bought.marked_after(seen) if bought else 0))
     # THE ESTIMATE, ARBITRATED BY THE SAME TWO RULES THE STORE WRITES BY (D115).
     # `live_reading` picks which READING to believe and `sales_pending` picks which SALES
     # survive it, so this line and `Listing.observe_live` cannot answer differently about
@@ -1056,16 +1069,18 @@ def _out_for(
     stamps += entry.buried_sales if entry is not None else []
     if read > 0:
         sold = len(stamps)
+        # A COPY BOUGHT AND NOT YET PULLED HAS LEFT THE CLAIM AS A SOLD ONE HAS: it is counted off
+        # beside this figure (`sendguard.unsent`), so it may not stand in the claim too. ONLY HERE,
+        # where the reading shows copies live: an order cannot have bought a copy TCGplayer was not
+        # showing. And only as far as `Bought.taken_from` allows.
+        if bought and entry is not None:
+            sold += bought.taken_from(claim, stamps, entry.claim_since, entry.later_sends)
     else:
-        # `sales_before(sku, read_at)` exactly: strictly before the reading.
-        sold = shown + sum(1 for at in stamps if master.newer_stamp(read_at, at) is True)
-    # A COPY BOUGHT AND NOT YET PULLED HAS LEFT THE CLAIM AS A SOLD ONE HAS: it is counted off
-    # beside this figure (`sendguard.unsent`), so it may not stand in the claim too. ONLY AN ORDER
-    # PLACED SINCE THE CLAIM'S OLDEST SEND CAN HAVE BOUGHT ONE OF ITS COPIES (`Listing.claim_since`).
-    # An older order, or no time to compare, leaves the claim whole, so copies not yet seen live
-    # stay counted as out.
-    if bought and entry is not None:
-        sold += bought.placed_since(entry.claim_since)
+        # `sales_before(sku, read_at)` exactly: strictly before the reading. A hand mark made after
+        # it counts too where it is the sale of an order placed since the claim.
+        sold = sum(1 for at in stamps if master.newer_stamp(read_at, at) is True)
+        if bought and entry is not None and entry.claim_since is not None:
+            sold += bought.marked_after(seen, entry.claim_since)
     return max(live, claim - sold), live
 
 
@@ -2645,7 +2660,9 @@ def _resolve(
     down = snapshot.stood_down()
     stood_down: List[str] = []
     readings = _live_by_sku(parsed, {p: str(src["mtime"]) for p, src in sources.items()})
-    bought = bought_copies(snapshot.inventory, snapshot.ledger, read_times(snapshot.inventory, readings))
+    bought = bought_copies(
+        snapshot.inventory, snapshot.ledger, read_times(snapshot.inventory, readings), by_sku=by_sku
+    )
     copies_out, live_now = _copies_out(snapshot.inventory, readings, by_sku=by_sku, bought=bought)
     # D58's label coordinates, off the same snapshot for the same reason — one read, and
     # every position this run renders counted against the box as it stands right now.
