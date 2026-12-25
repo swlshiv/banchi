@@ -4188,6 +4188,25 @@ test('the box claim sends only the switched-on fields, over only the cards picke
   expect(put?.body).toEqual({ set_hint: 'SV09', indices: [1, 2], cid: [NO_CID, NO_CID] })
 })
 
+/* A claim a join reads takes the listing off a card, so the receipt says how many wait and where to join them. */
+test('a box claim that leaves cards waiting for Join Again says so on its receipt', async ({ page }) => {
+  await open(page)
+  await page.route(/\/inventory\/\d+$/, async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    const body = { box: 2, eligible: 3, applied: 3, unchanged: 0, skipped_terminal: 0, skipped: [], sidecars_rewritten: 3, join_again: 2 }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Claims/ }).click()
+  await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
+  await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
+  await page.getByRole('button', { name: /^Apply to/ }).click()
+  const receipt = page.locator('.boxops-receipt')
+  await expect(receipt).toContainText('3 cards changed')
+  await expect(receipt, 'the receipt does not say that cards wait for a join').toContainText(/\b2 cards\b.*Join Again/i)
+  await expect(receipt, 'the receipt does not say where to join them').toContainText(/\bRuns\b|\brun\b/)
+})
+
 /* The sentence the server gives when a ticked place holds another card (`server/capture_server.py`'s `_aim_refusal`, with a sample place). */
 const CLAIM_CHANGED_SENTENCE =
   'ME01 commons, Section 1, Card 1 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
@@ -12310,7 +12329,7 @@ for (const [code, status, message, said, final] of [
   ['card_not_found', 404, 'No card at that place in ME01 commons. Nothing was changed. Reload the page and pick the card again.', /no card|not found|gone/i, true],
   ['card_sold', 409, `${PLACE} is sold, so it cannot be moved. If the sale was a mistake, undo it first, then try again.`, /Undo the sale only if it was a mistake\./, true],
   ['card_retired', 409, `${PLACE} is retired, so it cannot be moved. If it is back in the box, undo the retirement first, then try again.`, /Undo that only if it is in the box\./, true],
-  ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, release the claim on Runs, then move it. Nothing was moved.`, /^A paid run holds this card\. Press Move once it ends or you release it on Runs\.$/, false],
+  ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, unlock it on Runs, then move it. Nothing was moved.`, /^A paid run (holds|locks) this card\. Press Move once it ends or you unlock it on Runs\.$/, false],
   ['photos_not_moved', 409, 'Some photographs are still filed by box and card number, so removing or moving a card would give cards the wrong photograph. Run ./banchi cards photos --write in Terminal, in the app\'s folder, and follow what it says, then try again. Nothing was changed.', /^No card can move until the photos are moved once on the Mac\. .*Run it in Terminal on the Mac, then press Cancel and try again\.$/, true],
   ['demo_read_only', 409, 'Not in this demo.', /^Not in this demo\.$/, true],
 ] as const) {

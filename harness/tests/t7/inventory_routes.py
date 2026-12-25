@@ -1621,6 +1621,23 @@ def check_box_claims(checks: Checks) -> None:
             "no card moved state — this route corrects claims and nothing else",
         )
 
+    # A CLAIM A JOIN READS TAKES THE LISTING OFF A JOINED CARD, and the answer counts those cards.
+    with isolated_home():
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(7, game="pokemon"))
+        with Store().write() as snapshot:
+            for key, sku in (("7/1", "900001"), ("7/2", "900002")):
+                snapshot.inventory.cards[key].sku = sku
+                snapshot.inventory.cards[key].bound_by = "join"
+        body = capture_server.do_put_box_claims(
+            7, {"indices": [1, 3], "set_hint": "sv9", "cid": [cid_at(7, 1), cid_at(7, 3)]}
+        )
+        checks.equal(Store().read().inventory.cards["7/1"].sku, None, "a box claim takes the joined listing off (control)")
+        checks.equal(body.get("join_again"), 1, "and the box receipt counts the one card that waits for Join Again")
+        body = capture_server.do_put_card(7, 2, {"set_hint": "sv9", "cid": cid_at(7, 2)})
+        checks.equal(Store().read().inventory.cards["7/2"].sku, None, "a card correction takes it off too (control)")
+        checks.equal(body.get("join_again"), 1, "and the card's own answer counts it")
+
     # --- `indices`: the owner's mass-select, 2026-08-23 ------------------------------------
     # ITS OWN HOME, deliberately. The block above counts history lines over a box it built
     # card by card, so a sweep run against that same fixture moves numbers it asserts —
