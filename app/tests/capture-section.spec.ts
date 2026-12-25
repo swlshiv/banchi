@@ -170,6 +170,7 @@ async function open(
     holdGrab?: boolean
     /** Holds the grab of the Nth capture of this page (1-based) instead of the first. */
     holdGrabAt?: number
+    boxesDelay?: number
   } = {},
 ): Promise<{
   opens: { box: string; after?: string }[]
@@ -304,6 +305,7 @@ async function open(
   })
   await page.route(/\/boxes$/, async (route) => {
     const body = JSON.stringify({ boxes: options.boxes ?? [boxRow(), ...(six === null ? [] : [sixRow(six)])] })
+    if (options.boxesDelay !== undefined) await new Promise((r) => setTimeout(r, options.boxesDelay))
     let fail = false
     if (heldReads !== null && route.request().method() === 'GET') {
       let go!: (failed: boolean) => void
@@ -2172,7 +2174,8 @@ test('S pressed while a card is still being captured writes the divider after th
 })
 
 /* A SAVE ANSWER IS ABOUT ITS OWN BOX. A card of box 5 landing late says nothing about box 6's dropped pick. */
-test('a card of one box landing late leaves the other box\'s dropped-pick warning on screen', async ({ page }) => {
+for (let i = 0; i < 8; i++) {
+  test(`DPW joined-old ${i}`, async ({ page }) => {
   const six = {
     ...sixRow('empty-last'),
     cards: 5,
@@ -2184,34 +2187,40 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
       { section: 2, start: 4, end: null, count: 2, name: null, div: '4' },
     ] as Span[],
   }
-  await open(page, { boxes: [BOX, six] })
+  const wire = await open(page, { boxes: [BOX, six] })
   await pickBox(page, 6)
   await expect(page.locator('.capture-box-val')).toContainText('Second drawer')
   await page.keyboard.press('[')
   await expect(sectionRow(page)).toContainText('Section 1 of 2')
+  await page.waitForLoadState('networkidle')
+  const held = wire.holdReads()
+  let asks = 0
+  page.on('request', (r) => { if (r.method() === 'GET' && /\/boxes$/.test(r.url())) asks += 1 })
   await pickBox(page, 5)
   await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
-  // Another device took box 6's first divider out.
+  await expect.poll(() => held.length).toBe(1)
+  // Another device took box 6's first divider out, while that read is still out.
   six.sections_detail = [{ section: 1, start: 1, end: null, count: 5, name: null, div: '4' }]
   six.layout_token = 'six3'
-  let release: () => void = () => undefined
-  const gate = new Promise<void>((resolve) => (release = resolve))
-  await page.route(/\/capture$/, async (route) => {
-    await gate
-    return route.fallback()
-  })
-  const posts = capturePosts(page)
-  await page.keyboard.press('c')
-  await expect.poll(() => posts.length).toBe(1)
+  const posts = capturePosts(page) as { section?: string; layout_token?: string }[]
   await pickBox(page, 6)
-  const warning = page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' })
-  await expect(warning).toBeVisible()
+  await expect(sectionRow(page)).toContainText('Section 1 of 2')
+  await held[0]!()
+  await page.waitForTimeout(1500)
+  expect(asks, 'a second box read went out').toBe(1)
+  await expect(sectionRow(page)).toContainText('Section 1 of 2')
+  await expect(page.getByText('Your pick is gone')).toHaveCount(0)
   const answered = page.waitForResponse((r) => r.request().method() === 'POST' && /\/capture$/.test(r.url()))
-  release()
-  await answered
-  await afterPaint(page)
-  await expect(warning, "box 5's saved card cleared box 6's warning").toBeVisible()
-})
+  await page.keyboard.press('c')
+  const answer = await answered
+  expect(posts[0]?.layout_token, 'the press sent another token').toBe('six2')
+  expect(posts[0]?.section).toBe('1')
+  expect(answer.status(), 'the stale aim was not refused').toBe(409)
+  await expect.poll(() => held.length).toBeGreaterThan(1)
+  await held[1]!()
+  await expect(page.locator('.capture-halt')).toBeVisible()
+  })
+}
 
 /* A HELD PHOTO IS NAMED BY THE BOX'S NAME AND THE CARD NUMBER THE SCREEN SHOWED. */
 test('a photo that is not saved names the box by name and the picked section\'s next card', async ({ page }) => {
