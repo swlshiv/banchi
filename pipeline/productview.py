@@ -120,9 +120,15 @@ def archive_payload(archive: PriceArchive, sku: str) -> Optional[List[dict]]:
 
 
 def history_begins(ranges: List[dict]) -> Optional[str]:
-    """The earliest bucket start across every range this payload carries — the date the
-    chart states as where its own history begins, computed from what was actually read
-    rather than from the 357-day constant (`docs/specs/sales-findings.md`'s own rule: a year of
-    local archive is not a year of market history, and the two must never be conflated)."""
-    starts = [r["from"] for r in ranges if r.get("from")]
+    """The earliest date, across every range this payload carries, whose point has a market price
+    or a sale: an empty bucket before it is no history. The chart states it and starts there.
+    Computed from what was actually read rather than from the 357-day constant
+    (`docs/specs/sales-findings.md`'s own rule: a year of local archive is not a year of market
+    history, and the two must never be conflated)."""
+    starts = [
+        point["at"]
+        for r in ranges
+        for point in r.get("points") or ()
+        if point.get("at") and (point.get("market") is not None or (point.get("quantity") or 0) > 0)
+    ]
     return min(starts) if starts else None

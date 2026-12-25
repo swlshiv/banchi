@@ -34,7 +34,7 @@ import {
   failureTone,
   ALREADY_SOLD,
   gotNoAnswer,
-  storeFaultSentence,
+  sectionGoneLine,
   ROW_CONTROL_SEEN,
   unconfirmedCopyMove,
   unconfirmedCopyWrite,
@@ -47,7 +47,8 @@ import {
 import { BoxBrowse, SAYS_BOXES_UNREAD, scrollWithin, type Row, type WalkTo } from './BoxBrowse'
 import { BoxShelf, ShelfSwitch, type InventoryView } from './BoxShelf'
 import { useViewParam } from './kit/viewState'
-import { CardLocations, hiddenCopies, layoutsOf, MarkSoldButton, UndoSaleButton, askFocusBack, clearFreshSale, markFreshSale, undoShownFor } from './CardLocations'
+import { CardLocations, hiddenCopies, layoutsOf, MarkSoldButton, OrdersUnreadNotice, UndoSaleButton, askFocusBack, clearFreshSale, markFreshSale, undoShownFor, type OrdersUnread } from './CardLocations'
+import { claimsBySku, type CopyClaim } from './orderBuyers'
 import { inTopTenth, useMarketRead, type HeroFigures } from './CardHero'
 import { InventorySets } from './InventorySets'
 import { TakeOffLine } from './TakeOffLine'
@@ -60,6 +61,7 @@ import { holdUnload } from './useLeaveWarning'
 import { useChangedElsewhere } from './changedElsewhere'
 import {
   Button,
+  FailureNotice,
   Icon,
   IconButton,
   Loading,
@@ -156,9 +158,8 @@ function receiptBody(place: string, ...lines: readonly (string | null)[]): strin
   return said.length === 0 ? place : `${place}. ${said.join(' ')}`
 }
 
-/** An open order that names one copy, by the copy's store key (`3/103`). */
-type Wanted = { order: string; key: string }
-const NOBODY: ReadonlyMap<string, Wanted> = new Map()
+/** No open order owes anything. */
+const NOBODY: ReadonlyMap<string, CopyClaim> = new Map()
 
 /* THE TOASTS THAT NAME WHERE A CARD IS: a move's Undo that did not go through, and what was found when it could not
    move the card back. Each goes when the card it names is moved again. The list is the module's, so a move on the screen
@@ -168,32 +169,45 @@ const placeToasts = new Map<number, { readonly key: string; readonly cid: string
 
 /* The three states `store/master.py:TERMINAL_STATES` names — gone from the box, permanently.
    `moved` is one of them and is not a retire reason: the card is fully sellable at a new key.
-   Written once because two readers here need it — which copies an open order can still be
-   waiting on, and whether the lone card below is still on hand.
 
-   TAKES A NULLABLE STATE because one of those readers has one: a resolver pick carries
-   `state: string | null`, and an unknown state is not a departure. */
+   TAKES A NULLABLE STATE because a record may carry none, and an unknown state is not a
+   departure. */
 const GONE: ReadonlySet<string> = new Set(['sold', 'retired', 'moved'])
 function gone(state: string | null): boolean {
   return state !== null && GONE.has(state)
 }
 
-/* Which on-hand copies an open order is waiting on, out of the resolver's own picks — so a copy
- * about to be pulled for an order says so before it is marked sold as a walk-in sale. A pulled
- * copy already reads `Sold`; only the ones still on hand are named. */
-function wantedOf(payload: Awaited<ReturnType<typeof getOrders>>): ReadonlyMap<string, Wanted> {
-  const out = new Map<string, Wanted>()
-  for (const order of payload.resolution?.orders ?? []) {
-    for (const line of order.lines) {
-      for (const pick of line.picks) {
-        if (pick.held_by !== null) continue
-        if (gone(pick.state)) continue
-        const at = `${pick.box}/${pick.index}`
-        if (!out.has(at)) out.set(at, { order: line.order, key: line.order_key })
-      }
-    }
+/* A MOVE THE SERVER REFUSED, AS THE DIALOG SAYS IT. `final` is one every further press gets, `pick` is cleared by
+   choosing a section, and `wait` lasts as long as a paid run holds the card. The server's own sentence sits behind
+   "What the server said". */
+type MoveRefusal = { readonly kind: 'final' | 'pick' | 'wait'; readonly said: string; readonly failure: Failure }
+
+const PICK_A_SECTION = 'Choose a section, then press Move.'
+const ALREADY_MOVED = 'This card was already moved. Press Cancel, then pick it where it is now.'
+const FINAL_MOVE: Readonly<Record<string, string>> = {
+  card_sold: 'This card is sold. Press Cancel. Undo the sale only if it was a mistake.',
+  card_retired: 'This card is retired. Press Cancel. Undo that only if it is in the box.',
+  card_moved: ALREADY_MOVED,
+  card_departed: ALREADY_MOVED,
+  card_changed: 'This place holds a different card now. Press Cancel, then find it again.',
+  card_not_found: 'That card is gone from this place. Press Cancel, then find it again.',
+  box_not_found: 'That box is gone. Press Cancel, then press Move again.',
+  /* The command that moves the photos is in the server's own sentence, so this one points to it and names none (D196). */
+  photos_not_moved:
+    'No card can move until the photos are moved once on the Mac. The command is under What the server said. Run it in Terminal on the Mac, then press Cancel and try again.',
+}
+
+/** `section` is the section the owner saw, so the sentence names it and never a divider key (D196). */
+function moveRefusal(failure: Failure, section: string): MoveRefusal {
+  if (failure.code === 'section_gone') return { kind: 'pick', said: sectionGoneLine(section), failure }
+  if (failure.code === 'section_required' || failure.code === 'section_invalid' || failure.code === 'layout_token_required') {
+    return { kind: 'pick', said: PICK_A_SECTION, failure }
   }
-  return out
+  /* One code covers a live read and a stopped one, which ends only when its claim is released on Runs. */
+  if (failure.code === 'card_being_read') return { kind: 'wait', said: 'A paid run holds this card. Press Move once it ends or you release it on Runs.', failure }
+  /* The published demo refuses every Move, and its own sentence is the whole answer. */
+  if (failure.code === 'demo_read_only') return { kind: 'final', said: failure.message, failure }
+  return { kind: 'final', said: FINAL_MOVE[failure.code] ?? 'The store did not move this card. Press Cancel, then try again.', failure }
 }
 
 /** Whether the write just recorded can be taken back, out of the server's own answer. Absent
@@ -479,13 +493,11 @@ function InventoryWalk({
   const [retiring, setRetiring] = useState<SearchCopy | null>(null)
   /* The copy waiting on the move panel, or null (UX-244). */
   const [moving, setMoving] = useState<SearchCopy | null>(null)
-  /* A stale-section refusal's own sentence — `section_gone` or `section_required`
-   * (D300) — kept on the dialog rather than tossed as a toast, so the
-   * owner re-picks in place. Cleared whenever the panel opens or closes. */
-  const [moveRefused, setMoveRefused] = useState<string | null>(null)
-  /* F2 — the server's own words, behind "What the server said" rather than the sentence
-   * above, which never names a divider key (D196). */
-  const [moveTrouble, setMoveTrouble] = useState<Failure | null>(null)
+  /* The open dialog's copy, read after the Move answers: a dialog closed while the write was out gets a toast. */
+  const movingRef = useRef(moving)
+  movingRef.current = moving
+  /* A refused Move, kept on the dialog where it was pressed. Cleared whenever the panel opens or closes. */
+  const [moveRefused, setMoveRefused] = useState<MoveRefusal | null>(null)
 
   /* One write in flight at a time, by copy key. */
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -573,22 +585,55 @@ function InventoryWalk({
     }
   }, [])
 
-  /* The open orders' claims on copies, re-read with every write and allowed to fail without
-     anybody hearing: the walk is whole without the ledger. */
-  const [wanted, setWanted] = useState<ReadonlyMap<string, Wanted>>(NOBODY)
+  /* What the open orders still owe, re-read with every write. A read that fails drops the claims and says so: a
+     copy with no mark reads as free to sell. */
+  const [wanted, setWanted] = useState<ReadonlyMap<string, CopyClaim>>(NOBODY)
+  const [ordersFailure, setOrdersFailure] = useState<Failure | null>(null)
+  const [ordersAsked, setOrdersAsked] = useState(0)
+  const [ordersBusy, setOrdersBusy] = useState(false)
+  /* The claims a read last drew, for the return read to compare with. Null before one lands and after one fails. */
+  const claimsDrawn = useRef<ReadonlyMap<string, CopyClaim> | null>(null)
   useEffect(() => {
     let live = true
+    const settle = (claims: ReadonlyMap<string, CopyClaim>, failed: Failure | null) => {
+      claimsDrawn.current = failed === null ? claims : null
+      setWanted(claims)
+      setOrdersFailure(failed)
+      setOrdersBusy(false)
+    }
     getOrders()
       .then((payload) => {
-        if (live) setWanted(wantedOf(payload))
+        if (live) settle(claimsBySku(payload.orders), null)
       })
-      .catch(() => {
-        // Deliberately nothing.
+      .catch((err: unknown) => {
+        const why = describeFailure(err)
+        if (live && why.code !== 'aborted') settle(NOBODY, why)
       })
     return () => {
       live = false
     }
-  }, [reloads])
+  }, [reloads, ordersAsked])
+  /* THE RETURN READ of the orders, beside the copies' own (`changedElsewhere.tsx`, D313): without it a copy that an
+     order fetched elsewhere wants reads as free. */
+  useChangedElsewhere(async () => {
+    const held = claimsDrawn.current
+    if (held === null) return null
+    const fresh = claimsBySku((await getOrders()).orders)
+    if (claimsDrawn.current !== held || JSON.stringify([...fresh]) === JSON.stringify([...held])) return null
+    return () => {
+      if (claimsDrawn.current !== held) return
+      claimsDrawn.current = fresh
+      setWanted(fresh)
+    }
+  })
+  const askOrders = useCallback(() => {
+    setOrdersBusy(true)
+    setOrdersAsked((n) => n + 1)
+  }, [])
+  const ordersUnread = useMemo(
+    () => (ordersFailure === null ? null : { failure: ordersFailure, busy: ordersBusy, onRetry: askOrders }),
+    [ordersFailure, ordersBusy, askOrders],
+  )
 
   /* Escape closes the retire panel. */
   useScreenKeys(
@@ -763,6 +808,8 @@ function InventoryWalk({
     [busyKey, remember, holdRank, selected],
   )
 
+  const doRetire = useCallback((copy: SearchCopy, reason: RetireReason) => (lineBusy() ? Promise.resolve() : inLine('retirement', () => retireNow(copy, reason)).done), [inLine, retireNow, lineBusy])
+
   /* D83's third door, for one copy (UX-244). UN-14 (`docs/specs/undo.md` §11.1, D28/D57
    * amended 2026-09-25): the move gets the same fast path a sale does — `remember` folds it
    * into the SAME receipt list, so `U` and the toast's own Undo reach whichever write, sale,
@@ -771,12 +818,8 @@ function InventoryWalk({
    * and nothing else in either box moves.
    *
    * THE OWNER'S RULING, NO AUTO DEFAULT (D300): the section is the
-   * caller's own pick, never omitted. A stale pick — the section closed, filled, or the
-   * server refusing an old caller's silence outright with `section_required` — is not a
-   * generic failure: the dialog stays open, on the same box, with one plain sentence and a
-   * fresh section list rather than a toast the owner has to reopen the whole flow to answer. */
-  const doRetire = useCallback((copy: SearchCopy, reason: RetireReason) => (lineBusy() ? Promise.resolve() : inLine('retirement', () => retireNow(copy, reason)).done), [inLine, retireNow, lineBusy])
-
+   * caller's own pick, never omitted. A refusal wrote nothing, so the dialog stays open with
+   * one plain sentence that says why and what to press (`moveRefusal`). */
   const moveNow = useCallback(
     async (copy: SearchCopy, toBox: number, section: MoveSection, sectionLabel: string) => {
       if (busyKey !== null) return
@@ -786,7 +829,6 @@ function InventoryWalk({
       const div = origin?.sections_detail.find((detail) => detail.section === copy.place.section)?.div
       const aim = div && origin?.layout_token ? { div, layoutToken: origin.layout_token } : null
       setMoveRefused(null)
-      setMoveTrouble(null)
       try {
         const result = await afterWrite(async () => {
           try {
@@ -818,18 +860,8 @@ function InventoryWalk({
           },
         })
       } catch (err) {
-        const code = refusalCode(err)
-        if (code === 'section_gone' || code === 'section_required' || code === 'layout_token_required') {
-          /* F2 — THE SENTENCE NAMES WHAT THE OWNER SAW, NEVER A DIVIDER KEY (D196). The
-           * server's own words go behind "What the server said" instead. `layout_token_required`
-           * should never fire from this screen (the token always rides beside `section`), but
-           * it gets the same re-read rather than a bare toast if a race ever produces it. */
-          setMoveRefused(
-            code === 'section_gone'
-              ? `${sectionLabel} is gone. Read the box again and choose a section.`
-              : 'Choose a section — there is no default place inside the box.',
-          )
-          setMoveTrouble(describeFailure(err))
+        if (!gotNoAnswer(err) && movingRef.current?.key === copy.key) {
+          setMoveRefused(moveRefusal(describeFailure(err), sectionLabel))
           return
         }
         reportWrite(err, copy, selected?.card.name ?? null, unconfirmedCopyMove)
@@ -941,10 +973,11 @@ function InventoryWalk({
       const row = document.querySelector('.inventory-detail .card-locations-rows [aria-current="true"]')
       if (!(row instanceof HTMLElement)) return
       showRow.current = null
-      /* The panel's own list scrolls first. Then the page moves only for a row that is still cut. A list that scrolls snaps
-         to its rows and may leave up to a quarter of one outside a short window, and that moves nothing. Where the list has
-         no scroll of its own, as at 820 wide, the page holds the rows, and any cut may hide the row's Move button. */
-      scrollWithin(row, row.closest<HTMLElement>('.inventory-detail'), 'nearest')
+      /* The panel's own list scrolls first, with the row at its head: a list that scrolls snaps to row heads, so any other
+         place is pulled to a neighbor's head and can cut this row. Then the page moves only for a row that is still cut by
+         more than a quarter. Where the list has no scroll of its own, as at 820 wide, the page holds the rows, and any cut
+         may hide the row's Move button. */
+      scrollWithin(row, row.closest<HTMLElement>('.inventory-detail'), 'start')
       const list = row.closest<HTMLElement>('.card-locations-rows')
       const listScrolls = list !== null && list.scrollHeight > list.clientHeight + 1
       const at = row.getBoundingClientRect()
@@ -1223,6 +1256,7 @@ function InventoryWalk({
           layouts={layouts}
           listings={listings}
           wanted={wanted}
+          ordersUnread={ordersUnread}
           reloadToken={reloads}
           busyKey={busyKey}
           soldKeys={soldKeys}
@@ -1269,9 +1303,10 @@ function InventoryWalk({
       className="inventory"
     >
       {view === 'sets' ? (
-        <InventorySets reloadToken={reloads} />
+        <InventorySets reloadToken={reloads} wanted={wanted} ordersUnread={ordersUnread} />
       ) : (
       <BoxBrowse
+        wanted={wanted}
         detail={detail}
         figures={figures}
         figuresPending={figures === null && heroPending}
@@ -1306,12 +1341,11 @@ function InventoryWalk({
           boxes={boxRecords}
           busy={busyKey !== null}
           refused={moveRefused}
-          refusedDetail={moveTrouble}
+          onPicked={() => setMoveRefused(null)}
           onMove={(toBox, section, sectionLabel) => void doMove(moving, toBox, section, sectionLabel)}
           onCancel={() => {
             setMoving(null)
             setMoveRefused(null)
-            setMoveTrouble(null)
           }}
         />
       )}
@@ -1335,6 +1369,7 @@ function CopiesPanel({
   layouts,
   listings,
   wanted,
+  ordersUnread,
   reloadToken,
   busyKey,
   soldKeys,
@@ -1351,7 +1386,8 @@ function CopiesPanel({
   row: Row
   layouts: ReadonlyMap<number, readonly SectionDetail[]>
   listings: Readonly<Record<string, Listing>>
-  wanted: ReadonlyMap<string, Wanted>
+  wanted: ReadonlyMap<string, CopyClaim>
+  ordersUnread: OrdersUnread | null
   reloadToken: number
   busyKey: string | null
   soldKeys: ReadonlySet<string>
@@ -1366,7 +1402,7 @@ function CopiesPanel({
   hideSold: boolean
   frozen: FrozenRank
 }) {
-  const { query, setQuery, results, loading, failure, reload, reread } = useSearch()
+  const { setQuery, results, loading, failure, reload, reread } = useSearch()
   useChangedElsewhere(reread)
   /* THE GLINT GATE: this card is in the top tenth of the store by market price. The cutoff is the
      server's (`held_market_cutoff` on the pricing read), so nothing here ranks anything. */
@@ -1380,11 +1416,16 @@ function CopiesPanel({
 
   /* Re-ask on a write, and never on the first render. */
   const seen = useRef(reloadToken)
+  /* The card's record as a write found it. The write outdates it until the box read answers with another: a correction
+     moves the card to another SKU, so a search by the old one rightly does not return it. */
+  const [beforeWrite, setBeforeWrite] = useState<Row['card'] | null>(null)
   useEffect(() => {
     if (seen.current === reloadToken) return
     seen.current = reloadToken
+    setBeforeWrite(row.card)
     reload()
-  }, [reloadToken, reload])
+  }, [reloadToken, reload, row.card])
+  const outdated = beforeWrite === row.card
 
   /* Matched by key, not by SKU: this row's own store key is in exactly one group. */
   const group = useMemo(
@@ -1417,7 +1458,7 @@ function CopiesPanel({
   useEffect(() => {
     if (loading) askedFor.current = handle
   }, [loading, handle])
-  const gaveUp = !loading && askedFor.current === handle
+  const gaveUp = !outdated && !loading && askedFor.current === handle
 
   /* The copy the walk is pointing at, as the search knows it — or the lone copy when the
      search cannot reach it. */
@@ -1449,7 +1490,7 @@ function CopiesPanel({
     onGroup(bandGroup)
   }, [bandGroup, onGroup])
 
-  const bandPending = handle !== null && group === null && !gaveUp && (loading || !settled)
+  const bandPending = handle !== null && group === null && !gaveUp && (outdated || loading || !settled)
   /* A LAYOUT EFFECT, SO THE PARENT'S FRAME HOLDS THE COLUMN FROM THE FIRST PAINT. A passive effect
      reports this after the card has painted without its figures column, and the column then adds
      itself and moves the photograph (D313). */
@@ -1458,16 +1499,17 @@ function CopiesPanel({
   }, [bandPending, onPending])
 
   /* THE UNANSWERED SEARCH'S WARNING GOES TO THE FIGURES SLOT, which is reserved for it (D313). The copies
-     slot keeps the card's own copy, which is still true. */
-  /* A search a full disk or a damaged store failed is named by the failure notice, so no second notice is drawn. */
-  const unanswered = group === null && gaveUp && (failure === null || storeFaultSentence(failure) === null)
+     slot keeps the card's own copy, which is still true. A search that failed says so itself, beside the copies. */
+  const unanswered = group === null && gaveUp && failure === null
   useLayoutEffect(() => {
     onNote(
       unanswered ? (
-        <Notice tone="warn" title="The search did not return this card's own row." code={`key ${row.key}, query ${query}`} detail="That should not happen; a reload usually settles it." />
+        <Notice tone="warn" title="The search did not return this card's own row.">
+          Reload the page. That usually settles it.
+        </Notice>
       ) : null,
     )
-  }, [unanswered, row.key, query, onNote])
+  }, [unanswered, onNote])
 
   if (handle === null) {
     return (
@@ -1483,6 +1525,7 @@ function CopiesPanel({
             /* No SKU, so no listing record and nothing to be the age OF. */
             listedAt={null}
             claims={wanted}
+            ordersUnread={ordersUnread}
             /* NO `onGoTo`, and that is D45 rather than an omission: the only copy in this group
                is the one the walk is standing on, and a walk-to on it goes nowhere. */
             onSell={onSell}
@@ -1504,9 +1547,14 @@ function CopiesPanel({
     )
   }
 
+  /* A search that failed or never answered leaves the list inert, so the orders press is drawn above it. */
+  const stuck = group === null && (gaveUp || failure !== null)
+  const ordersAbove = stuck && row.card.sku !== null ? ordersUnread : null
+
   return (
     <section className="inventory-copies">
-      {failure === null ? null : <Notice tone={failureTone(failure)} title={failure.message} code={failure.code} />}
+      {failure === null ? null : <FailureNotice failure={failure} title="The search did not answer." onRetry={reload} busy={loading} retryLabel="Try Again" />}
+      {ordersAbove === null ? null : <OrdersUnreadNotice unread={ordersAbove} compact />}
 
       {/* D313: a press changes what is on screen, never where the rest of it is. A re-read
           after `Mark sold` (`doSell`'s `afterWrite`) keeps `group` standing from the old
@@ -1554,6 +1602,7 @@ function CopiesPanel({
             glint={glint}
             listedAt={group === null || shown.group.sku === null ? null : figureWrittenAt(listings[shown.group.sku])}
             claims={wanted}
+            ordersUnread={ordersAbove === null ? ordersUnread : null}
             onGoTo={group === null ? undefined : onGoTo}
             onSell={onSell}
             busyKey={busyKey}
@@ -1763,18 +1812,17 @@ function MovePanel({
   boxes,
   busy,
   refused,
-  refusedDetail,
+  onPicked,
   onMove,
   onCancel,
 }: {
   copy: SearchCopy
   boxes: readonly BoxRecord[]
   busy: boolean
-  /** A stale-section refusal's plain sentence (`section_gone`, `section_required`), or null. */
-  refused: string | null
-  /** F2 — the server's own words, behind "What the server said" rather than in the sentence
-   *  above (D196: no divider key on screen). */
-  refusedDetail: Failure | null
+  /** Why the last Move did not happen, or null. */
+  refused: MoveRefusal | null
+  /** A section was picked, which answers the refusal on screen. */
+  onPicked: () => void
   onMove: (toBox: number, section: MoveSection, sectionLabel: string) => void
   onCancel: () => void
 }) {
@@ -1800,15 +1848,19 @@ function MovePanel({
    * checked while the state is still non-null. Move must read as disabled exactly when
    * nothing is visibly checked, and never without the token the write now requires. */
   const sectionStillThere = pickedSection !== null && layoutToken !== null
-  /* N1 — A STALE-SECTION REFUSAL CLEARS THE PICK ONCE, ON ITS OWN ARRIVAL, NEVER ON EVERY
-   * RENDER WHILE ITS SENTENCE STAYS ON SCREEN. `refusedDetail` is a fresh object each real
-   * failure (`describeFailure(err)`), so this fires exactly once per refusal — keying it on
-   * `refused` (a plain string the owner's own next pick never changes) kept re-firing on
-   * the SAME dependency value and wiping every re-pick the instant it landed, because the
-   * OR below never itself went false while the sentence stood. */
+  /* A refusal that a fresh pick answers clears the pick once, on its own arrival: `refused` is a new object each
+   * time the server refuses, so a re-pick is never wiped. */
   useEffect(() => {
-    if (refusedDetail !== null) setSection((held) => (held === null ? held : null))
-  }, [refusedDetail])
+    if (refused?.kind === 'pick') setSection(null)
+  }, [refused])
+  /* The section list keeps the height it had when the refusal came, so a shorter fresh read does not shrink the
+   * dialog under the pointer. */
+  const sectionsRef = useRef<HTMLDivElement>(null)
+  const [heldHeight, setHeldHeight] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    if (refused !== null) setHeldHeight(sectionsRef.current?.offsetHeight ?? null)
+  }, [refused])
+  const final = refused?.kind === 'final'
   /* (a) THE SECOND, INDEPENDENT NET: a pick can also go stale with no refusal at all, from
    * an ambient `boxes` refresh while the dialog sat open (another device's S or U). */
   useEffect(() => {
@@ -1821,47 +1873,65 @@ function MovePanel({
         <h2 className="inv-dialog-title">Which box, and which section, does this copy go to?</h2>
       </div>
       <div className="inv-dialog-body">
-        <p className="bn-muted">It goes to the end of the section you pick. No other card changes box.</p>
-        {others.length === 0 ? (
-          <Notice tone="info" title="There is no other open box." />
-        ) : (
-          <Select
-            label="Box"
-            value={to}
-            placeholder="Choose a box"
-            options={others.map((record) => ({ value: String(record.box), label: record.name ?? UNNAMED_BOX }))}
-            onChange={(next) => {
-              setTo(next)
-              setSection(null)
-            }}
-          />
-        )}
+        <div className="inventory-refused" data-refused={refused === null ? undefined : 'true'}>
+          <div className="inventory-refused-held" inert={refused !== null}>
+            <p className="bn-muted">It goes to the end of the section you pick. No other card changes box.</p>
+            {others.length === 0 ? (
+              <Notice tone="info" title="There is no other open box." />
+            ) : (
+              <Select
+                label="Box"
+                value={to}
+                placeholder="Choose a box"
+                options={others.map((record) => ({ value: String(record.box), label: record.name ?? UNNAMED_BOX }))}
+                onChange={(next) => {
+                  setTo(next)
+                  setSection(null)
+                  setHeldHeight(null)
+                }}
+              />
+            )}
+          </div>
+          {refused === null ? null : (
+            <Notice tone="warn" title={refused.said} detail={refused.failure.message} code={refused.failure.code} />
+          )}
+        </div>
         {target === null ? null : targetSections.length === 0 || layoutToken === null ? (
-          <Notice tone="warn" title="Its sections could not be drawn. Read the box again and choose a section." />
+          <Notice tone="warn" title="That box has no sections to draw. Press Cancel, then fix that box under Manage." />
         ) : (
-          <SectionPicker sections={targetSections} value={section} onChange={setSection} />
-        )}
-        {refused === null ? null : (
-          <Notice tone="warn" title={refused} detail={refusedDetail?.message} code={refusedDetail?.code} />
+          <div ref={sectionsRef} style={heldHeight === null ? undefined : { minBlockSize: heldHeight }} inert={final}>
+            <SectionPicker
+              sections={targetSections}
+              value={section}
+              disabled={final}
+              onChange={(div) => {
+                setSection(div)
+                onPicked()
+              }}
+            />
+          </div>
         )}
       </div>
       <div className="inv-dialog-foot">
         <Button variant="ghost" onClick={onCancel} data-autofocus="">
           Cancel
         </Button>
-        <Button
-          variant="primary"
-          icon="package"
-          busy={busy}
-          disabled={to === null || !sectionStillThere}
-          onClick={() => {
-            if (to === null || pickedSection === null || layoutToken === null) return
-            const label = `Section ${pickedSection.section}${pickedSection.name ? ` (${pickedSection.name})` : ''}`
-            onMove(Number(to), { div: pickedSection.div, layoutToken }, label)
-          }}
-        >
-          Move
-        </Button>
+        {/* With no other box no press can ever work, so none is drawn. */}
+        {others.length === 0 ? null : (
+          <Button
+            variant="primary"
+            icon="package"
+            busy={busy}
+            disabled={to === null || !sectionStillThere || final}
+            onClick={() => {
+              if (to === null || pickedSection === null || layoutToken === null) return
+              const label = `Section ${pickedSection.section}${pickedSection.name ? ` (${pickedSection.name})` : ''}`
+              onMove(Number(to), { div: pickedSection.div, layoutToken }, label)
+            }}
+          >
+            Move
+          </Button>
+        )}
       </div>
     </Overlay>
   )

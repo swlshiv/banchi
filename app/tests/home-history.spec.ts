@@ -1,6 +1,6 @@
 // Protects: Home's history ribbon is built from every card's capture time, not the three cards of the hero deck; the deck opens the card in the picture.
 // Governs: D121, D192, D172
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
 import { settleMotion } from './motionSettled'
@@ -75,4 +75,37 @@ test('Home deck opens the card in the picture, not the box', async ({ page }) =>
   await page.locator('a.home-deck').click()
   await expect(page).toHaveURL(/#\/inventory\?box=\d+&card=/)
   expect(new URL(page.url()).hash.split('card=')[1]).toBe(encodeURIComponent(front.cid))
+})
+
+/** Home over one sitting in box 2: three cards, and one card moved on to box 5. */
+async function openOneSitting(page: Page) {
+  const at = (second: number) => `2026-09-16T20:00:${String(second).padStart(2, '0')}Z`
+  await page.route(/\/inventory\/history$/, (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        cards: {
+          '2/1': { captured_at: at(0), box: 2, state: 'identified' },
+          '2/2': { captured_at: at(20), box: 2, state: 'identified' },
+          '2/3': { captured_at: at(40), box: 2, state: 'identified' },
+          // One card moved to box 5: the record it left and the record it became.
+          '2/4': { captured_at: at(50), box: 2, state: 'moved' },
+          '5/1': { captured_at: at(50), box: 5, state: 'identified' },
+        },
+      }),
+    }),
+  )
+  await page.goto('/#/')
+}
+
+test('the last sitting counts a moved card once', async ({ page }) => {
+  await openOneSitting(page)
+  await expect(page.locator('.home-foot-last'), 'four cards were captured').toContainText('4 cards')
+})
+
+test('the last sitting names its box as the screen does', async ({ page }) => {
+  await openOneSitting(page)
+  const last = page.locator('.home-foot-last')
+  await expect(last, 'the box by its name').toContainText('SV commons')
+  await expect(last).not.toContainText('Box 2')
 })

@@ -1579,8 +1579,9 @@ def _refuse_unmoved_photos(inventory: "master.Inventory") -> None:
             HTTPStatus.CONFLICT,
             "photos_not_moved",
             "Some photographs are still filed by box and card number, so removing or moving "
-            "a card would give cards the wrong photograph. Run banchi cards photos --write in "
-            "Terminal and follow what it says, then try again. Nothing was changed.",
+            "a card would give cards the wrong photograph. Run ./banchi cards photos --write in "
+            "Terminal, in the app's folder, and follow what it says, then try again. Nothing was "
+            "changed.",
         )
 
 
@@ -4038,6 +4039,7 @@ def do_inventory_copies(
     # THE BOX SET IS DERIVED FROM THE SCAN ABOVE, NEVER FROM THE REQUEST — see the
     # docstring's "why this is safe" paragraph.
     places = _Places.for_keys(inventory, keys)
+    snapshot.skus.entries.load(skus)  # every SKU row's name in one keyed read
 
     cards: dict = {}
     for key in matched:
@@ -4046,8 +4048,10 @@ def do_inventory_copies(
             continue
         row = _decorate_card(asdict(card), places)  # no listing facts: read budget
         # THE STOCK IMAGE (D301), for EVERY card (the walk's thumbnails), never only a reclaimed one.
+        sku_row = snapshot.skus.entries.get(str(card.sku).strip())
         row["image_url"] = pipeline_routes.stock_image_url(
-            images, card.game, card.set_name, card.number, display_number=row.get("number_display")
+            images, card.game, card.set_name, card.number, display_number=row.get("number_display"),
+            product_name=None if sku_row is None else sku_row.product_name,
         )
         cards[key] = row
 
@@ -8344,6 +8348,22 @@ def _game_lookup(card) -> Tuple[str, dict]:
     return catalog_game, games.get(catalog_game)
 
 
+#: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
+#: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own. It names the
+#: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's date and not
+#: its name, so the date is what to pick by. It names the Match step, because the button is inside it and a matched
+#: run keeps it shut.
+def _sku_unknown_remedy(cards: int = 1) -> str:
+    whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
+    return (
+        f"On Review, open Past Runs, pick the run with the date in {whose} run name, open Match, press Fetch from "
+        f"TCGplayer, then try again. {holder} Details on Inventory name its run."
+    )
+
+
+SKU_UNKNOWN_SENTENCE = f"That listing is in no export on this Mac. Nothing was written. {_sku_unknown_remedy()}"
+
+
 def _row_for_bind(snapshot, sku: str) -> "SkuRow":  # noqa: F821 - store.skus.SkuRow, duck-typed
     """The `skus` table's own row for `sku`, or the refusal identity-follows-sku.md §3.2's
     review round names for a SKU the table does not (yet) hold.
@@ -8365,7 +8385,7 @@ def _row_for_bind(snapshot, sku: str) -> "SkuRow":  # noqa: F821 - store.skus.Sk
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "sku_unknown",
-            f"{sku} is not in the SKU list yet. Fetch this game's export or the live export, then try again.",
+            SKU_UNKNOWN_SENTENCE,
         )
     return row
 
@@ -8516,7 +8536,7 @@ def _bind_identity(
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "sku_unknown",
-            f"{sku} is not in the SKU list yet. Fetch this game's export or the live export, then try again.",
+            SKU_UNKNOWN_SENTENCE,
         ) from exc
     except master.GameMismatch as exc:
         raise BadRequest(HTTPStatus.CONFLICT, "game_mismatch", str(exc)) from exc
@@ -8593,6 +8613,14 @@ def do_review_catalog(box: int, index: int, query: str) -> dict:
             "truncated": False,
         }
     matches = _catalog_matches(catalog, game, term, card)
+    if not matches and not query.strip() and card.sku:
+        # A read can write a name the export writes otherwise ("Volibear, Freijord"), and the Correct panel of a card
+        # with a listing must not open empty: the first word is searched in its place. A card with no listing gets no
+        # looser match, because Review draws its rows under the digit keys as matched on what was read.
+        first = (term.split() or [""])[0].strip(",.;:")
+        wider = _catalog_matches(catalog, game, first, card) if first else []
+        if wider:
+            term, matches = first, wider
     return {
         "box": box,
         "index": index,
@@ -9183,6 +9211,8 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
             # it as present-or-null and never for its contents: both members are legitimately
             # null for a card that had no answer before this one, which is most of them.
             "restores_to": None if held else restores_to,
+            # The name Inventory holds now, so a later notice names what its search finds.
+            "name": _card_name(snapshot.inventory, int(box), int(index)),
             # Reported the way undo reports what it removed, and for the same reason: a
             # write says what it touched. Both true is the entry-in-both-queues case, which
             # is worth seeing rather than smoothing over — and it is the case the client
@@ -9343,6 +9373,8 @@ def do_review_stand_down(box: int, index: int, payload: dict) -> dict:
             # no listing hold can stand on it. Stated as a field anyway so one client shape reads
             # this route and the answer route alike.
             "reversible": True,
+            # The name Inventory holds for the card, which the photo's read may not be.
+            "name": _card_name(snapshot.inventory, int(box), int(index)),
         }
 
 
@@ -10501,7 +10533,8 @@ def do_review_group_answer(payload: dict) -> dict:
                              qualified when the screen drew it; the store has moved past
                              that screen. Every failing position is named WITH ITS OWN CODE
                              in the message, so one 409 still reports per position. Reload
-                             and re-filter.
+                             and re-filter. `data.stale` says whether a reload can help: it
+                             is false where every refusal is a listing in no export.
       group_listing_disputed  identity-follows-sku.md §8.1, review round: one or more
                              members are `listing_disputed` entries. The card is already
                              HELD and the same chosen sku means "confirm" or "correct"
@@ -10606,6 +10639,8 @@ def do_review_group_answer(payload: dict) -> dict:
             # `place_within_box` would fall back to "card <index>", the raw store index. Such
             # cards are counted per box and said plainly instead.
             absent: Dict[int, int] = {}
+            # A listing in no export is said once for all its cards: a reload does not bring it.
+            unlisted: List[str] = []
             for key, exc in refused:
                 box, index = positions[key]
                 if box not in views:
@@ -10614,22 +10649,31 @@ def do_review_group_answer(payload: dict) -> dict:
                 if index not in (view.occupied or ()) and index not in (view.departed or ()):
                     absent[box] = absent.get(box, 0) + 1
                     continue
+                if exc.code == "sku_unknown":
+                    # With its box: a group can span boxes, and this sentence stands apart from the others.
+                    unlisted.append(join.said_place(snapshot.inventory, box, index))
+                    continue
                 # A refusal that already names the card's place is said once, as it stands.
                 placed = join.said_place(snapshot.inventory, box, index) in str(exc)
                 named_parts.append(str(exc) if placed else f"{join.place_within_box(view, box, index)}: {exc}")
             for box, count in sorted(absent.items()):
                 named_parts.append(
                     f"{count} of the cards you named {'is' if count == 1 else 'are'} not in "
-                    f"{join.said_place(snapshot.inventory, box)}"
+                    f"{join.said_place(snapshot.inventory, box)}."
                 )
-            named = "; ".join(named_parts)
-            raise BadRequest(
-                HTTPStatus.CONFLICT,
-                "group_entry_refused",
-                f"{len(refused)} of {len(parsed)} cards refused, so the whole group is "
-                f"refused and nothing was written. Reload the queue and filter again — "
-                f"the store has moved past the screen that drew this group. {named}",
-            )
+            said = [f"{len(refused)} of {len(parsed)} cards refused, so the whole group is refused and nothing was written."]
+            if named_parts:
+                said.append(
+                    "Reload the queue and filter again — the store has moved past the screen that drew this group. "
+                    + "; ".join(named_parts)
+                )
+            if unlisted:
+                noun = "The listing" if len(unlisted) == 1 else "The listings"
+                verb = "is" if len(unlisted) == 1 else "are"
+                said.append(
+                    f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {_sku_unknown_remedy(len(unlisted))}"
+                )
+            raise BadRequest(HTTPStatus.CONFLICT, "group_entry_refused", " ".join(said), data={"stale": bool(named_parts)})
 
         # §8.1, review round: A `listing_disputed` ENTRY IS NEVER A GROUP MEMBER. The
         # SAME sku answered on two such entries can mean "confirm" on one and "correct"
@@ -10751,6 +10795,7 @@ def do_review_group_answer(payload: dict) -> dict:
                     "restores_to": restores_to,
                     "review_cleared": cleared[queues.MAIN],
                     "parked_cleared": cleared[queues.PARKED],
+                    "name": _card_name(snapshot.inventory, int(target["box"]), int(target["index"])),
                 }
             )
 
@@ -11069,9 +11114,8 @@ def _sell(
                 # log will not parse" are one refusal and two repairs, and the second one
                 # is a file to go and fix.
                 f"{join.said_place(snapshot.inventory, box, index)} is sold, but {origin_unknown}, so there is no "
-                f"state to put back. Set it by hand rather than letting this guess — a "
-                f"card restored to the wrong state is a listing that disagrees with "
-                f"TCGplayer.",
+                f"state to put back. Nothing was changed: a card restored to the wrong "
+                f"state is a listing that disagrees with TCGplayer.",
             )
         restored = previous
     else:
@@ -11410,9 +11454,8 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
                     # and the second one is a file to go and fix. `sold_origin_unknown`'s
                     # twin, for the twin operation.
                     f"{join.said_place(snapshot.inventory, box, index)} is retired, but {origin_unknown}, so there "
-                    f"is no state to put back. Set it by hand rather than letting this "
-                    f"guess — a card restored to the wrong state is a listing that "
-                    f"disagrees with TCGplayer.",
+                    f"is no state to put back. Nothing was changed: a card restored to "
+                    f"the wrong state is a listing that disagrees with TCGplayer.",
                 )
             # Checked for the reason `do_mark_sold` checks it: a silent no-op reported as a
             # success is v1 bug 5's exact shape.
@@ -11479,6 +11522,7 @@ def do_retire(box: int, index: int, payload: dict) -> dict:
             # null after a reversal. The history line is where a reversed retirement's
             # reason survives.
             "reason": card.retire_reason,
+            "name": _card_name(snapshot.inventory, int(box), int(index)),
             "card": _card_row(snapshot.inventory, box, index, card, snapshot.skus),
         }
 
@@ -12542,18 +12586,21 @@ def do_skus_photos(
     return {"photos": out, "stock_photos": stock, "pending": pending}
 
 
-def _group_image(images, copies) -> Optional[str]:
+def _group_image(images, copies, sku_rows, sku: str) -> Optional[str]:
     """`image_url` for one SKU group (D301): only a group holding a reclaimed copy resolves, so an
     ordinary search never wakes the catalog refresh. Keyed on `set_name`, never the operator's
-    `set_hint`, which narrows a search and does not identify a card."""
+    `set_hint`, which narrows a search and does not identify a card. The SKU row's name picks the
+    printing where two products share the number."""
     if not any(card.photo_reclaimed_at for card in copies):
         return None
+    sku_row = sku_rows.get(sku)
     return pipeline_routes.stock_image_url(
         images,
         _agreed(card.game for card in copies),
         _agreed(card.set_name for card in copies),
         _agreed(card.number for card in copies),
         _agreed(_number_display(card) for card in copies),
+        product_name=None if sku_row is None else sku_row.product_name,
     )
 
 
@@ -12608,7 +12655,8 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
     # length first let the 200-character cap be typed around with one repeated character.
     text = _require_query(query)
 
-    inventory = Store().read().inventory
+    snapshot = Store().read()
+    inventory = snapshot.inventory
     places = _Places(inventory)
 
     match_expr = _fts_query(text)
@@ -12828,7 +12876,7 @@ def do_search(query: str, images: Optional["stockimages.StockImages"] = None) ->
                 # compared for equality against another group's.
                 "rank": rank,
                 # D301: the hotlinked stock photo, for a card whose own photograph was reclaimed.
-                "image_url": _group_image(images, copies),
+                "image_url": _group_image(images, copies, snapshot.skus.entries, sku),
             }
         )
 
@@ -16624,11 +16672,19 @@ def do_order_line_kind(payload: dict) -> dict:
 # ------------------------------------------------------------------------------- handler
 
 
+#: The closing words of an aim refusal. The reply names them in `data.remedy`, so a screen that draws its own reload
+#: control finds them in the sentence and keeps no copy.
+AIM_REMEDY = "Reload the page and pick the card again."
+#: The words of an aim refusal that point at the screen, named in `data.on_screen`: a screen that shows none of the
+#: refused cards, as an Undo's does, says "now" in their place.
+AIM_ON_SCREEN = "than the one on your screen"
+
+
 def _aim_refusal(exc: "master.AimRefused") -> Tuple[HTTPStatus, str, str]:
     """An aim refusal as (status, code, sentence). Nothing was written: the store raised
     inside the write, so the whole of it rolled back. The place is read afresh, because the
     write's own connection is closed."""
-    again = "Nothing was changed. Reload the page and pick the card again."
+    again = f"Nothing was changed. {AIM_REMEDY}"
     if isinstance(exc, master.CidRequired):
         return (
             HTTPStatus.BAD_REQUEST,
@@ -16653,7 +16709,7 @@ def _aim_refusal(exc: "master.AimRefused") -> Tuple[HTTPStatus, str, str]:
     return (
         HTTPStatus.CONFLICT,
         "card_changed",
-        f"{place} holds a different card than the one on your screen. {again}",
+        f"{place} holds a different card {AIM_ON_SCREEN}. {again}",
     )
 
 
@@ -17192,7 +17248,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # THE AIM (`master.Inventory.aimed_card`), mapped here and nowhere else. Ahead of
         # `CardNotFound`, which `NoCardThere` also is.
         except master.AimRefused as exc:
-            self._fail(*_aim_refusal(exc))
+            self._fail(*_aim_refusal(exc), data={"remedy": AIM_REMEDY, "on_screen": AIM_ON_SCREEN})
         except master.CardNotFound as exc:
             self._fail(HTTPStatus.NOT_FOUND, "card_not_found", str(exc))
         except master.CardDeparted as exc:
@@ -17533,7 +17589,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
                     pipeline_routes.do_pipeline_sets(images=pipeline_routes.STOCK_IMAGES),
                 )
             if path == "/pipeline/price-now":
-                # NAMED SKUs, THE ARCHIVE FIRST AND `readings` AS ITS FALLBACK
+                # NAMED SKUs, THE NEWER OF THE ARCHIVE AND THE `readings` ROW
                 # (D219, D189) — `#/revenue`'s sold-cards comparison
                 # (D225) over a SKU that has long since left the store, which
                 # `/pipeline/value`'s on-hand filter would silently drop, and which

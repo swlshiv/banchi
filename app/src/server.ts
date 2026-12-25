@@ -373,6 +373,12 @@ export function unconfirmedLine(said: Unconfirmed): string {
   return `${said.title}. ${said.body}`
 }
 
+/** A Move whose section closed or filled. Both Move dialogs read the boxes again, so the next step is another pick.
+ *  `section` is the label the person saw, never a divider key. */
+export function sectionGoneLine(section: string): string {
+  return `${section} is gone. Choose another, then press Move.`
+}
+
 /** THE WRITE ON A NAMED COPY, WHERE THE ROW HAS ONE BUTTON FOR IT (a sale, an undo, a retirement, a move). The body names the card and
  *  its place (after a committed sale the selection has moved to the next copy, so "this copy" would point at the wrong card), the
  *  control to press again if it is still on its row, and what a second press says if the write went through. `place` is already said
@@ -3803,7 +3809,7 @@ export async function getPriceTrends(run: string, skus: string[] = []): Promise<
 }
 
 /** One SKU's answer from `getSoldPrices` — a market figure as text, when it dates from as a
- *  Unix second, and which table answered. `source: 'archive'` is a `price_history` `month`
+ *  Unix second, and which table answered. `source: 'archive'` is a `price_history`
  *  bucket (D219), its own calendar day as `at`; `source: 'live'` is a
  *  `readings` (D189) row, its own fetch/join moment as `at`. The two ages mean different
  *  things and neither is converted into the other. */
@@ -3815,7 +3821,7 @@ export type SoldPriceEntry = { market: string; at: number; source: 'archive' | '
 export type SoldPricesLookup = Record<string, SoldPriceEntry>
 
 /**
- * Named SKUs, the price-history archive first and the `readings` table as its fallback —
+ * Named SKUs, the newer of the price-history archive and the `readings` table for each —
  * `#/revenue`'s "then against now" over a SKU that may well have LEFT inventory the day it
  * sold, which `getValuePage`'s on-hand filter would never carry, and which `readings` alone
  * answered for under 1% of the owner's real gross and NONE of the sealed product that is
