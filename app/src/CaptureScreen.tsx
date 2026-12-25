@@ -3172,7 +3172,6 @@ export function CaptureScreen() {
         owedSRef.current = null
         setLanded(null)
         setKept(null)
-        setDoneHeld(null)
       }
       // Not while a photo is being taken or is still saving: its card may be bound for that last section.
       const left =
@@ -7195,7 +7194,6 @@ export function CaptureScreen() {
                     const chain = landed !== null && landed.box === box ? landed : null
                     const taken = owed ?? (chain !== null && landedOlds.length > 0 ? { olds: landedOlds, from: chain.from } : null)
                     if (taken !== null && box !== null) {
-                      setDoneHeld(null)
                       // The first S any of them is from before: one already kept, else the oldest that landed.
                       const to = keptHere?.to ?? (chain === null ? null : oldestLanded(chain).to)
                       const passedOn = hereIn(missedNow).slice(taken.olds.length)
