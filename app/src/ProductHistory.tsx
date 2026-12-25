@@ -688,7 +688,7 @@ function RealizedSection({ sku, saidAbove }: { readonly sku: string; readonly sa
       {payload.rows.length === 0 ? (
         <p className="producthistory-note">
           {payload.no_saved_market === true ? (
-            'There is no saved market for this card yet, so your sales are not compared.'
+            'No saved market for this card yet, so sales are not compared.'
           ) : (
             <>
               No sale of this exact condition and finish is in {payload.file}.

@@ -10,7 +10,7 @@
    its own, so no tile moves when it arrives. */
 .sets-bar { display: flex; align-items: stretch; gap: var(--bn-4); }
 .sets-bar > .sets-controls { flex: 0 1 22rem; min-width: 0; width: 22rem; }
-.sets-said { flex: 1 1 0; min-width: 0; max-width: 30rem; contain: size; container-type: inline-size; display: flex; flex-direction: column; }
+.sets-said { flex: 1 1 0; min-width: 0; max-width: 36rem; contain: size; container-type: inline-size; display: flex; flex-direction: column; }
 .sets-said > .bn-notice { padding-block: var(--bn-1); }
 /* A full disk or a damaged store says what to do, and only those two draw a body. The sentence stands beside the press,
    on tight lines, so it stays in the bar. "What the server said" would repeat it there, so it is not drawn. */

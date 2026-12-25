@@ -241,6 +241,9 @@ export type CardSummary = {
    *  reads this field instead so that one shape answers the question. */
   created: boolean
 
+  /** A claim correction only: 1 where it took the card off its listing. */
+  unbound?: number
+
   /** A FILESYSTEM PATH ON THE MAC, not a URL. A browser cannot load it. Use
    *  `server.photoUrl(box, index, cid)` to display the photo — that is D6's route and the
    *  reason it exists. */
@@ -608,7 +611,7 @@ export type InventoryCard = {
    *  Optional, `types.ts`'s own standing rule for a server decoration: a server that
    *  predates this, or a route that omits it (`GET /inventory`, unscoped), sends no such
    *  key — read as `null`/`false`, never a third state. */
-  listing?: { name: string; number: string | null; printed_total: string | null; printing?: string | null } | null
+  listing?: { name: string; number: string | null; printed_total: string | null; finish?: string | null } | null
   listing_differs?: boolean
   reading_differs?: boolean
 
@@ -859,6 +862,8 @@ export type BoxClaimResult = {
   skipped_terminal: number
   skipped: { index: number; state: string }[]
   sidecars_rewritten: number
+  /** How many cards the claim took off their listing, until a run matches them again. */
+  unbound?: number
 }
 
 /** What `POST /inventory/<box>/<index>/remove` answers — D10 ruling 1's mid-box delete with
@@ -4073,8 +4078,8 @@ export type WalkPlanTake = {
   set: string | null
   rarity: string | null
   condition: string | null
-  /** The printing `condition` names (`store/skus.py:split_condition`), or null for a plain one. */
-  printing?: string | null
+  /** The finish `condition` names (`store/skus.py:split_condition`), or null for a plain one. */
+  finish?: string | null
   wanted: number
   for: WalkPlanRef[]
   copies: WalkPlanCopy[]

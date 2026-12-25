@@ -770,8 +770,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         )}
         {failure === null && (mapUnread === null || unreadInReceipt) ? null : (
           <Answer>
-            {/* A refused Confirm leaves the layout open, so a failure outside it is the press that opens it. It stands
-                over the first box row, which it may tell the person to read, so it closes. */}
+            {/* A refused Confirm leaves the layout open, so a failure outside it is the press that opens it. It takes
+                a row above the first box, so it closes. */}
             {failure === null ? null : (
               <Answered
                 failure={failure}
@@ -1294,10 +1294,10 @@ function BoxRow({
   )
 }
 
-/** A REFUSAL ANSWERS THE PRESS WHERE IT WAS MADE, OVER THE PAGE, MOVING NOTHING (D313). It
- *  is positioned against the controls that were pressed, so it never takes a row of its own, and
- *  it scrolls itself into view so it cannot land off screen. `onRoom` hears its height, for a
- *  caller that keeps room under it inside the page. */
+/** A REFUSAL ANSWERS THE PRESS WHERE IT WAS MADE (D313). Under a receipt's presses it lies over the
+ *  page and moves nothing; under the toolbar it takes a row of its own, so it covers no box. It
+ *  scrolls itself into view so it cannot land off screen. `onRoom` hears its height, for a caller
+ *  that keeps room under it inside the page. */
 function Answer({ children, onRoom }: { readonly children: ReactNode; readonly onRoom?: (height: number) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -1361,7 +1361,8 @@ function MoveReceipt({
       style={{ '--shelf-answer-room': `${room}px` } as CSSProperties}
     >
       <h2 className="shelf-receipt-head">
-        {undone === null ? result.receipt.heading : `${undone === 'already' ? 'Already undone' : 'Put back'}. Nothing needs to move.`}
+        {/* The person may have carried the steps out before the Undo, and the steps are gone from the screen. */}
+        {undone === null ? result.receipt.heading : `${undone === 'already' ? 'Already undone' : 'Undone'}. If you moved any cards, put them back.`}
       </h2>
       {undone !== null ? null : (
         <>

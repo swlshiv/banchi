@@ -417,6 +417,15 @@ export function BoxOps({
   /* Every ticked card goes, gone or changed ones too: the server refuses the whole write for a card that is gone or
    * changed. A sold card keeps its `cid`, so Claims takes the write, skips that card and says so. */
   const picked = () => selection.map((index) => cardAim({ box: record.box, index, cid: ticks?.get(index) }))
+  /* The game shared by the cards a Claims write reaches, whose vocabulary its editor offers. Null where they differ,
+   * or name none, which leaves the registry's default. */
+  const reachedGames = new Set(
+    cards
+      .flatMap((section) => section.cards)
+      .filter((card) => (selection.length > 0 ? ticks?.has(card.index) === true : card.departed !== true))
+      .map((card) => card.game ?? null),
+  )
+  const sharedGame = reachedGames.size === 1 ? ([...reachedGames][0] ?? null) : null
   const picker =
     pool.length === 0 ? null : <CardPicker
         whole="Whole Box"
@@ -790,7 +799,7 @@ export function BoxOps({
                   </>
                 )
               }
-              game={null}
+              game={sharedGame}
               busy={busy}
               onApply={(patch) => void applyClaims(patch)}
               onCancel={closeEdit}
@@ -1115,7 +1124,9 @@ export function ClaimEditor({
   const [productList, setProductList] = useState<readonly ProductEntry[]>([])
   const [productGame, setProductGame] = useState<string | null>(null)
   const [armed, setArmed] = useState<readonly ClaimField[]>([])
-  const [pickedGame, setPickedGame] = useState<string | null>(game)
+  /* The person's own pick, else the game of the cards in scope, which moves as the scope does. */
+  const [chosenGame, setPickedGame] = useState<string | null>(null)
+  const pickedGame = chosenGame ?? game
   const [setHint, setSetHint] = useState('')
   const [variant, setVariant] = useState<readonly string[]>([])
   const [rarity, setRarity] = useState<readonly string[]>([])
@@ -1432,6 +1443,17 @@ function PlainInput({
 /** The receipt a box-wide apply leaves: what the scope reached, what actually changed, and
  *  which sold or retired cards the route stepped over. */
 function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: string }) {
+  const said: string[] = []
+  const off = result.unbound ?? 0
+  if (off > 0) said.push(`${count(off, 'card', 'cards')} came off ${off === 1 ? 'its listing until a run matches it' : 'their listing until a run matches them'} again.`)
+  /* A bulk write's receipt names the RECORDS it stepped over, by the key it aimed by. These cards were
+     not touched, so none has a slot in the result to count to, and an operator matching this line
+     against the store needs the key it was aimed by. */
+  if (result.skipped.length > 0) {
+    const more = result.skipped_terminal - result.skipped.length
+    // sigil-ok: a bulk write's receipt names the records it skipped, by the key it aimed by
+    said.push(`Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}${more > 0 ? `, and ${more} more` : ''}.`)
+  }
   return (
     <div className="boxops-receipt">
       <Notice
@@ -1443,17 +1465,7 @@ function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: 
         }
         code={`${boxLabel}: eligible ${result.eligible}, applied ${result.applied}, unchanged ${result.unchanged}, sidecars ${result.sidecars_rewritten}, skipped ${result.skipped_terminal}`}
       >
-        {result.skipped.length === 0
-          ? null
-          : /* A bulk write's receipt names the RECORDS it stepped over, by the key it aimed by.
-               These cards were not touched, so none has a slot in the result to count to, and an
-               operator matching this line against the store needs the key it was aimed by. */
-            // sigil-ok: a bulk write's receipt names the records it skipped, by the key it aimed by
-            `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}${
-              result.skipped_terminal > result.skipped.length
-                ? `, and ${result.skipped_terminal - result.skipped.length} more`
-                : ''
-            }.`}
+        {said.length === 0 ? null : said.join(' ')}
       </Notice>
     </div>
   )

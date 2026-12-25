@@ -154,8 +154,11 @@
 
 /* A divider with no card behind it: the plastic is still in the box. */
 .shelf-block[data-empty='true'] {
+  /* As wide as its name and count, so neither breaks inside a word. */
   min-width: 3rem;
-  width: 3rem;
+  width: max-content;
+  padding-inline: var(--bn-2);
+  white-space: nowrap;
   border-style: dashed;
   background: transparent;
   color: var(--bn-ink-3);
@@ -299,10 +302,11 @@
 .shelf-drop-mark[data-edge='start'] { inset-inline-start: 0; }
 .shelf-drop-mark[data-edge='end'] { inset-inline-end: 0; }
 
-/* A refusal opens over the page under the controls that were pressed (the kit's "what the
-   server said" does the same), so it takes no row, moves nothing (D313) and, under a receipt's
-   presses, covers none of the work list. */
+/* A refusal under a receipt's presses opens over the page (the kit's "what the server said" does the
+   same), so it takes no row, moves nothing (D313) and covers none of the work list. Under the toolbar it
+   takes a row of its own: lying over the page there, it covered the first box. */
 .shelf-receipt-actions { position: relative; }
+.shelf-mode-bar .shelf-answer { position: static; flex-basis: 100%; max-inline-size: 36rem; }
 .shelf-answer {
   position: absolute;
   z-index: 30;

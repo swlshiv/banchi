@@ -792,7 +792,8 @@
    so the press stays put when the read of the card's place lands or fails. */
 .browse-absent .absent-photo.is-moved p { min-block-size: 4lh; display: grid; align-content: center; text-wrap: balance; }
 .browse-absent .absent-photo.is-moved .bn-btn { min-inline-size: 18ch; justify-content: center; }
-.browse-reshoot { display: flex; flex-direction: column; gap: var(--bn-2); align-items: center; }
+/* At the start edge, so a refusal notice widening the column leaves the press where it was. */
+.browse-reshoot { display: flex; flex-direction: column; gap: var(--bn-2); align-items: flex-start; }
 .browse-machine {
   font-family: var(--bn-font-mono);
   font-size: var(--bn-fs-xs);

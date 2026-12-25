@@ -258,7 +258,8 @@ export function SettingsEditor({
 export type PickGroup = {
   readonly key: string
   readonly title: string
-  readonly cards: readonly { readonly index: number; readonly label: string; readonly departed?: boolean; readonly cid?: string | null }[]
+  /** `game` is the card's own game claim, for a setting whose choices differ by game. */
+  readonly cards: readonly { readonly index: number; readonly label: string; readonly departed?: boolean; readonly cid?: string | null; readonly game?: string | null }[]
 }
 
 /* THE ITEMS A SETTING REACHES, PICKED BESIDE THE ACT (D314, picked inside the sheet; the list
