@@ -454,6 +454,64 @@ test.describe('#/product — the per-product view', () => {
     })
   }
 
+  /* TWO READS OF THE PAGE FAIL FOR ONE CAUSE, and what to do about it is said once. */
+  for (const [second, path] of [
+    ['history', HISTORY_URL],
+    ['sales comparison', /\/pipeline\/products\/[^/]+\/realized$/],
+  ] as const) {
+    for (const [status, code, message] of [
+      [507, 'disk_full', "The Mac's disk is full. Free some space, then check what was saved and try again."],
+      [500, 'store_damaged', "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup."],
+    ] as const) {
+      test(`the price facts and the ${second} both failed as ${code} say what to do once`, async ({ page }) => {
+        await page.route(/\/pipeline\/price-facts/, (route) => refuse(route, status, code, message))
+        await page.route(path, (route) => refuse(route, status, code, message))
+        const answered = Promise.all([page.waitForResponse(/\/pipeline\/price-facts/), page.waitForResponse(path)])
+        await page.goto(VIEW_ROUTE)
+        await answered
+        const view = page.locator('main.producthistory')
+        await expect(view.getByText(/prices/i).first(), 'the failed price facts are not said').toBeVisible()
+        await expect(view.getByText(second === 'history' ? 'Price history could not be read.' : 'Your sales comparison could not be read.'), `the failed ${second} is not said`).toBeVisible()
+        await expect(view.getByRole('button', { name: RETRY }), 'nothing to press').not.toHaveCount(0)
+        await expect(view.getByText(message).filter({ visible: true }), 'the sentence that says what to do').toHaveCount(1)
+      })
+    }
+  }
+
+  /* "No sale of this card is in the file" is false for a card with no saved market: nothing was compared. The route says
+     which with `no_saved_market`. */
+  for (const saved of [false, true]) {
+    test(`an empty sales comparison says ${saved ? 'no sale of this condition, for a card with a saved market' : 'there is no saved market yet, not that the file holds no sale'}`, async ({ page }) => {
+      await page.route(/\/pipeline\/products\/[^/]+\/realized$/, (route) =>
+        json(route, {
+          sku: SKU,
+          configured: true,
+          file: 'sales.csv',
+          product_id: saved ? 4242 : null,
+          ...(saved ? {} : { no_saved_market: true }),
+          left_out: { not_a_sale: 0, not_usd: 0, unreadable: 0 },
+          rows: [],
+          other_conditions: saved ? 2 : 0,
+          units: 0,
+          refunded: 0,
+          no_market: 0,
+          realized_avg: null,
+          market_avg: null,
+        }),
+      )
+      await page.goto(VIEW_ROUTE)
+      const section = page.locator('.producthistory-realized')
+      await expect(section.getByRole('heading', { name: 'What You Got' })).toBeVisible()
+      if (saved) {
+        await expect(section).toContainText('No sale of this exact condition and finish')
+        await expect(section).not.toContainText(/saved market/i)
+      } else {
+        await expect(section, 'the section does not say there is no saved market').toContainText(/no saved market/i)
+        await expect(section, 'the section says the file holds no sale of this card').not.toContainText(/No sale of this/i)
+      }
+    })
+  }
+
   test('a card with no price catalogue offers no retry', async ({ page }) => {
     const said = 'Vilemaw is not in a product line Banchi has a catalogue for, so there is no price history to look up.'
     await page.route(HISTORY_URL, (route) => refuse(route, 409, 'not_catalogued', said))
@@ -684,6 +742,22 @@ test.describe('#/product — the per-product view', () => {
     const weeks = ['2026-08-03', '2026-08-10', '2026-08-17']
     const chart = await openRange(page, weeks[0]!, weeks.map((at, i) => priced(at, `${10 + i}.00`)), { width: null })
     await expect(rightDate(chart)).toHaveText('Aug 23, 2026')
+    const view = page.locator('main.producthistory')
+    await expect(view.locator('.producthistory-span'), 'the range header ends on another day than the chart').toContainText('→ Aug 23, 2026')
+    await expect(view.locator('.producthistory-product-meta'), 'the saved-history pill names another day than the chart').toContainText('Saved history, through Aug 23, 2026')
+  })
+
+  test('a sale two days after the last bucket stands whole inside the drawing, and its day ends the chart', async ({ page }) => {
+    const orders = ordersPayload()
+    await page.route(/\/orders$/, (route) => json(route, { ...orders, orders: [{ ...orders.orders[0]!, placed_at: '2026-08-07T12:00:00+00:00' }] }))
+    const chart = await openRange(page, '2026-08-01', [priced('2026-08-01', '15.00'), priced('2026-08-05', '16.00')])
+    const mark = chart.locator('path.producthistory-fill-mark')
+    await expect(mark, 'the sale is drawn').toHaveCount(1)
+    const drawing = (await chart.boundingBox())!
+    const sale = (await mark.boundingBox())!
+    expect(sale.x + sale.width, 'the sale mark passes the right side of the drawing').toBeLessThanOrEqual(drawing.x + drawing.width)
+    await expect(rightDate(chart), 'the chart does not end on the sale\'s day').toHaveText('Aug 7, 2026')
+    await expect(page.locator('main.producthistory .producthistory-span'), 'the range header ends on another day than the chart').toContainText('→ Aug 7, 2026')
   })
 
   /* A range with no price in it names the newest one only where that is older than the range itself. */

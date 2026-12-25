@@ -8,6 +8,7 @@ import { markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { afterPaint, settleMotion } from './motionSettled'
 import { scanMoneyFace } from './moneyFace'
 import { seedPopulatedPricing, order, line, payloadOf, sendSummary } from './routeFixtures'
+import { unreadableWords } from './inventoryWire'
 import type { AskingPosting, LiveListing, ProductHistoryPayload } from '../src/types'
 
 /* THE CONTRACT THIS FILE PINS. `#/gallery` and `app/src/HistoryFloat.tsx` must match it.
@@ -1045,11 +1046,11 @@ const factsBody = (readingAt: string | null, marketNow: string | null, from: Mar
 /** `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`), and
  *  `from` dates it. With no `readingAt` the card has no saved reading. `fails` answers the price read
  *  with a 503. `whileHeld` runs with the history drawn and the price read still out. */
-async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0] }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number] } = {}) {
+async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0], on = ON }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number]; on?: Date } = {}) {
   let release!: () => void
   const held = new Promise<void>((done) => (release = done))
   if (whileHeld === undefined) release()
-  await page.clock.setFixedTime(ON)
+  await page.clock.setFixedTime(on)
   await setViewport(page, size)
   await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(history) }))
   await page.route(/\/pipeline\/price-facts/, async (route) => {
@@ -1246,6 +1247,14 @@ for (const [what, days, never, says] of [
     await expect(card(page).locator('.hfloat-h'), 'the heading names a span that is not the one drawn').not.toContainText(never)
   })
 }
+
+/* With no begin day stated, the history begins at the first day drawn. */
+test('a history with no begin day is headed from its first drawn day, not as 90 days', async ({ page }) => {
+  const history = { ...quarterOf(['2026-11-01', '2026-11-20', '2026-12-18']), history_begins: null }
+  await openOver(page, history, '2026-12-24T12:00:00Z', null, null, { on: new Date('2026-12-25T18:00:00Z') })
+  await expect(card(page).locator('.producthistory-spread'), 'every point is drawn').toHaveCount(3)
+  await expect(card(page).locator('.hfloat-h'), 'the heading does not count from Nov 1').toHaveText('Last 54 days')
+})
 
 test('a saved reading older than the chart is dated, or gives way to the newer figure', async ({ page }) => {
   await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-08-01T12:00:00Z', '2.72', { at: '2026-08-01T12:00:00Z', source: 'live' })
@@ -1478,6 +1487,35 @@ test.describe('#/pricing card words', () => {
     })
   }
 
+  /* THE FAILED CARD HAS A HELD SIZE, and the sentence of a full disk or a damaged store is long. */
+  for (const width of [1024, 1099]) {
+    for (const [code, status, message] of [
+      ['disk_full', 507, "The Mac's disk is full. Free some space, then check what was saved and try again."],
+      ['store_damaged', 500, "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup."],
+    ] as const) {
+      test(`a history read that failed as ${code} keeps its notice inside the card's own room at ${width}`, async ({ page }) => {
+        await setViewport(page, { width, height: 900 })
+        await page.route(HISTORY, (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) }))
+        await page.goto(PRICING)
+        await expect(page.locator('.pricing-row')).toHaveCount(2)
+        await settleMotion(page)
+        await listPrice(page, 0).click()
+        await expect(card(page)).toHaveAttribute('data-state', 'ready')
+        const notice = card(page).locator('.hfloat-chart .bn-notice')
+        await expect(notice).toHaveCount(1)
+        await settleMotion(page)
+        const said = await boxOf(notice)
+        /* The heading line draws no words on a failed read, so only what the card still says is measured. */
+        for (const part of ['.hfloat-name', '.hfloat-legend', '.hfloat-facts']) {
+          expect(meets(said, await boxOf(card(page).locator(part))), `the notice lies over ${part}`).toBe(false)
+        }
+        const room = await boxOf(card(page))
+        expect(said.y + said.height, 'the notice spills past the foot of the card').toBeLessThanOrEqual(room.y + room.height + 0.5)
+        expect(await unreadableWords(card(page), message), 'the sentence that says what to do cannot be read').toBe('')
+      })
+    }
+  }
+
   for (const sales of ['read', 'refused'] as const) {
     test(`a card with no history at all, its sales ${sales}, is not said to be unread, and a failed read is never no sales`, async ({ page }) => {
       if (sales === 'refused') await page.route(/\/orders$/, (route) => route.fulfill(refuse))
@@ -1511,4 +1549,81 @@ test.describe('#/pricing card words', () => {
     await expect.poll(() => box.innerText(), { message: 'the card does not say the history is not in the demo' }).toMatch(/not in this demo/i)
     expect(await box.innerText(), 'the demo heads a history it does not hold as a failed read').not.toMatch(/could not be read/i)
   })
+})
+
+/* ---- the two figures at the chart's right edge: his asking price and the suggestion ----
+ *
+ * On `#/pricing`, where the suggestion is the row's own market price, so a case states both figures. */
+const askingAt = (day: string, price: string): AskingPosting => ({ at: Date.parse(`${day}T12:00:00Z`) / 1000, price, source: 'emit', replaced: null })
+
+/** Four weekly buckets whose price axis runs from `low` to `high`. */
+function weeklyOf(low: string, high: string, asking: string): ProductHistoryPayload {
+  const days = ['2026-08-03', '2026-08-10', '2026-08-17', '2026-08-24']
+  const points = days.map((at) => ({ at, market: low, quantity: 1, low, high }))
+  return {
+    ...productHistory(),
+    history_begins: days[0]!,
+    ranges: [{ range: 'quarter', width_days: 7, buckets: days.length, from: days[0]!, to: days[days.length - 1]!, latest_market: low, points }],
+    asking_postings: [askingAt(days[0]!, asking)],
+  }
+}
+
+/* No price inside the 90 days. The two earlier postings widen the axis, so $5.07 and $4.66 are near on it. */
+const emptyWindow: ProductHistoryPayload = {
+  ...quarterOf(['2026-04-01', '2026-05-20']),
+  asking_postings: [askingAt('2026-06-10', '2.00'), askingAt('2026-06-20', '5.95'), askingAt('2026-08-03', '5.07')],
+}
+
+async function openPriced(page: Page, history: ProductHistoryPayload, suggestion: string, size: (typeof SIZES)[number]): Promise<Locator> {
+  await page.clock.setFixedTime(ON)
+  await setViewport(page, size)
+  await seedPopulatedPricing(page, 0, undefined, [], {}, { '8608859': suggestion })
+  await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(history) }))
+  await page.route(/\/pipeline\/price-facts/, (route) => route.fulfill({ contentType: 'application/json', body: factsBody(null, null, null) }))
+  await page.goto(PRICING)
+  await expect(page.locator('.pricing-row')).toHaveCount(2)
+  await settleMotion(page)
+  await page.locator('.pricing-row', { hasText: 'Articuno' }).getByRole('textbox', { name: /^Price for / }).click()
+  await expect(card(page)).toHaveAttribute('data-state', 'ready')
+  const chart = card(page).locator('.producthistory-chart')
+  await expect(chart.locator('[data-float="suggestion"]'), 'the suggestion is drawn').toHaveCount(1)
+  await settleMotion(page)
+  return chart
+}
+
+for (const size of [SIZES[0], SIZES[2]]) {
+  for (const c of [
+    { what: 'in a window with no price', history: emptyWindow, price: '5.07', suggestion: '4.66' },
+    { what: 'on a weekly card', history: weeklyOf('0.20', '3.00', '0.39'), price: '0.39', suggestion: '0.50' },
+    { what: 'at the top of the plot', history: weeklyOf('1.00', '5.00', '5.00'), price: '5.00', suggestion: '4.90' },
+    { what: 'at the foot of the plot', history: weeklyOf('1.00', '9.00', '1.00'), price: '1.00', suggestion: '1.10' },
+  ]) {
+    test(`two near end figures ${c.what} stand apart and inside the drawing, at ${size.width}`, async ({ page }) => {
+      const chart = await openPriced(page, c.history, c.suggestion, size)
+      const figures = chart.locator('text.producthistory-tick-end')
+      await expect(figures, 'two figures are drawn').toHaveText([`$${c.price}`, `$${c.suggestion}`])
+      const drawing = await boxOf(chart)
+      const boxes = [await boxOf(figures.nth(0)), await boxOf(figures.nth(1))]
+      expect(meets(boxes[0]!, boxes[1]!), `the two figures touch: ${JSON.stringify(boxes)}`).toBe(false)
+      for (const b of boxes) {
+        /* One px for the font's own rounding. */
+        expect(b.y, `a figure starts above the drawing: ${JSON.stringify({ b, drawing })}`).toBeGreaterThanOrEqual(drawing.y - 1)
+        expect(b.y + b.height, `a figure ends under the drawing: ${JSON.stringify({ b, drawing })}`).toBeLessThanOrEqual(drawing.y + drawing.height + 1)
+      }
+      /* Only the figures part: the line and the dot keep their prices' heights. */
+      const y = await priceScale(chart)
+      const dot = Number(await chart.locator('[data-float="suggestion"]').getAttribute('cy'))
+      const d = (await chart.locator('[data-float="asking"]').getAttribute('d')) ?? ''
+      /* The line's last height: its last V, or its M where it has one posting. */
+      const last = [...d.matchAll(/(?:V|^M\S+ )([\d.]+)/g)].pop()
+      expect(Math.abs(dot - y(Number(c.suggestion))), 'the dot left its price').toBeLessThanOrEqual(1)
+      expect(Math.abs(Number(last?.[1]) - y(Number(c.price))), 'the asking line left its price').toBeLessThanOrEqual(1)
+    })
+  }
+}
+
+test('two end figures that print the same are one', async ({ page }) => {
+  const chart = await openPriced(page, weeklyOf('1.00', '9.00', '4.66'), '4.66', SIZES[0])
+  await expect(chart.locator('[data-float="asking"]'), 'the asking line is drawn').toHaveCount(1)
+  await expect(chart.locator('text.producthistory-tick-end')).toHaveText(['$4.66'])
 })
