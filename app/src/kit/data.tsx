@@ -94,7 +94,7 @@ export function Money({
 }
 
 /** `1,179` in Inter tabular figures. */
-function countText(value: number): string {
+export function countText(value: number): string {
   return Number.isFinite(value) ? Math.round(value).toLocaleString('en-US') : '—'
 }
 
