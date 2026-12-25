@@ -1985,7 +1985,7 @@ def check_order_ledger(checks: Checks) -> None:
         checks.equal(
             sorted(row.keys()),
             ["at", "by_hand", "closed_at", "closed_reason", "copies", "fulfilled",
-             "kind", "reason"],
+             "kind", "reason", "shipped_said"],
             "the stored row is COUNTS, its capture ids, stamps and the operator's own "
             "words — and still not one position. D113 added five keys to this row and "
             "this assertion is what made that a decision rather than a drift: `by_hand` "

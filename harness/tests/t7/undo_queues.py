@@ -4215,7 +4215,7 @@ def check_mark_sold(checks: Checks) -> None:
     )
     checks.equal(
         capture_server.SOLD_FIELDS,
-        ("undo", "still_here", "cid"),
+        ("undo", "still_here", "cid", "state_at"),
         "and mark-sold's whole body is the undo and its \"still here\" form (UN-7) plus the "
         "cid the sale aims by: the position is in the path and the state is a constant",
     )
