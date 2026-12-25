@@ -7383,18 +7383,21 @@ for (const width of [1440, 820]) {
   for (const live of [true, false]) {
     test(`at ${width} the bought part shares no pixel with ${live ? 'Now $x' : 'the Market price, with no live listing'}`, async ({ page }) => {
       await setViewport(page, { width, height: 900 })
+      /* A live listing is drawn on a card with no copy left to add, so that row is the one with a Now text. */
       const bought = {
-        ...sku({ sku: '9100001', name: 'Umbreon VMAX', copies: 4, add_to_quantity: 1, committed: 3, listing: live ? { pushed: 0, staged: 0, live: 2, sold_here: 0 } : null, copies_out: live ? 2 : 0 }),
+        ...(live
+          ? atCap('9100001', 'Umbreon VMAX', '1234.50', { copies: 4 })
+          : sku({ sku: '9100001', name: 'Umbreon VMAX', copies: 4, add_to_quantity: 1, committed: 3 })),
         bought: 1,
         bought_orders: [{ key: 'TCGplayer:ORDER-1', buyer: 'Ada Birch', names: ['Umbreon VMAX'], copies: 1 }],
         on_hand: 4,
-        in: [{ run: RUN, add_to_quantity: 1 }],
-        claimed_add: 1,
+        in: [{ run: RUN, add_to_quantity: live ? 0 : 1 }],
+        claimed_add: live ? 0 : 1,
         over_cap: false,
       }
       await open(page, {
         worklist: { runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 1 }], skus: [bought] },
-        ...(live ? { live: [tickRow(1, 'Umbreon VMAX', { asking: '1234.50' })] } : {}),
+        ...(live ? { live: [listing('9100001', 'Umbreon VMAX', 'suggested', '1234.50', '1300.00')] } : {}),
       })
       const row = page.locator('.pricing-row', { hasText: 'Umbreon VMAX' })
       await expect(row.locator('.pricing-bought'), 'the row has a bought part').toBeVisible()

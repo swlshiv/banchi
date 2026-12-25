@@ -5365,7 +5365,9 @@ test('a shipped order that still owes a copy takes Already Shipped under This Or
   const sheet = page.locator('.orders-manage-sheet')
   const closes = () => wire.filter((one) => one.path === '/orders/close')
   await expect(sheet.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }), 'a shipped order is not cancelled from here').toHaveCount(0)
-  await sheet.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+  const press = sheet.getByRole('button', { name: 'Stand down this order: already shipped' })
+  await expect(press, 'a shipped order that owes a copy takes Already Shipped').toBeVisible()
+  await press.click()
   await expect.poll(() => closes().length).toBe(1)
   const owed = [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }]
   expect(closes()[0]?.body).toEqual({ lines: owed, reason: 'shipped_elsewhere' })
