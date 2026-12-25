@@ -534,6 +534,7 @@ class _Meter:
     def __init__(self) -> None:
         self.counts = dict.fromkeys(COUNTERS + WALK_COUNTERS, 0)
         self.selects: set = set()
+        self.event_reads = 0  # statements that read the history table
         self._undo: list = []
 
     def _wrap(self, owner, name, counter, *, ctx=False):
@@ -560,6 +561,8 @@ class _Meter:
 
             def trace(statement):
                 meter.counts["sql"] += 1
+                if "FROM events" in statement:
+                    meter.event_reads += 1
                 if statement.lstrip()[:6].upper() == "SELECT":
                     meter.selects.add(statement)
 

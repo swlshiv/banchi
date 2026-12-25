@@ -870,7 +870,9 @@ def _copies_out(
     for sku in set(live_by_sku) | set(inventory.listings) if skus is None else skus:
         entry = inventory.listings.get(sku)
         reading = live_by_sku.get(sku)
-        figure, live = _out_for(entry, reading, by_sku.get(sku, ()), (bought or {}).get(sku))
+        # A sale only ages a claim, so a SKU that claims nothing reads no history.
+        buried = inventory.buried_sales().get(sku, ()) if entry is not None and entry.held else ()
+        figure, live = _out_for(entry, reading, by_sku.get(sku, ()), buried, (bought or {}).get(sku))
         if reading is not None or entry is not None:
             live_now[sku] = live
         if figure is not None:
@@ -914,7 +916,7 @@ def bought_copies(
     order names. `skus` scopes the answer, and `by_sku` is the card rows a caller already read.
     Every reader of the unsent count takes this beside `_copies_out` (D147, D273)."""
     index = ledger.lines_by_sku()
-    pulled = functools.lru_cache(maxsize=None)(ledger.pulled)  # one walk, however many SKUs ask
+    pulled = functools.lru_cache(maxsize=None)(ledger.pulled_copies)  # one walk, however many SKUs ask
     out: Dict[str, order_store.Bought] = {}
     for sku in index if skus is None else {str(sku) for sku in skus} & set(index):
         answer = ledger.bought(
@@ -939,15 +941,17 @@ def _captured(
 
 
 def _sold_marks(inventory: master.Inventory, sku: str) -> List[Tuple[Optional[str], datetime]]:
-    """(capture id, when) for each card of `sku` marked sold, pulled or by hand."""
-    return [
-        (capture_id, at)
+    """(capture id, when) for each copy of `sku` marked sold, pulled or by hand, a deleted box's
+    too (`Inventory.buried_sales`). The sold cards are read as columns, never loaded."""
+    sales = [
+        (capture_id, state_at)
         for _key, (state, capture_id, state_at) in inventory.cards.select(
             ("state", "capture_id", "state_at"), sku=sku
         )
-        for at in (clock.parse(state_at),)
-        if state == master.SOLD and at is not None
+        if state == master.SOLD
     ]
+    sales += inventory.buried_sales().get(sku, ())
+    return [(capture_id, at) for capture_id, at in ((c, clock.parse(a)) for c, a in sales) if at is not None]
 
 
 #: The order in which `_claim_out` takes events of one moment. An order placed at a send's own
@@ -958,6 +962,7 @@ _SENT, _ORDERED, _SOLD, _READ = range(4)
 def _claim_out(
     entry: master.Listing,
     rows: Sequence[_SkuCardRow],
+    buried: Sequence[Tuple[Optional[str], Optional[str]]],
     lines: Sequence[order_store.OrderedLine],
     read_at: Optional[str],
     newest: int,
@@ -1028,7 +1033,7 @@ def _claim_out(
             apart.update(line.pulled)
 
     sold = [(row.capture_id, row.state_at) for row in rows if row.state == master.SOLD]
-    sold += [(None, at) for at in entry.buried_sales]
+    sold += list(buried)
     # A PULLED CARD WHOSE RECORD IS GONE OR CARRIES NO CAPTURE ID still has its sale here: as many
     # sales with no id are read as theirs.
     known = {str(capture_id) for capture_id, _at in sold if capture_id}
@@ -1082,11 +1087,12 @@ def _out_for(
     entry: Optional[master.Listing],
     reading: Optional[LiveReading],
     rows: Sequence[_SkuCardRow],
+    buried: Sequence[Tuple[Optional[str], Optional[str]]],
     bought: Optional[order_store.Bought] = None,
 ) -> Tuple[Optional[int], int]:
     """`_copies_out` for one SKU: `(copies out, live)`. The first is None where nothing was read
-    and nothing was claimed. `entry` may be a detached copy, which is how a release preview asks
-    what the figure would be."""
+    and nothing was claimed. `buried` is the SKU's `Inventory.buried_sales`. `entry` may be a
+    detached copy, which is how a release preview asks what the figure would be."""
     # THE STORE'S OWN `live` IS A SECOND READING, NOT A SECOND FLOOR, AND THE TWO ARE
     # TOLD APART BY TIME. `max(export, entry.live)` was tried and reverted: it closed
     # the post-reconcile hazard (pushed and staged both zero, a later under-reporting
@@ -1141,7 +1147,7 @@ def _out_for(
     # A CLAIM THAT RECORDED ITS FIRST READING IS COUNTED FORWARD FROM IT (D147). Everything below
     # is for a claim that recorded none, which can only be aged by the sales.
     if entry is not None and entry.first_reading is not None and claim > 0:
-        counted = _claim_out(entry, rows, bought.lines if bought else (), read_at, read)
+        counted = _claim_out(entry, rows, buried, bought.lines if bought else (), read_at, read)
         if counted is not None:
             return max(live, counted), live
     # THE CEILING IS THE SALES, NOT THE STAMPED COPIES, AND THAT CHANGED UNDER THIS
@@ -1213,10 +1219,9 @@ def _out_for(
     # THE SAME TWO ARMS `positions_for_sku`/`copies_not_sold`/`sales_before` COMPUTED,
     # over the rows the caller read once, instead of three separate per-SKU
     # store reads each time the SKU is visited.
-    # `Inventory.sale_stamps` over the rows already read: the sold rows, and the sales a box
-    # delete buried on the listing.
+    # `Inventory.sales` over the rows already read: the sold rows, and `buried`.
     stamps = [row.state_at for row in rows if row.state == master.SOLD]
-    stamps += entry.buried_sales if entry is not None else []
+    stamps += [at for _capture_id, at in buried]
     if read > 0:
         sold = len(stamps)
         # A COPY BOUGHT AND NOT YET PULLED HAS LEFT THE CLAIM AS A SOLD ONE HAS: it is counted off
@@ -1225,8 +1230,9 @@ def _out_for(
         # showing. And only as far as `Bought.taken_from` allows.
         if bought and entry is not None:
             pulled = {card for line in bought.lines for card in line.pulled}
-            by_hand = [row.state_at for row in rows if row.state == master.SOLD and str(row.capture_id) not in pulled]
-            sold += bought.taken_from(claim, stamps, entry.claim_since, entry.later_sends, by_hand + entry.buried_sales)
+            marks = [row.state_at for row in rows if row.state == master.SOLD and str(row.capture_id) not in pulled]
+            marks += [at for capture_id, at in buried if str(capture_id) not in pulled]
+            sold += bought.taken_from(claim, stamps, entry.claim_since, entry.later_sends, marks)
     else:
         # `sales_before(sku, read_at)` exactly: strictly before the reading. A hand mark made after
         # it counts too where it is the sale of an order placed since the claim.

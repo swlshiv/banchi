@@ -103,6 +103,19 @@ def _moment_of(stamp: Optional[str], of_a_day: time) -> Optional[datetime]:
         return moment
 
 
+def earliest_moment(stamp: Optional[str]) -> Optional[datetime]:
+    """The earliest moment a stored stamp can mean, or None for one `parse` cannot read.
+
+    `latest_moment`'s other end. A date alone is that day's first second in UTC, which is at or
+    before its Central start. A caller that asks whether something can have followed a sale, or
+    whether a sale was made before something, reads this.
+    """
+    moment, latest = parse(stamp), latest_moment(stamp)
+    if moment is None or latest is None or latest == moment:
+        return moment
+    return datetime.combine(central_day(latest), time(), timezone.utc)
+
+
 def day_of(stamp: Optional[str]) -> Optional[date]:
     """The US Central day of a stamp. A bare `YYYY-MM-DD` is already a day and is read back as it
     stands (read as a moment it would be the evening before). None for empty or unreadable."""
