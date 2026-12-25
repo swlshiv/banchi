@@ -336,6 +336,8 @@ kbd{font:700 11px/1 system-ui,-apple-system,sans-serif;display:inline-flex;align
 .slot.ghost .hit .card-art,.slot.ghost .hit .no-art{background:transparent;border:2px dashed var(--line);box-shadow:none}
 .slot.ghost .no-art>*{visibility:hidden}
 .slot.ghost .pic::after{display:none}
+/* a taken or missing card's picture stays as a faint trace, so the mark over it reads */
+.slot.ghost .pic,.slot.lost .pic{opacity:.22}
 .slot.ghost .cap b{color:var(--ink-2);font-weight:600}
 .tick{position:absolute;inset:0 0 auto 0;height:calc(var(--w) * 1.5);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--box-now);font-size:calc(var(--w) * .3);font-weight:900;pointer-events:none}
 .tick small{font-size:13px;font-weight:900}
