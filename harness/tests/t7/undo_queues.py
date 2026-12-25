@@ -2730,6 +2730,11 @@ def check_review_answer(checks: Checks) -> None:
             "and says which queue it cleared, the way undo says what it removed",
         )
         checks.equal(
+            body.get("name", "no name field"),
+            Store().read().inventory.get("3/1").name,
+            "and the name the card is stored under, which a later Undo notice speaks by",
+        )
+        checks.equal(
             body["card"]["label"],
             stored_label(3, 1),
             "the returned card is a decorated inventory row — the same shape GET "
@@ -3783,6 +3788,12 @@ def check_group_answer(checks: Checks) -> None:
                 ),
                 "each result carries both cleared flags, per position",
             )
+            stored = Store().read().inventory
+            checks.equal(
+                [r.get("name", "no name field") for r in body["results"]],
+                [stored.get(k).name for k in ("4/1", "4/2", "4/3")],
+                "and each result carries the name its own card is stored under",
+            )
             checks.equal(
                 [r["restores_to"] for r in body["results"]],
                 [{"sku": None, "condition": None, "set_name": None, "rarity": None}] * 3,
@@ -4410,6 +4421,7 @@ def check_retire(checks: Checks) -> None:
             # checks below.
             card = snapshot.inventory.cards["3/1"]
             card.sku, card.condition = "8608859", "Near Mint Holofoil"
+            card.name = "Stored Name"
             snapshot.inventory.set_state("3/1", master.IDENTIFIED)
             # The SKU is out on TCGplayer with one live copy — the shape that makes the
             # no-decrement assertion below able to fail in either direction.
@@ -4469,6 +4481,11 @@ def check_retire(checks: Checks) -> None:
         # --------------------------------------------------------------- the retirement
         gone = capture_server.do_retire(3, 1, {"cid": cid_at(3, 1), "reason": "damaged"})
         checks.equal(gone["state"], master.RETIRED, "a retirement moves the card to `retired`")
+        checks.equal(
+            gone.get("name", "no name field"),
+            "Stored Name",
+            "and names the card as Inventory holds it, which its Undo notice speaks by",
+        )
         checks.ok(not gone["undone"], "and reports that it was a retirement, not a reversal")
         checks.equal(
             gone["previous_state"], master.IDENTIFIED, "naming the state it came from"
