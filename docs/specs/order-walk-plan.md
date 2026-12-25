@@ -613,8 +613,9 @@ lists both, because Home counts their orders. A row listed for that shared copy 
 
 A shortage the walk plan knows and the orders read does not counts as "short" too, and the chip adds it
 (`statusWithUnboxed`). A copy the newer plan finds back leaves the count. A buyer who is short reads "Partly picked"
-only with a copy picked (D304). With none picked the pill reads "N short", the "not in boxes" figure beside it, and
-holds the width of "Partly picked", so the first sale moves nothing (D313). An order's row in Manage reads "Short".
+only with a copy picked (D304). With none picked the pill reads "N short", the "not in boxes" figure beside it. When
+the buyer's pill over the walk reads "N short", with a copy picked or not, it holds the width of "Partly picked", so no
+sale and no Undo changes its box (D313). An order's row in Manage reads "Short".
 An order that wants a card its buyer is short of does not read "Ready" there, and a card the newer plan finds every
 copy of leaves no order "Short" for it. The narrow chip over the walk says no "0 cards to pick" before the next place.
 

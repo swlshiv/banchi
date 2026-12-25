@@ -5360,16 +5360,18 @@ function statusPill(status: Status, group: BuyerGroup, answers: ReadonlyMap<stri
   if (isShippedOnly(group)) return SHIPPED_PILL
   /* A finished buyer whose orders were all canceled is not "Done" with a tick. */
   if (status === 'done' && allCanceled(group.orders)) return CANCELED_PILL
+  /* A pill that says how many copies are short holds the width of "Partly picked", whichever state brought the words,
+     so no sale and no Undo changes its box (D313). Only the walk's head draws `roomFor`. */
+  const room = { roomFor: STATUS_PILL.short.label }
   if (status === 'short' && soldCopiesOf(group.orders) === 0) {
-    /* Nothing is picked, so the pill says the shortage itself: the "not in boxes" figure beside it. It holds the width
-       of the word the first sale turns it into, so that sale moves nothing (D313). */
+    /* Nothing is picked, so the pill says the shortage itself: the "not in boxes" figure beside it. */
     const { short } = figuresOf(group, answers, unboxed)
-    return { ...SHORT_PILL, label: short > 0 ? `${short} short` : SHORT_PILL.label, roomFor: STATUS_PILL.short.label }
+    return { ...SHORT_PILL, label: short > 0 ? `${short} short` : SHORT_PILL.label, ...room }
   }
   const label = statusWords(status, group, answers, unboxed)
   const flagged = statusOrdersOf(group).flatMap((order) => liveLinesOf(order, answers).filter((line) => line.outstanding > 0).map((line) => lineReason(order, line)))
   const sealedOnly = flagged.some((reason) => reason === 'not_a_single') && !flagged.some((reason) => reason === 'sku_unseen' || reason === 'sku_unknown')
-  return { label, ...(status === 'look' ? lookPill(label, sealedOnly) : STATUS_PILL[status]) }
+  return { label, ...(status === 'look' ? lookPill(label, sealedOnly) : STATUS_PILL[status]), ...(label.endsWith(' short') ? room : {}) }
 }
 
 /** A buyer, in the list: the name and ONE figure (UX-199). NO STATUS CHIP ON A ROW (the owner's
