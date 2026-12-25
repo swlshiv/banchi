@@ -12703,7 +12703,6 @@ test('the control that re-ranks appearing moves no copy row', async ({ page }) =
   /* BOXBROWSE'S RAIL SEARCH IS A SEPARATE `useSearch()` FROM THE COPIES LIST'S. A press before the rail and the walk have
      arrived lets the rail's first answer land after the sale, and the walk jumps box. */
   await searchStacked(page)
-  const rows = page.locator('.card-locations-row')
   await expect(page.locator('.browse-hero-rerank')).toHaveCount(0)
 
   /* `offsetTop` AND NOT A BOUNDING BOX, which is D313's own recorded trap one register over:
