@@ -4251,13 +4251,14 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         # a card that had never carried one, would leave a line indistinguishable from one
         # where that field was never touched. Inside a mapping the filter cannot see it. The
         # shape also carries both fields from one PUT without a second event.
+        had = bool(card.sku)
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
             _unbind_join_match(snapshot, key, changed)
 
         body = _card_summary(snapshot.inventory, card, created=False)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
-        filed = [key] if card.sku else []
+        filed = [key] if had else []
 
     if changed:
         _requeue_free_read([key], filed)
@@ -4472,10 +4473,11 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
                 )
                 sidecars += 1
 
+        had = {key for _at, key, _changed in applied if inventory.cards[key].sku}
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
             _unbind_join_match(snapshot, key, changed)
-        filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
+        filed = [key for _at, key, _changed in applied if key in had]
 
     _requeue_free_read([key for _at, key, _changed in applied], filed)
 
