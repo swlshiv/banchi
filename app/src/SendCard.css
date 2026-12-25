@@ -36,11 +36,11 @@
 .send-unread > .bn-btn { flex: none; }
 /* WHERE A BLOCK FOLLOWS, the row sits close under the presses and is itself the room before that block, so the bar is
    short enough to leave the first price box on a screen 900 high. */
-.send-act:not(:last-child) .send-unread { margin-top: calc(var(--bn-0-5) - var(--bn-2)); margin-bottom: calc(-1 * var(--bn-2)); }
+
 /* WHERE THE PAGE IS NARROW the words are set looser, the row holds three of those lines and keeps its own room. */
 @container bn-page (max-width: 899px) {
   .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
-  .send-act:not(:last-child) .send-unread { margin-block: calc(-1 * var(--bn-1)) 0; }
+  
   .send-unread > * { margin-block: 0; }
   .send-unread > .send-why { line-height: var(--bn-lh-snug); }
 }

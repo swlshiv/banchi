@@ -91,7 +91,7 @@ const longName = (row: { readonly name: string; readonly sku: string }): boolean
 /** A card's name in a result line. Only a name whose result folds is cut, so every cut name is whole in a list. */
 function CardName({ row }: { readonly row: { readonly name: string; readonly sku: string } }) {
   return (
-    <span className={longName(row) ? 'send-card-name' : undefined} title={row.name || row.sku} data-typed>
+    <span className="send-card-name" title={row.name || row.sku} data-typed>
       {row.name || row.sku}
     </span>
   )
