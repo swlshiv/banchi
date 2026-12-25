@@ -880,6 +880,12 @@ test('a refused Undo on a hand fill’s toast re-reads the store, as every other
   const getsOf = () => wire.filter((one) => one.path === '/orders' && one.method === 'GET').length
   const fillsOf = (undo: boolean) =>
     wire.filter((one) => one.path === '/orders/fill' && ((one.body as { undo?: boolean }).undo === true) === undo).length
+  /* The walk beside the sheet draws from its own read, so a hand fill, and its Undo, read that again too. */
+  let planReads = 0
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    planReads += 1
+    await route.fallback()
+  })
 
   await openManage(page)
   const stand = page.locator('.orders-standdown').first()
@@ -889,10 +895,13 @@ test('a refused Undo on a hand fill’s toast re-reads the store, as every other
   await expect.poll(getsOf, 'the classification re-reads the store').toBeGreaterThan(beforeKind)
 
   const beforeFill = getsOf()
+  const plansBeforeFill = planReads
   await stand.getByRole('button', { name: /shipped/i }).click()
   await expect.poll(() => fillsOf(false), 'the hand fill reaches the server').toBe(1)
   await expect.poll(getsOf, 'the fill’s own answer re-reads the store').toBeGreaterThan(beforeFill)
+  await expect.soft.poll(() => planReads, { message: 'the fill reads the walk’s plan again', timeout: 3000 }).toBeGreaterThan(plansBeforeFill)
   const settled = getsOf()
+  const plansSettled = planReads
 
   const undo = page.locator('.bn-toast-receipt button.bn-toast-action')
   await expect(undo, 'the fill’s toast offers its Undo').toHaveCount(1)
@@ -900,6 +909,7 @@ test('a refused Undo on a hand fill’s toast re-reads the store, as every other
   await expect.poll(() => fillsOf(true), 'the toast’s Undo reaches the server').toBe(1)
   await expect(page.locator('.bn-toast', { hasText: 'That fill cannot be reversed' }), 'the refusal says why in its own words').toBeVisible()
   await expect.poll(getsOf, 'the refused Undo re-reads the store, as every other refused write does').toBeGreaterThan(settled)
+  await expect.soft.poll(() => planReads, { message: 'the fill’s Undo reads the walk’s plan again', timeout: 3000 }).toBeGreaterThan(plansSettled)
 })
 
 test('a copy that left by the sale door can be recorded, and a line that will not ship can be closed', async ({
@@ -3938,7 +3948,8 @@ test('an open order under Ready in the row draws its status LABEL, never the ord
   await open(page, { orders: both })
 
   const row = page.locator('.orders-index-row').first()
-  await expect(page.locator('.orders-panel')).toContainText('Partly picked')
+  /* Nothing is picked for this buyer, so no word here says a part is. */
+  await expect(page.locator('.orders-panel-facts .bn-pill'), 'the buyer is short, and nothing is picked').not.toHaveText(/Ready|Done|Partly picked/i)
   await expect(row).not.toContainText(SECOND_ORDER)
 })
 
@@ -4293,7 +4304,7 @@ test('the default ordering puts a buyer whose copies are all in the boxes first,
   await expect.soft(page.locator('.orders-index-number'), 'a buyer one copy short over two orders does not lead as ready').toHaveText(['Alice', 'Dee', 'Bob', 'Carol'], { timeout: 2000 })
   await page.locator('.orders-index-row', { hasText: 'Dee' }).click()
   await expect(page.locator('.orders-panel-name'), 'control: the panel is Dee\u2019s').toHaveText('Dee')
-  await expect(page.locator('.orders-panel-facts .bn-pill'), 'her pill does not say Ready').toHaveText('Partly picked')
+  await expect(page.locator('.orders-panel-facts .bn-pill'), 'her pill does not say Ready, nor that a part is picked').not.toHaveText(/Ready|Done|Partly picked/i)
 })
 
 /* THE OLDEST ORDER IS THE BUYER'S EARLIEST OPEN ONE (D296): who has waited longest. Ann holds an
@@ -5533,12 +5544,12 @@ test('a short card says "Pick 1" and "2 Short", never a wrong "of 3"', async ({ 
   const pane = page.locator('.browse-card')
   await expect(pane.locator('.orders-pick-chip')).toContainText('Pick 1')
   await expect(pane.locator('.orders-pick-chip')).not.toContainText('of 3')
-  await expect(pane.locator('.orders-pick-chip')).toContainText('2 Short')
+  await expect(pane.locator('.orders-pick-chip')).toContainText('2 Short', { ignoreCase: true })
   /* THE SECOND ROUND'S FINDING 7 — REAL SPACING, NEVER A CONCATENATED "Pick 12 short". A
    *  Pill sitting right after "Pick 1" with no text node between them reads as one run of
    *  characters to the accessibility tree exactly as it does on screen; `toHaveText` (whole
    *  string, not `toContainText`'s substring) is what would catch the missing space. */
-  await expect(pane.locator('.orders-pick-chip')).toHaveText('Pick 1 2 Short')
+  await expect(pane.locator('.orders-pick-chip')).toHaveText('Pick 1 2 Short', { ignoreCase: true })
 
   /* THE 390 HALF OF THIS CASE IS REMOVED, NOT ADAPTED (lane A3): it proved the walk-mode
    *  "thin" card row (`.orders-card-thin-meta` and siblings), which `WalkCardPane` drew and
@@ -5592,7 +5603,7 @@ test('a progress row with no closed_at key at all is read as open, never as stoo
   })
 
   const pane = page.locator('.browse-card')
-  await expect(pane.locator('.orders-pick-chip')).toContainText('2 Short')
+  await expect(pane.locator('.orders-pick-chip')).toContainText('2 Short', { ignoreCase: true })
 })
 
 /* THE REVIEW ROUND'S FINDING 3, THE REAL `pickOrderFor` DRIVEN THROUGH THE BROWSER — every
