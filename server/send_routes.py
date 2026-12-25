@@ -532,8 +532,8 @@ class Reading:
             sku,
             lines,
             since,
-            self.pulled,
-            _sold_cards(self.store.inventory, sku, since),
+            lambda: self.pulled,
+            functools.partial(_sold_cards, self.store.inventory, sku, since),
         )
 
     def shipped_unpulled(self, sku: str, since: datetime) -> List[Tuple[Any, int]]:
@@ -617,12 +617,11 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     A retired card never is: nothing proves which card an order took, and a copy wrongly held is
     safer than a sold copy offered back. ONLY A SALE THAT CAN HAVE BEEN MADE BEFORE THE READING
     LOWERS THE GAP: the gap is judged with the later orders' cards back on the shelf, and is never
-    more than the copies still there now. THE GAP SPLITS (R-S4): `removed = max(0, gap -
-    never_seen)`, where never_seen is the copies no check credited (`_credited`): copies seen live
-    that left with no sale and no order, the owner's hand removal. `missing` is offered back, and
-    `removed` counts as found and is held on the listing. `missing` is never_seen, and no more than
-    the copies still out that are not live. The shelf does not cap it where there is a gap: a Take
-    Back leaves the shelf as it is, so a capped figure would show the rest again after the press.
+    more than the copies still there now. THE GAP SPLITS (R-S4): `missing = min(gap, never_seen)`,
+    where never_seen is the copies no check credited (`_credited`), and the rest is `removed`:
+    copies seen live that left with no sale and no order, the owner's hand removal. Only `missing`
+    is offered back; `removed` counts as found and is held on the listing. A Take Back leaves the
+    shelf as it is, so where the shelf is the bound a second press can bring back more.
     "Sent and still on the shelf" is what the receipts sent,
     plus the copies live when the oldest of them was pressed (`_baseline`: they are TCGplayer's
     too, and a send that did not land must not read as found because of them), less the copies
@@ -706,14 +705,12 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
         1 for capture_id, _ in _sold_cards(inventory, sku, pressed) if capture_id in later_pulled
     )
 
-    def sent_and_sold(counted, sold_of: int) -> int:
-        # AN ORDER PLACED BEFORE THE PRESS LEFT ITS COPY OUT OF THE SEND, so only the orders counted
-        # here, placed since it, can have bought a sent one.
-        return max(0, carried - sold_of) - sum(sale.owed for sale in counted)
-
     def outstanding(counted, sold_of: int, here: int, open_of: int) -> int:
-        # A COPY WITH NO PULL STILL READS AS ON THE SHELF, so it comes off both figures.
-        return min(sent_and_sold(counted, sold_of), here - open_of) - sum(sale.unpulled for sale in counted)
+        # AN ORDER PLACED BEFORE THE PRESS LEFT ITS COPY OUT OF THE SEND, so only the orders counted
+        # here, placed since it, can have bought a sent one. A COPY WITH NO PULL STILL READS AS ON THE
+        # SHELF, so it comes off both figures.
+        sent_left = max(0, carried - sold_of) - sum(sale.owed for sale in counted)
+        return min(sent_left, here - open_of) - sum(sale.unpulled for sale in counted)
 
     then = outstanding(early, sold - later_sold, on_hand + later_sold, owed - sum(sale.owed for sale in later))
     # EVERY SUCH COPY, SHORT OR NOT: the card says how many were sold and shipped, and that count must
@@ -723,9 +720,10 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     # THE LEDGER IS THE PROOF OF "SEEN LIVE" (D273 R-S4): a copy a check credited was live once. A gap
     # beyond the copies never credited is the owner's hand removal: held, never missing.
     never_seen = sum(max(0, sent[stamp] - _credited(record, sku, sent[stamp])) for stamp, record in parts)
-    unsold = sent_and_sold(sales, sold) - sum(sale.unpulled for sale in sales)
-    missing = min(max(0, unsold - live), never_seen) if gap else 0
-    removed = max(0, gap - never_seen)
+    # NO MORE THAN THE SHELF AND THE RECORDED SALES LEAVE, which `gap` is. Where the shelf is the
+    # bound, the rest of what was sent comes back with a second press.
+    missing = min(gap, never_seen)
+    removed = gap - missing
     # NO SYNC ON RECORD IS NO SYNC KNOWN: an order TCGplayer took may not have reached the ledger.
     awaiting = gap > 0 and (reading.synced is None or reading.synced < read or sku in reading.unread_skus)
     parts.sort(key=lambda item: (_tier(item[1]), _press_order(*item)))

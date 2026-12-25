@@ -974,9 +974,10 @@ def _claim_out(
     since and each card sold that no order stands for, and is never under 0 at any step. So a sale
     of a copy that was never listed takes nothing from a later send.
 
-    A CARD SOLD BY HAND BESIDE AN ORDER THAT HAS NO CARD YET IS THAT ORDER'S CARD, unless its line
-    was closed first. An order placed before the first reading is inside it, so its card takes
-    nothing off. An order with no readable time takes nothing off, a pull of its card included.
+    A CARD SOLD BY HAND BESIDE AN ORDER THAT HAS NO CARD YET IS THAT ORDER'S CARD where
+    `store/orders.py` `stands_for` allows. An order placed before the first reading is inside it, so its
+    card takes nothing off. An order with no readable time takes nothing off, a pull of its card
+    included.
 
     `newest` is the newest reading's figure and `read_at` when it was taken. WITH NOTHING LIVE, a
     sale counts only if it came before that reading (D150): a later one cannot have been a listed
@@ -1012,11 +1013,11 @@ def _claim_out(
     before: Set[str] = set()
     since: Set[str] = set()
     apart: Set[str] = set()
-    # THE ORDERED COPIES WITH NO CARD RECORDED, each as when its line closed (None while it is open).
-    waiting: List[Optional[datetime]] = []
+    # THE ORDERED COPIES WITH NO CARD RECORDED, each as (when placed, the close that bounds its mark).
+    waiting: List[Tuple[Optional[str], Optional[str]]] = []
     for line in lines:
         placed = clock.earliest_moment(line.placed_at)
-        cardless = [clock.parse(line.closed_at)] * max(0, line.quantity - len(line.pulled))
+        cardless = [(line.placed_at, closed) for closed in line.cardless]
         if placed is None:
             # AN ORDER WITH NO READABLE TIME HOLDS WHAT IT ASKS FOR AND NEVER LOWERS THE CLAIM: nothing
             # shows that it bought from it, so a pull of its card takes nothing off. The offer may be
@@ -1032,26 +1033,17 @@ def _claim_out(
         else:
             apart.update(line.pulled)
 
+    # A DELETED BOX'S SALE KEEPS ITS CAPTURE ID (`Inventory.buried_sales`), so a pulled card is known
+    # by its id whether or not its record stands.
     sold = [(row.capture_id, row.state_at) for row in rows if row.state == master.SOLD]
-    sold += list(buried)
-    # A PULLED CARD WHOSE RECORD IS GONE OR CARRIES NO CAPTURE ID still has its sale here: as many
-    # sales with no id are read as theirs.
-    known = {str(capture_id) for capture_id, _at in sold if capture_id}
-    lost_since, lost_apart = len((before | since) - known), len(apart - known)
-    for capture_id, at in sold:
+    for capture_id, at in sold + list(buried):
         when = clock.parse(at)
         if when is None or when <= start or (nothing_live and master.newer_stamp(read_at, at) is not True):
             continue
         card = str(capture_id) if capture_id else None
         if card in before or card in since:
             continue
-        if card is None and lost_since > 0:
-            lost_since -= 1
-            continue
-        by_hand = card not in apart
-        if card is None and lost_apart > 0:
-            lost_apart, by_hand = lost_apart - 1, False
-        events.append((when, _SOLD, (by_hand, master.newer_stamp(read_at, at) is True)))
+        events.append((when, _SOLD, (card not in apart, master.newer_stamp(read_at, at) is True)))
     seen = clock.parse(read_at)
     if seen is not None and seen > start and not nothing_live:
         events.append((seen, _READ, (newest,)))
@@ -1071,9 +1063,9 @@ def _claim_out(
             waiting += cardless
         else:
             by_hand, read_since = figures
-            holder = next(
-                (n for n, closed in enumerate(waiting) if closed is None or moment < closed), None
-            ) if by_hand else None
+            fits = [n for n, order in enumerate(waiting) if by_hand and order_store.stands_for(moment, *order)]
+            # THE LINE THAT CLOSES FIRST TAKES IT, so a later mark still finds a line that can.
+            holder = min(fits, key=lambda n: (waiting[n][1] is None, waiting[n][1] or ""), default=None)
             if holder is not None:
                 waiting.pop(holder)
             elif not by_hand or read_since or shown > 0:

@@ -703,15 +703,46 @@ def _held_by_capture(
     return out
 
 
+def stands_for(sold_at: datetime, placed_at: Optional[str], closed_at: Optional[str] = None) -> bool:
+    """THE ONE RULE for whether a card marked sold by hand at `sold_at` can be the card of an order's
+    line: the order was placed by then, and a line that was stood down was not closed yet. An order
+    with no readable time has no such card, because nothing shows that the mark came after it. A card
+    a line holds was pulled (`LineProgress.copies`), so it is that line's and never another's.
+
+    `closed_at` is passed only for the copies the stand-down closed. A copy filled by hand left
+    before the close, and its card can be marked at any later time."""
+    placed, closed = clock.earliest_moment(placed_at), clock.parse(closed_at)
+    return placed is not None and placed <= sold_at and (closed is None or sold_at < closed)
+
+
+def _take_marks(
+    marks: List[datetime], wanted: int, placed_at: Optional[str], closed_at: Optional[str] = None
+) -> List[datetime]:
+    """Take out of `marks`, oldest first, up to `wanted` that `stands_for` this line, and return them."""
+    used = [at for at in marks if stands_for(at, placed_at, closed_at)][: max(0, wanted)]
+    for at in used:
+        marks.remove(at)
+    return used
+
+
 class OrderedLine(NamedTuple):
-    """One order's line of one SKU, not canceled: how many copies it bought, and the capture ids of
-    the cards pulled for it."""
+    """One order's line of one SKU, not canceled: how many copies it bought, the capture ids of the
+    cards pulled for it, and how many were filled by hand."""
 
     placed_at: Optional[str]
     quantity: int
     pulled: Tuple[str, ...]
+    by_hand: int
     closed_at: Optional[str]
     read: bool  # the live reading in use is new enough to show this order
+
+    @property
+    def cardless(self) -> List[Optional[str]]:
+        """The copies with no card pulled here, each as the close that bounds a hand mark for it
+        (`stands_for`): those the stand-down closed, then those filled by hand, with none."""
+        missing = max(0, self.quantity - len(self.pulled))
+        filled = min(missing, self.by_hand)
+        return [self.closed_at] * (missing - filled) + [None] * filled
 
 
 class Bought(NamedTuple):
@@ -748,7 +779,7 @@ class Bought(NamedTuple):
         `Listing.later_sends` and `by_hand` is when each copy that no line pulled sold.
 
         A STOOD-DOWN LINE'S COPIES STAY OFF THE CLAIM, so closing it puts none of them back. A card sold
-        by hand between the order and the close is that line's card, and `sold` already counts it.
+        by hand that `stands_for` the line is that line's card, and `sold` already counts it.
 
         An order takes only where it is surely placed at or after `since`, and takes none of the
         copies that a send made after it was placed added. It takes from the copies live first: at
@@ -758,15 +789,10 @@ class Bought(NamedTuple):
         bought = [(order.placed_at, count) for order, count in self.orders]
         loose = sorted(at for at in (clock.parse(stamp) for stamp in by_hand) if at is not None)
         for line in self.lines:
-            closed = clock.parse(line.closed_at)
-            opened = clock.earliest_moment(line.placed_at)
-            if not line.read or closed is None or opened is None:
+            if not line.read or line.closed_at is None:
                 continue
-            owed = max(0, line.quantity - len(line.pulled))
-            stood = [at for at in loose if opened <= at < closed][:owed]
-            for at in stood:
-                loose.remove(at)
-            bought.append((line.placed_at, owed - len(stood)))
+            left = sum(1 for closed in line.cardless if not _take_marks(loose, 1, line.placed_at, closed))
+            bought.append((line.placed_at, left))
         mine: List[Tuple[datetime, int]] = []
         for placed_at, count in bought:
             placed = clock.earliest_moment(placed_at)
@@ -845,8 +871,12 @@ class OrderSale(NamedTuple):
     owed: int  # copies an open order still owes, whose cards are on the shelf
     unpulled: int  # copies that sold with no card pulled or marked sold
     named: int  # of `unpulled`, those of a shipped order that nobody has answered
-    marked: int  # cards marked sold by hand that this order accounts for
+    marks: Tuple[datetime, ...]  # when each card marked sold by hand that this order accounts for was marked
     pulled: Tuple[str, ...]  # the capture ids pulled for its line
+
+    @property
+    def marked(self) -> int:
+        return len(self.marks)
 
 
 @dataclass
@@ -1760,14 +1790,15 @@ class Ledger:
         self,
         sku: Any,
         lines: Mapping[str, int],
-        since: datetime,
-        held: Set[str],
-        sold: Sequence[Tuple[Optional[str], datetime]] = (),
+        since: Optional[datetime],
+        held: Callable[[], Set[str]],
+        sold: Callable[[], Sequence[Tuple[Optional[str], datetime]]],
     ) -> List[OrderSale]:
-        """Each order placed at or after `since` that carries this SKU (`lines`, off `lines_by_sku`),
-        oldest first, with what it says of the copies sold. An order that cannot be shown to be older
-        than `since` counts: one whose `placed_at` cannot be read, and one with a date and no time on
-        the day of `since` (`clock.latest_moment`).
+        """WHAT ORDERS TOOK OF ONE SKU, the one reading every count asks: each order placed at or
+        after `since` that carries it (`lines`, off `lines_by_sku`), oldest first. None for `since` is
+        every order. An order that cannot be shown to be older than `since` counts: one whose
+        `placed_at` cannot be read, and one with a date and no time on the day of `since`
+        (`clock.latest_moment`).
 
         A COPY SOLD WITH NO CARD PULLED (`unpulled`) is one a shipped order still owes, one filled by
         hand and not as sealed product, or one of a line stood down as shipped elsewhere. Each left
@@ -1775,10 +1806,12 @@ class Ledger:
         a hand fill and a stand-down have been answered. A copy wrongly held is safer than a sold copy
         offered back.
 
-        `sold` IS (CAPTURE ID, WHEN) FOR EACH CARD OF THIS SKU MARKED SOLD SINCE `since`, and `held`
-        is `pulled_copies`. A card a line holds was pulled, so its line owes it no longer. A card no
-        line holds was marked by hand: marked after an order was placed, it stands for one of that
-        order's copies, and that copy is not `unpulled`. A line filled by hand takes a mark first.
+        `sold` IS (CAPTURE ID, WHEN) FOR EACH CARD OF THIS SKU MARKED SOLD, and `held` is
+        `pulled_copies`. A card a line holds was pulled, so its line owes it no longer. A card no line
+        holds was marked by hand, and it stands for one order's copy where `stands_for` allows, so that
+        copy is not `unpulled`. A line filled by hand takes a mark first, then a stood-down line, whose
+        mark must also come before its close. An open line takes none: nothing says the mark is its
+        card. Both are read only where a mark can stand for a copy.
 
         A RETIRED CARD STANDS FOR NO ORDER'S COPY: nothing here tells the card an order took from one
         that was damaged, lost or given away, so the order's copy stays `unpulled`."""
@@ -1789,7 +1822,7 @@ class Ledger:
         for key, quantity in lines.items():
             record = self.orders[key]
             latest = clock.latest_moment(record.placed_at)
-            if latest is not None and latest < since:
+            if since is not None and latest is not None and latest < since:
                 continue
             row = self.recorded(key, wanted)
             live = not is_terminal_status(record.status)
@@ -1797,31 +1830,26 @@ class Ledger:
             rows.append(
                 {
                     "record": record,
-                    "earliest": clock.earliest_moment(record.placed_at),
                     "owed": outstanding if live and not row.closed else 0,
                     "named": outstanding if not live and not row.closed else 0,
                     "hand": 0 if row.reason == FILL_SEALED else int(row.by_hand),
                     "away": outstanding if row.closed and row.closed_reason == CLOSE_SHIPPED_ELSEWHERE else 0,
-                    "marked": 0,
+                    "closed_at": row.closed_at,
+                    "marks": [],
                     "pulled": tuple(row.copies),
                 }
             )
         rows.sort(key=lambda item: (item["record"].placed_at or "", item["record"].key))
 
-        marks = sorted(at for capture_id, at in sold if not capture_id or str(capture_id) not in held)
-        for item in rows:
-            taken = min(item["hand"], len(marks))
-            del marks[:taken]
-            item["hand"] -= taken
-            item["marked"] += taken
-        for part in ("named", "away", "hand"):
-            for item in rows:
-                placed = item["earliest"]
-                used = [at for at in marks if placed is None or at >= placed][: item[part]]
-                for at in used:
-                    marks.remove(at)
-                item[part] -= len(used)
-                item["marked"] += len(used)
+        if any(item["hand"] or item["away"] or item["named"] for item in rows):
+            pulled = held()
+            marks = sorted(at for capture_id, at in sold() if not capture_id or str(capture_id) not in pulled)
+            for part in ("hand", "away", "named"):
+                for item in rows:
+                    closed = item["closed_at"] if part == "away" else None
+                    used = _take_marks(marks, item[part], item["record"].placed_at, closed)
+                    item[part] -= len(used)
+                    item["marks"] += used
 
         return [
             OrderSale(
@@ -1829,57 +1857,11 @@ class Ledger:
                 owed=item["owed"],
                 unpulled=item["named"] + item["away"] + item["hand"],
                 named=item["named"],
-                marked=item["marked"],
+                marks=tuple(item["marks"]),
                 pulled=item["pulled"],
             )
             for item in rows
         ]
-
-    def _owing(
-        self,
-        sku: str,
-        rows: Sequence[Tuple[str, OrderRecord]],
-        sold: Callable[[], Sequence[Tuple[Optional[str], datetime]]],
-        pulled: Callable[[], Set[str]],
-    ) -> Tuple[
-        List[Tuple[OrderRecord, int]], List[Tuple[OrderRecord, int]], List[Tuple[datetime, Optional[str]]]
-    ]:
-        """What these orders still owe of one SKU for `bought`: `(open, shipped with no pull,
-        marks)`. `marks` are the hand marks that stand for one of these orders' copies, each with
-        when that order was placed. `sold` is read only where a mark can stand for one."""
-        unsettled: List[Tuple[OrderRecord, int]] = []
-        owing: List[Tuple[OrderRecord, Optional[datetime], int]] = []
-        filled: List[Optional[str]] = []  # when the order was placed, one for each copy filled by hand
-        for key, record in rows:
-            row = self.recorded(key, sku)
-            filled += [record.placed_at] * int(row.by_hand)
-            if row.closed:
-                continue
-                continue
-            owed = self.outstanding(key, sku)
-            if owed <= 0:
-                continue
-            if is_terminal_status(record.status):
-                owing.append((record, clock.parse(record.placed_at), owed))
-            else:
-                unsettled.append((record, owed))
-        if not owing and not filled:
-            return unsettled, [], []
-        held = pulled()
-        free = sorted(at for capture_id, at in sold() if not capture_id or str(capture_id) not in held)
-        # THE OLDEST MARK GOES TO THE OLDEST ORDER.
-        marks = list(zip(free, sorted(filled, key=lambda at: at or "")))
-        free = free[len(filled):]
-        shipped: List[Tuple[OrderRecord, int]] = []
-        for record, placed, owed in sorted(owing, key=lambda item: (item[0].placed_at or "", item[0].key)):
-            # An order with no readable time takes no mark: none can be shown to be made after it.
-            used = [] if placed is None else [at for at in free if at >= placed][:owed]
-            for at in used:
-                free.remove(at)
-            marks += [(at, record.placed_at) for at in used]
-            if owed > len(used):
-                shipped.append((record, owed - len(used)))
-        return unsettled, shipped, marks
 
     def bought(
         self,
@@ -1892,46 +1874,39 @@ class Ledger:
     ) -> Bought:
         """WHAT ORDERS HAVE BOUGHT OF ONE SKU AND THIS STORE STILL COUNTS ON HAND, as of a live
         reading taken at `read_at` (D273: an open order counts as sold). Each copy an open order
-        still owes (`open_quantity`'s rule) and each copy on a shipped order with no card recorded.
-        `lines` is this SKU's entry of `lines_by_sku`, `sold` is
-        (capture id, when) for every card of the SKU marked sold, `pulled` is `pulled_copies`,
-        which a caller asking for many SKUs keeps, and `captured` is when each copy on hand was
-        captured. A shipped order holds no copy captured after it was placed (`_held_by_capture`).
+        still owes (`open_quantity`'s rule) and each copy on a shipped order with no card recorded,
+        both as `order_sales` reads them. `lines` is this SKU's entry of `lines_by_sku`, `sold` and
+        `pulled` are `order_sales`' own, and `captured` is when each copy on hand was captured. A
+        shipped order holds no copy captured after it was placed (`_held_by_capture`).
 
         ONLY AN ORDER THE READING CAN SHOW. One placed after `read_at` is still inside
         TCGplayer's figure, so counting it too would take one sale off twice. An order whose time
         cannot be read counts, and so does every order where no reading is dated: a copy wrongly
         held is safer than one sold twice. No copy is named (D212)."""
         read = clock.parse(read_at)
-        rows = [(key, self.orders[key]) for key in lines]
-        counted: List[Tuple[str, OrderRecord]] = []
-        placed: List[Optional[datetime]] = []
-        for key, record in rows:
-            first = clock.earliest_moment(record.placed_at)
+        counted: Dict[str, int] = {}
+        for key, quantity in lines.items():
+            first = clock.earliest_moment(self.orders[key].placed_at)
             if read is None or first is None or first <= read:
-                counted.append((key, record))
-                placed.append(first)
-        # A MARK MADE BEFORE EVERY ONE OF THESE ORDERS STANDS FOR NONE OF THEIR COPIES.
-        since = None if not placed or None in placed else min(at for at in placed if at is not None)
-        unsettled, shipped, marks = self._owing(
-            str(sku).strip(),
-            counted,
-            lambda: [(capture_id, at) for capture_id, at in sold() if since is None or at >= since],
-            pulled,
-        )
-        owing = unsettled + shipped
+                counted[key] = quantity
+        sales = self.order_sales(sku, counted, None, pulled, sold)
+        owing = [(sale.order, sale.owed + sale.named) for sale in sales if sale.owed + sale.named > 0]
         if owing:
             owing = _held_by_capture(owing, captured())
         orders = sorted(owing, key=lambda item: (item[0].placed_at or "", item[0].key))
-        shown = {key for key, _record in counted}
+        marks = [(at, sale.order.placed_at) for sale in sales for at in sale.marks]
         ordered: List[OrderedLine] = []
-        for key, record in rows:
-            line = record.line_for(sku)
-            if line is None:
-                continue
+        for key, quantity in lines.items():
             row = self.recorded(key, sku)
             ordered.append(
-                OrderedLine(record.placed_at, int(line.quantity), tuple(row.copies), row.closed_at, key in shown)
+                OrderedLine(
+                    self.orders[key].placed_at,
+                    int(quantity),
+                    tuple(row.copies),
+                    0 if row.reason == FILL_SEALED else int(row.by_hand),
+                    row.closed_at,
+                    key in counted,
+                )
             )
         return Bought(tuple(orders), tuple(marks), tuple(ordered))
 
