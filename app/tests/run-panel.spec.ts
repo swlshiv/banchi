@@ -1067,13 +1067,32 @@ async function identifyStep(page: Page) {
   return step
 }
 
+/** The Identify step, head and body, says once that it may be billed, open or closed: at 1440 the head's pill alone says
+ *  it, and at 820, where the pill is hidden, what stands in the step says it. `innerText` leaves out what is not shown. */
+async function expectSaysBilledOnce(page: Page, pill: string) {
+  const step = page.locator('.runs-step').first()
+  const head = step.locator('.runs-step-head')
+  for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }]) {
+    await setViewport(page, size)
+    for (const open of [true, false]) {
+      if ((await head.getAttribute('aria-expanded')) !== String(open)) await head.click()
+      await expect(head).toHaveAttribute('aria-expanded', String(open))
+      const where = `at ${size.width} with the step ${open ? 'open' : 'closed'}`
+      await expect
+        .configure({ soft: true })
+        .poll(async () => (await step.innerText()).match(/may be billed/gi)?.length ?? 0, { message: `how often the step says it may be billed ${where}` })
+        .toBe(1)
+      if (size.width === 1440) await expect.soft(head.locator('.run-step-money'), `the head's pill ${where}`).toHaveText(pill)
+    }
+  }
+}
+
 test('an unconfirmed send beside a counted cost says at 820 that more may be billed', async ({ page }) => {
+  test.slow() // each soft check that fails waits out its whole cap
   const unsure = { collected: false, phase: 'identify', unconfirmed: 1, usage: { cost_usd: 0.15 } }
   await open(page, { runs: [runRow(unsure)], detail: unsure })
   await openRun(page)
-  await setViewport(page, { width: 820, height: 1180 })
-  const step = await identifyStep(page)
-  await expect(step.getByText(/ore may be billed/).filter({ visible: true })).toHaveCount(1)
+  await expectSaysBilledOnce(page, 'More may be billed')
 })
 
 for (const at of [
@@ -1081,14 +1100,13 @@ for (const at of [
   { when: 'after the join', fields: { phase: 'emit', joined: true } },
 ]) {
   test(`a lost retry on answered cards still says ${at.when} that more may be billed`, async ({ page }) => {
+    test.slow() // each soft check that fails waits out its whole cap
     const billed = { ...at.fields, may_be_billed: 1, counts: { cards_in: 2 }, usage: { cost_usd: 0.15 } }
     await open(page, { runs: [runRow(billed)], detail: billed })
     await openRun(page)
-    await expect.soft(page.locator('.run-step-money')).toHaveText('More may be billed')
     const step = await identifyStep(page)
-    await expect.soft(step.locator('.runs-step-summary')).toHaveText('2 cards read. More may be billed')
-    await setViewport(page, { width: 820, height: 1180 })
-    await expect.soft(step.locator('.runs-kv-row').getByText(/more may be billed/).filter({ visible: true })).toHaveCount(1)
+    await expect.soft(step.locator('.runs-step-summary')).toHaveText('2 cards read')
+    await expectSaysBilledOnce(page, 'More may be billed')
   })
 }
 
@@ -1192,12 +1210,18 @@ for (const at of [
   })
 }
 
-test('a failed run that may be billed does not say that nothing was spent', async ({ page }) => {
-  const died = { phase: 'failed', collected: false, batch_ids: [], may_be_billed: 1, counts: {}, usage: {} }
-  await open(page, { runs: [runRow(died)], detail: died })
-  await openRun(page)
-  await expect(page.locator('.run-step-money')).toHaveText('May be billed')
-})
+for (const at of [
+  { name: '', usage: {}, pill: 'May be billed' },
+  { name: ', with a counted cost', usage: { cost_usd: 0.15 }, pill: 'More may be billed' },
+]) {
+  test(`a failed run that may be billed does not say that nothing was spent${at.name}`, async ({ page }) => {
+    test.slow() // each soft check that fails waits out its whole cap
+    const died = { phase: 'failed', collected: false, batch_ids: [], may_be_billed: 1, counts: {}, usage: at.usage }
+    await open(page, { runs: [runRow(died)], detail: died })
+    await openRun(page)
+    await expectSaysBilledOnce(page, at.pill)
+  })
+}
 
 test('the Identify step says once that more may be billed', async ({ page }) => {
   const collected = { phase: 'join', collected: true, may_be_billed: 1, counts: {}, usage: { cost_usd: 0.15 } }
@@ -1254,12 +1278,13 @@ test('the list counts a card whose read failed among the cards to read', async (
 
 /* A released send has no answer and may be billed: the run says so, and is not waiting to start. */
 test('a run whose lost send was released says so, and does not read as Pending', async ({ page }) => {
-  test.slow() // two soft assertions can each wait out their whole cap before both are reported
+  test.slow() // each soft check that fails waits out its whole cap
   const freed = { collected: false, phase: 'ready', batch_ids: [], released: 1, may_be_billed: 1, counts: {}, usage: {} }
   await open(page, { runs: [runRow(freed)], detail: freed })
   await openRun(page)
-  await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText(/^1 card unlocked with no answer\. May be billed$/)
+  await expect.soft(page.locator('.runs-step').first().locator('.runs-step-summary')).toHaveText('1 card unlocked with no answer')
   await expect.soft(page.locator('.run-row')).toContainText('Not read')
+  await expectSaysBilledOnce(page, 'May be billed')
 })
 
 test('a refused send says the cards were not sent', async ({ page }) => {
@@ -3466,7 +3491,7 @@ test('the routing lever reaches join', async ({ page }) => {
      Pressing Join while the kit's panel was still closing raced the pick once in a full run. */
   await expect(page.getByRole('listbox', { name: 'Send to review at or below' })).toHaveCount(0)
   await expect(page.locator('.bn-pick', { hasText: 'Send to review at or below' }).locator('.bn-pick-value')).toHaveText(/Medium/)
-  await page.getByRole('button', { name: 'Join again' }).click()
+  await page.getByRole('button', { name: 'Join Again', exact: true }).click()
 
   /* `--review-below-confidence` was reachable only from a terminal. `--rule` and `--basis`
      are deliberately NOT here: D86 makes `inventory/prices.json` the one place a pricing answer is
@@ -3552,7 +3577,7 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
      Manage box → Rarity rewrites a whole box's claim and its capture sidecars, and on its own
      it changes nothing on this run: the run's rows and queue are what the last Join wrote. A
      Join reads each card's claims as the card makes them now (`current_claims` in
-     `cli/resolve.py`), so pressing Join again is enough, and it is free. A correction drops the
+     `cli/resolve.py`), so pressing Join Again is enough, and it is free. A correction drops the
      SKU a join bound (`server/capture_server.py` `_unbind_join_match`), but not one a person
      chose, nor one whose copy may be at TCGplayer, and the sentence says so. Without this
      sentence the operator corrects the box, sees the same questions, and concludes the
@@ -3572,7 +3597,7 @@ test('a joined run says how to correct a whole stack, and that the box alone is 
 async function expectCorrectionLine(page: Page) {
   const line = page.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-body p').filter({ hasText: 'Inventory' })
   await expect(line, 'the Match step says nothing about a correction').toHaveCount(1)
-  await expect.soft(line).toContainText(/Join Again/i)
+  await expect.soft(line).toContainText(/Join Again/)
   await expect.soft(line, 'the line leaves out a set').toContainText(/\bset\b/i)
   await expect.soft(line, 'the line leaves out a game').toContainText(/\bgame\b/i)
 }
@@ -5898,7 +5923,7 @@ test('Join again does not spin the Preview button, and its answer does not claim
     })
   })
   await openRun(page)
-  await page.getByRole('button', { name: 'Join again' }).click()
+  await page.getByRole('button', { name: 'Join Again', exact: true }).click()
   await expect.poll(() => wire.filter((row) => row.path.endsWith('/join')).length).toBe(1)
   try {
     await expect(page.getByRole('button', { name: 'Preview' }), 'Preview spins for another button').not.toHaveAttribute('data-busy', 'true')
@@ -6250,8 +6275,8 @@ async function stuckRecords(page: Page, holders: boolean[], lost: readonly strin
 }
 
 async function releaseFirstRecord(page: Page) {
-  await page.locator('.claims').getByRole('button', { name: 'Release this record' }).first().click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Release the Record' }).click()
+  await page.locator('.claims').getByRole('button', { name: 'Release This Record', exact: true }).first().click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release This Record', exact: true }).click()
   await expect(page.locator('.claims').getByText('Record released')).toBeVisible()
 }
 
@@ -6265,7 +6290,7 @@ test('an unreadable send record is released on a confirm, put back by Undo, and 
   await expect.soft(heading, 'headed stuck after the only record was released').toHaveText('No send is stuck')
   await expect.soft(panel).toContainText('Sending is open again.')
   await panel.getByRole('button', { name: 'Undo' }).click()
-  await expect.soft(panel.getByRole('button', { name: 'Release this record' }), 'the record is back').toHaveCount(1)
+  await expect.soft(panel.getByRole('button', { name: 'Release This Record', exact: true }), 'the record is back').toHaveCount(1)
   await expect.soft(heading).toHaveText('A send is stuck')
   expect(writes.map((write) => write.path), 'Undo restores the record').toEqual(['bad-1/release', 'bad-1/restore'])
 })
@@ -6273,8 +6298,8 @@ test('an unreadable send record is released on a confirm, put back by Undo, and 
 test('a release with no answer that landed still offers Undo', async ({ page }) => {
   const writes = await stuckRecords(page, [false], ['release'])
   const panel = page.locator('.claims')
-  await panel.getByRole('button', { name: 'Release this record' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Release the Record' }).click()
+  await panel.getByRole('button', { name: 'Release This Record', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release This Record', exact: true }).click()
   await expect(page.locator('.bn-toast').filter({ hasText: 'did not confirm' })).toBeVisible()
   await panel.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => writes.map((write) => write.path)).toEqual(['bad-1/release', 'bad-1/restore'])
@@ -6286,7 +6311,7 @@ test('an Undo with no answer that landed shows the record it put back', async ({
   await releaseFirstRecord(page)
   await panel.getByRole('button', { name: 'Undo' }).click()
   await expect(page.locator('.bn-toast').filter({ hasText: 'did not confirm' })).toBeVisible()
-  await expect.soft(panel.getByRole('button', { name: 'Release this record' }), 'the restored record is hidden').toHaveCount(1)
+  await expect.soft(panel.getByRole('button', { name: 'Release This Record', exact: true }), 'the restored record is hidden').toHaveCount(1)
   await expect.soft(panel.locator('#claims-heading'), 'sending is called open while it is refused').toHaveText('A send is stuck')
   await expect.soft(panel.getByRole('button', { name: 'Undo' }), 'Undo stays for a record that is listed').toHaveCount(0)
 })
@@ -6304,8 +6329,8 @@ test('a second record’s release with no answer keeps the first record’s Undo
   const writes = await stuckRecords(page, [false, false], [], ['bad-2/release'])
   const panel = page.locator('.claims')
   await releaseFirstRecord(page)
-  await panel.getByRole('button', { name: 'Release this record' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Release the Record' }).click()
+  await panel.getByRole('button', { name: 'Release This Record', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Release This Record', exact: true }).click()
   await expect(page.locator('.bn-toast').filter({ hasText: 'did not confirm' })).toBeVisible()
   await expect(panel.getByRole('button', { name: 'Undo' }), 'the first record’s Undo is gone').toHaveCount(1)
   await panel.getByRole('button', { name: 'Undo' }).click()

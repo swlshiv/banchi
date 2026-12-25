@@ -3741,8 +3741,8 @@ test('an unreadable send record alone keeps the send bar, before and after its r
     released = true
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ released: claim, status: SENDS_NONE }) })
   })
-  await page.getByRole('button', { name: 'Release this record' }).click()
-  await page.getByRole('button', { name: 'Release it anyway' }).click()
+  await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
+  await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
   await expect(page.locator('.send-released').getByRole('button', { name: /put the record back|undo/i }), 'the Undo stays on the bar').toBeVisible()
 })
 
@@ -12211,8 +12211,8 @@ for (const failure of [
     await expect(page.locator('.send-unreadable .bn-notice-title'), 'the unreadable record is titled Sending stopped, not paused').toHaveText('Sending stopped')
     await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => route.fulfill({ status: failure.status, contentType: 'application/json', body: JSON.stringify(failure.body) }))
     const sent = recordSent(page)
-    await page.getByRole('button', { name: 'Release this record' }).click()
-    await page.getByRole('button', { name: 'Release it anyway' }).click()
+    await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
+    await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
     await expect.poll(() => readAfterWrite(sent, 'POST', `/pipeline/sends/unreadable/${STUCK_CLAIM.key}/release`, '/pipeline/sends'), {
       message: `the Release that failed with ${failure.label} is followed by a read of the send status: no GET /pipeline/sends reached the server after it`,
     }).toBe(true)
@@ -12222,8 +12222,8 @@ for (const failure of [
     await open(page, { sends: () => ({ ...SENDS_NONE, unreadable_claims: 1, unreadable: [STUCK_CLAIM] }) })
     await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ released: STUCK_CLAIM, status: SENDS_NONE }) }))
     await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/restore$/, (route) => route.fulfill({ status: failure.status, contentType: 'application/json', body: JSON.stringify(failure.body) }))
-    await page.getByRole('button', { name: 'Release this record' }).click()
-    await page.getByRole('button', { name: 'Release it anyway' }).click()
+    await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
+    await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
     const undo = page.locator('.send-released').getByRole('button', { name: /put the record back|undo/i })
     await expect(undo, 'precondition: the released record offers Undo').toBeVisible()
     await expect(page.locator('.send-released'), 'the released notice says Undo puts the record back and stops sending').toContainText('Undo puts the record back and stops sending.')
