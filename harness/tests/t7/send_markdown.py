@@ -4816,7 +4816,9 @@ def check_send_auto_hold_open_order_covers(checks: Checks) -> None:
         stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 6)), {ARTICUNO_SKU: 0})
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 5})
         send_routes.do_live_check({})
-        _open_order(ARTICUNO_SKU, 3, "O-AUTOHOLD-F-SHIPPED", _from_press(stamp, 1), "Shipped - Delivered")
+        # PLACED AT THE PRESS: a later second can fall after the next export is written, and an order
+        # placed after the reading does not lower the gap.
+        _open_order(ARTICUNO_SKU, 3, "O-AUTOHOLD-F-SHIPPED", _from_press(stamp, 0), "Shipped - Delivered")
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
         send_routes.do_live_check({"force": True})
         summary = _banner_send(stamp)
