@@ -386,7 +386,8 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 .bn-btn-danger { color: var(--bn-danger); }
 .bn-btn-danger:hover { background: var(--bn-danger-tint); }
 .bn-btn-danger-solid { color: var(--bn-on-accent); background: var(--bn-danger); box-shadow: none; }
-.bn-btn-danger-solid:hover { filter: brightness(1.08); }
+/* The fill is named again: `.bn-btn:hover` outranks the class above and would paint over it. */
+.bn-btn-danger-solid:hover { background: var(--bn-danger); filter: brightness(1.08); }
 .bn-btn-danger-solid .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); border-color: transparent; }
 
 /* The tinted primary: accent ink on the accent tint, no fill and no shadow. The one coloured
@@ -1462,11 +1463,12 @@ span.bn-slot { display: inline-block; }
   color: var(--bn-ink);
   text-align: left;
 }
-.bn-menu-item:hover { background: var(--bn-hover); }
+.bn-menu-item:hover:not(:disabled, [aria-disabled='true']) { background: var(--bn-hover); }
+.bn-menu-item:disabled, .bn-menu-item[aria-disabled='true'] { opacity: var(--bn-disabled); }
 .bn-menu-item .bn-icon { color: var(--bn-ink-3); }
 .bn-menu-item-danger { color: var(--bn-danger); }
 .bn-menu-item-danger .bn-icon { color: inherit; }
-.bn-menu-item-danger:hover { background: var(--bn-danger-tint); }
+.bn-menu-item-danger:hover:not(:disabled, [aria-disabled='true']) { background: var(--bn-danger-tint); }
 .bn-menu-sep { height: 1px; margin: var(--bn-1) var(--bn-2); background: var(--bn-line); }
 /* ink-3, not ink-4 (system review, 2026-09-20): a menu-group label is a caption, and this
    token's own comment two lines up in tokens.css says a caption may never sit at ink-4. */

@@ -48,7 +48,7 @@ import {
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
 } from './kit'
 import { UNNAMED_BOX } from './kit/data'
-import { toast } from './kit/toast'
+import { clearToastAction, toast } from './kit/toast'
 import { Dialog as Overlay, Popover } from './kit/overlay'
 import './BoxOps.css'
 
@@ -349,25 +349,59 @@ export function BoxOps({
   const { busy, trouble, write } = useSheetWrite()
   /* A PRESS FROM A SHEET ANOTHER DEVICE HAS PASSED (`box_changed`). Each whole-box write names the box by the
    * `content_digest` this sheet drew. Refused, the sheet stays as it was read, and the answer stands at the pressed
-   * button (nothing on the sheet moves) until Show It Again. `now` is the box read after the refusal, for the count. */
+   * button (nothing on the sheet moves) until Show It Again. `now` is the box read after the refusal, for the count.
+   * A button the person has closed before the answer lands anchors nothing, so that answer is a toast. */
   const [stale, setStale] = useState<{ press: BoxPress; read: BoxRecord; now: BoxRecord | null | undefined; open: boolean } | null>(null)
   const clicked = useRef<HTMLElement | null>(null)
   const pressed = useRef<HTMLElement | null>(null)
+  /* The opening of the sheet that stands now, null while it is closed. An answer that lands later asks whether the one
+   * its press was made on still stands. `offers` are the toasts whose Show It Again belongs to that opening: the press
+   * goes with it, because a closed sheet holds nothing to show again. */
+  const opening = useRef<{ readonly offers: number[] } | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const standing = { offers: [] as number[] }
+    opening.current = standing
+    return () => {
+      opening.current = null
+      standing.offers.forEach(clearToastAction)
+    }
+  }, [open])
+  const takeNewRead = (gone: boolean) => {
+    setStale(null)
+    onShowAgain()
+    if (gone) onClose()
+  }
   const guarded: Guarded = async (press, run) => {
     /* The button that sent this write, read before the request goes out: it takes no pointer while busy, so a second
        press of it, or one on plain text, lands on no button and would leave the answer with nowhere to stand. */
     const button = clicked.current
+    const pressedOn = opening.current
+    const sheetStands = () => pressedOn !== null && opening.current === pressedOn
     setStale(null)
     try {
       return await run()
     } catch (err) {
       if (describeFailure(err).code !== BOX_CHANGED) throw err
-      onStale(record)
+      if (sheetStands()) onStale(record)
       const now = await getBoxes(undefined, { withDigest: true })
         .then((summary) => summary.boxes.find((one) => one.box === record.box) ?? null)
         .catch(() => undefined)
-      pressed.current = button
-      setStale({ press, read: record, now, open: true })
+      if (sheetStands() && button?.isConnected === true) {
+        pressed.current = button
+        setStale({ press, read: record, now, open: true })
+        return null
+      }
+      const refusal = { kind: 'refusal', tone: 'warn', ...boxChangedSaid(press, record, now) } as const
+      if (sheetStands()) {
+        const offer = toast({ ...refusal, action: { label: 'Show It Again', onPress: () => takeNewRead(now === null) } })
+        pressedOn?.offers.push(offer)
+      } else {
+        /* With no sheet up, nothing drawn is the old read, so the box screen takes the new one now. A sheet opened
+           since the press keeps its own read. */
+        if (opening.current === null) onShowAgain()
+        toast(refusal)
+      }
       return null
     }
   }
@@ -682,12 +716,7 @@ export function BoxOps({
     setStale(null)
     onClose()
   }
-  const showAgain = () => {
-    const gone = stale?.now === null
-    setStale(null)
-    onShowAgain()
-    if (gone) onClose()
-  }
+  const showAgain = () => takeNewRead(stale?.now === null)
   const said = stale === null ? null : boxChangedSaid(stale.press, stale.read, stale.now)
 
   if (!open) return null

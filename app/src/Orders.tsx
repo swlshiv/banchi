@@ -41,7 +41,7 @@ import {
 } from './kit'
 import { absoluteDate, localDay, relativeDate, stampDay, toDate } from './dates'
 import { count as countOf } from './kit/dataRules'
-import { clearToastAction, toast } from './kit/toast'
+import { clearToastAction, toast, ToastLine } from './kit/toast'
 import { boxTitle } from './kit/data'
 import { CardPane, gameWord, photoSrc, type HeroFigures, type Row } from './CardHero'
 import { CardLocations, layoutsOf } from './CardLocations'
@@ -1206,10 +1206,13 @@ function cardName(line: OrderLineWire, cards: ReadonlyMap<string, InventoryCard>
   return line.name ?? [...cards.values()].find((card) => card.sku === line.sku && card.name !== null)?.name ?? null
 }
 
-/** The names of the lines on these orders, by the address the close route answers with. Taken at the press, because a line
- *  that leaves its order is no longer there to name. */
+/** The short names of the lines on these orders, by the address the close route answers with: the store's name for a card
+ *  of that SKU, else the name read out of the feed's string, which is a whole product title and too long for a toast's
+ *  sentence. Taken at the press, because a line that leaves its order is no longer there to name. */
 function lineNames(orders: readonly OrderRow[], cards: ReadonlyMap<string, InventoryCard>): ReadonlyMap<string, string> {
-  return new Map(orders.flatMap((order) => order.lines.map((line) => [`${order.source}:${order.number}/${line.sku}`, cardName(line, cards) ?? 'One card'] as const)))
+  const held = new Map([...cards.values()].flatMap((card) => (card.sku !== null && card.name ? [[card.sku, card.name] as const] : [])))
+  const short = (line: OrderLineWire) => held.get(line.sku) ?? (line.name === null ? 'One card' : feedName(line.name).name)
+  return new Map(orders.flatMap((order) => order.lines.map((line) => [`${order.source}:${order.number}/${line.sku}`, short(line)] as const)))
 }
 
 /** Every Undo of a stand-down: reopen the lines, and name any that left its order since the press. */
@@ -1309,10 +1312,11 @@ function skippedSaid(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLin
 
 /** A stand-down that moved nothing because another screen got there first. "Already Shipped" over a pulled line still
  *  notes the press (`said`), which a later cancel reads: then the toast says so, and its Undo takes the note back. With
- *  no note nothing was written, so there is nothing to undo, only the way to see it. */
+ *  no note nothing was written, so there is nothing to undo, and the screen has drawn the new read: the words say what
+ *  is so now, with no press. */
 function refuseStandDown(body: string, said: readonly ClosedLine[] = [], names: ReadonlyMap<string, string> = new Map()): void {
   if (said.length === 0) {
-    toast({ kind: 'refusal', title: 'Nothing to stand down', body, action: SHOW_IT_AGAIN })
+    toast({ kind: 'refusal', title: 'Nothing to stand down', body })
     return
   }
   const undo = () => {
@@ -2737,7 +2741,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${name} was put back from somewhere else.` })
       } else if (code === SALE_CHANGED) {
         const place = sayPlace(card.place?.label ?? `box ${card.box}, index ${card.index}`)
-        toast({ kind: 'refusal', ...saleChangedSaid(name, place), action: SHOW_IT_AGAIN })
+        /* The list draws the new read by itself, so there is nothing left for a press to show. */
+        toast({ kind: 'refusal', ...saleChangedSaid(name, place) })
       } else {
         const label = stillHere ? STILL_HERE_LABEL : PUT_BACK_LABEL
         toast({ ...noAnswerToast(err, () => unconfirmedStillThere(label, name)), icon: 'alert' })
@@ -2778,7 +2783,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
             kind: 'receipt',
             icon: 'check',
             title: STOOD_DOWN_ORDER_RECEIPT,
-            body: `${done.still_open} still open. Nothing was marked sold.${beside === '' ? '' : ` ${beside}`}`,
+            body: `${done.still_open} still open. Nothing was marked sold.`,
+            extra: beside === '' ? undefined : <ToastLine current="since" states={{ since: { text: beside } }} />,
             ttlMs: UNDO_WINDOW_MS,
             action: {
               label: 'Undo',
