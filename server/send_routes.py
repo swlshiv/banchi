@@ -2871,7 +2871,7 @@ def do_take_back(stamp: str, payload: dict) -> dict:
                 back[sku] = int(back.get(sku, 0)) + count
             record["taken_back"] = back
             # THESE COPIES WARN ANEW: a Dismiss answered only for those taken back before them.
-            record.pop("dismissed_at", None)
+            pass
             # THE RECEIPT IS CLOSED ONLY WHEN NOTHING IS LEFT ON IT. A copy held (not judged yet),
             # or missing and not offered to this receipt yet, keeps it open for a later press.
             receipts = [(name, record if name == stamp else other) for name, other in _receipts()]
@@ -3508,7 +3508,7 @@ def _close_uncounted(now: datetime) -> None:
             if not _stopped_uncounted(_read(sends_dir() / stamp), now):
                 continue
             claim = writable.send_claims.get(stamp)
-            if stamp in writable.send_claims.entries and (claim is None or _counted_a_copy(claim)):
+            if stamp in writable.send_claims.entries and (claim is None or not claim.live or _counted_a_copy(claim)):
                 continue
             writable.send_claims.release(stamp, "stopped")
             released.append(stamp)
