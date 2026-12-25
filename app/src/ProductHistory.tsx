@@ -576,8 +576,14 @@ function RealizedSection({ sku, saidAbove }: { readonly sku: string; readonly sa
       <h3>What You Got</h3>
       {payload.rows.length === 0 ? (
         <p className="producthistory-note">
-          No sale of this exact condition and finish is in {payload.file}.
-          {payload.other_conditions > 0 ? ` ${payload.other_conditions} ${payload.other_conditions === 1 ? 'sale' : 'sales'} of other conditions ${payload.other_conditions === 1 ? 'is' : 'are'} left out.` : ''}
+          {payload.no_saved_market === true ? (
+            'There is no saved market for this card yet, so your sales are not compared.'
+          ) : (
+            <>
+              No sale of this exact condition and finish is in {payload.file}.
+              {payload.other_conditions > 0 ? ` ${payload.other_conditions} ${payload.other_conditions === 1 ? 'sale' : 'sales'} of other conditions ${payload.other_conditions === 1 ? 'is' : 'are'} left out.` : ''}
+            </>
+          )}
         </p>
       ) : (
         <>

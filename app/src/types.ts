@@ -608,7 +608,7 @@ export type InventoryCard = {
    *  Optional, `types.ts`'s own standing rule for a server decoration: a server that
    *  predates this, or a route that omits it (`GET /inventory`, unscoped), sends no such
    *  key — read as `null`/`false`, never a third state. */
-  listing?: { name: string; number: string | null; printed_total: string | null } | null
+  listing?: { name: string; number: string | null; printed_total: string | null; printing?: string | null } | null
   listing_differs?: boolean
   reading_differs?: boolean
 
@@ -2323,6 +2323,8 @@ export type RealizedPayload =
       configured: true
       file: string
       product_id: number | null
+      /** No saved market for this SKU, so no sale was matched against the file. */
+      no_saved_market?: boolean
       other_conditions: number
       left_out: { not_a_sale: number; not_usd: number; unreadable: number }
       rows: RealizedRow[]
@@ -2604,7 +2606,7 @@ export type PricingPayload = {
   held_market_cutoff?: string | null
   /** `{sku: market}` out of the same readings table the cutoff ranks, for this run's SKUs that it
    *  holds a figure for. The glint compares THIS to the cutoff, never the run's `snap`. The band's Market figure
-   *  (`useMarketPrice`) draws THIS first and falls back to `snap`; Details' At capture row stays the
+   *  (`useMarketPrice`) draws THIS first and falls back to `snap`; Details' At last match row stays the
    *  run's `snap` with `written_at`. It carries no age: the reading's own write time is not on the wire. */
   held_market_readings?: Record<string, string>
 }
@@ -4033,6 +4035,8 @@ export type WalkPlanTake = {
   set: string | null
   rarity: string | null
   condition: string | null
+  /** The printing `condition` names (`store/skus.py:split_condition`), or null for a plain one. */
+  printing?: string | null
   wanted: number
   for: WalkPlanRef[]
   copies: WalkPlanCopy[]
@@ -4326,6 +4330,16 @@ export type PullTarget = CardAim
 /** One card a Move from the box sheet took: its store key before the move, and the `cid` the screen saw there, `''`
  *  where it never read one. */
 export type MovedCard = { readonly key: string; readonly cid: string }
+
+/** The card that left, which a move was refused over, off the refusal's `data` (`_refuse_move_of_departed`). `box` and
+ *  `index` are where its record stands now. `moved` is a card that is on hand there. */
+export type LeftCard = {
+  readonly how: 'sold' | 'retired' | 'moved'
+  readonly box: number
+  readonly index: number
+  readonly cid: string
+  readonly name: string | null
+}
 
 /** A position the caller is still DRAWING and is not pulling — `POST /orders/pull`'s own
  *  `refresh` list. No `cid`: nothing is aimed at and nothing is written. */
