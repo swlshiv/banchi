@@ -47,6 +47,10 @@ type Lifted = {
 
 type Dest = number | 'new'
 
+/** A Confirm with no answer that no read of the boxes has settled: each box the draft takes from, with its digest
+ *  from before the press, and the failure to say. */
+type Unsettled = { readonly sources: readonly (readonly [number, string])[]; readonly failure: Failure & { readonly unconfirmed?: boolean } }
+
 /** A section grabbed by its grip: where it will land if released now. `target` is a real box and
  *  the section it goes in front of (`null` is the box's near end). It is drawn as a mark inside
  *  that box and takes no room, so nothing on the map moves but the thing being dragged (D313). */
@@ -286,6 +290,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   /* `unconfirmed` marks a Confirm that got no answer: it may have saved. `unsaved` marks one whose read after it
      shows that it did not. */
   const [failure, setFailure] = useState<(Failure & { readonly unconfirmed?: boolean; readonly unsaved?: boolean }) | null>(null)
+  const [unsettled, setUnsettled] = useState<Unsettled | null>(null)
   /* Undo's own refusal, shown by the Undo it answers (inside the receipt), not up in the toolbar. */
   const [undoFailure, setUndoFailure] = useState<Failure | null>(null)
   const [receipt, setReceipt] = useState<SectionMoveBatchResult | null>(null)
@@ -304,7 +309,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const [rereading, setRereading] = useState(false)
   /* Answers true when the read shows that an Undo with no answer put the cards back. Given `sources`, the boxes a
      Confirm with no answer takes from, each with its digest from before it, it answers true when each reads as
-     before. */
+     before. It answers null when the read fails. */
   const load = useCallback(
     (sources?: readonly (readonly [number, string])[]) =>
       getBoxes(undefined, { withDigest: unansweredUndo.current || sources !== undefined })
@@ -324,16 +329,12 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         })
         .catch((err: unknown) => {
           setReadFailure(describeFailure(err))
-          return false
+          return null
         })
         .finally(() => setRereading(false)),
     [],
   )
   useEffect(() => {
-    void load()
-  }, [load])
-  const readAgain = useCallback(() => {
-    setRereading(true)
     void load()
   }, [load])
 
@@ -396,7 +397,34 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     setDirtied(new Set())
     putDown()
     setFailure(null)
+    setUnsettled(null)
   }, [putDown])
+
+  /* A Confirm with no answer is settled by a read of the boxes. The draft goes where they read as changed: a second
+     Confirm over a saved one would be refused as stale, and would say that nothing in the draft was applied. It stays
+     where they read as before, and while no read has answered, since a press that could not be sent saved nothing. */
+  const settleConfirm = useCallback(
+    (sent: Unsettled, unsaved: boolean | null) => {
+      if (unsaved === false) cancelEdit()
+      setUnsettled(unsaved === null ? sent : null)
+      setFailure({ ...sent.failure, unsaved: unsaved === true })
+    },
+    [cancelEdit],
+  )
+
+  const readAgain = useCallback(() => {
+    setRereading(true)
+    if (unsettled === null) {
+      void load()
+      return
+    }
+    /* Cancel waits for this read, so it cannot be pressed between the answer and what the answer settles. */
+    setBusy(true)
+    void load(unsettled.sources).then((unsaved) => {
+      settleConfirm(unsettled, unsaved)
+      setBusy(false)
+    })
+  }, [load, unsettled, settleConfirm])
 
   const queue = useCallback(
     (step: QueuedMove) => {
@@ -445,15 +473,9 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
     else if (!refused.unconfirmed) {
       await load()
       setFailure(refused)
-    } else {
-      /* The draft stays only where the read shows that nothing was saved: a second Confirm over a saved one would be
-         refused as stale, and would say that nothing in the draft was applied. */
-      const unsaved = await load(sources)
-      if (!unsaved) cancelEdit()
-      setFailure({ ...refused, unsaved })
-    }
+    } else settleConfirm({ sources, failure: refused }, await load(sources))
     setBusy(false)
-  }, [busy, moves, digests, cancelEdit, putDown, load])
+  }, [busy, moves, digests, cancelEdit, putDown, load, settleConfirm])
 
   const undo = useCallback(async () => {
     if (receipt === null || undone !== null || busy) return
@@ -727,7 +749,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             <Button variant="quiet" onClick={cancelEdit} disabled={busy}>
               Cancel
             </Button>
-            <Button variant="primary" onClick={() => void confirm()} disabled={busy || !dirty} busy={busy}>
+            {/* Held while a sent Confirm is unsettled: Try Again reads the boxes first. */}
+            <Button variant="primary" onClick={() => void confirm()} disabled={busy || !dirty || unsettled !== null} busy={busy}>
               Confirm
             </Button>
           </>
@@ -887,7 +910,7 @@ function failureTitle(failure: Failure, press: 'layout' | 'confirm' | 'undo', ma
 }
 
 /** A Confirm with no answer. A saved layout's steps for the hands never arrived, so once the map is read again this
- *  says what to do either way. Until then the map says nothing about that press. */
+ *  says what to do either way. Until then the draft is still queued, and the press is the read. */
 function unconfirmedLayoutTitle(failure: Failure, mapRead: boolean): string {
   return unconfirmedLine(
     unconfirmedSaid(failure, () =>
@@ -895,7 +918,7 @@ function unconfirmedLayoutTitle(failure: Failure, mapRead: boolean): string {
         'layout',
         mapRead
           ? 'The map shows what the store holds now. If your changes are on it, open each box you changed to find the cards that moved, then move them by hand to match. If not, press Layout and make them again.'
-          : 'Press Try Again to read the boxes, then see whether your changes are on the map.',
+          : 'Your changes are still queued. Press Try Again to read the boxes, which shows whether they were saved.',
       ),
     ),
   )

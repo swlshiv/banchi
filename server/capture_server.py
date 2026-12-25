@@ -4973,26 +4973,36 @@ def _above_a_capture(
         if blocker.moved_from else f"{who} can no longer be undone as a capture."
     )
     # Inventory refuses the delete while a moved card stands above, and names its Undo Move first.
-    way = (
-        f"{_said_above(inventory, box, moves[0], index)} was moved: press Undo Move to undo that move first, "
-        f"then delete {here} on Inventory."
-        if moves else f"Delete {here} on Inventory instead."
-    )
+    if not moves:
+        way = f"Delete {here} on Inventory instead."
+    elif _moved_card_stands_at(inventory, box, int(moves[0].index)) == blocker.key:
+        # Moved within the box: the card the fact names is the one Undo Move takes back.
+        way = f"Press Undo Move to undo that move first, then delete {here} on Inventory."
+    else:
+        way = (
+            f"{_said_above(inventory, box, moves[0], index)} was moved: press Undo Move to undo that move first, "
+            f"then delete {here} on Inventory."
+        )
     return ("past", fact, way), moves
 
 
 def _said_above(inventory: master.Inventory, box: int, card: master.Card, index: int) -> str:
     """How a capture undo's refusal names a card above the refused one at `index`: as the one
-    right after it, or as a later one, and by where it stood when it has left. The refused card
-    is counted with them, so one that was moved does not share its place with a later card."""
+    right after it, or as a later one. A moved card is named by where it is now, because a card
+    still in the box can hold the number it left. A sold or retired card, or a moved one that was
+    deleted afterwards, is named by where it stood, with the refused card counted with them."""
     from_here = [other for at, _key, other in inventory.records_in(box) if at >= int(index)]
-    stood = _departed_places(inventory, box, from_here).get(card.key)
-    place = (
-        join.said_place(inventory, box, card.index) if stood is None
-        else f"{inventory.box_title(box)}, {stood}"
-    )
+    stands = _moved_card_stands_at(inventory, box, int(card.index)) if card.state == master.MOVED else None
+    if stands is not None:
+        now = f"now at {join.said_place(inventory, *(int(part) for part in stands.split('/')))}"
+        place = f"{card.name}, {now}" if card.name else now
+    else:
+        stood = _departed_places(inventory, box, from_here).get(card.key)
+        place = _with_name(card, (
+            join.said_place(inventory, box, card.index) if stood is None
+            else f"{inventory.box_title(box)}, {stood}"
+        ))
     first = int(card.index) == min(int(other.index) for other in from_here if int(other.index) > int(index))
-    place = _with_name(card, place)
     return f"The card after it, {place}," if first else f"A later card, {place},"
 
 

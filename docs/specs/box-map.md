@@ -87,7 +87,8 @@ at a box an earlier one changed, so a queued move carries no aim of its own.
 
 A Confirm with no answer reads the map again. Where each box the draft takes from reads as it did
 before, nothing was saved: the draft stays queued and the map says so. Otherwise the draft goes, and
-the map says to check what the store holds.
+the map says to check what the store holds. Where the read fails too, the draft stays queued and
+Confirm is held until Try Again reads the boxes and settles it the same way.
 
 - **A lifted or dragged section takes an accent tint.** The tint is a border and a ground, never a
   fill.
