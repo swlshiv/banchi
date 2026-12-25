@@ -42,7 +42,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from decimal import Decimal
-from typing import Dict, List, Optional, Tuple, Set
+from typing import Callable, Dict, List, Optional, Tuple, Set
 
 from store import clock
 from store.master import departed_among
@@ -272,6 +272,19 @@ class Queue:
             if held is not None and held.cleared_by_human:
                 return True
         return False
+
+    def closed_reader(self) -> Callable[[str], bool]:
+        """`closed`, for a walk over many cards: both queues' closed positions are read once, at the first ask, so
+        the walk makes a statement per queue and never one per card."""
+        found: List[Set[str]] = []
+
+        def closed(position: str) -> bool:
+            if not found:
+                queues = [queue for queue in (self, self.peer) if queue is not None]
+                found.append({key for queue in queues for key, _ in queue.entries.select(("idx",), cleared_by_human=1)})
+            return position in found[0]
+
+        return closed
 
     def upsert(self, entry: QueueEntry) -> bool:
         """Add or refresh an entry. Returns True if this position is newly queued.

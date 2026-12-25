@@ -260,7 +260,9 @@ span.pricing-thumb { cursor: default; }
    having uniform centering" — inline after the name, its x moved with the name's own length).
    `display: block` puts it under the name rather than beside it, so it always starts at the
    id column's left edge, whatever the row above it says. */
-.pricing-flag { display: block; font-size: var(--bn-fs-sm); font-weight: 600; }
+/* `.pricing-flag-room` is the same line with no words: a flag the load drew that a re-read took away (D313). */
+.pricing-flag,
+.pricing-flag-room { display: block; font-size: var(--bn-fs-sm); font-weight: 600; }
 .pricing-flag[data-tone='warn'] { color: var(--bn-warn); }
 /* EVERY FACT THAT CHANGES A PRICE DECISION READS AT 4.5:1 OR BETTER (UX-026): the meta line is
    `--bn-ink-3`, never the non-text `--bn-ink-4`. */

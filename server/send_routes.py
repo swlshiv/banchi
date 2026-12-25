@@ -735,6 +735,7 @@ def _summary(
         "trimmed": (record.get("guard") or {}).get("trimmed") or [],
         "gone": record.get("gone") or [],
         "disputed": record.get("disputed") or [],
+        "disputed_copies": int(record.get("disputed_copies") or 0),
         "trimmed_copies": int((record.get("guard") or {}).get("trimmed_copies") or 0),
         "accepted": accepted,
         # THE ROWS TCGPLAYER TURNED AWAY, from its own count. Never more went live than it
@@ -1186,6 +1187,11 @@ def _disputed_names(console: str) -> List[str]:
     return [str(name) for name in (_json_line(console, "send_disputed") or {}).get("names") or []]
 
 
+def _disputed_copies(console: str) -> int:
+    """How many copies those names stand for, off the same line."""
+    return int((_json_line(console, "send_disputed") or {}).get("copies") or 0)
+
+
 def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "PipelineRefusal":
     """Why a press that counted nothing sent nothing, in the owner's words.
 
@@ -1195,9 +1201,10 @@ def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "Pi
     A card the live guard trimmed is named beside any reason (R4 F5), never hidden behind it.
     Where emit printed its `send_empty` line, the title is worded from those reasons (R6-9)."""
     held = _trimmed_words(trimmed)
-    said = (_json_line(console, "send_refused") or {}).get("sentence")
+    refused = _json_line(console, "send_refused") or {}
+    said, detail = refused.get("sentence"), refused.get("detail")
     if said:
-        return PipelineRefusal(HTTPStatus.CONFLICT, "not_sendable", said)
+        return PipelineRefusal(HTTPStatus.CONFLICT, "not_sendable", said, {"detail": detail} if detail else None)
     empty = _json_line(console, "send_empty")
     if empty and any(int(empty.get(key) or 0) for key in ("needs_price", "under_cut_off")):
         return _empty_reasons(empty, trimmed, step)
@@ -1871,6 +1878,7 @@ def _write_and_send(
             "gone": _gone_names(console),
             # THE CARDS LEFT OUT FOR A DISPUTED READ, by their listed name: not sent, and named on the receipt.
             "disputed": _disputed_names(console),
+            "disputed_copies": _disputed_copies(console),
             "pushed": None,
             "published_at": None,
             "check_after": None,

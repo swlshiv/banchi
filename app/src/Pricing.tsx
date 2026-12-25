@@ -3766,6 +3766,7 @@ export function Pricing() {
   /* EACH TILE'S ROOM IS ITS LONGEST NOTE (D313), written before any count is known, so a count stands in.
      ponytail: four wide digits; a count past four digits can wrap a note one line past its room. */
   const ROOM_COUNT = '8888'
+  const ROOM_MONEY = '$88,888.88'
   /* THE TILE COUNTS WHAT THE SEND CARRIES: a price on a row that adds copies, plus the price
      changes the press names (`priceChanges`, which owns the rule for a row that adds none). */
   const typedPrices =
@@ -3917,27 +3918,41 @@ export function Pricing() {
                 .join(' and ')}{' '}
               ready to send.
             </p>
+            {/* EACH PART'S ROOM IS ITS LONGEST TEXT (D313): a floor save or a rule press changes the counts, and the list
+                under the bar must not move for it. */}
             <p className="pricing-figures-parts">
-              <span>
-                <b>{figures.fresh}</b> new, listing for <Money value={figures.freshCents / 100} />
+              <span data-room={`${ROOM_COUNT} new, listing for ${ROOM_MONEY}`}>
+                <span className="bn-tile-say">
+                  <b>{figures.fresh}</b> new, listing for <Money value={figures.freshCents / 100} />
+                </span>
               </span>
-              <span>
-                <b>{figures.up}</b> {figures.up === 1 ? 'rise' : 'rises'}, up <Money value={figures.upCents / 100} /> in all
+              <span data-room={`${ROOM_COUNT} rises, up ${ROOM_MONEY} in all`}>
+                <span className="bn-tile-say">
+                  <b>{figures.up}</b> {figures.up === 1 ? 'rise' : 'rises'}, up <Money value={figures.upCents / 100} /> in all
+                </span>
               </span>
-              <span>
-                <b>{figures.down}</b> {figures.down === 1 ? 'fall' : 'falls'}, down <Money value={figures.downCents / 100} /> in all
+              <span data-room={`${ROOM_COUNT} falls, down ${ROOM_MONEY} in all`}>
+                <span className="bn-tile-say">
+                  <b>{figures.down}</b> {figures.down === 1 ? 'fall' : 'falls'}, down <Money value={figures.downCents / 100} /> in all
+                </span>
               </span>
-              <span>
-                <b>{figures.typed}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
+              <span data-room={`${ROOM_COUNT} typed by you, listing for ${ROOM_MONEY}`}>
+                <span className="bn-tile-say">
+                  <b>{figures.typed}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
+                </span>
               </span>
-              <span>
-                <b>{progress.held}</b> kept off TCGplayer, not in this send
+              <span data-room={`${ROOM_COUNT} kept off TCGplayer, not in this send`}>
+                <span className="bn-tile-say">
+                  <b>{progress.held}</b> kept off TCGplayer, not in this send
+                </span>
               </span>
-              <span data-tone={behind.length > 0 ? 'warn' : undefined}>
-                <b>{behind.length}</b> {behind.length === 1 ? 'card needs' : 'cards need'} a price, not in this send{' '}
-                <Button size="sm" variant="ghost" className="bn-tile-act" data-off={behind.length === 0 ? 'true' : undefined} onClick={() => priceThem(behind)}>
-                  Price Them
-                </Button>
+              <span data-room={`${ROOM_COUNT} cards need a price, not in this send Price Them`} data-tone={behind.length > 0 ? 'warn' : undefined}>
+                <span className="bn-tile-say">
+                  <b>{behind.length}</b> {behind.length === 1 ? 'card needs' : 'cards need'} a price, not in this send{' '}
+                  <Button size="sm" variant="ghost" className="bn-tile-act" data-off={behind.length === 0 ? 'true' : undefined} onClick={() => priceThem(behind)}>
+                    Price Them
+                  </Button>
+                </span>
               </span>
             </p>
           </div>
@@ -4294,12 +4309,13 @@ export function Pricing() {
                     standing={standing}
                     unsent={savedOn(sku) !== null}
                     flag={liveFlag(flagOf(sku, standing, source.locked(sku.sku) !== null, cut, own !== undefined), readView || oneList)}
+                    typed={typedHere.has(sku.sku) || listedTyped[sku.sku] !== undefined}
                     suggestion={offered ?? suggestionFor(sku)}
                     fieldKey={offered ?? 'own'}
                     from={fromWord(sku)}
                     behind={behindLine(sku)}
-                    /* A heading that already says it says it once. */
-                    heldForRead={!readView && sku.held_for_read !== group.head ? (sku.held_for_read ?? null) : null}
+                    /* The held rows' own heading already says it, so a row filed under it does not. */
+                    heldForRead={!readView && sku.nothing_to_add !== group.head ? (sku.held_for_read ?? null) : null}
                     load={loadKey}
                     unpriced={!readView && behindLine(sku) === null && sku.bucket === 'listable' && owesPrice(sku) ? lacks(sku) : null}
                     was={!oneList ? undefined : (() => {
@@ -4632,6 +4648,14 @@ function ReasonGhost({ words }: { readonly words: readonly Words[] }) {
   )
 }
 
+/** `value` as the row first drew it at this load. A rule press or a floor save reads figures again, and what sizes a
+ *  row is taken from the load, so none moves for that (D313). The next load takes it again. */
+function useAtLoad<T>(load: string, value: T): T {
+  const [first, setFirst] = useState({ load, value })
+  if (first.load !== load) setFirst({ load, value })
+  return first.load === load ? first.value : value
+}
+
 /** A row's one reason line. A rule press or a floor save reads the words again, and no row under it may move (D313). So
  *  the line's size is taken at the load: the load's words and `room`, the longest words a press can bring, size it
  *  unseen, and the current words lie over them. A line the load drew keeps its place when its words go. `load` names the
@@ -4675,7 +4699,8 @@ function ReasonLine({
         text.style.webkitLineClamp = String(Math.round(text.clientHeight / height) || 1)
       }
     }
-  })
+    /* `changed` can turn the sized box on, so the cut is read again after it. */
+  }, [changed, children, first, load, room])
   const held = first?.load === load && first.words !== ''
   if (empty && !held) return null
   const sized = held && (changed !== null || first.room.length > 0)
@@ -4698,6 +4723,7 @@ function PricingRow({
   standing,
   unsent,
   flag,
+  typed,
   suggestion,
   fieldKey,
   listed,
@@ -4740,6 +4766,8 @@ function PricingRow({
   /** The field holds a saved price that no press carries (`savedOn`). */
   unsent: boolean
   flag: Flag | null
+  /** A price was typed on this row this visit. */
+  typed: boolean
   suggestion: string
   /** A new value draws the field again, for a price that a tick changed. */
   fieldKey: string
@@ -4823,6 +4851,12 @@ function PricingRow({
   const heldLongest = heldForRead === null ? '' : ` ${heldForRead}${listed?.suggested === true ? ` ${PRICE_STILL_GOES}` : ''}`
   const room = longest === null ? [] : [...longest, { text: heldLongest }]
   const reasonTone = heldForRead !== null ? 'warn' : behind !== null ? behind.tone : listed !== undefined ? listed.tone : 'warn'
+  /* THE DRIFT LINE IS THERE AS THE LOAD DREW IT (D313). A rule press or a floor save can take a row past the drift edge
+     or back, and its line would move every row under it. So a row drawn without one gets none until the next load, and a
+     row drawn with one keeps its place when the words go. A price typed on the row is the person's own move. */
+  const drift = flag?.kind === 'drift' ? flag : null
+  const driftAtLoad = useAtLoad(load, drift !== null)
+  const driftShown = typed || driftAtLoad ? drift : null
   /* THE TICK THAT LETS A SUGGESTION OR A NEW COPY THAT NEEDS THE OWNER GO, by its name. */
   const tick = listed?.tick ?? fresh?.tick ?? null
   /* THE QTY FIELD SHOWS ONLY WHERE IT CAN SAY SOMETHING (UX-084, TXT-08): more than one copy, or a
@@ -4833,6 +4867,7 @@ function PricingRow({
      it rode only the title, below — because "11 copies" next to "1 of 13 can go" read as a
      contradiction when the two are really different questions (what is on hand, and what a
      cap still lets go out). */
+  const suggestedAtLoad = useAtLoad(load, listed?.suggested === true)
   const copiesLine =
     listed !== undefined && sku.in.length === 0
       ? null
@@ -4841,8 +4876,9 @@ function PricingRow({
           .filter((part): part is string => part !== null)
           .join(', ') || null
       : sku.on_hand > 0
-        ? /* "0 can be sent" beside a Send tick would read as false, so a suggested row that adds none leaves it out. */
-          listed?.suggested === true && sku.at_cap
+        ? /* "0 can be sent" beside a Send tick would read as false, so a row drawn suggested that adds none leaves it
+             out. It stays out after a re-read, so the line never grows longer under the rows below. */
+          suggestedAtLoad && sku.at_cap
           ? `${sku.on_hand} on hand`
           : `${sku.on_hand} on hand, ${sku.add_to_quantity} can be sent`
         : null
@@ -4894,11 +4930,15 @@ function PricingRow({
             dislike not having uniform centering" — inline after a name of variable length put
             the chip at a different x on every row). Every row's flag, when it has one, starts
             at the same x: the id column's own left edge. */}
-        {flag === null || flag.kind !== 'drift' ? null : (
-          <span className="pricing-flag" data-tone={flag.tone}>
-            {flag.text}
+        {driftShown !== null ? (
+          <span className="pricing-flag" data-tone={driftShown.tone}>
+            {driftShown.text}
           </span>
-        )}
+        ) : driftAtLoad && !typed ? (
+          <span className="pricing-flag-room" aria-hidden="true">
+            {'\u00a0'}
+          </span>
+        ) : null}
         <span className="pricing-meta">
           {/* "NEAR MINT" STAYS ON EVERY ROW (the owner's ruling, D137). */}
           {sku.condition === '' ? null : <span className="pricing-cond">{sku.condition}</span>}

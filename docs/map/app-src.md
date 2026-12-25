@@ -177,7 +177,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/SendCard.css` — The send card's own rows: the press and its two quiet doors on one line that wraps as a unit, the download door, and the card lists under a notice.
   - Decisions: `D277`, `D313`, `D117`, `D273`
 - `app/src/SendCard.tsx` — THE SEND CARD on Pricing's send bar: one press from priced to live (D273).
-  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`
+  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`, `D221`
 - `app/src/Shipping.css` — The lane table and its chips, at owner density.
   - Decisions: `D197`, `D218`, `D117`, `D61`, `D38`, `D50`, `D69`
 - `app/src/Shipping.tsx` — The shipping route: points the route at the orders hub on its ship stage.

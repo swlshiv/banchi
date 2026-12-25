@@ -50,15 +50,20 @@ const IS_DEMO = __BN_DEMO__
 
 /** A server sentence with each dollar figure in the money face (D221). */
 function moneyRuns(sentence: string): ReactNode {
-  return sentence.split(/(\$\d[\d,]*(?:\.\d\d)?)/).map((run, at) =>
-    at % 2 === 0 ? (
-      run
-    ) : (
+  const runs: ReactNode[] = []
+  let drawn = 0
+  for (const figure of sentence.matchAll(/\$\d[\d,]*(?:\.\d\d)?/g)) {
+    const at = figure.index ?? 0
+    runs.push(
+      sentence.slice(drawn, at),
       <span key={at} className={MONEY_CLASS}>
-        {run}
-      </span>
-    ),
-  )
+        {figure[0]}
+      </span>,
+    )
+    drawn = at + figure[0].length
+  }
+  runs.push(sentence.slice(drawn))
+  return runs
 }
 
 /** What a press carries, in owner words: "3 copies", "2 price changes", or both joined. A price
@@ -512,27 +517,27 @@ function CardsToggle({ open, onToggle, total, listId }: { readonly open: boolean
 
 /** The cards the send held back because the photo's read disputes the listing, by listed name, and where to answer. One
  *  card is named in the sentence. More are counted there and named in the fold, one to a line, since a name may hold a
- *  comma and the send card must stay short. */
-function HeldForRead({ held }: { readonly held?: readonly string[] }) {
+ *  comma and the send card must stay short. `copies` is what those names stand for, said where it is more than the
+ *  names. */
+function HeldForRead({ held, copies }: { readonly held?: readonly string[]; readonly copies?: number }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
   if (held === undefined || held.length === 0) return null
+  const total = Math.max(copies ?? 0, held.length)
+  const why =
+    total === 1
+      ? 'The name read from its photo does not match the listing. Answer it in Review.'
+      : 'The name read from their photos does not match the listing. Answer them in Review.'
   if (held.length === 1) {
-    return (
-      <Notice
-        tone="warn"
-        compact
-        className="send-not-sent"
-        title={`Not sent: ${held[0]}. The name read from its photo does not match the listing. Answer it in Review.`}
-      />
-    )
+    return <Notice tone="warn" compact className="send-not-sent" title={`Not sent: ${held[0]}. ${why}`} />
   }
+  const cards = count(held.length, 'card')
   return (
     <Notice
       tone="warn"
       compact
       className="send-not-sent send-moves"
-      title={`Not sent: ${count(held.length, 'card')}. The name read from their photos does not match the listing. Answer them in Review.`}
+      title={`Not sent: ${total > held.length ? `${count(total, 'copy', 'copies')} of ${cards}` : cards}. ${why}`}
       action={<CardsToggle open={open} onToggle={() => setOpen((on) => !on)} total={held.length} listId={listId} />}
     >
       <ul className="send-names" id={listId} hidden={!open}>
@@ -730,9 +735,12 @@ function ResendPrices({
       className={leftOut ? 'send-failure send-resend send-left-out' : 'send-failure send-resend'}
       title={
         !leftOut ? (
-          /* SAID BY WHY IT REFUSED: a move the button did not name is no price that changed. */
+          /* SAID BY WHY IT REFUSED: a move the button did not name is no price that changed, and one it named at
+             another count was said. The count's words hold for an unnamed row beside it, which it counted as none. */
           rows.some((row) => row.why === 'live_moved') ? (
             "TCGplayer's price is not the one this list showed."
+          ) : rows.some((row) => row.why === 'move_count') ? (
+            'TCGplayer holds a different number of live copies than the button counted, so nothing was sent.'
           ) : (
             'The button did not say these live copies would move, so nothing was sent.'
           )
@@ -1733,7 +1741,13 @@ export function SendCard({
         />
       ) : failure.code === 'not_sendable' ? (
         /* THE PRICING STEP'S OWN SENTENCE names the cause and the next step, so it stands in the open. */
-        <Refusal compact className="send-failure" title="Banchi could not make this send." code={failure.code}>
+        <Refusal
+          compact
+          className="send-failure"
+          title="Banchi could not make this send."
+          code={failure.code}
+          detail={(failure.data as { detail?: string } | undefined)?.detail}
+        >
           {moneyRuns(failure.message)}
         </Refusal>
       ) : (
@@ -1803,7 +1817,7 @@ export function SendCard({
               right after this visit's own send; a later visit does not carry it in the bar. */}
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TrimList trimmed={standing.trimmed} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <NotSent gone={standing.gone} /> : null}
-          {sent !== null && sent.stamp === standing.stamp ? <HeldForRead held={standing.disputed} /> : null}
+          {sent !== null && sent.stamp === standing.stamp ? <HeldForRead held={standing.disputed} copies={standing.disputed_copies} /> : null}
           {answered !== null && sent !== null && sent.stamp === standing.stamp ? <SuggestionNotes answer={answered} /> : null}
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TookOff taken={standing.taken_off} download={false} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <PricesLeft send={standing} /> : null}

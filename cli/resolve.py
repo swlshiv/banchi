@@ -2134,7 +2134,7 @@ def refuse_reallocated(payload: dict, inventory: master.Inventory, run: runs.Run
         f"if that is what you want joined; this run's directory is a record of the old "
         f"drawer and is left as it is.\n"
         f"Nothing was joined, nothing was written, and no queue was touched.",
-        f"Run {run.name} was over box {box}, which has been deleted or replaced since, "
+        f"A batch on this list was over box {box}, which has been deleted or replaced since, "
         f"so nothing was sent. Rebind it on Runs, or send without it.",
     )
 

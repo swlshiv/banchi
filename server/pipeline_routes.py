@@ -119,6 +119,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, fields as dataclass_fields
 from decimal import Decimal
+from functools import partial
 from http import HTTPStatus
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
@@ -3569,12 +3570,19 @@ def _policy_threshold(book, run_name: Optional[str] = None) -> str:
         return str(pricing_mod.THRESHOLD)
 
 
-def _read_hold(keys: Set[str], snapshot: "Snapshot") -> Tuple[str, bool, bool]:
-    """What a row says about its copies held for a disputed read, whether a send still has one to put in
-    Review, and whether any waits on the person. A send writes the Review entry (`cli/cmd_emit.py`
-    `_queue_withheld`), and never over a question a person closed. The words always count the held copies:
-    a listed row's price change still goes, so they never read as the whole row held."""
-    said = f"{len(keys)} {'copy' if len(keys) == 1 else 'copies'} held back: the name read from the photo does not match this card."
+class _ReadHold(NamedTuple):
+    """What is said about a row's copies held for a disputed read, and what a send can still do for them."""
+
+    heading: str  # the group of a row with nothing else to add: no count, so held rows share one heading
+    line: str  # the row's own words, which count the held copies
+    to_queue: bool  # a send still has one to put in Review
+    waits: bool  # one waits on the person
+
+
+def _read_hold(keys: Set[str], snapshot: "Snapshot") -> _ReadHold:
+    """A send writes the Review entry (`cli/cmd_emit.py` `_queue_withheld`), and never over a question a person
+    closed. A row's own line counts the held copies: a listed row's price change still goes, so the line never
+    reads as the whole row held."""
     unqueued = waiting = False
     for key in keys:
         entries = [queue.entries.get(key) for queue in (snapshot.review, snapshot.parked)]
@@ -3582,11 +3590,22 @@ def _read_hold(keys: Set[str], snapshot: "Snapshot") -> Tuple[str, bool, bool]:
             waiting = True
         elif entries[0] is None:
             unqueued = True
-    if unqueued:
-        return f"{said} Press Send to put it in Review.", True, True
-    if waiting:
-        return f"{said} Answer it in Review.", False, True
-    return said, False, False
+
+    def said(subject: str, photo: str, them: str) -> str:
+        step = f" Press Send to put {them} in Review." if unqueued else f" Answer {them} in Review." if waiting else ""
+        return f"{subject}: the name read from {photo} does not match this card.{step}"
+
+    several = len(keys) > 1
+    return _ReadHold(
+        heading=said("Held back", "the photo", "it"),
+        line=said(
+            f"{len(keys)} {'copies' if several else 'copy'} held back",
+            "their photos" if several else "the photo",
+            "them" if several else "it",
+        ),
+        to_queue=unqueued,
+        waits=unqueued or waiting,
+    )
 
 
 # ----------------------------------------- every unsent copy in the store, counted live
@@ -3899,7 +3918,7 @@ def _unsent_ledger(
             # A CARD THAT CARRIES ANOTHER SKU IS NOT THIS ROW'S COPY (`sendguard.on_hand_keys`), so it holds nothing here.
             if card is None or not master.is_on_hand(card) or owner not in (None, sku):
                 continue
-            if join.read_holds_back(card, owner == sku, closed(key), cells):
+            if join.read_holds_back(card, owner == sku, partial(closed, key), cells):
                 held.add(key)
         if not held:
             continue
@@ -4393,7 +4412,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     ledger: Optional[UnsentLedger] = None
     if snapshot is not None and tables:
-        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed)
+        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader())
         for row in roster:
             held = ledger.by_run.get(row["run"], 0)
             row["unsent"] = held
@@ -4406,7 +4425,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         listings = snapshot.inventory.listings
         # OPEN, TOO, WHILE A COPY HELD FOR A DISPUTED READ WAITS ON THE PERSON: a send puts it in Review, so
         # its run must stay on the list that sends.
-        held_for_read = {sku for sku, keys in ledger.disputed.items() if _read_hold(keys, snapshot)[2]}
+        held_for_read = {sku for sku, keys in ledger.disputed.items() if _read_hold(keys, snapshot).waits}
         for run, parsed in tables:
             if any(
                 getattr(listings.get(str(one.get("sku"))), "held_copies", 0) > 0
@@ -4655,14 +4674,12 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             row["copies_out"] = ledger.held_out.get(sku, row.get("copies_out") or 0)
             row["at_cap"] = free == 0
             disputed_keys = ledger.disputed.get(sku)
-            said, row["held_to_queue"], _waits = (
-                _read_hold(disputed_keys, snapshot)
-                if disputed_keys and snapshot is not None
-                else ("every copy is already at TCGplayer or has left the box", False, False)
-            )
-            row["nothing_to_add"] = None if free else said
+            hold = _read_hold(disputed_keys, snapshot) if disputed_keys and snapshot is not None else None
+            row["held_to_queue"] = hold is not None and hold.to_queue
+            nothing = "every copy is already at TCGplayer or has left the box" if hold is None else hold.heading
+            row["nothing_to_add"] = None if free else nothing
             # THE ROW SAYS WHY ITS COPIES STAY BEHIND, whether or not it has others to send, or a listing of its own.
-            row["held_for_read"] = said if disputed_keys and snapshot is not None else None
+            row["held_for_read"] = None if hold is None else hold.line
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:
                 row["listing"] = {
@@ -9167,7 +9184,7 @@ def do_price_facts(sku: str) -> dict:
             own_row = row
         tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
     if tables:
-        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed)
+        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader())
     at = None if reading is None else int(reading.at)
     prices = None if reading is None else {
         "market": reading.market,

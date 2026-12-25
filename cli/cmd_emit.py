@@ -70,6 +70,7 @@ from __future__ import annotations
 
 from collections import Counter, OrderedDict
 from datetime import datetime
+from functools import partial
 from typing import Dict, List, Sequence, Tuple
 
 from cli import cmd_prices, resolve, runs
@@ -187,7 +188,7 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     continue
                 card = snapshot.inventory.cards.get(key)
                 if card is not None and join.read_holds_back(
-                    card, card.sku == sku, snapshot.review.closed(key), match.row
+                    card, card.sku == sku, partial(snapshot.review.closed, key), match.row
                 ):
                     disputed_positions.append(
                         {
@@ -236,7 +237,7 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     key
                     for key in match.pool_keys
                     if (card := snapshot.inventory.cards.get(key)) is not None
-                    and join.read_holds_back(card, card.sku == sku, snapshot.review.closed(key), match.row)
+                    and join.read_holds_back(card, card.sku == sku, partial(snapshot.review.closed, key), match.row)
                 }
             if keep:
                 match.positions = keep
@@ -264,18 +265,20 @@ def _unheld_positions(resolved, snapshot) -> List[str]:
     return sorted(unheld)
 
 
-def _refused(say, sentence: str) -> None:
+def _refused(say, sentence: str, detail: str = "") -> None:
     """A refusal as the console and the Send screen both say it."""
-    say(f"REFUSING to write: {sentence} Nothing was written.")
-    _screen_says(say, sentence)
+    say(f"REFUSING to write: {sentence} Nothing was written." + (f" ({detail})" if detail else ""))
+    _screen_says(say, sentence, detail)
 
 
-def _screen_says(say, sentence: str) -> None:
+def _screen_says(say, sentence: str, detail: str = "") -> None:
     """The JSON line `server/send_routes._empty_send_refusal` reads, so the owner sees THIS sentence and
-    not the console's last line. Every refusal by a pricing step prints one, beside its own console words."""
+    not the console's last line. Every refusal by a pricing step prints one, beside its own console words.
+    `detail` is what the screen keeps behind "What the server said": an error's own words, or a folder name."""
     import json
 
-    say(json.dumps({"send_refused": {"sentence": sentence}}))
+    said = {"sentence": sentence, **({"detail": detail} if detail else {})}
+    say(json.dumps({"send_refused": said}))
 
 
 #: A policy key, as the screen names that setting.
@@ -376,14 +379,15 @@ def _disagreement_sentence(setting: str, book, resolved_by_run, inventory) -> st
 
 
 def _say_disputed(withheld: List[dict], say) -> None:
-    """The JSON line the send's receipt reads: each held-back name once, with its count past one copy."""
+    """The JSON line the send's receipt reads: each held-back name once, with its count past one copy, and the
+    copies in all."""
     if not withheld:
         return
     import json
 
     copies = Counter(item["candidate"]["name"] for item in withheld)
     names = [name if held == 1 else f"{name} ({held} copies)" for name, held in copies.items()]
-    say(json.dumps({"send_disputed": {"names": names}}))
+    say(json.dumps({"send_disputed": {"names": names, "copies": len(withheld)}}))
 
 
 def _unreadable_live(say) -> None:
@@ -391,7 +395,7 @@ def _unreadable_live(say) -> None:
 
 
 def _price_unused(say, refusal) -> None:
-    _screen_says(say, f"Banchi could not send a price on this list ({refusal}), so nothing was sent.")
+    _screen_says(say, "Banchi could not send a price on this list, so nothing was sent.", detail=str(refusal))
 
 
 _UNMATCHED_SENTENCE = (
@@ -412,11 +416,9 @@ def _refuse_unheld(run_name, unheld, say) -> None:
         box, index = key.split("/")
         places.append(f"Box {box}, card {index}")
     more = f" and {len(unheld) - 5} more" if len(unheld) > 5 else ""
-    _refused(
-        say,
-        f"Run {run_name} lists cards the store does not hold ({'; '.join(places)}{more}), "
-        f"so nothing was sent.",
-    )
+    named = f"({'; '.join(places)}{more})"
+    say(f"REFUSING to write: Run {run_name} lists cards the store does not hold {named}, so nothing was sent. Nothing was written.")
+    _screen_says(say, f"A batch on this list names cards the store does not hold {named}, so nothing was sent.", detail=f"Run {run_name}")
 
 
 def _report_withheld(withheld: List[dict], say) -> None:
@@ -1669,7 +1671,7 @@ def run(args, say) -> int:
         _screen_says(say, _NO_CARD_LIST_SENTENCE)
         return 1
     except resolve.DisownedRun as refusal:
-        _refused(say, refusal.sentence)
+        _refused(say, refusal.sentence, f"Run {run_dir.name}")
         return 1
 
     # ------------------------------------------------------- READ BEFORE RESOLVING, AND WHY
@@ -2477,7 +2479,7 @@ def _resolve_one(run_dir, book, say, args):
         _screen_says(say, _NO_CARD_LIST_SENTENCE)
         return None
     except resolve.DisownedRun as refusal:
-        _refused(say, refusal.sentence)
+        _refused(say, refusal.sentence, f"Run {run_dir.name}")
         return None
     policy = book.policy_for(run_dir.name)
     try:
@@ -2499,7 +2501,7 @@ def _resolve_one(run_dir, book, say, args):
         _screen_says(say, _NO_CARD_LIST_SENTENCE)
         return None
     except resolve.DisownedRun as refusal:
-        _refused(say, refusal.sentence)
+        _refused(say, refusal.sentence, f"Run {run_dir.name}")
         return None
 
 

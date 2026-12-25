@@ -1042,14 +1042,18 @@ span.bn-slot { display: inline-block; }
 }
 /* THE NOTE HOLDS ITS LONGEST TEXT'S ROOM BY CONSTRUCTION (D313): `data-room`, the longest note the tile can carry,
    is laid out unseen in the same cell as the note, so the cell is as tall as that text wraps at this tile's width,
-   in every state. Generated content stays out of the tile's text. */
-.bn-tile-note::before {
+   in every state. Generated content stays out of the tile's text. A part of Pricing's figures holds its room the same
+   way, so it is as wide whatever its counts, and the parts wrap at the same place before and after a read. */
+.pricing-figures-parts > [data-room] { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.bn-tile-note::before,
+.pricing-figures-parts > [data-room]::before {
   content: attr(data-room);
   visibility: hidden;
   /* AT THE ACTION'S WEIGHT, so the room is never narrower than a note that carries one. */
   font-weight: 600;
 }
-.bn-tile-note::before, .bn-tile-say { grid-area: 1 / 1; }
+.bn-tile-note::before, .bn-tile-say,
+.pricing-figures-parts > [data-room]::before { grid-area: 1 / 1; }
 .bn-tile-say { display: block; min-width: 0; }
 /* THE ACTION IS A `Button` WORN AS A LINK IN THE NOTE'S OWN LINE, so a note that gains or loses it
    keeps its height (D313). */

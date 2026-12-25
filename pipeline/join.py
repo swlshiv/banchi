@@ -1092,12 +1092,14 @@ def name_corroborates(read_name, rows: Sequence[tcgcsv.Row]) -> bool:
     return False
 
 
-def read_holds_back(card, carries: bool, closed: bool, row: tcgcsv.Row) -> bool:
+def read_holds_back(card, carries: bool, closed: Callable[[], bool], row: tcgcsv.Row) -> bool:
     """Whether a card stays out of a send because its read disputes `row`. A person's act settles the dispute for a
     card that `carries` the row's SKU: they chose the row (`master.PERSON_BOUND_BY`), or `closed` its question in
-    Review. Nothing would ask about such a card again. The send and the worklist's ready count both ask here."""
-    answered = carries and (closed or card.bound_by in master.PERSON_BOUND_BY)
-    return not answered and name_disputes(card.read_name, [row])
+    Review. Nothing would ask about such a card again. The send and the worklist's ready count both ask here.
+    `closed` reads the queues, so it is asked only for a disputed card that carries the SKU."""
+    if not name_disputes(card.read_name, [row]):
+        return False
+    return not (carries and (card.bound_by in master.PERSON_BOUND_BY or closed()))
 
 
 def claim_splits_one_name(
