@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test'
+import { expect, test, type Page, type Route, type Locator } from '@playwright/test'
 import { CAPTURE_PORT, DEV_PORT } from '../devPort'
 import { NO_FREE_FIELDS, stubMatchState, stubSlabs } from './routeFixtures'
 
@@ -746,11 +746,11 @@ export async function stubStore(page: Page): Promise<void> {
   await page.route(/\/pipeline\/holdings-value(\?|$)/, (route) =>
     json(route, {
       range: 'month',
-      width_days: 30,
+      width_days: 1,
       history_begins: null,
       at: '2026-09-19T00:00:00+00:00',
       on_hand_names: 0,
-      series: [],
+      headline: { value: '0.00', priced_names: 0, oldest: null },
       totals: [],
       unmarked: { names: 0 },
       sealed_excluded: { names: 0, reason: 'sealed product has no card record' },
@@ -1049,3 +1049,29 @@ export async function refsBesideItem(page: Page): Promise<string[]> {
  *  are pinned for Trend and Qty, whose content ends flush with the cell. */
 export const KEPT_LEFT_PX: Record<string, number> = { trend: 8, qty: 4, price: 13 }
 export const KEPT_RIGHT_ZERO = ['trend', 'qty']
+
+/* A small picture loads a small file: the address of a drawn photograph names the width it needs on a screen
+ * of double density. `width=480` for a picture up to 240 px wide, `width=960` up to 480 px. A picture drawn wider,
+ * and the big view, name none. */
+const drawnWidth = (img: Locator) => img.evaluate((el) => (el as HTMLImageElement).offsetWidth)
+
+export async function expectSizedPhoto(img: Locator, what: string) {
+  await expect(img, what).toHaveAttribute('src', /\/photo\//)
+  await expect.poll(() => drawnWidth(img), { message: `${what}: the picture is drawn` }).toBeGreaterThan(0)
+  const drawn = await drawnWidth(img)
+  const src = (await img.getAttribute('src'))!
+  expect(drawn, `${what}: drawn ${drawn} px wide, past the widest size the app may ask for`).toBeLessThanOrEqual(480)
+  expect(new URL(src, 'http://photo.test').searchParams.get('width'), `${what}: drawn ${drawn} px wide`).toBe(drawn <= 240 ? '480' : '960')
+}
+
+/** A picture he can enlarge, or read small print on, keeps the whole file. */
+export async function expectWholePhoto(img: Locator, what: string) {
+  await expect(img, what).toHaveAttribute('src', /\/photo\//)
+  await expect(img, `${what}: asks for the whole file`).not.toHaveAttribute('src', /[?&]width=/)
+}
+
+/** A picture drawn past the widest small file, 480 px, keeps the whole file. */
+export async function expectWidePhoto(img: Locator, what: string) {
+  await expect.poll(() => drawnWidth(img), { message: `${what}: drawn past 480 px` }).toBeGreaterThan(480)
+  await expectWholePhoto(img, what)
+}
