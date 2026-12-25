@@ -5,8 +5,8 @@
  * owner's asking step line and the suggestion dot, and never a second chart.
  *
  * THE ASKING LINE IS EVERY PRICE HE SET (D243), so the legend calls it "Price you set": a price
- * written to a file need not be the live one. Where `price-facts` `shelf.asking`, the live price,
- * differs from the last one he set, the legend names it beside the line.
+ * written to a file need not be the live one. Where `price-facts` `live_price` differs from the last
+ * one he set, the legend names it beside the line. Where no read can say what is live, it names none.
  *
  * FOCUS BY MODE. `focus`: opened by a price field, the card takes no focus (its close button is
  * out of the tab order), so Tab goes on to the next price and the caller moves `anchor`/`sku`.
@@ -229,7 +229,7 @@ export function HistoryFloat({
         .catch((error) => alive && setAnswer(sample ? { sku, again, payload: sample.payload, failure: null } : { sku, again, payload: null, failure: describeReadFailure(error) }))
       getFloatPriceFacts(sku)
         /* The specimen's cards are in no store, so an answer with no price draws the sample's too. */
-        .then((f) => alive && setFacts({ sku, again, marketNow: f.market_now, marketNowDay: cardMarketDay(f), prices: f.prices ?? sample?.prices ?? null, live: f.shelf?.asking ?? null, failed: false }))
+        .then((f) => alive && setFacts({ sku, again, marketNow: f.market_now, marketNowDay: cardMarketDay(f), prices: f.prices ?? sample?.prices ?? null, live: f.live_price ?? null, failed: false }))
         .catch((error) => alive && setFacts(sample ? { sku, again, marketNow: null, marketNowDay: null, prices: sample.prices, live: null, failed: false } : { sku, again, marketNow: null, marketNowDay: null, prices: null, live: null, failed: describeFailure(error).code !== 'aborted' }))
     }, floatReadsKept(sku) ? 0 : REST_MS)
     return () => {

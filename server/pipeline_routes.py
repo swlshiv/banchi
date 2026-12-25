@@ -4869,12 +4869,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
     # refuses if TCGplayer moved again since.
     live_name, live_now = _newest_live_listing()
     for row in merged.values():
-        held = live_now.get(str(row.get("sku")))
-        row["live_now"] = (
-            None
-            if live_name is None or (held is not None and held[1] is None)  # unknown, never 0
-            else {"export": live_name, "copies": held[1] if held else 0, "price": held[0] if held else None}
-        )
+        row["live_now"] = _live_now(live_name, live_now, str(row.get("sku")))
 
     return {
         "runs": summaries,
@@ -6447,6 +6442,32 @@ def _newest_live_listing() -> Tuple[Optional[str], Dict[str, Tuple[Optional[str]
         _NEWEST_LIVE.clear()
         _NEWEST_LIVE.update({"key": key, "listing": listing, "cells": cells})
     return newest.name, dict(_NEWEST_LIVE["listing"])  # type: ignore[arg-type]
+
+
+def _live_now(
+    live_name: Optional[str], listing: Dict[str, Tuple[Optional[str], int]], sku: str
+) -> Optional[dict]:
+    """What TCGplayer holds of one SKU, off `_newest_live_listing`'s answer. None where no live export was
+    ever fetched, or where its count for this SKU is unknown, which is never 0."""
+    held = listing.get(sku)
+    if live_name is None or (held is not None and held[1] is None):
+        return None
+    return {"export": live_name, "copies": held[1] if held else 0, "price": held[0] if held else None}
+
+
+def _live_price(sku: str, held: Optional[dict]) -> Optional[str]:
+    """The price a screen may call live: `_live_now`'s, for a SKU listed with copies. None where the export
+    was read before a publish could show in it (`cmd_reprice.published_recently`, D273), or where the
+    receipts that say so cannot be read."""
+    if held is None or not held["copies"] or held["price"] is None:
+        return None
+    try:
+        read_at = (files.inventory_dir() / LIVE_DIR / held["export"]).stat().st_mtime
+        unshown = cmd_reprice.published_recently(datetime.fromtimestamp(read_at, timezone.utc))
+    except (files.StoreError, OSError, ValueError, TypeError, AttributeError) as exc:
+        files.log_cause("price facts", exc)
+        return None
+    return None if sku in unshown else held["price"]
 
 
 def do_live_export() -> dict:
@@ -9307,7 +9328,9 @@ def do_price_facts(sku: str) -> dict:
 
     `market_now` is the Market the sheet and the history card draw: `_market_now`'s answer, the
     figure `do_pipeline_price_now` gives, or null where neither source has a price.
-    `market_now_at` and `market_now_source` are that answer's own, so the sheet can date it."""
+    `market_now_at` and `market_now_source` are that answer's own, so the sheet can date it.
+
+    `live_price` is the price TCGplayer is selling at, or null where no read can say (`_live_price`)."""
     sku = str(sku or "").strip()
     if not sku:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "sku_required", "Name a card to read its prices.")
@@ -9395,6 +9418,7 @@ def do_price_facts(sku: str) -> dict:
     if row is not None:
         listed = (row.get("row") or {}).get(tcgcsv.LIVE_QUANTITY_COLUMN)
     current = _market_now(reading, archived) or {}
+    held = _live_now(*_newest_live_listing(), sku)
     return {
         "sku": sku,
         "name": (reading.name if reading is not None else None) or (row or {}).get("name"),
@@ -9408,8 +9432,12 @@ def do_price_facts(sku: str) -> dict:
             "on_hand": None if ledger is None else ledger.on_hand.get(sku, 0),
             "can_be_sent": None if ledger is None else ledger.unsent(sku, [run.name for run, _ in tables]),
             "listed_now": listed,
-            "asking": (row.get("snap") or {}).get("now"),
+            # THE PRICING ROW'S OWN FIGURE (`app/src/Pricing.tsx` `liveOf`): the newest live export's,
+            # else the join's where no export can say.
+            "asking": (row.get("snap") or {}).get("now") if held is None else held["price"],
         },
+        # Off the runs or not, a listed card has a live price.
+        "live_price": _live_price(sku, held),
         "days": strip.get("days") or [],
         "facts": strip.get("facts") or {},
         # THE CARD'S SALES HISTORY WAS READ, so no sale in `days` means none sold.

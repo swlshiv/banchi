@@ -5173,7 +5173,10 @@ export type PriceFacts = {
   market_now_at: number | null
   market_now_source: 'archive' | 'live' | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
-  days: [string, number, number, string | null, string | null, string | null][]
+  /** The price TCGplayer is selling this card at, or null where no read can say: none fetched, not listed,
+   *  or read before a publish could show in it. Absent on an older server and on a published page. */
+  live_price?: string | null
+  days:[string, number, number, string | null, string | null, string | null][]
   /** The card's sales history was read, so no day with a sale means none sold. Absent on an older server. */
   sales_read?: boolean
   facts: SalesFacts
