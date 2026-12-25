@@ -694,6 +694,23 @@ for (const state of ['refuses', 'absent'] as const) {
         .map((button) => button.getAttribute('aria-label') ?? button.textContent)
     })
     expect(covered, 'the words lie over a button').toEqual([])
+
+    /* The text itself is measured: scrollWidth rounds, and a label 0.3 px short is cut all the same. */
+    const head = panel(page).locator('.runslog-head').filter({ has: page.getByRole('alert') })
+    for (const width of state === 'absent' ? [1440] : [820, 390]) {
+      await setViewport(page, { width, height: 900 })
+      const short = await head.evaluate((el) => {
+        const label = el.querySelector('.runslog-label')!
+        const text = document.createRange()
+        text.selectNodeContents(label)
+        const copy = el.querySelector(':scope > .bn-btn')!.getBoundingClientRect()
+        return {
+          label: Math.max(0, text.getBoundingClientRect().width - label.getBoundingClientRect().width),
+          copyOutside: Math.max(0, copy.right - el.getBoundingClientRect().right),
+        }
+      })
+      expect(short, `at ${width} the log's label is cut, or Copy stands outside the head`).toEqual({ label: 0, copyOutside: 0 })
+    }
   })
 }
 
