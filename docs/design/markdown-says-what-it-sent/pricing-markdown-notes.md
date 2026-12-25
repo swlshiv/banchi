@@ -38,8 +38,8 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    left out, refused or unchanged: "Nothing was sent. Iono is under the $0.49 floor." This is the
    screen's own fold (`app/src/SendCard.tsx` `SuggestionNotes`, `.send-moves`). The list floats.
    Gain: nothing moves, and the pattern is known. Loss: with several cards the names are one press
-   away, and the open list covers the press until it closes. Pick: closed. Open on arrival would
-   cover Send before the person has read the line.
+   away. A result's list opens under the whole bar, so it covers none of the bar's presses. Pick:
+   closed. A name over 32 characters is cut in the line, and its result folds.
 4. **Owner words for each reason.** Never `pipeline/reprice.py` `EDIT_SENTENCE` or a server code.
 
    | Code | Words in the list |
@@ -67,19 +67,20 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    One shared path with `server/send_routes.py` `_push_and_publish`.
 8. **The later check has its own row under the presses** (`.send-unread`), with a fold and
    "Dismiss", on the Send card and the stale bar. The row keeps its height before the result comes:
-   three close lines, or four looser ones at 899px of page and narrower. Beside the presses the
+   two close lines or one small press, or three looser lines at 899px of page and narrower. Beside the presses the
    longest result has no room. The Send press takes its width from the page, and "Deal with your last
    send first." follows every press, so it resizes and moves none. Where the page has no room for that
    sentence beside them, it takes a line of its own and pushes what is under the presses down.
-   Gain: a timer can draw the result without moving a button or a row. Loss: the row is blank at rest,
-   and a longer result, as with a very long card name, grows it. A normal notice would push the list.
-   Pick: the reserved row, set close so the first price box stays on a 900px screen.
+   Gain: a timer can draw the result without moving a button or a row. Loss: the row is blank at rest.
+   A normal notice would push the list. Pick: the reserved row, 28px with its gap at 900px of page and
+   wider. At 1280x900 the first price box then ends near 888 (computed, not measured).
 9. **On the read's own view, the result takes the reserved line.** With no bar at all (nothing to
    send and nothing owed), the builder swaps it into the read line, as item 12 does. That case is
    not drawn.
-10. **The Staged warning is in the line**: "2 prices did not change. Do not publish the upload in
-    TCGplayer’s Staged list." The full sentence (`STAGED_WARNING`) heads the list. On the read view
-    the held title gains "or publish the Staged upload".
+10. **The Staged warning is in the line**: "2 prices sent at 2:25 PM did not change. Do not publish
+    the upload in TCGplayer’s Staged list." The full sentence (`STAGED_WARNING`) heads the list. On
+    the read view the held title gains "or publish the Staged upload". Beside an unchanged price, an
+    unread change is said without its last sentence, and the list holds it whole.
 11. **A closed read says so and turns both presses off**: "These prices went live at 2:25 PM. Your
     next price starts a new read." Download File is off too, also while held, so nothing writes over
     the sent file. The typed price, the focus and the row's place carry into the new read.
@@ -98,6 +99,16 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
     which has a fixed height. Test for a digit, not `priceable`: that refuses "5.", which is a price.
 15. **The read view's press keeps one width** (`min-width: 17rem`). Today it grows 11px from
     "0 Prices" to "1 Price". Loss: it is about 20px wider at rest.
+
+16. **Every "did not change" sentence names its send**: "In the price change sent at 2:25 PM, Iono
+    did not change, still $11.60."
+17. **An unread send file is said as built** (`unreadWords`): "Banchi could not read the price change
+    sent at 2:25 PM. Check its prices on TCGplayer." Several: "Banchi could not read 2 price changes,
+    the first sent at 2:25 PM. Check their prices on TCGplayer."
+18. **A reload says what did not go.** Until the check speaks, the read's line repeats the press:
+    "TCGplayer took 8 prices. Iono was left out: under the $0.14 floor." The card's row says "Not
+    sent: under the $0.14 floor" where "Down from" stood, on two lines, until its price changes, it
+    is erased, or a later send takes it. The mockup draws neither.
 
 ## One order for each shared line
 

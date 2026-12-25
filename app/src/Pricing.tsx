@@ -3933,8 +3933,8 @@ export function Pricing() {
   /* ON A READ'S OWN LINE ONLY THAT READ'S CHECK IS SHOWN; the Send card and the stale bar show every one not dismissed. */
   const check = useMarkdownCheck(readView && !staleRead ? stamp : null)
   /* WHAT A SEND LEFT BEHIND, said by the bar and by each row from the first draw, after a reload as after the press. */
-  const stayed = readView && sheet !== null && sheet.stamp === stamp ? sheet.stayed : undefined
-  const stayedBy = new Map((stayed ?? []).map((row) => [row.sku, row]))
+  const leftBehind = readView && sheet !== null && sheet.stamp === stamp ? sheet.stayed : undefined
+  const leftBy = new Map((leftBehind ?? []).map((row) => [row.sku, row]))
   /* A TYPED PRICE STARTED A NEW READ AND IT FAILED: the read view's bar says so, with its own press. */
   const newReadFailed = readView && closed === 'published' && typedHere.size > 0 && readTrouble !== null
   /* ONE PLACE SAYS A FAILED READ: the bar where it offers the press, else this line. */
@@ -4221,7 +4221,7 @@ export function Pricing() {
           ? `TCGplayer took ${took} of ${count(asked, 'price')} at ${wentAt}.`
           : `These prices were sent at ${wentAt}.`
   /* THE PRESS'S OWN LINE, DRAWN AGAIN FROM WHAT THE SEND WROTE, until the check after the wait speaks for it. */
-  const stayedHere = (stayed ?? []).filter((row) => row.here)
+  const stayedHere = (leftBehind ?? []).filter((row) => row.here)
   const reloaded: PressResult | null =
     stamp !== null && closed === 'published' && !liveBusy && readPushed !== null && !readPushed.outcome && stayedHere.length > 0 && typeof readPushed.accepted === 'number'
       ? { stamp, press: 'sending', wrote: true, took: readPushed.accepted, of: readPushed.rows, restAfter: null, rows: stayedHere }
@@ -4640,7 +4640,7 @@ export function Pricing() {
                     standing={standing}
                     unsent={savedOn(sku) !== null}
                     notSent={(() => {
-                      const row = stayedBy.get(sku.sku)
+                      const row = leftBy.get(sku.sku)
                       const floor = sheet?.floor ?? cut
                       return row !== undefined && stillStayed(row, standing, floor) ? whyNotSent(row, floor) : null
                     })()}

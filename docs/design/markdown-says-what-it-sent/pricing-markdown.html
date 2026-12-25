@@ -4269,11 +4269,13 @@ span.pricing-thumb { cursor: default; }
    the result comes. */
 .send-act .send-unread > .bn-icon[data-tone='ok'] { color: var(--bn-ok); }
 .send-unread .bn-icon-btn { flex: none; }
-.send-act .send-unread { flex: 0 0 100%; min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-tight) * var(--bn-fs-sm))); margin-top: calc(-1 * var(--bn-1)); }
+.send-act .send-unread { flex: 0 0 100%; min-height: calc(var(--bn-control-h-sm) - var(--bn-1)); margin-top: calc(-1 * var(--bn-1)); }
+.send-unread > * { margin-block: calc(-1 * var(--bn-0-5)); }
 .send-act .send-unread > .send-why { line-height: var(--bn-lh-tight); }
 .send-unread > .send-why .bn-money { line-height: 1; }
 @container bn-page (max-width: 899px) {
-  .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(4 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  .send-unread > * { margin-block: 0; }
   .send-act .send-unread > .send-why { line-height: var(--bn-lh-snug); }
 }
 
@@ -4607,28 +4609,28 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       today: function () { return shell(sendCard({})) },
       newText: 'One card is named in the line, with its price at TCGplayer.', newTags: ['result line', 'card named'],
       rest: function () { return shell(sendCard({})) },
-      now: function () { return shell(sendCard({ result: { text: 'Iono did not change, still ' + money('$11.60') + '.' } })) } },
+      now: function () { return shell(sendCard({ result: { text: 'In the price change sent at 2:25 PM, Iono did not change, still ' + money('$11.60') + '.' } })) } },
     { g: '2 The later check', id: 'check-staged', tab: 'Unchanged, Staged', head: 'Send card: unchanged prices after a failed way back',
       why: 'The rollback failed, so the upload may still wait in Staged. The warning is in the line, not only in the fold.',
       todayText: 'No Staged warning anywhere on this screen.', todayTags: ['no warning'],
       today: function () { return shell(sendCard({})) },
       newText: 'The short warning in the line, the full sentence on top of the list.', newTags: ['Staged warning', 'card list'],
       rest: function () { return shell(sendCard({})) },
-      now: function () { return shell(sendCard({ result: { text: '2 prices did not change. Do not publish the upload in TCGplayer\u2019s Staged list.', foldHead: STAGED, fold: [['Iono', 'still ' + money('$11.60')], ['Roaring Moon ex', 'still ' + money('$6.55')]] } })) } },
+      now: function () { return shell(sendCard({ result: { text: '2 prices sent at 2:25 PM did not change. Do not publish the upload in TCGplayer\u2019s Staged list.', foldHead: STAGED, fold: [['Iono', 'still ' + money('$11.60')], ['Roaring Moon ex', 'still ' + money('$6.55')]] } })) } },
     { g: '2 The later check', id: 'check-stale', tab: 'Next day', head: 'Next day: the stale bar holds the result',
       why: 'A read from an earlier day draws Read Again instead of the Send card. The result takes the same row under Read Again.',
       todayText: 'Only the stale sentence.', todayTags: ['silent'],
       today: function () { return shell(staleBar({}), { line: { stale: true } }) },
       newText: 'Same line, same list, same Dismiss.', newTags: ['result line'],
       rest: function () { return shell(staleBar({}), { line: { stale: true } }) },
-      now: function () { return shell(staleBar({ result: { text: 'Iono did not change, still ' + money('$11.60') + '.' } }), { line: { stale: true } }) } },
+      now: function () { return shell(staleBar({ result: { text: 'In the price change sent at 2:25 PM, Iono did not change, still ' + money('$11.60') + '.' } }), { line: { stale: true } }) } },
     { g: '2 The later check', id: 'check-readview', tab: 'On the read itself', head: 'Read view: the same result, on the read that sent it',
       why: 'The read view draws no Send card. Its reserved line carries the result for its own read.',
       todayText: 'The read looks as if nothing was ever sent.', todayTags: ['silent'],
       today: function () { return shell(readBar({ n: 0, says: 'Type a price on a listing to change it.' })) },
       newText: 'The result in the reserved line. The next price starts a new read.', newTags: ['result line', 'read closed'],
       rest: function () { return shell(readBar({ n: 0, says: 'Type a price on a listing to change it.' })) },
-      now: function () { return shell(readBar({ n: 0, title: '2 prices did not change.', fold: [['Iono', 'still ' + money('$11.60')], ['Roaring Moon ex', 'still ' + money('$6.55')]], mark: 'new' })) } },
+      now: function () { return shell(readBar({ n: 0, title: 'In the price change sent at 2:25 PM, 2 prices did not change.', fold: [['Iono', 'still ' + money('$11.60')], ['Roaring Moon ex', 'still ' + money('$6.55')]], mark: 'new' })) } },
 
     { g: '3 A closed read', id: 'closed', tab: 'Live', head: 'Read view: these prices are live, so the read is closed',
       why: 'Nothing writes over the file that went. Typing a price starts a new read by itself.',

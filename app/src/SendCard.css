@@ -24,17 +24,20 @@
 
 /* THE STATUS LINE HAS A ROW OF ITS OWN UNDER THE PRESSES, since beside them its longest words have no room. It is always
    mounted and empty until a read of the send status fails or a price change's check answers (`markdownResult.tsx`), and
-   keeps its height before either, so a result that a timer draws moves nothing (D313). It sits close under the presses,
-   so the first price box stays in view. A result longer than that height, as with a very long card name, grows the row. */
-.send-act .send-unread { flex: 0 0 100%; min-width: 0; min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-tight) * var(--bn-fs-sm))); margin-top: calc(-1 * var(--bn-1)); display: flex; align-items: center; gap: var(--bn-2); }
+   keeps its height before either, so a result that a timer draws moves nothing (D313). Two tight lines or one small press
+   fit it, so it stays low and the first price box stays in view. */
+.send-act .send-unread { flex: 0 0 100%; min-width: 0; min-height: calc(var(--bn-control-h-sm) - var(--bn-1)); margin-top: calc(-1 * var(--bn-1)); display: flex; align-items: center; gap: var(--bn-2); }
+/* Each part reaches a little past the row, so a small press or two lines do not make it taller. */
+.send-unread > * { margin-block: calc(-1 * var(--bn-0-5)); }
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
 .send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-tight); }
 /* A price's own typeface would otherwise make its line a pixel taller than the others. */
 .send-unread > .send-why .bn-money { line-height: 1; }
 .send-unread > .bn-btn { flex: none; }
-/* WHERE THE PAGE IS NARROW the words are set looser, and the longest takes four of those lines at 820. */
+/* WHERE THE PAGE IS NARROW the words are set looser, and the row holds three of those lines. */
 @container bn-page (max-width: 899px) {
-  .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(4 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  .send-unread > * { margin-block: 0; }
   .send-unread > .send-why { line-height: var(--bn-lh-snug); }
 }
 /* The capped moves panel under that row takes a thinner edge, so the first card stays in view. */
@@ -410,6 +413,17 @@
 .send-owed .send-names .bn-notice-said-body { position: static; margin-top: var(--bn-1); box-shadow: inset 0 0 0 1px var(--bn-line); }
 /* THE CHECK'S RESULT IN A PRESS ROW (`markdownResult.tsx`): its card list floats, and a result with nothing to act on is not a warning. */
 .send-unread.send-moves .send-names { right: auto; width: min(36rem, 100%); }
+/* A RESULT'S LIST OPENS UNDER THE WHOLE BAR, so it covers none of the bar's presses: its line gives up its own position
+   and the list hangs from the bar. A phone's bar is pinned to the bottom, so there it opens above. */
+.pricing-bar .pricing-says-slot > .send-moves,
+.pricing-bar .send-act > .send-unread.send-moves { position: static; }
+@media (max-width: 639px) {
+  .pricing-bar .pricing-says-slot > .send-moves .send-names,
+  .pricing-bar .send-act > .send-unread.send-moves .send-names { inset: auto 0 100% 0; margin: 0 0 var(--bn-1); }
+}
+/* A card's name in a result line is cut, and its list says it whole. */
+.send-card-name { display: inline-block; max-width: 32ch; overflow-x: clip; text-overflow: ellipsis; white-space: nowrap; }
+.send-moves .send-names.send-outcome .send-name { white-space: normal; overflow-wrap: anywhere; }
 .send-unread.send-check-ok > .bn-icon { color: var(--bn-ok); }
 .send-unread > .bn-icon-btn { flex: none; }
 .send-moves .send-names .send-more { display: block; color: var(--bn-ink); }

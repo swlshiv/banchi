@@ -81,6 +81,19 @@ export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floo
   }
 }
 
+/** A name this long is cut in a result line, so its result folds and the list holds it whole. */
+const LONG_NAME = 32
+const longName = (row: { readonly name: string; readonly sku: string }): boolean => (row.name || row.sku).length > LONG_NAME
+
+/** A card's name in a result line, cut with an ellipsis and whole in its title. */
+function CardName({ row }: { readonly row: { readonly name: string; readonly sku: string } }) {
+  return (
+    <span className="send-card-name" title={row.name || row.sku} data-typed>
+      {row.name || row.sku}
+    </span>
+  )
+}
+
 /** A list of cards that opens over what is under it (`.send-moves`), with the press that opens it. */
 function useCards(total: number) {
   const [open, setOpen] = useState(false)
@@ -112,6 +125,7 @@ export function PressResultLine({
   const { rows, took, of, wrote, press } = result
   const cards = useCards(rows.length)
   const one = rows.length === 1 ? rows[0] : undefined
+  const folded = rows.length > 1 || rows.some(longName)
   const sent = took !== null
   const head = result.settled === true
     ? 'The prices in that send are live.'
@@ -130,7 +144,7 @@ export function PressResultLine({
     rows.length === 0 ? null : one !== undefined ? (
       <>
         {' '}
-        <span data-typed>{one.name || one.sku}</span> was left out: {why(one, floor)}.
+        <CardName row={one} /> was left out: {why(one, floor)}.
       </>
     ) : (
       ` ${rows.length} cards were left out.`
@@ -140,7 +154,7 @@ export function PressResultLine({
     <Notice
       tone={rows.length === 0 && sent && (of === null || took >= of) ? 'ok' : 'warn'}
       compact
-      className={rows.length > 1 ? 'pricing-send-trouble send-moves' : 'pricing-send-trouble'}
+      className={folded ? 'pricing-send-trouble send-moves' : 'pricing-send-trouble'}
       title={
         <>
           {head}
@@ -148,9 +162,9 @@ export function PressResultLine({
         </>
       }
       action={
-        rows.length > 1 || moved ? (
+        folded || moved ? (
           <>
-            {rows.length > 1 ? cards.press : null}
+            {folded ? cards.press : null}
             {moved ? (
               <Button size="sm" icon="refresh" busy={busy} disabled={busy} onClick={onReadAgain}>
                 Read Again
@@ -160,7 +174,7 @@ export function PressResultLine({
         ) : undefined
       }
     >
-      {rows.length > 1 ? (
+      {folded ? (
         <ul className="send-names send-outcome" id={cards.id} hidden={!cards.open}>
           {rows.map((row) => (
             <li key={`${row.sku}-${row.why}`}>
@@ -185,10 +199,12 @@ type CheckRow = MarkdownOutcome['unchanged'][number] & { readonly later?: LeftRo
 /** When each of several price changes was sent. */
 type SentTimes = readonly (string | null | undefined)[]
 
-/** Several results drawn as one. `unreadSent` is when each unread one was sent. `liveSent` is when each one was sent,
- *  for the sentence that calls them live, and null where one of them did not go live. */
+/** Several results drawn as one. `unreadSent` is when each unread one was sent, and `unchangedSent` each one that
+ *  holds an unchanged price. `liveSent` is when each one was sent, for the sentence that calls them live, and null
+ *  where one of them did not go live. */
 type JoinedOutcome = Omit<MarkdownOutcome, 'unchanged'> & {
   readonly unchanged: CheckRow[]
+  readonly unchangedSent: SentTimes
   readonly unreadSent: SentTimes
   readonly liveSent: SentTimes | null
 }
@@ -218,6 +234,7 @@ function joined(list: readonly MarkdownOutcome[]): { outcome: JoinedOutcome; sta
     outcome: {
       ...first,
       unchanged: [...unchanged.values()],
+      unchangedSent: group.filter((one) => (one.unchanged?.length ?? 0) > 0).map((one) => one.sent_at),
       staged: group.some((one) => one.staged),
       unread: group.some((one) => one.unread),
       unreadSent: group.filter((one) => one.unread).map((one) => one.sent_at),
@@ -261,10 +278,17 @@ const shownOther = (row: CheckRow): boolean => known(row.live) && known(row.was)
 /** How many cards the result's list holds: each card that did not take its price, and each card that never went. */
 const listedIn = (outcome: MarkdownOutcome): number => outcome.unchanged.length + (outcome.left_rows?.length ?? 0)
 
+/** Whether the line has more to say than its row holds: unchanged prices beside an unread change or a Staged upload. It
+ *  then counts them, and the list holds the rest. */
+const crowded = (outcome: JoinedOutcome): boolean => outcome.unchanged.length > 0 && (outcome.unread === true || outcome.staged)
+
 /** Whether the list folds under its press. One changed price is named in the sentence; why a card was left out is in
  *  the list alone, so even one folds. */
 const folds = (outcome: JoinedOutcome): boolean =>
-  (outcome.left_rows?.length ?? 0) > 0 || outcome.unchanged.length > 1 || outcome.unchanged.some((row) => row.later !== undefined)
+  (outcome.left_rows?.length ?? 0) > 0 ||
+  outcome.unchanged.length > 1 ||
+  outcome.unchanged.some((row) => row.later !== undefined || longName(row)) ||
+  crowded(outcome)
 
 /** When the first of these price changes was sent, as `at 2:25 PM`, or null where no record says. */
 function firstSentAt(sentAt: SentTimes): string | null {
@@ -283,27 +307,52 @@ function liveWords(sentAt: SentTimes): string {
 }
 
 /** The price changes whose sent file could not be read, by when they were sent: that file names the cards. */
-function unreadWords(sentAt: SentTimes): string {
+function unreadWords(sentAt: SentTimes, check = true): string {
   const at = firstSentAt(sentAt)
   if (sentAt.length > 1) {
-    return `Banchi could not read ${sentAt.length} price changes${at === null ? '' : `, the first sent ${at}`}. Check their prices on TCGplayer.`
+    return `Banchi could not read ${sentAt.length} price changes${at === null ? '' : `, the first sent ${at}`}.${check ? ' Check their prices on TCGplayer.' : ''}`
   }
-  return `Banchi could not read ${at === null ? 'a price change' : `the price change sent ${at}`}. Check its prices on TCGplayer.`
+  return `Banchi could not read ${at === null ? 'a price change' : `the price change sent ${at}`}.${check ? ' Check its prices on TCGplayer.' : ''}`
+}
+
+/** What opens a sentence about prices that did not take, so it is not read of another send. */
+function inSends(sentAt: SentTimes): string {
+  const at = firstSentAt(sentAt)
+  if (at === null) return ''
+  return sentAt.length > 1 ? `In ${sentAt.length} price changes, the first sent ${at}, ` : `In the price change sent ${at}, `
+}
+
+/** The unchanged prices as a count and their send, for a crowded line. */
+function unchangedCount(rows: readonly CheckRow[], sentAt: SentTimes): string {
+  const at = firstSentAt(sentAt)
+  const many = sentAt.length > 1
+  if (rows.some(shownOther)) {
+    const does = rows.length === 1 ? 'does' : 'do'
+    return `${count(rows.length, 'card')} ${does} not show the price sent${at === null ? '' : many ? `, the first ${at}` : ` ${at}`}.`
+  }
+  const prices = count(rows.length, 'price')
+  if (at === null) return `${prices} did not change.`
+  return many ? `${prices} did not change, the first sent ${at}.` : `${prices} sent ${at} did not change.`
 }
 
 function checkWords(outcome: JoinedOutcome): ReactNode {
   const rows = outcome.unchanged
   const one = rows.length === 1 ? rows[0] : undefined
   const left = outcome.left ?? 0
+  const short = crowded(outcome)
+  const sends = inSends(outcome.unchangedSent)
   return (
     <>
       {rows.length === 0 ? (
         outcome.staged || outcome.unread || outcome.liveSent === null ? null : (
           liveWords(outcome.liveSent)
         )
+      ) : short ? (
+        unchangedCount(rows, outcome.unchangedSent)
       ) : one !== undefined ? (
         <>
-          <span data-typed>{one.name || one.sku}</span>
+          {one.later === undefined ? sends : null}
+          <CardName row={one} />
           {one.later !== undefined ? (
             <> was left out: {why(one.later, null)}.</>
           ) : one.live === null ? (
@@ -320,13 +369,13 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
           )}
         </>
       ) : rows.some(shownOther) ? (
-        `${rows.length} cards do not show the price sent.`
+        `${sends}${rows.length} cards do not show the price sent.`
       ) : (
-        `${rows.length} prices did not change.`
+        `${sends}${rows.length} prices did not change.`
       )}
-      {outcome.unread ? `${rows.length > 0 ? ' ' : ''}${unreadWords(outcome.unreadSent)}` : null}
+      {outcome.unread ? `${rows.length > 0 ? ' ' : ''}${unreadWords(outcome.unreadSent, !short)}` : null}
       {outcome.staged ? ' Do not publish the upload in TCGplayer’s Staged list.' : null}
-      {left > 0 ? ` ${count(left, one?.later === undefined ? 'card' : 'other card')} ${left === 1 ? 'was' : 'were'} not sent.` : null}
+      {left > 0 ? ` ${count(left, short || one?.later === undefined ? 'card' : 'other card')} ${left === 1 ? 'was' : 'were'} not sent.` : null}
     </>
   )
 }
@@ -335,6 +384,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: JoinedOutcome; rea
   return (
     <ul className="send-names send-outcome" id={id} hidden={!open}>
       {outcome.staged ? <li className="send-more">{STAGED_WARNING}</li> : null}
+      {crowded(outcome) && outcome.unread ? <li className="send-more">{unreadWords(outcome.unreadSent)}</li> : null}
       {outcome.unchanged.map((row) => (
         <li key={row.sku}>
           <span className="send-name" data-typed>
