@@ -1752,11 +1752,11 @@ img.bn-crop[data-cropped='true'] {
 }
 /* Where one cell hides less of a dialog than a column does (kit/toast.tsx `standClear`) the stack is one cell, the
    newest in front. The second toast stands a step higher than the first, and every later one two steps, so at most two
-   older edges show under the newest. Each is as tall as the tallest, so no older one stands out of the cell. A toast
-   that the script marks `data-apart`, a receipt with its Undo or one with no timer and its own press, takes the row
-   under the cell, so that press is not behind a newer toast. Not so on Capture below 1280px, nor on the card sheet of
-   Orders under 640px: their own `.bn-toast` rules give an apart toast the same cell as the others, so a newer toast
-   can cover or hide its press there. The class is written twice to win over a screen's own `.bn-toasts`. */
+   older edges show under the newest. Each is as tall as the tallest, so no older one stands out of the cell. A receipt
+   that the script marks `data-apart` takes the row under the cell, so its Undo is not behind a newer toast. Not so on
+   Capture below 1280px, nor on the card sheet of Orders under 640px: their own `.bn-toast` rules give an apart receipt
+   the same cell as the others, so a newer toast can cover or hide its Undo there. The class is written twice to win
+   over a screen's own `.bn-toasts`. */
 .bn-toasts.bn-toasts[data-cell] { display: grid; align-items: stretch; gap: 0; }
 .bn-toasts.bn-toasts:is([data-over], [data-beside]):not([data-cell]) { display: flex; flex-direction: column-reverse; }
 .bn-toasts[data-cell] > .bn-toast:not([data-apart]) { grid-area: 1 / 1; outline: 1px solid color-mix(in srgb, currentColor 45%, transparent); outline-offset: -1px; }
@@ -1768,9 +1768,6 @@ img.bn-crop[data-cropped='true'] {
 /* The extra scroll at the end of that dialog's body: out of the flow, so it lengthens the scroll and moves nothing. */
 [data-bn-toast-room] { position: relative; }
 [data-bn-toast-room]::after { content: ''; position: absolute; left: 0; top: var(--bn-toast-room-top); width: 1px; height: var(--bn-toast-room); visibility: hidden; pointer-events: none; }
-/* The same at the end of a page, under a toast with no timer (kit/toast.tsx `makePageRoom`). It follows the screen's
-   content, so it holds for the next screen too. */
-body[data-bn-toast-stand] .bn-view::after { content: ''; display: block; height: var(--bn-toast-stand); }
 .bn-toast {
   position: relative;
   display: flex;

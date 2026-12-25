@@ -356,8 +356,9 @@ export function useFocusTrap(ref: RefObject<HTMLElement | null>, active = true):
 
 /* ---- a press in the toast stack ---------------------------------------------------------------- */
 
-/** A toast sits above every layer, so a press or focus in the stack never leaves a layer. */
-const inToasts = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.bn-toasts') !== null
+/** A toast sits above every layer, so a press or focus in the stack never leaves a layer. Nor does a press on the
+ *  place of a toast that has just gone, which its guard takes. */
+const inToasts = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.bn-toasts, .bn-toast-guard') !== null
 
 /* ---- focus given back ------------------------------------------------------------------------ */
 

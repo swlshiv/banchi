@@ -244,11 +244,10 @@ export function ToastLine({ current, states, press }: { readonly current: string
    A refusal stays until dismissed, so it must not stand on a title or a control of the dialog, sheet or popover
    on top. The stack is never moved in the tree (that restarts each drain bar and reads each alert again) and
    takes no room in the dialog (that moves its buttons). It stands where it hides least: in its corner, in the
-   window beside the panel, or above the panel's foot, as a column, as one cell, or as one cell with the toasts
-   whose own press waits apart under it. The title and the presses outside the body weigh most, then such a press
-   behind a newer toast, then a move of a toast with no timer, then the body's presses, then pictures and words.
-   A popover has no body and no foot: all its presses weigh most, and the place over it is above it. A toast
-   with no timer also gets scroll room at the end of the body, or of the page, that it stands over. */
+   window beside the panel, or above the panel's foot, as a column, as one cell, or as one cell with a receipt's
+   Undo apart under it. The title and the presses outside the body weigh most, then a receipt's Undo behind a
+   newer toast, then the body's presses, then pictures and words. A popover has no body and no foot: all its
+   presses weigh most, and the place over it is above it. */
 
 const BODY = '.bn-overlay-body, .inv-dialog-body, .inv-sheet-body, .runs-composer-body'
 const FOOT = '.bn-overlay-foot, .inv-dialog-foot, .runs-composer-foot'
@@ -264,8 +263,8 @@ const SIDE = 16
 const WIDEST = 380
 /** The narrowest the stack stands beside a panel: its width on Capture (`CaptureScreen.css`). */
 const NARROWEST = 250
-/** Where the stack may stand, and how. `apart` is one cell for all but the toasts whose own press waits, which stand
- *  under it. The earlier one wins a tie. */
+/** Where the stack may stand, and how. `apart` is one cell for all but the receipts that still have their Undo, which
+ *  stand under it. The earlier one wins a tie. */
 const PLACES = [
   { at: 'corner', as: 'column' },
   { at: 'beside', as: 'column' },
@@ -309,27 +308,14 @@ function contentEnd(body: HTMLElement): number {
   return content.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop + parseFloat(getComputedStyle(body).paddingBottom)
 }
 
-/** The press of a toast that still waits for the person: a receipt's Undo, or the press of a toast with no timer
- *  (`keep`). A faded one offers none. */
-function ownPress(toast: Element): Element | null {
-  if (toast.matches('[data-leaving]')) return null
-  if (toast.matches('[data-keep]')) return [...toast.querySelectorAll('button.bn-toast-action')].find(painted) ?? null
-  return toast.matches('.bn-toast-receipt') ? toast.querySelector(':scope > button.bn-toast-action') : null
+/** A standing receipt whose Undo can still be pressed. A faded one offers none. */
+function hasUndo(toast: Element): boolean {
+  return toast.matches('.bn-toast-receipt:not([data-leaving])') && toast.querySelector(':scope > button.bn-toast-action') !== null
 }
 
-/** The presses of the standing toasts that have no timer. */
-function keptPresses(stack: HTMLElement | null): Element[] {
-  return [...(stack?.querySelectorAll('.bn-toast[data-keep]') ?? [])].map(ownPress).filter((press) => press !== null)
-}
-
-/** The kept presses that a placement has already put where the person can see them. */
-const placed = new WeakSet<Element>()
-/** Each of them with the box it had before the stack is placed anew. */
-type Stood = readonly (readonly [Element, DOMRect])[]
-
-/** What the stack hides where it stands, and whether it moved a kept press, as one number in which one of a heavier
- *  kind outweighs any count of the lighter ones. What has scrolled out of view is not hidden. */
-function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null, stood: Stood): number {
+/** What the stack hides where it stands, as one number in which one of a heavier kind outweighs any count of
+ *  the lighter ones. What has scrolled out of view is not hidden. */
+function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null): number {
   const at = stack.getBoundingClientRect()
   const bounds = panel.getBoundingClientRect()
   const view = body?.getBoundingClientRect() ?? bounds
@@ -342,9 +328,9 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null,
   const outside = drawn.filter((el) => !inBody(el) && el.matches(`h2, ${PRESS}`)).length
   /* In one cell the newest standing toast is in front of the others there. One that stands apart is not behind it. */
   const behind = [...stack.querySelectorAll('.bn-toast:not([data-leaving], [data-apart])')].slice(0, -1)
-  const covered = stack.matches('[data-cell]') ? behind.filter((toast) => ownPress(toast) !== null).length : 0
+  const undo = stack.matches('[data-cell]') ? behind.filter(hasUndo).length : 0
   let presses = drawn.filter((el) => inBody(el) && el.matches(PRESS)).length
-  /* Under a corner only a toast with no timer gets room, so a body that scrolls there hides one press at least. */
+  /* Nothing makes room under a corner, so a body that scrolls there hides one press at least. */
   if (!stack.matches('[data-over]') && body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && crosses(at, view)) presses = Math.max(presses, 1)
   let rest = drawn.filter((el) => el.matches(PICTURE)).length
   const words = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT)
@@ -354,16 +340,7 @@ function hides(stack: HTMLElement, panel: HTMLElement, body: HTMLElement | null,
     range.selectNodeContents(node)
     if ([...range.getClientRects()].some((box) => under(node, box))) rest += 1
   }
-  /* A toast with no timer stays where it stands when a message comes: a press of the body under it is a scroll
-     away. Not so where the body cannot scroll. */
-  const moved =
-    body !== null &&
-    canScroll(body) &&
-    stood.some(([press, was]) => {
-      const now = press.getBoundingClientRect()
-      return Math.abs(now.left - was.left) > 1 || Math.abs(now.top - was.top) > 1
-    })
-  return [outside, covered, Number(moved), presses, rest].reduce((sum, count) => sum * 1000 + count, 0)
+  return [outside, undo, presses, rest].reduce((sum, count) => sum * 1000 + count, 0)
 }
 
 /** Extra scroll at the end of a body that scrolls, which never changes its size. It never shrinks past
@@ -378,31 +355,8 @@ function makeRoom(body: HTMLElement | null, wanted: number): void {
   body.style.setProperty('--bn-toast-room', `${room}px`)
 }
 
-/** Scroll room after the screen's content, as tall as the window below a stack that holds a toast with no timer in
- *  the window's lower half. Nothing above it moves, and it never shrinks past where the scroll stands. */
-function makePageRoom(stack: HTMLElement | null): void {
-  const view = document.querySelector('.bn-view')
-  if (view === null) return
-  const had = parseFloat(document.body.style.getPropertyValue('--bn-toast-stand')) || 0
-  let wanted = 0
-  if (stack !== null && keptPresses(stack).length > 0) {
-    const at = stack.getBoundingClientRect()
-    if (at.top + at.bottom > window.innerHeight) wanted = window.innerHeight - at.top + GAP
-  }
-  /* How much of the room the window shows now. */
-  const seen = window.scrollY > 0 ? window.innerHeight - view.getBoundingClientRect().bottom + had : 0
-  const room = Math.max(wanted, Math.min(had, seen), 0)
-  if (room === 0 && had === 0) return
-  document.body.toggleAttribute('data-bn-toast-stand', room > 0)
-  document.body.style.setProperty('--bn-toast-stand', `${room}px`)
-}
-
-/** Chooses the stack's place among `PLACES`, and gives the body, or the page, the room that place needs. */
+/** Chooses the stack's place among `PLACES`, and gives the body the room that place needs. */
 function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void {
-  const stood: Stood = keptPresses(stack)
-    .filter((press) => placed.has(press))
-    .map((press) => [press, press.getBoundingClientRect()] as const)
-  for (const press of keptPresses(stack)) placed.add(press)
   stack?.removeAttribute('data-over')
   stack?.removeAttribute('data-beside')
   stack?.removeAttribute('data-cell')
@@ -410,10 +364,7 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   /* A dismissed receipt keeps its row until its box goes (`dropFaded`). If it joined the cell here, the standing toasts
      would drop. */
   stack?.querySelectorAll('[data-apart]:not([data-leaving])').forEach((toast) => toast.removeAttribute('data-apart'))
-  if (panel === null) {
-    makePageRoom(stack)
-    return
-  }
+  if (panel === null) return
   const body = panel.querySelector<HTMLElement>(BODY)
   /* A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only
      for the toast room gains a bar when a toast arrives, and what it holds moves sideways. */
@@ -433,13 +384,13 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
       .map((el) => el.getBoundingClientRect())
       .filter((box) => box.height > 0)
       .sort((a, b) => b.top - a.top)
-  const waiting = [...stack.querySelectorAll('.bn-toast')].filter((toast) => ownPress(toast) !== null)
+  const receipts = [...stack.querySelectorAll('.bn-toast')].filter(hasUndo)
   /* Puts the stack in one place. Returns the room the body then needs at its end, or null where the place does
-     not exist: no press to stand apart, too little width beside the panel, or a stack that would reach above
+     not exist: no receipt to stand apart, too little width beside the panel, or a stack that would reach above
      the window or the body. */
   const arrange = ({ at: where, as }: (typeof PLACES)[number]): number | null => {
-    if (as === 'apart' && waiting.length === 0) return null
-    for (const toast of waiting) toast.toggleAttribute('data-apart', as === 'apart')
+    if (as === 'apart' && receipts.length === 0) return null
+    for (const receipt of receipts) receipt.toggleAttribute('data-apart', as === 'apart')
     stack.removeAttribute('style')
     stack.toggleAttribute('data-over', where === 'over')
     stack.toggleAttribute('data-beside', where === 'beside')
@@ -481,15 +432,10 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
   let best: (typeof PLACES)[number] = PLACES[0]
   let least = Infinity
   for (const place of PLACES) {
-    const hidden = arrange(place) === null ? Infinity : hides(stack, panel, body, stood)
+    const hidden = arrange(place) === null ? Infinity : hides(stack, panel, body)
     if (hidden < least) [best, least] = [place, hidden]
   }
-  const wanted = arrange(best)!
-  /* A toast with no timer does not go by itself, so the body scrolls its end clear of it in any place. */
-  const view = body?.getBoundingClientRect()
-  const at = stack.getBoundingClientRect()
-  const under = view !== undefined && keptPresses(stack).length > 0 && crosses(at, view) ? view.bottom - at.top + GAP : 0
-  makeRoom(body, Math.max(wanted, under))
+  makeRoom(body, arrange(best)!)
 }
 
 /** The keyboard brings a control into the body's view, not out from under the stack, which stands in that view.
@@ -505,9 +451,9 @@ function showFocus(stack: HTMLElement | null, panel: HTMLElement): void {
   body.scrollTop += fitsAbove ? box.bottom - cover.top + GAP : box.top - cover.bottom - GAP
 }
 
-/** Chooses the stack's place anew when a toast arrives, when the panel on top or the screen changes, when the window,
- *  the panel or what it holds changes size or ends an animation, when the panel gains or loses an element, and when a
- *  popover moves with its anchor. A dismissal by itself leaves the stack where it is, so the next toast is uncovered in the
+/** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window, the panel
+ *  or what it holds changes size or ends an animation, when the panel gains or loses an element, and when a popover
+ *  moves with its anchor. A dismissal by itself leaves the stack where it is, so the next toast is uncovered in the
  *  same place. A scroll of a panel's body never moves it. */
 function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
   const [panel, setPanel] = useState(panelOnTop)
@@ -528,17 +474,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
   useLayoutEffect(() => {
     const place = () => standClear(stack.current, panel)
     place()
-    window.addEventListener('resize', place)
-    if (panel === null) {
-      /* The next screen may put the stack elsewhere, so the page's room is read again when the screen changes. */
-      const screens = new MutationObserver(place)
-      const shell = document.querySelector('.bn-shell-main')
-      if (shell !== null) screens.observe(shell, { childList: true })
-      return () => {
-        screens.disconnect()
-        window.removeEventListener('resize', place)
-      }
-    }
+    if (panel === null) return
     const seen = new Set<Element>()
     const sizes = new ResizeObserver(place)
     const watch = () => {
@@ -567,6 +503,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
     /* A panel still sliding in is measured where it is not yet. */
     panel.addEventListener('animationend', place)
     panel.addEventListener('focusin', focused)
+    window.addEventListener('resize', place)
     return () => {
       sizes.disconnect()
       content.disconnect()
@@ -623,7 +560,6 @@ export function Toaster() {
               className={`bn-toast bn-toast-${t.kind}${t.tone === 'danger' ? ' bn-toast-fault' : ''}`}
               role={t.kind === 'refusal' ? 'alert' : 'status'}
               data-leaving={t.leaving ? 'true' : undefined}
-              data-keep={t.keep ? '' : undefined}
               data-guard={guards.some((guard) => guard.id === t.id) ? '' : undefined}
               aria-hidden={t.leaving ? true : undefined}
             >
