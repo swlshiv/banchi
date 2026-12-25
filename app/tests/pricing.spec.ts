@@ -1,6 +1,9 @@
 // Protects: Pricing shows every unsent copy, writes only what the owner sets, and sends only what the Send bar says.
 // Governs: D86, D59, D278, D277, D313, D218
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
 import { sealEveryTest, expectSizedPhoto } from './shell'
@@ -255,6 +258,8 @@ async function open(
       box_name: string | null
       skus: number
       created_at?: string | null
+      /** How many boxes the run's cards stand in now, as the server sends for a run with no one box. */
+      boxes?: number
     }[]
     /** Land with NO run selected, which is the only state the picker is drawn in. The default
      *  route carries `?run=` and goes straight to the table. */
@@ -815,11 +820,13 @@ async function open(
       box_name: string | null
       skus: number
       created_at?: string | null
+      boxes?: number
     }) => ({
       run: row.run,
       path: `/tmp/runs/${row.run}`,
       box: row.box,
       box_name: row.box_name,
+      ...(row.boxes === undefined ? {} : { boxes: row.boxes }),
       created_at: row.created_at ?? null,
       live: false,
       phase: options.emitted === true ? 'reconcile' : 'emit',
@@ -888,6 +895,8 @@ async function open(
      whether this run has emitted. `[^/]+$` cannot swallow `/pricing`, `/decisions` or
      `/emit`, because a path segment holds no slash. */
   await page.route(/\/pipeline\/runs\/[^/]+$/, async (route) => {
+    /* A run over several boxes has no one box: the server sends how many instead (`_summary`). */
+    const several = options.runs?.find((row) => row.run === RUN && row.boxes !== undefined)
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -897,8 +906,9 @@ async function open(
         /* WHICH DRAWER, AND WHAT THE OWNER CALLS IT (D56). Both routes carry it because both
            are `_summary` server-side, and this screen prefers the DETAIL: it is what Reload
            re-reads, so a box renamed on `#/inventory` reaches the header on a press. */
-        box: 7,
-        box_name: 'Riftbound epics',
+        box: several === undefined ? 7 : null,
+        box_name: several === undefined ? 'Riftbound epics' : null,
+        ...(several === undefined ? {} : { boxes: several.boxes }),
         live: false,
         phase: options.emitted === true ? 'reconcile' : 'emit',
         joined: true,
@@ -933,6 +943,7 @@ async function open(
           path: `/tmp/runs/${row.run}`,
           box: row.box,
           box_name: row.box_name,
+          ...(row.boxes === undefined ? {} : { boxes: row.boxes }),
           live: false,
           phase: 'emit',
           /* EVERY FIXTURE RUN IS JOINED, because the picker filters on it — an unjoined run
@@ -1190,6 +1201,8 @@ test('the run picker leads with the box, and the directory is what tells two run
       /* A BOX WITH NO NAME. D20 leaves a name optional, so this is an ordinary box and its
          chip must draw the number ALONE — no separator, no placeholder. */
       { run: '2026-08-24-box2-01', box: 2, box_name: null, skus: 108, created_at: '2026-08-24T01:55:52+00:00' },
+      /* A RUN OVER SEVERAL BOXES has no one box. Its chip says how many, as Home and Runs do. */
+      { run: '2026-08-01-multi-01', box: null, box_name: null, boxes: 4, skus: 9, created_at: '2026-08-01T18:00:00+00:00' },
     ],
     noRun: true,
   })
@@ -1199,7 +1212,8 @@ test('the run picker leads with the box, and the directory is what tells two run
      in the lede either way — so it is opened here rather than asserted into existence. */
   await page.getByRole('button', { name: /^(All|\d+ runs?)$/ }).click()
   const chips = page.locator('.pricing-run')
-  await expect(chips).toHaveCount(4)
+  await expect(chips).toHaveCount(5)
+  await expect.soft(chips.nth(4).locator('.pricing-run-name'), 'a run over several boxes is named by how many').toHaveText(/^4 boxes\s*Aug 1, 2026$/)
 
   /* NEWEST DAY FIRST, AND BOXES ASCENDING INSIDE IT (D86). `GET /pipeline/runs` sorts by
      directory name REVERSED, so within one day the picker drew box 5, box 4, box 3 — backwards
@@ -1214,7 +1228,7 @@ test('the run picker leads with the box, and the directory is what tells two run
   await expect(chips.nth(2).locator('.pricing-run-name')).toContainText('UNL Rares')
   await expect(chips.nth(3).locator('.pricing-run-name')).toContainText('Box 2')
   /* The order agrees with the day each chip shows. */
-  await expect(chips.locator('.pricing-run-day')).toHaveText(['Aug 30, 2026', 'Aug 30, 2026', 'Aug 29, 2026', 'Aug 23, 2026'])
+  await expect(chips.locator('.pricing-run-day')).toHaveText(['Aug 30, 2026', 'Aug 30, 2026', 'Aug 29, 2026', 'Aug 23, 2026', 'Aug 1, 2026'])
 
   /* THE DIRECTORY IS STILL DRAWN, and on the two chips whose headline is identical it is the
      whole of the difference. An assertion on the headline alone would go green against a chip
@@ -8335,10 +8349,14 @@ test('7b-17: a press asks for a refresh, and a running one shows its steps, the 
 })
 
 test('7b-17: a failed refresh says why, keeps the last good time, and Try again presses with force', async ({ page }) => {
-  /* The longest sentence `_refresh_worker` writes, at the narrow desk: its instruction comes last. */
+  /* The longest sentence `_refresh_worker` writes, at the narrow desk: its instruction comes last. Its cause is the
+     longest one `plain_cause` returns, read from the code, so a longer one is measured too. */
   await setViewport(page, { width: 820, height: 900 })
-  const sentence =
-    'The store could not finish the refresh because the store reported a problem. Try again, and if it repeats, restart the app on the Mac.'
+  const files = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../store/files.py'), 'utf8')
+  const causes = [...files.split('def plain_cause(')[1]!.split('\ndef ')[0]!.matchAll(/return "([^"]+)"/g)].map((found) => found[1]!)
+  expect(causes.length, 'precondition: the causes were read from the code').toBeGreaterThan(5)
+  const longest = causes.sort((a, b) => b.length - a.length)[0]!
+  const sentence = `The store could not finish the refresh because ${longest}. Try again, and if it repeats, restart the app on the Mac.`
   const wire = await open(page, {
     refresh: refreshState('failed', { note: refreshNote(CATALOG_AT(), { ok: false, message: sentence }) }),
   })
@@ -13958,4 +13976,267 @@ test('a saved price erased with the keyboard is cleared, offers Undo, and the bo
   await expect(field(page), 'the box shows the rule price, which is what goes').toHaveValue('22.03')
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(() => sentAnswers(wire)['8608859'], { message: 'Undo brings the saved price back' }).toBe('31.00')
+})
+
+/* ------------------------------------------------------------------------------------------------
+ * A PRICE ROW SAYS WHAT HE TYPED, WHAT WENT AND WHAT IS SAVED, AND NOTHING HE TYPED VANISHES UNSAID.
+ * ---------------------------------------------------------------------------------------------- */
+const SHORT_DOWNLOAD = () =>
+  sendSummary({ kind: 'download', state: 'short', published_at: null, take_back_after: null, takeable: 4, copies: 4, checked_at: '2026-09-24T12:18:00+00:00' })
+
+for (const [press, name, options] of [
+  ['Unhold', /^Unhold$/, (): OpenOptions => ({ skus: [UNHOLD_ROW], held: {} })],
+  [
+    'Take Back',
+    /^Take 4 copies back$/i,
+    (): OpenOptions => ({ sends: (seen) => (seen.some((r) => r.path.endsWith('/take-back')) ? SENDS_NONE : { ...SENDS_NONE, sends: [SHORT_DOWNLOAD()] }) }),
+  ],
+] as const) {
+  test(`a price that could not be saved is not dropped by ${press}`, async ({ page }) => {
+    await open(page, { ...options(), corpusSave: { status: 503, code: 'store_unavailable' } })
+    const saidFailed = page.locator('.bn-toast-refusal, [role="region"][aria-label="Send to TCGplayer"]').filter({ hasText: /sav/i })
+    await field(page).fill('21.00')
+    await field(page).press('Tab')
+    await expect(saidFailed.first(), 'precondition: the failed save is said').toBeVisible()
+    const button = page.getByRole('button', { name })
+    await expect(button, 'precondition: the press is drawn').toBeVisible()
+    /* A build may hold the press instead, and then no read comes: the wait ends on its own. */
+    const landed = page
+      .waitForResponse(/\/pipeline\/pricing/, { timeout: 4_000 })
+      .then((answer) => answer.finished())
+      .catch(() => null)
+    await button.click({ force: true })
+    await landed
+    await twoFrames(page)
+    await expect.soft(field(page), 'the typed price is still in its box').toHaveValue('21.00')
+    await expect.soft(saidFailed.first(), 'and the screen still says it is not saved').toBeVisible()
+  })
+}
+
+/* THE LIVE EXPORT STILL ASKS THE OLD PRICE after a send, until TCGplayer is read again. */
+test('one list: a typed price that a send just carried never reads as not sent', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, {
+    ...savedSmite(null),
+    decisions: (seen) =>
+      seen.some((r) => r.method === 'PUT' && r.path === '/pricing')
+        ? { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000004': '9.00' } }
+        : null,
+  })
+  await smiteField(page).fill('9.00')
+  await smiteField(page).press('Tab')
+  await expect.poll(() => sentAnswers(wire)['9000004'], 'precondition: the typed price is saved').toBe('9.00')
+  const read = page.waitForResponse(/\/pipeline\/pricing/)
+  await pressSend(page, wire)
+  expect(smiteSent(wire), 'precondition: the send carried the typed price').toMatchObject([{ price: '9.00' }])
+  await (await read).finished()
+  await twoFrames(page)
+  await expect.soft(rowNamed(page, 'Smite'), 'a price that went is not said to be unsent').not.toContainText(/not sent|retype/i)
+  await expect.soft(smiteField(page), 'the row shows the price that went').toHaveValue('9.00')
+  await expect(smiteBox(page), 'the old suggestion does not go out next').not.toBeChecked()
+})
+
+test('one list: a price saved before this visit is not counted as typed by him now', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, { decisions: savedAt('31.00'), live: [listing('9000009', 'Mew', 'at_rule', '3.40', '3.40')] })
+  const bar = page.getByRole('complementary', { name: 'Send to TCGplayer' })
+  await expect(bar).toContainText(THREE_COPIES_READY)
+  await expect(page.getByRole('textbox', { name: /^Price for Articuno/ }), 'precondition: the row goes at the saved price').toHaveValue('31.00')
+  await expect(bar, 'he typed nothing, so no card is counted as typed by him').not.toContainText(/[1-9]\d* typed by you/)
+})
+
+test('the rule sheet names a run over several boxes by how many, never by its folder', async ({ page }) => {
+  await open(page, { runs: [{ run: RUN, box: null, box_name: null, skus: 1, boxes: 4 }] })
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Pricing rule' }).locator('.pricing-sheet-run-name')).toHaveText('4 boxes')
+})
+
+/* A REFUSAL THAT ASKS HIM TO READ THE PRICES AGAIN IS OVER once they have been read. */
+test('the Not undone toast goes once the prices are read again', async ({ page }) => {
+  await open(page, { lastClear: { count: 49, at: CLEAR_AT }, restoreFailure: { status: 409, code: 'corpus_moved' } })
+  await page.locator('.pricing-restore-clear').getByRole('button').first().click()
+  const refusal = page.locator('.bn-toast-refusal', { hasText: /Not undone/ })
+  await expect(refusal, 'precondition: the refusal is said').toBeVisible()
+  const read = page.waitForResponse(/\/pipeline\/pricing/)
+  await page.getByRole('button', { name: 'Reload', exact: true }).first().click()
+  await (await read).finished()
+  await twoFrames(page)
+  await expect(refusal).toHaveCount(0)
+})
+
+test('a failed save toast goes when he comes back to Pricing and the prices are read again', async ({ page }) => {
+  await open(page, { corpusSave: { status: 409, code: 'corpus_moved' } })
+  await field(page).fill('21.00')
+  await field(page).press('Tab')
+  const refusal = page.locator('.bn-toast-refusal', { hasText: /was not saved/ })
+  await expect(refusal, 'precondition: the refusal is said').toBeVisible()
+  /* The unsaved price holds him with a question; he leaves anyway. */
+  page.on('dialog', (question) => void question.accept())
+  await page.evaluate(() => (window.location.hash = '#/review'))
+  await expect(page.locator(VIEW), 'precondition: he left Pricing').toHaveCount(0)
+  await expect(refusal, 'precondition: the toast is still up away from Pricing').toBeVisible()
+  const read = page.waitForResponse(/\/pipeline\/pricing/)
+  await page.evaluate((hash) => (window.location.hash = hash), `#/pricing?run=${RUN}`)
+  await (await read).finished()
+  await twoFrames(page)
+  await expect(field(page), 'precondition: the list is drawn again').toBeVisible()
+  await expect(refusal).toHaveCount(0)
+})
+
+test('a release taken back with U takes its Released toast with it', async ({ page }) => {
+  const wire = await open(page, {
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608859': { withheld: 'bullish' } } },
+  })
+  await showKeptOff(page, 1)
+  await page.getByRole('button', { name: /^Release Articuno/ }).click()
+  const released = page.locator('.bn-toast', { hasText: 'Released Articuno' })
+  await expect(released, 'precondition: the release is said').toBeVisible()
+  await page.keyboard.press('u')
+  await expect.poll(() => sentAnswers(wire)['8608859'], 'precondition: the hold is back').toMatchObject({ withheld: 'bullish' })
+  /* Well inside the 8 seconds the toast would stay up by itself. */
+  await expect(released, 'nothing says the card goes out').toHaveCount(0, { timeout: 2_000 })
+})
+
+for (const [which, options, refuse] of [
+  [
+    'Restore',
+    (): OpenOptions => ({ lastClear: { count: 49, at: CLEAR_AT } }),
+    async (page: Page) => page.locator('.pricing-restore-clear').getByRole('button').first().click(),
+  ],
+  [
+    'the Undo of a clear',
+    (): OpenOptions => ({ skus: CLEAR_ROWS, clearable: CLEARABLE }),
+    async (page: Page) => {
+      await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+      await page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true }).getByRole('button', { name: /^Clear \d+/ }).click()
+      await page.locator('.bn-toast').last().getByRole('button', { name: 'Undo' }).click()
+    },
+  ],
+] as const) {
+  test(`${which} refused because the prices moved offers to read them again`, async ({ page }) => {
+    await open(page, { ...options(), restoreFailure: { status: 409, code: 'corpus_moved' } })
+    await refuse(page)
+    const refusal = page.locator('.bn-toast-refusal')
+    await expect(refusal, 'precondition: the refusal is said').toBeVisible()
+    const again = refusal.getByRole('button', { name: /read .*again|reload/i })
+    await expect(again, 'the toast that asks for a read has the press that does it').toBeVisible()
+    const sent = recordSent(page)
+    await again.click()
+    await expect.poll(() => sent.some((r) => r.method === 'GET' && r.path === '/pricing'), { message: 'the saved prices are read again' }).toBe(true)
+  })
+}
+
+test('a Clear refused because the prices moved gives one instruction', async ({ page }) => {
+  await open(page, { skus: CLEAR_ROWS, clearable: CLEARABLE })
+  await page.route(/\/pricing\/clear$/, (route) => refuseMoved(route))
+  await page.getByRole('button', { name: 'Clear Typed Prices', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Clear Typed Prices', exact: true })
+  await sheet.getByRole('button', { name: /^Clear \d+/ }).click()
+  await expect(sheet, 'precondition: the refusal is in the sheet').toContainText(/changed since this screen read it|nothing was cleared/i)
+  const words = await sheet.innerText()
+  expect(/read the prices again/i.test(words) && /press reload/i.test(words), `two instructions for one step:\n${words}`).toBe(false)
+})
+
+test('empty group headings in a filtered list stand clear of the captions and of each other', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, { skus: [inGroup(sku(), 'at_rule'), inGroup(sku({ sku: '7', name: 'Dunsparce' }), 'needs_you')] })
+  await page.getByRole('searchbox', { name: 'Search This List' }).fill('articuno')
+  await expect(page.locator('.pricing-group-head[data-empty="true"]'), 'precondition: two groups are empty').toHaveCount(2)
+  await settleFonts(page)
+  const gaps = await page.evaluate(() => {
+    const words = (element: Element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      return range.getBoundingClientRect()
+    }
+    const [first, second] = [...document.querySelectorAll('.pricing-group-head[data-empty="true"]')].map(words)
+    const captions = document.querySelector('.pricing-caption')!.getBoundingClientRect()
+    return { underCaptions: first!.top - captions.bottom, between: second!.top - first!.bottom }
+  })
+  expect.soft(gaps.underCaptions, 'pixels between the column captions and the first heading').toBeGreaterThanOrEqual(3)
+  expect.soft(gaps.between, 'pixels between the two headings').toBeGreaterThanOrEqual(3)
+})
+
+/* A PRESS ANOTHER REFRESH TURNS AWAY answers `skipped` on the read itself; the note may still hold an older run's death. */
+test('a Refresh Now turned away by another refresh says so, never an earlier failure', async ({ page }) => {
+  const at = CATALOG_AT()
+  const death =
+    'The store could not finish the refresh because the disk could not be read. Try again, and if it repeats, restart the app on the Mac.'
+  const ok = { at, ok: true }
+  await open(page, {
+    refresh: refreshState('failed', {
+      skipped: { at, message: 'Skipped: another refresh is running.', busy: true },
+      note: refreshNote(at, { steps: { listings: ok, catalog: ok, join: ok, history: ok, refresh: { at, ok: false, message: death } } }),
+    }),
+  })
+  const card = page.getByRole('region', { name: 'Prices as of' })
+  await expect.soft(card).toContainText(/another refresh/i)
+  await expect.soft(card).not.toContainText(/did not finish|restart the app/i)
+})
+
+test('a failed refresh step keeps the server\'s own text behind What the server said', async ({ page }) => {
+  const at = CATALOG_AT()
+  const raw = 'HTTPError 503 from the export endpoint'
+  const ok = { at, ok: true }
+  await open(page, {
+    refresh: refreshState('failed', {
+      note: refreshNote(at, { steps: { listings: ok, catalog: { at, ok: false, message: raw, last_ok_at: at }, join: ok, history: ok } }),
+    }),
+  })
+  const card = page.getByRole('region', { name: 'Prices as of' })
+  await expect(card.getByRole('button', { name: /Try again/ }), 'precondition: the failure is drawn').toBeVisible()
+  await expect(card.getByText(raw), 'the server\'s own text is not on the card until asked for').toBeHidden()
+  await card.getByText('What the server said', { exact: true }).click()
+  await expect(card.getByText(raw)).toBeVisible()
+})
+
+/* A RULE PRESS CAN LEAVE A CARD WITH NO PRICE, and that card drops out of the send. */
+test('the rule sheet says a card the new rule cannot price is not in the send', async ({ page }) => {
+  const presets = { market_match: '10.00', market_undercut_5: '9.50', low_undercut_1: '9.00' }
+  await open(page, {
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
+    skus: (seen) => [
+      sku({ sku: '9000007', name: 'Charmander', presets: { ...presets, market_undercut_5: null }, rule_price: underUndercut(seen) ? null : '10.00' }),
+      sku(),
+    ],
+  })
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
+  await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
+  const said = sheet.locator('p', { hasText: /no price/i })
+  await expect(said, 'the sheet says a card has no price').toBeVisible()
+  await expect.soft(said, 'it is not left alone').not.toContainText(/left alone/i)
+  await expect.soft(said, 'it says what happens to the send').toContainText(/send/i)
+})
+
+/* THE SEND TRUSTS THE DIGEST THE SCREEN NAMES, so the screen names only one whose prices it showed. */
+test('a price another device saved right after this screen saved is not sent as seen', async ({ page }) => {
+  const wire = await open(page)
+  let current = 'rev-1'
+  await page.route(/\/pricing$/, async (route) => {
+    if (route.request().method() === 'PUT') {
+      wire.push({ method: 'PUT', path: '/pricing', body: route.request().postDataJSON() })
+      /* This save lands as rev-2, and the other device saves at once, so the next read is rev-3. */
+      current = 'rev-3'
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, written: '/tmp/prices.json', answers: 1, revision: 'rev-2' }) })
+    }
+    if (route.request().method() !== 'GET' || current === 'rev-1') return route.fallback()
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        corpus: { version: 1, policy: { rule: 'match', basis: 'market' }, skus: { '8608859': { value: '25.00', channel: 'price' } } },
+        path: '/tmp/prices.json',
+        revision: current,
+        /* Drawn only once this read has landed, so it is the signal for the press below. */
+        last_clear: { count: 49, at: CLEAR_AT },
+      }),
+    })
+  })
+  await field(page).fill('19.99')
+  await field(page).press('Enter')
+  await expect(page.locator('.pricing-restore-clear'), 'precondition: the re-read after the save landed').toContainText('Restore 49 cleared,')
+  await sendPress(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  expect((sendPosts(wire)[0]!.body as { revision?: string }).revision, 'the send names the digest of this screen\'s own save').toBe('rev-2')
 })
