@@ -1623,11 +1623,14 @@ test('this run\'s own receipts download here; the import CSVs do not', async ({ 
 
 test('a run row names the drawer, and takes the name from the server', async ({ page }) => {
   const own = runRow({ run: '2026-08-24-match-sweep-01', box: undefined, box_name: undefined, scope: null })
+  /* The free reader's run whose cards all stand in one box now: the server names that box on it. */
+  const inOneBox = runRow({ run: '2026-08-24-match-sweep-02', box: 12, box_name: 'codes', scope: null })
   await open(page, {
     runs: [
       runRow({ run: '2026-08-24-box12-01', box: 12, box_name: 'codes', phase: 'emit' }),
       runRow(),
       own,
+      inOneBox,
     ],
   })
 
@@ -1656,6 +1659,7 @@ test('a run row names the drawer, and takes the name from the server', async ({ 
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...own, console: '', files: [], manifest: {} }) }),
   )
   await expect(rowScope(own.run)).toHaveText('Free reader run')
+  await expect(rowScope(inOneBox.run), 'a free reader run is not named for the box its cards stand in').toHaveText('Free reader run')
   await page.locator(`.run-row[title="${own.run}"]`).click()
   await expect(page.locator('.runs-detail-title')).toContainText(/\S/)
   await expect(page.locator('.runs-detail-title')).not.toContainText('Whole box')
