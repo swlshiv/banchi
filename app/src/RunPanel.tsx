@@ -294,7 +294,8 @@ function Spent({ usd }: { readonly usd: number }) {
 function maybeBilled(detail: RunDetail): boolean {
   const { out, unsent } = openCounts(detail)
   const batchOut = detail.phase === 'identify' && (out > 0 || (unsent === 0 && detail.answers_pending !== false))
-  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || batchOut
+  const noReply = (detail.unconfirmed ?? 0) > 0 || (detail.billed_waiting ?? 0) > 0
+  return noReply || (detail.may_be_billed ?? 0) > 0 || batchOut
 }
 
 /** A run that is not live whose send was refused with no reason recorded: its cards were never sent, none is
@@ -751,7 +752,7 @@ function RunBecame({
     /* An unconfirmed card that no claim holds is waiting again: any press may read it, and pay twice. */
     const freed =
       unsure > 0 && detail.claim_held !== true
-        ? ` The send for ${cardsOf(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again and may be billed.`
+        ? ` The send for ${cardsOf(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again.`
         : ''
     const waited = minutesSince(detail.collecting_since)
     const shown = savedHere
@@ -765,6 +766,7 @@ function RunBecame({
             : detail.collect_stopped
               ? 'stopped'
               : detail.answers_pending === false ? 'finish' : 'offer'
+    /* No sentence says "may be billed": the step's money words say it once (`identifyCost`, `moneyLine`). */
     const sentences: Record<string, string> = {
       offer:
         /* A first answer is saved while its second read is out, so a count of cards read says some are saved. */
@@ -772,14 +774,12 @@ function RunBecame({
           openCounts(detail).read > 0 || (saved ?? 0) > 0 ? 'not every answer is' : 'their answers are not'
         } saved yet. ` +
         (unsent > 0 ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. ` : '') +
-        (billed > 0
-          ? `The send for ${cardsOf(billed)} got no reply, so ${billed === 1 ? 'it' : 'they'} may be billed. `
-          : '') +
+        (billed > 0 ? `The send for ${cardsOf(billed)} got no reply. ` : '') +
         'Collecting sends nothing new and costs nothing more' +
         (back > 0 ? `, so ${back === 1 ? 'that one goes' : `those ${count(back)} go`} back to waiting.` : '.') +
         (freed ||
-          (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : '')),
-      held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then unlock ${theseCards(unsure)} above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
+          (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed.` : '')),
+      held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed. Check the Anthropic console, then unlock ${theseCards(unsure)} above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
       elsewhere: ELSEWHERE_SAID,
       finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
       stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
@@ -1452,9 +1452,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         }
         if (st === 'live') return `${runningFor(detail)} — identification takes minutes to hours`
         {
-          /* A send that no card is locked for any more may still be billed. A batch still out says so in its own words. */
           const more =
-            lineSays && !detail.unconfirmed && (detail.may_be_billed ?? 0) > 0 ? (
+            lineSays && maybeBilled(detail) ? (
               <span className="runs-money-narrow">{`. ${detail.usage.cost_usd ? 'More may' : 'May'} be billed`}</span>
             ) : null
           const withMore = (words: string) => (
@@ -1472,9 +1471,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
             const said = openSaid(detail) ?? (detail.phase === 'identify' ? uncollected : null)
             if (said !== null) return withMore(said)
           }
-          if (st === 'done') return withMore(readSaid(detail))
+          return withMore(st === 'done' ? readSaid(detail) : 'Reads each card from its photo')
         }
-        return 'Reads each card from its photo'
       case 'join':
         if (st === 'done')
           return `${count(detail.counts.skus)} products, ${count(detail.counts.queued_main)} to review`

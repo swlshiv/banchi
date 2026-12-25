@@ -39,6 +39,7 @@ import {
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
+import { runWhen } from './RunsStage'
 import { figureWrittenAt, readingAgo, readingBound } from './cardState'
 import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
@@ -1406,9 +1407,16 @@ function PlainInput({
 
 /** What a claim correction's receipt says of the cards that lost their listing, and where they are matched
  *  again. Nothing where none did. */
-export function joinAgainSaid(n: number): string | null {
+export function joinAgainSaid(n: number, runs: readonly string[] = []): string | null {
   if (n === 0) return null
-  return `${count(n, 'card waits', 'cards wait')} for Join Again. Open ${n === 1 ? 'its run' : 'each run'} on Runs and press it.`
+  const whose = n === 1 ? 'its run' : runs.length === 1 ? 'their run' : 'each run'
+  return `${count(n, 'card waits', 'cards wait')} for Join Again. Open ${whose} on Runs and press it.`
+}
+
+/** The press on that receipt that opens one of those runs, named by the day its row on Runs says. */
+export function openRunPress(run: string): { readonly label: string; readonly href: string } {
+  const day = runWhen(run, null)
+  return { label: day === '' ? 'Open Run' : `Open Run of ${day}`, href: `#/runs?run=${encodeURIComponent(run)}` }
 }
 
 /** The receipt a box-wide apply leaves: what the scope reached, what actually changed, and
@@ -1426,6 +1434,7 @@ function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: 
             ? `, and ${result.skipped_terminal - result.skipped.length} more`
             : ''
         }.`
+  const runs = result.join_again_runs ?? []
   return (
     <div className="boxops-receipt">
       <Notice
@@ -1436,8 +1445,20 @@ function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: 
             : `${count(result.applied, 'card', 'cards')} changed.`
         }
         code={`${boxLabel}: eligible ${result.eligible}, applied ${result.applied}, unchanged ${result.unchanged}, sidecars ${result.sidecars_rewritten}, skipped ${result.skipped_terminal}`}
+        action={
+          runs.length === 0
+            ? undefined
+            : runs.map((run) => {
+                const press = openRunPress(run)
+                return (
+                  <a key={run} className="bn-btn bn-btn-sm" href={press.href}>
+                    {press.label}
+                  </a>
+                )
+              })
+        }
       >
-        {[joinAgainSaid(result.join_again ?? 0), stepped].filter(Boolean).join(' ') || null}
+        {[joinAgainSaid(result.join_again ?? 0, runs), stepped].filter(Boolean).join(' ') || null}
       </Notice>
     </div>
   )

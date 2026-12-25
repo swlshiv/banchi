@@ -25,6 +25,11 @@
   flex-wrap: wrap;
 }
 
+/* The pill holds the room of its longer words, so shorter words stand in the middle of it. */
+.claims-head .bn-pill .bn-room {
+  text-align: center;
+}
+
 .claims-title {
   margin: 0;
   font-family: var(--bn-font-display);

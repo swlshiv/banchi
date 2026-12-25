@@ -243,6 +243,8 @@ export type CardSummary = {
 
   /** On a claim correction alone: the cards that lost their listing and wait for Join Again. */
   join_again?: number
+  /** The runs that hold those cards, by run name. */
+  join_again_runs?: string[]
 
   /** A FILESYSTEM PATH ON THE MAC, not a URL. A browser cannot load it. Use
    *  `server.photoUrl(box, index, cid)` to display the photo — that is D6's route and the
@@ -864,6 +866,8 @@ export type BoxClaimResult = {
   sidecars_rewritten: number
   /** Cards that lost their listing and wait for Join Again. */
   join_again?: number
+  /** The runs that hold those cards, by run name. */
+  join_again_runs?: string[]
 }
 
 /** What `POST /inventory/<box>/<index>/remove` answers — D10 ruling 1's mid-box delete with

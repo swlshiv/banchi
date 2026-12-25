@@ -4302,13 +4302,14 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         # a card that had never carried one, would leave a line indistinguishable from one
         # where that field was never touched. Inside a mapping the filter cannot see it. The
         # shape also carries both fields from one PUT without a second event.
-        join_again = 0
+        unbound = False
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
-            join_again = int(_unbind_join_match(snapshot, key, changed))
+            unbound = _unbind_join_match(snapshot, key, changed)
 
         body = _card_summary(snapshot.inventory, card, created=False)
-        body["join_again"] = join_again
+        body["join_again"] = int(unbound)
+        body["join_again_runs"] = [str(card.run)] if unbound and card.run else []
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
         filed = [key] if card.sku else []
 
@@ -4539,9 +4540,15 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
                 sidecars += 1
 
         join_again = 0
+        join_again_runs: set = set()
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
-            join_again += _unbind_join_match(snapshot, key, changed)
+            if not _unbind_join_match(snapshot, key, changed):
+                continue
+            join_again += 1
+            run = inventory.cards[key].run
+            if run:
+                join_again_runs.add(str(run))
         filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
 
     _requeue_free_read([key for _at, key, _changed in applied], filed)
@@ -4559,8 +4566,9 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
             {"index": at, "state": state} for at, state in skipped[:8]
         ],
         "sidecars_rewritten": sidecars,
-        # Cards that lost their listing and wait for Join Again.
+        # Cards that lost their listing and wait for Join Again, and the runs that hold them.
         "join_again": join_again,
+        "join_again_runs": sorted(join_again_runs),
     }
 
 

@@ -54,7 +54,7 @@ import {
   unconfirmedLine,
   unconfirmedWrite,
 } from './server'
-import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, joinAgainSaid, type ClaimPatch } from './BoxOps'
+import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, joinAgainSaid, openRunPress, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
@@ -3564,7 +3564,9 @@ function CardOps({
     setTrouble(null)
     try {
       const written = await afterWrite(() => updateCard(cardAim(row.card), patch))
-      const waits = joinAgainSaid(written.join_again ?? 0)
+      const runs = written.join_again_runs ?? []
+      const waits = joinAgainSaid(written.join_again ?? 0, runs)
+      const press = runs[0] === undefined ? null : openRunPress(runs[0])
       const changed = (Object.keys(patch) as (keyof ClaimPatch)[]).map((field) => CLAIM_LABELS[field]).join(', ')
       const body = `${cardSaid(row.card)}. Changed: ${changed}.`
       toast({
@@ -3573,6 +3575,7 @@ function CardOps({
         title: 'Claims written',
         body: waits === null ? body : `${body} ${waits}`,
         ...(waits === null ? {} : { ttlMs: 12000 }),
+        ...(press === null ? {} : { action: { label: press.label, onPress: () => window.location.assign(press.href) } }),
       })
       setOpen(null)
     } catch (err) {

@@ -446,6 +446,11 @@ export function SubmissionClaims() {
   const rows = [...claims, ...collected.filter((done) => !claims.some((claim) => claim.run === done.run))]
   const done = new Set(collected.map((claim) => claim.receipt))
   const { mixed } = heldByBill(staleDrawn)
+  /* With no send left standing, the rows on screen are receipts, so the heading and the pill say so. Each keeps the
+     room of the words it replaces (`bn-room`). */
+  const unlocked = standing.length === 0
+  const headSaid = staleDrawn.length > 0 ? 'Cards locked by a send' : 'Cards locked by a running send'
+  const sendsSaid = (cards: number, sends: number) => `${cardCount(cards)} locked by ${sends} send${sends === 1 ? '' : 's'}`
 
   /* Said once every drawn row is unlocked and still on screen. */
   const unlockedSaid =
@@ -460,13 +465,20 @@ export function SubmissionClaims() {
       <header className="claims-head">
         <h2 className="claims-title" id="claims-heading">
           {/* Read off the rows on screen, like the notice below, so a release moves nothing. */}
-          {staleDrawn.length > 0 ? 'Cards locked by a send' : 'Cards locked by a running send'}
+          <span className="bn-room" data-room={headSaid}>
+            <span>{unlocked ? 'Cards unlocked' : headSaid}</span>
+          </span>
         </h2>
         {/* THE WORK, ON THE SCREEN. The count of rows and the count of CARDS are different
             facts and both are worth seeing: one claim over four hundred cards and four claims
             over one card each are the same row count and completely different situations. */}
-        <Pill tone={stale.length > 0 ? 'warn' : 'accent'} icon="lock">
-          {cardCount(held)} locked by {standing.length} send{standing.length === 1 ? '' : 's'}
+        <Pill tone={unlocked ? 'ok' : stale.length > 0 ? 'warn' : 'accent'} icon={unlocked ? 'unlock' : 'lock'}>
+          <span
+            className="bn-room"
+            data-room={unlocked ? sendsSaid(heldByBill(rows).cards, rows.length) : sendsSaid(held, standing.length)}
+          >
+            <span>{unlocked ? 'Cards unlocked' : sendsSaid(held, standing.length)}</span>
+          </span>
         </Pill>
       </header>
 

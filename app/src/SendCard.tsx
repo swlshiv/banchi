@@ -2506,11 +2506,11 @@ export function SendCard({
           title="Sending stopped"
           action={
             <Button size="sm" busy={releasing} disabled={releasing} onClick={() => void release(row.key)}>
-              Release This Record
+              {armed === row.key ? 'Release It Anyway' : 'Release This Record'}
             </Button>
           }
         >
-          {`A send saved at ${clockTime(row.started_at)} cannot be read, so Banchi cannot tell which copies it holds. `}
+          {`A send saved at${clockTime(row.started_at)} cannot be read, so Banchi cannot tell which copies it holds. `}
           {armed === row.key
             ? row.kind === 'markdown'
               ? "These cards' price change is not confirmed yet, and a send could run over it once this record is released."
