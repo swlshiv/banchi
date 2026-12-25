@@ -7122,7 +7122,8 @@ for (const [what, profiles] of SIGN_IN_CHOICES) {
 }
 
 /* `server/session_routes.py` sends `no_chrome_login` for a pressed profile that holds no sign-in: with the choice of
-   those still signed in (`state: profiles`), or with none (`state: no_login`). */
+   those still signed in (`state: profiles`), or with none (`state: no_login`, or `state: unreadable` where another
+   profile's cookie file went unread). */
 test('a profile that signed out before its press is said to be signed out, and the others are offered', async ({ page }) => {
   const others = [
     { label: 'Personal (Default)', folder: 'Default' },
@@ -7134,6 +7135,8 @@ test('a profile that signed out before its press is said to be signed out, and t
     choiceReply([...others, { label: 'Shop (Profile 2)', folder: 'Profile 2' }]),
     refusal(signedOut, { state: 'profiles', profiles: others }),
     refusal('No Chrome profile holds a TCGplayer sign-in.', { state: 'no_login' }),
+    refusal(`${signedOut} Another profile's cookie file could not be read, and it may hold one.`, { state: 'unreadable' }),
+    savedReply('Personal', 'saved'),
   ])
   await notice.getByRole('button', { name: 'Shop (Profile 2)', exact: true }).click()
   await expect(notice.locator('.bn-notice-code'), 'control: the second answer is drawn').toHaveText('no_chrome_login')
@@ -7151,6 +7154,20 @@ test('a profile that signed out before its press is said to be signed out, and t
   await expect(notice, 'with no profile signed in, the notice says Chrome holds no sign-in').toContainText('Chrome holds no TCGplayer sign-in', {
     useInnerText: true,
   })
+
+  await page.getByRole('dialog').getByRole('button', { name: /Use Chrome.s Sign-in/i }).first().click()
+  await expect.poll(() => sent.length, 'control: the fourth press was sent').toBe(4)
+  await expect.soft(notice, 'with a cookie file unread, the notice says the profile is signed out').toContainText('That Chrome profile is signed out', {
+    useInnerText: true,
+  })
+  await expect
+    .soft(notice, 'and that another profile could not be read')
+    .toContainText('Another Chrome profile could not be read', { useInnerText: true })
+  await expect
+    .soft(notice, 'and does not say Chrome holds no sign-in')
+    .not.toContainText('Chrome holds no TCGplayer sign-in', { useInnerText: true })
+  await notice.getByRole('button', { name: 'Use a Copied Header' }).click()
+  await expect.poll(() => sent[4], 'and it offers the copied header').toEqual({ source: 'clipboard' })
 })
 
 test('on the page, the two-profile choice wraps its presses under the text', async ({ page }) => {
