@@ -522,7 +522,7 @@ export function BoxOps({
       const { left } = result
       const stays = ([index, cid]: readonly [number, string]) =>
         !((left.cid !== '' && cid === left.cid) || (left.box === record.box && index === left.index))
-      kept.current = { box: record.box, ticks: ticks === null ? null : new Map([...ticks].filter(stays)), moveTo, sectionDiv }
+      kept.current = { box: record.box, ticks: ticks === null ? null : new Map([...ticks]), moveTo, sectionDiv }
       /* The sheet goes, so the toast's press can walk to the card. */
       closeEdit()
       onClose()
