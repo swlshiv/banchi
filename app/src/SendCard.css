@@ -237,7 +237,7 @@
   }
 }
 
-/* THE MOVES LIST FOLDS AWAY (D313): closed it is one button and the panel holds that size. Open,
+/* A LIST UNDER A NOTICE FOLDS AWAY (D313): closed it is one button and the panel holds that size. Open,
    the list floats over the worklist in its own scroll box under half a viewport, so nothing
    below it moves. */
 .send-moves {
@@ -265,6 +265,75 @@
 .send-toggle { display: inline-grid; }
 .send-toggle > * { grid-area: 1 / 1; }
 .send-toggle > [data-hidden] { visibility: hidden; }
+
+/* THE PRESS'S BOX COMES FROM THE ROW AND NEVER FROM ITS WORDS, so a count that grows from 1 to 312 moves no door. */
+@media (min-width: 768px) {
+  .send-act .send-press.send-press-wide {
+    flex: 1 1 22rem;
+    max-width: 28rem;
+    min-width: 0;
+    white-space: normal;
+    line-height: var(--bn-lh-snug);
+    text-align: left;
+    text-wrap: balance;
+  }
+}
+
+/* THE LINE THAT NAMES EVERY PRICE THE PRESS CHANGES: its sentence, its toggle at the end of the same row, and a list that
+   floats under it, one heading row per kind (`PricesList`). One row, so the first card stays in view. */
+.send-prices .bn-notice-action .bn-btn { --btn-h: max(40px, var(--bn-control-h)); }
+.send-prices.bn-notice-compact:has(.bn-notice-action) { padding-block: var(--bn-1); }
+@media (max-width: 1023px), (hover: none) and (pointer: coarse) {
+  .send-prices.bn-notice-compact .bn-notice-text { grid-column: 2; }
+  .send-prices.bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 1; }
+}
+.send-prices.send-moves .send-names { left: auto; width: min(36rem, 100%); }
+.send-prices .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--bn-3); }
+.send-prices .send-names li > .send-name { max-width: 100%; }
+.send-prices .send-names li > .send-figure { text-align: end; }
+.send-prices .send-names li.send-more { display: flex; align-items: center; gap: var(--bn-2); padding-top: var(--bn-2); font-weight: 600; }
+.send-prices .send-names li.send-more:first-child { padding-top: 0; }
+.send-prices-pending, .send-prices [data-off] { visibility: hidden; }
+
+/* A RECEIPT'S LINE ABOUT ITS ORDERS, every state of it in one cell (the `.send-owed-cell`
+   pattern): the held words keep the line's box, so a line that appears, changes or clears moves
+   nothing (D313). CSS draws the held words, so the page's text holds only what is shown. */
+.send-words::before { content: attr(data-words); }
+.send-words[data-off] { visibility: hidden; }
+/* Outside a receipt the line keeps the receipt's own type size. */
+.send-line { display: grid; margin: var(--bn-1) 0 0; font-size: var(--bn-fs-md); }
+.send-line > * { grid-area: 1 / 1; min-width: 0; }
+.send-line > [data-off] { visibility: hidden; }
+.send-orders { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: var(--bn-2); }
+/* THE SENTENCE STARTS AT ONE HEIGHT, on one line or more: the space above it is what centers one line
+   in one press height, at any length, and one line is one press tall, so a press beside it does not move it.
+   The space below is what is left of the held words' row gap, and the shown rows take no gap of their own,
+   so a wrapped sentence with a row under it stays inside the held box. */
+.send-orders.send-moves { row-gap: 0; }
+.send-orders.send-moves > span:first-child {
+  min-height: var(--bn-control-h-sm);
+  padding-block: calc((var(--bn-control-h-sm) - 1lh) / 2) calc(var(--bn-2) - (var(--bn-control-h-sm) - 1lh) / 2);
+}
+/* A failed fetch's disclosure takes its own width, so it goes to the next row only under a long sentence. */
+.send-orders .bn-notice-said { flex: none; }
+/* The open orders list floats over the worklist (`.send-moves`), one row per order. */
+.send-orders.send-moves .send-names { right: auto; width: min(36rem, 100%); gap: var(--bn-2); }
+.send-orders .send-names li { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; align-items: center; gap: var(--bn-3); min-height: var(--bn-control-h-sm); }
+.send-orders .send-figure { text-align: end; }
+/* Each row's press is over a thumb's 44px on a touch screen. */
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .send-orders .send-names .bn-btn { --btn-h: var(--bn-control-h-lg); }
+}
+/* A row's card names wrap rather than cut off: they are what tells one order from another, and the list floats. */
+.send-orders .send-names .send-name { white-space: normal; overflow-wrap: anywhere; }
+/* The orders a fetch could not read, floating over the worklist: the Orders screen's own list, then the way out. */
+.send-orders .send-refused-orders { gap: var(--bn-2); justify-items: start; }
+.send-orders .send-refused-orders p { margin: 0; }
+.send-orders .send-refused-orders .orders-unread li { display: block; min-height: 0; }
+
+/* The take press and the box it holds share one cell, so another count moves nothing. */
+.send-take { display: inline-grid; }
+.send-take > * { grid-area: 1 / 1; }
 
 /* THE TAKE-OFFS STILL OWED (a master-set pull TCGplayer still lists). The line is a compact notice.
    Its sentence and its press hold every state of one entry in one grid cell, only the current one

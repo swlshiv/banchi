@@ -31,7 +31,7 @@ import { useCardCrop } from './cardCrop'
 import { Button, cropStyle, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
 import { boxTitle } from './kit/data'
 import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
-import { openCopiesOwed } from './orderBuyers'
+import { missingCopies, openCopiesOwed } from './orderBuyers'
 import { pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
 import { photographed, ribbon, sittings, type Ribbon } from './storeHistory'
 import { StagePill, stageOf, whenLabel } from './RunsStage'
@@ -722,28 +722,22 @@ export function Home() {
   const captured = status.state === 'ready' ? (status.value.states.captured ?? 0) : null
 
   /* Orders: the figure is open orders; the note is the PULL BACKLOG the Orders screen itself
-     draws as "N of M pulled" — `openCopiesOwed` (per line not stood down) over the ledger's open rows. The resolver's
-     `outstanding` is a different fact (copies the store cannot FIND) and is named as such. */
+     draws as "N of M pulled" — `openCopiesOwed` (per line not stood down) over the ledger's open rows. What no box
+     holds is a different fact and is named as such: `standing.ts`'s own count (`missingCopies`, D121). */
   const openRows = orders.state === 'ready' ? orders.value.orders.filter((o) => o.open) : null
   const openOrders = openRows === null ? null : openRows.length
   const toPull = openRows === null ? null : openCopiesOwed(openRows)
-  /* Same join `standing.ts` makes, for the same reason: `resolution.orders` is already a
-     subset of the open orders (`do_orders`'s own `open_keys`, D63 amended), and this counts
-     a resolved line only where ITS order reads `open: true` here too, rather than trusting
-     that upstream shape blind. See `# D121`. */
-  const openKeys = openRows === null ? null : new Set(openRows.map((o) => o.key))
   const unfindable =
-    orders.state === 'ready' && openKeys !== null
-      ? orders.value.resolution.orders.reduce((n, o) => n + (openKeys.has(o.key) ? (o.outstanding ?? 0) : 0), 0)
-      : 0
+    orders.state === 'ready' ? missingCopies(orders.value.orders, orders.value.resolution.orders).copies : 0
   /* Pricing: the runs the worklist says still owe an answer — `owes` is emit's own reason. A match that is out
      changes that count and holds the read, and a second read still draws the old answer while it is out, so there is
      none to draw until they end. */
   const recounting = matching || pricing.busy || book.busy
   const runsToPrice = !recounting && pricing.state === 'ready' ? runsOwingPrice(pricing.value.roster) : null
   /* And the copies ready to send, by the bar's own rule (R4): never an unpriced or held copy. */
-  const readyCopies =
-    pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value).ready : null
+  const counts = pricing.state === 'ready' && book.state === 'ready' ? sendCounts(pricing.value, book.value) : null
+  const readyCopies = counts === null ? null : counts.ready
+  const waitingCopies = counts === null ? 0 : counts.waiting
 
   /* THE STANDING LINE. The policy is `standing.ts`; this only hands it the readings and
      keeps the three non-values apart, which is the whole of what that module needs to obey
@@ -859,14 +853,20 @@ export function Home() {
       /* THE HEADLINE IS THE COUNT THE NOTE LEADS WITH (B10): with no run owing a price the note
          names the ready copies, so the figure is that count. */
       figure:
-        runsToPrice === null ? '—' : runsToPrice === 0 && readyCopies !== null && readyCopies > 0 ? readyCopies.toLocaleString() : String(runsToPrice),
+        runsToPrice === null
+          ? '—'
+          : runsToPrice === 0 && readyCopies !== null && readyCopies > 0
+            ? readyCopies.toLocaleString()
+            : runsToPrice === 0 && waitingCopies > 0
+              ? waitingCopies.toLocaleString()
+              : String(runsToPrice),
       note: matching
         ? 'matching cards…'
         : runsToPrice === null
           ? pricing.state === 'failed'
             ? 'worklist not read'
             : 'reading the worklist…'
-          : pricingTileNote(runsToPrice, readyCopies),
+          : pricingTileNote(runsToPrice, readyCopies, waitingCopies),
       tone: runsToPrice ? 'warn' : runsToPrice === 0 ? 'ok' : undefined,
     },
     {
