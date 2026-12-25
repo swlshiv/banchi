@@ -71,24 +71,14 @@
 .capture-odo-matched .bn-stat-value { font-variant-numeric: tabular-nums; min-width: 4ch; }
 .capture-odo-rule { width: 1px; height: 24px; background: var(--bn-line); }
 .capture-odo-verdict { margin-left: var(--bn-1); }
-.capture-odo-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: var(--bn-0-5); }
+.capture-odo-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: var(--bn-0-5); min-width: 0; max-width: 100%; }
 /* WHERE THE SITTING WENT, AND IT HOLDS ITS HEIGHT EMPTY (D313). `min-height` is the line box
    this text would occupy, so the first drawer switch adds a figure to a line that was already
    there — nothing below it moves. Without the floor, the line appears on the first capture and
    pushes the viewfinder down while the operator is feeding. */
-/* INLINE FLOW, NOT FLEX, AND THAT IS A FIX RATHER THAN A PREFERENCE. As a flex row each
-   drawer was an item, and a flex item's LEADING whitespace is trimmed — so the separator's
-   own spacing vanished and the line rendered `Box 3 4· Box 4 2`, measured in the 1440 render.
-   A `gap` would have fixed the spacing and moved the separator's spaces out of the text
-   content, which is the string the spec asserts. Block flow keeps both: the spans wrap where
-   the separator is, and `white-space: nowrap` below keeps a drawer and its count together.
-
-   IT DOES NOT WRAP AT THE OWNER'S WORST REAL CASE, measured in the browser at each of the
-   three widths rather than estimated. Their longest multi-drawer sitting is three drawers —
-   2026-09-01, boxes 3 → 4 → 5 at 394/56/105 — which renders `Box 3 394 · Box 4 56 · Box 5
-   105` at 189px against 313px available at 390, and 354px at 820 and 1440. One line, 17px,
-   everywhere. A fourth drawer would wrap and grow the header by a line; the owner has never
-   opened one in a sitting, and if they do this is the measurement to redo. */
+/* INLINE FLOW, NOT FLEX: a flex item loses its leading space, and a `gap` leaves the text content.
+   The line breaks at the `<wbr>` between two drawers and grows the header by a line, right-aligned;
+   `white-space: nowrap` below keeps a drawer, its count and its separator together. */
 .capture-odo-split {
   display: block;
   text-align: right;
@@ -101,8 +91,10 @@
 }
 .capture-odo-drawer { white-space: nowrap; }
 .capture-odo-drawer b { font-weight: 700; color: var(--bn-ink-3); }
-/* The separator between drawers is drawn here, never typed into the row (D218). */
-.capture-odo-drawer + .capture-odo-drawer::before { content: '·'; margin-right: var(--bn-1-5); color: var(--bn-ink-4); }
+/* The separator between drawers is drawn here, never typed into the row (D218). It ends a drawer, so a
+   wrapped line never starts with it. */
+.capture-odo-drawer ~ .capture-odo-drawer { margin-left: var(--bn-1-5); }
+.capture-odo-drawer:not(:last-child)::after { content: '·'; color: var(--bn-ink-4); }
 /* The drawer the Box field is on. The whole point of the split is that the operator can see
    the drawer they are NOT on, so the one they are on is the thing to mark. */
 .capture-odo-drawer.is-here { color: var(--bn-ink-2); }
@@ -1430,6 +1422,9 @@
 .capture-note-ok { display: block; color: var(--bn-ok); }
 .capture-stage-warn { align-items: center; }
 .capture-stage-warn .capture-refused { display: block; }
+/* The missed-card warning: its press stands under the sentence, so the sentence has the full width. */
+.capture-stage-warn.is-stacked { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-items: start; }
+.capture-stage-warn.is-stacked > .bn-btn { grid-column: 2; }
 .capture-servernote { display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-1-5); padding: var(--bn-1-5) var(--bn-1) 0; }
 /* The open Box list scrolls inside a capped height: the failed read holds its bottom edge, in view at rest, and moves no row (D313). */
 .capture-boxes-failed { position: sticky; bottom: 0; z-index: 1; padding-block-end: var(--bn-1-5); background: var(--bn-surface); box-shadow: 0 -1px 0 var(--bn-line); }
