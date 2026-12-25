@@ -4567,7 +4567,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             row["nothing_to_add"] = (
                 None if free
                 else sendguard.ALL_BOUGHT if ledger.held_for_orders(sku, loaded_names)
-                else "every copy is already at TCGplayer or has left the box"
+                else "Every copy is already at TCGplayer or has left the box"
             )
             row["bought"], row["bought_orders"] = _bought_for_row(
                 ledger.bought.get(sku), row["on_hand"], row.get("name")

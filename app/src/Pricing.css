@@ -320,6 +320,11 @@ span.pricing-thumb { cursor: default; }
      so a list with that column keeps the Now cell. */
   .pricing-list[data-copies='some']:not([data-range='some']) .pricing-row .pricing-bought { top: auto; grid-column: item-end / reason-end; grid-row: 1 / 2; flex-direction: row; align-items: baseline; align-content: flex-end; justify-content: flex-start; line-height: inherit; }
   .pricing-list[data-copies='some']:not([data-range='some']) .pricing-row:not(:has(> .pricing-reason)) .pricing-bought { grid-row: 1 / -1; }
+  /* The bought part stands at the foot of the row, so the count is the foot of the facts and "removed by you"
+     takes a line of its own above it. Under the count, that line would lift the count to the height of the
+     Market figure, where the bought part cannot follow without printing over it. This also costs a line where a
+     wide column held the two side by side. */
+  .pricing-list[data-copies='some']:not([data-range='some']) .pricing-row:has(.pricing-bought) .pricing-removed { order: -1; flex-basis: 100%; }
 }
 .pricing-orderspop { width: min(22rem, calc(100vw - 16px)); padding: var(--bn-2) var(--bn-3); }
 .pricing-orderspop .send-names { width: 100%; margin: 0; }
@@ -649,6 +654,11 @@ span.pricing-thumb { cursor: default; }
   .pricing-ref-age { position: static; min-height: 1.25em; }
   .pricing-qty .pricing-qty-input { width: 40px; padding: 0 var(--bn-1); }
   .pricing-rarity { display: none; }
+  /* THE ITEM COLUMN IS NARROWER THAN A FACT HERE, so a fact wraps inside it and never prints over the Market
+     figure or the price field. The set keeps its ellipsis, and so does the operator's note. */
+  .pricing-meta > .pricing-cond,
+  .pricing-where > :not(.pricing-why) { white-space: normal; max-width: 100%; }
+  .pricing-removed { flex-wrap: wrap; }
 }
 
 /* ---- a phone: the bar is one line pinned above the tab bar (Q4) ---------------------------- */
