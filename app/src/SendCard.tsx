@@ -620,7 +620,7 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
   const named = [...copies].slice(0, 3)
   const names = named.map(([name, n]) => (n === 1 ? name : `${name}, ${count(n, 'copy', 'copies')}`)).join('; ')
   const more = gone.length - named.reduce((sum, [, n]) => sum + n, 0)
-  const who = copies.size > 3 ? `${gone.length} cards (${names}; and ${more} more)` : names
+  const who = copies.size > 99 ? `${gone.length} cards (${names}; and ${more} more)` : names
   return (
     <Notice
       tone="info"

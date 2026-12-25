@@ -1098,6 +1098,14 @@ test('two sales from a fold where the stop wants one count one for it and one fo
   const full = groupedPlan({ first: { wanted: 2, here: ['a', 'b'] }, last: { wanted: 1, here: ['e'] }, spare: true, other })
   /* Another screen sold `a` for this order, so the first stop wants one less. */
   const less = groupedPlan({ first: { wanted: 1, here: ['b'] }, last: { wanted: 1, here: ['e'] }, spare: true, other })
+  const [, middle] = full.stops
+  /* The server's plan lists no sold copy: with `b` sold the one copy still owed is at the last stop, then none is. A plan
+     that still listed `b` would read, on the next re-read, as its sale taken back on another screen. */
+  const ref = { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 1 }
+  const lastOnly = walkPlanOf([
+    middle!,
+    walkPlanStop({ key: 'box/5/section/2', box: 5, order: 3, takes: [walkPlanTake({ wanted: 1, for: [ref], copies: [groupCopy('e', true), groupCopy('d', false)] })] }),
+  ])
   let elsewhere = false
   const sold = new Set<string>()
   const targetsOf = (body: unknown) => ((body as { targets?: PullTarget[] }).targets ?? []).map((one) => `${one.box}/${one.index}`)
@@ -1121,7 +1129,12 @@ test('two sales from a fold where the stop wants one count one for it and one fo
   await sellInPane(page, 'e')
   await agree('after two sales from the first stop', /Picked/, /Picked/, ['', '1'], 1)
 
+  const undone = page.waitForResponse(/\/orders\/pull$/)
   await page.keyboard.press('u')
+  await undone
+  /* The walk reads its plan again shortly after a write, and the rows are judged with that answer drawn. */
+  await (await page.waitForResponse(/\/orders\/walk-plan$/)).finished()
+  await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))))
   await agree('after the undo of the last sale', /Picked/, /^Pick 1/, ['1', '1'], 2)
 })
 
