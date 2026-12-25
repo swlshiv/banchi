@@ -4,6 +4,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { sealEveryTest } from './shell'
 import { pick, runRow } from './routeFixtures'
 import { setViewport } from './phoneSwitch'
+import { afterPaint } from './motionSettled'
 
 import type { OrderRow, OrdersPayload, ResolvedLine, ResolvedOrder } from '../src/types'
 
@@ -1241,6 +1242,31 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
     await expect(panel(page, '.home-boxes').getByRole('button', { name: 'Try Again' }), 'the failed panel offers no Try Again').toBeVisible()
   })
 }
+
+/* A button that turns off while it is busy drops the keyboard's focus to the page, and the next Enter goes nowhere. */
+test('Try Again pressed by keyboard keeps the focus while it reads and after it fails, and sends once', async ({ page }) => {
+  let asked = 0
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/boxes$/, async (route) => {
+    asked += 1
+    if (asked === 2) await held
+    await route.fulfill(REFUSED)
+  })
+  await page.goto('/#/')
+  const retry = panel(page, '.home-boxes').getByRole('button', { name: 'Try Again' })
+  await retry.focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => asked).toBe(2)
+  await expect(retry).toHaveAttribute('aria-busy', 'true')
+  await expect.soft(retry, 'the busy press dropped the focus').toBeFocused()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  release()
+  await expect(retry).not.toHaveAttribute('aria-busy', 'true')
+  expect(asked, 'a second Enter on the busy press read again').toBe(2)
+  await expect(retry, 'the failed read left the focus on the page').toBeFocused()
+})
 
 for (const ended of ['already matched', 'waiting for its match'] as const) {
   test(`a run that finishes while Home is open, ${ended}, is not read as done before its counts are in`, async ({ page }) => {
