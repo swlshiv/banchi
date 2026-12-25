@@ -2504,10 +2504,15 @@ for (const [what, source] of [
     const field = row.getByRole('textbox', { name: 'Price for Ahri' })
     await expect(field, 'control: the saved price is on the row').toHaveValue('12.41')
     await expect(row.getByText('You', { exact: true }), source === undefined ? 'control: his price reads "You"' : 'a sent suggestion never reads "You"').toHaveCount(source === undefined ? 1 : 0)
+    const priced = page.locator('[data-tile="priced"]')
+    await expect(priced, source === undefined ? 'control: the priced tile counts his price' : 'the priced tile does not count a sent suggestion as typed').toContainText(
+      source === undefined ? /\b1 typed\./ : /\bNone typed\./,
+    )
     /* What he types over it is his. */
     await field.fill('5.00')
     await field.press('Tab')
     await expect(row.getByText('You', { exact: true }), 'a price typed over it reads "You"').toBeVisible()
+    await expect(priced, 'the priced tile counts the price he typed over it').toContainText(/\b1 typed\./)
   })
 }
 
