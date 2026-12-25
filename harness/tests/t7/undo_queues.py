@@ -812,6 +812,35 @@ def _check_press_over_a_move(checks: Checks) -> None:
             )
             answers(checks, remove_2, "and then the removal goes through")
 
+    # A MOVED CARD ABOVE THE REFUSED ONE HOLDS A NUMBER A LATER CARD HOLDS NOW, so it is named where it is now.
+    with isolated_home():
+        for box in (3, 3, 4):
+            capture_server.do_capture(capture_payload(box))
+        _move(4, 1, 3)
+        _move(3, 2, 4)
+        with Store().write() as snapshot:
+            for key, name in (("3/2", "Pidgey"), ("3/3", "Zubat")):
+                snapshot.inventory.cards[key].name = name
+        said = _said(checks, undo_1, "Capture undo under a card moved in and a card moved out refuses")
+        inventory = Store().read().inventory
+        moved_in = join.said_place(inventory, 3, 3)
+        moved_out = join.said_place(inventory, 4, resolve.follow_moved(inventory, "3/2")[0].split("/")[1])
+        checks.equal(said.count(moved_in), 1, "and no two cards are named by one place")
+        checks.ok(f"Pidgey, now at {moved_out}" in said, "and the moved card is named by where it is now", said)
+
+    # MOVED WITHIN THE BOX, the card in the way is the one Undo Move takes back: it is named once.
+    with isolated_home():
+        for box in (3, 3, 3):
+            capture_server.do_capture(capture_payload(box))
+        _move(3, 2, 3)
+        with Store().write() as snapshot:
+            snapshot.inventory.cards["3/4"].name = "Pidgey"
+        said = _said(checks, undo_1, "Capture undo under a card moved within the box refuses")
+        checks.equal(
+            (said.count("Pidgey"), "Press Undo Move to undo that move first" in said), (1, True),
+            "and it names that card once, then says to press Undo Move",
+        )
+
     _check_every_card_in_the_way(checks)
     _check_the_first_act_that_works(checks)
     _check_refusal_reads_history_once(checks)

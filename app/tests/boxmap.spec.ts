@@ -493,6 +493,52 @@ test('a Confirm with no answer, where the boxes read unchanged, keeps the draft 
     /nothing (was |has been )?(moved|saved|changed)|not saved|did not (save|reach)/i,
   )
   await expect(alert, 'it says the layout may have saved').not.toContainText(/may or may not|may be saved|open each box/i)
+
+  /* The server is down: the read after the Confirm fails too, and nothing was sent. */
+  let down = true
+  let moved = false
+  let hold: Promise<void> | null = null
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    if (down) return route.abort('connectionrefused')
+    await hold
+    if (!moved) return route.fallback()
+    const boxes = BOXES.map((entry) => ({ ...entry, content_digest: `moved-${entry.box}` }))
+    return route.fulfill({ json: { boxes, facets: { games: [], sets: {}, rarities: {} } } })
+  })
+  const confirm = page.getByRole('button', { name: 'Confirm', exact: true })
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
+  const again = page.getByRole('button', { name: /^try again$/i })
+  const said = alert.filter({ hasText: 'did not confirm the layout' })
+  const queued = page.getByText('1 change queued.', { exact: false })
+
+  await confirm.click()
+  await expect(again).toBeVisible()
+  await expect(queued, 'a server that is down took the draft with it').toBeVisible()
+  await expect(said).toContainText('Your changes are still queued')
+  await expect(confirm, 'Confirm can be pressed before the boxes are read').toBeDisabled()
+
+  /* Try Again reads the boxes as before. Cancel waits for that read, then both presses are free. */
+  down = false
+  let release = (): void => {}
+  hold = new Promise<void>((done) => (release = done))
+  await again.click()
+  await expect(cancel, 'Cancel can be pressed while the read is out').toBeDisabled()
+  release()
+  await expect(said).toContainText(/nothing was moved/i)
+  await expect(queued).toBeVisible()
+  await expect(confirm).toBeEnabled()
+  await expect(cancel).toBeEnabled()
+
+  /* The same, where the read shows that the boxes changed: the draft goes. */
+  down = true
+  await confirm.click()
+  await expect(confirm).toBeDisabled()
+  down = false
+  moved = true
+  await again.click()
+  await expect(said).toContainText('The map shows what the store holds now')
+  await expect(queued, 'the draft stayed over boxes that changed').toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Layout', exact: true })).toBeEnabled()
 })
 
 test('after a lost Confirm, Layout cannot be pressed while the boxes are read again', async ({ page }) => {
