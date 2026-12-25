@@ -199,7 +199,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D65`, `D273`
 - `app/src/changedElsewhere.tsx` — The return read and its one toast: on focus or a visible tab each screen reads what it shows again, and a difference raises "This changed in another window.", whose press reads once more and only then draws.
   - Decisions: `D313`
-- `app/src/newerBuild.tsx` — The offer of a newer build: one standing toast with Reload, once for one build, when the server serves another build than the page was made from. Its second line shows while something is not saved.
+- `app/src/newerBuild.tsx` — The offer of a newer build: a toast with Reload, once for one build, on the next screen opened after the server serves another build than the page was made from. It lives as long as a receipt, Capture and `#/runs` take none, and its second line shows while something is not saved.
   - Decisions: `D138`, `D313`
 - `app/src/base.css` — Reset and the page ground, and the six app-wide floors: the `:focus-visible` ring, the cursor floor after `39` of `142` interactive elements were measured with no cursor rule any selector could reach, tabular figures on every table, `output` and `time`, and the reduced-motion floor.
   - Decisions: `D50`, `D28`, `D5`, `D41`, `D45`, `D94`

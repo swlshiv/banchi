@@ -1421,7 +1421,7 @@ export function App() {
   const [drawer, setDrawer] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
   const { state: server, retry, retrying } = useServerPresence(chrome)
-  useNewerBuildOffer(chrome)
+  useNewerBuildOffer(chrome, path)
 
   useEffect(() => {
     document.title = tabTitle(route)
