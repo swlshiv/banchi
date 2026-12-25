@@ -2,7 +2,7 @@
 // Governs: D316, D19, D313
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { offerKeptUp, openScreen, pageBuiltFrom, pageLoads, sealEveryTest } from './shell'
+import { offerKeptUp, openScreen, pageBuiltFrom, pageLoads, sealEveryTest, offerReload } from './shell'
 import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
@@ -363,6 +363,48 @@ test('Reload of a newer build, pressed with a note typed and not saved, keeps th
   expect(asked(), 'the press did not ask by itself before it dropped the note').toEqual(['confirm'])
   expect(loads.count, 'Reload threw away the typed note').toBe(before)
   await expect(note).toHaveValue('water damage')
+})
+
+/** The offer's Reload stands whole inside its message, which on a narrow Capture is a slot of one height. */
+async function expectReloadInsideOffer(page: Page, line: string): Promise<void> {
+  await expect(page.locator('.bn-toasts').getByText(line), 'the offer does not show this line').toBeVisible()
+  await expect
+    .poll(
+      () =>
+        offerReload(page).evaluate((press) => {
+          const message = press.closest('.bn-toast')!.getBoundingClientRect()
+          const r = press.getBoundingClientRect()
+          return Math.max(0, message.top - r.top, r.bottom - message.bottom, message.left - r.left, r.right - message.right)
+        }),
+      { message: `Reload reaches out of its message by this many px, under "${line}"` },
+    )
+    .toBeLessThanOrEqual(1)
+}
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true })
+
+  test('at 820, the offer of a newer build holds its Reload, both before and after a photo is held', async ({ page }) => {
+    const narrow = { width: 820, height: 1180 }
+    const wide = page.viewportSize()!
+    await pageBuiltFrom(page, () => 'build-1')
+    const atNarrow = async (line: string) => {
+      await setViewport(page, narrow)
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the page is not a touch screen').toBe(true)
+      await expectReloadInsideOffer(page, line)
+    }
+    // the dealer is set up at the wide size, and each line is read at the narrow one
+    await held(
+      page,
+      (n) => n <= 2,
+      async () => {
+        await atNarrow('This page still runs the old one.')
+        await setViewport(page, wide)
+      },
+      () => offerBeforeCapture(page),
+    )
+    await atNarrow('Not saved yet. Reload asks first.')
+  })
 })
 
 test('R2: on retry card 1 saves and card 2 fails: card 2 stays held, the dealer stays stopped, the notice names card 2', async ({ page }) => {
