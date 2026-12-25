@@ -15,7 +15,7 @@ import { SettingsGroup, SettingsOp } from './kit/settings'
 import { count } from './kit/dataRules'
 import { calendarDays, toDate } from './dates'
 import { clearToastAction, toast } from './kit/toast'
-import { afterWrite } from './afterWrite'
+import { rereadNow } from './afterWrite'
 import { askStoppedMatchesAgain } from './autoMatch'
 import { checkAnsweredBySignIn } from './liveCheck'
 import {
@@ -126,14 +126,11 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
       setPhase({ kind: 'working' })
       void (async () => {
         try {
-          /* WHAT THE MISSING SIGN-IN STOPPED IS TRIED AGAIN ONCE ONE IS SAVED: the screens read again (`afterWrite`), a
-             stopped match is asked once more, and Home stops naming the old check. */
-          const answer = await afterWrite(async () => {
-            const saved = await saveSession(source, profile?.folder)
-            askStoppedMatchesAgain()
-            checkAnsweredBySignIn()
-            return saved
-          })
+          const answer = await saveSession(source, profile?.folder)
+          /* WHAT THE MISSING SIGN-IN STOPPED IS TRIED AGAIN ONCE ONE IS SAVED: a stopped match is asked once more,
+             Home stops naming the old check, and the screens read again. */
+          askStoppedMatchesAgain()
+          checkAnsweredBySignIn()
           setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
           setPhase({ kind: 'done', answer })
           savedToast(answer, () => void undo())
@@ -141,6 +138,8 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
           setPhase({ kind: 'failed', failure: describeFailure(err), source, pressed: profile?.label })
         } finally {
           busy.current = false
+          /* A save that got no answer may still have committed, so every outcome reads again. */
+          rereadNow()
         }
       })()
     },
