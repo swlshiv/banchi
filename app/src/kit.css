@@ -360,7 +360,9 @@
     opacity var(--bn-t-fast) var(--bn-ease);
   user-select: none;
 }
-.bn-btn:hover { background: var(--bn-btn-bg-hover); }
+/* A button that is off answers no pointer, so every kind's hover and press paint leaves it out. `:where` adds no
+   weight, so the order among the kinds holds. */
+.bn-btn:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-btn-bg-hover); }
 /* the dip belongs to base.css's press floor; the squeeze is the button's own, on the same frame. */
 .bn-btn:active { transform: scale(0.99); }
 .bn-btn:disabled, .bn-btn[aria-disabled='true'] { opacity: var(--bn-disabled); transform: none; }
@@ -374,22 +376,22 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
   background: var(--bn-accent);
   box-shadow: var(--bn-shadow-1), inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
-.bn-btn-primary:hover { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
-.bn-btn-primary:active { background: var(--bn-accent-press); }
+.bn-btn-primary:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-accent-hover); box-shadow: var(--bn-shadow-accent); }
+.bn-btn-primary:active:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-accent-press); }
 /* A light wash only: more of the label's color under it and the keycap's letter falls under 4.5:1. */
 .bn-btn-primary .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 8%, transparent); border-color: transparent; }
 
 .bn-btn-ghost { background: transparent; box-shadow: none; color: var(--bn-ink-2); }
-.bn-btn-ghost:hover { background: var(--bn-accent-tint); color: var(--bn-ink); }
+.bn-btn-ghost:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-accent-tint); color: var(--bn-ink); }
 
 .bn-btn-quiet { background: var(--bn-surface-2); box-shadow: none; }
-.bn-btn-quiet:hover { background: var(--bn-line-strong); }
+.bn-btn-quiet:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-line-strong); }
 
 .bn-btn-danger { color: var(--bn-danger); }
-.bn-btn-danger:hover { background: var(--bn-danger-tint); }
+.bn-btn-danger:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-danger-tint); }
 .bn-btn-danger-solid { color: var(--bn-on-accent); background: var(--bn-danger); box-shadow: none; }
 /* The fill is named again: `.bn-btn:hover` outranks the class above and would paint over it. */
-.bn-btn-danger-solid:hover { background: var(--bn-danger); filter: brightness(1.08); }
+.bn-btn-danger-solid:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-danger); filter: brightness(1.08); }
 .bn-btn-danger-solid .bn-kbd { color: inherit; background: color-mix(in srgb, currentColor 18%, transparent); border-color: transparent; }
 
 /* The tinted primary: accent ink on the accent tint, no fill and no shadow. The one coloured
@@ -397,10 +399,10 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 /* Ink is `--bn-accent-hover`, one step deeper than the accent: the plain accent on its own tint
    over a sunken row measured under AA in the light theme (axe, color-contrast). */
 .bn-btn-tint { color: var(--bn-accent-hover); background: var(--bn-accent-tint); box-shadow: none; }
-.bn-btn-tint:hover { background: var(--bn-accent-tint-2); }
+.bn-btn-tint:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-accent-tint-2); }
 .bn-btn-tint .bn-kbd { color: inherit; background: transparent; box-shadow: none; border-color: color-mix(in srgb, currentColor 40%, transparent); }
 .bn-btn-ok { color: var(--bn-ok); }
-.bn-btn-ok:hover { background: var(--bn-ok-tint); }
+.bn-btn-ok:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-ok-tint); }
 
 .bn-btn-sm { --btn-h: var(--bn-control-h-sm); padding: 0 var(--bn-3); font-size: var(--bn-fs-sm); border-radius: var(--bn-r-sm); }
 .bn-btn-lg { --btn-h: var(--bn-control-h-lg); padding: 0 var(--bn-5); font-size: var(--bn-fs-base); border-radius: var(--bn-r-lg); }
@@ -449,9 +451,9 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
   bottom: min(0px, calc((100% - 40px) / 2));
   left: min(0px, calc((100% - 40px) / 2));
 }
-.bn-icon-btn:hover { background: var(--bn-accent-tint); color: var(--bn-ink); }
+.bn-icon-btn:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-accent-tint); color: var(--bn-ink); }
 .bn-icon-btn[data-tone='danger'] { color: var(--bn-danger); }
-.bn-icon-btn[data-tone='danger']:hover { background: var(--bn-danger-tint); }
+.bn-icon-btn[data-tone='danger']:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-danger-tint); }
 /* A toggle of one act (Hold/Release, Reveal/Hide): the box reads pressed, off the same pair
    `Chip`'s own `aria-pressed` reads. */
 .bn-icon-btn[aria-pressed='true'] { background: var(--bn-accent-tint); color: var(--bn-accent); }
@@ -1060,7 +1062,8 @@ span.bn-slot { display: inline-block; }
 /* THE NOTE HOLDS ITS LONGEST TEXT'S ROOM BY CONSTRUCTION (D313): `data-room`, the longest note the tile can carry,
    is laid out unseen in the same cell as the note, so the cell is as tall as that text wraps at this tile's width,
    in every state. Generated content stays out of the tile's text. */
-/* `.bn-room` is the same room for any other words: its one child stands in the cell of `data-room`. */
+/* `.bn-room` is the same room for any other words: its children stand in one cell, with `data-room` where it is
+   set. A room of more than words is an unseen second child (Pricing's figures). */
 .bn-room { display: grid; grid-template-columns: minmax(0, 1fr); }
 .bn-tile-note::before, .bn-room::before {
   content: attr(data-room);
@@ -1072,7 +1075,8 @@ span.bn-slot { display: inline-block; }
 .bn-tile-say { display: block; min-width: 0; }
 /* THE ACTION IS A `Button` WORN AS A LINK IN THE NOTE'S OWN LINE, so a note that gains or loses it
    keeps its height (D313). */
-.bn-tile .bn-btn.bn-tile-act {
+.bn-tile .bn-btn.bn-tile-act,
+.pricing-figures-parts .bn-btn.bn-tile-act {
   --btn-h: auto;
   display: inline;
   min-height: 0;
@@ -1084,9 +1088,11 @@ span.bn-slot { display: inline-block; }
   line-height: inherit;
   color: var(--bn-accent);
 }
-.bn-tile .bn-btn.bn-tile-act:hover { background: transparent; text-decoration: underline; }
+.bn-tile .bn-btn.bn-tile-act:hover,
+.pricing-figures-parts .bn-btn.bn-tile-act:hover { background: transparent; text-decoration: underline; }
 /* THE WORDS STAY SMALL AND THE HIT AREA IS 40PX (D117): an invisible box around them takes the press. */
-.bn-tile .bn-btn.bn-tile-act::after { content: ''; position: absolute; inset: -12px -8px; }
+.bn-tile .bn-btn.bn-tile-act::after,
+.pricing-figures-parts .bn-btn.bn-tile-act::after { content: ''; position: absolute; inset: -12px -8px; }
 .bn-tile[data-tone='warn'] { background: var(--bn-warn-tint); box-shadow: inset 0 0 0 1.5px var(--bn-warn); }
 .bn-tile[data-tone='warn'] .bn-tile-mark { background: var(--bn-warn); color: var(--bn-surface); }
 .bn-tile[data-tone='accent'] { background: var(--bn-accent-tint); box-shadow: inset 0 0 0 1.5px var(--bn-accent); }

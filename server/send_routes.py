@@ -935,6 +935,8 @@ def _summary(
         "check": record.get("check"),
         "trimmed": (record.get("guard") or {}).get("trimmed") or [],
         "gone": record.get("gone") or [],
+        "disputed": record.get("disputed") or [],
+        "disputed_copies": int(record.get("disputed_copies") or 0),
         "trimmed_copies": int((record.get("guard") or {}).get("trimmed_copies") or 0),
         "accepted": accepted,
         "turned_away": _turned_away(record),
@@ -1256,7 +1258,7 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
         HTTPStatus.CONFLICT,
         "send_in_progress",
         f"The listing counts of {len(said.get('stale') or [])} of these cards moved while this one "
-        f"was deciding. Nothing was {step}; press again to send what is left.",
+        f"was deciding. Nothing was {step}; press again for what is left.",
     )
 
 
@@ -1298,16 +1300,68 @@ def _trimmed_words(trimmed: list) -> str:
     return f" {len(trimmed)} held back: TCGplayer already had them ({_named_cards(trimmed)})."
 
 
-def _beside_words(console: str) -> str:
-    """The take-offs already outstanding and the cards the store no longer has, named beside whatever a press with nothing to send answers."""
-    said = ""
+def _unfiled_notes(console: str) -> List[dict]:
+    """The new prices `emit` left out because TCGplayer's row for the card has no file to ride in."""
+    left = (_json_line(console, "send_prices") or {}).get("left") or []
+    return [note for note in left if note.get("why") == sendguard.LEFT_NO_FILE]
+
+
+def _unfiled_words(console: str) -> str:
+    """Those prices, counted and named, with the next step, as one or two sentences."""
+    notes = _unfiled_notes(console)
+    if not notes:
+        return ""
+    one = len(notes) == 1
+    return (
+        f" {len(notes)} new price{'' if one else 's'} cannot go, because TCGplayer's file for "
+        f"{'that card' if one else 'those cards'} does not match the file Banchi writes ({_named_cards(notes)}). "
+        f"Change {'it' if one else 'them'} at TCGplayer."
+    )
+
+
+def _unfiled_refusal(console: str, trimmed: list, step: str) -> Optional["PipelineRefusal"]:
+    """A press that sent nothing and left a new price with no file, or None: the copies on the list
+    being at TCGplayer already is not the answer for that price."""
+    notes = _unfiled_notes(console)
+    if not notes:
+        return None
+    refusal = PipelineRefusal(
+        HTTPStatus.CONFLICT,
+        "not_sendable",
+        f"Nothing was {step}.{_trimmed_words(trimmed)}",
+        {"detail": "; ".join(str(note.get("name") or note.get("sku")) for note in notes)},
+    )
+    return _with_beside(refusal, console)
+
+
+def _beside_words(console: str, gone_too: bool = True) -> str:
+    """The new prices with no file, the take-offs already outstanding, the cards the store no longer has (with
+    `gone_too`) and the cards held for a disputed read, named beside whatever a press with nothing to send answers."""
+    said = _unfiled_words(console)
     waiting = (_json_line(console, "send_outstanding") or {}).values()
     if waiting:
         said += f" {', '.join(sorted(map(str, waiting)))}: a take-off is already outstanding, so no second one was written."
-    gone = _gone_names(console)
+    gone = _gone_names(console) if gone_too else []
     if gone:
         said += f" {resolve.gone_sentence(gone)}"
+    disputed = _disputed_names(console)
+    if disputed:
+        # A CARD'S NAME MAY HOLD A COMMA, so the names are set apart by semicolons.
+        said += f" Held back, because a name read from a photo does not match: {'; '.join(disputed)}."
     return said
+
+
+def _with_beside(refusal: "PipelineRefusal", console: str) -> "PipelineRefusal":
+    """`refusal` with `_beside_words` after its message. The Send card draws a `not_sendable` message in the open and
+    its `detail` in the fold, so there the cards the store no longer has go on a line of the detail. Every other
+    code's message is itself the fold's text."""
+    folded = refusal.code == "not_sendable"
+    refusal.args = (f"{refusal.args[0]}{_beside_words(console, gone_too=not folded)}",)
+    gone = _gone_names(console) if folded else []
+    if gone:
+        lines = [(refusal.data or {}).get("detail"), resolve.gone_sentence(gone)]
+        refusal.data = dict(refusal.data or {}, detail="\n".join(line for line in lines if line))
+    return refusal
 
 
 def _empty_reasons(empty: dict, trimmed: list, step: str) -> "PipelineRefusal":
@@ -1391,9 +1445,17 @@ def _gone_names(console: str) -> List[str]:
 
 def _empty_send_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "PipelineRefusal":
     """`_empty_refusal`, with the cards a store-backed run could not send named beside it."""
-    refusal = _empty_refusal(console, trimmed, step, code)
-    refusal.args = (f"{refusal.args[0]}{_beside_words(console)}",)
-    return refusal
+    return _with_beside(_empty_refusal(console, trimmed, step, code), console)
+
+
+def _disputed_names(console: str) -> List[str]:
+    """The cards `emit` held back for a disputed read, off its one `send_disputed` line."""
+    return [str(name) for name in (_json_line(console, "send_disputed") or {}).get("names") or []]
+
+
+def _disputed_copies(console: str) -> int:
+    """How many copies those names stand for, off the same line."""
+    return int((_json_line(console, "send_disputed") or {}).get("copies") or 0)
 
 
 def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "PipelineRefusal":
@@ -1405,9 +1467,10 @@ def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "Pi
     A card the live guard trimmed is named beside any reason (R4 F5), never hidden behind it.
     Where emit printed its `send_empty` line, the title is worded from those reasons (R6-9)."""
     held = _trimmed_words(trimmed)
-    said = (_json_line(console, "send_refused") or {}).get("sentence")
+    refused = _json_line(console, "send_refused") or {}
+    said, detail = refused.get("sentence"), refused.get("detail")
     if said:
-        return PipelineRefusal(HTTPStatus.CONFLICT, "not_sendable", said)
+        return PipelineRefusal(HTTPStatus.CONFLICT, "not_sendable", said, {"detail": detail} if detail else None)
     empty = _json_line(console, "send_empty")
     if empty and any(int(empty.get(key) or 0) for key in ("needs_price", "under_cut_off")):
         return _empty_reasons(empty, trimmed, step)
@@ -1810,12 +1873,14 @@ _PRICE_REFUSALS = {
 
 
 def _price_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
-    """`emit`'s refusal of a named price, as the route's, or None. Names every card."""
+    """`emit`'s refusal of a named price, as the route's, or None. Names every card. `data.sentence` is the
+    pricing step's own words, for a screen with no press that can send these again."""
     said = _json_line(console, "send_prices") or {}
-    return _price_refused(said.get("refused") or [], step)
+    words = (_json_line(console, "send_refused") or {}).get("sentence")
+    return _price_refused(said.get("refused") or [], step, words)
 
 
-def _price_refused(refused: Sequence[dict], step: str) -> Optional[PipelineRefusal]:
+def _price_refused(refused: Sequence[dict], step: str, words: Optional[str] = None) -> Optional[PipelineRefusal]:
     """Refused price notes (`sendguard.PriceNote.as_dict`) as the route's refusal, or None."""
     if not refused:
         return None
@@ -1838,7 +1903,7 @@ def _price_refused(refused: Sequence[dict], step: str) -> Optional[PipelineRefus
         HTTPStatus.CONFLICT,
         "price_refused",
         f"{'; '.join(parts)}. Nothing was {step}.",
-        data={"refused": [dict(note) for note in refused]},
+        data={"refused": [dict(note) for note in refused], **({"sentence": words} if words else {})},
     )
 
 
@@ -2393,7 +2458,8 @@ def _write_and_send(
         if empty.code == "nothing_to_send":
             # NOTHING TO SEND HAS ITS OWN REASONS, and "TCGplayer already has every copy" is false for them.
             empty = (
-                _prices_left_refusal(console, payload["prices"], said_prices.get("left") or [], trimmed, step)
+                _unfiled_refusal(console, trimmed, step)
+                or _prices_left_refusal(console, payload["prices"], said_prices.get("left") or [], trimmed, step)
                 or _nothing_held_refusal(console, payload, offered, trimmed, step)
                 or _earlier_file_refusal({d.name for d in directories}, _trimmed_words(trimmed) + _beside_words(console), step)
                 # NOTHING TO ADD, NO PRICE, AND `emit` NAMED A TAKE-OFF THAT WAITS: that is the answer.
@@ -2451,6 +2517,9 @@ def _write_and_send(
             # THE CARDS A STORE-BACKED RUN HELD THAT THE STORE NO LONGER HAS, by last-known
             # name: skipped, and named on the receipt.
             "gone": _gone_names(console),
+            # THE CARDS LEFT OUT FOR A DISPUTED READ, by their listed name: not sent, and named on the receipt.
+            "disputed": _disputed_names(console),
+            "disputed_copies": _disputed_copies(console),
             "pushed": None,
             "published_at": None,
             "check_after": None,
@@ -2474,7 +2543,7 @@ def _write_and_send(
         _fail(
             directory, record, "send_file_ahead",
             "A card in this send was sold or retired while the send was being made, so nothing was "
-            "sent. The other copies are back on the list. Press Send again.",
+            "sent. The other copies are back on the list. Try again.",
             HTTPStatus.CONFLICT,
         )
     if download:

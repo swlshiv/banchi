@@ -39,7 +39,7 @@ None.
 
 | File | Protects | Governs |
 | --- | --- | --- |
-| `app/tests/absent-photo.spec.ts` | a missing photograph says so in one plain sentence with one way to re-shoot, and never prints an address. | D313, D196, D172 |
+| `app/tests/absent-photo.spec.ts` | a photograph that did not load says so, never that it is missing, with one way to re-shoot and no address. | D313, D196, D172 |
 | `app/tests/card-variants.spec.ts` | Two SKUs that differ only by set stay two distinguishable tiles in the name-to-variant chooser. | D213 |
 | `app/tests/confirm-identity.spec.ts` | The confirm control on a held card whose camera-read name is wrong sends the confirmation and shows its result. | D313, D252 |
 | `app/tests/correct-answer.spec.ts` | The "this answer was wrong" listing-correction control is reachable on Inventory and sends the correction. | D77, D252 |

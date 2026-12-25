@@ -5314,6 +5314,10 @@ def check_emit_buried_box(checks: Checks) -> None:
         refused = send_routes._empty_send_refusal(said, [], "sent", 1)
         return str(refused.args[-1]) if refused.args else str(refused)
 
+    def server_said(said: str) -> str:
+        """What the screen keeps behind "What the server said"."""
+        return str((send_routes._empty_send_refusal(said, [], "sent", 1).data or {}).get("detail"))
+
     # --- both branches of `box_disowns_run`, on the rule itself ---------------------------
     with isolated_home():
         inventory = Store().read().inventory
@@ -5351,12 +5355,14 @@ def check_emit_buried_box(checks: Checks) -> None:
         said = command(checks, "emit", str(run_dir.directory), exits=1)
         sentence = owner_sentence(said)
         checks.ok(
-            run_dir.name in sentence and "box 3" in sentence and "nothing was sent" in sentence
-            and "REFUSING" not in sentence,
+            "box 3" in sentence and "nothing was sent" in sentence
+            and run_dir.name not in sentence and "REFUSING" not in sentence,
             "a run over a deleted box refuses, and the Send screen shows ONE plain sentence "
-            "naming the run and the box",
+            "naming the box, with no run folder name",
             sentence,
         )
+        checks.ok(run_dir.name in server_said(said), "the run folder name is kept for What the server said",
+                  server_said(said))
         checks.equal(len(Store().read().inventory.cards), 0, "and no card was created")
 
     # --- the merged path (what Send runs): one good run, one over the buried box ----------
@@ -5368,7 +5374,7 @@ def check_emit_buried_box(checks: Checks) -> None:
         before = len(Store().read().inventory.cards)
         said = command(checks, "emit", str(good.directory), str(bad.directory), exits=1)
         checks.ok(
-            bad.name in owner_sentence(said) and "box 3" in owner_sentence(said),
+            bad.name in server_said(said) and "box 3" in owner_sentence(said),
             "the merged emit refuses the whole send on the buried run, same sentence",
             said,
         )
@@ -5390,6 +5396,8 @@ def check_emit_buried_box(checks: Checks) -> None:
             "a position with no card refuses, named as a place ('Box 3, card 1'), never a key",
             sentence,
         )
+        checks.ok(run_dir.name not in sentence and run_dir.name in server_said(said),
+                  "and its run folder name is behind What the server said, out of the sentence", sentence)
         checks.equal(len(Store().read().inventory.cards), 0, "and no card was created")
 
     # --- the moved card still sends -------------------------------------------------------

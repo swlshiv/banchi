@@ -47,8 +47,8 @@ THE WIRE THIS GROUP PINS (the one-list-wire lane's brief names the behaviour, no
     that SKU under its top-level `held` key. `send.held` stays the receipt's own boolean.
   - The worklist's no-runs branch, with a corpus that cannot be read, answers `error:
     "corpus_unreadable"` and draws no default-policy suggestion.
-  - A live suggestion held back by the owner's limit has a reason ending "; capped at your N%",
-    N being the owner's `limit` as a percent.
+  - A live suggestion held back by the owner's limit has a reason saying "past your N% limit",
+    N being the owner's `limit` as a percent. Its price is whole, so it never says "capped".
   - `do_markdown_table(stamp)["skus"]` rows carry `group` (the worklist's own rule, read off each
     survey row's `row` cells). A corpus that cannot be read leaves `group` absent on every row.
 """
@@ -72,15 +72,18 @@ from harness.tests.t7.common import (
     SEAM_SKUS,
     _live_export_bytes,
     append_history,
+    capture_payload,
     central_days_ago as _day,
+    cid_at,
     seam_run,
 )
+from harness.tests.t7.emit_pricing import _set_policy
 from harness.tests.t7.price_history import _network_recorder
 from harness.tests.t7.read_budget import TABLE_STAMP, _write_survey
 from harness.tests.t7.send_markdown import _case, _live_export_priced, _seed_sync, send_portal
 from cli import cmd_emit, runs
 from pipeline import corpus, pricing, readings, tcgcsv, worklist
-from server import pipeline_routes, send_routes
+from server import capture_server, pipeline_routes, send_routes
 from store import clock, db, files, master
 from store.pricearchive import RANGE_WIDTH_DAYS, Bucket
 from store.readings import Reading
@@ -1010,38 +1013,69 @@ def check_send_held_drift_names_held(checks: Checks) -> None:
 
 
 def check_emit_suggestion_columns_differ(checks: Checks) -> None:
-    """A kept suggestion's live row must carry the columns of the file it is written with
-    (`cmd_emit._suggested_rows`). The row is in Riftbound, a game no run of the send files, so it is
-    written with the sent game's header: a live export with Photo URL dropped and Extra Note added
-    refuses the press, naming Dunsparce and both columns; nothing is written. The same columns in another
-    order files the row. Single run only: a press naming one run takes the single-run emit path.
+    """A kept suggestion's live row must carry the columns of the file it is written with (`cmd_emit._odd_columns`). A live
+    export with Photo URL dropped and Extra Note added leaves every such price out, named (`no_file`), and the rest goes.
+
+      One     one run named and nothing else to send. The row is in Riftbound, a game no run of the send files, so it is
+              written with the sent game's header. Refused `not_sendable`, naming the card and the next step.
+      Several no run named, so the file takes the canonical header. Both prices are counted and named in the refusal.
+      Rest    a run with a new copy beside two kept suggestions. The copy goes, both prices are left out on the receipt.
+
+    The same columns in another order files the row.
     """
     checks.note("")
-    checks.note("EMIT, COLUMNS — a kept suggestion's live row must carry the file's columns")
+    checks.note("EMIT, COLUMNS — a price with no file stays behind, named, and the rest goes")
     odd = [column for column in tcgcsv.CANONICAL_HEADER if column != "Photo URL"] + ["Extra Note"]
+    dunsparce = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
+    articuno = {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}
+    for label, runs_named, prices, count, names in (
+        ("one price, one run", True, [dunsparce], "1 new price cannot go", ("Dunsparce",)),
+        ("several prices, no run", False, [dunsparce, articuno], "2 new prices cannot go", ("Dunsparce", "Articuno")),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"emit: live columns differ, {label}"):
+                run_dir = _one_copy_live(checks, portal)
+                _seed_send_suggestions()
+                if runs_named:
+                    _live_product_line(run, portal, DUNSPARCE_SKU, RIFTBOUND_PRODUCT_LINE)
+                _live_columns(run, portal, odd)
+                before = (_postings(DUNSPARCE_SKU), _postings(ARTICUNO_SKU))
+                try:
+                    send_routes.do_send({"runs": [run_dir.name] if runs_named else [], "confirm": True, "prices": prices})
+                    code, said = "answered", ""
+                except pipeline_routes.PipelineRefusal as caught:
+                    code, said = caught.code, str(caught)
+                checks.equal(code, "not_sendable", f"{label}: with nothing else to send, the press is refused. Said: {said}")
+                checks.equal([part for part in (count, *names, "at TCGplayer") if part not in said], [],
+                             f"{label}: the count, each card and the next step are said. Said: {said}")
+                checks.equal(_rows(portal), {}, f"{label}: TCGplayer receives no row")
+                checks.equal((_postings(DUNSPARCE_SKU), _postings(ARTICUNO_SKU)), before,
+                             f"{label}: and no posting is written")
     with run_folder() as run, isolated_home(run), send_portal() as portal:
         _seed_sync()
-        with _case(checks, "emit: live columns differ from the file header"):
-            run_dir = _one_copy_live(checks, portal)
+        with _case(checks, "emit: live columns differ, the rest goes"):
+            _one_copy_live(checks, portal)
             _seed_send_suggestions()
-            _live_product_line(run, portal, DUNSPARCE_SKU, RIFTBOUND_PRODUCT_LINE)
+            second, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "reverse_holo")])
+            portal["live"] = _live_export_priced(
+                {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0},
+                {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "2.50"},
+            )
             _live_columns(run, portal, odd)
             try:
-                outcome = ("answered", send_routes.do_send({
-                    "runs": [run_dir.name],
-                    "confirm": True,
-                    "prices": [{"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}],
-                }))
+                sent = send_routes.do_send({"runs": [second.directory.name], "confirm": True,
+                                            "prices": [dunsparce, articuno]})["send"]
             except pipeline_routes.PipelineRefusal as caught:
-                outcome = ("refused", f"{caught.code}: {caught}")
-            checks.ok(outcome[0] == "refused", "the press is refused, not filed", f"answered: {outcome[1]!r:.200}")
-            if outcome[0] == "refused":
-                checks.ok(f"Dunsparce ({DUNSPARCE_SKU})" in outcome[1], "the refusal names Dunsparce by SKU",
-                          outcome[1])
-                checks.ok("Extra Note" in outcome[1] and "Photo URL" in outcome[1],
-                          "the refusal names both columns that differ", outcome[1])
-            checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
-            checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
+                sent = {}
+                checks.ok(False, "the press with a new copy is answered", f"refused: {caught.code}: {caught}")
+            checks.equal(list(_rows(portal)), [DUNSPARCE_REVERSE_SKU], "the new copy alone goes to TCGplayer")
+            checks.equal((sent.get("copies"), sent.get("prices")), (1, 0), "the receipt counts one copy and no price")
+            checks.equal(
+                sorted((note["sku"], note["why"]) for note in sent.get("prices_left") or []),
+                sorted([(DUNSPARCE_SKU, "no_file"), (ARTICUNO_SKU, "no_file")]),
+                "and it names both prices it left out, as having no file",
+            )
     with run_folder() as run, isolated_home(run), send_portal() as portal:
         _seed_sync()
         with _case(checks, "emit: the same columns in another order files the row"):
@@ -1062,6 +1096,80 @@ def check_emit_suggestion_columns_differ(checks: Checks) -> None:
             if outcome[0] == "answered":
                 checks.equal(_rows(portal).get(DUNSPARCE_SKU), ("0", "2.06"),
                              "and the row files at 2.06, Add to Quantity 0")
+
+
+def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
+    """Each kind of refused price answers with the card, the cause and the next step in the open (`data.sentence`, or
+    the message of a `not_sendable`), and keeps reason codes and a SKU with no card name out of it."""
+    checks.note("")
+    checks.note("SEND, A REFUSED PRICE — the card, why, and what to do")
+    articuno = f"Articuno - 161/159 ({ARTICUNO_SKU})"
+    for label, runless, sku, price, was, floor, parts in (
+        ("not saved", False, ARTICUNO_SKU, "23.00", "22.03", None,
+         (articuno, "the price saved for it is not the $23.00 on this list", "Reload the list")),
+        ("under the floor", False, ARTICUNO_SKU, "22.50", "22.03", "25.00",
+         (articuno, "$22.50 is under your floor of $25.00", "Type a price of $25.00 or more")),
+        ("under the floor, no run", True, ARTICUNO_SKU, "22.50", "22.03", "25.00",
+         (articuno, "$22.50 is under your floor of $25.00", "Type a price of $25.00 or more")),
+        ("not in this send", False, DUNSPARCE_SKU, "2.60", "2.50", None,
+         ("One card on this list", "this send does not price that card", "Reload the list")),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"send, refused price: {label}"):
+                run_dir = _one_copy_live(checks, portal)
+                if floor is not None:
+                    _typed(sku, price)
+                    _set_policy(threshold=floor)
+                try:
+                    send_routes.do_send({"runs": [] if runless else [run_dir.name], "confirm": True,
+                                         "prices": [{"sku": sku, "price": price, "was": was}]})
+                    code, said = "answered", ""
+                except pipeline_routes.PipelineRefusal as caught:
+                    code, said = caught.code, str((caught.data or {}).get("sentence"))
+                checks.equal(code, "price_refused", f"{label}: refused as a price")
+                checks.equal([part for part in (*parts, "Then try again.") if part not in said], [],
+                             f"{label}: the card, cause and next step are in the open. Said: {said}")
+                checks.equal([raw for raw in ("_", DUNSPARCE_SKU) if raw in said], [],
+                             f"{label}: no reason code and no bare SKU in the open. Said: {said}")
+                checks.equal(_rows(portal), {}, f"{label}: TCGplayer receives no row")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send, refused price: a product line not filed"):
+            run_dir = _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            _live_product_line(run, portal, DUNSPARCE_SKU, "Card Sleeves")
+            sleeves = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
+            try:
+                send_routes.do_send({"runs": [run_dir.name], "confirm": True, "prices": [sleeves]})
+                code, said = "answered", ""
+            except pipeline_routes.PipelineRefusal as caught:
+                code, said = caught.code, str(caught)
+            checks.equal(code, "not_sendable", "a product line not filed, with nothing else to send, is refused")
+            checks.equal([part for part in (
+                "1 new price cannot go", "Dunsparce", "Change it at TCGplayer.") if part not in said], [],
+                         f"the card and the next step are in the open. Said: {said}")
+            checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send, refused price: a product line not filed, beside a price with a file"):
+            run_dir = _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            _live_product_line(run, portal, DUNSPARCE_SKU, "Card Sleeves")
+            sleeves = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
+            try:
+                sent = send_routes.do_send({"runs": [run_dir.name], "confirm": True, "prices": [
+                    sleeves, {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}]})["send"]
+            except pipeline_routes.PipelineRefusal as caught:
+                sent = {}
+                checks.ok(False, "the press with a price that has a file is answered", f"refused: {caught.code}: {caught}")
+            checks.equal(_rows(portal), {ARTICUNO_SKU: ("0", "24.00")}, "the price with a file goes alone")
+            checks.equal(
+                [(note["sku"], note["why"]) for note in sent.get("prices_left") or []], [(DUNSPARCE_SKU, "no_file")],
+                "and the receipt names the other as having no file",
+            )
 
 
 def check_send_empty_runs_without_prices_refused(checks: Checks) -> None:
@@ -1528,18 +1636,19 @@ def check_worklist_group_follows_rule_price(checks: Checks) -> None:
 
 def check_live_capped_reason_names_the_cap(checks: Checks) -> None:
     """A live listing whose suggested move passes the owner's limit lands in `needs_you`, and its
-    reason ends by naming that limit: "; capped at your 25%".
+    reason says it is past that limit: "past your 25% limit". The price stays whole, so the reason
+    never says "capped".
 
     Dunsparce asks 3.00 at market 2.06, unsold 60 days, so the engine's price is 2.06: a 31% drop,
-    over the default 25% limit and far under the 25-dollar value line, so only the cap holds it back.
-    Only the ENDING is pinned, not the sentence before it. A second case sets the owner's limit to
-    0.20: the ending then names 20%, so the figure is the owner's setting and not a constant.
+    over the default 25% limit and far under the 25-dollar value line, so only the limit holds it back.
+    Only the limit's words are pinned, not the sentence before them. A second case sets the owner's
+    limit to 0.20: the words then name 20%, so the figure is the owner's setting and not a constant.
     """
     checks.note("")
-    checks.note("WORKLIST, CAPPED LIVE SUGGESTION — the reason names the owner's limit")
-    for label, limit, ending in (
-        ("default limit", None, "; capped at your 25%"),
-        ("limit 0.20", "0.20", "; capped at your 20%"),
+    checks.note("WORKLIST, LIVE SUGGESTION PAST THE LIMIT — the reason names the owner's limit and claims no cap")
+    for label, limit, words in (
+        ("default limit", None, "past your 25% limit"),
+        ("limit 0.20", "0.20", "past your 20% limit"),
     ):
         with run_folder() as run, isolated_home(run), _case(checks, f"worklist capped reason: {label}"):
             _write_live("20260201-000000", _live_export_priced({DUNSPARCE_SKU: 1}, {DUNSPARCE_SKU: "3.00"}))
@@ -1552,8 +1661,216 @@ def check_live_capped_reason_names_the_cap(checks: Checks) -> None:
             row = _live_row(pipeline_routes.do_pipeline_worklist([]), DUNSPARCE_SKU) or {}
             checks.equal(row.get("group"), "needs_you",
                          f"{label}: a suggested move past the limit is held for the owner")
-            checks.ok(str(row.get("reason")).endswith(ending),
-                      f"{label}: the reason ends {ending!r}", repr(row.get("reason")))
+            checks.equal(row.get("price"), "2.06", f"{label}: the suggested price is whole, nothing cut it to the limit")
+            checks.ok(words in str(row.get("reason")),
+                      f"{label}: the reason says {words!r}", repr(row.get("reason")))
+            checks.ok("capped" not in str(row.get("reason")).lower(),
+                      f"{label}: the reason never says a price was capped", repr(row.get("reason")))
+
+
+def check_disputed_card_is_not_offered_and_is_named(checks: Checks) -> None:
+    """A card whose newer read disputes its matched row is left out of a send. So the worklist
+    offers none of its copies as ready, and the send's own answer names it (its console aside).
+    The undisputed card beside it goes: the control.
+
+    The row also says the next step, and its run stays listed while the card waits: before a send
+    the step is Send, which writes the Review entry, and after it the step is Review. A question a
+    person closed asks for nothing more. A card moved to another listing is no longer the old row's
+    copy: that row says nothing about its read, leaves a send nothing to put in Review, and holds no
+    run on the list once the card has gone.
+
+    Every copy in the pool is judged (D147): a held copy in a run the press leaves out backs no new
+    copy, on the list or in the file, and a copy a person bound there still counts. The row with other
+    copies to send says how many are held. The answer and the refusal name each held card once, with
+    its count, though it stands in several runs, set apart by semicolons, since a name may hold a comma.
+    """
+    checks.note("")
+    checks.note("SEND, A DISPUTED CARD — out of the ready count, and named on the receipt")
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send: a disputed card"):
+            run_dir, _ = seam_run(checks, [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")])
+            with Store().write() as writable:
+                writable.inventory.record_identification(
+                    master.position_key(3, 2), name="Charizard", number="4", printed_total="102", confidence="high",
+                )
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+            held = "Held back: a name read from a photo does not match its card."
+
+            def waiting() -> tuple:
+                work = pipeline_routes.do_pipeline_worklist([])
+                row = next((one for one in work["skus"] if one["sku"] == DUNSPARCE_SKU), {})
+                listed = [one["open"] for one in work["roster"] if one["run"] == run_dir.name]
+                return row.get("nothing_to_add"), row.get("held_to_queue"), listed
+
+            checks.equal(waiting()[:2], (f"{held} Press Send to put each held card in Review.", True),
+                         "before a send, the row says Send puts the card in Review, and Send has it to queue")
+            answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+            checks.equal((_pushed(ARTICUNO_SKU), _pushed(DUNSPARCE_SKU)), (1, 0),
+                         "precondition: the undisputed card went and the disputed one did not")
+            receipt = json.dumps({key: value for key, value in answer.items() if key != "console"})
+            checks.ok("Dunsparce" in receipt, "the send's answer names the card it held back", receipt[:600])
+            ready = sum(row["add_to_quantity"] for row in pipeline_routes.do_pipeline_worklist([])["skus"]
+                        if row["sku"] == DUNSPARCE_SKU)
+            checks.equal(ready, 0, "the held-back card's copy is not offered as ready")
+            checks.equal(waiting(), (f"{held} Answer each held card in Review.", False, [True]),
+                         "after the send, the row says to answer it in Review, and its run stays listed")
+
+            with Store().write() as writable:
+                writable.review.entries[master.position_key(3, 2)].cleared_by_human = True
+            checks.equal([one["open"] for one in pipeline_routes.do_pipeline_worklist([])["roster"]
+                          if one["run"] == run_dir.name], [True],
+                         "a closed question's copy waits for a send, so its run stays listed")
+            named = pipeline_routes.do_pipeline_worklist([run_dir.name])["skus"]
+            row = next((one for one in named if one["sku"] == DUNSPARCE_SKU), {})
+            checks.equal((row.get("add_to_quantity"), row.get("nothing_to_add"), row.get("held_for_read"),
+                          bool(row.get("held_to_queue"))), (1, None, None, False),
+                         "a closed question's copy is offered and its row says nothing is held")
+
+            with Store().write() as writable:
+                writable.review.entries[master.position_key(3, 2)].cleared_by_human = False
+                writable.inventory.set_state(master.position_key(3, 2), master.SOLD)
+            checks.equal([one["open"] for one in pipeline_routes.do_pipeline_worklist([])["roster"]
+                          if one["run"] == run_dir.name], [False],
+                         "a sold card with its question still open holds no run on the list")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _case(
+        checks, "send: a disputed card moved to another listing"
+    ):
+        _seed_sync()
+        portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 0, DUNSPARCE_REVERSE_SKU: 0})
+        run_dir, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal")])
+        with Store().write() as writable:
+            writable.inventory.record_identification(
+                master.position_key(3, 1), name="Charizard", number="4", printed_total="102", confidence="high",
+            )
+            writable.inventory.cards[master.position_key(3, 1)].run = run_dir.name  # the correction reads its export
+
+        def old_row() -> tuple:
+            work = pipeline_routes.do_pipeline_worklist([run_dir.name])
+            row = next((one for one in work["skus"] if one["sku"] == DUNSPARCE_SKU), {})
+            return str(row.get("nothing_to_add")).startswith("Held back"), row.get("held_to_queue")
+
+        checks.equal(old_row(), (True, True), "precondition: the disputed card holds its row, with Send to queue it")
+        capture_server.do_correct_answer(3, 1, {"sku": DUNSPARCE_REVERSE_SKU, "cid": cid_at(3, 1)})
+        held_line, to_queue = old_row()
+        checks.ok(not held_line, "a moved card: the old row no longer says it is held back")
+        checks.equal(to_queue, False, "a moved card: the old row has nothing for a send to put in Review")
+        send_routes.do_send({"runs": [run_dir.name], "confirm": True})
+        checks.equal(_pushed(DUNSPARCE_REVERSE_SKU), 1, "precondition: the moved card went under its new listing")
+        checks.equal([one["open"] for one in pipeline_routes.do_pipeline_worklist([])["roster"]
+                      if one["run"] == run_dir.name], [False],
+                     "a moved card that has gone: the old row holds no run on the list")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _case(
+        checks, "send: a disputed copy in another run"
+    ):
+        _seed_sync()
+        portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 2})  # two copies are already at TCGplayer
+        first, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal")],
+                            live={DUNSPARCE_SKU: 2})
+        seam_run(checks, [(4, 1, "Dunsparce", "120", "normal"), (4, 2, "Dunsparce", "120", "normal")],
+                 live={DUNSPARCE_SKU: 2})  # the newest join's reading is the one the list counts from
+        capture_server.do_capture(capture_payload(5))  # a copy on no run's table
+        with Store().write() as writable:
+            for key in (master.position_key(4, 1), master.position_key(4, 2), master.position_key(5, 1)):
+                writable.inventory.record_identification(
+                    key, name="Charizard", number="4", printed_total="102", confidence="high",
+                )
+                writable.inventory.cards[key].sku = DUNSPARCE_SKU
+            writable.inventory.cards[master.position_key(4, 2)].bound_by = "confirm"
+
+        def offered(runs_named: list) -> dict:
+            work = pipeline_routes.do_pipeline_worklist(runs_named)
+            return next((one for one in work["skus"] if one["sku"] == DUNSPARCE_SKU), {})
+
+        # On hand and unheld: this run's two copies and the person's choice. Two are live, so one is left to add.
+        checks.equal(offered([first.directory.name]).get("add_to_quantity"), 1,
+                     "a held copy, on another run's table or on none, backs no new copy, and the person's choice does")
+        checks.equal(offered([]).get("held_for_read"),
+                     "1 copy held back: the name read from the photo does not match this card. "
+                     "Press Send to put it in Review.",
+                     "a row with other copies to send says how many are held")
+        send_routes.do_send({"runs": [first.directory.name], "confirm": True})
+        checks.equal(_pushed(DUNSPARCE_SKU), 1, "the file adds what the list offered")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _case(
+        checks, "send: held cards named once"
+    ):
+        _seed_sync()
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0, DUNSPARCE_REVERSE_SKU: 0})
+        cards = [
+            (3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal"),
+            (3, 3, "Articuno", "161", None), (3, 4, "Dunsparce", "120", "reverse_holo"),
+        ]
+        named = [seam_run(checks, cards)[0].directory.name for _ in range(3)]  # each card stands in three runs
+        with Store().write() as writable:
+            for index in (1, 2, 3):
+                writable.inventory.record_identification(
+                    master.position_key(3, index), name="Charizard", number="4", printed_total="102",
+                    confidence="high",
+                )
+        # Two held rows with nothing else to add: one heading for both, and each row's own line counts its copies.
+        rows = {one["sku"]: one for one in pipeline_routes.do_pipeline_worklist([])["skus"]}
+        heading = "Held back: a name read from a photo does not match its card. Press Send to put each held card in Review."
+        checks.equal([rows.get(sku, {}).get("nothing_to_add") for sku in (DUNSPARCE_SKU, ARTICUNO_SKU)],
+                     [heading, heading], "held rows share one heading, whatever their counts")
+        checks.equal([rows.get(sku, {}).get("held_for_read") for sku in (DUNSPARCE_SKU, ARTICUNO_SKU)],
+                     ["2 copies held back: the name read from their photos does not match this card. "
+                      "Press Send to put them in Review.",
+                      "1 copy held back: the name read from the photo does not match this card. "
+                      "Press Send to put it in Review."],
+                     "each held row's line counts its copies")
+        checks.equal([rows.get(sku, {}).get("held_for_read_copies") for sku in (DUNSPARCE_SKU, ARTICUNO_SKU)], [2, 1],
+                     "each held row carries its count of held copies")
+        answer = send_routes.do_send({"runs": named, "confirm": True})
+        checks.equal(_pushed(DUNSPARCE_REVERSE_SKU), 1, "precondition: the undisputed card went")
+        checks.equal(sorted(answer["send"]["disputed"]), ["Articuno - 161/159", "Dunsparce (2 copies)"],
+                     "the answer names each held card once, with its count")
+        checks.equal(answer["send"].get("disputed_copies"), 3, "the answer counts the held copies behind the two names")
+        try:
+            send_routes.do_send({"runs": named, "confirm": True})
+            said = "nothing was refused"
+        except Exception as caught:  # noqa: BLE001 - the refusal's own words are the subject
+            said = str(caught)
+        checks.ok(any(f"does not match: {names}." in said for names in
+                      ("Dunsparce (2 copies); Articuno - 161/159", "Articuno - 161/159; Dunsparce (2 copies)")),
+                  "the refusal names them once each, set apart by semicolons", said)
+
+        # One question closed and two open: the closed card goes, and only the open ones are held and asked about.
+        with Store().write() as writable:
+            writable.review.entries[master.position_key(3, 3)].cleared_by_human = True
+        try:
+            answer = send_routes.do_send({"runs": named, "confirm": True})["send"]
+        except Exception as caught:  # noqa: BLE001 - a refused send fails the asserts below, in their own words
+            answer = {"refused": str(caught)}
+        checks.equal(_pushed(ARTICUNO_SKU), 1, "the card whose question a person closed goes")
+        checks.equal(answer.get("disputed"), ["Dunsparce (2 copies)"],
+                     "the answer holds apart the cards that still have a question")
+        checks.equal(sorted(key for key, entry in Store().read().review.entries.items() if not entry.cleared_by_human),
+                     [master.position_key(3, 1), master.position_key(3, 2)],
+                     "only the cards with an open question are in Review")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _case(
+        checks, "send: a held card that is kept off"
+    ):
+        _seed_sync()
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0, DUNSPARCE_REVERSE_SKU: 0})
+        run_dir, _ = seam_run(checks, [
+            (3, 1, "Dunsparce", "120", "normal"), (3, 3, "Articuno", "161", None),
+            (3, 4, "Dunsparce", "120", "reverse_holo"),
+        ])
+        with Store().write() as writable:
+            for index in (1, 3):
+                writable.inventory.record_identification(
+                    master.position_key(3, index), name="Charizard", number="4", printed_total="102",
+                    confidence="high",
+                )
+        _typed(DUNSPARCE_SKU, {"withheld": "keeping"})
+        answer = send_routes.do_send({"runs": [run_dir.name], "confirm": True})["send"]
+        checks.equal(_pushed(DUNSPARCE_REVERSE_SKU), 1, "precondition: the undisputed card went")
+        checks.equal((answer.get("disputed"), answer.get("disputed_copies")), (["Articuno - 161/159"], 1),
+                     "a kept-off card is in no name and no count that asks for an answer in Review")
 
 
 def check_markdown_table_carries_group(checks: Checks) -> None:
@@ -1983,6 +2300,7 @@ CHECKS = (
     check_send_past_cap_on_sent_price,
     check_send_held_drift_names_held,
     check_emit_suggestion_columns_differ,
+    check_send_refused_price_says_card_cause_and_step,
     check_send_empty_runs_without_prices_refused,
     check_product_history_asking_postings,
     check_send_refuses_repeated_sku_price,
@@ -1997,6 +2315,7 @@ CHECKS = (
     check_worklist_new_copy_group,
     check_worklist_group_follows_rule_price,
     check_live_capped_reason_names_the_cap,
+    check_disputed_card_is_not_offered_and_is_named,
     check_markdown_table_carries_group,
     check_live_no_market_needs_you,
     check_send_typed_price_with_no_new_copy,

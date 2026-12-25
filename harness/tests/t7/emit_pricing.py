@@ -33,7 +33,7 @@ from unittest import mock
 from harness.tests import Checks
 from cli import cmd_emit, cmd_reconcile, cmd_reprice, resolve, runs
 from identify import cost, prompt
-from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, tcgcsv
+from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, suggest, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import db as store_db
 from store import files, master
@@ -5062,6 +5062,209 @@ def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
         return json.loads(done.stdout)
 
 
+_RULE_CARDS = [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Articuno", "161", None)]
+
+
+def _set_policy(**policy) -> None:
+    """Change the stored pricing policy, as a press on the Pricing screen saves it."""
+    path = files.prices_path()
+    book = json.loads(path.read_text())
+    book["policy"].update(policy)
+    path.write_text(json.dumps(book))
+
+
+def check_rule_saved_after_join_is_the_worklist_price(checks: Checks) -> None:
+    """A custom rule saved after the join gives one price: the worklist's `rule_price`, which the
+    screen shows for a rule no preset names, is the price the file carries."""
+    checks.note("")
+    checks.note("A CUSTOM RULE — the worklist's figure and the file's price are one")
+    with isolated_home():
+        run_dir, _ = seam_run(checks, _RULE_CARDS)
+        _set_policy(rule="markup:15", basis="market", sub_threshold="floor")
+        work = pipeline_routes.do_pipeline_worklist([])
+        shown = {row["sku"]: row["rule_price"] for row in work["skus"]}
+        command(checks, "emit", str(run_dir.directory))
+        written = {row[tcgcsv.SKU_COLUMN]: row[tcgcsv.PRICE_COLUMN]
+                   for row in tcgcsv.read_export(run_dir.path(runs.IMPORT_MERGED)).rows}
+        checks.equal(len(written), 2, "precondition: both cards are in the file")
+        checks.equal(shown, written, "the screen's figure for each card is the price written for it")
+
+
+def check_rule_cannot_price_one_card_and_the_rest_go(checks: Checks) -> None:
+    """A rule on TCG Low cannot price a card whose Low is blank. That card stays behind and is named,
+    and the other card goes. The roster then owes its price, so Home's tile and line name the same card. A typed
+    price, a hold, a kept tick or a send before the rule changed leaves nothing owed."""
+    from cli import __main__ as entry
+
+    checks.note("")
+    checks.note("A RULE THAT CANNOT PRICE ONE CARD — it stays behind, the rest go")
+    with isolated_home():
+        run_dir, _ = seam_run(checks, _RULE_CARDS, low={DUNSPARCE_SKU: ""})
+        _set_policy(rule="markup:15", basis="low", sub_threshold="floor")
+        try:
+            with quiet() as said:
+                code = entry.main(["emit", str(run_dir.directory)])
+        except Exception as caught:  # noqa: BLE001 - any raise is the defect
+            checks.ok(False, "one card the rule cannot price never stops the send", f"raised {type(caught).__name__}: {caught}")
+            return
+        console = said.getvalue()
+        path = run_dir.path(runs.IMPORT_MERGED)
+        rows = tcgcsv.read_export(path).rows if path.exists() else []
+        checks.equal((code, sorted(row[tcgcsv.SKU_COLUMN] for row in rows)), (0, [ARTICUNO_SKU]),
+                     "the card the rule can price goes, and the other has no row")
+        checks.ok("Dunsparce" in console, "the card left behind is named", console[-800:])
+
+        work = pipeline_routes.do_pipeline_worklist([])
+        left = work["roster"][0]
+        checks.equal(left["owed"], [{"code": "needs_price", "count": 1}],
+                     "the others gone, the roster owes a price for the card the rule cannot price")
+        checks.equal(left["owes"], ["1 card needs a price"], "and never says that card has no market price")
+        try:
+            home = _m_home({"left": {"pricing": work, "book": pipeline_routes.do_pricing_corpus().get("corpus") or {}}})
+        except _ToolchainMissing:
+            checks.skip("t7-rule-cannot-price-no-node-modules", "app/node_modules missing, run make worktree-setup")
+        else:
+            checks.equal(home["left"]["tile"], "run to price", "Home's Pricing tile names a run to price")
+            checks.ok("price 1 card" in home["left"]["line"]["text"], "as Home's line does", str(home["left"]["line"]))
+
+        for label, value in (("a typed price", "3.00"), ("a hold", {"withheld": "keeping"})):
+            book = corpus.Corpus.read()
+            book.answers[DUNSPARCE_SKU] = corpus.Answer(value=value)
+            book.write()
+            checks.equal(pipeline_routes.do_pipeline_worklist([])["roster"][0]["owed"], [], f"{label}: nothing is owed")
+        book = corpus.Corpus.read()
+        del book.answers[DUNSPARCE_SKU]
+        book.write()
+
+        # The listing's suggestion is scripted: a kept tick needs one, and which trigger made it is not this case.
+        pipeline_routes.do_pricing_ticks({"ticks": {DUNSPARCE_SKU: {"price": "2.06", "on": True, "group": "needs_you", "asking": "2.50"}}})
+        suggested = {"sku": DUNSPARCE_SKU, "group": "needs_you", "source": suggest.SOURCE, "price": "2.06", "asking": "2.50"}
+        with mock.patch.object(pipeline_routes, "_live_wire", return_value=[suggested]):
+            ticked = pipeline_routes.do_pipeline_worklist([])
+        checks.equal([one["ticked"] for one in ticked["live"]], [True], "precondition: the kept tick holds")
+        checks.equal(ticked["roster"][0]["owed"], [], "a kept tick: nothing is owed")
+        with mock.patch.object(pipeline_routes, "_live_wire", return_value=[{**suggested, "asking": "2.75"}]):
+            moved = pipeline_routes.do_pipeline_worklist([])
+        checks.equal([one["ticked"] for one in moved["live"]], [None], "the asking price moved: the tick no longer holds")
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, _RULE_CARDS, low={DUNSPARCE_SKU: ""})
+        _set_policy(rule="markup:15", basis="market", sub_threshold="floor")
+        command(checks, "emit", str(run_dir.directory))
+        _set_policy(basis="low")
+        checks.equal(len(tcgcsv.read_export(run_dir.path(runs.IMPORT_MERGED)).rows), 2,
+                     "precondition: both cards went before the rule changed")
+        work = pipeline_routes.do_pipeline_worklist([])
+        checks.equal(work["roster"][0]["owed"], [], "sent before the rule changed to TCG Low: nothing is owed")
+
+
+def check_one_run_refusal_says_its_own_cause(checks: Checks) -> None:
+    """A send over one batch that cannot build its file says its own cause on the screen. A report with unmatched
+    cards says they are not in Review, and any other failure says the file could not be built. Only an undecided price
+    says a price decision is owed. Each failure is injected, because the resolve step puts a real card in Review."""
+    from cli import __main__ as entry
+
+    checks.note("")
+    checks.note("A ONE-BATCH REFUSAL — the screen says the cause it has")
+    owed = "still needs a price decision"
+    for label, injected, words in (
+        ("an unmatched report", mock.patch.object(join.JoinReport, "ok", new_callable=mock.PropertyMock, return_value=False),
+         "match nothing and are not in Review yet"),
+        ("a file that cannot be built",
+         mock.patch.object(cmd_emit, "_write_merged", side_effect=tcgcsv.ReadOnlyColumn("the column is read-only")),
+         "Banchi could not build the file for TCGplayer"),
+        ("an undecided price", mock.patch.object(cmd_emit, "_write_merged", side_effect=join.Undecided("no price")), owed),
+    ):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal")])
+            with injected, quiet() as said:
+                code = entry.main(["emit", str(run_dir.directory)])
+            console = said.getvalue()
+            checks.equal(code, 1, f"{label}: precondition: the send is refused")
+            sentence = str(send_routes._empty_send_refusal(console, [], "sent", code))
+            checks.ok(words in sentence, f"{label}: the screen says {words!r}", sentence)
+            if words != owed:
+                checks.ok(owed not in sentence, f"{label}: and asks for no price decision", sentence)
+
+
+def check_batch_floor_refusal_says_why(checks: Checks) -> None:
+    """A send over two batches priced at different floors is refused. The screen's sentence names the
+    floor and the batch that differs, never only the console's last line. It says to send a batch on
+    its own only where that works: every other batch takes the store's floor. Two batches in one box
+    are named apart, by the time each was made, and numbered where the minute is the same."""
+    from cli import __main__ as entry
+
+    checks.note("")
+    checks.note("A REFUSAL BY THE PRICING STEP — the reason reaches the screen")
+    with isolated_home():
+        first, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal")])
+        second, _ = seam_run(checks, [(4, 1, "Articuno", "161", None)])
+        _set_policy(threshold="0.49", sub_threshold="floor",
+                    per_run={second.directory.name: {"threshold": "3.00"}})
+        with quiet() as said:
+            code = entry.main(["emit", str(first.directory), str(second.directory)])
+        console = said.getvalue()
+        checks.equal(code, 1, "precondition: the two floors refuse the send")
+        sentence = str(send_routes._empty_send_refusal(console, [], "sent", code))
+        checks.ok("floor" in sentence.lower(), "the sentence names the setting that differs", sentence)
+        place = join.said_place(Store().read().inventory, 4)
+        checks.ok(f"The floor for {place} differs" in sentence,
+                  "the sentence names the batch whose floor differs, by its shown name", sentence)
+        checks.ok("nothing was sent" in sentence.lower(), "the sentence says nothing was sent", sentence)
+        for never in ("REFUSING", "emit them separately", "no longer in the store", "`threshold`"):
+            checks.ok(never not in sentence, f"the sentence never says {never!r}", sentence)
+
+    def refused(floors, made_at: Tuple[str, ...] = ()) -> Tuple[str, Dict[int, str]]:
+        """One batch for each (box, floor) pair of `floors`, with its own floor where one is named, made at
+        `made_at` where given: the sentence, and each box's shown name."""
+        floors = list(floors.items()) if isinstance(floors, dict) else floors
+        with isolated_home():
+            made = []
+            for at, (box, _floor) in enumerate(floors):
+                index = 1 + sum(other == box for other, _ in floors[:at])
+                made.append(seam_run(checks, [(box, index, "Dunsparce", "120", "normal")])[0])
+            for one, stamp in zip(made, made_at):
+                one.manifest["created_at"] = stamp
+                one.save()
+            _set_policy(threshold="0.49", sub_threshold="floor",
+                        per_run={one.directory.name: {"threshold": floor}
+                                 for one, (_box, floor) in zip(made, floors) if floor})
+            with quiet() as said:
+                code = entry.main(["emit", *(str(one.directory) for one in made)])
+            checks.equal(code, 1, f"precondition: floors {floors} refuse the send")
+            names = {box: join.said_place(Store().read().inventory, box) for box, _floor in floors}
+            return str(send_routes._empty_send_refusal(said.getvalue(), [], "sent", code)), names
+
+    sentence, names = refused({3: "1.00", 4: "3.00"})
+    checks.ok("on its own" not in sentence,
+              "two batches with their own floors: neither is offered to go on its own", sentence)
+    checks.ok(f"$1.00 for {names[3]}" in sentence and f"$3.00 for {names[4]}" in sentence,
+              "two batches with their own floors: each floor is named with its batch", sentence)
+    checks.ok("do one batch at a time" in sentence,
+              "two batches with their own floors: the next step is one batch at a time, and names no send", sentence)
+
+    sentence, names = refused({3: "0.49", 4: "3.00", 5: ""})
+    checks.ok(names[3] not in sentence,
+              "a batch whose own floor is the store's is not named as differing", sentence)
+    checks.ok(f"do {names[4]} on its own" in sentence,
+              "the one batch that differs is offered to go on its own, and names no send", sentence)
+
+    # Noon UTC, so each date is the same in every US zone; the clock time is not asserted.
+    apart = ("2026-03-10T12:00:00.000+00:00", "2026-03-20T12:00:00.000+00:00")
+    sentence, names = refused([(3, "1.00"), (3, "3.00")], apart)
+    checks.ok(f"$1.00 for the {names[3]} batch from Mar 10, 2026 at " in sentence
+              and f"$3.00 for the {names[3]} batch from Mar 20, 2026 at " in sentence,
+              "two batches in one box: each floor is named with the time its batch was made", sentence)
+
+    sentence, names = refused([(3, ""), (3, "3.00")], apart)
+    checks.ok(f"do the {names[3]} batch from Mar 20, 2026 at " in sentence,
+              "one of two batches in a box differs: the sentence says which one to do on its own", sentence)
+
+    sentence, names = refused([(3, "1.00"), (3, "3.00")], (apart[0], apart[0]))
+    checks.ok("(number 1)" in sentence and "(number 2)" in sentence,
+              "two batches in one box, made in the same minute: they are numbered apart", sentence)
+
+
 def check_send_matrix(checks: Checks) -> None:
     """THE SEND MATRIX (R6): every store shape and flag set, all four readers, one table."""
     from cli import __main__ as entry
@@ -5688,6 +5891,58 @@ def check_hold_take_reads(checks: Checks) -> None:
                     f"F: A READ {label.upper()} OLD IS REFUSED for a size, nothing written. "
                     f"Got: {said[-300:]!r}",
                 )
+                answer = send_routes._empty_send_refusal(said, [], "sent", code)
+                checks.equal(answer.code, "not_sendable", "F: the press answers that nothing can go")
+                checks.ok(
+                    f"Articuno - 161/159 ({ARTICUNO_SKU}) is kept off TCGplayer" in str(answer),
+                    "F: the press's answer names the card as kept off TCGplayer", str(answer),
+                )
+                checks.ok(
+                    "no fresh read of what is live at TCGplayer" in str(answer),
+                    "F: the press's answer names the cause", str(answer),
+                )
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, [*cards, (3, 4, "Dunsparce", "120", "normal")])
+        command(checks, "emit", str(run_dir.directory))
+        hold(ARTICUNO_SKU)
+        hold(DUNSPARCE_SKU)
+        code, said, rows = emit(run_dir)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        detail = str((answer.data or {}).get("detail"))
+        checks.ok(
+            "2 cards you keep off TCGplayer have copies sent" in str(answer) and "no fresh read" in str(answer),
+            "two kept-off cards with no fresh read: the press's answer counts them and names the cause", str(answer),
+        )
+        checks.ok("Articuno" in detail and "Dunsparce" in detail, "and names both cards behind it", detail)
+
+    # ------------------------------------- a held card that is live with no price: its own refusal
+    with isolated_home():
+        other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "normal")])
+        hold(ARTICUNO_SKU)
+        guard = other.path("live-read.csv")
+        guard.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 0}, unpriced=(ARTICUNO_SKU,)))
+        code, said, rows = emit(other, guard)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        checks.ok(code != 0 and not rows, "a held card live with no price refuses the press, nothing written", said[-300:])
+        checks.ok(
+            f"({ARTICUNO_SKU}) is on TCGplayer with no price" in str(answer),
+            "the press's answer names the card and says it has no price, not that it was not read", str(answer),
+        )
+
+    # NEITHER CARD IS IN THE SELECTED RUN, so neither has a join price to write its row with.
+    with isolated_home():
+        other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "reverse_holo")])
+        hold(ARTICUNO_SKU)
+        hold(DUNSPARCE_SKU)
+        guard = other.path("live-read.csv")
+        guard.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 2}, unpriced=(ARTICUNO_SKU, DUNSPARCE_SKU)))
+        code, said, rows = emit(other, guard)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        checks.ok(
+            "2 cards you keep off TCGplayer are still for sale there with no price" in str(answer),
+            "two cards live with no price: the press's answer counts them as kept off TCGplayer", str(answer),
+        )
 
     # ------------------------------------- a held SKU in no selected run (the store-wide worklist)
     def two_runs():
@@ -6354,15 +6609,16 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
             sent = len(portal["rows"])
             try:
                 send_routes.do_send({"runs": [run_dir.directory.name], "confirm": True})
-                code, said = None, ""
+                code, said, behind = None, "", ""
             except pipeline_routes.PipelineRefusal as refused:
-                code, said = refused.code, str(refused)
+                code, said, behind = refused.code, str(refused), str((refused.data or {}).get("detail"))
             if state == "lost":
                 checks.equal(code, "prices_lost", f"{label}: the next send is refused as the lost file")
             else:
-                checks.ok(
-                    code is not None and "prices.json" in said,
-                    f"{label}: the next send is refused for the file", f"{code} {said}",
+                checks.equal(
+                    (code, "prices.json" in behind, "prices.json" in said),
+                    ("not_sendable", True, False),
+                    f"{label}: the next send is refused for the file, named behind the fold. Said: {said}",
                 )
             checks.equal(len(portal["rows"]), sent, f"{label}: that send puts nothing on TCGplayer")
 
@@ -6559,6 +6815,10 @@ CHECKS = (
     check_emit_claim_decides,
     check_emit_unpriced_left_out,
     check_send_matrix,
+    check_rule_saved_after_join_is_the_worklist_price,
+    check_rule_cannot_price_one_card_and_the_rest_go,
+    check_batch_floor_refusal_says_why,
+    check_one_run_refusal_says_its_own_cause,
     check_emit_identity_stamp,
     check_pricing_authority,
     check_prices_adopt,
