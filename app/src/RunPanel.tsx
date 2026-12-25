@@ -380,7 +380,7 @@ function stepSaid({ step, ok, preview, differences, sentence }: StepOut): string
     return `${what} What the server said holds the reason.${preview ? '' : ' Fix what it names, then press it again.'}`
   }
   if (preview) return 'This was a preview, so nothing changed.'
-  if (step === 'join') return 'The cards are matched to their products.'
+  if (step === 'join') return 'The match finished. Any card it sent to Review or parked is counted above.'
   if (step === 'reconcile') return 'The comparison with TCGplayer is done.'
   return 'The file is written.'
 }

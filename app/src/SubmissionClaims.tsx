@@ -89,6 +89,27 @@ function freeSentence(cards: number, mixed: boolean): string {
     : `Nothing was bought for ${them}, so a release is safe.`
 }
 
+/** The cards of these claims, split by whether a bill may exist. The server says when nothing was bought;
+ *  without that word a bill may exist. */
+function heldByBill(claims: readonly SubmissionClaim[]) {
+  const cards = claims.reduce((sum, claim) => sum + claim.cards, 0)
+  const unbought = claims.reduce((sum, claim) => sum + (claim.nothing_bought === true ? claim.cards : 0), 0)
+  const bought = cards - unbought
+  return { cards, bought, unbought, mixed: unbought > 0 && bought > 0 }
+}
+
+/** The warning about the sends that are no longer running and still hold their cards. */
+function stuckSentence(claims: readonly SubmissionClaim[]): string {
+  const { cards, bought, unbought, mixed } = heldByBill(claims)
+  const sends = claims.length === 1 ? 'One of these sends is' : `${claims.length} of these sends are`
+  return [
+    `${sends} no longer running, and ${claims.length === 1 ? 'its' : 'their'} ${cards === 1 ? 'card stays' : 'cards stay'} held.`,
+    bought > 0 ? billSentence(bought, mixed) : '',
+    unbought > 0 ? freeSentence(unbought, mixed) : '',
+    claims.some((claim) => claim.collectable === true) ? "If a run offers Collect Answers, press it before you release that run's cards." : '',
+  ].filter(Boolean).join(' ')
+}
+
 /** The claims the server cannot read, each with its release, and the undo of the release just made. */
 function UnreadableClaims({
   rows,
@@ -413,23 +434,16 @@ export function SubmissionClaims() {
   /* THE NOTICE IS DRAWN OFF THE ROWS ON SCREEN, NOT OFF THE FIGURES, and that is the same
      rule as the row's own receipt one register up (D313). Basing it on `stale` unmounted it
      the instant the press landed and moved everything below the panel 75px — the notice is
-     about 75px tall. Its sentence stays TRUE of a just-released row, because that row's
-     holder is still gone; what has changed is that its cards are no longer held, which is
-     what the headline figure says. So the block leaves on the same poll that removes the row,
-     away from the finger. */
+     about 75px tall. So the block leaves on the same poll that removes the row, away from the
+     finger. Its WORDS are of the claims still held, and its room is that of the words over every
+     row on screen (`bn-room`). */
   const staleDrawn = claims.filter((claim) => !claim.holder_alive)
   const collecting = claims.some((claim) => claim.collecting === true)
   const collectingCards = claims.reduce((sum, claim) => sum + (claim.collecting === true ? claim.cards : 0), 0)
   const collectedCards = collected.reduce((sum, claim) => sum + claim.cards, 0)
-  const collectFirst = staleDrawn.some((claim) => claim.collectable === true)
   const rows = [...claims, ...collected.filter((done) => !claims.some((claim) => claim.run === done.run))]
   const done = new Set(collected.map((claim) => claim.receipt))
-  /* The server says when nothing was bought. Without that word a bill may exist. */
-  const unbought = staleDrawn.filter((claim) => claim.nothing_bought === true)
-  const staleCards = staleDrawn.reduce((sum, claim) => sum + claim.cards, 0)
-  const unboughtCards = unbought.reduce((sum, claim) => sum + claim.cards, 0)
-  const boughtCards = staleCards - unboughtCards
-  const mixed = unboughtCards > 0 && boughtCards > 0
+  const { mixed } = heldByBill(staleDrawn)
 
   const closeQuestion = () => setAsking((held) => (held === null ? null : { ...held, open: false }))
 
@@ -455,15 +469,10 @@ export function SubmissionClaims() {
       </p>
 
       {staleDrawn.length > 0 ? (
-        <Notice tone="warn">
-          {staleDrawn.length === 1
-            ? 'One of these sends is'
-            : `${staleDrawn.length} of these sends are`}{' '}
-          no longer running, and {staleDrawn.length === 1 ? 'its' : 'their'}{' '}
-          {staleCards === 1 ? 'card stays' : 'cards stay'} held.
-          {boughtCards > 0 ? ` ${billSentence(boughtCards, mixed)}` : null}
-          {unboughtCards > 0 ? ` ${freeSentence(unboughtCards, mixed)}` : null}
-          {collectFirst ? " If a run offers Collect Answers, press it before you release that run's cards." : null}
+        <Notice tone={stale.length > 0 ? 'warn' : 'ok'}>
+          <span className="bn-room" data-room={stuckSentence(staleDrawn)}>
+            <span>{stale.length > 0 ? stuckSentence(stale) : 'The released cards are no longer held.'}</span>
+          </span>
         </Notice>
       ) : collecting ? (
         <Notice>
