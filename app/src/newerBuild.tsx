@@ -2,12 +2,12 @@
  *
  * The server serves another build than this page was made from (`server.ts` `onNewerBuild`), so one toast
  * stands with a Reload press, until it is pressed or closed. It is offered once for one build, nothing else
- * on screen moves, and nothing reloads by itself. While something is not saved the page holds unload
- * (`useLeaveWarning.ts`), so the press asks first, as every other way out of the page does. */
+ * on screen moves, and nothing reloads by itself. While something is not saved or still on its way the page
+ * holds unload, and the press asks first (`useLeaveWarning.ts` `reloadAfterAsking`). */
 import { useEffect } from 'react'
 import { ToastLine, ToastPress, toast, toastStands } from './kit/toast'
 import { onNewerBuild } from './server'
-import { useUnsavedWork } from './useLeaveWarning'
+import { reloadAfterAsking, useUnsavedWork } from './useLeaveWarning'
 
 /** The build last offered, and its toast. Kept past a remount of the shell, so a closed offer stays closed. */
 let offered: string | null = null
@@ -21,7 +21,7 @@ function OfferLine() {
     <div className="build-offer">
       <ToastLine
         current={waits ? 'unsaved' : 'ready'}
-        press={<ToastPress onPress={() => window.location.reload()}>Reload</ToastPress>}
+        press={<ToastPress onPress={reloadAfterAsking}>Reload</ToastPress>}
         states={{
           ready: { text: 'This page still runs the old one.' },
           unsaved: { tone: 'warn', icon: 'alert', text: 'Not saved yet. Reload asks first.' },

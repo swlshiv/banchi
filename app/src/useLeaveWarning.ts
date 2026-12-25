@@ -3,13 +3,36 @@ import { useEffect, useSyncExternalStore } from 'react'
 /* One sentence per live guard, newest last. */
 const guarded: string[] = []
 
+/* How many holds are live, and whether the person has already answered the question for this unload. */
+let holds = 0
+let answered = false
+
 /** Makes the page ask before it unloads, until the returned release is called. Used alone for a write of several
  *  requests that a reload would cut short: a move to another screen asks nothing, because the write goes on there. */
 export function holdUnload(): () => void {
   if (typeof window === 'undefined') return () => {}
-  const warn = (event: BeforeUnloadEvent) => event.preventDefault()
+  const warn = (event: BeforeUnloadEvent) => {
+    if (!answered) event.preventDefault()
+  }
   window.addEventListener('beforeunload', warn)
-  return () => window.removeEventListener('beforeunload', warn)
+  holds += 1
+  let live = true
+  return () => {
+    if (!live) return
+    live = false
+    holds -= 1
+    window.removeEventListener('beforeunload', warn)
+  }
+}
+
+/** A reload from a press on screen. While anything holds the page, the press asks by itself: Safari on iPhone and
+ *  iPad fires no `beforeunload`, so the browser's own question never comes there. */
+export function reloadAfterAsking(): void {
+  if (holds > 0) {
+    if (!window.confirm('Reload now? What is not saved yet will be lost.')) return
+    answered = true
+  }
+  window.location.reload()
 }
 
 /* WHAT WAITS ON THE PERSON: typed work not saved, or a photo held. A write that only holds the page

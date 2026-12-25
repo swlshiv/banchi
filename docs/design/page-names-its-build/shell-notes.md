@@ -21,7 +21,8 @@ sheets are the app's own.
    Capture's own placement rules (`app/src/CaptureScreen.css`, `.bn-toasts`).
    Loss: a toast that stands lies over whatever is at its corner. On Capture under 1280 it covers the sitting's
    counts until it is closed or pressed. Elsewhere it covers the bottom right of the page until a scroll or the
-   close button. The design review of the built screen must check that it covers no control.
+   close button: the page and a dialog's body scroll their ends clear of it (`app/src/kit/toast.tsx`
+   `standClear`). The design review of the built screen must check that it covers no control.
    Refused: the offline banner (its red says a fault) and a sidebar row (an icon alone at 820).
    Pick: the toast.
 
@@ -45,9 +46,10 @@ sheets are the app's own.
    Pick: the second line.
 
 4. **Reload warns, as leaving does today. It does not go dead.** The press reloads. While something is not saved,
-   the page holds unload, and the browser asks its own question. Today the app does this for unsaved prices and a
-   pasted order (`app/src/useLeaveWarning.ts` `useLeaveWarning`), for a move between boxes (`holdUnload`) and for
-   the Orders walk's line of writes (`app/src/OrdersWalkPane.tsx`).
+   the page holds unload, and the press asks first (`app/src/useLeaveWarning.ts` `reloadAfterAsking`). It asks by
+   itself because Safari on iPhone and iPad shows no question of its own. Today the app holds unload for unsaved
+   prices and a pasted order (`app/src/useLeaveWarning.ts` `useLeaveWarning`), for a move between boxes
+   (`holdUnload`) and for the Orders walk's line of writes (`app/src/OrdersWalkPane.tsx`).
    The builder must hold unload for these too:
    - a write that is out (`app/src/server.ts` `writeMark` answers null);
    - a write that waits in a line (`app/src/writeLine.ts` `writesInLine`);
@@ -56,7 +58,7 @@ sheets are the app's own.
    - a note typed on Capture and not saved (`noteDraft`).
    Use `holdUnload` for them, so a move to another screen asks nothing new.
    Gain: one behavior for every way out of the page, the browser's own reload included.
-   Loss: he can still press Reload in the browser's box and lose it.
+   Loss: he can still accept the question and lose it.
    Refused: a Reload that does nothing until all is saved. A typed value never saves by itself, so the press would
    be dead.
    Pick: warn.
