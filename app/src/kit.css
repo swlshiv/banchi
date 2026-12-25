@@ -1760,9 +1760,8 @@ img.bn-crop[data-cropped='true'] {
    newest in front. The second toast stands a step higher than the first, and every later one two steps, so at most two
    older edges show under the newest. Each is as tall as the tallest, so no older one stands out of the cell. A receipt
    that the script marks `data-apart` takes the row under the cell, so its Undo is not behind a newer toast. Not so on
-   Capture below 1280px, nor on the card sheet of Orders under 640px: their own `.bn-toast` rules give an apart receipt
-   the same cell as the others, so a newer toast can cover or hide its Undo there. The class is written twice to win
-   over a screen's own `.bn-toasts`. */
+   the card sheet of Orders under 640px: its own `.bn-toast` rule gives an apart receipt the same cell as the others,
+   so a newer toast hides its Undo there. The class is written twice to win over a screen's own `.bn-toasts`. */
 .bn-toasts.bn-toasts[data-cell] { display: grid; align-items: stretch; gap: 0; }
 .bn-toasts.bn-toasts:is([data-over], [data-beside]):not([data-cell]) { display: flex; flex-direction: column-reverse; }
 .bn-toasts[data-cell] > .bn-toast:not([data-apart]) { grid-area: 1 / 1; outline: 1px solid color-mix(in srgb, currentColor 45%, transparent); outline-offset: -1px; }

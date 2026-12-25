@@ -57,7 +57,7 @@ import { motionTrigger } from './motion'
 import type { MotionControls, MotionDiagnostics, MotionPhase } from './motion'
 import { MotionTrace } from './trace'
 import { DEFAULT_PARAMS } from './motion'
-import { useCamera, CameraRefusal, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
+import { useCamera, CameraRefusal, EncodeRefusal, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
 import {
   forgetCaptureSetup,
   forgetSectionPick,
@@ -77,7 +77,7 @@ import { captureBoxLabel } from './runScope'
 import { GAP_MINUTES } from './storeHistory'
 import { useChangedElsewhere, WriteOut } from './changedElsewhere'
 import { Button, ConfirmSheet, Icon, IconButton, Kbd, Notice, Page, Pill, Slot, Stat, useScreenKeys } from './kit'
-import { DEALING_RAIL_TILES, SAID_NO_PHOTO, dealerSupported, useDealer } from './dealer'
+import { DEALING_RAIL_TILES, SAID_NO_PHOTO, dealerSupported, useDealer, type Dealer } from './dealer'
 import { matchQuery } from './kit/match'
 import { toast } from './kit/toast'
 import { placePartsOf } from './position'
@@ -176,7 +176,9 @@ const HALT_CODE_INFO: Record<string, { headline: string; resume: string; stuck: 
   /* `names`: the server's sentence says which card has the photograph, so it is shown. */
   [PHOTO_ALREADY_STORED]: {
     headline: 'Captures stopped — that photo is already stored.',
-    resume: 'Check that the camera picture is live, then resume and capture the card again.',
+    resume:
+      'The camera may have stopped and sent the same picture again. Check that its picture is live, ' +
+      'then resume and capture the card again.',
     stuck: null,
     names: true,
   },
@@ -412,8 +414,9 @@ type Note = { text: string; code: string | null }
  *  the live `box`/`boxBid` state (finding 6) — a box switch while this halt is up must not
  *  let its answer apply to whatever box is on screen when the operator finally answers. */
 type Halt =
-  /* `lost`: the camera's track ended or muted in motion mode. */
-  | (Note & { where: 'camera' | 'server'; lost?: boolean })
+  /* `lost`: the camera's track ended or muted in motion mode. `unencoded`: a frame came and could not be
+   * made into a photo. */
+  | (Note & { where: 'camera' | 'server'; lost?: boolean; unencoded?: boolean })
   | {
       where: 'section'
       text: string
@@ -637,7 +640,8 @@ function hintNoteText(verdict: HintVerdict, game: string, needsHint = false): st
           : `No set of ${game} answers to that`
     return (
       `${why}. ${game} needs one: without it the export asks for the whole category, ` +
-      `so the fetch in Past Runs on Review will refuse the run. Set it here — or later, under Manage box on Inventory.`
+      `so the fetch in Past Runs on Review will refuse the run. Set it here — or later, under Manage, ` +
+      `the gear beside the box on Inventory.`
     )
   }
   if (verdict.state === 'blank') {
@@ -779,6 +783,10 @@ function readSessionDivider(): PendingDivider | null {
 
 /** Where a card or a divider is aimed: the picked section's key (null is the last one) and the box's layout token. */
 type Aim = { div: string | null; token: string | undefined }
+
+/** The store already holds these bytes: the same frame can never save, so it is not sent again. */
+const isAlreadyStored = (err: unknown): err is ServerError =>
+  err instanceof ServerError && err.code === PHOTO_ALREADY_STORED
 
 /** A save refused to send because an earlier save failed: that card is held, in order, for Retry saving. */
 class SaveHeld extends Error {}
@@ -1862,13 +1870,15 @@ export function CaptureScreen() {
       /** The move that stands above the card `U` or a remove reached for, while its undo still goes
        *  through. "Undo Move" takes it back from here: Inventory keeps a move's Undo only while it stays open. */
       moveInTheWay?: CardAim | null
+      /** The note of a remove that went through: it says which labels changed. */
+      answersRemove?: boolean
     }) | null
   >(null)
-  /* A note that is not done answers a press, and under a long strip it opens below the fold. The strip's
-   * last element is the note, or the press under it, so that one comes into view. */
+  /* A note that is not done answers a press, as the note of a remove does, and under a long strip it opens
+   * below the fold. The strip's last element is the note, or the press under it, so that one comes into view. */
   const recentRef = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (undoNote === null || undoNote.done) return
+    if (undoNote === null || (undoNote.done && undoNote.answersRemove !== true)) return
     recentRef.current?.lastElementChild?.scrollIntoView({ block: 'nearest' })
   }, [undoNote])
   /* SECTION 6'S GRANULARITY: A SEPARATE PRESS BESIDE `U`, NOT INSTEAD OF IT. `undoBack` above
@@ -4009,7 +4019,7 @@ export function CaptureScreen() {
 
   /* The dispenser's `photoTaken`, set once `useDealer` runs below `doCapture`. It runs the save
    * at once and, while dealing, retries it once from the same bytes. */
-  const photoTakenRef = useRef<(save: () => Promise<unknown>) => Promise<unknown>>((save) => save())
+  const photoTakenRef = useRef<Dealer['photoTaken']>((save) => save())
   /* The dispenser's `photosSaved`, for `retrySaving`, which is built above `useDealer`. */
   const photosSavedRef = useRef<() => void>(() => {})
   /* Hands on the cards of a server stop that `retrySaving` takes down. */
@@ -4129,6 +4139,7 @@ export function CaptureScreen() {
           where: 'camera',
           text: own ? err.message : CAMERA_GAVE_NOTHING,
           code: null,
+          unencoded: err instanceof EncodeRefusal,
         })
         return
       }
@@ -4345,7 +4356,7 @@ export function CaptureScreen() {
             Object.assign(aim, { div: behind === null ? (aim.div ?? about.section?.div ?? null) : after.div, token: after.token })
           if (!(await prior)) throw new SaveHeld()
           return sendFrame()
-        })) as Awaited<ReturnType<typeof capture>>
+        }, isAlreadyStored)) as Awaited<ReturnType<typeof capture>>
         applyAnswer(card)
         sent = true
       } catch (err) {
@@ -4381,7 +4392,7 @@ export function CaptureScreen() {
           return
         }
         // The store already holds these bytes. The same frame can never save, so it is let go.
-        if (err instanceof ServerError && err.code === PHOTO_ALREADY_STORED) {
+        if (isAlreadyStored(err)) {
           sent = true
           settleCaptureId(captureId)
           giveBackNumber()
@@ -4486,7 +4497,7 @@ export function CaptureScreen() {
         await held.run()
       } catch (err) {
         // The store already holds these bytes: this frame can never save, so it is let go.
-        if (err instanceof ServerError && err.code === PHOTO_ALREADY_STORED) {
+        if (isAlreadyStored(err)) {
           haltOnFailure({ where: 'server', ...describe(err) })
           settleCaptureId(held.id)
           held.letGo()
@@ -4806,9 +4817,10 @@ export function CaptureScreen() {
    *  strip, the counts and the next number are read again, whether or not the store answered the
    *  press. The note is drawn after that read, and calls the strip current only when the read
    *  succeeded. It counts no captures (`did` equals `want`): the press undoes a move, and one
-   *  with no answer may have undone it. */
+   *  with no answer may have undone it. `builtOn` is the card a refusal said to delete on
+   *  Inventory after this press, so every answer here keeps the press that opens it. */
   const undoTheMove = useCallback(
-    async (aim: CardAim) => {
+    async (aim: CardAim, builtOn: CardAim | null | undefined) => {
       if (refuseWhileSaving()) return
       busyRef.current = true
       setBusy(true)
@@ -4820,13 +4832,13 @@ export function CaptureScreen() {
       }
       const read = (await readStrip()) !== null
       if (failure === null) {
-        setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 0, want: 0 })
+        setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 0, want: 0, builtOn })
       } else {
         // NOT `U`: the strip leaves out a moved card, so `U` would take another one.
         const said = gotNoAnswer(failure)
           ? { ...unanswered(failure, 'undo', read, 'If the card is still moved, press Undo Move again.'), moveInTheWay: aim }
           : describe(failure)
-        setUndoNote({ done: false, position: null, did: 0, want: 0, ...said })
+        setUndoNote({ done: false, position: null, did: 0, want: 0, ...said, builtOn })
       }
       busyRef.current = false
       setBusy(false)
@@ -4894,6 +4906,7 @@ export function CaptureScreen() {
           code: null,
           did: 1,
           want: 1,
+          answersRemove: true,
         })
       } catch (err) {
         // CLOSED HERE TOO, NOT ONLY ON SUCCESS. The dialog is portalled over the whole page
@@ -5664,7 +5677,7 @@ export function CaptureScreen() {
   const lastPhoto =
     last === undefined
       ? undefined
-      : photoOrTaken(last.card.box, last.card.index, last.card, slotNonce(last.card.box, last.card.index))
+      : photoOrTaken(last.card.box, last.card.index, last.card, slotNonce(last.card.box, last.card.index), 960)
 
   const boxName = box === null ? null : (boxRecords.find((record) => record.box === box)?.name ?? null)
 
@@ -6770,7 +6783,9 @@ export function CaptureScreen() {
             <div className="capture-halt-text">
               <h2 className="capture-halt-title">
                 {halt.where === 'camera'
-                  ? 'Captures stopped — no frame came from the camera.'
+                  ? halt.unencoded === true
+                    ? 'Captures stopped — that frame could not be made into a photo.'
+                    : 'Captures stopped — no frame came from the camera.'
                   /* UX-023: this used to say "the card was not recorded", a certainty the
                      next line already contradicted ("if it was already recorded..."). A
                      server halt means the response was lost, not that the write was — the
@@ -7125,20 +7140,25 @@ export function CaptureScreen() {
                 <Icon name="settings" size={14} />
                 <span className="capture-tuning-word">Tuning</span>
                 <span className="capture-tuning-sum">
-                  {triggerMode === 'manual' ? null : motionDiag === null ? (
-                    <>
-                      <span className="capture-list-part">armed</span>
-                      <span className="capture-list-part">no frames yet</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="capture-list-part">{motionDiag.phase}</span>
-                      <span className="capture-list-part">{motionDiag.fires} fires</span>
-                    </>
+                  {/* Nothing to read leaves the readout `:empty`, so it takes no gap. */}
+                  {triggerMode === 'manual' && swallowedTotal === 0 ? null : (
+                    <span className="capture-tuning-text">
+                      {triggerMode === 'manual' ? null : motionDiag === null ? (
+                        <>
+                          <span className="capture-list-part">armed</span>
+                          <span className="capture-list-part">no frames yet</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="capture-list-part">{motionDiag.phase}</span>
+                          <span className="capture-list-part">{motionDiag.fires} fires</span>
+                        </>
+                      )}
+                      {swallowedTotal > 0 ? (
+                        <span className="capture-list-part">{swallowedTotal} dropped</span>
+                      ) : null}
+                    </span>
                   )}
-                  {swallowedTotal > 0 ? (
-                    <span className="capture-list-part">{swallowedTotal} dropped</span>
-                  ) : null}
                 </span>
                 <Icon name="chevronUp" size={13} className="capture-chev" />
               </summary>
@@ -7961,6 +7981,25 @@ export function CaptureScreen() {
             </p>
             )}
           </Slot>
+          {/* Undo Move stands first: where a refusal offers both, it is the press to make first. */}
+          {undoNote?.moveInTheWay == null ? null : (
+            /* words="word-only-control" (rule 5): the refusal above names this press by its words. */
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="undo"
+              className="capture-undo-move"
+              busy={busy}
+              disabled={busy}
+              onClick={() => {
+                const aim = undoNote.moveInTheWay
+                if (aim != null) void undoTheMove(aim, undoNote.builtOn)
+              }}
+              words="word-only-control"
+            >
+              Undo Move
+            </Button>
+          )}
           {/* UN-2's fix-after (undo.md 11.1's table row for Capture): once the sitting is
               built on, the strip cannot reach the card any more, so the way back is the
               other route that already reaches it. words="word-only-control" (rule 5): this
@@ -7978,24 +8017,6 @@ export function CaptureScreen() {
               words="word-only-control"
             >
               Open on Inventory
-            </Button>
-          )}
-          {undoNote?.moveInTheWay == null ? null : (
-            /* words="word-only-control" (rule 5): the refusal above names this press by its words. */
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="undo"
-              className="capture-undo-move"
-              busy={busy}
-              disabled={busy}
-              onClick={() => {
-                const aim = undoNote.moveInTheWay
-                if (aim != null) void undoTheMove(aim)
-              }}
-              words="word-only-control"
-            >
-              Undo Move
             </Button>
           )}
         </footer>
