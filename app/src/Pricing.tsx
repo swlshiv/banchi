@@ -2164,9 +2164,14 @@ export function Pricing() {
     if (readView || !unpricedAtLoad.has(row.sku) || offeredAtLoad.has(row.sku)) return null
     const live = liveOf(row).copies > 0
     const notSent = live ? 'New copies are not' : 'Not'
-    /* The longest of the three: a rule press moves a row between them, and its line keeps this one's room. */
+    /* The longest of the lines below: a press moves a row between them, and its line keeps this one's room. */
     const room = `No lowest listing for your rule. ${notSent} in this send.`
     if (isWithheld(answerFor(row)) || owesPrice(row)) return { words: `${lacks(row)} for your rule. ${notSent} in this send.`, tone: 'warn', room }
+    /* NO NEW COPY GOES at a typed 0, ticked or not. Only a price the press names still moves the live copies. */
+    if (askedByHand(row.sku) === 0) {
+      const moves = priceChanges.some((change) => change.sku === row.sku)
+      return { words: moves ? 'You set 0 copies to send. Live copies take this price too.' : 'You set 0 copies to send.', tone: 'quiet', room }
+    }
     if (waitsForTick(row)) return { words: 'Tick it to send it.', tone: 'warn', room }
     /* A ROW THAT GOES IS NO PROBLEM, so its line is not in the warning color. */
     return { words: live ? 'Goes with the next send. Live copies take this price too.' : 'Goes with the next send.', tone: 'quiet', room }

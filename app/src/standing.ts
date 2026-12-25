@@ -107,6 +107,8 @@ export type StandingInput = {
   readonly matching?: boolean
   /** A count is being read again, so what is in hand may be old. */
   readonly rereading?: boolean
+  /** The card counts themselves are being read again, so the review rank does not speak. */
+  readonly statusRereading?: boolean
   /** The Runs panel offers the run list's press, so the line that is about the run list offers no second one. */
   readonly runsPanelOffers?: boolean
 }
@@ -436,7 +438,7 @@ function rankOf(input: StandingInput): Standing | null {
   if (review === null) {
     return unknown('review-unknown', 'the review queue could not be counted.', problem)
   }
-  if (review > 0) {
+  if (review > 0 && input.statusRereading !== true) {
     return {
       key: 'review',
       tone: 'warn',
@@ -565,11 +567,14 @@ function rankOf(input: StandingInput): Standing | null {
   }
 
   /* 4d — a run that was read and has no match. The worklist lists matched runs only, so no rank above counts
-         it. A stopped match waits for its own press on the run. */
+         it. A stopped match waits for its own press on the run, and may never be matched: while every unmatched
+         run is stopped, the ranks that can move go first and name it behind the line. */
   const unmatched = runs === null ? [] : runs.filter((r) => !r.live && r.phase === 'join')
-  if (unmatched.length > 0) {
+  const stopped = unmatched.length > 0 && unmatched.every((r) => r.match_problem != null)
+  const unmatchedRuns = `${unmatched.length.toLocaleString()} ${unmatched.length === 1 ? 'run' : 'runs'}`
+  const stuck = stopped ? [`${unmatchedRuns} could not be matched to TCGplayer.`] : []
+  const unmatchedRow = (under: readonly string[]): Standing => {
     const one = unmatched.length === 1 ? unmatched[0]! : null
-    const stopped = unmatched.every((r) => r.match_problem != null)
     const words = stopped
       ? ' could not be matched to TCGplayer.'
       : unmatched.length === 1
@@ -583,11 +588,12 @@ function rankOf(input: StandingInput): Standing | null {
       say: [t(' — '), n(unmatched.length), t(unmatched.length === 1 ? ' run' : ' runs'), t(words)],
       href: one === null ? '#/runs' : `#/runs?run=${encodeURIComponent(one.run)}`,
       kbd: null,
-      behind: unread,
+      behind: under,
       problem,
       running: live !== null && live.length > 0,
     }
   }
+  if (unmatched.length > 0 && !stopped) return unmatchedRow(unread)
 
   /* 5 — the machine has the ball. Not "waiting on you": there is nothing to do but wait, and
          a line that says otherwise is asking for a press that would do nothing. */
@@ -602,7 +608,7 @@ function rankOf(input: StandingInput): Standing | null {
       say: [t(` — ${where} ${live.length === 1 ? 'is' : 'are'} identifying.`)],
       href: '#/runs',
       kbd: null,
-      behind: [...unread, 'Nothing is waiting on you.'],
+      behind: [...unread, ...(stopped ? stuck : ['Nothing is waiting on you.'])],
       problem,
       running: true,
     }
@@ -632,11 +638,14 @@ function rankOf(input: StandingInput): Standing | null {
       ],
       href: '#/runs?state=captured',
       kbd: null,
-      behind: unread,
+      behind: [...unread, ...stuck],
       problem,
       running: false,
     }
   }
+
+  /* A STOPPED MATCH WITH NOTHING ELSE OWED keeps the line, which is never Clear over it. */
+  if (stopped) return unmatchedRow([...unread, unmatched.length === 1 ? 'Open the run to see why.' : 'Open Runs to see why they stopped.'])
 
   /* 7 — clear, and only from a complete reading. Every branch that could not read something
          has already returned above, so arriving here means every queue answered.

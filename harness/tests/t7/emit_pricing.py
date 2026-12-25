@@ -5158,6 +5158,35 @@ def check_rule_cannot_price_one_card_and_the_rest_go(checks: Checks) -> None:
         checks.equal(work["roster"][0]["owed"], [], "sent before the rule changed to TCG Low: nothing is owed")
 
 
+def check_one_run_refusal_says_its_own_cause(checks: Checks) -> None:
+    """A send over one batch that cannot build its file says its own cause on the screen. A report with unmatched
+    cards says they are not in Review, and any other failure says the file could not be built. Only an undecided price
+    says a price decision is owed. Each failure is injected, because the resolve step puts a real card in Review."""
+    from cli import __main__ as entry
+
+    checks.note("")
+    checks.note("A ONE-BATCH REFUSAL — the screen says the cause it has")
+    owed = "still needs a price decision"
+    for label, injected, words in (
+        ("an unmatched report", mock.patch.object(join.JoinReport, "ok", new_callable=mock.PropertyMock, return_value=False),
+         "match nothing and are not in Review yet"),
+        ("a file that cannot be built",
+         mock.patch.object(cmd_emit, "_write_merged", side_effect=tcgcsv.ReadOnlyColumn("the column is read-only")),
+         "Banchi could not build the file for TCGplayer"),
+        ("an undecided price", mock.patch.object(cmd_emit, "_write_merged", side_effect=join.Undecided("no price")), owed),
+    ):
+        with isolated_home():
+            run_dir, _ = seam_run(checks, [(3, 1, "Dunsparce", "120", "normal")])
+            with injected, quiet() as said:
+                code = entry.main(["emit", str(run_dir.directory)])
+            console = said.getvalue()
+            checks.equal(code, 1, f"{label}: precondition: the send is refused")
+            sentence = str(send_routes._empty_send_refusal(console, [], "sent", code))
+            checks.ok(words in sentence, f"{label}: the screen says {words!r}", sentence)
+            if words != owed:
+                checks.ok(owed not in sentence, f"{label}: and asks for no price decision", sentence)
+
+
 def check_batch_floor_refusal_says_why(checks: Checks) -> None:
     """A send over two batches priced at different floors is refused. The screen's sentence names the
     floor and the batch that differs, never only the console's last line. It says to send a batch on
@@ -5862,6 +5891,44 @@ def check_hold_take_reads(checks: Checks) -> None:
                     f"F: A READ {label.upper()} OLD IS REFUSED for a size, nothing written. "
                     f"Got: {said[-300:]!r}",
                 )
+                answer = send_routes._empty_send_refusal(said, [], "sent", code)
+                checks.equal(answer.code, "not_sendable", "F: the press answers that nothing can go")
+                checks.ok(
+                    f"Articuno - 161/159 ({ARTICUNO_SKU}) is held" in str(answer),
+                    "F: the press's answer names the held card", str(answer),
+                )
+                checks.ok(
+                    "no fresh read of what is live at TCGplayer" in str(answer),
+                    "F: the press's answer names the cause", str(answer),
+                )
+
+    with isolated_home():
+        run_dir, _ = seam_run(checks, [*cards, (3, 4, "Dunsparce", "120", "normal")])
+        command(checks, "emit", str(run_dir.directory))
+        hold(ARTICUNO_SKU)
+        hold(DUNSPARCE_SKU)
+        code, said, rows = emit(run_dir)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        detail = str((answer.data or {}).get("detail"))
+        checks.ok(
+            "2 held cards have copies sent" in str(answer) and "no fresh read" in str(answer),
+            "two held cards with no fresh read: the press's answer counts them and names the cause", str(answer),
+        )
+        checks.ok("Articuno" in detail and "Dunsparce" in detail, "and names both cards behind it", detail)
+
+    # ------------------------------------- a held card that is live with no price: its own refusal
+    with isolated_home():
+        other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "normal")])
+        hold(ARTICUNO_SKU)
+        guard = other.path("live-read.csv")
+        guard.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3, DUNSPARCE_SKU: 0}, unpriced=(ARTICUNO_SKU,)))
+        code, said, rows = emit(other, guard)
+        answer = send_routes._empty_send_refusal(said, [], "sent", code)
+        checks.ok(code != 0 and not rows, "a held card live with no price refuses the press, nothing written", said[-300:])
+        checks.ok(
+            f"({ARTICUNO_SKU}) is on TCGplayer with no price" in str(answer),
+            "the press's answer names the card and says it has no price, not that it was not read", str(answer),
+        )
 
     # ------------------------------------- a held SKU in no selected run (the store-wide worklist)
     def two_runs():
@@ -6737,6 +6804,7 @@ CHECKS = (
     check_rule_saved_after_join_is_the_worklist_price,
     check_rule_cannot_price_one_card_and_the_rest_go,
     check_batch_floor_refusal_says_why,
+    check_one_run_refusal_says_its_own_cause,
     check_emit_identity_stamp,
     check_pricing_authority,
     check_prices_adopt,

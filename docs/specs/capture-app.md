@@ -262,9 +262,18 @@ it shares their trigger primitive.
   a control prints a reason code (D196, no user-visible string may name a decision). Only a
   halt's "What the server said" does.
 - `S` and a capture wait for each other, so the divider goes where it was pressed.
-- A card pressed behind an `S` that the server did not confirm is not sent, and the viewfinder
-  says to feed it again, after the `S`. An empty section is the one exception, and takes the card. Where the
-  `S` was refused because the section had moved, the section stop goes up too.
+- A card pressed behind an `S`, in that box and with no other section picked since, is not sent if the
+  server then does not confirm that `S`, and the viewfinder says to feed it again, after the `S`. An empty
+  section is the one exception, and takes the card. Where the `S` was refused because the section had
+  moved, the section stop goes up too.
+- An `S` that got no answer may have written its divider. The cards that the dispenser deals behind it
+  wait until an `S` lands, another section is picked, the box changes or the page reloads. A card fed by
+  hand after it, or fired by motion with the dispenser not dealing, is sent, and the note says that it
+  may be in the old section.
+- A later `S` that then refuses `section_empty` shows that the section was started. The note says that
+  it was started already, and the wait ends.
+- After an `S` that got no answer, the strip and Last capture read `Place not read` for the cards of
+  that box until a read of the sitting gives their places. A failed read offers `Ask again`.
 - `U` takes the divider back out while it is the last one and no card is behind it (UN-15,
   `DELETE /boxes/<box>/sections?div=<key>`). The tab keeps that undo across a reload. After that, the remedy is the dividers editor on
   `#/inventory`. A `resectioned` history line carries the layout it moved from.

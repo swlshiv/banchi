@@ -1035,9 +1035,9 @@ function quarterOf(days: readonly string[]): ProductHistoryPayload {
 type MarketFrom = { at: string; source: 'archive' | 'live' } | null
 
 /* One `price-facts` answer. */
-const factsBody = (readingAt: string | null, marketNow: string | null, from: MarketFrom) =>
+const factsBody = (readingAt: string | null, marketNow: string | null, from: MarketFrom, through: string | null = null) =>
   JSON.stringify({
-    sku: 'GALLERY-1', name: 'Gardevoir ex', at: readingAt === null ? null : Date.parse(readingAt) / 1000, through: null,
+    sku: 'GALLERY-1', name: 'Gardevoir ex', at: readingAt === null ? null : Date.parse(readingAt) / 1000, through,
     prices: readingAt === null ? null : { market: '2.72', low: '2.50', low_with_shipping: '3.00', direct_low: null },
     market_now: marketNow, market_now_at: from === null ? null : Date.parse(from.at) / 1000, market_now_source: from?.source ?? null,
     shelf: null, days: [], facts: {},
@@ -1046,11 +1046,11 @@ const factsBody = (readingAt: string | null, marketNow: string | null, from: Mar
 /** `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`), and
  *  `from` dates it. With no `readingAt` the card has no saved reading. `fails` answers the price read
  *  with a 503. `whileHeld` runs with the history drawn and the price read still out. */
-async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0] }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number] } = {}) {
+async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0], on = ON }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number]; on?: Date } = {}) {
   let release!: () => void
   const held = new Promise<void>((done) => (release = done))
   if (whileHeld === undefined) release()
-  await page.clock.setFixedTime(ON)
+  await page.clock.setFixedTime(on)
   await setViewport(page, size)
   await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(history) }))
   await page.route(/\/pipeline\/price-facts/, async (route) => {
@@ -1074,6 +1074,15 @@ async function openOver(page: Page, history: ProductHistoryPayload, readingAt: s
 const marketFact = (page: Page) => card(page).locator('.hfloat-facts div', { hasText: /^Market/ }).locator('dd')
 /* The line under the Market figure. */
 const marketDayOf = (page: Page) => marketFact(page).locator('.hfloat-day')
+
+/* The figure beside the asking line, and the date written at the chart's right edge. */
+const askingFigure = (page: Page) => card(page).locator('text.producthistory-tick-end:not(.producthistory-tick-suggest)')
+const rightDateOf = (page: Page) => card(page).locator('text.producthistory-tick:not(.producthistory-tick-price):not(.producthistory-tick-end)').last()
+/* The asking line's last height: its last V, or its M where it has one posting. */
+async function lastAskingHeight(chart: Locator): Promise<number> {
+  const d = (await chart.locator('[data-float="asking"]').getAttribute('d')) ?? ''
+  return Number([...d.matchAll(/(?:V|^M\S+ )([\d.]+)/g)].pop()?.[1])
+}
 
 /* The sheet's sales read: no copy sold. */
 const answerRealized = (page: Page) =>
@@ -1099,7 +1108,8 @@ const sheetPrice = (sheet: Locator, label: string) =>
 
 test('the history card and the product sheet show the reading as Market when it is newer than the archive', async ({ page }) => {
   await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z', '2.72', { at: '2026-09-04T12:00:00Z', source: 'live' })
-  await expect(marketFact(page), 'the reading\'s own figure has no day under it').toHaveText('$2.72')
+  await expect(marketFact(page)).toContainText('$2.72')
+  await expect(marketDayOf(page), 'the reading\'s own figure has its read day under it').toHaveText('Sep 4, 2026')
   const sheet = await openSheet(page)
   await expect(sheetPrice(sheet, 'Market')).toHaveText('$2.72')
   await expect(whenOf(sheet), 'one read dates all four prices').toContainText(/^Read /)
@@ -1124,11 +1134,12 @@ test('the product sheet shows the archive Market, dated, for a card with no save
 })
 
 /* A Market that is not the saved reading's own, by where it came from. The history's figure is dated by
- * its own point: the May points are older than every point the chart draws. */
+ * its own point, by the last day that bucket covers: the May points are older than every point the chart draws. */
 for (const c of [
   { how: 'a live figure that differs from the saved reading', days: ['2026-08-26', '2026-08-29'], marketNow: '2.90', from: { at: '2026-09-04T12:00:00Z', source: 'live' }, fails: false, market: '$2.90', day: 'Sep 4, 2026' },
-  { how: 'the history figure, when the server sends no Market', days: ['2026-05-01', '2026-05-20'], marketNow: null, from: null, fails: false, market: '$11.00', day: 'May 20, 2026' },
-  { how: 'the history figure, when the price read fails', days: ['2026-08-26', '2026-08-29'], marketNow: null, from: null, fails: true, market: '$11.00', day: 'Aug 29, 2026' },
+  { how: 'the history figure, when the server sends no Market', days: ['2026-05-01', '2026-05-20'], marketNow: null, from: null, fails: false, market: '$11.00', day: 'May 22, 2026' },
+  { how: 'the history figure, when the price read fails', days: ['2026-08-26', '2026-08-29'], marketNow: null, from: null, fails: true, market: '$11.00', day: 'Aug 31, 2026' },
+  { how: 'the history figure by today at the latest, when its bucket runs past today', days: ['2026-08-26', '2026-09-04'], marketNow: null, from: null, fails: true, market: '$11.00', day: 'Sep 5, 2026' },
 ] as const) {
   test(`the history card dates ${c.how}`, async ({ page }) => {
     await openOver(page, quarterOf(c.days), '2026-08-01T12:00:00Z', c.marketNow, c.from, { fails: c.fails })
@@ -1158,6 +1169,16 @@ for (const size of [SIZES[0], SIZES[2]]) {
     await expect(marketFact(page)).toContainText('$11.00')
     await afterPaint(page)
     expect(await held(), 'the card or its prices moved when the facts landed').toEqual(before)
+    /* Two by two, the next row's label is under the day. */
+    if (size.width < 1100) {
+      await expect(marketDayOf(page)).toHaveText('Sep 1, 2026')
+      const price = await boxOf(marketFact(page).locator('.bn-money'))
+      const day = await boxOf(marketDayOf(page))
+      const next = await boxOf(card(page).locator('.hfloat-facts dt', { hasText: 'Lowest, shipped' }))
+      const toPrice = day.y - (price.y + price.height)
+      const toNext = next.y - (day.y + day.height)
+      expect(toPrice, `the day is ${toPrice}px from its price and ${toNext}px from the next row's label`).toBeLessThan(toNext)
+    }
   })
 }
 
@@ -1172,7 +1193,7 @@ test('the product sheet\'s price grid stays put when a long dated Market sentenc
   await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(productHistory()) }))
   await page.route(/\/pipeline\/price-facts/, async (route) => {
     await held
-    await route.fulfill({ contentType: 'application/json', body: factsBody('2026-09-05T17:20:00Z', '2.90', { at: '2026-08-30T12:00:00Z', source: 'live' }) })
+    await route.fulfill({ contentType: 'application/json', body: factsBody('2026-09-05T17:20:00Z', '2.90', { at: '2026-08-30T12:00:00Z', source: 'live' }, '2026-09-04') })
   })
   await page.goto(PRICING)
   await page.locator('.pricing-row a.pricing-name').first().click()
@@ -1191,6 +1212,19 @@ test('the product sheet\'s price grid stays put when a long dated Market sentenc
   })
   expect(lines, 'the sentence wraps, so the case reaches the second line').toBe(2)
   expect(await gridDrop(), 'the price grid moved when the sentence landed').toBeCloseTo(before, 0)
+
+  /* "Sales through" is one short line, so no line is held empty under it. */
+  const sales = page.locator('.bn-sheet .pricefacts-section[aria-labelledby="pricefacts-sales"]')
+  await expect(sales.locator('.pricefacts-when')).toHaveText('Sales through Sep 4, 2026')
+  const under = await sales.locator('.pricefacts-when').evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return {
+      gap: el.nextElementSibling!.getBoundingClientRect().top - range.getBoundingClientRect().bottom,
+      line: parseFloat(getComputedStyle(el).lineHeight),
+    }
+  })
+  expect(under.gap, 'a blank line stands between "Sales through" and the sales under it').toBeLessThan(under.line)
 })
 
 test('"Last 90 days" draws nothing older than 90 days', async ({ page }) => {
@@ -1198,6 +1232,131 @@ test('"Last 90 days" draws nothing older than 90 days', async ({ page }) => {
   await expect(card(page).locator('.producthistory-spread'), 'the two May buckets are outside the span').toHaveCount(3)
   await expect(card(page).locator('.producthistory-chart')).not.toContainText('May')
 })
+
+/* A range longer than 90 days is cut to 90, so it may never be headed with its own window. */
+for (const own of ['semiannual', 'annual'] as const) {
+  test(`a ${own} range cut to 90 days is never headed with the longer window`, async ({ page }) => {
+    const history = quarterOf(['2026-03-01', '2026-06-10', '2026-07-20', '2026-09-01'])
+    history.ranges = [{ ...history.ranges[0]!, range: own, width_days: 7 }]
+    await openOver(page, history, '2026-09-04T12:00:00Z')
+    await expect(card(page).locator('.producthistory-spread'), 'the March bucket is cut').toHaveCount(3)
+    await expect(card(page).locator('.hfloat-h')).toHaveText('Last 90 days')
+  })
+}
+
+/* An ended history is named to the last day its last bucket covers, which the chart's right edge names too. The
+ * gallery card holds a sale of Aug 27, so the ended histories run past it and are read two months later. */
+const LATER = new Date('2026-11-01T18:00:00Z')
+for (const [what, days, never, says, on, repriced] of [
+  ['that begins ten days ago', ['2026-08-26', '2026-08-29', '2026-09-01'], /90/, /\w/, ON, null],
+  ['that ended two months ago', ['2026-08-10', '2026-08-20', '2026-08-30'], /\blast\b/i, 'Aug 10 to Sep 1, 2026', LATER, null],
+  ['that ended and was priced again since', ['2026-08-10', '2026-08-20', '2026-08-30'], /\blast\b/i, 'Aug 10 to Oct 7, 2026', LATER, { day: '2026-10-07', price: '19.00', right: 'Oct 7, 2026' }],
+] as const) {
+  test(`the heading names the drawn span of a history ${what}`, async ({ page }) => {
+    const asking = repriced === null ? {} : { asking_postings: [askingAt(days[0], '14.00'), askingAt(repriced.day, repriced.price)] }
+    await openOver(page, { ...quarterOf(days), ...asking }, '2026-09-04T12:00:00Z', null, null, { on })
+    await expect(card(page).locator('.producthistory-spread'), 'every point is drawn').toHaveCount(days.length)
+    await expect(card(page).locator('.hfloat-h'), "the heading does not end on the day the chart's right edge names").toContainText(says)
+    await expect(card(page).locator('.hfloat-h'), 'the heading names a span that is not the one drawn').not.toContainText(never)
+    if (repriced === null) return
+    await expect(askingFigure(page), 'the end figure is not the price posted after the last bucket').toHaveText(`$${repriced.price}`)
+    await expect(rightDateOf(page), "the chart's right edge does not name the posting's day").toHaveText(repriced.right)
+    const chart = card(page).locator('.producthistory-chart')
+    const y = await priceScale(chart)
+    expect(Math.abs((await lastAskingHeight(chart)) - y(Number(repriced.price))), 'the asking line does not reach the new price').toBeLessThanOrEqual(1)
+  })
+}
+
+/* With no begin day stated, the history begins at the first day drawn. */
+test('a history with no begin day is headed from its first drawn day, not as 90 days', async ({ page }) => {
+  const history = { ...quarterOf(['2026-11-01', '2026-11-20', '2026-12-18']), history_begins: null }
+  await openOver(page, history, '2026-12-24T12:00:00Z', null, null, { on: new Date('2026-12-25T18:00:00Z') })
+  await expect(card(page).locator('.producthistory-spread'), 'every point is drawn').toHaveCount(3)
+  await expect(card(page).locator('.hfloat-h'), 'the heading does not count from Nov 1').toHaveText('Last 54 days')
+})
+
+test('a saved reading older than the chart is dated, or gives way to the newer figure', async ({ page }) => {
+  await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-08-01T12:00:00Z', '2.72', { at: '2026-08-01T12:00:00Z', source: 'live' })
+  await expect(marketFact(page), 'Market is an old figure with no day, and the chart ends on another').toContainText(/Aug 1, 2026|\$11\.00/)
+})
+
+/* The window starts on Jun 7. A bucket that ends before it is named by its last day. One that runs into it is
+ * named by its first, so a card that says it has nothing in 90 days gives no day inside them. */
+for (const c of [
+  { what: 'the last day of its bucket', last: '2026-05-20', day: 'May 22, 2026' },
+  { what: 'no day inside those 90 days', last: '2026-06-05', day: 'Jun 5, 2026' },
+]) {
+  test(`a history whose last price is older than 90 days keeps the asking line, and gives ${c.what}`, async ({ page }) => {
+    await openOver(page, { ...quarterOf(['2026-04-01', c.last]), asking_postings: payloadWithAsking().asking_postings }, '2026-09-04T12:00:00Z')
+    await expect(card(page).locator('.hfloat-legend'), 'the legend names his asking line').toContainText('Your price')
+    await expect(card(page).locator('[data-float="asking"]'), 'the asking line the legend names is not drawn').toHaveCount(1)
+    const words = card(page).locator('.hfloat-chart .hfloat-none')
+    await expect(words, 'the card does not say its window holds no price').toContainText('No price history in the last 90 days.')
+    await expect(words, 'the card does not give the day of the newest price').toContainText(`The newest price in the history is from ${c.day}.`)
+    await expect(marketDayOf(page), 'Market is dated another day than the words give').toHaveText(c.day)
+  })
+}
+
+test('a card whose month holds no price draws the range that has one, and never says there is none', async ({ page }) => {
+  /* A live read: month and annual, no quarter and no stated width. */
+  const at = (day: string, market: string | null) =>
+    market === null ? { at: day, market: null, quantity: 0, low: null, high: null } : { at: day, market, quantity: 1, low: '1.00', high: '30.00' }
+  const range = (name: string, points: ReturnType<typeof at>[], latest: string | null) =>
+    ({ range: name, width_days: null, buckets: points.length, from: points[0]!.at, to: points[points.length - 1]!.at, latest_market: latest, points })
+  const history: ProductHistoryPayload = {
+    ...productHistory(),
+    source: 'live',
+    history_begins: '2026-06-20',
+    ranges: [
+      range('month', [at('2026-08-30', null), at('2026-08-31', null), at('2026-09-01', null)], null),
+      range('annual', [at('2026-06-20', '10.00'), at('2026-06-27', '11.00')], '11.00'),
+    ],
+  }
+  await openOver(page, history, '2026-09-04T12:00:00Z')
+  await expect(card(page).locator('.producthistory-spread'), 'the range with prices is not drawn').toHaveCount(2)
+  await expect(card(page), 'the card says there is no price history, and there is').not.toContainText('No price history')
+})
+
+/* A window too short for the card caps the chart. Its price labels stay apart, or the card says why it drew none. */
+for (const width of [1440, 820]) {
+  test(`at ${width} wide a short window draws a chart that can be read, or says why it is gone`, async ({ page }) => {
+    await page.clock.setFixedTime(ON)
+    await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payloadWithAsking()) }))
+    await setViewport(page, { width, height: 900 })
+    await page.goto(GALLERY)
+    await expect(page.locator('[data-kit-section="history-float"]')).toBeVisible()
+    const unread: string[] = []
+    let capped = 0
+    for (let height = 760; height >= 420; height -= 20) {
+      await setViewport(page, { width, height })
+      await placeRow(page, Math.round(height / 2) - 20)
+      await openByFocus(page)
+      await expect(card(page)).toHaveAttribute('data-state', 'ready')
+      await afterPaint(page)
+      const seen = await card(page).evaluate((el) => {
+        const chart = el.querySelector<HTMLElement>('.hfloat-chart')
+        const shown = chart !== null && chart.offsetHeight > 0
+        const ticks = [...el.querySelectorAll('.producthistory-tick-price')].map((t) => t.getBoundingClientRect()).sort((a, b) => a.top - b.top)
+        return {
+          capped: (el as HTMLElement).style.maxHeight !== '',
+          shown,
+          overlap: shown && ticks.some((t, i) => i > 0 && t.top < ticks[i - 1]!.bottom - 1),
+          words: (el as HTMLElement).innerText,
+        }
+      })
+      if (seen.capped) capped += 1
+      if (seen.overlap) unread.push(`${height}: the price labels print over each other`)
+      if (!seen.shown && !(/chart/i.test(seen.words) && /window|screen|room|space|taller|short|fit/i.test(seen.words))) {
+        unread.push(`${height}: the chart is gone and nothing says why`)
+      }
+      await page.keyboard.press('Escape')
+      await expect(card(page)).toHaveCount(0)
+      await priceOf(page, 1).blur()
+    }
+    expect(capped, 'no window in the sweep capped the card').toBeGreaterThan(0)
+    expect(unread, unread.join('; ')).toEqual([])
+  })
+}
 
 test('the card draws the market line on the scale of its price axis', async ({ page }) => {
   await openOver(page, quarterOf(['2026-08-26', '2026-08-29']), '2026-09-04T12:00:00Z')
@@ -1207,6 +1366,15 @@ test('the card draws the market line on the scale of its price axis', async ({ p
   expect(drawn).toHaveLength(2)
   expect(Math.abs(drawn[0]!.y - y(10)), 'the $10 point sits at $10 on the axis').toBeLessThanOrEqual(1)
   expect(Math.abs(drawn[1]!.y - y(11)), 'the $11 point sits at $11 on the axis').toBeLessThanOrEqual(1)
+})
+
+test('an asking price replaced before the chart does not stretch the price axis', async ({ page }) => {
+  const posting = (at: string, price: string): AskingPosting => ({ at: Date.parse(at) / 1000, price, source: 'emit', replaced: null })
+  /* The $500 price was replaced before the first bucket, so the step never draws it. */
+  const asking = [posting('2026-05-01T12:00:00Z', '500.00'), posting('2026-06-01T12:00:00Z', '14.00')]
+  await openOver(page, { ...quarterOf(['2026-08-26', '2026-08-29']), asking_postings: asking }, '2026-09-04T12:00:00Z')
+  await expect(card(page).locator('[data-float="asking"]'), 'the price in force is drawn').toHaveCount(1)
+  await expect(card(page).locator('.producthistory-tick-price').last(), 'the price axis reaches a price nothing draws').toHaveText('$30.00')
 })
 
 /* ---- `#/pricing`: WHAT THE CARD SAYS ABOUT ITS RANGE AND ITS FAILED READS ----
@@ -1367,16 +1535,136 @@ test.describe('#/pricing card words', () => {
     }
   }
 
-  test('a card with no history at all is not said to be unread', async ({ page }) => {
+  for (const sales of ['read', 'refused'] as const) {
+    test(`a card with no history at all, its sales ${sales}, is not said to be unread, and a failed read is never no sales`, async ({ page }) => {
+      if (sales === 'refused') await page.route(/\/orders$/, (route) => route.fulfill(refuse))
+      await page.route(HISTORY, (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...productHistory(), source: 'live', history_begins: null, never_sold: true, ranges: [] }) }),
+      )
+      await page.goto(PRICING)
+      await expect(page.locator('.pricing-row')).toHaveCount(2)
+      await listPrice(page, 0).click()
+      await expect(card(page)).toHaveAttribute('data-state', 'ready')
+      const box = card(page).locator('.hfloat-chart')
+      if (sales === 'read') {
+        await expect(box).toContainText(/no sales/i)
+      } else {
+        await expect(card(page), 'the failed sales read is not said').toContainText(SALES_UNREAD)
+        await expect(card(page), 'a failed sales read is told as no sales').not.toContainText(/no sales/i)
+      }
+      await expect(box, 'the history was read and is empty, and the card says it has not been read').not.toContainText(/has been read|not (been )?read/i)
+    })
+  }
+
+  test('a history the demo does not hold is headed as not in the demo, never as a failed read', async ({ page }) => {
     await page.route(HISTORY, (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...productHistory(), source: 'live', history_begins: null, never_sold: true, ranges: [] }) }),
+      route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'demo_not_recorded', message: 'Not in this demo.' } }) }),
     )
     await page.goto(PRICING)
     await expect(page.locator('.pricing-row')).toHaveCount(2)
     await listPrice(page, 0).click()
     await expect(card(page)).toHaveAttribute('data-state', 'ready')
     const box = card(page).locator('.hfloat-chart')
-    await expect(box).toContainText(/\w/)
-    await expect(box, 'the history was read and is empty, and the card says it has not been read').not.toContainText(/has been read|not (been )?read/i)
+    await expect.poll(() => box.innerText(), { message: 'the card does not say the history is not in the demo' }).toMatch(/not in this demo/i)
+    expect(await box.innerText(), 'the demo heads a history it does not hold as a failed read').not.toMatch(/could not be read/i)
   })
+})
+
+/* ---- the two figures at the chart's right edge: his asking price and the suggestion ----
+ *
+ * On `#/pricing`, where the suggestion is the row's own market price, so a case states both figures. */
+const askingAt = (day: string, price: string): AskingPosting => ({ at: Date.parse(`${day}T12:00:00Z`) / 1000, price, source: 'emit', replaced: null })
+
+/** Four weekly buckets whose price axis runs from `low` to `high`. */
+function weeklyOf(low: string, high: string, asking: string): ProductHistoryPayload {
+  const days = ['2026-08-03', '2026-08-10', '2026-08-17', '2026-08-24']
+  const points = days.map((at) => ({ at, market: low, quantity: 1, low, high }))
+  return {
+    ...productHistory(),
+    history_begins: days[0]!,
+    ranges: [{ range: 'quarter', width_days: 7, buckets: days.length, from: days[0]!, to: days[days.length - 1]!, latest_market: low, points }],
+    asking_postings: [askingAt(days[0]!, asking)],
+  }
+}
+
+/* No price inside the 90 days. The two earlier postings widen the axis, so $5.07 and $4.66 are near on it. */
+const emptyWindow: ProductHistoryPayload = {
+  ...quarterOf(['2026-04-01', '2026-05-20']),
+  asking_postings: [askingAt('2026-06-10', '2.00'), askingAt('2026-06-20', '5.95'), askingAt('2026-08-03', '5.07')],
+}
+
+/** `soldAt` sells one copy of the card at $6.00 then. */
+async function openPriced(page: Page, history: ProductHistoryPayload, suggestion: string, size: (typeof SIZES)[number], { on = ON, soldAt }: { on?: Date; soldAt?: string } = {}): Promise<Locator> {
+  await page.clock.setFixedTime(on)
+  await setViewport(page, size)
+  await seedPopulatedPricing(page, 0, undefined, [], {}, { '8608859': suggestion })
+  if (soldAt !== undefined) {
+    const sale = order({ placed_at: soldAt, lines: [{ ...line().line, sku: '8608859', unit_price: '6.00' }] })
+    await page.route(/\/orders$/, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(payloadOf([sale], [])) }))
+  }
+  await page.route(HISTORY, (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify(history) }))
+  await page.route(/\/pipeline\/price-facts/, (route) => route.fulfill({ contentType: 'application/json', body: factsBody(null, null, null) }))
+  await page.goto(PRICING)
+  await expect(page.locator('.pricing-row')).toHaveCount(2)
+  await settleMotion(page)
+  await page.locator('.pricing-row', { hasText: 'Articuno' }).getByRole('textbox', { name: /^Price for / }).click()
+  await expect(card(page)).toHaveAttribute('data-state', 'ready')
+  const chart = card(page).locator('.producthistory-chart')
+  await expect(chart.locator('[data-float="suggestion"]'), 'the suggestion is drawn').toHaveCount(1)
+  await settleMotion(page)
+  return chart
+}
+
+for (const size of [SIZES[0], SIZES[2]]) {
+  for (const c of [
+    { what: 'in a window with no price', history: emptyWindow, price: '5.07', suggestion: '4.66' },
+    { what: 'on a weekly card', history: weeklyOf('0.20', '3.00', '0.39'), price: '0.39', suggestion: '0.50' },
+    { what: 'at the top of the plot', history: weeklyOf('1.00', '5.00', '5.00'), price: '5.00', suggestion: '4.90' },
+    { what: 'at the foot of the plot', history: weeklyOf('1.00', '9.00', '1.00'), price: '1.00', suggestion: '1.10' },
+  ]) {
+    test(`two near end figures ${c.what} stand apart and inside the drawing, at ${size.width}`, async ({ page }) => {
+      const chart = await openPriced(page, c.history, c.suggestion, size)
+      const figures = chart.locator('text.producthistory-tick-end')
+      await expect(figures, 'two figures are drawn').toHaveText([`$${c.price}`, `$${c.suggestion}`])
+      const drawing = await boxOf(chart)
+      const boxes = [await boxOf(figures.nth(0)), await boxOf(figures.nth(1))]
+      expect(meets(boxes[0]!, boxes[1]!), `the two figures touch: ${JSON.stringify(boxes)}`).toBe(false)
+      for (const b of boxes) {
+        /* One px for the font's own rounding. */
+        expect(b.y, `a figure starts above the drawing: ${JSON.stringify({ b, drawing })}`).toBeGreaterThanOrEqual(drawing.y - 1)
+        expect(b.y + b.height, `a figure ends under the drawing: ${JSON.stringify({ b, drawing })}`).toBeLessThanOrEqual(drawing.y + drawing.height + 1)
+      }
+      /* Only the figures part: the line and the dot keep their prices' heights. */
+      const y = await priceScale(chart)
+      const dot = Number(await chart.locator('[data-float="suggestion"]').getAttribute('cy'))
+      expect(Math.abs(dot - y(Number(c.suggestion))), 'the dot left its price').toBeLessThanOrEqual(1)
+      expect(Math.abs((await lastAskingHeight(chart)) - y(Number(c.price))), 'the asking line left its price').toBeLessThanOrEqual(1)
+    })
+  }
+}
+
+test('two end figures that print the same are one', async ({ page }) => {
+  const chart = await openPriced(page, weeklyOf('1.00', '9.00', '4.66'), '4.66', SIZES[0])
+  await expect(chart.locator('[data-float="asking"]'), 'the asking line is drawn').toHaveCount(1)
+  await expect(chart.locator('text.producthistory-tick-end')).toHaveText(['$4.66'])
+})
+
+/* 9 pm in Chicago on Sep 5 is already Sep 6 in UTC, where the window of an empty chart ends with Sep 5. */
+const THIS_EVENING = new Date('2026-09-06T02:00:00Z')
+
+test('a window with no price draws a price posted this evening', async ({ page }) => {
+  const evening = { ...askingAt('2026-09-05', '19.00'), at: Date.parse('2026-09-06T01:00:00Z') / 1000 }
+  const history = { ...emptyWindow, asking_postings: [askingAt('2026-08-03', '14.00'), evening] }
+  await openPriced(page, history, '4.66', SIZES[0], { on: THIS_EVENING })
+  await expect(askingFigure(page), "the end figure is not this evening's price").toHaveText('$19.00')
+})
+
+test('a window with no price keeps the whole mark of a sale from this evening', async ({ page }) => {
+  const chart = await openPriced(page, emptyWindow, '4.66', SIZES[0], { on: THIS_EVENING, soldAt: '2026-09-06T01:30:00+00:00' })
+  const mark = chart.locator('path.producthistory-fill-mark')
+  await expect(mark, 'the sale is drawn').toHaveCount(1)
+  /* A price guide runs the plot's whole width. One px for the mark's outline. */
+  const plot = await boxOf(chart.locator('line.producthistory-guide').first())
+  const sale = await boxOf(mark)
+  expect(sale.x + sale.width, 'the sale mark passes the right side of the plot').toBeLessThanOrEqual(plot.x + plot.width + 1)
 })
