@@ -3420,6 +3420,7 @@ function OrderPickPane({
       <CardPane
         row={row}
         game={gameWord(row.card)}
+        printing={currentRow.take.printing ?? null}
         /* BOTH CHIPS END THE FACTS ROW (D313): the For chip, then the pick chip LAST. The pick chip ends the
            row, and it holds its widest state through the invisible reserve below, so no blank gap opens beside it. */
         postChips={

@@ -357,15 +357,7 @@ def clear_pidfile(child: Child, root: Path = REPO_ROOT) -> None:
         _pid_path(child, root).unlink()
 
 
-def _command_of(pid: int) -> str:
-    try:
-        out = subprocess.run(
-            ["ps", "-p", str(pid), "-o", "command="],
-            capture_output=True, text=True, timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return out.stdout.strip()
+_command_of = store_files.command_line
 
 
 def _needle(argv: List[str]) -> str:

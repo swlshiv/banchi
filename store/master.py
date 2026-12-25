@@ -2172,10 +2172,10 @@ class Inventory:
         come to hold another card (a mid-box delete, an undo then a capture, a reused box
         number), and `cid` is the one id that follows the card (D172). Call it inside the
         write's own lock, before the state refusals, so a stale screen is told the card
-        changed. `or_left` is for the two undos, the move's and the capture's: there a move's
-        tombstone (`moved:<cid>`) also names the card that left it, and the capture undo
-        refuses it as moved. Every other write wants the `cid` on record, so a screen that
-        drew the card before it moved is told the card changed.
+        changed. `or_left` is for the two undos, the move's and the capture's, and for the move of
+        ticked cards: there a move's tombstone (`moved:<cid>`) also names the card that left it,
+        and all but the move's undo refuse it as moved. Every other write wants the `cid` on
+        record, so a screen that drew the card before it moved is told the card changed.
 
         Raises `CidRequired`, `NoCardThere`, `CardUnnamed` or `CardChanged`.
         """
@@ -2194,12 +2194,12 @@ class Inventory:
             raise CardChanged(box, index)
         return card
 
-    def aimed_cards(self, box, indices: Sequence[int], cids) -> List[Card]:
+    def aimed_cards(self, box, indices: Sequence[int], cids, *, or_left: bool = False) -> List[Card]:
         """`aimed_card` for a list of positions: `cids` holds one `cid` per index, in the
         same order. Every one must hold, so a refusal writes nothing."""
         if not isinstance(cids, list) or len(cids) != len(indices):
             raise CidRequired(box)
-        return [self.aimed_card(box, index, cid) for index, cid in zip(indices, cids)]
+        return [self.aimed_card(box, index, cid, or_left=or_left) for index, cid in zip(indices, cids)]
 
     # ------------------------------------------------------------ the order key (D294)
 

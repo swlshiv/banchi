@@ -155,6 +155,7 @@ whole repo:
 
 - **Name the rendering component and the state that selects it.**
   Run `make orient ARGS=app/src/Orders.tsx --name CopyMapView` before the brief. It prints which component draws it.
+  **NOT MECHANIZED:** a machine cannot tell that a brief names the wrong component.
 - **Never ask an agent to rebuild a state it has left.** Capture a "before" image before the edit, or not at all.
   A "before" image taken afterwards is the orchestrator's job, in a separate clean checkout.
   The shared layer's guard refuses a bare stash. **NOT MECHANIZED:** a machine cannot tell that a sentence requires undoing work.

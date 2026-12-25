@@ -35,6 +35,7 @@ from cli import cmd_emit, cmd_reconcile, cmd_reprice, resolve, runs
 from identify import cost, prompt
 from pipeline import corpus, join, livecheck, merge, pricing, routing, selection, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
+from store import db as store_db
 from store import files, master
 # `readings` above is already `pipeline.readings` — the walk. This is the store-side
 # table module (`KIND_RUN`/`KIND_LIVE`), aliased for the same reason.
@@ -1914,6 +1915,33 @@ def check_live_reconcile(checks: Checks) -> None:
         )
 
         said = command(checks, "reconcile", "--live", str(live_path), "--write")
+        # The screen says how old the reading is after a reload, so the route's answer carries it.
+        upload = {"name": live_path.name, "content": live_path.read_text("utf-8")}
+        answered = pipeline_routes.do_reconcile_live({"export": upload})
+        checks.ok(
+            bool(answered.get("live_read_at")),
+            "a preview over a store already checked answers with when it was checked (`live_read_at`)",
+            f"keys={sorted(answered)}",
+        )
+        # A store checked before the time was recorded has listings with their own stamps and no check time.
+        conn = store_db.connect(files.inventory_dir())
+        try:
+            recorded = store_db.live_checked_at(conn)
+            with conn:
+                conn.execute("DELETE FROM meta WHERE key = ?", (store_db.LIVE_CHECKED_AT,))
+            checks.ok(
+                any(e.first_seen_live and e.live_as_of for e in Store().read().inventory.listings.values()),
+                "(precondition) a listing seen live holds a stamp of its own",
+            )
+            unrecorded = pipeline_routes.do_reconcile_live({"export": upload})
+            checks.equal(
+                unrecorded.get("live_read_at"), None,
+                "with no check on record no time is answered: a listing's stamp is not a check",
+            )
+            with conn:
+                store_db.set_live_checked_at(conn, recorded)
+        finally:
+            conn.close()
         after = Store().read().inventory.listings
         checks.equal(
             after[ARTICUNO_SKU].live,
@@ -1967,7 +1995,12 @@ def check_live_reconcile(checks: Checks) -> None:
             "than the file's — and promises no correction",
             preview,
         )
-        command(checks, "reconcile", "--live", str(older_path), "--write")
+        wrote_older = command(checks, "reconcile", "--live", str(older_path), "--write", "--json")
+        _, counts = pipeline_routes._split_counts(wrote_older)
+        checks.equal(
+            (counts or {}).get("kept"), len(older_rows),
+            "the write's counts name the listings it kept, so the screen does not say the store matches",
+        )
         checks.equal(
             {sku: entry.live for sku, entry in Store().read().inventory.listings.items()},
             {sku: entry.live for sku, entry in after.items()},
@@ -1983,6 +2016,24 @@ def check_live_reconcile(checks: Checks) -> None:
             "store took later",
         )
         checks.ok("0 listing(s) kept" in written, "and nothing was kept that time", written)
+        # A SKU published a moment ago is held back from the write (D273), and the counts name it too.
+        receipt = files.inventory_dir() / "markdowns" / "just-published"
+        receipt.mkdir(parents=True)
+        tcgcsv.write_csv(
+            receipt / cmd_reprice.IMPORT,
+            (tcgcsv.SKU_COLUMN, tcgcsv.PRICE_COLUMN),
+            [{tcgcsv.SKU_COLUMN: ARTICUNO_SKU, tcgcsv.PRICE_COLUMN: "1.00"}],
+        )
+        (receipt / "push.json").write_text(
+            json.dumps({"published_at": datetime.now(timezone.utc).isoformat()}), encoding="utf-8"
+        )
+        wrote_held = command(checks, "reconcile", "--live", str(older_path), "--write", "--json")
+        _, counts = pipeline_routes._split_counts(wrote_held)
+        checks.equal(
+            (counts or {}).get("held"), 1,
+            "the write's counts name the listing held back as published too recently",
+        )
+        shutil.rmtree(receipt)
         checks.ok(
             "unexplained" in said and DUNSPARCE_SKU in said,
             "and it is REPORTED by SKU rather than counted (D59's rule): a copy that quietly "
@@ -2865,6 +2916,59 @@ def check_unsent_listing_sells_out(checks: Checks) -> None:
 # ------------------------------------------------------------------------------------ run
 
 
+def check_run_names_the_boxes_its_cards_stand_in(checks: Checks) -> None:
+    """A run with no scope box says where its cards stand now, found by cid.
+
+    INTERFACE ASSUMED: one box fills `box` and `box_name`, and several boxes leave `box` null and count
+    themselves in `boxes` (`app/tests/run-panel.spec.ts` mocks the same name).
+    """
+    checks.note("")
+    checks.note("RUN BOXES — a run with no scope box names them off its own cards")
+    with isolated_home():
+        for box, name in ((3, "RB Epics"), (7, "Rares")):
+            capture_server.do_create_box({"box": box, "name": name})
+
+        def run_over(*boxes: int) -> dict:
+            made = runs.create("store")
+            sent = {}
+            with Store().write() as snapshot:
+                for number, box in enumerate(boxes):
+                    tag = f"{made.directory.name}-{number}"
+                    card, _ = snapshot.inventory.allocate_capture(box, capture_id=tag, cid=fake_cid(tag))
+                    # The send named a place the card does not stand at, so only the cid finds it.
+                    sent[f"1/{number + 1}"] = {"cid": card.cid, "capture_id": card.capture_id, "photo": ""}
+            made.set(submitted=sorted(sent), sent_cards=sent)
+            return pipeline_routes._summary(made.directory)
+
+        one = run_over(3, 3)
+        checks.equal((one["box"], one["box_name"]), (3, "RB Epics"), "cards all in one box: the run is named by it")
+        several = run_over(3, 7)
+        checks.equal((several["box"], several.get("boxes")), (None, 2), "cards in two boxes: a count, and no one box")
+        none = run_over()
+        checks.equal((none["box"], none.get("boxes") or 0), (None, 0), "control: no card found, no box and no count")
+
+
+def check_reused_pid_is_not_a_run(checks: Checks) -> None:
+    """The orphan arm of `_live_pid`: a marker whose pid now belongs to another program is not this run."""
+    checks.note("")
+    checks.note("REUSED PID — a marker pid held by another program does not read as identifying")
+    with isolated_home():
+        waits = "import sys; sys.stdin.read()"
+        for label, own, live in (
+            ("a marker pid held by another program is not a live run", False, False),
+            ("control: a marker pid held by this run's own child is live", True, True),
+        ):
+            made = runs.create("box3")
+            extra = [str(pipeline_routes.BANCHI), "identify", "--run-dir", str(made.directory)] if own else []
+            other = subprocess.Popen([sys.executable, "-c", waits, *extra], stdin=subprocess.PIPE)
+            try:
+                (made.directory / pipeline_routes.PID_FILE).write_text(f"{other.pid}\n")
+                checks.equal(pipeline_routes._live_pid(made.directory), other.pid if live else None, label)
+            finally:
+                other.kill()
+                other.wait()
+
+
 def check_pipeline_routes(checks: Checks) -> None:
     """The pipeline seam — and every refusal that stands between a screen and an invoice.
 
@@ -3137,6 +3241,13 @@ def check_pipeline_routes(checks: Checks) -> None:
                 "derivation `cli/cmd_identify.py` also uses — it was two implementations held "
                 "together by a comment in each pointing at the other",
             )
+            # THE QUOTE NAMES ITS CARDS, and the press sends that list, so a later photograph is never bought.
+            quoted = single.get("keys") or []
+            checks.equal(
+                sorted(quoted),
+                ["3/1", "3/2"],
+                "QUOTE KEYS: the preflight names the position keys of the cards it counted",
+            )
             checks.equal(
                 single["sentence"],
                 "box 3",
@@ -3204,6 +3315,19 @@ def check_pipeline_routes(checks: Checks) -> None:
                 "a photograph sitting in box7's directory whose SIDECAR says box 3 is found by "
                 "a box-3 selection — the directory name is a convention and the sidecar is the "
                 "claim, and no narrower scan root can see this",
+            )
+            filed = json.loads(body).get("keys") or []
+            checks.equal(
+                (len(filed), "3/9" in filed),
+                (3, True),
+                "QUOTE KEYS: and the quote names that card by the key its sidecar gives, from the resolved captures",
+            )
+            # 3/9 is the card photographed after the first quote of box 3: the quoted list does not buy it.
+            status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"keys": quoted or ["3/1"]})
+            checks.equal(
+                (len(quoted), status, json.loads(body)["total"]["cards"]),
+                (2, 200, 2),
+                "QUOTE KEYS: the earlier quote's keys still name its own two cards, not the later photograph",
             )
             status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 7})
             checks.equal(
@@ -3337,15 +3461,22 @@ def check_pipeline_routes(checks: Checks) -> None:
             # selections in one drawer were refused for no reason at all.
             live = runs.create("box3")
             live.set(scope={"box": 3, "whole_box": True, "cards": None})
-            (live.directory / "running.pid").write_text(f"{os.getpid()}\n")
-            status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 3})
-            checks.equal(
-                (status, json.loads(body)["claimed"]),
-                (200, None),
-                "a live run that has CLAIMED NOTHING no longer withholds the confirm over its "
-                "own drawer. It has nothing in flight to be double-billed for, and the guard "
-                "that refused this could not see a run over two drawers at all",
-            )
+            with cli_identify._other_process(live.directory) as reading:
+                (live.directory / "running.pid").write_text(f"{reading.pid}\n")
+                status, body, _ = request(port, "GET", f"/pipeline/runs/{live.directory.name}")
+                checks.equal(
+                    (status, json.loads(body)["live"]),
+                    (200, True),
+                    "the posed run reads as live before the preflight is asked over its drawer",
+                )
+                status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 3})
+                checks.equal(
+                    (status, json.loads(body)["claimed"]),
+                    (200, None),
+                    "a live run that has CLAIMED NOTHING no longer withholds the confirm over its "
+                    "own drawer. It has nothing in flight to be double-billed for, and the guard "
+                    "that refused this could not see a run over two drawers at all",
+                )
             with Store().write() as claiming:
                 held, conflicts = claiming.submissions.claim_or_refuse(
                     {"3/1": "a" * 64}, claiming.cache
@@ -3369,16 +3500,16 @@ def check_pipeline_routes(checks: Checks) -> None:
             status, body, _ = request(port, "POST", "/pipeline/waiting", payload={"box": 3})
             waiting = json.loads(body)
             checks.equal(
-                (status, "3/1" in waiting["keys"], waiting["claimed"], len(waiting["keys"]) > 0),
-                (200, False, 1, True),
-                "POST /pipeline/waiting leaves out the card a live run has claimed, and says it did "
-                "— so Review's strip never offers to buy what is already being paid for",
+                (status, "3/1" in waiting["keys"], waiting["claimed"], len(waiting["keys"]) > 0, waiting.get("held")),
+                (200, False, 1, True, ["3/1"]),
+                "POST /pipeline/waiting leaves out the card a live run has claimed, and names it apart in `held` "
+                "— so Review's strip never offers to buy what is already being paid for, and can still say it waits",
             )
             status, body, _ = request(port, "POST", "/pipeline/waiting", payload={"box": 7})
             checks.equal(
-                (status, json.loads(body)["claimed"]),
-                (200, 0),
-                "and it claims nothing held over a drawer nobody is paying to read",
+                (status, json.loads(body)["claimed"], "held" in json.loads(body)),
+                (200, 0, False),
+                "and it claims nothing held over a drawer nobody is paying to read, and sends no `held`",
             )
             status, body, _ = request(port, "POST", "/pipeline/preflight", payload={"box": 7})
             checks.equal(
@@ -3432,8 +3563,9 @@ def check_pipeline_routes(checks: Checks) -> None:
             # call that waits for exit while LEAVING the zombie — is absent on macOS, and the
             # pipe-EOF approximation races the kernel: fds close in exit_files() before
             # exit_notify() marks the task reapable, so the assertion would flake at every
-            # turn end. `os.getpid()` in the marker is the STRONGER lie anyway — not a pid
-            # that is merely unreaped, but one that is unambiguously alive. That
+            # turn end. A second live process in the marker, whose command line names the run, is
+            # the STRONGER lie anyway — not a pid that is merely unreaped, but one that is
+            # unambiguously alive and passes for the run's own child. That
             # `os.kill(<zombie>, 0)` succeeds is a fact about Darwin, measured by hand.
             #
             # OBSERVED FAILING FIRST, AND EACH ONE THROUGH THE ASSERTION THAT OWNS IT. Seven
@@ -3470,6 +3602,7 @@ def check_pipeline_routes(checks: Checks) -> None:
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             )
             held = None
+            stale = None
             try:
                 checks.equal(
                     child.stdout.read(1),
@@ -3487,7 +3620,9 @@ def check_pipeline_routes(checks: Checks) -> None:
                     # table here.
                     collected=True,
                 )
-                (held.directory / "running.pid").write_text(f"{os.getpid()}\n")
+                # A second process that passes for this run's child stands in the marker.
+                stale = cli_identify._other_process(held.directory)
+                (held.directory / "running.pid").write_text(f"{stale.__enter__().pid}\n")
                 pipeline_routes._remember_child(held.directory, child)
 
                 status, body, _ = request(
@@ -3526,7 +3661,7 @@ def check_pipeline_routes(checks: Checks) -> None:
                     (payload["live"], payload["pid"], payload["phase"]),
                     (False, None, "join"),
                     "THE CASE THAT WAS THE BUG: the child is gone and `running.pid` still "
-                    "names a pid signal 0 accepts — this test's own — and the run is NOT "
+                    "names a live process that passes for the run's child, and the run is NOT "
                     "live. Signal 0 answers yes to a zombie exactly as it answers yes here, "
                     "which is how a finished run said `Running 8m` until something else in "
                     "the process happened to construct a Popen and reap it by accident",
@@ -3560,6 +3695,8 @@ def check_pipeline_routes(checks: Checks) -> None:
                 if child.poll() is None:
                     child.kill()          # last resort, and only ever at a handle we own
                 child.wait(timeout=5)
+                if stale is not None:
+                    stale.__exit__(None, None, None)
                 if held is not None:
                     with pipeline_routes._CHILDREN_LOCK:
                         pipeline_routes._CHILDREN.pop(
@@ -3619,19 +3756,19 @@ def check_pipeline_routes(checks: Checks) -> None:
             orphan.set(capture_dir=str(box_dir), scope={"box": 3, "whole_box": True},
                        collected=True)
             orphan.write_identifications({"prompt_fingerprint": "x", "cards": {}})
-            (orphan.directory / "running.pid").write_text(f"{os.getpid()}\n")
-            status, body, _ = request(port, "GET", f"/pipeline/runs/{orphan.directory.name}")
-            payload = json.loads(body)
-            checks.equal(
-                (payload["live"], payload["phase"]),
-                (False, "join"),
-                "a run THIS SERVER DID NOT START — an orphan across a restart — is judged by "
-                "the marker AND by the run's own record: the pid is alive by construction, "
-                "and a run that has already written identifications.json has finished the "
-                "step this liveness is about, so whatever holds that pid now it is not this "
-                "run's identify. The floor is that file and not `collected`, which stays true "
-                "through the whole tail after it",
-            )
+            with cli_identify._other_process(orphan.directory) as running:
+                (orphan.directory / "running.pid").write_text(f"{running.pid}\n")
+                status, body, _ = request(port, "GET", f"/pipeline/runs/{orphan.directory.name}")
+                payload = json.loads(body)
+                checks.equal(
+                    (payload["live"], payload["phase"]),
+                    (False, "join"),
+                    "a run THIS SERVER DID NOT START — an orphan across a restart — is judged by "
+                    "the marker AND by the run's own record: the pid is alive and passes for the "
+                    "run's child, and a run that has already written identifications.json has "
+                    "finished the step this liveness is about. The floor is that file and not "
+                    "`collected`, which stays true through the whole tail after it",
+                )
             shutil.rmtree(orphan.directory)
 
             # ------------------------------------------ what the run cost, and whose figure
@@ -6142,9 +6279,9 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
         priced_before("a listing")
         answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "join", {})
         checks.equal(
-            (answer["ok"], answer["console"].strip()),
-            (False, "Typed prices are missing. See Pricing."),
-            "a join from Runs stopped by the lost file says one short line with no file name",
+            (answer["ok"], answer["console"].strip(), answer.get("sentence")),
+            (False, "Typed prices are missing. See Pricing.", "Typed prices are missing. See Pricing."),
+            "a join from Runs stopped by the lost file says one short line with no file name, and sends it as the screen's sentence",
         )
 
     # WHAT THE RUN PANEL SAYS of a file that cannot be read and of one setting that cannot be used.
@@ -6162,8 +6299,8 @@ def _lost_prices_routes(checks: Checks, priced_before, banchi) -> None:
             files.prices_path().write_bytes(data)
             answer = pipeline_routes.do_pipeline_step(run_dir.directory.name, "join", {})
             checks.equal(
-                (answer["ok"], answer["console"].strip()), (False, line),
-                f"a join from Runs over {label} says one short line, with no file name and no traceback",
+                (answer["ok"], answer["console"].strip(), answer.get("sentence")), (False, line, line),
+                f"a join from Runs over {label} says one short line, with no file name and no traceback, and sends it as the screen's sentence",
             )
             checks.ok(len(line) < 60, f"the Runs line for {label} is under 60 characters")
 
@@ -6417,6 +6554,8 @@ CHECKS = (
     check_a_lost_prices_file_releases_no_held_card,
     check_prices_from_today_names_another_refresh,
     check_pipeline_routes,
+    check_run_names_the_boxes_its_cards_stand_in,
+    check_reused_pid_is_not_a_run,
     check_emit_claim_decides,
     check_emit_unpriced_left_out,
     check_send_matrix,
