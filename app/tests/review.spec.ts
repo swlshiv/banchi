@@ -2548,6 +2548,11 @@ for (const size of [
       await dialog.getByRole('button', { name: /Given away/ }).click({ trial: true, timeout: 3000 })
     }
     await everyStackHidesNothingItNeedNot(page, dialog)
+    /* At this width the window has room beside the dialog, so three toasts cover none of it. */
+    if (size.width === 1180) {
+      for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+      expect.soft(await covered(page, [['the dialog', dialog]]), 'standing toasts cover the dialog with room free beside it').toEqual([])
+    }
   })
 }
 

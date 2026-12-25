@@ -12717,8 +12717,9 @@ for (const panel of ['Move', 'Retire'] as const) {
   }
 }
 
+/* At these sizes the window has no 250 px free beside the dialog, so the stack stands over it. */
 for (const size of [
-  { width: 1180, height: 820 },
+  { width: 1024, height: 768 },
   { width: 820, height: 800 },
 ]) {
   test(`a Move dialog taller than the window keeps Cancel and Move out from under standing toasts, at ${size.width}x${size.height}`, async ({ page }) => {
@@ -12773,10 +12774,85 @@ for (const [panel, width, height, refusals] of [
     await settleAnimations(page)
     await raiseReceipt(page)
     for (let n = 0; n < refusals; n += 1) await raiseRefusal(page)
+    if (panel === 'Retire' && width === 1180) {
+      const card = page.locator('.inventory-retire-card')
+      await expect(card, 'the Retire dialog draws no card block').toBeVisible()
+      expect.soft(await covered(page, [['the photo, section and card number', card]]), 'standing toasts cover the card being retired').toEqual([])
+    }
     await page.locator('.bn-toasts .bn-toast-receipt button.bn-toast-action').click({ timeout: 3000 })
     expect(await page.evaluate(() => (window as unknown as { undone?: boolean }).undone), 'the click did not reach the receipt’s Undo').toBe(true)
   })
 }
+
+/* A toast that goes leaves a Retire reason under the finger, and a reason writes with no confirm. In this short window
+ * the window's corner would cover Cancel, so the stack stands over the dialog's reasons. */
+for (const [press, raise, target] of [
+  ['Undo', (page: Page) => raiseReceipt(page), '.bn-toasts .bn-toast-receipt button.bn-toast-action'],
+  ['Dismiss', (page: Page) => raiseRefusal(page), '.bn-toasts .bn-toast-close'],
+] as const) {
+  test(`a second press where the last toast’s ${press} stood does not reach a Retire reason under it`, async ({ page }) => {
+    await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
+    await setViewport(page, { width: 820, height: 640 })
+    const dialog = await openCopyDialog(page, 'Retire', 9)
+    await settleAnimations(page)
+    await page.clock.pauseAt(new Date('2030-01-01T10:05:00'))
+    /* The presses that reach a reason are counted and stopped, so none of them writes. */
+    await page.evaluate(() => {
+      const held = window as unknown as { reasonPresses: number }
+      held.reasonPresses = 0
+      document.addEventListener(
+        'click',
+        (event) => {
+          if (!(event.target as Element).closest('.inventory-retire-reason')) return
+          event.stopPropagation()
+          held.reasonPresses += 1
+        },
+        true,
+      )
+    })
+    const reached = () => page.evaluate(() => (window as unknown as { reasonPresses: number }).reasonPresses)
+    await raise(page)
+    const button = (await page.locator(target).boundingBox())!
+    const x = button.x + button.width / 2
+    const y = button.y + button.height / 2
+    const under = await dialog.locator('.inv-dialog-body').evaluate(
+      (body, at) => {
+        const reason = [...body.querySelectorAll('.inventory-retire-reason')]
+          .filter((el) => el.getBoundingClientRect().left < at.x && el.getBoundingClientRect().right > at.x)
+          .at(-1)
+        if (reason === undefined) return false
+        const before = reason.getBoundingClientRect()
+        body.scrollTop += before.top + before.height / 2 - at.y
+        const now = reason.getBoundingClientRect()
+        return now.top < at.y && now.bottom > at.y
+      },
+      { x, y },
+    )
+    expect(under, `no Retire reason could be put under the ${press} press, so nothing is tested`).toBe(true)
+    await page.mouse.click(x, y)
+    await page.clock.runFor(300)
+    await expect(page.locator('.bn-toasts .bn-toast'), 'the pressed toast has not left').toHaveCount(0)
+    await page.mouse.click(x, y)
+    expect.soft(await reached(), 'the second press reached a Retire reason').toBe(0)
+    await page.clock.runFor(400)
+    await page.mouse.click(x, y)
+    expect(await reached(), 'the place where the toast stood still takes the presses').toBe(1)
+  })
+}
+
+/* A faded toast keeps a blank box, which over a dialog would lift the standing toasts over more of it. */
+test('a new refusal over the Move dialog drops the blank box of a receipt that expired', async ({ page }) => {
+  await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
+  await setViewport(page, { width: 1024, height: 768 })
+  await openCopyDialog(page, 'Move', 9)
+  await settleAnimations(page)
+  await raiseReceipt(page, 5000)
+  await raiseRefusal(page)
+  await page.clock.runFor(6000)
+  await expect(page.locator('.bn-toasts .bn-toast[data-leaving]'), 'the receipt did not expire and keep its box').toHaveCount(1)
+  await raiseRefusal(page)
+  await expect(page.locator('.bn-toasts .bn-toast'), 'the expired receipt’s blank box still stands in the stack').toHaveCount(2)
+})
 
 test('the stack goes back to the free corner when the window grows, and a dismissed toast leaves the next in its place', async ({ page }) => {
   await setViewport(page, { width: 1180, height: 820 })
@@ -12784,8 +12860,8 @@ test('the stack goes back to the free corner when the window grows, and a dismis
   await settleAnimations(page)
   for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
   const stack = page.locator('.bn-toasts')
-  const placed = () => stack.evaluate((el) => [el.hasAttribute('data-over'), el.hasAttribute('data-cell'), el.getAttribute('style') ?? ''])
-  expect((await placed()).slice(0, 2), 'the stack is a plain corner column at 1180x820, so the resize tests nothing').not.toEqual([false, false])
+  const placed = () => stack.evaluate((el) => [el.hasAttribute('data-over'), el.hasAttribute('data-beside'), el.hasAttribute('data-cell'), el.getAttribute('style') ?? ''])
+  expect((await placed()).slice(0, 3), 'the stack is a plain corner column at 1180x820, so the resize tests nothing').not.toEqual([false, false, false])
   const held = await placed()
   const next: Control[] = [['the next toast', page.locator('.bn-toasts .bn-toast').nth(1)]]
   const before = await placesOf(next)
@@ -12797,7 +12873,7 @@ test('the stack goes back to the free corner when the window grows, and a dismis
   expect.soft(await placesOf(next), 'the next toast moved when the one over it was dismissed').toEqual(before)
 
   await setViewport(page, { width: 1440, height: 900 })
-  await expect.poll(async () => (await placed()).slice(0, 2), { message: 'the stack did not go back to a column in the corner' }).toEqual([false, false])
+  await expect.poll(async () => (await placed()).slice(0, 3), { message: 'the stack did not go back to a column in the corner' }).toEqual([false, false, false])
   const gap = await stack.evaluate((el) => {
     const r = el.getBoundingClientRect()
     const usable = document.querySelector('.bn-scrim')!.getBoundingClientRect()
@@ -12809,7 +12885,7 @@ test('the stack goes back to the free corner when the window grows, and a dismis
 /* An arrow key moves the focus along the section rows, and the browser brings each into the body's view, where the
  * stack stands. A pointer press must scroll nothing: the row is already under the finger. */
 for (const size of [
-  { width: 1180, height: 820 },
+  { width: 1024, height: 768 },
   { width: 820, height: 800 },
 ]) {
   test(`ArrowDown through the Move dialog’s section rows leaves no focused row under the stack, at ${size.width}x${size.height}`, async ({ page }) => {
@@ -12857,7 +12933,7 @@ for (const size of [
 
 /* In one cell an older toast taller than the front one would stand out above it, its text cut through. */
 test('an older, taller toast does not stand out above a newer, shorter one over the Move dialog', async ({ page }) => {
-  await setViewport(page, { width: 1180, height: 820 })
+  await setViewport(page, { width: 1024, height: 768 })
   await openCopyDialog(page, 'Move', 9)
   await settleAnimations(page)
   await raiseRefusal(page)
