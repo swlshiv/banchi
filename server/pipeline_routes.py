@@ -2906,14 +2906,14 @@ def _read_since(manifest: dict, names: Dict[int, "BoxFacts"]) -> Tuple[int, int,
     gone = {place for place in gone if not run_files.written_before(written, sent[place])}
     given_back = set(manifest.get("left_waiting") or [])
     back = len(gone & given_back)
-    gone -= given_back | set(manifest.get("uncounted") or [])
+    gone -= given_back
     never = set(manifest.get("not_sent") or [])
     # A killed send names no card as not sent, so the ones with no batch are taken first.
     unsent = (
         len(gone & never) if never
         else min(len(gone), max((_unsent(manifest) or 0) - len(given_back - billed), 0))
     )
-    return unsent + back, unsent, len(gone) - unsent
+    return unsent, unsent, len(gone) - unsent
 
 
 def _open_counts(manifest: dict, unsent_read: int, out_read: int) -> dict:
