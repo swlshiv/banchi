@@ -268,6 +268,10 @@ export type CardLocationsProps = {
   /** Fulfiller only: draw each copy's place in the list as a small round ordinal (B23). */
   numbered?: boolean
 
+  /** Fulfiller only: how many copies of this card to pull, drawn in the heading as "2 of <name>".
+   *  Omitted, the heading is the name alone. */
+  wanted?: number
+
   /** FOLD THE DEPARTED COPIES AWAY (D132, the owner's default). Hidden, a sold or retired copy
    *  is not drawn — except the copy the walk stands on and a copy sold from THIS screen whose
    *  receipt is still standing, both of which are the row the person is looking at. Shown, the
@@ -1021,6 +1025,7 @@ function FulfillerCard({
   listedAt,
   renderAction,
   numbered,
+  wanted,
   photoSrc,
   missing,
   setMissing,
@@ -1040,7 +1045,19 @@ function FulfillerCard({
     <section className="card-locations card-locations-fulfiller">
       <header className="card-locations-head">
         <h2 className="card-locations-name">
-          {group.names.length === 0 ? 'This card has no name yet' : group.names.join(' / ')}
+          {wanted === undefined ? (
+            group.names.length === 0 ? (
+              'This card has no name yet'
+            ) : (
+              group.names.join(' / ')
+            )
+          ) : (
+            <>
+              <span className="card-locations-wanted">{wanted.toLocaleString()}</span>{' '}
+              <span className="card-locations-of">of</span>{' '}
+              {group.names.length === 0 ? 'a card with no name yet' : group.names.join(' / ')}
+            </>
+          )}
         </h2>
         {about.length === 0 ? null : (
           <p className="card-locations-say">
