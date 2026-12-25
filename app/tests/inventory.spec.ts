@@ -1,9 +1,10 @@
 // Protects: Every Inventory capability (walk, search, copies, box operations, claims, sold) is reachable from a screen and sends the right request.
 // Governs: D10
+import { wear } from './themeAttrs'
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, expectSizedPhoto, expectWholePhoto, settleAnimations } from './shell'
+import { sealEveryTest, expectSizedPhoto, expectWholePhoto, settleAnimations, contrastOf } from './shell'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
@@ -5266,6 +5267,20 @@ test('the whole-box delete takes two presses, and both of them name the box', as
   // nothing left to go and check.
   await expect(page.locator('.bn-toast')).toContainText('There is no undo')
 })
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`the whole-box delete keeps its label readable under the pointer in ${theme}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await open(page)
+    await openBoxOps(page)
+    await wear(page, theme)
+    await page.getByRole('button', { name: /^Delete$/ }).click()
+    const fire = page.getByRole('button', { name: 'Delete this box permanently' })
+    await fire.hover()
+    expect(await fire.evaluate((node) => node.matches(':hover')), 'control: the pointer is on the press').toBe(true)
+    expect(await contrastOf(page, '.boxops-confirm .bn-btn-danger-solid'), 'the label against its fill').toBeGreaterThanOrEqual(4.5)
+  })
+}
 
 // -------------------------------------------------------------- the listing release (D34)
 
@@ -13310,6 +13325,35 @@ for (const [door, row, path, code, message] of [
     await expect(page.locator('.browse-menu-note', { hasText: /by hand/i }), 'the menu names a remedy the app has no control for').toHaveCount(0)
   })
 }
+
+test('a menu item that a refusal has disabled is muted and takes no hover fill', async ({ page }) => {
+  await open(page)
+  await page.route(/\/inventory\/2\/4\/sold$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'sale_changed', message: 'The card was sold again.' } }) }),
+  )
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
+  await page.getByRole('button', { name: 'Actions' }).click()
+  const bring = page.getByRole('menuitem', { name: 'Bring this card back' })
+  await bring.click()
+  await expect(bring, 'control: the refusal disables the press').toBeDisabled()
+
+  const fillOf = async (item: typeof bring) => {
+    await settleAnimations(page)
+    return item.evaluate((node) => getComputedStyle(node).backgroundColor)
+  }
+  /* The press left the pointer on the item, so the resting fill is read with the pointer elsewhere. */
+  await page.mouse.move(0, 0)
+  const reread = page.getByRole('menuitem', { name: 'Reread' })
+  const rereadAtRest = await fillOf(reread)
+  await reread.hover()
+  expect(await fillOf(reread), 'control: an enabled item takes a fill under the pointer').not.toBe(rereadAtRest)
+  await page.mouse.move(0, 0)
+  const atRest = await fillOf(bring)
+  await bring.hover()
+  expect.soft(await fillOf(bring), 'a disabled item takes no fill under the pointer').toBe(atRest)
+  expect(Number(await bring.evaluate((node) => getComputedStyle(node).opacity)), 'a disabled item is muted').toBeLessThan(1)
+})
 
 test('a failed game list read in Claims says so with Try Again, and the press reads it again', async ({ page }) => {
   await open(page)

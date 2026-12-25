@@ -545,3 +545,73 @@ for (const old of OLD_PRESSES) {
     await expect(page.getByRole('button', { name: 'Box 1, 5 captured', exact: true }), 'the press offered draws the box as it is now').toBeAttached()
   })
 }
+
+/* A REFUSAL THAT LANDS AFTER THE PERSON LEFT THE PRESS. The button it would stand at has left the page. */
+const manageOf = (page: Page) => page.getByRole('button', { name: 'Manage', exact: true })
+const cancelDelete = (page: Page) => page.locator('.boxops-confirm').getByRole('button', { name: 'Cancel' }).click()
+async function closeManage(page: Page): Promise<void> {
+  await page.keyboard.press('Escape')
+  await expect(sheetOf(page), 'the sheet is closed').toHaveCount(0)
+}
+
+const LATE: readonly {
+  after: string
+  leave: (page: Page) => Promise<void>
+  /** Whether the toast offers Show It Again: the opening of Manage that was pressed on still stands. */
+  offers: boolean
+  /** Manage is closed once the toast is up, in place of the press. */
+  closesAfter?: true
+}[] = [
+  { after: 'Cancel', leave: cancelDelete, offers: true },
+  { after: 'Cancel, with Manage closed once the toast is up', leave: cancelDelete, offers: true, closesAfter: true },
+  { after: 'Escape', leave: closeManage, offers: false },
+  {
+    after: 'Manage was closed and opened again',
+    offers: false,
+    leave: async (page) => {
+      await closeManage(page)
+      await manageOf(page).click()
+      await expect(sheetOf(page).getByRole('button', { name: 'Rename' }), 'the sheet is open again').toBeVisible()
+    },
+  },
+]
+
+for (const late of LATE) {
+  test(`a refused delete that lands after ${late.after} is one toast, and the box is drawn as it is now`, async ({ page }) => {
+    const store: InventoryStore = { ...rengarStore(), boxes: TWO_BOXES, digest: 'digest-read' }
+    await openInventory(page, store)
+    const hold = gate()
+    const writes: BoxWrite[] = []
+    await guardedBox(page, store, /\/boxes\/1(\?.*)?$/, 'DELETE', writes, hold)
+    await page.getByRole('button', { name: 'Box 1, 3 captured', exact: true }).click()
+    await manageOf(page).click()
+    await page.getByRole('button', { name: /^Delete$/ }).click()
+
+    // The other device: box 1 now holds five cards.
+    store.digest = 'digest-now'
+    store.boxes = { boxes: [{ ...TWO_BOXES.boxes[0]!, cards: 5, on_hand: 5, fill: 5, next_index: 6 }, TWO_BOXES.boxes[1]!] }
+    await page.getByRole('button', { name: 'Delete this box permanently' }).click()
+    await expect.poll(() => writes.length, 'the press sends its write').toBe(1)
+    await late.leave(page)
+    hold.open()
+
+    const said = page.locator('.bn-toast', { hasText: 'Nothing was deleted.' })
+    await expect(said, 'one toast says that nothing was deleted').toHaveCount(1)
+    await expect(page.locator('.boxops-stale'), 'no popover stands with nothing to stand at').toHaveCount(0)
+    const offer = said.getByRole('button', { name: 'Show It Again' })
+    await expect(offer, 'the press is offered only to the opening of Manage that was pressed on').toHaveCount(late.offers ? 1 : 0)
+    if (late.closesAfter) {
+      await closeManage(page)
+      await expect(offer, 'a closed sheet takes the press with it').toHaveCount(0)
+    } else {
+      if (late.offers) await offer.click()
+      await expect(page.getByRole('button', { name: 'Box 1, 5 captured', exact: true }), 'the box screen draws the box as it is now').toBeAttached()
+    }
+
+    if ((await sheetOf(page).count()) === 0) await manageOf(page).click()
+    /* A Delete panel that is still open already shows the count. */
+    const confirm = page.locator('.boxops-confirm')
+    if ((await confirm.count()) === 0) await page.getByRole('button', { name: /^Delete$/ }).click()
+    await expect(confirm, 'the sheet draws the box as it is now').toContainText('5 cards')
+  })
+}
