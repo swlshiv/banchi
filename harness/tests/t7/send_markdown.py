@@ -3897,6 +3897,28 @@ def _check_orders_after_the_reading(checks: Checks) -> None:
             )
 
 
+    # A DATE WITH NO TIME CAN BE ANY MOMENT OF ITS DAY, so on the day of the reading it can precede it. The
+    # export is read at 10:00 UTC the day after the press, before the noon that such a date is stored as.
+    for days, takeable in ((0, 0), (1, 1)):
+        name = f"order with a date and no time, {days} days after the day of the reading"
+        with _case(checks, name), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            day = clock.central_day(clock.parse(_from_press(stamp, 86400)))
+            read = datetime(day.year, day.month, day.day, 10, tzinfo=timezone.utc)
+            with _patched(clock, "now", lambda read=read: read):
+                send_routes.do_live_check({})
+            checks.equal(
+                send_routes._read(send_routes.sends_dir() / stamp).get("checked_at"), clock.iso(read),
+                f"PRECONDITION ({name}): the export is read at 10:00 UTC",
+            )
+            _open_order(ARTICUNO_SKU, 1, "O-DATE", clock.utc_stamp((day + timedelta(days=days)).isoformat()))
+            checks.equal(
+                _banner_send(stamp)["takeable"], takeable,
+                f"A DATE ON THE DAY OF THE READING EXPLAINS A SHORTFALL ({name}): copies offered back",
+            )
+
+
 def _check_shipped_order_filled_by_hand(checks: Checks, cards) -> None:
     """A line closed by hand, with no card marked sold, does not put its copy back on offer.
 
@@ -4011,7 +4033,7 @@ def _check_shipped_order_dates(checks: Checks) -> None:
     with _case(checks, "shipped orders: a date and no time"), isolated_home():
         for number, placed_at, _ in rows:
             _open_order(ARTICUNO_SKU, 1, number, placed_at, "Shipped - In Transit")
-        counted = {order.number for order, _ in Store().read().ledger.shipped_unpulled(ARTICUNO_SKU, since)}
+        counted = {order.number for order, _ in send_routes._reading().shipped_unpulled(ARTICUNO_SKU, since)}
         for number, placed_at, wanted in rows:
             checks.equal(number in counted, wanted, f"A DATE WITH NO TIME ({number}, {placed_at}): counted since the press")
 
@@ -4026,7 +4048,7 @@ def _check_shipped_order_statements(checks: Checks) -> None:
                 _open_order(ARTICUNO_SKU, 1, f"O-COST-{index}", "2026-12-19T12:00:00+00:00", "Shipped - In Transit")
                 _open_order(ARTICUNO_SKU, 1, f"O-OPEN-{index}", "2026-12-19T12:00:00+00:00")
             with _Meter() as shipped:
-                named = Store().read().ledger.shipped_unpulled(ARTICUNO_SKU, since)
+                named = send_routes._reading().shipped_unpulled(ARTICUNO_SKU, since)
             with _Meter() as still_open:
                 owed = Store().read().ledger.open_quantity(ARTICUNO_SKU)
             checks.equal((len(named), owed), (orders, orders), f"control: each walk reads all {orders} orders")
@@ -4035,7 +4057,7 @@ def _check_shipped_order_statements(checks: Checks) -> None:
     with _case(checks, "shipped orders: statement count"):
         few, many = cost(2), cost(40)
         checks.ok(min(few) > 0, "control: the meter sees each walk's statements")
-        checks.equal(many[0], few[0], "SHIPPED_UNPULLED costs the same statements with 2 orders and with 40")
+        checks.equal(many[0], few[0], "THE SHIPPED WALK costs the same statements with 2 orders and with 40")
         checks.equal(many[1], few[1], "OPEN_QUANTITY costs the same statements with 2 orders and with 40")
 
 
@@ -4478,15 +4500,18 @@ def _check_unreadable_held_order(checks: Checks) -> None:
     """An order the store already holds, which can no longer be read, holds only the cards it lists.
 
     Three Articuno are sent and none shows live. The held order's status moves, so the next fetch
-    reads it again and fails on it."""
+    reads it again and fails on it. A fetch that also brings a new order records the sync only when
+    that order is stored."""
     checks.note("SEND SNAPSHOT 6 — a held order that cannot be read again")
-    #        label, the SKU the held order lists, whether the Articuno copies are held
+    #        label, the SKU the held order lists, whether the Articuno copies are held, new orders
     rows = (
-        ("control: it lists this card", ARTICUNO_SKU, True),
-        ("it lists another card", DUNSPARCE_SKU, False),
+        ("control: it lists this card", ARTICUNO_SKU, True, 0),
+        ("it lists another card", DUNSPARCE_SKU, False, 0),
+        ("it lists this card, and the fetch brings a new order", ARTICUNO_SKU, True, 1),
     )
-    for label, sku, held in rows:
-        window = portal_window(["Ready to Ship"])
+    for label, sku, held, new in rows:
+        both = portal_window(["Ready to Ship"] * 2)
+        window, arriving = both[:1], both[1 : 1 + new]
         number = window[0]["orderNumber"]
         lines = {"products": [{"skuId": int(sku), "quantity": 1, "name": "A card", "unitPrice": 1.0}]}
         with _case(checks, f"unreadable held order: {label}"), send_portal() as portal, isolated_home():
@@ -4501,16 +4526,29 @@ def _check_unreadable_held_order(checks: Checks) -> None:
             send_routes.do_live_check({})
             checks.equal(_banner_send(stamp)["takeable"], 0, f"PRECONDITION ({label}): the old sync holds the copies")
             window[0]["orderStatus"] = "Shipped - In Transit"
-            with order_portal(window) as canned, \
-                    _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
-                canned.faults = {number: {"products": []}}
-                again = capture_server.do_order_fetch({"all_statuses": True, "skip_known": True})
-            checks.equal(
-                [row["number"] for row in again["unread"]], [number], f"PRECONDITION ({label}): the order is unread"
-            )
+            with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
+                with order_portal(window + arriving) as canned:
+                    canned.faults = {number: {"products": []}}
+                    again = capture_server.do_order_fetch({"all_statuses": True, "skip_known": True})
+                checks.equal(
+                    ([row["number"] for row in again["unread"]], len(again["orders"])), ([number], new),
+                    f"PRECONDITION ({label}): the held order is unread, beside the new orders",
+                )
+                if new:
+                    capture_server.do_order_ingest({"orders": again["orders"]})
+                    checks.equal(
+                        clock.parse(Store().read().ledger.last_sync()), clock.parse("2099-01-01T00:00:00+00:00"),
+                        f"PRECONDITION ({label}): storing the new order records the sync",
+                    )
             takeable = _banner_send(stamp)["takeable"]
             if held:
                 checks.equal(takeable, 0, f"AN UNREADABLE ORDER HOLDS ITS OWN CARD ({label}): copies offered back")
+                _, refused = attempt(lambda: send_routes.do_take_back(stamp, {"confirm": True}))
+                checks.equal(getattr(refused, "code", None), "take_back_held", f"control: ({label}) the press says held")
+                checks.ok(
+                    "an order could not be read" in str(refused),
+                    f"THE HELD PRESS NAMES THE UNREAD ORDER ({label}): {refused}",
+                )
             else:
                 checks.ok(takeable > 0, f"AN UNREADABLE ORDER HOLDS NO OTHER CARD ({label}): copies offered back")
 
