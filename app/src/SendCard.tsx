@@ -2505,8 +2505,20 @@ export function SendCard({
           className="send-standing send-unreadable"
           title="Sending stopped"
           action={
-            <Button size="sm" busy={releasing} disabled={releasing} onClick={() => void release(row.key)}>
-              {armed === row.key ? 'Release It Anyway' : 'Release This Record'}
+            <Button
+              size="sm"
+              busy={releasing}
+              disabled={releasing}
+              onClick={(event) => {
+                /* The second press of a double click is not an answer to the warning the first one drew. */
+                if (event.detail > 1) return
+                void release(row.key)
+              }}
+            >
+              {/* Both labels stand in the room of the longer one, so arming moves no edge. */}
+              <span className="bn-room" data-room="Release This Record">
+                <span>{armed === row.key ? 'Release It Anyway' : 'Release This Record'}</span>
+              </span>
             </Button>
           }
         >

@@ -62,6 +62,13 @@ export function runInHash(): string | null {
   return new URLSearchParams(query).get('run')
 }
 
+/** `?step=join` beside `run=` opens that run with its Match step open, where Join Again is. Answers the
+ *  run's name. */
+export function matchInHash(): string | null {
+  const query = window.location.hash.split('?')[1] ?? ''
+  return new URLSearchParams(query).get('step') === 'join' ? runInHash() : null
+}
+
 /** `?state=captured` — `standing.ts`'s own link — asks for the composer to be open on
  *  arrival. The value is not otherwise read: `captured` is the only state this composer can
  *  act on and it is already the default draft's start. */
@@ -152,6 +159,7 @@ export function RunsContent({
   const started = useRef(false)
   const [syncOpen, setSyncOpen] = useState(false)
   const [openRun, setOpenRun] = useState<string | null>(() => run ?? runInHash())
+  const [matchRun] = useState(matchInHash)
 
   useEffect(() => {
     const fromHash = () => {
@@ -333,6 +341,7 @@ export function RunsContent({
         drawers={selection.box ?? []}
         pageFailure={failure}
         openRun={openRun}
+        matchRun={matchRun}
         onOpenRun={setOpenRun}
         reloadTick={reloads}
         onIdentify={openComposer}

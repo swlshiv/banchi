@@ -357,6 +357,7 @@ from pipeline import skus as sku_fill  # noqa: E402
 from pipeline import walkplan  # noqa: E402
 from cli import cmd_prices  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
+from cli import runs as run_files  # noqa: E402
 from server import match  # noqa: E402
 from store import Store, clock, db, files, master, numbers, photos, queues  # noqa: E402
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
@@ -4146,6 +4147,22 @@ def _unbind_join_match(snapshot, key: str, changed) -> bool:
     return True
 
 
+def _join_again_runs(waiting: Mapping[str, int]) -> List[dict]:
+    """The runs that hold cards waiting for a join, made last first, as the list of runs orders them.
+    `created_at` is None where a run's manifest will not read: the correction has landed, so nothing here
+    may refuse it."""
+    rows: List[dict] = []
+    for run, cards in waiting.items():
+        try:
+            manifest = files.read_json(files.runs_dir() / run / run_files.MANIFEST)
+        except (files.StoreError, OSError, ValueError):
+            manifest = None
+        made = manifest.get("created_at") if isinstance(manifest, dict) else None
+        rows.append({"run": run, "created_at": made, "cards": cards})
+    rows.sort(key=lambda row: run_files.made_order(row["run"], row["created_at"]), reverse=True)
+    return rows
+
+
 def do_put_card(box: int, index: int, payload: dict) -> dict:
     """Correct a capture claim on one card that already exists: set hint, variant, game, rarity claim, note.
 
@@ -4309,12 +4326,13 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
 
         body = _card_summary(snapshot.inventory, card, created=False)
         body["join_again"] = int(unbound)
-        body["join_again_runs"] = [str(card.run)] if unbound and card.run else []
+        waiting = {str(card.run): 1} if unbound and card.run else {}
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
         filed = [key] if card.sku else []
 
     if changed:
         _requeue_free_read([key], filed)
+    body["join_again_runs"] = _join_again_runs(waiting)
     return body
 
 
@@ -4540,7 +4558,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
                 sidecars += 1
 
         join_again = 0
-        join_again_runs: set = set()
+        waiting: Counter = Counter()
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
             if not _unbind_join_match(snapshot, key, changed):
@@ -4548,7 +4566,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
             join_again += 1
             run = inventory.cards[key].run
             if run:
-                join_again_runs.add(str(run))
+                waiting[str(run)] += 1
         filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
 
     _requeue_free_read([key for _at, key, _changed in applied], filed)
@@ -4568,7 +4586,7 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
         "sidecars_rewritten": sidecars,
         # Cards that lost their listing and wait for Join Again, and the runs that hold them.
         "join_again": join_again,
-        "join_again_runs": sorted(join_again_runs),
+        "join_again_runs": _join_again_runs(waiting),
     }
 
 

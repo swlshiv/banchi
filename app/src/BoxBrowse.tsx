@@ -3566,7 +3566,7 @@ function CardOps({
       const written = await afterWrite(() => updateCard(cardAim(row.card), patch))
       const runs = written.join_again_runs ?? []
       const waits = joinAgainSaid(written.join_again ?? 0, runs)
-      const press = runs[0] === undefined ? null : openRunPress(runs[0])
+      const press = openRunPress(runs)
       const changed = (Object.keys(patch) as (keyof ClaimPatch)[]).map((field) => CLAIM_LABELS[field]).join(', ')
       const body = `${cardSaid(row.card)}. Changed: ${changed}.`
       toast({

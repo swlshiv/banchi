@@ -1069,6 +1069,8 @@ span.bn-slot { display: inline-block; }
 .bn-tile-note::before { font-weight: 600; }
 .bn-tile-note::before, .bn-tile-say, .bn-room::before, .bn-room > * { grid-area: 1 / 1; }
 .bn-tile-say { display: block; min-width: 0; }
+/* In a pill or a button, shorter words stand in the middle of the longer words' room. */
+.bn-pill .bn-room, .bn-btn .bn-room { text-align: center; }
 /* THE ACTION IS A `Button` WORN AS A LINK IN THE NOTE'S OWN LINE, so a note that gains or loses it
    keeps its height (D313). */
 .bn-tile .bn-btn.bn-tile-act {

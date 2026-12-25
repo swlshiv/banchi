@@ -191,7 +191,8 @@
   padding: var(--bn-5) var(--bn-5) var(--bn-4);
 }
 .runs-back { flex: none; margin-top: var(--bn-0-5); }
-.runs-detail-title { display: flex; flex-direction: column; gap: var(--bn-1); min-width: 0; flex: 1 1 auto; }
+/* The title takes what the pill leaves and wraps inside it, so a longer age never drops the pill under the title. */
+.runs-detail-title { display: flex; flex-direction: column; gap: var(--bn-1); min-width: 0; flex: 1 1 12rem; }
 .runs-detail-h {
   margin: 0;
   font-family: var(--bn-font-display);

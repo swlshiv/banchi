@@ -275,7 +275,7 @@ export function ReviewBand({
     line.push([
       'stuck',
       <button type="button" className="review-band-named" aria-haspopup="dialog" onClick={onOpenRuns}>
-        {stuck} held by a stopped run
+        {stuck} locked by a stopped run
       </button>,
     ])
   }

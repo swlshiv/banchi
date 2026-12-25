@@ -64,6 +64,9 @@ function cardCount(n: number): string {
   return `${n} card${n === 1 ? '' : 's'}`
 }
 
+/** The words of the press that unlocks a send's cards, on its row and on its question. */
+const unlockPress = (cards: number) => `Unlock ${cards} Card${cards === 1 ? '' : 's'}`
+
 /** A row's count and start. A collected row whose saved count is not read says no count. */
 function metaLine(claim: SubmissionClaim, cards: number | undefined): string {
   return cards === undefined ? `Started ${started(claim.started_at)}` : `${cardCount(cards)} (started ${started(claim.started_at)})`
@@ -446,17 +449,21 @@ export function SubmissionClaims() {
   const rows = [...claims, ...collected.filter((done) => !claims.some((claim) => claim.run === done.run))]
   const done = new Set(collected.map((claim) => claim.receipt))
   const { mixed } = heldByBill(staleDrawn)
-  /* With no send left standing, the rows on screen are receipts, so the heading and the pill say so. Each keeps the
-     room of the words it replaces (`bn-room`). */
-  const unlocked = standing.length === 0
+  /* With no send left standing, the rows on screen are receipts, so the heading and the pill say so. A record the
+     server cannot read still locks cards it cannot name, so beside one they do not say unlocked. Each keeps the room
+     of the words it replaces (`bn-room`). */
+  const noneStands = standing.length === 0
+  const stuck = noneStands && unreadable.length > 0
+  const unlocked = noneStands && !stuck
   const headSaid = staleDrawn.length > 0 ? 'Cards locked by a send' : 'Cards locked by a running send'
   const sendsSaid = (cards: number, sends: number) => `${cardCount(cards)} locked by ${sends} send${sends === 1 ? '' : 's'}`
+  const pillSaid = unlocked ? 'Cards unlocked' : stuck ? 'Locked cards unknown' : sendsSaid(held, standing.length)
 
-  /* Said once every drawn row is unlocked and still on screen. */
+  /* Said once every drawn row is unlocked and still on screen. No new send starts beside an unreadable record. */
+  const oneUnlocked = heldByBill(staleDrawn).cards === 1
+  const nowFree = oneUnlocked ? 'That card is unlocked' : 'Those cards are unlocked'
   const unlockedSaid =
-    heldByBill(staleDrawn).cards === 1
-      ? 'That card is unlocked, so a new send may read it.'
-      : 'Those cards are unlocked, so a new send may read them.'
+    unreadable.length > 0 ? `${nowFree}.` : `${nowFree}, so a new send may read ${oneUnlocked ? 'it' : 'them'}.`
 
   const closeQuestion = () => setAsking((held) => (held === null ? null : { ...held, open: false }))
 
@@ -466,18 +473,18 @@ export function SubmissionClaims() {
         <h2 className="claims-title" id="claims-heading">
           {/* Read off the rows on screen, like the notice below, so a release moves nothing. */}
           <span className="bn-room" data-room={headSaid}>
-            <span>{unlocked ? 'Cards unlocked' : headSaid}</span>
+            <span>{unlocked ? 'Cards unlocked' : stuck ? 'A send is stuck' : headSaid}</span>
           </span>
         </h2>
         {/* THE WORK, ON THE SCREEN. The count of rows and the count of CARDS are different
             facts and both are worth seeing: one claim over four hundred cards and four claims
             over one card each are the same row count and completely different situations. */}
-        <Pill tone={unlocked ? 'ok' : stale.length > 0 ? 'warn' : 'accent'} icon={unlocked ? 'unlock' : 'lock'}>
+        <Pill tone={unlocked ? 'ok' : stuck || stale.length > 0 ? 'warn' : 'accent'} icon={unlocked ? 'unlock' : 'lock'}>
           <span
             className="bn-room"
-            data-room={unlocked ? sendsSaid(heldByBill(rows).cards, rows.length) : sendsSaid(held, standing.length)}
+            data-room={noneStands ? sendsSaid(heldByBill(rows).cards, rows.length) : pillSaid}
           >
-            <span>{unlocked ? 'Cards unlocked' : sendsSaid(held, standing.length)}</span>
+            <span>{pillSaid}</span>
           </span>
         </Pill>
       </header>
@@ -554,7 +561,7 @@ export function SubmissionClaims() {
                     disabled={releasing !== null}
                     busy={releasing === claim.receipt}
                   >
-                    Unlock {cardCount(claim.cards)}
+                    {unlockPress(claim.cards)}
                   </Button>
                 </>
               )}
@@ -577,7 +584,7 @@ export function SubmissionClaims() {
           void release(asking.claim)
         }}
         title={asking === null ? '' : `Unlock ${cardCount(asking.claim.cards)}?`}
-        confirmLabel={asking === null ? '' : `Unlock ${cardCount(asking.claim.cards)}`}
+        confirmLabel={asking === null ? '' : unlockPress(asking.claim.cards)}
       >
         {asking === null ? null : (
           <p>
