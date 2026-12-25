@@ -1,12 +1,13 @@
 import { count } from './kit/dataRules'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ImgHTMLAttributes, type ReactNode } from 'react'
 
 import type { BoxRecord, SearchCopy, SearchGroup, SectionDetail } from './types'
-import { isDeparted, placeSentence, previewUrl, storeFaultSentence, type Failure } from './server'
+import { isDeparted, placeSentence, previewUrl, storeFaultSentence, type Failure, type PhotoWidth } from './server'
+import { usePhotoWidth } from './cardCrop'
 import { PlaceNeighbors } from './PlaceNeighbors'
 import { PullConfirm } from './PullConfirm'
 import { PositionBar } from './PositionBar'
-import { placePartsOf, sayPlace, sectionCountOf, type Persona } from './position'
+import { placePartsOf, sayPlace, sectionCountOf, type Persona, placeWithoutCardOf } from './position'
 import { collectorNumber } from './cardNumber'
 import { Button, Icon, IconButton, Notice, Pill, type Busy, type LogoVariant } from './kit'
 import type { CopyClaim } from './orderBuyers'
@@ -151,12 +152,15 @@ function RowIdentity({
   sectionName,
   departed,
   sectionTotal,
+  noNumber = false,
 }: {
   label: string
   boxName: string | null
   sectionName: string | null
   departed: boolean
   sectionTotal: number | null
+  /** The figure is drawn as a dash: the number this copy stood at belongs to the next card now. */
+  noNumber?: boolean
 }): ReactNode {
   const parts = placePartsOf(label)
   if (parts === null) {
@@ -166,10 +170,11 @@ function RowIdentity({
     return <span className="card-locations-identity is-unparsed">{label}</span>
   }
 
-  const gone = departed || parts.card === null
+  const gone = departed || noNumber || parts.card === null
   const named = boxName !== null && boxName.trim() !== '' ? boxName.trim() : parts.box
   const sectioned = sectionName !== null && sectionName.trim() !== '' ? sectionName.trim() : null
-  const aria = gone ? `Was at ${sayPlace(label)}` : sayPlace(label)
+  const said = noNumber ? placeWithoutCardOf(label) : sayPlace(label)
+  const aria = gone ? `Was at ${said}` : said
 
   return (
     <span className="card-locations-identity" role="group" aria-label={aria} data-departed={gone ? 'true' : undefined}>
@@ -182,8 +187,8 @@ function RowIdentity({
       )}
       {parts.card === null ? null : (
         <span className="card-locations-identity-fact card-locations-identity-card">
-          Card <b className="card-locations-identity-num">{parts.card}</b>
-          {departed || sectionTotal === null ? null : ` of ${sectionTotal}`}
+          Card <b className="card-locations-identity-num">{noNumber ? '—' : parts.card}</b>
+          {departed || noNumber || sectionTotal === null ? null : ` of ${sectionTotal}`}
         </span>
       )}
     </span>
@@ -221,6 +226,10 @@ export type CardLocationsProps = {
 
   /** Copies the caller has already sold and is holding a receipt for. An optimistic overlay. */
   soldKeys: ReadonlySet<string>
+
+  /** A copy in `soldKeys` draws a dash for its card number, where the caller's other rows now count without it (the
+   *  Orders walk). Owner skin only. Without it a sold copy keeps the number it was drawn with. */
+  soldLosesNumber?: boolean
 
   /** Each box's own divider layout, keyed by `Place.box` — handed to every `PositionBar`.
    *  A map per box and never one array, because a search group is not a box. Optional; the
@@ -728,6 +737,7 @@ function OwnerRows({
   hideSold = false,
   frozen = RANK_IS_CURRENT,
   preserveOrder = false,
+  soldLosesNumber = false,
   mark,
   glint = false,
   className,
@@ -871,6 +881,7 @@ function OwnerRows({
                           sectionName={copy.place.section_name ?? null}
                           departed={departed}
                           sectionTotal={sectionCountOf(copy.place)?.of ?? null}
+                          noNumber={soldLosesNumber && soldKeys.has(copy.key)}
                         />
                       ) : (
                         <button
@@ -885,6 +896,7 @@ function OwnerRows({
                             sectionName={copy.place.section_name ?? null}
                             departed={departed}
                             sectionTotal={sectionCountOf(copy.place)?.of ?? null}
+                            noNumber={soldLosesNumber && soldKeys.has(copy.key)}
                           />
                           <Icon name="arrowUpRight" size={14} className="card-locations-goto-icon" />
                         </button>
@@ -990,6 +1002,13 @@ function PlaceWords({ label }: { label: string }) {
   )
 }
 
+/* A copy's picture is as wide as the list's column, so each one reads its own width. */
+function CopyPhoto({ srcAt, ...img }: ImgHTMLAttributes<HTMLImageElement> & { srcAt: (width: PhotoWidth | undefined) => string | null }) {
+  const [node, setNode] = useState<HTMLImageElement | null>(null)
+  const width = usePhotoWidth(node)
+  return <img {...img} ref={setNode} src={width === null ? undefined : (srcAt(width) ?? undefined)} />
+}
+
 /* Every copy is its own card: a photo to confirm against, a position label he can read at
  * arm's length, a bar saying how far in, and its own control. Unchanged by the owner-side
  * rebuild; every floor in docs/DESIGN.md's constraints table binds here. */
@@ -1082,12 +1101,12 @@ function FulfillerCard({
                     The photo is missing. The card is still in the place below.
                   </p>
                 ) : (
-                  <img
+                  <CopyPhoto
                     key={copy.key}
                     className="card-locations-photo"
                     /* A real photo is a request through the photo lane, and a tile list must not fire them all at once. A caller photoSrc (the gallery specimen) is no request. */
                     loading={photoSrc === undefined ? 'lazy' : undefined}
-                    src={src ?? undefined}
+                    srcAt={(width) => (photoSrc === undefined ? previewUrl(copy.place.box, copy.place.index, copy, null, width) : src)}
                     alt={whereSpoken === null ? 'The card' : `The card in ${whereSpoken}`}
                     onError={() =>
                       setMissing((held) => (held.includes(copy.key) ? held : [...held, copy.key]))

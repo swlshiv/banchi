@@ -177,6 +177,15 @@ per-process id. A client can then tell a restart from a reload, and a stale serv
 **`GET /photo/<box>/<position>`.** It returns the photo bytes, or 404 when absent (D6, one
 photo route serves every view).
 
+**A small picture loads a small file.** Both photo routes take `width=480` or `width=960`, and
+refuse any other value. The answer is a JPEG that shows that wide, scaled down and never up, of
+the photo or, with `crop=card`, of its crop. Some answers are stopgaps. A busy finder, or one
+that raises an error, answers the whole photo, scaled to the width. While the card model is not
+loaded, the fallback detector's answer is a stopgap too: its crop, or the whole photo when there
+is no crop. A scaling that fails answers the whole photo unscaled (`identify/images.py`
+`scaled_jpeg`). By card with `?v=`, a stopgap is cached for 15 seconds
+(`server/capture_server.py` `CaptureHandler`'s `_photo_by_card`).
+
 **`GET /inventory` and `PUT /inventory/<box>/<position>`.** `GET` returns the card map. `PUT`
 is per position and never a whole-document replace. A replace would rebuild every card from a
 client's stale snapshot, which is the lost update of §5.1 with a wider blast radius. `PUT`

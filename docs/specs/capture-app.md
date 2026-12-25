@@ -237,6 +237,13 @@ A card that passes is recorded, or the screen says why not:
   old section, feed that card there, and then pick the new section, or press `S` if it is not
   there. With no such card, and no counted card behind the `S`, the viewfinder and a stop
   banner say to do what the note says first.
+- Once an `S` lands, a counted card from before it is not fed where the next card now goes. The
+  viewfinder and a stop banner say to pick its section, feed it, and then pick the new section.
+- Each counted card keeps the section it passed in. The lines call the section just before the
+  new one `the section you were in`, and name any other by its number.
+- `Set aside` ends the counts and not the step: the note under Section still asks for a card
+  from before the `S` if it is not fed yet, and the viewfinder does not call a later miss
+  `before S` for it. A box change, a reload or `U` on that divider drops the step.
 
 ### 5.6 — New section
 

@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { sealEveryTest, stubStore } from './shell'
+import { sealEveryTest, stubStore, expectSizedPhoto } from './shell'
 import { NO_FREE_FIELDS, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -1218,6 +1218,7 @@ test('the crop is drawn before it is paid for, and the cut is where the route pu
      thing being changed was the one thing it could not show. */
   const sent = page.locator('.run-preview-sent')
   await expect(sent).toHaveAttribute('src', /crop-1200$/)
+  await expectSizedPhoto(page.locator('.run-preview-ghost'), 'the sample photo of a run')
 
   /* AND THE 1:1 WINDOW READS THE SAME FILE, which is why the two can never disagree about
      what is being sent: there is no second file to disagree with. */
