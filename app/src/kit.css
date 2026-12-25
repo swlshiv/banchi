@@ -1722,6 +1722,9 @@ img.bn-crop[data-cropped='true'] {
   z-index: 80;
   right: var(--bn-4);
   bottom: var(--bn-4);
+  top: 0;
+  left: 0;
+  pointer-events: auto !important;
   display: flex;
   /* The oldest toast sits on the anchor edge and a new one stacks above it, so a toast arriving
      in this column moves none of the ones already standing. Over a dialog an arrival may move the

@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, offerNewerBuild, offerReload, pageBuiltFrom } from './shell'
+import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, offerNewerBuild, offerReload, pageBuiltFrom, raiseRefusal } from './shell'
 import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -6326,18 +6326,34 @@ test('a good read of the run list leaves a refused press on screen', async ({ pa
   await expect(refusal).toBeVisible()
 })
 
-/* Where the stack stands over a sheet is `kit/toast.tsx` `standClear`'s to choose: this asks only that the offer
-   can be used there. */
-test('at 820, the standing offer over the Runs sheet stands whole in the window and its Reload can be pressed', async ({ page }) => {
-  await pageBuiltFrom(page, () => 'build-1')
-  await setViewport(page, { width: 820, height: 900 })
-  await open(page)
-  await expect(page.locator(VIEW)).toBeVisible()
-  await offerNewerBuild(page)
-  await settleMotion(page)
+/* Where the stack stands over a sheet is `kit/toast.tsx` `standClear`'s to choose: this asks only that the sheet and the
+   offer can both be used there, and that the offer's press stays where it is when the next message comes. */
+for (const width of [1440, 820]) {
+  test(`at ${width}, the standing offer covers no press of the Runs sheet, and its Reload stays put when a message comes`, async ({ page }) => {
+    await pageBuiltFrom(page, () => 'build-1')
+    await setViewport(page, { width, height: 900 })
+    await open(page)
+    await expect(page.locator(VIEW)).toBeVisible()
+    await offerNewerBuild(page)
+    await settleMotion(page)
 
-  const box = (await page.locator('.bn-toasts .bn-toast').filter({ hasText: 'newer Banchi' }).boundingBox())!
-  expect.soft(box.x, 'the offer starts left of the window').toBeGreaterThanOrEqual(0)
-  expect.soft(box.x + box.width, 'the offer runs past the window').toBeLessThanOrEqual(820)
-  expect(await buttonOnTop(page, offerReload(page)), "something covers the offer's Reload").toBe('Reload')
-})
+    const actions = page.locator(`${VIEW} .runs-actions`)
+    const sheetPressesTake = async (when: string) => {
+      for (const name of ['Reload boxes and runs', 'Refresh']) {
+        /* A trial click runs the hit test and presses nothing. */
+        const takes = await actions.getByRole('button', { name, exact: true }).click({ trial: true, timeout: 2000 }).then(() => true, () => false)
+        expect.soft(takes, `${name} does not take its press ${when}`).toBe(true)
+      }
+    }
+    await sheetPressesTake('with the offer up')
+    const offer = (await page.locator('.bn-toasts .bn-toast').filter({ hasText: 'newer Banchi' }).boundingBox())!
+    expect.soft(offer.x, 'the offer starts left of the window').toBeGreaterThanOrEqual(0)
+    expect.soft(offer.x + offer.width, 'the offer runs past the window').toBeLessThanOrEqual(width)
+    expect.soft(await buttonOnTop(page, offerReload(page)), "something covers the offer's Reload").toBe('Reload')
+
+    const before = await offerReload(page).boundingBox()
+    await raiseRefusal(page)
+    expect.soft(await offerReload(page).boundingBox(), "a second message moved the offer's Reload").toEqual(before)
+    await sheetPressesTake('after a second message')
+  })
+}
