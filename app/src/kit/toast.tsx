@@ -405,7 +405,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
     /* Only a focus the browser draws: a press with the pointer must not scroll the body under the finger. The
        frame runs again after the browser's own scroll to the focus, before the paint. */
     const focused = (event: FocusEvent) => {
-      if (!(event.target as Element).matches(':focus-visible')) return
+      
       showFocus(stack.current, panel)
       window.requestAnimationFrame(() => showFocus(stack.current, panel))
     }
