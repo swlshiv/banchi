@@ -130,6 +130,8 @@ const UNREAD_PICK_NOTE = 'Not changed'
 /** A frame that failed with no words of its own. Its steps begin with Resume, which a stop over a photo that cannot be
  *  sent does not offer, so that stop leaves this sentence out. */
 const CAMERA_GAVE_NOTHING = 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.'
+/** The same over a held photo that can be sent: no capture runs before it is saved, and a reload would drop it. */
+const CAMERA_GAVE_NOTHING_HELD = 'The camera gave no photo. Resume captures, press Retry saving, then capture again.'
 
 // Finish strings are rendered VERBATIM rather than as friendly labels: D3 rung 1 treats the
 // claim as trusted, and the string on screen is the string written into the sidecar and
@@ -780,18 +782,8 @@ const oldestLanded = (landed: Landed): Landed => (landed.earlier === null ? land
  *  cards that went with them and passed after that S, null for one behind a divider not yet written. `to` is
  *  the new section of the first S that any of them is from before, null until it lands: only `U` on that
  *  divider drops the step. `next` is the newest new section. `later`: an S came after the first, so each
- *  section goes by its number. `quietTo`: the count of saved cards (`captureTick`) at which every card of the
- *  step can be in, so the question about a new section, which covers the note, may come again. */
-type Kept = {
-  box: number
-  olds: Spot[]
-  after: (Spot | null)[]
-  from: Spot
-  to: Spot | null
-  next: Spot | null
-  later: boolean
-  quietTo: number
-}
+ *  section goes by its number. */
+type Kept = { box: number; olds: Spot[]; after: (Spot | null)[]; from: Spot; to: Spot | null; next: Spot | null; later: boolean }
 const SAME_SECTION = 'the section you were in'
 /* The steps that put each card from before an S in the section it passed in. `from` is the section just before
  * the new one, called `the section you were in`; null names every section by its number. A card whose section
@@ -1730,7 +1722,7 @@ export function CaptureScreen() {
   /* The newest read a held pick waits on brought nothing back: the Section row says so and asks again. */
   const [pickReadFailed, setPickReadFailed] = useState(false)
 
-  /* How many box reads are out: Ask Again stays drawn and busy while one is. */
+  /* How many box reads are out: Ask again stays drawn and busy while one is. */
   const [boxReads, setBoxReads] = useState(0)
 
   /* THE WHOLE BOX LIST, READ. A failed read keeps the rows on screen. `wanted` is false once the caller no longer
@@ -1799,6 +1791,9 @@ export function CaptureScreen() {
 
   const [shots, setShots] = useState<Shot[]>([])
   const [halt, setHalt] = useState<Halt | null>(null)
+  /* The stop on screen now, for the answer to a photo that was sent before it. */
+  const haltNow = useRef<Halt | null>(null)
+  haltNow.current = halt
   const haltRef = useRef<HTMLElement>(null)
   /* Display only. When a halt lands the keyboard goes to Resume — `role="alert"` already
    * speaks it; this is for the hands. The halt is an overlay out of the flow (CaptureScreen.css,
@@ -4311,7 +4306,9 @@ export function CaptureScreen() {
           sent = true
           settleCaptureId(captureId)
           giveBackNumber()
-          setHalt({ where: 'server', ...describe(err) })
+          // A section stop keeps its place, and counts this card, which was not recorded.
+          if (sectionStopRef.current || haltNow.current?.where === 'section') setSwallowed((prev) => ({ ...prev, halted: prev.halted + 1 }))
+          haltOnFailure({ where: 'server', ...describe(err) })
           return
         }
         // This frame stays in memory, in capture order, for Retry saving. A save held behind an
@@ -5640,6 +5637,9 @@ export function CaptureScreen() {
   /* Last in the list: a halt's own line stays the first reason. */
   const held = photoHeld()
   const stuckLine = way === null ? null : wayOut(way, heldView.length)
+  /* A photo held for a section that moved is refused again until the stop's answer gives it a section. So under a
+   * section stop the words ask for the section first, and Retry saving waits for it. */
+  const sectionFirst = held && halt?.where === 'section'
   // "Press Capture again" is false once a held photo blocks Capture.
   useEffect(() => {
     if (held) setPressNote((note) => (note?.kind === 'next' ? null : note))
@@ -5661,10 +5661,13 @@ export function CaptureScreen() {
     askSnooze.box === box &&
     askSnooze.section === pickedSection?.section &&
     askCards < askSnooze.count + SECTION_ASK_CARDS
-  /* The ask covers the note line, so it also waits while that line says an S did not start a section, and until the
-   * step for the cards set aside can be done. */
+  /* The ask covers the note line, so it also waits while that line says an S did not start a section. While the note
+   * keeps a step for cards set aside, it comes only in the newest section: the step ends there, and a section started
+   * from an older one would stand in the middle of the box. */
   const sectionFault = sectionNote !== null && !sectionNote.done && !sectionNote.quiet
-  const stepOpen = kept !== null && kept.box === box && captureTick < kept.quietTo
+  const keptHere = kept !== null && kept.box === box ? kept : null
+  const newest = keptHere?.next ?? keptHere?.to ?? null
+  const stepOpen = keptHere !== null && (newest === null || pickedSection?.section !== spotNumber(newest, sectionsDetail))
   const askShown =
     !sectionFault &&
     !stepOpen &&
@@ -5683,7 +5686,10 @@ export function CaptureScreen() {
       key: 'unsaved',
       icon: 'alert',
       tone: 'warn',
-      text: stuckLine === null ? 'A photo is not saved. Press Retry saving.' : 'A photo cannot be sent. Read the notice above.',
+      text:
+        stuckLine !== null
+          ? 'A photo cannot be sent. Read the notice above.'
+          : `A photo is not saved. ${sectionFirst ? 'Choose a section, then press' : 'Press'} Retry saving.`,
       fix: null,
     })
   }
@@ -5731,8 +5737,9 @@ export function CaptureScreen() {
   const haltShown = halt !== null && !(halt.where === 'server' && heldView.length > 0 && triggerMode !== 'manual')
   // A full disk's banner says the press itself. Where no banner does, with the dispenser and after Resume, this
   // panel names the full disk.
-  const unsavedNext =
-    haltShown && halt?.code === 'disk_full'
+  const unsavedNext = sectionFirst
+    ? ' Choose a section, then press Retry saving.'
+    : haltShown && halt?.code === 'disk_full'
       ? ''
       : heldView[0]?.code === 'disk_full'
         ? ' The disk on the Mac is full. Free some space, then press Retry saving.'
@@ -5750,7 +5757,7 @@ export function CaptureScreen() {
           {/* A photo that cannot be sent is refused again by the same send, so the press offered is a fresh page.
               A page on the wrong address is not mended by a reload. */}
           {way === null ? (
-            <Button variant="primary" size="lg" onClick={() => void retrySaving()}>
+            <Button variant={sectionFirst ? 'default' : 'primary'} size="lg" disabled={sectionFirst} onClick={() => void retrySaving()}>
               Retry saving
             </Button>
           ) : way.open === undefined ? (
@@ -5800,7 +5807,7 @@ export function CaptureScreen() {
             : heldView.length === 0
               ? `, because a card before it was still unsaved when you pressed S.${pressAgain}`
               : way === null
-                ? ': a card before it is not saved. Press Retry saving, then press S again.'
+                ? `: a card before it is not saved. ${sectionFirst ? 'Choose a section, press' : 'Press'} Retry saving, then press S again.`
                 : ': a card before it cannot be sent. Read the notice above, then press S after that card.'
   /* While an S is owed, these go after it: the note under Section holds the order. */
   const sOwed =
@@ -5826,7 +5833,6 @@ export function CaptureScreen() {
   const oldIn = (cards: number) => countedInRef.current.slice(0, cards)
   const landedOlds = landed !== null && landed.box === box ? oldIn(landed.ahead) : []
   landedOpen.current = landedOlds
-  const keptHere = kept !== null && kept.box === box ? kept : null
   /* A server stop over a held photo draws no banner in motion mode, so its cards are in the viewfinder's count. */
   const undrawn = halt !== null && !haltShown ? passed : 0
   const missedNow = stalledNow + declined + undrawn
@@ -5874,7 +5880,8 @@ export function CaptureScreen() {
   const heldEnd = heldWhen === null ? '' : ` ${heldWhen}`
   const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`
   // A reload loses a held photo, so it is sent first. One that cannot be sent has its own notice.
-  const retryFirst = heldView.length > 0 && way === null ? 'Press Retry saving first. ' : ''
+  const retryFirst =
+    heldView.length === 0 || way !== null ? '' : `${sectionFirst ? 'Choose a section and press' : 'Press'} Retry saving first. `
   /* An S with no answer may have written its divider. A card that passed before it goes in the old section, so
    * it is fed there before the new one is picked. With no such card, and no counted card behind the S, a card fed
    * now can still be filed in the old section, so the lines send the person to the note's reload first. */
@@ -6640,7 +6647,9 @@ export function CaptureScreen() {
               </h2>
               {/* THE CAMERA'S OWN INSTRUCTION, in the open: it says what to do, and no server said it. */}
               {halt.where === 'camera' && (way === null || halt.text !== CAMERA_GAVE_NOTHING) ? (
-                <p className="capture-halt-message">{halt.text}</p>
+                <p className="capture-halt-message">
+                  {heldView.length > 0 && halt.text === CAMERA_GAVE_NOTHING ? CAMERA_GAVE_NOTHING_HELD : halt.text}
+                </p>
               ) : null}
               <p className="capture-halt-message">
                 {halt.where === 'camera'
@@ -6948,7 +6957,6 @@ export function CaptureScreen() {
                         to,
                         next: chain?.to ?? keptHere?.next ?? null,
                         later: keptHere?.later === true || (to !== null && (owed !== null || to.div !== chain?.to.div)),
-                        quietTo: Math.max(keptHere?.quietTo ?? 0, captureTick) + taken.olds.length + passedOn.length,
                       })
                     }
                     setLanded(null)
@@ -7400,7 +7408,7 @@ export function CaptureScreen() {
                     </strong>
                   )}
                   {/* The word about a press that moved nothing comes first, so a failed read never looks as if the
-                      press was not heard. Unread, the line says that and no more: Ask Again narrows the row, and
+                      press was not heard. Unread, the line says that and no more: Ask again narrows the row, and
                       the next card is on the Box row. */}
                   {sectionWarn ??
                     (boxUnread ? (
@@ -7452,7 +7460,7 @@ export function CaptureScreen() {
                 if (boxReads === 0) void readBoxes()
               }}
             >
-              Ask Again
+              Ask again
             </Button>
           ) : null}
           {openField !== 'section' ? null : (
