@@ -32,12 +32,12 @@ The app packages step writes the digest of `app/package-lock.json` into
 reads, so `make up` credits the install.
 
 **Who calls it.** `scripts/worktree-create.sh` calls `create`. `scripts/worktree-guard.sh`
-calls `start`, for a session in a worktree and for the git `post-checkout` hook.
+calls `start`, for a session in a worktree or a cloud clone and for the git `post-checkout` hook.
 `make worktree-setup` calls `run --wait`, then `make venv`, and fails when the command is missing.
 
 **Without the command**, on CI or a machine without claude-settings, creation makes a plain
-tree with `--no-track` under a file lock, and nothing is set up. A cloud session is the one
-exception, below.
+tree with `--no-track` under a file lock, and nothing is set up. `scripts/worktree-guard.sh`
+says so in one line, in a worktree and in a cloud clone. A cloud clone then has no git hook.
 
 **A step's text stays in its log.** `scripts/worktree-guard.sh` and `make worktree-setup` run
 the `harness files` script once more, so a missing source is said to the session and the
@@ -50,13 +50,16 @@ A missing source is a note. A failed copy or link fails the step.
 (D306, worktree local env files). A desktop worktree session gets its own setup, because the
 hook reads the payload's `cwd`.
 
-**A cloud session's clone has its own block, until the shared command is proven there.**
-`CLAUDE_CODE_REMOTE=true` marks the clone. `scripts/worktree-guard.sh` runs `make hooks`, then
-`scripts/worktree-provision.sh` with `--app-only`, then `make venv` when `.venv/.deps-stamp` is
-absent or older than `requirements.txt`. That block runs and exits above the primary
-checkout's sync, which can switch the clone to an older main mid-run.
-A worktree in a cloud session with no shared command gets `scripts/worktree-provision.sh` and
-the same `make venv`. `scripts/cloud-setup-selftest.sh` proves both.
+**A cloud session's clone is set up by the same command.** `CLAUDE_CODE_REMOTE=true` marks the
+clone, and `scripts/worktree-guard.sh` calls `start` above the primary checkout's sync, then exits.
+In a real cloud session, `create` made and set up a worktree, and `start` on the bare clone armed
+the git hooks in 1 s and had `.venv` and `app/node_modules` complete after 21 s, with exit 0 and a
+clean tree; the command was there before the SessionStart hook ran. At that start a
+claude-settings hook printed `repo setup check: unknown, it did not finish (exit 143)`, cause unread.
+The `venv` step's `done` file is `.venv/.requirements-digest`, the digest of `requirements.txt`,
+so a changed file is installed again at the next start. `scripts/venv-files.py` writes it after a
+full success only. A `.venv` with no such file that `.venv/.deps-stamp` calls current gets the file
+and no install. `make venv` itself writes the stamp alone.
 
 **`NPM_GUARD` stays.** A `make` target that needs `app/node_modules` still refuses with a
 one-line fix. A background install that is logged and announced is not a hidden one.

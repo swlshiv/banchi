@@ -71,12 +71,12 @@ on:
 permissions:
   contents: read
 
-# One publish at a time, and let a newer push win: a queued build of older code has nothing
-# to offer once newer code is on main. `cancel-in-progress` rather than a queue for that
-# reason — the last push is the one whose result anybody wants.
+# One publish at a time. A running publish of main is never canceled, so only a pull request event would cancel
+# (none starts this workflow). A newer run waits, and publishes after the running one. GitHub keeps one waiting run,
+# the newest, so older code never publishes over newer code.
 concurrency:
   group: demo-pages
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Each `run:` step goes through claude-settings' `bin/hang-shell`, which stops it only on a hang (claude-settings
 # decision hang-stop). No job and no step has a time cap. GitHub downloads the repository of every `uses:` line of a
@@ -88,7 +88,7 @@ defaults:
 
 # A checkout that goes silent ends and tries again: `checks.yml` says why.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
   GIT_HTTP_LOW_SPEED_TIME: '600'
 
 jobs:
@@ -330,7 +330,7 @@ jobs:
   # THE DEMO ALARM. `demo` is not a required check, so a red build or deploy on main showed
   # nowhere. This opens one issue titled as below and comments on it for every repeat. Runs on
   # a push to main (this workflow's only push trigger) or a dispatch that asks for it, and only
-  # on `failure`: a run the concurrency block cancelled for a newer push is not a failure.
+  # on `failure`: a waiting run the concurrency block cancelled for a newer push is not a failure.
   # `issues: write` is the whole grant. To prove it red, dispatch from a branch: the
   # `github-pages` environment rejects the deploy there, so `deploy` fails.
   alarm:

@@ -148,6 +148,7 @@
       "python3 scripts/primary_sync.py --confirm"
     ],
     "deleteBranch": true,
+    "lintJobs": ["checks", "records", "zizmor"],
     "readyChecks": [
       "Unit tests",
       "Typecheck",
@@ -155,7 +156,7 @@
       "Screen freshness self-test",
       "CSS variable check",
       "Token literal check",
-      "Docs audit",
+      "records:Docs audit",
       "Python lint",
       "Code check",
       "records:STE lint"

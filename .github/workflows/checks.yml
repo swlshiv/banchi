@@ -163,10 +163,12 @@ defaults:
   run:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 
-# A checkout has no hang stop of its own. Git ends a download that brings no byte for 600 seconds, the number of `bin/hang-shell`,
-# and the checkout then tries again.
+# A checkout has no hang stop of its own. Git ends a download that brings under 1000 bytes a second for the 600 seconds of
+# `bin/hang-shell`, and the checkout then tries again, three times in all. NEVER A LIMIT OF 1: a server that is stuck still sends
+# a 5-byte keepalive every 5 seconds, which is 1 byte a second and not less, so that limit never ends the fetch. This is no cap
+# on the time: a download goes on for as long as it brings 1000 bytes a second.
 env:
-  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_LIMIT: '1000'
   GIT_HTTP_LOW_SPEED_TIME: '600'
 
 jobs:
@@ -531,6 +533,25 @@ jobs:
           fi
           python3 "$checker" "${added[@]}"
 
+      # THE DOCS AUDIT, A READY CHECK (`records:Docs audit` in `merge.readyChecks`), IN THIS JOB SO THAT `checks` ENDS
+      # SOONER: that job ends last on a draft, and this one has room. It needs what `checks` gave it: Python 3.12, the
+      # full history above, and app/node_modules, whose TypeScript reads the screen strings.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install
+        run: npm ci --prefix app
+
+      - name: Docs audit
+        run: make docs-audit
+
   # THE SHARED CODE CHECK (claude-settings' `actions/code-check`). One type check and one bug lint
   # per language, read from that action's own table: ruff and mypy --strict for Python, tsc for
   # each tracked tsconfig.json, ShellCheck for shell. It fails on a tracked file whose language
@@ -564,7 +585,7 @@ jobs:
       - name: Install
         run: npm ci --prefix app
 
-      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job. No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
+      # THE READY CHECKS (`merge.readyChecks` in .github/stamp.json): the fast, browser-free checks, named here because the merge tool reads only named steps of a job (job `records` holds two more). No shard runs the `make` targets below (their `shard` is None in scripts/checks.py), so these steps are their one CI run, on a draft too. The `check registry` row of `make docs-audit` fails when a step is gone, when the step or its job can be skipped, or when the step of a path-gated target does not set the shards' `BANCHI_GUARD_SCOPE`.
       - name: Unit tests
         run: make unit
 
@@ -585,9 +606,6 @@ jobs:
 
       - name: Token literal check
         run: make token-literal-check
-
-      - name: Docs audit
-        run: make docs-audit
 
       # `make lint`'s Python half, at the ruff version requirements.txt pins (one home), through pipx so the job installs no venv. `ruff.toml` holds the rules.
       - name: Python lint
@@ -793,10 +811,17 @@ jobs:
         if: false
         uses: swlshiv/claude-settings/actions/ci-alarm@stable # tracks claude-settings stable
 
+      # NO `demo-assets/` HERE. It is most of the repository's bytes and the suite reads none of it, so a shard fetches a
+      # quarter of the data. A slow server once made one full checkout last 16 minutes. The `browser scope` row of
+      # `make docs-audit` refuses a folder in this list that the suite reads or names.
       - if: steps.gate.outputs.run == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/demo-assets/
 
       - if: steps.gate.outputs.run == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
