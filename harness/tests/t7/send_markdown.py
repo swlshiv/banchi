@@ -3926,6 +3926,7 @@ class _ModelShelf:
         self.orders: list = []
         self.listed = 0  # the truth: copies live at TCGplayer
         self.sent = 0  # the truth: copies in a file that no live read has seen live yet
+        self.listed_outside = False  # the one copy listed by hand
         self.unlisted_sale = False  # a copy left by hand while nothing was listed
         self.closed_line = False  # a line was closed while its card was still in the box
         for _ in range(captured):
@@ -4002,9 +4003,10 @@ class _ModelShelf:
                 return False
             self._capture()
         elif event == "list outside":
-            # A copy put up for sale by hand, before this Mac sends any, and read by the store.
-            if (entry is not None and entry.pushed) or self.sent or self.truth() < 1:
+            # One copy put up for sale by hand, before this Mac sends any, and read by the store.
+            if self.listed_outside or (entry is not None and entry.pushed) or self.truth() < 1:
                 return False
+            self.listed_outside = True
             entry = self.listings.setdefault(_MODEL_SKU, master.Listing(sku=_MODEL_SKU))
             self.listed += 1
             entry.observe_live(self.listed, self.now())
@@ -4098,7 +4100,8 @@ to five events. After each event the offer of the code, as the worklist asks it 
 
 WHAT THE MODEL TAKES AS TRUE:
   - A send is in a file until the next live read, which shows it live. An order can buy a live copy only.
-  - Before this Mac sends any copy, one can be listed by hand, and the store reads it. A send records what is live.
+  - Before this Mac sends a copy, one can be listed by hand, once, and the store reads it. A send records
+    what is live. A second listing by hand is not drawn.
   - An order buys one listed copy. The copy stays in the box until a pull or a hand mark.
   - A hand mark beside an order that still owes a card is that order's card. With no such order it
     is a listed copy that sold (D7), or a copy from the box when nothing is listed.
@@ -4107,18 +4110,19 @@ THE HOLDS, where the offer may stay under the truth by one copy for each:
   - a hand mark beside an OPEN order: nothing says that the mark is the order's card;
   - an order with NO READABLE TIME, until a card is pulled for it, its line closed or not.
 
-THREE MORE DIFFERENCES ARE NOT HOLDS. Each has an assert of its own, so the two asserts that judge every
+FOUR MORE DIFFERENCES ARE NOT HOLDS. Each has an assert of its own, so the two asserts that judge every
 other order of events stay readable while one of them is red.
     """
     checks.note("")
     checks.note("BOUGHT COPIES, THE MODEL OF THE SHELF: every order of up to five events")
-    found: dict = {name: [] for name in ("over", "short", "unlisted", "closed", "pulled")}
+    found: dict = {name: [] for name in ("over", "short", "unlisted", "closed", "pulled", "undated")}
     played = 0
 
     def judge(shelf, captured: int, events: tuple, after_read: bool) -> None:
         offered, truth = shelf.offer(), shelf.truth()
         if offered > truth:
-            kind = "unlisted" if shelf.unlisted_sale else "over"
+            undated = any(order.placed_at is None for order in shelf.orders)
+            kind = "undated" if undated else "unlisted" if shelf.unlisted_sale else "over"
         elif after_read and offered < truth - shelf.holds():
             pulled_on_nothing = any(order.pulled for order in shelf.orders) and shelf.zero_reading()
             kind = "closed" if shelf.closed_line else "pulled" if pulled_on_nothing else "short"
@@ -4150,6 +4154,7 @@ other order of events stay readable while one of them is red.
         ("unlisted", "A COPY SOLD BY HAND WHILE NOTHING WAS LISTED never lets a later send go out twice"),
         ("closed", "AFTER A LINE IS CLOSED AND TCGPLAYER IS READ the offer is the truth"),
         ("pulled", "A COPY PULLED AFTER A READING OF NOTHING is off the claim once TCGplayer is read again"),
+        ("undated", "AN ORDER WITH NO READABLE TIME never lets a copy be offered twice"),
     ):
         shortest = "\n".join(
             f"{captured} captured, then {', '.join(events) or 'nothing'}: offered {offered}, truth {truth}"
