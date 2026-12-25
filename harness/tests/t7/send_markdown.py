@@ -2102,6 +2102,7 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         run_dir = _settled_live(checks, portal)
         capture_server.do_retire(3, 3, {"cid": cid_at(3, 3), "reason": "master_set"})
         hold(ARTICUNO_SKU, "keeping")
+        second, _ = seam_run(checks, [(9, 1, "Dunsparce", "120", "normal")])
         files.prices_path().write_bytes(b"{")
         portal["rows"].clear()
         def answered(route):
@@ -2111,13 +2112,25 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 return (type(raised).__name__, str(raised))
 
-        for label, names in (("a send", [run_dir.name]), ("a press with no run", [])):
-            code, said = answered(lambda names=names: send_routes.do_send({"runs": names, "confirm": True}))
+        for label, names in (("a send", [run_dir.name]), ("a send of two runs", [run_dir.name, second.directory.name])):
+            try:
+                send_routes.do_send({"runs": names, "confirm": True})
+                code, said, behind = "answered", "", ""
+            except pipeline_routes.PipelineRefusal as caught:
+                code, said, behind = caught.code, str(caught), str((caught.data or {}).get("detail"))
+            except ValueError as raised:
+                code, said, behind = type(raised).__name__, str(raised), ""
             checks.equal(
-                (code, "prices.json" in said, portal["rows"]),
-                ("write_refused", True, []),
-                f"A DAMAGED PRICES FILE, {label}: refused by name. Said: {said}",
+                (code, "prices.json" in behind, "prices.json" in said, portal["rows"]),
+                ("not_sendable", True, False, []),
+                f"A DAMAGED PRICES FILE, {label}: the file is named behind the fold alone. Said: {said}",
             )
+        code, said = answered(lambda: send_routes.do_send({"runs": [], "confirm": True}))
+        checks.equal(
+            (code, "prices.json" in said, portal["rows"]),
+            ("write_refused", True, []),
+            f"A DAMAGED PRICES FILE, a press with no run: refused by name. Said: {said}",
+        )
         read = {}
         code, said = answered(lambda: read.update(send_routes.do_owed_take_offs()))
         checks.equal(
@@ -9328,6 +9341,9 @@ def check_send_review_r8(checks: Checks) -> None:
             for n in ((getattr(refused, "data", None) or {}).get("refused") or [])
         ]
 
+    def opened(refused):
+        return str((getattr(refused, "data", None) or {}).get("sentence"))
+
     def two_live(portal, run_dir, price):
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
         send_routes.do_send(
@@ -9351,6 +9367,11 @@ def check_send_review_r8(checks: Checks) -> None:
             "R7-1: A NAMED MOVE THAT WOULD TAKE TWO LIVE COPIES UNDER THE FLOOR IS REFUSED "
             "`below_floor`, as data",
         )
+        checks.equal(
+            [part in opened(refused) for part in ("Articuno", "is under your floor of", "Then press Send again.")],
+            [True, True, True],
+            f"R7-1: the card, the cause and the next step are in the open. Said: {opened(refused)}",
+        )
         checks.equal(portal["rows"], [], "R7-1: and TCGplayer receives no row")
 
     # ------------- R7-3: the button's count of live copies must be TCGplayer's
@@ -9367,6 +9388,11 @@ def check_send_review_r8(checks: Checks) -> None:
             ("price_refused", [(ARTICUNO_SKU, "move_count", "22.03", "19.99", 2)]),
             "R7-3: A MOVE NAMED AT ONE LIVE COPY WHERE TCGPLAYER HOLDS TWO IS REFUSED, with "
             "TCGplayer's count as data",
+        )
+        checks.equal(
+            [part in opened(refused) for part in ("Articuno", "another number of live copies", "Then press Send again.")],
+            [True, True, True],
+            f"R7-3: the card, the cause and the next step are in the open. Said: {opened(refused)}",
         )
         sent = send_routes.do_send(
             {"runs": [run_dir.name], "quantities": {DUNSPARCE_SKU: 0}, "confirm": True,
@@ -9390,6 +9416,11 @@ def check_send_review_r8(checks: Checks) -> None:
             (getattr(refused, "code", None), notes(refused)),
             ("price_refused", [(ARTICUNO_SKU, "move_unnamed", None, "19.99", 2)]),
             "R7-4: TWO LIVE COPIES WITH NO PRICE ARE A MOVE THE BUTTON MUST NAME, the safe side",
+        )
+        checks.equal(
+            [part in opened(refused) for part in ("Articuno", "live copies would move to $19.99", "Then press Send again.")],
+            [True, True, True],
+            f"R7-4: the card, the cause and the next step are in the open. Said: {opened(refused)}",
         )
         checks.equal(portal["rows"], [], "R7-4: and TCGplayer receives no row")
 
