@@ -1095,8 +1095,9 @@ for (const at of [
 /* The line stands beside the run's cost, so a card answered before the run is never counted as one it read. */
 for (const run of [
   { name: 'some cards were answered before it', sent: 2, before: 3, said: '2 cards sent to be read, 3 already answered' },
-  { name: 'every card was answered before it', sent: 0, before: 5, said: '5 cards already answered' },
-  { name: 'no card was answered before it', sent: 5, before: 0, said: '5 cards read' },
+  /* With nothing spent, only a run with no batch and every card answered before it says "cached". */
+  { name: 'every card was answered before it', sent: 0, before: 5, said: '5 cards already answered', money: 'Nothing spent — every card was already cached' },
+  { name: 'no card was answered before it', sent: 5, before: 0, said: '5 cards read', money: 'Nothing spent' },
   /* Three cards: one answered before, and one of the two the run was over was never sent. */
   { name: 'one card was answered before it and one was never sent', sent: 2, batched: 1, before: 1, said: '1 card sent to be read, 1 already answered' },
   { name: 'the free reader matched cards and one was answered before it', sent: 4, matched: 4, before: 1, said: '4 cards matched free, 1 already answered' },
@@ -1104,10 +1105,14 @@ for (const run of [
   test(`a finished read where ${run.name} counts what it sent`, async ({ page }) => {
     const done = { phase: 'join', joined: false, counts: { cards_in: 5 }, photographed: run.sent, batched: run.batched }
     const free = run.matched === undefined ? {} : { manifest: { flags: { engine: 'marqo-b' }, matched: run.matched } }
-    await open(page, { runs: [runRow(done)], detail: { ...done, ...free, already_answered: run.before } })
+    const unpaid = run.money === undefined ? {} : { batch_ids: [], usage: { cost_usd: 0 } }
+    await open(page, { runs: [runRow(done)], detail: { ...done, ...free, ...unpaid, already_answered: run.before } })
     await openRun(page)
     const step = await identifyStep(page)
     await expect(step.locator('.runs-step-summary')).toHaveText(run.said)
+    if (run.money !== undefined) {
+      await expect(step.locator('.runs-kv-row').getByText(/^Nothing spent/)).toHaveText(run.money)
+    }
   })
 }
 
@@ -2337,10 +2342,39 @@ test('a box the send could not start is named, not swallowed', async ({ page }) 
 
 const CUT_OFF = { phase: 'identify', collected: false, batch_ids: ['msgbatch_x'], live: false, pid: null, usage: {} }
 
-for (const [left, said] of [
-  [1, '1 card of this run was not read and went back to waiting.'],
-  [3, '3 cards of this run were not read and went back to waiting.'],
-] as const) test(`a run sent and not collected offers Collect, which never presses a new read, ${left} left unread`, async ({ page }) => {
+/* `press` is the line right after the Collect press, and `later` the one on a later visit. A collect that saved no
+ * answer names none as saved or cached, and says what to press. */
+for (const { saved, left, over, press, later } of [
+  {
+    saved: 1,
+    left: 1,
+    over: {},
+    press: 'The answers for 1 card are saved. Nothing new was sent. 1 card of this run was not read and went back to waiting.',
+    later: '1 card of this run was not read and went back to waiting.',
+  },
+  {
+    saved: 1,
+    left: 3,
+    over: {},
+    press: 'The answers for 1 card are saved. Nothing new was sent. 3 cards of this run were not read and went back to waiting.',
+    later: '3 cards of this run were not read and went back to waiting.',
+  },
+  /* `already_answered` beside a batch: the run was sent, so the money line cannot say every card was cached. */
+  {
+    saved: 0,
+    left: 2,
+    over: { usage: { cost_usd: 0 }, already_answered: 1 },
+    press: 'No answer came back for these cards. Nothing new was sent. 2 cards of this run were not read and went back to waiting. Press Identify to read what still waits.',
+    later: 'No answer came back for these cards. 2 cards of this run were not read and went back to waiting. Press Identify to read what still waits.',
+  },
+  {
+    saved: 0,
+    left: 1,
+    over: { usage: { cost_usd: 0 }, batched: 1 },
+    press: 'No answer came back for this card. Nothing new was sent. 1 card of this run was not read and went back to waiting. Press Identify to read what still waits.',
+    later: 'No answer came back for this card. 1 card of this run was not read and went back to waiting. Press Identify to read what still waits.',
+  },
+]) test(`a run sent and not collected offers Collect, which never presses a new read, ${left} left unread${saved === 0 ? ', none answered' : ''}`, async ({ page }) => {
   const wire = await open(page, { runs: [runRow(CUT_OFF)], detail: CUT_OFF })
   const asked: string[] = []
   await page.route(/\/pipeline\/runs\/[^/]+\/collect$/, (route) => {
@@ -2349,10 +2383,17 @@ for (const [left, said] of [
     const child = { run, path: `/tmp/runs/${run}`, pid: 999, selection: {}, scope: null, cards: 2, argv: [] }
     return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ started: [child], failed: [] }) })
   })
-  /* The collect saves 1 answer and gives the other cards back with none. */
+  /* The collect saves `saved` answers and gives the other cards back with none. */
   await liveDetail(page, () =>
-    asked.length === 0 ? CUT_OFF : { collected: true, phase: 'join', saved_answers: 1, left_waiting: left },
+    asked.length === 0 ? CUT_OFF : { collected: true, phase: 'join', saved_answers: saved, left_waiting: left, ...over },
   )
+  /* What a collect with no answer must not say, on either visit. */
+  const claimsNothingSaved = async () => {
+    await expect.soft(panel.getByText(/(is|are) saved/).filter({ visible: true })).toHaveCount(0)
+    await expect.soft(panel.getByText('Answers saved', { exact: true }).filter({ visible: true })).toHaveCount(0)
+    await expect.soft(panel.getByText(/already cached/).filter({ visible: true })).toHaveCount(0)
+    await expect.soft(panel.locator('.runs-kv-row').getByText('Nothing spent', { exact: true }).filter({ visible: true })).toHaveCount(1)
+  }
   await openRun(page)
   const panel = page.locator('.runs-detail-panel')
   const collect = panel.getByRole('button', { name: /^Collect/ })
@@ -2360,13 +2401,13 @@ for (const [left, said] of [
   await collect.click()
   await expect.poll(() => asked, { message: 'Collect asks for this run to be collected' }).toEqual(['POST'])
   expect(wire.filter((row) => row.path === '/pipeline/identify' && row.method === 'POST')).toEqual([])
-  await expect(
-    panel.getByText(`The answers for 1 card are saved. Nothing new was sent. ${said}`).filter({ visible: true }),
-  ).toHaveCount(1)
+  await expect(panel.getByText(press, { exact: true }).filter({ visible: true })).toHaveCount(1)
+  if (saved === 0) await claimsNothingSaved()
   await page.reload()
   await openRun(page)
   const step = await identifyStep(page)
-  await expect(step.getByText(said, { exact: true }).filter({ visible: true })).toHaveCount(1)
+  await expect(step.getByText(later, { exact: true }).filter({ visible: true })).toHaveCount(1)
+  if (saved === 0) await claimsNothingSaved()
 })
 
 for (const [name, state] of [
@@ -2571,6 +2612,26 @@ for (const state of [
     again: 'none',
   },
   { name: 'elsewhere', over: { collectable: false, read_elsewhere: true }, says: /A read started on the Mac itself is still going/, collect: 'hidden' },
+  /* With no answer saved, none of these states claims one. */
+  {
+    name: 'held with no answer back',
+    over: { saved_answers: 0, unconfirmed: 3, claim_held: true, collectable: false },
+    says: /^No answer came back for these cards\. The send for 3 cards was not confirmed, so they may be billed\. Check the Anthropic console, then release the claim above and collect here to finish this run\. If the batch is there, do not identify these cards again\.$/,
+    collect: 'hidden',
+  },
+  {
+    name: 'ready to finish with no answer back',
+    over: { saved_answers: 0, answers_pending: false },
+    says: /^No answer came back for these cards\. Collect Answers finishes this run\. It sends nothing new and costs nothing more\.$/,
+    collect: 'enabled',
+  },
+  {
+    name: 'expired with no answer back and a card never sent',
+    over: { answers_expired: true, answers_pending: false, saved_answers: 0, unsent: 1, claim_held: false, collectable: false },
+    says: /^No answer came back for these cards\. 1 card was never sent\. Identify that card\.$/,
+    collect: 'hidden',
+    again: 'enabled',
+  },
 ] as const) {
   test(`a sent run in the ${state.name} state says what became of it`, async ({ page }) => {
     const fields = { ...WAITING, ...state.over }
@@ -5630,6 +5691,20 @@ test('a run that wrote its answers to no card says so, and names no empty slot',
   await expect(panel.getByRole('button', { name: /Join Again|Try again/i })).toHaveCount(0)
   await expect(page.locator('.runs-detail-head')).toContainText('No card written')
   await expect(page.locator('.run-row').first()).toContainText('No card written')
+
+  /* THE BAR AND THE STEP MARK WEAR THE TONE OF THE PILL: the run is over, and it wrote nothing. */
+  const pill = page.locator('.runs-detail-side .bn-pill-warn')
+  await expect(pill).toHaveText('No card written')
+  const bar = page.locator('.run-row').first().locator('.runs-stagebar')
+  await expect.soft(bar).toHaveClass(/\bruns-stagebar-warn\b/)
+  await expect.soft(bar).not.toHaveClass(/\bruns-stagebar-done\b/)
+  const step = panel.locator('.runs-step').first()
+  await expect(step).toHaveClass(/\bruns-step-done\b/)
+  const mark = step.locator('.runs-step-mark')
+  const tint = await pill.evaluate((el) => getComputedStyle(el).backgroundColor)
+  await expect.soft(mark, 'the step mark sits on the tint of the pill').toHaveCSS('background-color', tint)
+  const ink = await mark.evaluate((el) => getComputedStyle(el).color)
+  await expect.soft(bar.locator(':scope > [data-state="done"]').first(), 'the bar and the mark share one color').toHaveCSS('background-color', ink)
 })
 
 test('a collect that wrote no card claims no saved answer', async ({ page }) => {
