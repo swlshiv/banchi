@@ -1,6 +1,6 @@
 /* The pull-confirm button — the one solid fill the Fulfiller ever sees.
  *
- * Three states: default, pressed, disabled. The fill is the one accent step that clears 7:1
+ * Its states: default, pressed, queued, disabled. The fill is the one accent step that clears 7:1
  * under `--bn-on-accent` in each theme — `--bn-accent-press` in light (8.1:1), `--bn-accent-hover`
  * in dark (8.1:1). Hover and press change shadow, lift and brightness, never the colour, so the
  * measured ratio is the one on screen in every state. Floors: >= 44px each way, label >= 20px.
@@ -33,6 +33,7 @@
   background: var(--pc-fill);
   box-shadow: var(--bn-shadow-2), var(--bn-shadow-accent);
   cursor: pointer;
+  user-select: none;
   transition:
     transform var(--bn-t-fast) var(--bn-ease),
     box-shadow var(--bn-t-fast) var(--bn-ease),
@@ -42,7 +43,7 @@
 
 .pull-confirm-label { display: block; }
 
-.pull-confirm:hover {
+.pull-confirm:hover:where(:not([data-busy])) {
   transform: translateY(-1px);
   box-shadow: var(--bn-shadow-3), var(--bn-shadow-accent);
 }
@@ -55,7 +56,7 @@
    does, and the one screen whose whole job is showing a state would be showing the wrong one.
    The net position is unchanged from before the floor: `transform` on `:active` already
    replaced the hover lift outright, so this button sat 1px below rest then and does now. */
-.pull-confirm:active,
+.pull-confirm:active:where(:not([data-busy])),
 [data-force-state='pressed'] .pull-confirm {
   /* THE MOVEMENT LANDS ON THIS FRAME; THE REPAINT STILL EASES (D313). The rest rule above
      transitions `transform` for the hover LIFT — a response to the pointer arriving, which is
@@ -71,8 +72,12 @@
   box-shadow: var(--bn-shadow-1);
   filter: brightness(0.92);
 }
-:root[data-theme='dark'] .pull-confirm:active,
+:root[data-theme='dark'] .pull-confirm:active:where(:not([data-busy])),
 :root[data-theme='dark'] [data-force-state='pressed'] .pull-confirm { filter: brightness(1.08); }
+
+/* ---- queued: the press is taken and waits. It neither lifts nor dips. It still takes the pointer, so a second tap
+   lands on the button, which selects no text, and not on what is under it. ---- */
+.pull-confirm[data-busy] { cursor: default; }
 
 /* ---- disabled: owner-side only; the Fulfiller's screens never disable it. ---- */
 .pull-confirm:disabled {
