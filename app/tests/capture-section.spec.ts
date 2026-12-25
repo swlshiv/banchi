@@ -3773,7 +3773,8 @@ test('a card set aside keeps its step in view when the pause would ask for a new
   await page.clock.install()
   await open(page, { spans: sectionsHolding([5, 5, 12]) })
   await motionOn(page)
-  await oneSavedOneDropped(page, capturePosts(page))
+  const posts = capturePosts(page)
+  await oneSavedOneDropped(page, posts)
   await page.keyboard.press('s')
   await expect(sectionRow(page)).toContainText('Section 4 of 4')
   await expect(sectionNoteLine(page)).toContainText('from card')
@@ -3786,6 +3787,12 @@ test('a card set aside keeps its step in view when the pause would ask for a new
   await expect(page.getByText('Start a new section?'), 'the question covers the step for the card set aside').toBeHidden()
   await expect(sectionNoteLine(page)).toBeVisible()
   await expect(sectionNoteLine(page)).toContainText('the card from before S if you have not')
+  // One more saved card may be the one set aside, so the question may come again.
+  await feed(page, CARD - 80)
+  await expect.poll(() => posts.length).toBe(2)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await page.clock.runFor(10_000)
+  await expect(page.getByText('Start a new section?'), 'the question stays away for the rest of the box').toBeVisible()
 })
 
 test('a later S leaves each set-aside card its own section, and U on that divider keeps them', async ({ page }) => {
