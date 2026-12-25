@@ -1358,7 +1358,7 @@ span.bn-slot { display: inline-block; }
   min-height: calc(2 * var(--bn-3) + var(--bn-control-h-sm));
   margin-bottom: var(--bn-4);
 }
-.bn-status-slot > .bn-notice + .bn-notice { margin-top: var(--bn-3); }
+
 @media (max-width: 1023px), (hover: none) and (pointer: coarse) {
   .bn-notice-compact,
   .bn-status-slot > .bn-notice:where(:not(.bn-notice-under)) { grid-template-columns: auto minmax(0, 1fr) auto; }
