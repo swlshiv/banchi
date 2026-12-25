@@ -1042,12 +1042,10 @@ export function Pricing() {
       return now
     })
   }, [])
-  /* A CARD THE SEND LEFT OUT KEEPS ITS NUMBER, as it keeps its typed price. A 0 on it outlives the later presses too:
-     they no longer name the card, and without its 0 they would add its copies and move its live ones. */
-  const leftOutHere = useRef(new Set<string>())
-  const spendAsked = useCallback((leftOut: readonly string[]) => {
-    for (const sku of leftOut) leftOutHere.current.add(sku)
-    const keeps = ([sku, text]: [string, string]) => leftOut.includes(sku) || (Number(text) === 0 && leftOutHere.current.has(sku))
+  /* A SEND SPENDS THE NUMBERS OF WHAT IT SENT. A card it left out keeps its number. A 0 adds no copy, so only a send
+     that took the card's price spends it: cleared by any other, the next press would add its copies and move its live ones. */
+  const spendAsked = useCallback((leftOut: readonly string[], priced: readonly string[]) => {
+    const keeps = ([sku, text]: [string, string]) => leftOut.includes(sku) || (Number(text) === 0 && !priced.includes(sku))
     setSendQty((held) => Object.fromEntries(Object.entries(held).filter(keeps)))
   }, [])
   const latestRows = useRef<readonly PricingSku[]>([])
@@ -1641,8 +1639,8 @@ export function Pricing() {
     setListedTyped((held) => ({ ...held, ...Object.fromEntries(Object.entries(taken.listed).filter(([sku]) => restored.includes(sku))) }))
   }, [])
 
-  const afterSend = useCallback((leftOut: readonly string[]) => {
-    spendAsked(leftOut)
+  const afterSend = useCallback((leftOut: readonly string[], priced: readonly string[]) => {
+    spendAsked(leftOut, priced)
     forgetTyped()
     /* WHAT WAS SENT IS NO LONGER A CHANGE TO MAKE: the prices typed on listings and the ticks leave
        with the send, and the list reads again, so a sent suggestion stops reading as one. */

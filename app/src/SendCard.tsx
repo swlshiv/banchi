@@ -114,7 +114,7 @@ const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refus
 const ANSWERED_BY_A_READ = new Set(['corpus_moved', 'suggestion_changed', 'suggestion_unticked', 'run_name_invalid', 'no_such_run', 'answers_not_saved', UNCONFIRMED_SAVE_CODE])
 
 /** The refusals whose own cause still stands after them: the same press is refused again, or must not be made. */
-const CAUSE_STANDS = new Set(['send_unknown', 'suggestion_past_cap'])
+const CAUSE_STANDS = new Set(['send_unknown', 'suggestion_past_cap', 'not_sendable', 'send_held', 'price_change_held', 'send_rolled_back'])
 
 /** The send status line's place on the act row. ALWAYS MOUNTED, empty until a read fails, so it is decided before any
  *  failure (D313): a bar still loading draws it too. The demo has no send status, and no place for one. */
@@ -937,6 +937,7 @@ function ResendPrices({
   onSend,
   leftOut,
   held,
+  stands,
 }: {
   readonly rows: readonly RefusedPrice[]
   readonly busy: boolean
@@ -946,6 +947,8 @@ function ResendPrices({
   readonly onSend?: () => void
   /** The rows were left out of a press that sent the rest: the title says so and names the card. A refused press keeps its own title. */
   readonly leftOut?: boolean
+  /** A refusal whose own cause still stands (`CAUSE_STANDS`): a card named with no button is not told to send again. */
+  readonly stands?: boolean
 }) {
   const one = rows.length === 1 ? rows[0] : undefined
   return (
@@ -968,10 +971,10 @@ function ResendPrices({
           <>
             {one.name || one.sku} was left out. TCGplayer shows {one.live === null ? 'no price' : <Money value={Number(one.live)} />} now.
             {/* A CARD THAT CANNOT GO AGAIN ALONE has no button, so the sentence carries the next step. */}
-            {onSend === undefined ? ' Check it in your list and send again.' : null}
+            {onSend === undefined && !stands ? ' Check it in your list and send again.' : null}
           </>
         ) : (
-          `${rows.length} cards were left out. TCGplayer's prices moved.${onSend === undefined ? ' Check them in your list and send again.' : ''}`
+          `${rows.length} cards were left out. TCGplayer's prices moved.${onSend === undefined && !stands ? ' Check them in your list and send again.' : ''}`
         )
       }
       action={
@@ -2072,8 +2075,9 @@ export function SendCard({
   /** Which read of the list is on screen. It moves when a new one lands, whichever press asked for it. */
   readonly read: number
   /** A send or a download of what was typed landed: what was typed is spent, and the worklist should read again.
-   *  `leftOut` is each card the answer names under `left_out`, whose typed quantity is not spent. */
-  readonly onSent: (leftOut: readonly string[]) => void
+   *  `leftOut` is each card the answer says stayed out, whose typed quantity is not spent. `priced` is each card whose
+   *  price the press sent. */
+  readonly onSent: (leftOut: readonly string[], priced: readonly string[]) => void
   /** A send named cards with no tick to go on: the screen drops its own press on each. */
   readonly onLapsed: (skus: readonly string[]) => void
   /** A press that spent nothing typed (Take Back, the left-out prices again, a list that is behind): read the list again and keep what was typed. */
@@ -2230,7 +2234,13 @@ export function SendCard({
         answeredWith(answer)
         setFailure(null)
         setConfirmed({ was: {}, moves: {} })
-        onSent((answer.left_out ?? []).map((row) => row.sku))
+        /* A LISTING WHOSE PRICE MOVED AT TCGPLAYER KEPT ITS NEW COPIES BACK TOO, and only the receipt names it. */
+        const leftOut = [
+          ...(answer.left_out ?? []).map((row) => row.sku),
+          ...answer.send.prices_left.filter((note) => note.why === 'live_moved').map((note) => note.sku),
+        ]
+        const unpriced = new Set([...leftOut, ...(answer.held ?? []), ...answer.send.prices_left.map((note) => note.sku)])
+        onSent(leftOut, prices.map((change) => change.sku).filter((sku) => !unpriced.has(sku)))
       } catch (err) {
         const failed = describeFailure(err)
         /* THE ANSWER NEVER ARRIVED. The receipts are read first: a press still running shows as
@@ -2358,6 +2368,8 @@ export function SendCard({
   const named = [...(live.status?.sends ?? []), ...(sent !== null && !caughtUp ? [sent] : [])]
   const shipped = named.some(namesUnpulled) || named.some((send) => send.awaiting_order_read === true) || Object.keys(fetches).length > 0
   const busy = phase !== 'idle' || running || taking !== null
+  /* A REFUSAL ON SCREEN WHOSE CAUSE STANDS silences "send again" on the last send's notes too. */
+  const causeStands = failure !== null && CAUSE_STANDS.has(failure.code)
   /* A PRESS IS OFF while one runs, and while the list is being read again (`held`). */
   const off = busy || held
   /* NOTHING READY, NOTHING TO PRESS (R4 F5): with no copy, no price change and no held card for
@@ -2836,14 +2848,14 @@ export function SendCard({
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TrimList trimmed={standing.trimmed} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <NotSent gone={standing.gone} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <HeldForRead held={standing.disputed} copies={standing.disputed_copies} /> : null}
-          {answered !== null && sent !== null && sent.stamp === standing.stamp ? <SuggestionNotes answer={answered} /> : null}
+          {answered !== null && sent !== null && sent.stamp === standing.stamp ? <SuggestionNotes answer={answered} stands={causeStands} /> : null}
           {/* "CAME OFF" IS SAID ONLY OF A TAKE-OFF NOTHING DOUBTS: with a row turned away, or one a check found still live, the receipt above says what becomes of it. */}
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' && holds(standing) !== 'takes' && !standing.take_lapsed && !(standing.state === 'waiting' && standing.turned_away > 0) ? <TookOff taken={standing.taken_off} /> : null}
           {sent !== null && sent.stamp === standing.stamp ? <PricesLeft send={standing} /> : null}
           {sent !== null && sent.stamp === standing.stamp && offered.length === 0 && again.length > 0 ? (
             <ResendPrices leftOut rows={again} busy={busy} held={unread || held || stale} onSend={() => resendLeft(again)} />
           ) : null}
-          {sent !== null && sent.stamp === standing.stamp && noPress.length > 0 ? <ResendPrices leftOut rows={noPress} busy={busy} /> : null}
+          {sent !== null && sent.stamp === standing.stamp && noPress.length > 0 ? <ResendPrices leftOut rows={noPress} busy={busy} stands={causeStands} /> : null}
           {/* THE RECEIPT KEEPS IT, so a reload still says the prices were read again. */}
           <PricesRefreshed send={standing} />
         </>
