@@ -262,9 +262,10 @@ it shares their trigger primitive.
   a control prints a reason code (D196, no user-visible string may name a decision). Only a
   halt's "What the server said" does.
 - `S` and a capture wait for each other, so the divider goes where it was pressed.
-- A card pressed while an `S` is out is not sent if the server then does not confirm that `S`, and
-  the viewfinder says to feed it again, after the `S`. An empty section is the one exception, and takes
-  the card. Where the `S` was refused because the section had moved, the section stop goes up too.
+- A card pressed behind an `S`, in that box and with no other section picked since, is not sent if the
+  server then does not confirm that `S`, and the viewfinder says to feed it again, after the `S`. An empty
+  section is the one exception, and takes the card. Where the `S` was refused because the section had
+  moved, the section stop goes up too.
 - An `S` that got no answer may have written its divider. The cards that the dispenser deals behind it
   wait until an `S` lands, another section is picked, the box changes or the page reloads. A card fed by
   hand after it, or fired by motion with the dispenser not dealing, is sent, and the note says that it

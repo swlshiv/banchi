@@ -1556,7 +1556,7 @@ test('the one confirm this screen keeps says plainly that the removal is permane
   const body = page.locator('.inv-dialog-body')
   await expect(body).toContainText('permanently deletes')
   await expect(body).toContainText('photograph')
-  await expect(body).toContainText('Refused if a card after it, anywhere in this box, was sold, retired or moved.')
+  await expect(body).toContainText('Refused if a later card of this box was sold, retired or moved.')
 })
 
 test('removing a middle row deletes that card alone, and the later ones survive shifted', async ({
@@ -1761,7 +1761,7 @@ test('removing a card in one section keeps the numbers of a later section, on th
   const asked = await confirm.innerText()
   expect.soft(asked, 'the confirm does not limit the move to the section').toContain('in its section moves down one place')
   expect.soft(asked, 'the confirm is silent on other sections').toContain('Other sections keep their card numbers')
-  expect.soft(asked, 'the confirm does not say the refusal covers the box').toContain('anywhere in this box')
+  expect.soft(asked, 'the confirm does not say the refusal covers the box').toContain('a later card of this box')
   await page.getByRole('button', { name: 'Remove this card' }).click()
   await expect.poll(() => wire.removes).toEqual(['/inventory/3/2/remove', '/inventory/3/3/remove'])
 })
