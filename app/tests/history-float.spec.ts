@@ -1234,14 +1234,15 @@ for (const own of ['semiannual', 'annual'] as const) {
   })
 }
 
-for (const [what, days, never] of [
-  ['that begins ten days ago', ['2026-08-26', '2026-08-29', '2026-09-01'], /90/],
-  ['that ended two months ago', ['2026-06-10', '2026-06-20', '2026-06-30'], /\blast\b/i],
+/* An ended history is named to the last day its last bucket covers, which the chart's right edge names too. */
+for (const [what, days, never, says] of [
+  ['that begins ten days ago', ['2026-08-26', '2026-08-29', '2026-09-01'], /90/, /\w/],
+  ['that ended two months ago', ['2026-06-10', '2026-06-20', '2026-06-30'], /\blast\b/i, 'Jun 10 to Jul 2, 2026'],
 ] as const) {
   test(`the heading names the drawn span of a history ${what}`, async ({ page }) => {
     await openOver(page, quarterOf(days), '2026-09-04T12:00:00Z')
     await expect(card(page).locator('.producthistory-spread'), 'every point is drawn').toHaveCount(days.length)
-    await expect(card(page).locator('.hfloat-h')).toContainText(/\w/)
+    await expect(card(page).locator('.hfloat-h'), "the heading does not end on the day the chart's right edge names").toContainText(says)
     await expect(card(page).locator('.hfloat-h'), 'the heading names a span that is not the one drawn').not.toContainText(never)
   })
 }
