@@ -9415,11 +9415,18 @@ def do_price_facts(sku: str) -> dict:
                 "market": snap["market"], "low": snap.get("low"),
                 "low_with_shipping": snap.get("low_with_shipping"), "direct_low": snap.get("direct_low"),
             }
-    listed = None
-    if row is not None:
-        listed = (row.get("row") or {}).get(tcgcsv.LIVE_QUANTITY_COLUMN)
     current = _market_now(reading, archived) or {}
     held = _live_now(*_newest_live_listing(), sku)
+    # LISTED NOW AND YOUR PRICE COME FROM ONE SOURCE, as the Pricing row takes them
+    # (`app/src/Pricing.tsx` `liveOf`): the newest live export's copies and price, else the join's where
+    # no export can say.
+    listed: Optional[str] = None
+    asking: Optional[str] = None
+    if held is not None:
+        listed, asking = str(held["copies"]), held["price"]
+    elif row is not None:
+        listed = (row.get("row") or {}).get(tcgcsv.LIVE_QUANTITY_COLUMN)
+        asking = (row.get("snap") or {}).get("now")
     return {
         "sku": sku,
         "name": (reading.name if reading is not None else None) or (row or {}).get("name"),
@@ -9433,9 +9440,7 @@ def do_price_facts(sku: str) -> dict:
             "on_hand": None if ledger is None else ledger.on_hand.get(sku, 0),
             "can_be_sent": None if ledger is None else ledger.unsent(sku, [run.name for run, _ in tables]),
             "listed_now": listed,
-            # THE PRICING ROW'S OWN FIGURE (`app/src/Pricing.tsx` `liveOf`): the newest live export's,
-            # else the join's where no export can say.
-            "asking": (row.get("snap") or {}).get("now") if held is None else held["price"],
+            "asking": asking,
         },
         # Off the runs or not, a listed card has a live price.
         "live_price": _live_price(sku, held),

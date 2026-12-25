@@ -381,9 +381,10 @@ export type UnreadFigure = { readonly retry: () => void; readonly busy: boolean 
  *  At last match row is the run's snapshot and its age, not this. One home, called by `CardPane`, so
  *  `#/inventory` and the `#/orders` walk draw the same figure from the same read. `price` is null while
  *  it loads and where neither a reading nor a run row exists for this card: the band draws a quiet dash
- *  and never a made-up figure. A failed read is not "no price": it comes back as `unread`. */
-export function useMarketPrice(card: InventoryCard, boxRows: readonly Row[] = []): { price: number | null; unread: UnreadFigure | null } {
-  const { table, unread } = useMarketTable(card, boxRows)
+ *  and never a made-up figure. A failed read is not "no price": it comes back as `unread`. A pane that
+ *  draws no band figures passes `drawn` false, and nothing is read. */
+export function useMarketPrice(card: InventoryCard, boxRows: readonly Row[], drawn: boolean): { price: number | null; unread: UnreadFigure | null } {
+  const { table, unread } = useMarketTable(card, boxRows, drawn)
   if (table === null) return { price: null, unread }
   const latest = card.sku ? table.readings[card.sku] : undefined
   // A reading that is not a positive number (a fixture's 0, a blank) is no reading: the snapshot is drawn instead.
@@ -411,7 +412,7 @@ export function useMarketRead(card: InventoryCard): { price: number | null; cuto
  *  which `unread` then names. A card with a SKU and no run has no run table, so the store's held reading for that SKU is read
  *  alone: no snapshot and no cutoff. That read asks at once for every such card of the same box in `boxRows`,
  *  so a walk through the box sends one. `boxRows` is null for a caller that draws nothing without a run. */
-function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null): { table: Extract<MarketRead, { kind: 'table' }> | null; unread: UnreadFigure | null } {
+function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null, drawn = true): { table: Extract<MarketRead, { kind: 'table' }> | null; unread: UnreadFigure | null } {
   const run = card.run ?? null
   const sku = boxRows !== null && run === null && card.sku ? card.sku : null
   const key = run ?? (sku === null ? null : `sku:${sku}`)
@@ -430,7 +431,7 @@ function useMarketTable(card: InventoryCard, boxRows: readonly Row[] | null): { 
             readings: price ? { [sku!]: price } : {},
           })),
     key ?? '',
-    key !== null,
+    drawn && key !== null,
   )
   /* A run with no prices file, and a run the public demo did not record, are answers. A read the app dropped has none to give. */
   const code = read.failure?.code
@@ -755,12 +756,27 @@ export type CardPaneProps = {
   readonly detail?: ReactNode
   /** Inventory only: the same value `CardDetailsSection` takes. */
   readonly standDown?: StandDown
+  /** The band's Try Again was pressed, for a caller that draws the same run's price read beside the pane. */
+  readonly onMarketRetry?: () => void
   /** The `#/orders` walk's own: the SKU's printing, off the walk plan's take. */
   readonly printing?: string | null
 }
 
-export function CardPane({ row, boxRows, game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, printing }: CardPaneProps) {
-  const { price: market, unread: marketUnread } = useMarketPrice(row.card, boxRows)
+export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, onMarketRetry, printing }: CardPaneProps) {
+  /* A PANE THAT DRAWS NO BAND FIGURES READS NO PRICE: its caller passes neither `figures` nor `figuresPending`
+     (the deleted boxes). Inventory passes `figures` from the first paint, null until its search lands, so the
+     read starts with the card. */
+  const { price: market, unread } = useMarketPrice(row.card, boxRows, figures !== undefined || figuresPending === true)
+  const marketUnread: UnreadFigure | null =
+    unread === null
+      ? null
+      : {
+          busy: unread.busy,
+          retry: () => {
+            unread.retry()
+            onMarketRetry?.()
+          },
+        }
   return (
     <section
       className="bn-panel browse-card"

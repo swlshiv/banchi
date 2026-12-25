@@ -257,8 +257,6 @@ export function DeletedPane({
   return (
     <CardPane
       row={at.row}
-      /* The shelf's records, so the records of one box ask for their store prices in one read. */
-      boxRows={rows.map((entry) => entry.row)}
       game={gameWord(at.row.card)}
       dimmed={dimmed}
       photo={{
