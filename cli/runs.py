@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from pipeline import games
 from store import clock, files, photos
+from store.submissions import process_alive
 
 MANIFEST = "manifest.json"
 # What a run printed, as the Runs screen shows it. The app's child prints into it; a resume appends.
@@ -113,6 +114,14 @@ def retire_decisions(directory: Path) -> Path:
 
 class RunError(RuntimeError):
     """The run directory is missing or is not one."""
+
+
+# What a screen says of a read that started and holds no answers. Its cards may be billed.
+ANSWERS_NOT_IN = "Its answers are not in yet. Its Identify step shows how far the read got."
+
+
+class AnswersNotIn(RunError):
+    """A read that started and holds no answers on disk, and that did not end having sent nothing."""
 
 
 def _stamp() -> str:
@@ -256,6 +265,51 @@ def in_flight(manifest: Dict[str, Any]) -> List[str]:
             return []
         places = set(manifest.get("submitted") or []) - set(manifest.get("not_sent") or [])
     return sorted(places)
+
+
+def read_was_started(manifest: Dict[str, Any]) -> bool:
+    """An `identify` run: `started_by` (the app, before the child starts) or `submitted` (the command,
+    before any send) marks it. Its batch may be out and billed with no answers on disk yet.
+    """
+    return "started_by" in manifest or "submitted" in manifest
+
+
+def maybe_out(manifest: Dict[str, Any]) -> set:
+    """The places the run's own record says a send may hold with no batch id: the ones whose send got no
+    reply, and the ones of a create whose end it does not hold (`in_flight`)."""
+    return set(manifest.get("unconfirmed") or []) | set(in_flight(manifest))
+
+
+def died_unsent(manifest: Dict[str, Any]) -> bool:
+    """For a run with no batch out and no child: whether it ended having sent nothing. Its own process
+    recorded why, or the app started it and no send began. A send that may be out is never this."""
+    if maybe_out(manifest):
+        return False
+    if manifest.get("failed_reason"):
+        return True
+    return manifest.get("started_by") == "app" and not manifest.get("sent_games")
+
+
+def _child_alive(directory: Path) -> bool:
+    """Whether the detached child that the run's marker names is still running."""
+    try:
+        pid = int((directory / PID_FILE).read_text().strip())
+    except (OSError, ValueError):
+        return False
+    return pid > 0 and process_alive(pid)
+
+
+def unsent_press(directory: Path, manifest: Dict[str, Any]) -> Optional[List[str]]:
+    """The cards of a press that ended with nothing sent. Nobody was billed for them, so they may be
+    quoted again. None for every other run: an answered one, one with a batch or a send that may be
+    billed, and a read that is still going."""
+    if (directory / IDENTIFICATIONS).exists() or manifest.get("batch_ids") or manifest.get("may_be_billed"):
+        return None
+    if not died_unsent(manifest) or _child_alive(directory):
+        return None
+    # What the send was about to take; before the command recorded that, what the app's press named.
+    keys = manifest.get("submitted") or manifest.get("pressed") or (manifest.get("selection") or {}).get("keys")
+    return sorted(keys) if keys else None
 
 
 def written_before(written: Sequence, record: Optional[Dict[str, Any]]) -> bool:
@@ -513,10 +567,7 @@ class Run:
 
     @property
     def read_was_started(self) -> bool:
-        """An `identify` run: `started_by` (the app, before the child starts) or `submitted` (the command,
-        before any send) marks it. Its batch may be out and billed with no answers on disk yet.
-        """
-        return "started_by" in self.manifest or "submitted" in self.manifest
+        return read_was_started(self.manifest)
 
     @property
     def _names_store_cards(self) -> bool:
@@ -545,7 +596,7 @@ class Run:
             return resolve.store_backed_payload(self, Store().read().inventory)
         if payload is None and self.read_was_started:
             # NEVER "identify first" here: that asks for a second send of cards that may be billed.
-            raise RunError(f"{self.name}: its answers are not in yet. Its Identify step shows how far the read got.")
+            raise AnswersNotIn(f"{self.name}: {ANSWERS_NOT_IN[0].lower()}{ANSWERS_NOT_IN[1:]}")
         if payload is None:
             raise RunError(
                 f"{self.path(IDENTIFICATIONS)} does not exist — run `banchi identify` first"
@@ -554,11 +605,15 @@ class Run:
 
     def answered_keys(self) -> List[str]:
         """Every position key this run answered: what `--run <name>` selects, for the route that
-        counts the cards and for the command that takes them.
+        counts the cards and for the command that takes them. A run that sent nothing names the
+        cards of its press (`unsent_press`).
 
         NOT THE MANIFEST'S `submitted`, which records only what was sent to be paid for: a card
         answered from the store is in the run and was never sent.
         """
+        unsent = unsent_press(self.directory, self.manifest)
+        if unsent is not None:
+            return unsent
         cards = self.read_identifications().get("cards")
         return sorted(cards) if isinstance(cards, dict) else []
 

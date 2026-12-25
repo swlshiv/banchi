@@ -26,6 +26,7 @@ import { FileButton } from './RunsDrop'
 import { LogWell } from './RunsLog'
 import {
   COMMANDS,
+  cardsSent,
   StageBar,
   StagePill,
   durationWords,
@@ -317,7 +318,7 @@ function readSaid(detail: RunDetail): string {
   if (before === 0) {
     return detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
   }
-  const sent = detail.photographed ?? 0
+  const sent = cardsSent(detail) ?? 0
   const cards = (n: number) => `${n} card${n === 1 ? '' : 's'}`
   return sent === 0 ? `${cards(before)} already answered` : `${cards(sent)} sent to be read, ${before} already answered`
 }
@@ -458,7 +459,7 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
   const expired = detail.answers_expired === true
   const saved = detail.saved_answers ?? 0
   if (detail.answers_pending !== false && saved === 0) {
-    const one = (detail.batched ?? detail.photographed) === 1
+    const one = cardsSent(detail) === 1
     const why = !expired
       ? 'This run did not record which cards it sent, so its answers cannot be collected here.'
       : one
@@ -566,7 +567,7 @@ function RunBecame({
     const billed = detail.billed_waiting ?? 0
     const back = unsent + billed
     const left = detail.left_waiting ?? 0
-    const sent = detail.batched ?? (detail.photographed == null ? null : detail.photographed - back - unsure)
+    const sent = cardsSent(detail)
     const saved = detail.saved_answers ?? null
     /* An unconfirmed card that no claim holds is waiting again: any press may read it, and pay twice. */
     const freed =

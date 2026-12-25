@@ -3030,6 +3030,10 @@ export type RunSummary = {
   /** Cards this run answered, which picking it as a selection takes, a card that failed before the join
    *  included. Null where the run has no answers file. */
   answered?: number | null
+  /** Cards of a press that ended with nothing sent, which picking the run takes. Null for every other run. */
+  nothing_sent?: number | null
+  /** The read started, holds no answers, and may be billed: picking the run is refused. */
+  answers_not_in?: boolean
   /** What was raised or printed where a run that sent nothing ended (`phase` is `failed`), and the
    *  sentence the screen says for it. */
   failed_reason?: string | null

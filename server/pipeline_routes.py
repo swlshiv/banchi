@@ -673,14 +673,18 @@ def _run_keys(name: str) -> List[str]:
     """`Run.answered_keys` for `--run <name>`, the list the command takes too.
 
     THROUGH `_open_run`, so the name is validated as a name and never joined onto a path blind
-    — the same posture every other run route here takes. A run with no answers on disk yet
-    names no card, which is the honest reading: `identifications.json` is written whole or not
-    at all (`write_atomic`), so there is no half-answered run to mis-read.
+    — the same posture every other run route here takes. A run whose cards cannot be named refuses
+    with the cause, never as an empty selection: one whose answers are not in may be billed, so its
+    cards are not quoted again.
     """
+    directory = _open_run(name)
     try:
-        return run_files.open_run(_open_run(name)).answered_keys()
-    except Exception:  # noqa: BLE001
-        return []
+        return run_files.open_run(directory).answered_keys()
+    except run_files.AnswersNotIn:
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "run_answers_not_in", run_files.ANSWERS_NOT_IN) from None
+    except run_files.RunError as caught:
+        files.log_cause("run keys", caught)
+        raise PipelineRefusal(HTTPStatus.CONFLICT, "run_unreadable", "That run's cards cannot be read.") from None
 
 
 @dataclass(frozen=True)
@@ -2772,7 +2776,7 @@ def _phase(manifest: dict, live: bool) -> str:
     if not (manifest.get("collected") or manifest.get("joined") or manifest.get(cmd_rescue.RESCUED_FROM)):
         if run_files.out_ids(manifest.get("batch_ids") or [], manifest):
             return "identify"
-        return "failed" if _died_unsent(manifest) else "ready"
+        return "failed" if run_files.died_unsent(manifest) else "ready"
     if not manifest.get("joined"):
         return "join"
     # A RECORD NAMING NOTHING IS NOT AN EMIT. Truthiness of the dict was the test, and
@@ -2791,22 +2795,6 @@ def _phase(manifest: dict, live: bool) -> str:
 
 # How long the service keeps a batch's answers, in days.
 ANSWERS_KEPT_DAYS = 29
-
-
-def _maybe_out(manifest: dict) -> set:
-    """The places the run's own record says a send may hold with no batch id: the ones whose send got no
-    reply, and the ones of a create whose end it does not hold (`cli/runs.py` `in_flight`)."""
-    return set(manifest.get("unconfirmed") or []) | set(run_files.in_flight(manifest))
-
-
-def _died_unsent(manifest: dict) -> bool:
-    """For a run with no batch out and no child: whether it ended having sent nothing. Its own process
-    recorded why, or the app started it and no send began. A send that may be out is never this."""
-    if _maybe_out(manifest):
-        return False
-    if manifest.get("failed_reason"):
-        return True
-    return manifest.get("started_by") == "app" and not manifest.get("sent_games")
 
 
 def _send_unsure(manifest: dict) -> bool:
@@ -2844,7 +2832,7 @@ def _collectable(manifest: dict, name: str) -> bool:
     began, so none is offered until the claim is released."""
     if not _cut_off(manifest) or not run_files.names_cards(manifest):
         return False
-    return bool(_unbanked(manifest) or not _maybe_out(manifest) or not _holds_claim(name))
+    return bool(_unbanked(manifest) or not run_files.maybe_out(manifest) or not _holds_claim(name))
 
 
 def _holds_claim(name: str) -> bool:
@@ -2875,7 +2863,7 @@ def _answers_expired(manifest: dict) -> bool:
 def _billed_waiting(manifest: dict) -> int:
     """How many cards had a send with no reply, are no longer held for it, and are in no later batch."""
     released = set(manifest.get("may_be_billed") or []) & set(manifest.get("submitted") or [])
-    return len(released - set(manifest.get("resent") or []) - _maybe_out(manifest))
+    return len(released - set(manifest.get("resent") or []) - run_files.maybe_out(manifest))
 
 
 def _unsent(manifest: dict) -> Optional[int]:
@@ -2883,7 +2871,7 @@ def _unsent(manifest: dict) -> Optional[int]:
     the free reader did not answer them. None where the run did not record it."""
     if not isinstance(manifest.get("batched"), int):
         return None
-    held = manifest["batched"] + len(_maybe_out(manifest)) + int(manifest.get("matched") or 0)
+    held = manifest["batched"] + len(run_files.maybe_out(manifest)) + int(manifest.get("matched") or 0)
     return max(len(manifest.get("submitted") or []) - held - _billed_waiting(manifest), 0)
 
 
@@ -2952,6 +2940,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
     collectable = _collectable(manifest, directory.name) and not elsewhere
     expired = bool(cut_off and _answers_expired(manifest))
     unlisted = bool(cut_off and not run_files.names_cards(manifest))
+    unsent_press = run_files.unsent_press(directory, manifest)
     return {
         "run": directory.name,
         "path": str(directory),
@@ -3029,6 +3018,13 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # THE RUN PICKER'S COUNT: what picking this run selects. `counts.cards_in` leaves out a card that
         # failed before the join, and `photographed` a card answered from the store.
         "answered": _answered_count(directory),
+        # A RUN WITH NO ANSWERS IS ONE OF TWO, and the picker says which: the cards of a press that sent
+        # nothing, which picking it takes, or a read whose answers are not in, which picking it refuses.
+        "nothing_sent": None if unsent_press is None else len(unsent_press),
+        "answers_not_in": (
+            unsent_press is None and run_files.read_was_started(manifest)
+            and not (directory / run_files.IDENTIFICATIONS).exists()
+        ),
         "usage": _usage(manifest),
         # WHAT STOPPED THE AUTOMATIC MATCH, while the run still waits for one (Q4). Null when
         # nothing did, and null once the run has moved on: a problem is the run's next step

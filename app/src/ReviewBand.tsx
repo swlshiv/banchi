@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { getCaptureSitting, getMatchSweep, getMatchState, getQueues, getRuns } from './server'
 import type { MatchSweep, MatchSweepDetail } from './types'
 import { usePoll } from './usePoll'
@@ -172,20 +172,18 @@ export function ReviewBand({
   const stuck = loaded ? (sweep.stuck_keys?.length ?? 0) : 0
   /* THE CAUSE OF A PAUSE IS BEHIND A PRESS: written out, it wraps the line past the room the band holds. */
   const paused = loaded && sweep.blocked == null && !needsSetup && sweep.on && sweep.down !== true ? sweep.fault : undefined
-  const parts: string[] = []
+  let reader: string | null = null
   if (loaded) {
-    if (sweep.blocked != null || needsSetup) parts.push('Needs setup')
+    if (sweep.blocked != null || needsSetup) reader = 'Needs setup'
     /* Both clear by themselves: the server starts a reader that is not running, and a paused one tries again. */
-    else if (sweep.on && sweep.down === true) parts.push('Free reader not running, starting again')
-    else if (paused !== undefined) parts.push('Paused, trying again')
-    else if (sweep.running) parts.push('Matching now')
-    const reading = (sweep.paid_keys?.length ?? 0) - left - stuck
-    if (reading > 0) parts.push(`${reading} being read now`)
+    else if (sweep.on && sweep.down === true) reader = 'Free reader not running, starting again'
+    else if (paused !== undefined) reader = 'Paused, trying again'
+    else if (sweep.running) reader = 'Matching now'
   }
+  const reading = loaded ? (sweep.paid_keys?.length ?? 0) - left - stuck : 0
   const aside = loaded ? sweep.aside : 0
   const unhinted = loaded ? (sweep.unhinted ?? 0) : 0
   const unadopted = loaded ? (sweep.unadopted ?? 0) : 0
-  const health = parts.length === 0 ? null : parts.join(', ')
   /* The pause cause as it stood when pressed (D313); it outlives the close for the leave beat. */
   const [why, setWhy] = useState({ open: false, cause: '' })
   /* THE PARTS OF THE LINE THAT ARE PRESSES: each names cards, so each opens its sheet. */
@@ -238,6 +236,47 @@ export function ReviewBand({
     disabled: !loaded,
   })
 
+  /* THE HEALTH LINE, in reading order, joined by one comma. A press stands right behind the words it belongs to. */
+  const line: (readonly [string, ReactNode])[] = []
+  if (reader !== null) line.push(['reader', reader])
+  if (paused !== undefined) {
+    line.push([
+      'why',
+      <button
+        type="button"
+        className="review-band-named"
+        aria-haspopup="dialog"
+        aria-expanded={why.open}
+        onClick={() => setWhy({ open: true, cause: paused })}
+      >
+        Why It Paused
+      </button>,
+    ])
+  }
+  if (reading > 0) line.push(['reading', `${reading} being read now`])
+  if (stuck > 0) {
+    line.push([
+      'stuck',
+      <button type="button" className="review-band-named" aria-haspopup="dialog" onClick={onOpenRuns}>
+        {stuck} locked by a stopped run
+      </button>,
+    ])
+  }
+  for (const [kind, n] of presses) {
+    line.push([
+      kind,
+      <button
+        type="button"
+        className="review-band-named"
+        aria-haspopup="dialog"
+        aria-expanded={shown && sheet?.kind === kind}
+        onClick={() => void openSheet(kind)}
+      >
+        {sheetHeading(kind, n)}
+      </button>,
+    ])
+  }
+
   const read = async () => {
     pressed.current = true
     runLive.current = false
@@ -262,41 +301,10 @@ export function ReviewBand({
       </div>
       <div className="review-band-foot">
         <span className="review-band-health" aria-live="polite">
-          {health}
-          {paused === undefined ? null : (
-            <>
-              {', '}
-              <button
-                type="button"
-                className="review-band-named"
-                aria-haspopup="dialog"
-                aria-expanded={why.open}
-                onClick={() => setWhy({ open: true, cause: paused })}
-              >
-                Why It Paused
-              </button>
-            </>
-          )}
-          {stuck === 0 ? null : (
-            <>
-              {health === null ? null : ', '}
-              <button type="button" className="review-band-named" aria-haspopup="dialog" onClick={onOpenRuns}>
-                {stuck} locked by a stopped run
-              </button>
-            </>
-          )}
-          {presses.map(([kind, n], at) => (
-            <Fragment key={kind}>
-              {health === null && stuck === 0 && at === 0 ? null : ', '}
-              <button
-                type="button"
-                className="review-band-named"
-                aria-haspopup="dialog"
-                aria-expanded={shown && sheet?.kind === kind}
-                onClick={() => void openSheet(kind)}
-              >
-                {sheetHeading(kind, n)}
-              </button>
+          {line.map(([name, part], at) => (
+            <Fragment key={name}>
+              {at === 0 ? null : ', '}
+              {part}
             </Fragment>
           ))}
         </span>

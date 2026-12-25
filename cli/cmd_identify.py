@@ -236,10 +236,9 @@ def _numbers(raw, term: str):
 def _run_keys_of(name: str, say) -> List[str]:
     """`Run.answered_keys` for `--run <name>`.
 
-    A RUN WITH NO ANSWERS NAMES NO CARD, and it says so rather than selecting nothing in
-    silence: `identifications.json` goes through `write_atomic`, so it is absent or whole, and
-    absent means that run has not collected yet. Selecting zero cards from it would refuse one
-    step later with the selection's own sentence, which blames the terms for a missing file.
+    A RUN WHOSE CARDS CANNOT BE NAMED NAMES NONE HERE, and says why rather than selecting nothing in
+    silence: selecting zero cards from it refuses one step later with the selection's own sentence,
+    which blames the terms. A run that sent nothing is not one: it names the cards of its press.
     """
     try:
         return runs.open_run(name).answered_keys()

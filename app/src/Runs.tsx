@@ -5,6 +5,7 @@ import type { BoxRecord, RunSelection, RunSummary } from './types'
 import { Button, Pill, ReloadButton } from './kit'
 import { LiveReconcile } from './LiveReconcile'
 import { RunPanel } from './RunPanel'
+import { cardsSent } from './RunsStage'
 import {
   NO_DRAFT,
   RunsComposer,
@@ -82,9 +83,9 @@ export function boxInHash(): number | null {
  *  (D291) is this times the waiting count. It is not a quote, and nothing is gated on it: the composer's
  *  free preflight is still the one figure the spend press is confirmed against. A store with no run
  *  that recorded a spend and what it sent has no rate, and the strip then says no figure at all rather
- *  than a guess. All figures are the server's (`usage.cost_usd`; `batched`, the cards a batch holds, or
- *  `photographed` where the run did not record that); this only divides them, and multiplies no token
- *  count by any rate. Never `counts.cards_in`: it also holds cards answered without being sent. */
+ *  than a guess. All figures are the server's (`usage.cost_usd`, and the counts `cardsSent` reads); this
+ *  only divides them, and multiplies no token count by any rate. Never `counts.cards_in`: it also holds
+ *  cards answered without being sent. */
 export function perCardRate(runs: readonly RunSummary[]): number | null {
   let usd = 0
   let cards = 0
@@ -92,8 +93,8 @@ export function perCardRate(runs: readonly RunSummary[]): number | null {
     /* An unfinished run's spend covers only the answers that are in, not every card it sent. */
     if (run.current_model === false || !run.collected) continue
     const spent = run.usage.cost_usd
-    const sent = run.batched ?? run.photographed
-    if (typeof spent !== 'number' || spent <= 0 || typeof sent !== 'number' || sent <= 0) continue
+    const sent = cardsSent(run)
+    if (typeof spent !== 'number' || spent <= 0 || sent === null || sent <= 0) continue
     usd += spent
     cards += sent
   }

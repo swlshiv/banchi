@@ -441,13 +441,15 @@ function CheckFailed({ quote, free }: { readonly quote: RunPreflight; readonly f
 
 /** A RUN'S ROW IN THE PICKER: its box, its cards and the time it was made, so two runs of one box and one
  *  day read apart. The box is named, never the run's directory (D196); the directory name still narrows a
- *  typed search. The count is `answered`, the cards picking the row selects. A run with no answers file
- *  gives the join's count, and before a join the row states none. */
+ *  typed search. The count is the cards picking the row selects: `answered`, or `nothing_sent` for a run
+ *  that sent nothing. A run with no answers file gives the join's count, and before a join the row states
+ *  none. A run whose answers are not in says so: picking it is refused. */
 function runOption(row: RunSummary) {
   const box = runBoxLabel(row) ?? 'No box'
-  const cards = row.answered ?? row.counts?.cards_in
+  const cards = row.nothing_sent ?? row.answered ?? row.counts?.cards_in
   const facts = [
     typeof cards === 'number' ? nounCount(cards, 'card') : null,
+    row.nothing_sent != null ? 'nothing sent' : row.answers_not_in === true ? 'answers not in' : null,
     toDate(row.created_at) === null ? null : atClockTime(row.created_at),
   ]
     .filter((fact) => fact !== null)
@@ -576,6 +578,7 @@ type Props = {
   readonly onToggleBox: (box: number) => void
   readonly carried: CarriedScope | null
   readonly onDropCarried: () => void
+  /** A run to show: one just started, or one whose cards this sheet refused to quote. */
   readonly onStarted: (run: string) => void
 }
 
@@ -712,6 +715,11 @@ export function RunsComposer({
       setTicket('')
     }
   }, [sendKey, ticket])
+
+  /* A refusal about one run is not said of the next one picked. */
+  useEffect(() => {
+    setTrouble(null)
+  }, [selection.run])
 
   /* The paid press's ask over matched cards moves the send too, but it is pressed ON the quote, so
      it asks for a fresh quote at once instead of throwing the figure away and walking the operator
@@ -1058,6 +1066,13 @@ export function RunsComposer({
   const stageState = (key: StageKey): 'done' | 'current' | 'todo' =>
     stage === 'started' ? 'done' : ORDER.indexOf(key) < ORDER.indexOf(stage) ? 'done' : key === stage ? 'current' : 'todo'
 
+  /* A run whose answers are not in is refused; the way on is that run's own Identify step. */
+  const refusedRun = trouble?.code === 'run_answers_not_in' ? selection.run : undefined
+  const openRefusedRun = (run: string) => {
+    onStarted(run)
+    close()
+  }
+
   if (!open) return null
 
   const readingMatch = READINGS.find((r) => r.crop === reading.crop && r.maxEdge === reading.maxEdge) ?? null
@@ -1135,7 +1150,17 @@ export function RunsComposer({
 
         <div className="runs-composer-body">
           {trouble === null ? null : (
-            <Notice tone={failureTone(trouble)} code={trouble.code}>
+            <Notice
+              tone={failureTone(trouble)}
+              code={trouble.code}
+              action={
+                refusedRun === undefined ? undefined : (
+                  <Button size="sm" variant="quiet" onClick={() => openRefusedRun(refusedRun)}>
+                    Open That Run
+                  </Button>
+                )
+              }
+            >
               {trouble.message}
             </Notice>
           )}
@@ -1289,7 +1314,8 @@ export function RunsComposer({
                         />
                         <p className="run-step-fine">
                           The cards that run answered, read again at the reading you choose next. Useful when a
-                          photograph was replaced or a reading was too small to be trusted.
+                          photograph was replaced or a reading was too small to be trusted. A run that sent
+                          nothing gives the cards it was about to send.
                         </p>
                       </>
                     )}
