@@ -13,16 +13,14 @@ The window is 1440 by 900 or 820 by 1180 (heights assumed). Examples:
 Sample. The screens behind each state are stand-ins. The sidebar, toast, notice and button classes and the style
 sheets are the app's own.
 
-1. **The offer is one toast of the kit.** `app/src/kit/toast.tsx` `toast`: kind `status`, icon `refresh`,
-   `ttlMs: 0` and `keep: true`. So it has no timer, the limit of five never takes it, and only Reload or the close
-   button ends it.
-   Gain: one toast stack already holds its place under D313 (nothing moves unless the person moved it). A newer
-   toast stacks above it, and a closed one keeps its box until the others go. Its place on Capture comes from
-   Capture's own placement rules (`app/src/CaptureScreen.css`, `.bn-toasts`).
-   Loss: a toast that stands lies over whatever is at its corner. On Capture under 1280 it covers the sitting's
-   counts until it is closed or pressed. Elsewhere it covers the bottom right of the page until a scroll or the
-   close button: the page and a dialog's body scroll their ends clear of it (`app/src/kit/toast.tsx`
-   `standClear`). The design review of the built screen must check that it covers no control.
+1. **The offer is one toast of the kit, and it lives as long as a receipt.** `app/src/kit/toast.tsx` `toast`: kind
+   `status`, icon `refresh`, `ttlMs: 20000` and no `keep`. It comes once for a build, on the next screen that he
+   opens (`app/src/newerBuild.tsx` `useNewerBuildOffer`), never at the first load. Capture and `#/runs` take none,
+   and no screen does under an open layer: it waits for the next screen.
+   Gain: one toast stack already holds its place under D313 (nothing moves unless the person moved it), and the
+   offer lies over nothing for longer than a receipt does.
+   Loss: he can miss it, and it does not come back for that build. An offer posted on the screen before still shows
+   on Capture for the rest of its time.
    Refused: the offline banner (its red says a fault) and a sidebar row (an icon alone at 820).
    Pick: the toast.
 
@@ -33,23 +31,21 @@ sheets are the app's own.
 
 3. **The unsaved state is a second line in the same box.** `ToastLine` lays both lines in one cell: "This page
    still runs the old one." and, with a warning icon, "Not saved yet. Reload asks first." Each line is one line long
-   at both widths and carries the same Reload as a `ToastPress`.
+   at both widths, and both share one Reload, a `ToastPress`.
    The second line shows only for a thing that waits on him: a held photo, or a typed value that is not saved. A save
    that is on its way does not change the line, so it never blinks while cards are dealt. The press still asks for
    such a save (item 4). The line returns to the first one when nothing waits.
    Gain: the box and the press keep their place in both states. He reads the risk before he presses.
    Loss: the line names no one thing.
-   One new CSS rule: on Capture under 1280 the line is a row, so Reload takes `margin-inline-start: auto`. Without it
-   the press moves sideways with the length of the words.
    Departure inside the kit: Reload is not the toast's `action` slot, because a press there dismisses the toast
-   (`pressToastAction`). The offer must still stand after he cancels.
+   (`pressToastAction`). After he cancels, the offer stays for what is left of its time.
    Pick: the second line.
 
 4. **Reload warns, as leaving does today. It does not go dead.** The press reloads. While something is not saved,
    the page holds unload, and the press asks first (`app/src/useLeaveWarning.ts` `reloadAfterAsking`). It asks by
    itself because Safari on iPhone and iPad shows no question of its own. Today the app holds unload for unsaved
-   prices and a pasted order (`app/src/useLeaveWarning.ts` `useLeaveWarning`), for a move between boxes
-   (`holdUnload`) and for the Orders walk's line of writes (`app/src/OrdersWalkPane.tsx`).
+   prices and a pasted order (`app/src/useLeaveWarning.ts` `useLeaveWarning`), for a draft of box moves
+   (`useHoldUnsavedWork`), for a move between boxes (`holdUnload`) and for the Orders walk's line of writes (`app/src/OrdersWalkPane.tsx`).
    The builder must hold unload for these too:
    - a write that is out (`app/src/server.ts` `writeMark` answers null);
    - a write that waits in a line (`app/src/writeLine.ts` `writesInLine`);
@@ -63,9 +59,10 @@ sheets are the app's own.
    be dead.
    Pick: warn.
 
-5. **Once for one build.** A closed offer does not return for that build name. A later build offers again. A new
-   build that lands while the offer stands adds nothing, because Reload takes the newest one. A server that names
-   no build (the demo, the dev server, an old server) shows nothing.
+5. **Once for one build.** A build whose offer was posted is not offered again, pressed, closed or run out. A later
+   build that is named before the offer is posted takes its place. One named while an offer is up adds nothing to
+   it, because Reload takes the newest one: it is offered on a screen opened after. A server that names no build (the
+   demo, the dev server, an old server) shows nothing.
 
 6. **The restart toast says "Server restarted" and nothing more.** Same icon, same five seconds.
    Gain: no claim about the code the tab runs.
