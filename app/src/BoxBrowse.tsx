@@ -2021,6 +2021,14 @@ export function BoxBrowse({
     if (current instanceof HTMLElement) scrollWithin(current, boxesRef.current, 'nearest')
   }, [shelf])
 
+  /* The boxes can land after a shelf was chosen (the Deleted boxes shelf reads without them), and they fill the list
+     above it: the chosen cell is brought back into view. */
+  const boxesListed = shelves.length > 1
+  useEffect(() => {
+    const current = boxesRef.current?.querySelector('[aria-current="true"]')
+    if (current instanceof HTMLElement) scrollWithin(current, boxesRef.current, 'nearest')
+  }, [boxesListed])
+
   /* The deep keys: a React handler on the list, so focus within the list IS the scope. */
   const onListKeys = (event: ReactKeyboardEvent<HTMLUListElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -2402,14 +2410,30 @@ export function BoxBrowse({
       pick: chosenCard !== null && chosenCard.query === query ? chosenCard.card : null,
     })
   }, [query, chosenCard])
-  /* A search asked for from above. After the seed, so the asked name outranks the address's old text. */
+  /* A search asked for from above. After the seed, so the asked name outranks the address's old text. Where the search
+     already holds that name no answer changes, so the press shows the search: its field takes the cursor, the name
+     selected. `pointed` waits for a collapsed rail to draw the field. */
   const searchedAt = useRef(0)
+  const [pointed, setPointed] = useState(0)
   useEffect(() => {
     if (searchAsked === undefined || searchAsked === null || searchedAt.current === searchAsked.at) return
     searchedAt.current = searchAsked.at
     direct()
-    setQuery(searchAsked.text)
-  }, [searchAsked, direct, setQuery])
+    if (searchAsked.text !== query) {
+      setQuery(searchAsked.text)
+    } else if (phone) {
+      searchOnOpen.current = true
+      setRailOpen(true)
+    } else {
+      setRailCollapsed(false)
+      setPointed(searchAsked.at)
+    }
+  }, [searchAsked, direct, setQuery, query, phone])
+  useEffect(() => {
+    if (pointed === 0) return
+    searchInput.current?.focus()
+    searchInput.current?.select()
+  }, [pointed])
   useEffect(() => {
     if (goTo === undefined || goTo === null) return
     if (askedAt.current === goTo.at) return

@@ -47,6 +47,7 @@ import {
   unconfirmedSale,
   type Unconfirmed,
   cardAim,
+  cardThatLeft,
 } from './server'
 import { BoxBrowse, SAYS_BOXES_UNREAD, scrollWithin, type Row, type WalkTo } from './BoxBrowse'
 import { BoxShelf, ShelfSwitch, type InventoryView } from './BoxShelf'
@@ -482,11 +483,13 @@ const LEFT_BY: ReadonlyMap<string, 'sold' | 'retired'> = new Map<string, 'sold' 
 ])
 
 /* A SALE OR A RETIREMENT WHOSE UNDO IS ON NO ROW (one made elsewhere, or any retirement): the words name the way the
- * card's own menu takes it back. A toast posted once the screen is gone has no Show Card, so it says to search. */
-function leftSentence(how: 'sold' | 'retired', onScreen: boolean): string {
+ * card's own menu takes it back. A toast posted once the screen is gone has no Show Card, so it says to search.
+ * `saleOwed`: the refused press was a sale, so a retired card is still to be marked sold once it is back. */
+function leftSentence(how: 'sold' | 'retired', onScreen: boolean, saleOwed = false): string {
   const act = how === 'sold' ? 'sale' : 'retirement'
   const first = onScreen ? 'show the card' : 'search for the card'
-  return `It is ${how}. If the ${act} was a mistake, ${first}, then press Bring this card back under Actions.`
+  const after = saleOwed && how === 'retired' ? ' and mark it sold' : ''
+  return `It is ${how}. If the ${act} was a mistake, ${first}, then press Bring this card back under Actions${after}.`
 }
 
 /* NO RAW CODE ON SCREEN (D196, D269 — the Opus review round's finding #7): a toast has no
@@ -807,13 +810,14 @@ function InventoryWalk({
 
   /* A press refused because the card was sold or retired, with no Undo of it on a row. */
   const tellLeft = useCallback(
-    (how: 'sold' | 'retired', at: { readonly key: string; readonly box: number }, cid: string, title: string) =>
-      tellWhere(at.key, at.box, cid, title, leftSentence(how, onScreen.current)),
+    (how: 'sold' | 'retired', at: { readonly key: string; readonly box: number }, cid: string, title: string, saleOwed = false) =>
+      tellWhere(at.key, at.box, cid, title, leftSentence(how, onScreen.current, saleOwed)),
     [tellWhere],
   )
 
-  /* The box sheet's Move is refused whole when one ticked card has left or moved, so the toast names that card and leads there. */
-  const sheetRefused = useCallback(
+  /* A Move refused because a card left or moved: the toast names that card and leads there. The box sheet's Move is
+     refused whole when one of its `picked` cards did, and the one-card dialog's when its copy moved. */
+  const moveRefusedLeft = useCallback(
     (left: LeftCard, picked: number) => {
       const key = `${left.box}/${left.index}`
       holdRank(key)
@@ -937,7 +941,7 @@ function InventoryWalk({
         }
         const how = LEFT_BY.get(refusalCode(err))
         if (how !== undefined) {
-          tellLeft(how, { key: copy.key, box: copy.place.box }, seat.cid, `This press did not mark ${seat.name ?? 'this card'} sold.`)
+          tellLeft(how, { key: copy.key, box: copy.place.box }, seat.cid, `This press did not mark ${seat.name ?? 'this card'} sold.`, true)
           return
         }
         reportWrite(err, copy, selected?.card.name ?? null, unconfirmedSale)
@@ -1045,7 +1049,7 @@ function InventoryWalk({
           } catch (err) {
             /* AS THE SALE: a move that got no answer may have committed, and a sale or retirement made elsewhere has
                (D313, D181). */
-            if (gotNoAnswer(err) || LEFT_BY.has(refusalCode(err))) holdRank(copy.key)
+            if (gotNoAnswer(err) || LEFT_BY.has(refusalCode(err)) || cardThatLeft(err) !== null) holdRank(copy.key)
             throw err
           }
         })
@@ -1077,6 +1081,14 @@ function InventoryWalk({
           tellLeft(how, { key: copy.key, box: copy.place.box }, seat.cid, `This press did not move ${selected?.card.name ?? 'this card'}.`)
           return
         }
+        /* The card moved elsewhere, and the server names where it stands. Where the move links lead to no card it
+           names none, and the dialog says the card moved. */
+        const left = cardThatLeft(err)
+        if (left !== null) {
+          setMoving(null)
+          moveRefusedLeft(left, 1)
+          return
+        }
         if (!gotNoAnswer(err) && movingRef.current?.key === copy.key) {
           setMoveRefused(moveRefusal(describeFailure(err), sectionLabel))
           return
@@ -1086,7 +1098,7 @@ function InventoryWalk({
         setBusyKey(null)
       }
     },
-    [busyKey, holdRank, boxRecords, remember, selected, cardsMoved, tellLeft],
+    [busyKey, holdRank, boxRecords, remember, selected, cardsMoved, tellLeft, moveRefusedLeft],
   )
 
   const doMove = useCallback(
@@ -1528,7 +1540,7 @@ function InventoryWalk({
         onBoxes={setBoxRecords}
         onListings={setListings}
         onCardsMoved={sheetMoved}
-        onCardLeft={sheetRefused}
+        onCardLeft={moveRefusedLeft}
         goTo={goTo}
         searchAsked={searchAsked}
         reloadToken={reloads}
