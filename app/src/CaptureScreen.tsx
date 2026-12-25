@@ -58,7 +58,7 @@ import type { MotionControls, MotionDiagnostics, MotionPhase } from './motion'
 import { MotionTrace } from './trace'
 import { DEFAULT_PARAMS } from './motion'
 import { useCamera, CameraRefusal, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
-import { useHoldUnsavedWork } from './useLeaveWarning'
+import { reloadAfterAsking, useHoldUnsavedWork } from './useLeaveWarning'
 import {
   forgetCaptureSetup,
   forgetSectionPick,
@@ -5784,7 +5784,7 @@ export function CaptureScreen() {
               Retry saving
             </Button>
           ) : way.open === undefined ? (
-            <Button variant="primary" size="lg" icon="refresh" className="capture-reload" onClick={() => window.location.reload()}>
+            <Button variant="primary" size="lg" icon="refresh" className="capture-reload" onClick={reloadAfterAsking}>
               Reload Page
             </Button>
           ) : null}
