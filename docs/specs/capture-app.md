@@ -240,8 +240,8 @@ A card that passes is recorded, or the screen says why not:
 - `Set aside` ends the counts and not the step: the note under Section still asks for a card
   from before the `S`, and one that passed after it, if it is not fed yet. The viewfinder does
   not call a later miss `before S` for them. After a later `S`, the note names each section by
-  its number and ends on the newest one. The question about a new section waits while that
-  step stands, because it covers the note.
+  its number and ends on the newest one. The question about a new section covers the note, so
+  it waits until as many cards are saved as that step asks for.
 - A box change, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
   later divider keeps it, and the cards from before the earlier `S` are still asked for.
 
