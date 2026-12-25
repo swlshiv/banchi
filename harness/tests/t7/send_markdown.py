@@ -7405,17 +7405,22 @@ def check_send_review_r5(checks: Checks) -> None:
         def row_says() -> tuple:
             rows = pipeline_routes.do_pipeline_worklist([])["live"]
             row = next((one for one in rows if one["sku"] == ARTICUNO_SKU), {})
-            return (row.get("asking"), row.get("sent_price"))
+            return (row.get("asking"), row.get("sent_price"), row.get("sent_read"))
 
         checks.equal(
-            row_says(), ("22.03", "25.00"),
+            row_says(), ("22.03", "25.00", None),
             "M2: the export still asks the old price, so the row says the saved price went, off the send's receipt",
         )
         typed(ARTICUNO_SKU, "26.00")
-        checks.equal(row_says(), ("22.03", "25.00"), "M2: and the price it names is the one sent, never the one saved since")
+        checks.equal(row_says(), ("22.03", "25.00", None), "M2: and the price it names is the one sent, never the one saved since")
         typed(ARTICUNO_SKU, "25.00")
         portal["live"] = _live_export_priced(live, {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "9.99"})
         _age_receipt(sent["stamp"])
+        checks.equal(
+            row_says(), ("22.03", None, sent["stamp"]),
+            "M2: an export read after the publish wait that still asks the old price no longer says the price went, "
+            "and names the press that read answers",
+        )
         send_routes.do_live_check({})
         after = receipt(sent["stamp"])
         checks.equal(
@@ -7425,7 +7430,7 @@ def check_send_review_r5(checks: Checks) -> None:
             "price change is the way a live price moves again",
         )
         checks.equal(
-            row_says(), ("22.03", None),
+            row_says()[:2], ("22.03", None),
             "M2: a price the check did not find live is no longer said to have gone",
         )
 
