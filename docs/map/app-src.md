@@ -41,7 +41,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/Codes.tsx` — The code-card screen: read a box's QRs into the ledger, see the two lanes C11 tiers the pile into, and hand a lane's codes to a buyer against a named order.
   - Decisions: `D14`, `D70`, `D259`, `D218`, `D272`, `D271`, `D270`, `D172`, `D20`, `D24`, `D33`, `D56`
 - `app/src/DeletedBoxes.tsx` — Inventory's deleted boxes shelf (D134 point `5`), which replaced the tab.
-  - Decisions: `D134`, `D26`, `D31`, `D132`, `D196`, `D259`, `D313`
+  - Decisions: `D134`, `D26`, `D31`, `D132`, `D145`, `D196`, `D259`, `D313`
 - `app/src/Fulfillment.css` — The generous `24`-`64` end of the one system, two densities.
   - Decisions: `D275`, `D218`, `D212`, `D93`, `D97`, `D10`, `D313`, `D5`, `D329`, `D50`
 - `app/src/Fulfillment.tsx` — The Fulfiller's whole product: cards to pull in box-walk order, a photo confirm before each pull, and a one-tap mark-sold with an undo window.
@@ -177,7 +177,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/SendCard.css` — The send card's own rows: the press and its two quiet doors on one line that wraps as a unit, the download door, and the card lists under a notice.
   - Decisions: `D277`, `D313`, `D117`, `D273`
 - `app/src/SendCard.tsx` — THE SEND CARD on Pricing's send bar: one press from priced to live (D273).
-  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`
+  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`, `D100`
 - `app/src/Shipping.css` — The lane table and its chips, at owner density.
   - Decisions: `D197`, `D218`, `D117`, `D61`, `D38`, `D50`, `D69`
 - `app/src/Shipping.tsx` — The shipping route: points the route at the orders hub on its ship stage.
