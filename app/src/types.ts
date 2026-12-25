@@ -5161,7 +5161,10 @@ export type PriceFacts = {
  *  only `no_history` means the card has none, `unreadable` is a read the mirror or network
  *  refused, and `failed` counts chunks that raised. */
 export type TrendsPreloadNote = {
+  /** What a saved strip's age is judged against: the last whole read that saved one. */
   at: number
+  /** When the read these counts describe ran. A note saved before this field has `at` alone. */
+  read_at?: number
   ok: boolean
   asked: number
   read: number
