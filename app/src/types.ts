@@ -2816,9 +2816,7 @@ export type PricingRestoreResult = {
 }
 
 export type PricingWorklist = {
-  /** The loaded runs. `in_review` counts the run's cards that Review holds now, off a send; absent where
-   *  the store could not be read. */
-  runs: (RunSummary & { in_review?: number })[]
+  runs: RunSummary[]
   /** EVERY joined run and what it still owes — the picker's list, not the worklist's. The
    *  picker has to draw runs that are not loaded (that is what makes it a picker) and say
    *  which are worth loading, so this is deliberately wider than `runs` above. */
@@ -3026,6 +3024,11 @@ export type RunSummary = {
   collected: boolean
   joined: boolean
   counts: Record<string, number>
+  /** Cards of this run that Review holds now, off a send. On the run list only, and absent where the store
+   *  could not be read. */
+  in_review?: number
+  /** Of those, the ones whose claim changed and that no join has answered: a send may still list them. */
+  in_review_unjoined?: number
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
@@ -3125,8 +3128,6 @@ export type RunDetail = RunSummary & {
   /** Cards of this run it did not send, because their answers were saved before it. Null where the run
    *  cannot say. */
   already_answered?: number | null
-  /** The places of this run's cards that it saved with no answer. */
-  no_answer?: string[]
 }
 
 /** What a run WOULD cost. Free, and creates no run directory at all — `identify --dry-run`
