@@ -18,7 +18,7 @@ import { usePoll } from './usePoll'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { Button, ConfirmSheet, IconButton, Notice, Pill, ServerSaid } from './kit'
 import { dismissToast, toast } from './kit/toast'
-import { clockTime } from './dates'
+import { atClockTime } from './dates'
 import './SubmissionClaims.css'
 
 /* WHAT IS HELD RIGHT NOW, AND THE ONE WAY OUT OF A STUCK CLAIM (D174).
@@ -53,11 +53,10 @@ import './SubmissionClaims.css'
  *  are banked — so this is deliberately slower and stops entirely when nothing is held. */
 const POLL_MS = 8000
 
-// R2-date: dates.ts is the one reader. clockTime()'s "—" for an unparseable stamp replaces
-// the raw wire string this used to fall back to — the same "no mechanism on screen" rule
-// (D196) applies to a malformed ISO string as much as to a decision id.
+// R2-date: dates.ts is the one reader, and its "—" stands for a stamp that will not parse. A send
+// stays on screen past its day, so the day is said where it was not today: a clock time alone reads as today.
 function started(stamp: string): string {
-  return clockTime(stamp)
+  return atClockTime(stamp)
 }
 
 function cardCount(n: number): string {

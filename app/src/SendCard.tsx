@@ -2522,7 +2522,7 @@ export function SendCard({
             </Button>
           }
         >
-          {`A send saved at ${clockTime(row.started_at)} cannot be read, so Banchi cannot tell which copies it holds. `}
+          {`A send saved ${atClockTime(row.started_at)} cannot be read, so Banchi cannot tell which copies it holds. `}
           {armed === row.key
             ? row.kind === 'markdown'
               ? "These cards' price change is not confirmed yet, and a send could run over it once this record is released."

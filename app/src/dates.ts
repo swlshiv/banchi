@@ -119,6 +119,14 @@ export function localDay(at: Date = new Date()): string {
   return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}`
 }
 
+const CENTRAL_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/** `YYYY-MM-DD` on the US Central calendar, the one a run is named by (`cli/runs.py`). */
+export function centralDay(at: Date): string {
+  const part = Object.fromEntries(CENTRAL_DAY.formatToParts(at).map(({ type, value }) => [type, value]))
+  return `${part.year}-${part.month}-${part.day}`
+}
+
 /** `localDay` of a stamp in any shape the wire sends it, or '' where no stamp reads. THE day a list sorts
  *  or groups a stamp by, the same day `absoluteDate` prints for it. */
 export function stampDay(at: Date | string | number | null | undefined): string {

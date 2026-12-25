@@ -8952,23 +8952,40 @@ def _game_lookup(card) -> Tuple[str, dict]:
     return catalog_game, games.get(catalog_game)
 
 
+def _run_day_said(run: Optional[str]) -> Optional[str]:
+    """`Dec 14`: the US Central day of the run's own stamp, the day Past Runs says of it
+    (`app/src/RunsStage.tsx` `runDay`). None where no stamp reads: Past Runs then says the day in the name."""
+    made = clock.parse(pipeline_routes._manifest(files.runs_dir() / run).get("created_at")) if run else None
+    if made is None:
+        return None
+    day = clock.central_day(made)
+    return f"{day:%b} {day.day}"
+
+
 #: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
 #: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own. It names the
-#: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's date and not
-#: its name, so the date is what to pick by. It names the Match step, because the button is inside it and a matched
+#: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's day and not
+#: its name, so the day is what to pick by. It names the Match step, because the button is inside it and a matched
 #: run keeps it shut.
-def _sku_unknown_remedy(cards: int = 1) -> str:
+def _sku_unknown_remedy(cards: int = 1, runs: Sequence[Optional[str]] = ()) -> str:
     whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
+    days = [_run_day_said(run) for run in runs]
+    if days and all(days):
+        *first, last = dict.fromkeys(days)
+        pick = f"pick {whose} run of {', '.join(first) + ' or ' if first else ''}{last}"
+    else:
+        pick = f"pick the run with the date in {whose} run name"
     return (
-        f"On Review, open Past Runs, pick the run with the date in {whose} run name, open Match, press Fetch from "
+        f"On Review, open Past Runs, {pick}, open Match, press Fetch from "
         f"TCGplayer, then try again. {holder} Details on Inventory name its run."
     )
 
 
-SKU_UNKNOWN_SENTENCE = f"That listing is in no export on this Mac. Nothing was written. {_sku_unknown_remedy()}"
+def _sku_unknown_sentence(run: Optional[str] = None) -> str:
+    return f"That listing is in no export on this Mac. Nothing was written. {_sku_unknown_remedy(1, (run,))}"
 
 
-def _row_for_bind(snapshot, sku: str) -> "SkuRow":  # noqa: F821 - store.skus.SkuRow, duck-typed
+def _row_for_bind(snapshot, sku: str, run: Optional[str]) -> "SkuRow":  # noqa: F821 - store.skus.SkuRow, duck-typed
     """The `skus` table's own row for `sku`, or the refusal identity-follows-sku.md §3.2's
     review round names for a SKU the table does not (yet) hold.
 
@@ -8989,7 +9006,7 @@ def _row_for_bind(snapshot, sku: str) -> "SkuRow":  # noqa: F821 - store.skus.Sk
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "sku_unknown",
-            SKU_UNKNOWN_SENTENCE,
+            _sku_unknown_sentence(run),
         )
     return row
 
@@ -9139,10 +9156,11 @@ def _bind_identity(
             read_disputes=read_disputes, event=event,
         )
     except master.SkuUnknown as exc:
+        held = snapshot.inventory.cards.get(key)
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "sku_unknown",
-            SKU_UNKNOWN_SENTENCE,
+            _sku_unknown_sentence(None if held is None else held.run),
         ) from exc
     except master.GameMismatch as exc:
         raise BadRequest(HTTPStatus.CONFLICT, "game_mismatch", str(exc)) from exc
@@ -9668,7 +9686,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
         catalog_game, game_entry = _game_lookup(card)
         number_strategy = game_entry["join_key"]
         expected_product_line = game_entry.get("product_line")
-        row = _row_for_bind(snapshot, sku)
+        row = _row_for_bind(snapshot, sku, card.run)
         disputes = _disputes_for_row(card, row)
 
         # §8.1: A `listing_disputed` ENTRY IS NOT AN ORDINARY D4 ANSWER. The card already
@@ -10838,7 +10856,7 @@ def do_confirm_identity(box: int, index: int, payload: dict) -> dict:
         catalog_game, game_entry = _game_lookup(card)
         number_strategy = game_entry["join_key"]
         expected_product_line = game_entry.get("product_line")
-        row = _row_for_bind(snapshot, sku)
+        row = _row_for_bind(snapshot, sku, card.run)
         disputes = _disputes_for_row(card, row)
 
         # D28, review round: the FULL snapshot, read before the bind touches anything, so
@@ -11196,7 +11214,7 @@ def do_review_group_answer(payload: dict) -> dict:
                 # THE `skus` TABLE — checked here, in PHASE ONE, so a missing one is one
                 # more per-position failure `group_entry_refused` reports by name, and
                 # never a partial write PHASE TWO would otherwise have to roll back.
-                row = _row_for_bind(snapshot, sku)
+                row = _row_for_bind(snapshot, sku, card.run)
                 # A sent copy still live refuses here, before any member is written. A
                 # `listing_disputed` member is refused below, by name.
                 if governing.reason != routing.LISTING_DISPUTED:
@@ -11247,6 +11265,7 @@ def do_review_group_answer(payload: dict) -> dict:
             absent: Dict[int, int] = {}
             # A listing in no export is said once for all its cards: a reload does not bring it.
             unlisted: List[str] = []
+            unlisted_runs: List[Optional[str]] = []
             for key, exc in refused:
                 box, index = positions[key]
                 if box not in views:
@@ -11258,6 +11277,7 @@ def do_review_group_answer(payload: dict) -> dict:
                 if exc.code == "sku_unknown":
                     # With its box: a group can span boxes, and this sentence stands apart from the others.
                     unlisted.append(join.said_place(snapshot.inventory, box, index))
+                    unlisted_runs.append(snapshot.inventory.cards[key].run)
                     continue
                 # A refusal that already names the card's place is said once, as it stands.
                 placed = join.said_place(snapshot.inventory, box, index) in str(exc)
@@ -11277,7 +11297,7 @@ def do_review_group_answer(payload: dict) -> dict:
                 noun = "The listing" if len(unlisted) == 1 else "The listings"
                 verb = "is" if len(unlisted) == 1 else "are"
                 said.append(
-                    f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {_sku_unknown_remedy(len(unlisted))}"
+                    f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {_sku_unknown_remedy(len(unlisted), unlisted_runs)}"
                 )
             raise BadRequest(HTTPStatus.CONFLICT, "group_entry_refused", " ".join(said), data={"stale": bool(named_parts)})
 

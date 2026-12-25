@@ -314,16 +314,23 @@ function refusedSend(detail: RunDetail): boolean {
   return idle && unsent > 0 && read === 0 && out === 0 && !maybeBilled(detail)
 }
 
+/** The cards whose send got no usable reply. */
+function noReplyCards(detail: RunDetail): number {
+  return (detail.billed_waiting ?? 0) + (detail.unconfirmed ?? 0)
+}
+
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
  *  pill says are drawn here only where the pill is hidden (`.runs-money-narrow`). A failed run's
- *  notice stands in the same body and says them, so this line then leaves them out (`RunBecame`). */
-function moneyLine(detail: RunDetail, state: StepState, loading: boolean): ReactNode {
+ *  notice stands in the same body and says them, and so does the sentence of a Collect that waits on
+ *  cards with no reply, so this line then leaves them out (`RunBecame`). */
+function moneyLine(detail: RunDetail, state: StepState, loading: boolean, savedHere: boolean): ReactNode {
   const usd = detail.usage.cost_usd
   const unsure = maybeBilled(detail)
-  const saidByNotice = detail.phase === 'failed'
+  const waitSays = !savedHere && detail.live && detail.collecting_since != null && noReplyCards(detail) > 0
+  const saidByBody = detail.phase === 'failed' || waitSays
   const saidByPill = billOpen(detail, state) ? 'runs-money-narrow' : undefined
   if (unsure && !usd) {
-    if (saidByNotice) return null
+    if (saidByBody) return null
     return <span className={saidByPill ? `bn-muted ${saidByPill}` : 'bn-muted'}>May be billed</span>
   }
   if (usd == null) return null
@@ -341,7 +348,7 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
       ) : (
         <>
           Cost <Spent usd={usd} />
-          {unsure && !saidByNotice ? <span className={saidByPill}>, and more may be billed</span> : null}
+          {unsure && !saidByBody ? <span className={saidByPill}>, and more may be billed</span> : null}
         </>
       )}
     </span>
@@ -772,8 +779,14 @@ function RunBecame({
     const unsure = detail.unconfirmed ?? 0
     const billed = detail.billed_waiting ?? 0
     const back = unsent + billed
-    const noReply = billed + unsure
-    const unanswered = noReply > 0 ? ` The send for ${cardsOf(noReply)} got no reply.` : ''
+    const noReply = noReplyCards(detail)
+    /* While answers are collected, this sentence is the one that says they may be billed (`moneyLine`). */
+    const unanswered = noReply > 0 ? (
+      <>
+        {' '}
+        The send for {cardsOf(noReply)} got no reply<span className="runs-money-narrow"> and may be billed</span>.
+      </>
+    ) : null
     const left = detail.left_waiting ?? 0
     /* A run that counted no batch does not know which of its cards were sent, so it names no count. */
     const sent = detail.batched ?? null
@@ -795,8 +808,9 @@ function RunBecame({
             : detail.collect_stopped
               ? 'stopped'
               : detail.answers_pending === false ? 'finish' : 'offer'
-    /* No sentence says "may be billed": the step's money words say it once (`identifyCost`, `moneyLine`). */
-    const sentences: Record<string, string> = {
+    /* Save the waiting one, no sentence says "may be billed": the step's money words say it once
+       (`identifyCost`, `moneyLine`). */
+    const sentences: Record<string, ReactNode> = {
       offer:
         /* A first answer is saved while its second read is out, so a count of cards read says some are saved. */
         `${sent === null ? 'Cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and ${
@@ -813,8 +827,17 @@ function RunBecame({
       elsewhere: ELSEWHERE_SAID,
       finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
       stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
-      waiting: `Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.${unanswered}`,
-      long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.${unanswered}`,
+      waiting: (
+        <>
+          Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.{unanswered}
+        </>
+      ),
+      long: (
+        <>
+          Still waiting after {durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can
+          close this tab.{unanswered}
+        </>
+      ),
       saved: `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
     }
     const pressed = collecting || busy
@@ -1474,7 +1497,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           ) : null}
         </span>
         <span className="run-row-side">
-          <span className="run-row-when">{runWhen(row.run, row.created_at ?? row.updated_at)}</span>
+          <span className="run-row-when">{runWhen(row.run, row.created_at)}</span>
           <StagePill stage={stage} />
         </span>
         <StageBar stage={stage} className="run-row-bar" />
@@ -1735,7 +1758,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               <div className="runs-detail-title">
                 <span className="bn-eyebrow">
                   {isFreeReaderRun(detail) || reachSaid(detail) === null ? null : <span>{reachSaid(detail)}</span>}
-                  <span>{runWhen(detail.run, detail.created_at ?? detail.updated_at)}</span>
+                  <span>{runWhen(detail.run, detail.created_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
                   ) : null}
@@ -1835,7 +1858,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       three grid columns in the same rule — and this row always draws. It is also
                       where the figure belongs at any width: beside the tokens it was computed
                       from, with the one sentence the pill has no room for. */}
-                  {moneyLine(detail, stepState('identify'), loading)}
+                  {moneyLine(detail, stepState('identify'), loading, collectedHere.has(detail.run) && detail.collected)}
                   {detail.usage.cost_usd == null && detail.usage.input_tokens != null ? (
                     <span className="bn-muted">Cost not known</span>
                   ) : null}

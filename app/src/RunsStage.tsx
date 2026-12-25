@@ -1,5 +1,5 @@
 import { Icon, Pill, type PillTone } from './kit'
-import { absoluteDate, calendarDays, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
+import { absoluteDate, calendarDays, centralDay, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
 import { matchFailure } from './autoMatch'
 import type { RunSummary } from './types'
 import './Runs.css'
@@ -178,13 +178,21 @@ export function whenLabel(iso: string | null | undefined): string {
   return at === null ? '' : relativeDate(at)
 }
 
-/** A run's age beside the day its own name holds, which is the day a refused answer in Review names. Past a
- *  week the age is a date already, so the day stands alone. A name can hold another day than the stamp's local
- *  one (a UTC day, or another zone). The age is then counted from the name's day, so the two agree. */
+/** The day a person reads for a run, as `YYYY-MM-DD`: the US Central day of its own stamp. The day in its name
+ *  only where no stamp reads, since a name may hold the UTC day. '' where neither does. THE one day of a run;
+ *  a refused answer in Review names the same one. */
+export function runDay(run: string, iso: string | null | undefined): string {
+  const at = toDate(iso)
+  return at === null ? (/^(\d{4}-\d{2}-\d{2})-/.exec(run)?.[1] ?? '') : centralDay(at)
+}
+
+/** A run's age beside its day (`runDay`). Past a week the age is a date already, so the day stands alone. A
+ *  browser in another zone can count another local day than the Central one. The age is then counted from
+ *  the day said, so the two agree. */
 export function runWhen(run: string, iso: string | null | undefined): string {
   const age = whenLabel(iso)
-  const day = /^(\d{4}-\d{2}-\d{2})-/.exec(run)?.[1]
-  if (day === undefined) return age
+  const day = runDay(run, iso)
+  if (day === '') return age
   const noon = `${day}T12:00:00`
   const said = monthDay(noon)
   if (age === '') return said

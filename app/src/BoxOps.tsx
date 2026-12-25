@@ -43,7 +43,8 @@ import {
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
-import { runWhen } from './RunsStage'
+import { runDay } from './RunsStage'
+import { monthDay } from './dates'
 import { figureWrittenAt, readingAgo, readingBound } from './cardState'
 import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
@@ -1410,12 +1411,12 @@ function PlainInput({
 }
 
 /** What a claim correction's receipt says of the cards that lost their listing, and where they are matched
- *  again. Nothing where none did. Several runs are not named here: the list of runs marks each one and shows
- *  them first. */
+ *  again. Nothing where none did. Several runs are not named or counted here: the list of runs marks each run
+ *  that waits, one from an earlier correction too, and shows them first. */
 export function joinAgainSaid(n: number, runs: readonly JoinAgainRun[] = []): string | null {
   if (n === 0) return null
   const waits = `${count(n, 'card waits', 'cards wait')} for Join Again.`
-  if (runs.length > 1) return `${waits} Open Runs lists their ${runs.length} runs first. Press Join Again under Match in each.`
+  if (runs.length > 1) return `${waits} Open Runs lists the runs that wait first. Press Join Again under Match in each.`
   const whose = n === 1 ? 'its run' : runs.length === 1 ? 'their run' : 'each run'
   return `${waits} Open ${whose} on Runs and press it under Match.`
 }
@@ -1425,9 +1426,9 @@ export function openRunPress(runs: readonly JoinAgainRun[]): { readonly label: s
   const [only, ...rest] = runs
   if (only === undefined) return null
   if (rest.length > 0) return { label: 'Open Runs', href: '#/runs' }
-  const day = runWhen(only.run, null)
+  const day = runDay(only.run, only.created_at)
   return {
-    label: day === '' ? 'Open Run' : `Open Run of ${day}`,
+    label: day === '' ? 'Open Run' : `Open Run of ${monthDay(`${day}T12:00:00`)}`,
     href: `#/runs?run=${encodeURIComponent(only.run)}&step=join`,
   }
 }
