@@ -237,6 +237,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/fonts/OFL-manrope.txt` — The SIL Open Font License text for the Manrope font.
 - `app/src/frozenRank.ts` — THE ORDER IS TAKEN ONCE AND HELD UNTIL SOMEBODY ASKS FOR A NEW ONE — the copies that have left since the ranking on screen was computed, as a set of store keys, plus the three predicates every ranking under a search asks of it (`ranksAsLive`, `ranksAsShown`, `stalenessSentence`).
   - Decisions: `D132`, `D28`, `D26`, `D31`, `D68`, `D97`, `D313`
+- `app/src/goneCards.ts` — The one sentence that names the cards a send left behind because the store no longer has them, for the send receipt.
 - `app/src/holds.ts` — The withhold vocabulary on this side of the wire — the three reasons, their human labels and their panel keys.
   - Decisions: `D86`, `D16`, `D22`, `D26`, `D37`
 - `app/src/keys.ts` — The one question every keyboard handler asks first: is the event target an editable field.

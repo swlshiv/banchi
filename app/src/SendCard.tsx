@@ -47,6 +47,7 @@ import type { Failure } from './server'
 import type { EmptySend, HeldTakeOff, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
 import { emptySendTitle } from './standing'
+import { goneSentence } from './goneCards'
 import { current as liveState, readIfUnanswered, refresh as refreshLive, useLiveCheck } from './liveCheck'
 import './SendCard.css'
 
@@ -609,26 +610,10 @@ function OwedTakeOffsLine({
   )
 }
 
-/** SEND THE REST: the cards the run held that the store no longer has, by last-known name, one entry per card. It words
- *  them as `cli/resolve.py` `gone_sentence` does, which the receipt cannot call: each name once, with its copies past
- *  one, and semicolons between names, since a name may hold a comma. Past three names it gives the count of cards,
- *  names three and says how many more. */
+/** SEND THE REST: the receipt names the cards that did not go because the store no longer has them. */
 function NotSent({ gone }: { readonly gone?: readonly string[] }) {
   if (gone === undefined || gone.length === 0) return null
-  const copies = new Map<string, number>()
-  for (const name of gone) copies.set(name, (copies.get(name) ?? 0) + 1)
-  const named = [...copies].slice(0, 3)
-  const names = named.map(([name, n]) => (n === 1 ? name : `${name}, ${count(n, 'copy', 'copies')}`)).join('; ')
-  const more = gone.length - named.reduce((sum, [, n]) => sum + n, 0)
-  const who = copies.size > 3 ? `${gone.length} cards (${names}; and ${more} more)` : names
-  return (
-    <Notice
-      tone="info"
-      compact
-      className="send-not-sent"
-      title={`Not sent: ${who}. ${gone.length === 1 ? 'It is' : 'They are'} no longer in the store.`}
-    />
-  )
+  return <Notice tone="info" compact className="send-not-sent" title={goneSentence(gone)} />
 }
 
 /** The fold's press under a notice that counts cards (`.send-moves`). */

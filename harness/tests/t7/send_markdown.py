@@ -8806,21 +8806,19 @@ def check_send_store_backed_follows_cards(checks: Checks) -> None:
 
 
 def _screen_not_sent(esbuild: Path, lists: List[List[str]]) -> List[str]:
-    """The title the receipt draws for each list of gone cards, off `NotSent` in `app/src/SendCard.tsx` itself."""
-    source = REPO_ROOT / "app" / "src" / "SendCard.tsx"
+    """The sentence the receipt draws for each list of gone cards, off `goneSentence` in `app/src/goneCards.ts`."""
+    source = REPO_ROOT / "app" / "src" / "goneCards.ts"
     with tempfile.TemporaryDirectory() as tmp:
-        bundle = Path(tmp) / "send-card.cjs"
-        # THE COMPONENT IS PRIVATE, so the bundle is of the file's own text with one export added.
+        bundle = Path(tmp) / "gone-cards.cjs"
         subprocess.run(
-            [str(esbuild), "--bundle", "--loader=tsx", "--jsx=automatic", "--loader:.css=empty", "--format=cjs",
-             "--platform=node", "--log-level=error", "--define:__BN_DEMO__=false", "--define:import.meta.env={}",
+            [str(esbuild), str(source), "--bundle", "--format=cjs", "--platform=node", "--log-level=error",
              f"--outfile={bundle}"],
-            input=source.read_text("utf-8") + "\nexport { NotSent }\n", cwd=source.parent, text=True, check=True,
+            check=True,
         )
         script = (
             f"const s = require({json.dumps(str(bundle))});"
             f"const lists = {json.dumps(lists)};"
-            "process.stdout.write(JSON.stringify(lists.map((gone) => s.NotSent({gone}).props.title)));"
+            "process.stdout.write(JSON.stringify(lists.map((gone) => s.goneSentence(gone))));"
         )
         done = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
         if done.returncode != 0:
