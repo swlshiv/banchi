@@ -2771,7 +2771,7 @@ def _sold_since(record: dict, sku: str, inventory) -> int:
 
 def _sold_cards(inventory, sku: str, since: datetime) -> List[Tuple[Optional[str], datetime]]:
     """(capture id, when) for each copy of `sku` marked sold since `since`, pulled or by hand."""
-    return [(capture_id, at) for capture_id, at in _sales(inventory, sku) if at is not None and at >= since]
+    return [(c.capture_id, store_clock.parse(c.state_at)) for c in inventory.positions_for_sku(sku) if c.state == master.SOLD and store_clock.parse(c.state_at) >= since]
 
 
 def do_live_check(payload: dict) -> dict:
