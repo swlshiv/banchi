@@ -3116,11 +3116,13 @@ test.describe('the Review summary band', () => {
         await expect(page.getByRole('dialog')).not.toContainText(/store could not be used/i)
       })
 
-      test('a long health line keeps the presses inside the band, clear of the photo, and the band the same height', async ({ page }) => {
+      const longLine = async (page: Page, thumb: boolean): Promise<void> => {
         /* the longest line the band can say: one game's fault beside the run, cards not filed, set aside and with no set */
         const wire = await seed(page, { running: true, aside: 2, unhinted: 2, fault: 'the Pokémon price list on this Mac could not be read', fault_games: 'Pokémon', unadopted: 128 })
         await setViewport(page, size)
         await openReview(page)
+        /* the band's height follows the press's, which the POINTER sets and not the width (`tokens.css`) */
+        expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the pointer this case measures under').toBe(thumb)
         /* one game's fault does not say the reader stopped: it goes on with the other games */
         await expect(health(page)).toHaveText(/matching now, Pokémon matching stopped, trying again/i)
         await expect(health(page)).not.toHaveText(/paused/i)
@@ -3166,7 +3168,21 @@ test.describe('the Review summary band', () => {
         await settleMotion(page)
         const short = await boxes()
         expect(short.band!.height, 'the band changed height with a shorter health line').toBe(long.band!.height)
+      }
+
+      test('a long health line keeps the presses inside the band, clear of the photo, and the band the same height', async ({ page }) => {
+        await longLine(page, false)
       })
+
+      /* an iPad in portrait is 820 wide and all thumb: the press is taller there, so the band has to be too */
+      if (size.width === 820) {
+        test.describe('under a thumb', () => {
+          test.use({ hasTouch: true })
+          test('a long health line keeps the presses inside the band under a thumb', async ({ page }) => {
+            await longLine(page, true)
+          })
+        })
+      }
 
       test('the band holds its loaded size from first paint, and a count change moves nothing below it', async ({ page }) => {
         let release: () => void = () => undefined
