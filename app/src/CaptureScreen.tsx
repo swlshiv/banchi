@@ -4832,7 +4832,7 @@ export function CaptureScreen() {
       }
       const read = (await readStrip()) !== null
       if (failure === null) {
-        setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 0, want: 0, builtOn })
+        setUndoNote({ done: true, text: 'Move undone', position: null, code: null, did: 0, want: 0 })
       } else {
         // NOT `U`: the strip leaves out a moved card, so `U` would take another one.
         const said = gotNoAnswer(failure)
