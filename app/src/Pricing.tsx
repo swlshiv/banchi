@@ -4065,7 +4065,7 @@ export function Pricing() {
               costs what is unsaved, so the press says so. */}
           {standingFailure.code !== 'corpus_moved' ? null : (
             <Button size="sm" variant="quiet" icon="refresh" onClick={pressReload}>
-              Read the file again, losing what is unsaved here
+              Read Prices Again, Losing What Is Unsaved Here
             </Button>
           )}
         </SettingsTrouble>

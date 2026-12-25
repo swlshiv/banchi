@@ -2249,7 +2249,7 @@ export function SendCard({
           }
         >
           {/* SAID BEFORE HE TYPES: every save after this refusal is refused too, and the read drops what it did not save. */}
-          Reading the prices again drops any price that is not saved.
+          Reading the prices again drops each price that could not be saved.
         </Refusal>
       ) : expired !== null ? (
         <SignInNotice
