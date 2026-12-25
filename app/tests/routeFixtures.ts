@@ -1364,3 +1364,46 @@ export async function stubMatched(page: Page, n: number, start: Partial<Sweep> =
   })
   return sweep
 }
+
+/** A 1x1 GIF, standing in for the sent bytes. The assertions here are about GEOMETRY and
+ *  about which reading was asked for, never about what a photograph looks like — so the
+ *  smallest decodable image is the honest fixture, and a real JPEG would be a large constant
+ *  nothing reads. It differs per reading so a case can assert the picture CHANGED. */
+const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
+
+/** What `POST /pipeline/crop-preview` answers, in the shape the route really returns.
+ *
+ *  ONE CARD, WALKED BY `offset`. `rect` is in the ORIGINAL frame's pixels and the screen turns
+ *  it into percentages, so the numbers here are chosen to divide cleanly: 216/2160 is 10%, and
+ *  1728/2160 is 80%. An assertion that reads the rendered `left` back out is then checking the
+ *  mapping rather than restating a magic string.
+ *
+ *  `band_absent` is the registry's refusal, and it has a fixture because it is a real state
+ *  this route shipped without: `pipeline/games.py` holds which bands a game claims and only
+ *  `pokemon` claims a number band, so a Riftbound card gets a cut and no strip. */
+export function cropPreviewPayload(crop: boolean, maxEdge: number, offset: number, game = 'pokemon') {
+  const claimsBand = game === 'pokemon'
+  return {
+    scope: { box: 9, whole_box: true, cards: null },
+    capture_dir: '/tmp/captures/cards/box9',
+    crop,
+    max_edge: maxEdge,
+    total: 543,
+    offset,
+    sample: {
+      box: 9,
+      index: offset + 1,
+      game,
+      frame: [2160, 3840],
+      sent: crop ? [859, maxEdge] : [882, maxEdge],
+      rect: crop ? [216, 384, 1944, 3456] : null,
+      method: 'edges',
+      sent_image: `${PIXEL}#${crop ? 'crop' : 'whole'}-${maxEdge}`,
+      band_rect: claimsBand ? [59, 931, 800, 1117] : null,
+      band_px: claimsBand ? (crop ? [741, 186] : [704, 177]) : null,
+      band_absent: claimsBand
+        ? null
+        : `\`${game}\` claims no number band. \`geometry/crop.py\`'s bands are fractions measured on a Pokemon card.`,
+    },
+  }
+}

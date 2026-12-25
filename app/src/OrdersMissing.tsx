@@ -204,6 +204,10 @@ type HoldProps = {
   readonly cards: readonly MissingCard[]
   /** A copy has been sold in this walk, so a card that arrives now arrived by a write. */
   readonly sold: boolean
+  /** The presses of this walk that still stand. One more holds the column, and none lets it go. */
+  readonly sales: number
+  /** The plan on screen is the one for the walked orders, and no order of the walk stands closed. */
+  readonly settled: boolean
   /** The card column beside the walk. */
   readonly beside: RefObject<HTMLElement | null>
   /** The walk's plan could not be read. */
@@ -241,14 +245,18 @@ function floorFirstCard(column: HTMLElement): void {
   group.style.setProperty('--orders-missing-first', `${Math.ceil(end)}px`)
 }
 
-/** A SALE MOVES NOTHING (D313). A card a sale makes missing joins the end of the walk list, and the buyer list
- *  stands under the walk, so the walk column keeps the height it had and scrolls in place. A FAILED READ MOVES NOTHING
+/** A SALE MOVES NOTHING (D313). The buyer list stands under the walk, and a sale may change what the column says: a
+ *  card it makes missing joins the end of the walk list, a figure or a reason takes a line more or less. So from the
+ *  press the walk column keeps the height it had and scrolls in place, until the person changes what he sees, or
+ *  undoes every sale and the walk is whole again. A FAILED READ MOVES NOTHING
  *  EITHER: the walk column and the card column keep at least the height of the plan they drew, until a read lands (the
  *  walk column grows only to show the failure notice and the first missing card whole). A first read that fails has no such frame. A class for
  *  `getSnapshotBeforeUpdate`, which reads the height before the change is drawn. */
 export class HoldWalkHeight extends Component<HoldProps> {
   /** The cards that arrived by a sale. The column stays held while one of them is still listed. */
   private arrived = new Set<string>()
+  /** A press of this walk holds the column. */
+  private pressed = false
 
   getSnapshotBeforeUpdate(): Heights {
     const tall = (ref: RefObject<HTMLElement | null>) => ref.current?.getBoundingClientRect().height ?? 0
@@ -271,19 +279,26 @@ export class HoldWalkHeight extends Component<HoldProps> {
       hold(column, null)
       hold(this.props.beside.current, null)
       this.arrived.clear()
+      this.pressed = false
     }
-    if (before.scope !== this.props.scope) this.arrived.clear()
-    else {
-      /* A sale starts a hold. Only its card leaving ends it: an undo forgets the sale before the card goes.
-         `before.sold` too: a sale that closes an order changes the walked set, and the walk forgets the
-         sale in the same update that brings the card. */
+    if (before.scope !== this.props.scope) {
+      this.arrived.clear()
+      this.pressed = false
+    } else {
+      if (this.props.sales > before.sales) this.pressed = true
+      /* A card that arrives by a sale holds too. Only its card leaving ends that hold: an undo forgets the sale before
+         the card goes. `before.sold` too: a sale that closes an order changes the walked set, and the walk may forget
+         the sale in the same update that brings the card. */
       const known = new Set(before.cards.map((card) => card.sku))
       if (this.props.sold || before.sold || this.arrived.size > 0) {
         for (const card of this.props.cards) if (!known.has(card.sku)) this.arrived.add(card.sku)
       }
     }
-    if (!this.props.cards.some((card) => this.arrived.has(card.sku))) {
-      this.arrived.clear()
+    /* Every sale undone lets the press's hold go, once the orders the sales closed are back. */
+    if (this.props.sales === 0 && this.props.settled) this.pressed = false
+    const listed = this.props.cards.some((card) => this.arrived.has(card.sku))
+    if (!listed) this.arrived.clear()
+    if (!listed && !this.pressed) {
       delete column.dataset.held
     } else if (column.dataset.held === undefined) {
       column.style.setProperty('--orders-walk-held', `${heights.column}px`)

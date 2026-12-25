@@ -78,6 +78,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A note in the head stands beside the name, so every box's count ends its head. */
+.shelf-box-note {
+  margin-inline-end: auto;
+}
+
 /* THE ROW: sections run left to right, back to front. It scrolls WITHIN ITSELF on a narrow
    column — a long box never widens the page (no horizontal page scroll at 390). */
 .shelf-box-body {
@@ -225,6 +230,9 @@
   flex-direction: column;
   gap: var(--bn-2);
   margin-top: var(--bn-4);
+  /* The height of the answer lying under the presses (`.shelf-answer`), so it stays inside the page. */
+  margin-bottom: var(--shelf-answer-room, 0px);
+  scroll-margin-block: calc(var(--bn-topbar-h) + var(--bn-2)) calc(var(--bn-tabbar-h) + var(--bn-2));
   padding: var(--bn-4);
   border: 1px solid var(--bn-line-strong);
   border-radius: var(--bn-r-lg);

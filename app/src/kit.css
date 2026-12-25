@@ -624,6 +624,19 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
   background: var(--bn-surface-2);
 }
 .bn-pill .bn-icon { width: 12px; height: 12px; }
+/* `Pill`'s `roomFor`: an unseen line in the pill's own cell, as wide as a `md` icon pill that says that word. */
+.bn-pill-room { display: inline-grid; justify-items: start; }
+.bn-pill-room > .bn-pill, .bn-pill-room::after { grid-area: 1 / 1; }
+.bn-pill-room::after {
+  content: attr(data-room);
+  visibility: hidden;
+  height: 0;
+  padding: 0 var(--bn-2) 0 calc(var(--bn-2) + 12px + var(--bn-1-5));
+  font-size: var(--bn-fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
 /* ---- ShipTo: the parcel line (`ShipTo`, kit/index.tsx; D193) ------------------------------------
    "Ship To" and the name on the first line, "Bought By" and the buyer on a second line only when
    the buyer is someone else. Two lines, never one joined line: a wrapped joined line led with a
@@ -1724,7 +1737,8 @@ img.bn-crop[data-cropped='true'] {
   bottom: var(--bn-4);
   display: flex;
   /* The oldest toast sits on the anchor edge and a new one stacks above it, so a toast arriving
-     moves none of the ones already standing. */
+     in this column moves none of the ones already standing. Over a dialog an arrival may move the
+     stack to another place (kit/toast.tsx `standClear`). */
   flex-direction: column-reverse;
   gap: var(--bn-2);
   width: min(380px, calc(100vw - 32px));
@@ -1736,6 +1750,24 @@ img.bn-crop[data-cropped='true'] {
 @media (max-width: 639px) {
   .bn-toasts { right: var(--bn-3); left: var(--bn-3); width: auto; bottom: calc(64px + env(safe-area-inset-bottom)); }
 }
+/* Where one cell hides less of a dialog than a column does (kit/toast.tsx `standClear`) the stack is one cell, the
+   newest in front. The second toast stands a step higher than the first, and every later one two steps, so at most two
+   older edges show under the newest. Each is as tall as the tallest, so no older one stands out of the cell. A receipt
+   that the script marks `data-apart` takes the row under the cell, so its Undo is not behind a newer toast. Not so on
+   Capture below 1280px, nor on the card sheet of Orders under 640px: their own `.bn-toast` rules give an apart receipt
+   the same cell as the others, so a newer toast can cover or hide its Undo there. The class is written twice to win
+   over a screen's own `.bn-toasts`. */
+.bn-toasts.bn-toasts[data-cell] { display: grid; align-items: stretch; gap: 0; }
+.bn-toasts.bn-toasts:is([data-over], [data-beside]):not([data-cell]) { display: flex; flex-direction: column-reverse; }
+.bn-toasts[data-cell] > .bn-toast:not([data-apart]) { grid-area: 1 / 1; outline: 1px solid color-mix(in srgb, currentColor 45%, transparent); outline-offset: -1px; }
+.bn-toasts[data-cell] > .bn-toast[data-apart] { margin-top: var(--bn-2); }
+.bn-toasts[data-cell]:has(> .bn-toast:not([data-apart]) ~ .bn-toast:not([data-apart])) { padding-top: var(--bn-2); }
+.bn-toasts[data-cell]:has(> .bn-toast:not([data-apart]) ~ .bn-toast:not([data-apart]) ~ .bn-toast:not([data-apart])) { padding-top: var(--bn-4); }
+.bn-toasts[data-cell] > .bn-toast:not([data-apart]) ~ .bn-toast:not([data-apart]) { translate: 0 calc(-1 * var(--bn-2)); }
+.bn-toasts[data-cell] > .bn-toast:not([data-apart]) ~ .bn-toast:not([data-apart]) ~ .bn-toast:not([data-apart]) { translate: 0 calc(-1 * var(--bn-4)); }
+/* The extra scroll at the end of that dialog's body: out of the flow, so it lengthens the scroll and moves nothing. */
+[data-bn-toast-room] { position: relative; }
+[data-bn-toast-room]::after { content: ''; position: absolute; left: 0; top: var(--bn-toast-room-top); width: 1px; height: var(--bn-toast-room); visibility: hidden; pointer-events: none; }
 .bn-toast {
   position: relative;
   display: flex;
@@ -1752,8 +1784,13 @@ img.bn-crop[data-cropped='true'] {
 }
 :root[data-theme='dark'] .bn-toast { background: var(--bn-surface); color: var(--bn-ink); box-shadow: var(--bn-shadow-3); }
 /* A dismissed toast fades and keeps its box (opacity and transform only), so the toasts beside it hold
-   their places. The stack drops the boxes together once every toast has faded. */
-.bn-toast[data-leaving] { animation: bn-toast-out var(--bn-t) var(--bn-ease-in) forwards; pointer-events: none; }
+   their places. The stack drops the boxes together once every toast has faded, and over a dialog also when it
+   is placed anew. */
+.bn-toast[data-leaving] { animation: bn-toast-out var(--bn-t) var(--bn-ease-in) forwards; }
+/* For a moment after a toast goes, its place takes the presses (kit/toast.tsx `PRESS_GUARD_MS`): the fading box
+   itself, with nothing in it to press, and a guard that stands on when the box has left. Then both let them through. */
+.bn-toast[data-leaving]:not([data-guard]), .bn-toast[data-leaving] * { pointer-events: none; }
+.bn-toast-guard { position: fixed; z-index: 80; }
 @keyframes bn-toast-out {
   from { opacity: 1; }
   to { opacity: 0; transform: translateY(6px) scale(0.98); }
