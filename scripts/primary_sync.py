@@ -297,18 +297,24 @@ def _count(root: Path, spec: str) -> int:
 # ------------------------------------------------------------------------------- the sync
 
 
-def _hatch(action: str) -> List[str]:
+def _hatch(action: str, switched: bool = False) -> List[str]:
     if action == REFUSED:
-        return [f"  Nothing was moved. Stop being asked:  export {SYNC_ENV}=off"]
+        said = "" if switched else "Nothing was moved. "
+        return [f"  {said}Stop being asked:  export {SYNC_ENV}=off"]
     return [f"  Not what you wanted?  {SYNC_ENV}=off turns this off."]
 
 
 def _refuse(reason: str, headline: str, *detail: str, root: Optional[Path] = None,
-            branch: Optional[str] = None) -> Verdict:
+            branch: Optional[str] = None, switched: bool = False) -> Verdict:
     lines = [f"primary-sync: REFUSED — {headline}"]
     lines += [f"  {line}" for line in detail]
-    lines += _hatch(REFUSED)
+    lines += _hatch(REFUSED, switched)
     return Verdict(REFUSED, lines, str(root) if root else None, branch, reason=reason)
+
+
+# How a person runs the sync again. No refusal promises a later attempt: the supervisor makes one
+# only while no server runs.
+RUN_AGAIN = "python3 scripts/primary_sync.py --confirm"
 
 
 def _quiet(reason: str) -> Verdict:
@@ -328,16 +334,20 @@ def sync(root: Path = REPO_ROOT, confirm: bool = False, fetch: bool = False) -> 
     ONE EXCEPTION, AND IT IS THE SUPERVISOR'S: a caller that IS the primary checkout gets the
     same answer, because `primary_checkout()` resolves to itself.
     """
+    notes: List[str] = []
     try:
-        return _sync(root, confirm, fetch)
+        verdict = _sync(root, confirm, fetch, notes)
     except Exception:  # noqa: BLE001 — the fail-open arm; see the module header
         # ITS OWN BUGS ARE SILENT. Three callers run this unasked and none of them is the place
         # to learn that this file has a defect. Nothing was moved, because every write below is
         # the last thing its branch does.
         return _quiet("internal-error")
+    if notes and verdict.lines:
+        verdict = verdict._replace(lines=verdict.lines[:1] + notes + verdict.lines[1:])
+    return verdict
 
 
-def _sync(root: Path, confirm: bool, fetch: bool) -> Verdict:
+def _sync(root: Path, confirm: bool, fetch: bool, notes: List[str]) -> Verdict:
     if os.environ.get(SYNC_ENV) == "off":
         return _quiet("hatch")
     if os.environ.get(CLOUD_ENV) == "true":
@@ -371,13 +381,13 @@ def _sync(root: Path, confirm: bool, fetch: bool) -> Verdict:
     if local_main is None:
         return _quiet("no-local-main")
 
-    if fetch:
-        # OPT-IN, AND THE DEFAULT IS OFF FOR A MEASURED REASON. Two of the three callers are on
-        # a path where a network call that hangs is the whole cost: a SessionStart hook and a
-        # supervisor tick. Neither needs one — every `make merge` fetches before it moves
-        # anything, so the `origin/main` this clone holds is current the moment it matters. The
-        # deliberate `--fetch` is for a person who wants to ask the network first.
-        _git(subject, "fetch", "origin", timeout=120.0)
+    # FETCH IS OPT-IN, AND THE DEFAULT IS OFF FOR ONE REASON. Two of the three callers are
+    # on a path where a network call that hangs is the whole cost: a SessionStart hook and a
+    # supervisor tick. Neither needs one — every `make merge` fetches before it moves anything, so
+    # the `origin/main` this clone holds is current the moment it matters. The deliberate `--fetch`
+    # is for a person who wants to ask the network first.
+    if fetch and not _git(subject, "fetch", "origin", timeout=120.0).ok:
+        notes.append("  origin could not be read (git fetch failed), so origin/main here may be old.")
 
     origin_main = _rev(subject, ORIGIN_MAIN_REF)
     if origin_main is None:
@@ -403,7 +413,7 @@ def _sync(root: Path, confirm: bool, fetch: bool) -> Verdict:
             "mid-operation",
             f"{subject} is mid-operation — {half_done}.",
             "A branch moved under a half-finished rebase or merge is how one becomes an",
-            "afternoon. Finish or abort it there; this will sync on the next look.",
+            f"afternoon. Finish or abort it there, then run:  {RUN_AGAIN}",
             root=subject, branch=left,
         )
 
@@ -436,7 +446,7 @@ def _sync(root: Path, confirm: bool, fetch: bool) -> Verdict:
             "main-elsewhere",
             f"main is checked out at {holder}, so the primary checkout cannot be put on it.",
             "git permits one working tree per branch and this will not take it from another.",
-            f"The rig is {subject}; move main off {holder} and this syncs on the next look.",
+            f"The rig is {subject}; move main off {holder}, then run:  {RUN_AGAIN}",
             root=subject, branch=left,
         )
 
@@ -476,7 +486,7 @@ def _sync(root: Path, confirm: bool, fetch: bool) -> Verdict:
                 "detached-orphan",
                 f"{subject} is on a detached HEAD at {detached[:9]} that NO branch contains.",
                 "Switching away would leave those commits reachable from the reflog alone.",
-                "  git switch -c <a-name>     then this syncs on the next look",
+                f"  git switch -c <a-name>     then run:  {RUN_AGAIN}",
                 root=subject,
             )
 
@@ -569,7 +579,7 @@ def _sync(root: Path, confirm: bool, fetch: bool) -> Verdict:
                 "",
                 f"INCOMPLETE: {done}main is still {local_main[:9]}. Nothing was lost and",
                 "nothing was forced. `git -C <tree> pull --ff-only` finishes it by hand.",
-                root=subject, branch=left,
+                root=subject, branch=left, switched=switch_needed,
             )
 
     after = _rev(subject, MAIN_REF) or local_main

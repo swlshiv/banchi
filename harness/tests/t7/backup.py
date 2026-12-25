@@ -1626,6 +1626,40 @@ def check_backup_a_killed_photo_copy_leaves_no_partial_file_at_its_path(checks: 
     checks.ok(again and held.is_file() and held.read_bytes() == data, "and the photograph is there, byte for byte")
 
 
+#: What no run of the pipeline can make again: typed prices, what was sent, and the runs.
+ANSWERS = {
+    "inventory/prices.json": b'{"policy": {}, "skus": {"1": {"override": "1.00"}}}',
+    "inventory/pricing-ticks.json": b'{"ticks": ["1"]}',
+    "inventory/sends/2026-01-01.json": b'{"sent": 1}',
+    "inventory/markdowns/2026-01-01/receipt.json": b'{"lowered": 1}',
+    "inventory/codes.jsonl": b'{"code": "invented"}\n',
+    "runs/2026-01-01-box1-01/pricing.json": b'{"skus": []}',
+}
+
+
+def holding(case: Case, data: bytes) -> list:
+    return [rel for rel, path in dest_files(case).items() if path.read_bytes() == data]
+
+
+@robust
+def check_backup_copies_what_cannot_be_made_again(checks: Checks) -> None:
+    case = Case("answers")
+    seed_store(case)
+    seed_files(case)
+    seed_files(case, ANSWERS)
+    first = run_job(case)
+    missing = [rel for rel, data in ANSWERS.items() if not holding(case, data)]
+    checks.ok(first.code == 0, "control: the first night ends ok", said(first))
+    checks.equal(missing, [], "the typed prices, the ticks, the send receipts, the code ledger and the runs are copied")
+
+    edited = b'{"policy": {}, "skus": {"1": {"override": "2.00"}}}'
+    put(case.src, "inventory/prices.json", edited, mtime=T0 + 100 * SECOND)
+    second = run_job(case)
+    checks.ok(second.code == 0, "a price typed since the last night does not fail the next one", said(second))
+    checks.ok(bool(holding(case, edited)), "the new price is in the copy")
+    checks.ok(bool(holding(case, ANSWERS["inventory/prices.json"])), "and the earlier day's answer is still kept")
+
+
 def run_restore(case: Case, snapshot: Path) -> Ran:
     """`make restore` as the owner types it, over the case's own source root."""
     env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
@@ -1821,6 +1855,7 @@ def check_restore_brings_back_what_the_backup_holds(checks: Checks) -> None:
 
 
 CHECKS = (
+    check_backup_copies_what_cannot_be_made_again,
     check_restore_over_a_store_that_was_not_closed,
     check_restore_refuses_a_store_in_use,
     check_restore_brings_back_what_the_backup_holds,

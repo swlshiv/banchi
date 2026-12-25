@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""One-time copy of the photographs and a store snapshot to iCloud Drive (DEBT67), and the restore from it.
-Owner's Mac, main tree only.
+"""One-time copy of what cannot be made again to iCloud Drive (DEBT67), and the restore from it: the photographs, a store
+snapshot, the typed prices, the send receipts and the runs. Owner's Mac, main tree only.
 
 The owner runs this by hand, once or when wanted. The launchd agent (`--agent`) is not installed. The card
 photographs cannot be re-shot, so they exist in one place without this. One run copies, from the source root
@@ -27,6 +27,11 @@ photographs cannot be re-shot, so they exist in one place without this. One run 
                           the day's first copy.
   WEEKLY_SNAPSHOT         a second snapshot, replaced from the same night's snapshot only when its file is
                           7 days old (by mtime) or more. A night whose snapshot fails replaces neither.
+  inventory/*.json, inventory/codes.jsonl, inventory/sends/, inventory/markdowns/ and runs/
+                          the typed prices and ticks, the code ledger, the receipts and the runs. These CHANGE,
+                          so a file whose size or mtime differs replaces its copy, and the replaced copy is
+                          moved to `earlier/<YYYY-MM-DD>/` under the same path, over nothing kept before.
+                          Nothing is deleted. The line counts them as `answers=N`.
 
 One file that cannot be read does not stop the run: the rest are copied and the run ends `failed` with the
 count. A source with no `photos/` tree fails. In a linked worktree the job refuses unless `DEST_ENV` is set.
@@ -43,8 +48,8 @@ The run leaves one line in `<machine dir>/backup-last-run`, which `make status` 
 on failure. FIRST COPY ONLY: the second copy on the Home Assistant drive is still on hold (DEBT67).
 
   backup-daily.py                     run once now
-  backup-daily.py --verify            read-only: sha256 of every source file in photos/ and captures/ against
-                                      the destination, and the newest dated snapshot's integrity. Reads the
+  backup-daily.py --verify            read-only: sha256 of every source file it copies (all but the store)
+                                      against the destination, and the newest dated snapshot's integrity. Reads the
                                       destination on purpose (it downloads evicted iCloud files). Prints
                                       matches, mismatches and missing; exits non-zero on any mismatch or missing.
   backup-daily.py --agent [--remove]  install / remove the nightly launchd job (kept; not installed)
@@ -82,6 +87,10 @@ LABEL = "com.banchi.backup"
 DEST_ENV = "BANCHI_BACKUP_DEST"
 DEFAULT_DEST = "~/Library/Mobile Documents/com~apple~CloudDocs/Banchi backup"
 TREES = ("photos", "captures")
+# What no run of the pipeline can make again, and what changes (`copy_answers`).
+ANSWER_GLOBS = ("inventory/*.json", "inventory/codes.jsonl")
+ANSWER_TREES = ("inventory/sends", "inventory/markdowns", "runs")
+EARLIER = "earlier"  # a replaced copy is kept under `earlier/<the day it was replaced>/`
 SNAPSHOT = Path("inventory") / "store.sqlite"
 WEEKLY_SNAPSHOT = "inventory/store-weekly.sqlite"
 DATED_SNAPSHOT = "inventory/store-%s.sqlite"  # % the local date, YYYY-MM-DD
@@ -173,16 +182,66 @@ def copy_tree(source_root, dest_root, trees=TREES, need_photos=True, leave=lambd
     return copied, skipped, differs, len(bad)
 
 
-def move_in(local, dst, replace=True):
+def answer_files(source_root, bad):
+    """Every source file of `ANSWER_GLOBS` and `ANSWER_TREES`. A folder that cannot be listed goes in `bad`."""
+    for pattern in ANSWER_GLOBS:
+        yield from (path for path in sorted(source_root.glob(pattern)) if path.is_file())
+    for top in ANSWER_TREES:
+        if not (source_root / top).is_dir():
+            continue
+        for folder, _, names in os.walk(source_root / top, onerror=bad.append):
+            for name in names:
+                if not name.startswith(".") and not name.endswith((".tmp", ".lock")):
+                    yield Path(folder) / name
+
+
+def keep_earlier(dst, dest_root):
+    """Move the copy at `dst` under `EARLIER/<today>/`, never over one kept before."""
+    from store import clock
+
+    kept = dest_root / EARLIER / str(clock.central_day(clock.now())) / dst.relative_to(dest_root)
+    target, n = kept, 1
+    while target.exists():
+        n += 1
+        target = kept.with_name("%s.%d%s" % (kept.stem, n, kept.suffix))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(dst, target)
+
+
+def copy_answers(source_root, dest_root):
+    """(copied, bad). Unlike a photograph these change, so a changed one replaces its copy and the replaced
+    copy is kept (`move_in`'s `keep_under`). Judged by `stat` alone, as `copy_tree` judges."""
+    copied = 0
+    bad = []
+    for src in answer_files(source_root, bad):
+        dst = dest_root / src.relative_to(source_root)
+        try:
+            s = src.stat()
+            if dst.exists():
+                d = dst.stat()
+                if d.st_size == s.st_size and abs(d.st_mtime_ns - s.st_mtime_ns) < SLACK_NS:
+                    continue
+            move_in(src, dst, keep_under=dest_root)
+            copied += 1
+        except OSError:
+            bad.append(src)
+    return copied, len(bad)
+
+
+def move_in(local, dst, replace=True, keep_under=None):
     """Copy a finished local file beside `dst` and rename it into place: a reader never sees half a file.
     `replace=False` never touches an existing `dst` (the check and the rename are not atomic together, which
-    the run's lock covers). Returns whether `dst` was written."""
+    the run's lock covers). With `keep_under`, the old `dst` is moved by `keep_earlier` only after the new
+    copy is whole, so a source that cannot be read or a full destination leaves it where it is. Returns
+    whether `dst` was written."""
     if not replace and dst.exists():
         return False
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name(dst.name + ".tmp")
     try:
         shutil.copy2(local, tmp)
+        if keep_under is not None and dst.exists():
+            keep_earlier(dst, keep_under)
         os.replace(tmp, dst)
     finally:
         tmp.unlink(missing_ok=True)
@@ -259,22 +318,27 @@ def verify(source_root, dest_root):
     if not any(f.is_file() for f in (source_root / "photos").rglob("*")):
         raise RuntimeError("the source holds no files under photos/ (wrong BANCHI_HOME?): %s" % source_root)
     matches, mismatches, missing = 0, [], []
-    for top in TREES:
-        if not (source_root / top).is_dir():
-            continue
-        for folder, _, names in os.walk(source_root / top, onerror=lambda exc: mismatches.append(Path(exc.filename))):
-            for name in names:
-                src = Path(folder) / name
-                dst = dest_root / src.relative_to(source_root)
-                try:
-                    if not dst.is_file():
-                        missing.append(src.relative_to(source_root))
-                    elif dst.stat().st_size == src.stat().st_size and sha256(src) == sha256(dst):
-                        matches += 1
-                    else:
-                        mismatches.append(src.relative_to(source_root))
-                except OSError:
-                    mismatches.append(src.relative_to(source_root))
+    unlisted = []
+
+    def sources():
+        for top in TREES:
+            if (source_root / top).is_dir():
+                for folder, _, names in os.walk(source_root / top, onerror=unlisted.append):
+                    yield from (Path(folder) / name for name in names)
+        yield from answer_files(source_root, unlisted)
+
+    for src in sources():
+        dst = dest_root / src.relative_to(source_root)
+        try:
+            if not dst.is_file():
+                missing.append(src.relative_to(source_root))
+            elif dst.stat().st_size == src.stat().st_size and sha256(src) == sha256(dst):
+                matches += 1
+            else:
+                mismatches.append(src.relative_to(source_root))
+        except OSError:
+            mismatches.append(src.relative_to(source_root))
+    mismatches += [Path(exc.filename) for exc in unlisted]
     newest = sorted((dest_root / SNAPSHOT).parent.glob(Path(DATED_SNAPSHOT % "????-??-??").name))
     if not newest:
         return matches, mismatches, missing, "none", "none"
@@ -333,9 +397,11 @@ def run():
                 "%d files differ from their copies and were left untouched (a re-shoot looks like this; "
                 "to accept one, delete its copy by hand and run again)" % len(differs)
             )
+        answers, lost = copy_answers(source, dest)
+        bad += lost
         if bad:
             problems.append("%d files could not be copied" % bad)
-        verdict, ok = "ok copied=%d skipped=%d" % (copied, skipped), 0
+        verdict, ok = "ok copied=%d skipped=%d answers=%d" % (copied, skipped, answers), 0
         if problems:
             verdict, ok = "failed " + "; ".join(problems), 1
     except Exception as exc:  # noqa: BLE001 - every failure is a recorded line and a non-zero exit

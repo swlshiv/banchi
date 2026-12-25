@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from http import HTTPStatus
 from pathlib import Path
 from typing import Dict, List, Optional
+from unittest import mock
 from harness.tests import Checks
 from harness.tests.home import central_clock, run_folder
 from cli import cmd_cards, resolve
@@ -31,16 +32,21 @@ from pipeline import join
 # refuses a SKU the `skus` table does not already hold, so fixtures that answer a
 # hand-built candidate seed the table first, through the real fold).
 from pipeline import skus as sku_pipeline
-from server import capture_server
+from server import capture_server, pipeline_routes
+from store import clock as store_clock
 from store import db, files, master, photos, queues, rows
 from store.session import Store
 from scripts import serve
 from harness.tests.t7.common import (
     _SERVE_ROOT,
     REPO_ROOT,
+    QuietHandler,
+    _spawn_server,
     answers,
     capture_payload,
     entry,
+    error_message,
+    request,
     events_for,
     fake_cid,
     isolated_home,
@@ -1606,6 +1612,91 @@ def asdict_entry(entry) -> dict:
 # ------------------------------------------------------------------- the server, in-process
 
 
+def check_full_or_damaged_store_says_which(checks: Checks) -> None:
+    """A read over a full disk or a damaged store names that cause. "Restart the app" helps neither, and copying
+    the store file back over the live one damages it again, so neither is said."""
+    import errno
+    import shutil
+    from collections import namedtuple
+
+    checks.note("")
+    checks.note("BAD STORE — the answer names a full disk or a damaged store")
+    usage = namedtuple("usage", "total used free")
+    # A full APFS volume still reports some megabytes free.
+    kept_back, roomy = 15 * 1024 * 1024, 200 * 1024 * 1024
+
+    def answer(error):
+        def broken():
+            raise error
+
+        with isolated_home(), mock.patch.object(capture_server, "do_status", broken):
+            httpd = capture_server.CaptureServer(("127.0.0.1", 0), QuietHandler)
+            thread = _spawn_server(httpd)
+            try:
+                status, body, _ = request(httpd.server_address[1], "GET", "/status")
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                thread.join(timeout=5)
+        return int(status), error_message(body).lower()
+
+    with mock.patch.object(shutil, "disk_usage", lambda _path: usage(10**9, 10**9, kept_back)):
+        status, said = answer(sqlite3.OperationalError("unable to open database file"))
+    checks.ok(
+        status == HTTPStatus.INSUFFICIENT_STORAGE and "disk" in said and ("full" in said or "space" in said),
+        "a full disk that still reports 15 MB free is named", f"{status}: {said}")
+    checks.ok("restart the app" not in said, "and a restart is not offered as the cure", said)
+
+    unopened = sqlite3.OperationalError("unable to open database file")
+    for label, error, free, full in (
+        ("the file system's ENOSPC", OSError(errno.ENOSPC, "No space left on device"), roomy, True),
+        ("SQLite's own `disk is full`", sqlite3.OperationalError("database or disk is full"), roomy, True),
+        ("another SQLite failure with 15 MB free", unopened, kept_back, True),
+        ("the same failure with 200 MB free", unopened, roomy, False),
+        ("a held lock with 15 MB free", sqlite3.OperationalError("database is locked"), kept_back, False),
+    ):
+        with isolated_home(), mock.patch.object(
+                shutil, "disk_usage", lambda _path, left=free: usage(10**9, 10**9 - left, left)):
+            checks.equal(capture_server._disk_is_full(error), full, f"full disk or not: {label}")
+
+    for error in ("database disk image is malformed", "file is not a database"):
+        status, said = answer(sqlite3.DatabaseError(error))
+        checks.ok(status >= 500 and "damaged" in said and "backup" in said,
+                  f"`{error}`: the store is called damaged, and the backup is what to restore",
+                  f"{status}: {said}")
+        checks.ok("restart the app" not in said and "copy" not in said,
+                  f"`{error}`: neither a restart nor a copy over the live file is offered", said)
+
+    status, said = answer(sqlite3.OperationalError("database is locked"))
+    checks.ok("damaged" not in said and "full" not in said,
+              "control: a locked store is called neither damaged nor full", f"{status}: {said}")
+
+
+def check_wrong_typed_body_is_refused(checks: Checks) -> None:
+    """A field of the wrong type is a refusal that names it, not a server error, and writes nothing."""
+    checks.note("")
+    checks.note("WRONG TYPE — the price document and a box number are refused in words")
+    with isolated_home():
+        for document, field in (({"skus": "x"}, "skus"), ({"skus": [1]}, "skus"), ({"policy": "x"}, "policy")):
+            try:
+                pipeline_routes.do_pricing_corpus_write({"corpus": document})
+            except capture_server.BadRequest as said:
+                got = (said.code, field in str(said))
+            except pipeline_routes.PipelineRefusal as said:
+                got = (said.code, field in str(said))
+            except Exception as exc:  # noqa: BLE001 - this is what answers 500
+                got = (f"raised {type(exc).__name__}", False)
+            else:
+                got = ("accepted", False)
+            checks.equal(got, ("corpus_invalid", True), f"a price document with {document} is refused and names {field}")
+        checks.ok(not (files.inventory_dir() / "prices.json").exists(), "and no price file is written")
+        for box in (10**20, 1e20):
+            refusal(
+                checks, lambda box=box: capture_server.do_create_box({"box": box, "name": "far"}),
+                "box_invalid", f"box number {box!r} is refused as a bad box",
+            )
+
+
 def check_server_routes(checks: Checks) -> None:
     """The route surface and every refusal, called directly rather than over a socket.
 
@@ -1837,6 +1928,20 @@ def check_server_routes(checks: Checks) -> None:
         checks.ok(
             "problem" in broken,
             "and /status still answers, reporting the problem rather than raising",
+        )
+
+        # A failed install names no cause it did not read, and says what to do.
+        with isolated_home() as home:
+            owed = Path(home).resolve().joinpath(*files.PIP_OWED_PATH)
+            owed.parent.mkdir(parents=True, exist_ok=True)
+            owed.write_text("failed", "utf-8")
+            with mock.patch.object(files, "REPO_ROOT", Path(home).resolve()):
+                said = capture_server.do_status().get("problem") or ""
+        checks.equal(
+            said,
+            "A newer part of the server could not be installed, so it runs on the older one. "
+            "Restart the app on the Mac to try again.",
+            "a failed install says what to do and blames no network",
         )
 
         broken_inventory = capture_server.do_inventory()
@@ -2169,7 +2274,9 @@ def check_boxes_and_listings(checks: Checks) -> None:
     # older file from cancelling it. Both halves flip, and the shape is kept so the two
     # readings sit side by side.
     before_stamp = listing.live_as_of
-    listing.sale()
+    # AFTER THE READING, which is dated far ahead: a sale the reading already holds is not counted.
+    with mock.patch.object(master, "now", lambda: "2999-03-01T00:00:00.000+00:00"):
+        listing.sale()
     checks.ok(
         listing.live_as_of == before_stamp
         and listing.live_as_of == "2999-01-01T00:00:00+00:00",
@@ -2193,6 +2300,28 @@ def check_boxes_and_listings(checks: Checks) -> None:
         "cannot split a file that landed between two sales",
     )
     listing.sale(undone=True)
+
+    # A SALE WITH A DATE AND NO TIME may have followed any reading of its day, so only a later day's
+    # reading holds it. The reading below is 1 PM Central on the day of the sale.
+    same_day = "2026-12-18T19:00:00+00:00"
+    for label, day in (("bare", "2026-12-18"), ("stored as noon", store_clock.utc_stamp("2026-12-18"))):
+        read_first = master.Listing(sku="read-first", live=5, live_as_of=same_day)
+        checks.equal(read_first.sale(at=day), 1, f"A DATE-ONLY SALE ({label}) is counted against a reading of that day")
+        dated = master.Listing(sku="date-only", live=5, live_as_of="2026-12-17T12:00:00+00:00")
+        dated.sale(at=day)
+        dated.sale(at="2026-12-20T12:00:00+00:00")
+        dated.observe_live(5, same_day)
+        checks.equal(dated.sold_here, 2, f"A READING OF THAT DAY keeps the date-only sale ({label}) counted")
+        dated.sale(undone=True, at=day)
+        checks.equal(dated.sold_here, 1, f"and its Undo gives back that one sale ({label})")
+        dated.sale(at=day)
+        dated.observe_live(5, "2026-12-19T12:00:00+00:00")
+        checks.equal(dated.sold_here, 1, f"control: the next day's reading holds the date-only sale ({label})")
+    timed = master.Listing(sku="timed", live=5, live_as_of=same_day)
+    checks.equal(
+        timed.sale(at="2026-12-18T17:00:00+00:00"), 0,
+        "control: a sale with a time before the reading of the same day is held by it",
+    )
     legacy = master.Listing.from_record(
         {"sku": "legacy", "live": 3, "at": "2026-09-01T12:00:00+00:00"}
     )
@@ -2236,10 +2365,16 @@ def check_boxes_and_listings(checks: Checks) -> None:
         "stamp where the last reading put it",
     )
     releasing.release(3)
-    checks.ok(
-        releasing.live == 0 and releasing.live_as_of == releasing.at
-        and releasing.live_as_of != "2020-01-01T00:00:00+00:00",
-        "and one that reached `live` dates the reading now — an observation like a sale",
+    checks.equal(
+        (releasing.live, releasing.live_as_of, releasing.released_at, releasing.live_observed_at),
+        (0, "2020-01-01T00:00:00+00:00", releasing.at, releasing.at),
+        "one that reached `live` is no reading from TCGplayer: `live_as_of` stays, and the "
+        "release has its own stamp",
+    )
+    checks.equal(
+        (releasing.observe_live(2, "2021-01-01T00:00:00+00:00"), releasing.live),
+        (master.KEPT, 0),
+        "AN EXPORT OLDER THAN THE RELEASE is still KEPT out, though it is newer than the reading",
     )
     checks.raises(
         master.UnknownState,
@@ -2495,6 +2630,8 @@ CHECKS = (
     check_photo_reclaim,
     check_skus_photos_limit,
     check_server_routes,
+    check_full_or_damaged_store_says_which,
+    check_wrong_typed_body_is_refused,
     check_drain,
     check_supervisor_recovery,
 )
