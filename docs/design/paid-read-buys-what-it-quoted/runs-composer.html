@@ -3609,7 +3609,7 @@ const hash = () => Object.fromEntries(new URLSearchParams(location.hash.slice(1)
 
 function theme(t) {
   const root = document.documentElement
-  const name = THEMES.includes(t) ? t : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  const name = THEMES.find((one) => one === t) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   if (name === 'light') root.removeAttribute('data-theme')
   else root.setAttribute('data-theme', 'dark')
   if (name === 'abyssal-bloom' || name === 'carnival-midway') root.setAttribute('data-palette', name)
