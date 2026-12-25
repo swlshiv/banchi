@@ -411,6 +411,17 @@ export function plottedTotals(totals: readonly HoldingsTotal[]): readonly Holdin
   return totals.slice(Math.max(0, first), end)
 }
 
+/** An early reading is left off for pricing under half of the best one; a recent one for pricing
+ *  almost all of it, so only the early ones may say "too few" (`plottedTotals`). */
+const LEFT_WHY = { early: 'too few of your cards had prices', recent: 'not all of your cards had prices' } as const
+
+function leftSentence(count: number | string, which: keyof typeof LEFT_WHY): string {
+  return `${count} ${which} ${count === 1 ? 'reading' : 'readings'} left off because ${LEFT_WHY[which]}.`
+}
+
+/* The most the shelf can say about readings left off, so its row is that tall in every state. */
+const LEFT_ROOM = `${leftSentence('000', 'early')} ${leftSentence('000', 'recent')}`
+
 /** A `gap_before` point that lands alone — its neighbor on both sides broken off — is still
  *  a real, priced point. It is drawn as a dot rather than dropped, so a structural gap in
  *  the archive's own sweep never reads as a silently missing figure (CLAUDE.md: never drop
@@ -1012,16 +1023,28 @@ function SalesView() {
   const drawnFirst = drawnTotals[0]
   const leftEarly = holdings === null || drawnFirst === undefined ? 0 : holdings.totals.indexOf(drawnFirst)
   const leftLate = holdings === null ? 0 : holdings.totals.length - leftEarly - drawnTotals.length
-  /* An early reading is left off for pricing under half of the best one; a recent one for pricing
-     almost all of it, so only the early ones may say "too few" (`plottedTotals`). */
-  const leftNotes = [
-    { count: leftEarly, which: 'early', why: 'too few of your cards had prices' },
-    { count: leftLate, which: 'recent', why: 'not all of your cards had prices' },
-  ].filter((left) => left.count > 0)
+  const leftNotes = ([
+    { count: leftEarly, which: 'early' },
+    { count: leftLate, which: 'recent' },
+  ] as const).filter((left) => left.count > 0)
   const drawnLast = drawnTotals[drawnTotals.length - 1]
   const drawnFrom = drawnFirst === undefined ? null : parseIsoDate(drawnFirst.start)
   const drawnTo = drawnLast === undefined ? null : parseIsoDate(drawnLast.start)
   const drawnDays = drawnFrom === null || drawnTo === null ? 0 : Math.round((drawnTo.getTime() - drawnFrom.getTime()) / 86_400_000) + 1
+
+  /* One row for both states, read or not: its room is drawn from `data-room`, so what it says
+     never changes its height (D313). */
+  const leftRow = (
+    <div className="revenue-shelf-left" data-room={LEFT_ROOM}>
+      <div>
+        {leftNotes.map((left) => (
+          <p key={left.which} className="revenue-shelf-note">
+            {leftSentence(left.count, left.which)}
+          </p>
+        ))}
+      </div>
+    </div>
+  )
 
   const shelfColumn = (
     /* WHAT'S STILL ON THE SHELF (D236) — UNSOLD stock, valued off the price-history
@@ -1052,8 +1075,7 @@ function SalesView() {
       )}
       {/* THE READ IS STILL OUT: the figure, its spark and the notes are drawn in their own
           classes and held hidden, so the shelf takes the box a full one takes and nothing under
-          it moves when the read lands (D313). The note on recent readings left off is held too:
-          a store whose newest sweep priced only some cards draws it at the default range. */}
+          it moves when the read lands (D313). */}
       {holdingsFailure === null && holdings === null ? (
         <div className="revenue-shelf-hold" aria-hidden="true">
           <Money value={0} className="revenue-shelf-figure" />
@@ -1061,7 +1083,7 @@ function SalesView() {
           <p className="revenue-shelf-note">Oldest price from Mmm 00, 0000</p>
           <div className="revenue-spark" />
           <p className="revenue-shelf-note">Daily, 00 days ending Mmm 00, 0000</p>
-          <p className="revenue-shelf-note">00 recent readings left off because not all of your cards had prices.</p>
+          {leftRow}
           <p className="revenue-shelf-note">00 cards have never had a price</p>
           <p className="revenue-shelf-note">00 sealed</p>
         </div>
@@ -1091,11 +1113,7 @@ function SalesView() {
                     : `${drawnDays} days ending ${dayDate(drawnLast.start)}`
                 }`}
           </p>
-          {leftNotes.map((left) => (
-            <p key={left.which} className="revenue-shelf-note">
-              {`${left.count} ${left.which} ${left.count === 1 ? 'reading' : 'readings'} left off because ${left.why}.`}
-            </p>
-          ))}
+          {leftRow}
           <p className="revenue-shelf-note">{`${holdings.unmarked.names} ${holdings.unmarked.names === 1 ? 'card has' : 'cards have'} never had a price`}</p>
           <p className="revenue-shelf-note">{`${holdings.sealed_excluded.names} sealed`}</p>
         </>
