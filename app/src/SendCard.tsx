@@ -2413,7 +2413,7 @@ export function SendCard({
           title={`${count(tookBack.moved, 'copy', 'copies')} back on the list`}
           action={<IconButton icon="x" label="Close" onClick={() => setTookBack(null)} />}
         >
-          {short.length === 0 ? `The next send offers ${tookBack.moved === 1 ? 'it' : 'them'}.` : <NotTakenBack left={short} />}
+          {short.length === 0 ? `The next send offers ${tookBack.moved === 1 ? 'it, unless the card is held' : 'them, except a held card'}.` : <NotTakenBack left={short} />}
         </Notice>
       )}
 

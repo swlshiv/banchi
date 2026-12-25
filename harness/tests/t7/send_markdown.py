@@ -3147,9 +3147,12 @@ def check_send_take_outstanding(checks: Checks) -> None:
         )
 
     # ------------------------------------------------ the receipt, or the commit, fails at the settle
-    for label, failing in (
-        ("the receipt cannot be written", _receipt_write_fails),
-        ("the store's commit fails", _settle_commit_fails),
+    # A press settles an old take-off off its own live read, so both ways in must land store and receipt together.
+    for label, failing, by_press in (
+        ("the receipt cannot be written", _receipt_write_fails, False),
+        ("the store's commit fails", _settle_commit_fails, False),
+        ("the receipt cannot be written at a press", _receipt_write_fails, True),
+        ("the store's commit fails at a press", _settle_commit_fails, True),
     ):
         with _case(checks, f"a settled take, {label}"), send_portal() as portal, synced_home():
             run_dir = _settled_live(checks, portal, count=5, live=5)
@@ -3161,7 +3164,7 @@ def check_send_take_outstanding(checks: Checks) -> None:
             checks.ok(before_settle > 2, f"PRECONDITION ({label}): more copies are counted sent than were taken off: {before_settle}")
             portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
             with failing() as refused:
-                attempt(lambda: send_routes.do_live_check({}))
+                attempt(lambda: press([run_dir]) if by_press else send_routes.do_live_check({}))
             checks.ok(bool(refused), f"PRECONDITION ({label}): the write was really made to fail")
             send_routes.do_live_check({})
             send_routes.do_live_check({"force": True})
