@@ -250,10 +250,12 @@ function floorFirstCard(column: HTMLElement): void {
 /** A SALE MOVES NOTHING (D313). The buyer list stands under the walk, and a sale may change what the column says: a
  *  card it makes missing joins the end of the walk list, a figure or a reason takes a line more or less. So from the
  *  press the walk column keeps the height it had and scrolls in place, through the Done state of a finished walk, until
- *  the person changes what he sees, or undoes every sale. A FAILED READ MOVES NOTHING
- *  EITHER: the walk column and the card column keep at least the height of the plan they drew, until a read lands (the
- *  walk column grows only to show the failure notice and the first missing card whole). A first read that fails has no such frame. A class for
- *  `getSnapshotBeforeUpdate`, which reads the height before the change is drawn. */
+ *  the person changes what he sees, or undoes every sale. For as long, the card column keeps at least the height it
+ *  had at each press: a finished walk empties it, and a page that got shorter would scroll the list down the window.
+ *  A FAILED READ MOVES NOTHING EITHER: the walk column and the card column keep at least the height of the plan they
+ *  drew, until a read lands (the walk column grows only to show the failure notice and the first missing card whole).
+ *  A first read that fails has no such frame. A class for `getSnapshotBeforeUpdate`, which reads the height before the
+ *  change is drawn. */
 export class HoldWalkHeight extends Component<HoldProps> {
   /** The cards that arrived by a sale. The column stays held while one of them is still listed. */
   private arrived = new Set<string>()
@@ -290,7 +292,10 @@ export class HoldWalkHeight extends Component<HoldProps> {
       this.pressed = false
       this.undone = false
     } else {
-      if (this.props.sales > before.sales) this.pressed = true
+      if (this.props.sales > before.sales) {
+        this.pressed = true
+        hold(this.props.beside.current, heights.beside)
+      }
       /* A card that arrives by a sale holds too. Only its card leaving ends that hold: an undo forgets the sale before
          the card goes. `before.sold` too: a sale that closes an order changes the walked set, and the walk may forget
          the sale in the same update that brings the card. */
@@ -313,6 +318,7 @@ export class HoldWalkHeight extends Component<HoldProps> {
     if (!listed) this.arrived.clear()
     if (!listed && !this.pressed) {
       delete column.dataset.held
+      hold(this.props.beside.current, null)
     } else if (column.dataset.held === undefined) {
       column.style.setProperty('--orders-walk-held', `${heights.column}px`)
       column.dataset.held = ''

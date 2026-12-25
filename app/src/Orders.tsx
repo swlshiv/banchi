@@ -54,7 +54,7 @@ import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { hubState, setHub, useHub, type PullNote, type Stage } from './OrdersHubStore'
 import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
-import { sayPlace, placeSaid, placeWithoutCardOf, saysNoSpot } from './position'
+import { sayPlace, placeSaid, placeWithoutCardOf, saysNoSpot, PLACE_UNKNOWN } from './position'
 import { isCanceled } from './revenueMath'
 import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, isShortReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
 import {
@@ -1258,7 +1258,11 @@ function undoFailure(err: unknown, place: string, name: string): Failure {
 
 /* What an undo put back, and where. A copy with no box to name is not the subject of the sentence. */
 const undoneSaid = (place: string, name: string): string => (saysNoSpot(place) ? `${name} is back, ${place}.` : `${place} holds ${name} again.`)
-const alreadyUndoneSaid = (place: string): string => (saysNoSpot(place) ? `It is back, ${place}, from somewhere else.` : `${place} holds it, from somewhere else.`)
+/* With no spot to name, "back, from somewhere else" reads as a place the card came back from, so who undid it leads. */
+const alreadyUndoneSaid = (place: string): string => {
+  if (!saysNoSpot(place)) return `${place} holds it, from somewhere else.`
+  return `Another screen already undid it. ${place === PLACE_UNKNOWN ? 'Its place is unknown' : `It is ${place}`}.`
+}
 
 /** The toast for an undo that failed. A refusal keeps its title. When no answer came back the pair is the whole toast, because
  *  "The card was not put back" is false of a reversal that may have gone through. Unless the refusal is final, it carries
@@ -3464,7 +3468,11 @@ function OrderPickPane({
                   ...(shortCopies > 0 ? [`${shortCopies} short`] : []),
                 ].join(', ')}
               >
-                {picked ? <Pill tone="ok" icon="check">Picked</Pill> : notNeeded ? <Pill>{gone ? 'Gone' : 'Not Needed'}</Pill> : asksNone ? null : <Pill tone="accent">Pick {figure.total}</Pill>}
+                {/* "PICKED" BESIDE A SHORTAGE DRAWS NO TICK AND SITS CLOSER (`.orders-pick-snug`): the two pills then take no more
+                    room than "Pick 1" and its shortage, so the set name before the chip is not cut for them. */}
+                {picked ? (
+                  shortCopies > 0 ? <Pill tone="ok" className="orders-pick-snug">Picked</Pill> : <Pill tone="ok" icon="check">Picked</Pill>
+                ) : notNeeded ? <Pill>{gone ? 'Gone' : 'Not Needed'}</Pill> : asksNone ? null : <Pill tone="accent">Pick {figure.total}</Pill>}
                 {elsewhere ? (
                   <>
                     {' '}
@@ -3492,9 +3500,7 @@ function OrderPickPane({
               </span>
               {reach.picked ? (
                 <span className="orders-pick-reserve" aria-hidden="true">
-                  <span className="bn-pill" data-text="Picked">
-                    <Icon name="check" size={12} />
-                  </span>
+                  <span className="bn-pill orders-pick-snug" data-text="Picked" />
                   <span className="bn-pill" data-text={`${reach.picked.short} short`} />
                 </span>
               ) : null}

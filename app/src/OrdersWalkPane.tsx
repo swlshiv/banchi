@@ -1023,14 +1023,33 @@ function sparesKept(take: WalkPlanTake, answer: WalkPlan, onHand: OnHand | null,
 const refsOf = (answer: WalkPlan, sku: string): WalkPlanTake['for'] =>
   takesOf(answer).find((take) => take.sku === sku)?.for ?? answer.shortfall.find((short) => short.sku === sku)?.for ?? []
 
-/** A STOP UNDER THE NAMES A READ GIVES ITS BOX AND SECTION, which may have been renamed. `places` are the read's, the
- *  stop's own copies first. A name none of them says stays as held. */
-function namedNow(stop: WalkPlanStop, places: readonly (Place | null)[]): WalkPlanStop {
-  const inBox = places.flatMap((place) => (place !== null && place.located !== false && place.box === stop.box ? [place] : []))
-  const inSection = inBox.find((place) => place.section === stop.section)
+type Named = {
+  readonly box: number | null
+  readonly box_name: string | null
+  readonly section: number | null
+  readonly section_name?: string | null
+  readonly located?: boolean
+}
+
+/** A STOP OR A PLACE UNDER THE NAMES A READ GIVES ITS BOX AND SECTION, which may have been renamed. The first of
+ *  `places` in that box and section says them. A name none of them says stays as held. The same object when no name
+ *  changes, and for a pooled place, which stands in no box. */
+function namedNow<T extends Named>(held: T, places: readonly (Place | null)[]): T {
+  if (held.located === false) return held
+  const inBox = places.flatMap((place) => (place !== null && place.located !== false && place.box === held.box ? [place] : []))
+  const inSection = inBox.find((place) => place.section === held.section)
   const box = inSection ?? inBox[0]
-  if (box === undefined) return stop
-  return { ...stop, box_name: box.box_name, section_name: inSection === undefined ? stop.section_name : (inSection.section_name ?? null) }
+  if (box === undefined) return held
+  const section = inSection === undefined ? held.section_name : (inSection.section_name ?? null)
+  if (box.box_name === held.box_name && (section ?? null) === (held.section_name ?? null)) return held
+  return { ...held, box_name: box.box_name, section_name: section }
+}
+
+/** A held copy whose place the read does not give, under the names it gives: its row and the card pane say the box and
+ *  section as the walk's title does. */
+function copyNamedNow(copy: WalkPlanCopy, places: readonly (Place | null)[]): WalkPlanCopy {
+  const place = namedNow(copy.place, places)
+  return place === copy.place ? copy : { ...copy, place }
 }
 
 /** A NEW PLAN FOR THE SAME WALK KEEPS THE ROWS THIS WALK PRESSED: its answer lists no sold copy. Each goes back to
@@ -1042,6 +1061,8 @@ function keepingSales(next: HeldPlan, held: HeldPlan, receipts: ReadonlyMap<stri
   const listed = new Set(takesOf(next.plan).flatMap((take) => take.copies.map((copy) => copy.key)))
   const totals = new Map(next.totals)
   let stops: readonly WalkPlanStop[] = next.plan.stops
+  /* The places the new read gives, which name each box and section now. */
+  const read = [...takesOf(next.plan).flatMap((one) => one.copies.map((copy) => copy.place)), ...(onHand?.places.values() ?? [])]
   for (const heldStop of held.plan.stops) {
     for (const heldTake of heldStop.takes) {
       const takeKey = rowKeyOf(heldStop.key, heldTake.sku)
@@ -1058,11 +1079,10 @@ function keepingSales(next: HeldPlan, held: HeldPlan, receipts: ReadonlyMap<stri
       const kept: WalkPlanTake = {
         ...(take ?? { ...heldTake, for: heldTake.for.map((ref) => ({ ...ref, owed: owed.find((one) => one.key === ref.key)?.owed ?? 0 })) }),
         wanted: (take?.wanted ?? 0) + sold,
-        copies,
+        copies: copies.map((copy) => copyNamedNow(copy, read)),
       }
       totals.set(heldTake.sku, (totals.get(heldTake.sku) ?? 0) + sold)
       if (stop === undefined) {
-        const read = [...takesOf(next.plan).flatMap((one) => one.copies.map((copy) => copy.place)), ...(onHand?.places.values() ?? [])]
         stops = putBack(stops, { ...namedNow(heldStop, read), takes: [kept] }, held.plan.stops, (one) => one.key)
       } else {
         const takes = take === undefined ? putBack(stop.takes, kept, heldStop.takes, (one) => one.sku) : stop.takes.map((one) => (one === take ? kept : one))
@@ -1233,7 +1253,10 @@ function holdWalk(held: HeldPlan, answer: WalkPlan, receipts: ReadonlyMap<string
       }
     })
     const own = takes.flatMap((take) => take.copies).filter((copy) => copy.here && fresh.get(copyIdOf(copy)))
-    return namedNow({ ...stop, takes }, [...own.map((copy) => copy.place), ...fresh.values()])
+    const places = [...own.map((copy) => copy.place), ...fresh.values()]
+    /* A sold or gone copy is in no read, so it keeps its held place under the names read now. */
+    const named = takes.map((take) => ({ ...take, copies: take.copies.map((copy) => copyNamedNow(copy, places)) }))
+    return namedNow({ ...stop, takes: named }, places)
   })
   return { plan: { ...held.plan, shortfall: answer.shortfall, stops }, totals, gone, waived }
 }

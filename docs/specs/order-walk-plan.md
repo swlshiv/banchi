@@ -775,8 +775,9 @@ Inventory never has to: what does this buyer get.
   section they stand large in the card pane (in the walk column where the pane is hidden). With sections they are the
   last group of the walk list, under a folding "Not in Boxes" head with the count. A sale can add a card there. From a
   Mark Sold press the walk column keeps its height and scrolls in place, so the buyer list under it holds still
-  (`HoldWalkHeight`, D313), through the Done state of a finished walk. It takes its own height again when the person
-  changes what he sees, or undoes every sale. While a plan is read, the figures and the missing cards say the orders as
+  (`HoldWalkHeight`, D313), through the Done state of a finished walk. For as long, the card column keeps at least the
+  height it had at each press, so a finished walk makes the page no shorter. Both take their own height again when the
+  person changes what he sees, or undoes every sale. While a plan is read, the figures and the missing cards say the orders as
   they were before, and "sold" also counts the walk's own sales that read does not yet count (`aheadOfRead`), so "to
   pick", "not in boxes" and "sold" add up.
 - **The pane never scrolls inside itself.** Its band keeps Inventory's height as a floor and grows past it. From 1000px the

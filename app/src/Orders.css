@@ -456,6 +456,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-pick-live, .orders-pick-reserve { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: var(--bn-1); }
 .orders-pick-reserve { visibility: hidden; pointer-events: none; }
 .orders-pick-reserve > .bn-pill::before { content: attr(data-text); }
+.orders-pick-chip .orders-pick-snug { padding: 0 var(--bn-1-5); } /* "Picked" beside a shortage, live and reserved */
 .orders-walk-for { grid-area: for; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Which condition, where the walk holds two of one card: under the name. */
 .orders-walk-condition { grid-column: 2 / -1; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }

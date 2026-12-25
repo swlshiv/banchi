@@ -240,7 +240,7 @@ export function sayPlace(label: string): string {
   return label.replace(/ · /g, ', ')
 }
 
-const PLACE_UNKNOWN = 'place unknown'
+export const PLACE_UNKNOWN = 'place unknown'
 const POOLED = 'pooled, '
 
 /** A COPY'S PLACE AS A SENTENCE SAYS IT. A pooled copy (`located: false`, D24) is pooled, which is known, and its key
