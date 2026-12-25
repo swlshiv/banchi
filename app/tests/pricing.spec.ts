@@ -13281,7 +13281,7 @@ test('a batch list that failed with two batches loaded says nothing about Review
   const two = [...QUEUED_RUNS, { run: '2026-08-30-box8-01', box: 8, box_name: 'Riftbound rares', skus: 1, queued: 0 }]
   const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
   const worklist = page.waitForResponse((res) => /\/pipeline\/pricing/.test(res.url()))
-  await open(page, { runs: two, runsDown: () => true, pricingHold: listFailed })
+  await open(page, { runs: two, noRun: true, runsDown: () => true, pricingHold: listFailed })
   expect((await (await worklist).json()).runs, 'precondition: two batches are loaded').toHaveLength(2)
   await expect(field(page), 'the list stands, drawn after the batch list failed').toBeVisible()
   await twoFrames(page)
