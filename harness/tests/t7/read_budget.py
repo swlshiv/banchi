@@ -327,7 +327,8 @@ BUDGET = {
     '_INVENTORY_BOX_RE': {"status": 200, 'sql': 25, 'json_loads': 51, 'records_in': 1, 'places': 1, 'store_read': 1},
     # 409: the card at 4/1 is not a master_set pull, so the miss path. See the ROUTE_URLS row.
     '_TAKE_OFF_RE': {"status": 409, 'sql': 11, 'json_loads': 1, 'store_read': 1},
-    '/inventory/recent': {"status": 200, 'sql': 18, 'json_loads': 4, 'places': 1, 'store_read': 1},
+    # The deck draws each card's finish off its SKU row: one statement and one parse for the fixture's SKU.
+    '/inventory/recent': {"status": 200, 'sql': 19, 'json_loads': 5, 'places': 1, 'store_read': 1},
     '/inventory/history': {"status": 200, 'sql': 12, 'store_read': 1},
     # sql 23: 20 statements that do not depend on the queued entries (the store open, both queues, the queued cards' states,
     # box 4's name, positions, columns and order) and 3 that read the queued claims in one pass: `_Places.read_claims` plucks
