@@ -2587,8 +2587,8 @@ test('a change of trigger with the section stop up keeps the count of cards that
   await expect(sectionNoteLine(page)).toContainText('No section was started. Choose a section above, then press S.')
   await feed(page, CARD - 40)
   // No card stands on the viewfinder, and the refused card passed before the stop: neither is "while stopped".
-  await expect(passedLine(page), 'the stop names a resume it does not have').toContainText(
-    '2 cards were not saved. Set them aside. After you choose a section, do what the note under Section says.',
+  await expect(passedLine(page), 'the stop names a resume it does not have, or leaves out the card from before S').toContainText(
+    '2 cards were not saved. Set them aside and choose a section. 1 of them passed before S. Feed that one first, then do what the note under Section says for the rest.',
   )
   await page.keyboard.press('s')
   await expect(sectionNoteLine(page), 'S is asked for in front of the cards set aside').toContainText(
@@ -3564,6 +3564,63 @@ test('a card that stalled before the S is counted in front of its divider', asyn
   await expect(stageWarn(page), 'the stalled card is asked for behind the divider').toContainText(
     '1 of them passed before S. Feed that one first, then press S again and feed the rest.',
   )
+})
+
+/* An S with no answer may have written its divider, and a reload drops the screen's lines. So each line gives
+ * every step, with the card from before S fed in the old section before the new one is picked. */
+const NEW_AFTER = 'Then pick the new section if it is there, or press S if it is not'
+const OLD_FIRST = `Reload the page. Pick the section you were in and feed the card from before S. ${NEW_AFTER}.`
+const ONE_OF_SEVERAL =
+  `Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}, and feed the rest.`
+
+test('an S with no answer after a stall, with a card behind it: the lines feed the card from before S in the old section', async ({ page }) => {
+  const wire = await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  await stallOne(page)
+  const release = await failS(page, 'unanswered')
+  await feed(page, CARD)
+  await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
+  await release()
+  await expect.soft(stageWarn(page), 'the viewfinder feeds the card from before S after the new section').toContainText(ONE_OF_SEVERAL)
+  await expect.soft(sectionNoteLine(page), 'the note takes the new section before the card from before S').toContainText(
+    `The next card was not saved. ${OLD_FIRST} Then capture that card.`,
+  )
+  wire.bumpToken()
+  await feed(page, CARD - 40)
+  await expect(halted(page)).toContainText('Nothing was written')
+  await expect(passedLine(page), 'the stop feeds the card from before S after the new section').toContainText(ONE_OF_SEVERAL)
+})
+
+test('an S with no answer after a stall, with no card behind it: the old section comes first until Set aside', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  const posts = capturePosts(page)
+  await stallOne(page)
+  const release = await failS(page, 'unanswered')
+  await release()
+  await expect.soft(stageWarn(page), 'the viewfinder does not give the old section first').toContainText(
+    `Set it aside. It passed before S. Reload the page, pick the section you were in, and feed it. ${NEW_AFTER}.`,
+  )
+  await expect.soft(sectionNoteLine(page), 'the note takes the new section before the card from before S').toContainText(OLD_FIRST)
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await expect.soft(sectionNoteLine(page), 'after a saved card the note drops the card from before S').toContainText(
+    `Cards saved since may be in the old section. ${OLD_FIRST}`,
+  )
+  await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+  await expect(sectionNoteLine(page), 'the note still asks for a card that was set aside').toContainText(SINCE_UNANSWERED)
+})
+
+test('an S that lands after a stall does not say to feed the stalled card behind its divider', async ({ page }) => {
+  await open(page)
+  await pickRares(page)
+  await motionOn(page)
+  await stallOne(page)
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page)).toContainText('from card')
+  await expect(stageWarn(page), 'the card from before S is fed into the new section').toContainText('before S')
 })
 
 /* ---- the row says what is true of a box it could not read ---- */
