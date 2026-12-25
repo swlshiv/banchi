@@ -1679,7 +1679,7 @@ export function BoxBrowse({
     setBoxesBusy(true)
     try {
       /* With each box's `content_digest`, which the Manage sheet's whole-box writes name. */
-      const summary = await getBoxes(undefined, { withDigest: true })
+      const summary = await getBoxes()
       if (mine === boxReads.current) takeBoxes(summary)
       return true
     } catch (err) {
@@ -1744,7 +1744,7 @@ export function BoxBrowse({
     if (writeOut('inventory') !== null || held.reshootBusy !== null || loadsOut.current > 0) throw new WriteOut()
     const box = typeof held.shelf === 'number' && held.rows !== null && held.rowsShelf === held.shelf ? held.shelf : null
     const inventory = box === null ? null : await getInventoryBox(box)
-    const summary = held.boxesAnswered ? await getBoxes(undefined, { withDigest: true }) : null
+    const summary = held.boxesAnswered ? await getBoxes() : null
     const unmoved = () =>
       drawn.current.shelf === held.shelf && drawn.current.rows === held.rows && drawn.current.boxRecords === held.boxRecords
     if (!unmoved()) return null
