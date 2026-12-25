@@ -1148,14 +1148,14 @@ async function readHidden(panel: Locator): Promise<{ now: Hidden; corner: Hidden
 }
 
 /** One toast on the product's own stack: a `receipt` carries an Undo, anything else is a refusal that stays. */
-export async function raiseReceipt(page: Page): Promise<void> {
+export async function raiseReceipt(page: Page, ttlMs = 600_000): Promise<void> {
   const before = await page.locator(STANDING).count()
-  await page.evaluate(async () => {
+  await page.evaluate(async (ttl) => {
     const kit = (await import('/src/kit/toast.tsx' as string)) as {
       toast: (input: { kind: 'receipt'; title: string; ttlMs: number; action: { label: string; onPress: () => void } }) => number
     }
-    kit.toast({ kind: 'receipt', title: 'Marked sold', ttlMs: 600_000, action: { label: 'Undo', onPress: () => ((window as unknown as { undone?: boolean }).undone = true) } })
-  })
+    kit.toast({ kind: 'receipt', title: 'Marked sold', ttlMs: ttl, action: { label: 'Undo', onPress: () => ((window as unknown as { undone?: boolean }).undone = true) } })
+  }, ttlMs)
   await expect(page.locator(STANDING)).toHaveCount(before + 1)
   await settleAnimations(page)
 }
@@ -1171,10 +1171,11 @@ export async function toastsHideNothingTheyNeedNot(page: Page, panel: Locator, t
     const { now, corner } = await readHidden(panel)
     const when = `at ${size?.width}x${size?.height} with ${toasts.slice(0, at + 1).join(', ')}`
     expect.soft(now.outside, `the stack hides a title, Close, stage or foot button ${when}`).toEqual([])
+    /* A receipt's Undo can time out, so no place the stack takes may hide it. */
+    expect.soft(now.undo, `the stack hides a receipt’s Undo ${when}`).toEqual([])
     /* The window's corner is a place only where it keeps off the title and the buttons. Where it does not, the stack
-     * stands somewhere else to keep them, and an Undo or a body press may be the price. */
+     * stands somewhere else to keep them, and a body press may be the price. */
     if (corner.outside.length > 0) continue
-    expect.soft(now.undo, `the stack hides a receipt’s Undo that the window’s corner shows ${when}`).toEqual([])
     expect
       .soft(
         now.presses.filter((press) => !corner.presses.includes(press)),
