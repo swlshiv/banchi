@@ -58,7 +58,10 @@ permissions:
 
 # No `concurrency` block: two runs on one branch never cancel each other.
 
+# A checkout that goes silent ends and tries again: `checks.yml` says why.
 env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '1'
+  GIT_HTTP_LOW_SPEED_TIME: '600'
   # The characters `specs` and `harness` may hold.
   SAFE: '^[A-Za-z0-9 _./:-]+$'
 
