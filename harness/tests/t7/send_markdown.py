@@ -2172,32 +2172,37 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             )
             checks.ok("there is nothing to take off" in said, f"{label}: and the sentence says so. Said: {said}")
 
-    # ------------------------------------------------ two held cards whose live rows have no file
-    with _case(checks, "two held cards with other columns"), send_portal() as portal, synced_home():
-        _settled_live(checks, portal)
-        source = tcgcsv.read_export(FIXTURE_EXPORT)
-        header = [column for column in source.header if column != "Photo URL"] + ["Extra Note"]
-        live_rows = [
-            {column: dict(source.by_sku()[sku], **{tcgcsv.LIVE_QUANTITY_COLUMN: "2"}).get(column, "") for column in header}
-            for sku in (ARTICUNO_SKU, DUNSPARCE_SKU)
-        ]
-        path = Path(tempfile.mkdtemp()) / "live.csv"
-        tcgcsv.write_csv(path, header, live_rows)
-        portal["live"] = path.read_bytes()
-        with Store().write() as writable:
-            _seed_sku_table(writable, [{"sku": DUNSPARCE_SKU, "name": "Dunsparce"}])
-            writable.inventory.listing(DUNSPARCE_SKU).live = 2
-        hold(ARTICUNO_SKU, "keeping")
-        hold(DUNSPARCE_SKU, "keeping")
-        portal["rows"].clear()
-        _code, said = _refusal_text_route(lambda: send_routes.do_send({"runs": [], "confirm": True})) or (None, "")
-        checks.equal(
-            [part for part in ("2 held cards", "Articuno", "Dunsparce", "Take their copies off at TCGplayer")
-             if part not in said],
-            [],
-            f"ONE PRESS NAMES EVERY HELD CARD IT CANNOT TAKE OFF. Said: {said}",
-        )
-        checks.equal(portal["rows"], [], "and nothing is sent: a held card left behind would stay for sale")
+    # ------------------------------------------------ kept-off cards whose live rows have no file
+    for label, skus, words in (
+        ("two kept-off cards", (ARTICUNO_SKU, DUNSPARCE_SKU),
+         ("2 cards you keep off TCGplayer", "Articuno", "Dunsparce", "Take their copies off at TCGplayer")),
+        ("one kept-off card", (ARTICUNO_SKU,),
+         ("Articuno", "which you keep off TCGplayer", "Take its copies off at TCGplayer")),
+    ):
+        with _case(checks, f"{label} with other columns"), send_portal() as portal, synced_home():
+            _settled_live(checks, portal)
+            source = tcgcsv.read_export(FIXTURE_EXPORT)
+            header = [column for column in source.header if column != "Photo URL"] + ["Extra Note"]
+            live_rows = [
+                {column: dict(source.by_sku()[sku], **{tcgcsv.LIVE_QUANTITY_COLUMN: "2"}).get(column, "") for column in header}
+                for sku in skus
+            ]
+            path = Path(tempfile.mkdtemp()) / "live.csv"
+            tcgcsv.write_csv(path, header, live_rows)
+            portal["live"] = path.read_bytes()
+            with Store().write() as writable:
+                _seed_sku_table(writable, [{"sku": DUNSPARCE_SKU, "name": "Dunsparce"}])
+                writable.inventory.listing(DUNSPARCE_SKU).live = 2
+            for sku in skus:
+                hold(sku, "keeping")
+            portal["rows"].clear()
+            _code, said = _refusal_text_route(lambda: send_routes.do_send({"runs": [], "confirm": True})) or (None, "")
+            checks.equal(
+                [part for part in words if part not in said],
+                [],
+                f"{label}: ONE PRESS NAMES EVERY CARD IT CANNOT TAKE OFF, as kept off TCGplayer. Said: {said}",
+            )
+            checks.equal(portal["rows"], [], f"{label}: and nothing is sent: a card left behind would stay for sale")
 
     # ------------------------------------------------ a held card of a line Banchi files no list for
     with _case(checks, "a held card of an unfiled line"), send_portal() as portal, synced_home():
@@ -8858,6 +8863,40 @@ def check_send_skips_gone_card(checks: Checks) -> None:
         f'...\n{merge.ONLY_UNPRICED}\n{json.dumps({"send_gone": {"names": ["Articuno"]}})}\n', [], "sent"
     )
     checks.ok("Articuno" in str(answer), f"the route's nothing-to-send refusal names the gone card: {str(answer)!r}")
+
+    # EACH NAME ONCE, with its copies past one, set apart by semicolons: a name may hold a comma.
+    names = ["Neeko, Bleeding In", "Spinning Axe", "Spinning Axe"]
+    several = "Not sent: Neeko, Bleeding In; Spinning Axe, 2 copies. They are no longer in the store."
+    alone = "Not sent: Neeko, Bleeding In. It is no longer in the store."
+    checks.equal(resolve.gone_sentence(names), several, "gone cards: each name once, a repeated name with its copies")
+    checks.equal(resolve.gone_sentence(names[:1]), alone, "one gone card alone: 'It is'")
+    gone_line = json.dumps({"send_gone": {"names": names, "cids": ["a", "b", "c"]}})
+    # A REFUSAL THAT STANDS IN THE OPEN says its own cause and step; the gone cards go behind the fold, on their own line.
+    for label, detail, folded in (
+        ("with its own detail", "Run 2026-09-01-box3", f"Run 2026-09-01-box3\n{several}"),
+        ("with no detail of its own", None, several),
+    ):
+        said = {"sentence": "One send takes one floor, so nothing was sent.", **({"detail": detail} if detail else {})}
+        answer = send_routes._empty_send_refusal(f'{json.dumps({"send_refused": said})}\n{gone_line}\n', [], "sent")
+        checks.equal(
+            (answer.code, str(answer), (answer.data or {}).get("detail")),
+            ("not_sendable", said["sentence"], folded),
+            f"a refusal beside gone cards, {label}: the open words are its own, the gone cards are in the fold",
+        )
+
+    # A RUN WHOSE EVERY CARD IS GONE, two of them with one name.
+    with send_portal(), synced_home() as home:
+        run = _store_backed_run(checks, home, [(6, 1, "Articuno", "161", None), (6, 2, "Articuno", "161", None)])
+        for index in (2, 1):
+            card = Store().read().inventory.cards[master.position_key(6, index)]
+            capture_server.do_remove_card(6, index, {"cid": card.cid})
+        try:
+            resolve.store_backed_payload(run, Store().read().inventory)
+            refusal = ""
+        except runs.RunError as caught:
+            refusal = str(caught)
+        checks.ok("in the store: Articuno, 2 copies. Nothing was sent." in refusal,
+                  f"a run whose every card is gone names a repeated card once, with its copies: {refusal!r}")
 
     def gone_of(specs_per_run, removals):
         """POST one merged send over `runs_over` runs; return the summary's `gone`."""
