@@ -7362,6 +7362,12 @@ def check_send_store_backed_runs(checks: Checks) -> None:
             "READERS: a run with no answers file states no `answered` count",
         )
 
+    def route_keys(name):
+        try:
+            return pipeline_routes._run_keys(name)
+        except pipeline_routes.PipelineRefusal as refused:
+            return (refused.code, str(refused))
+
     # 4c. A STARTED RUN WITH NO ANSWERS YET records `selection.keys` too, and its paid batch may be out and
     # billed. It is not store-backed: Fetch says nothing is identified yet, and Preview claims nothing about
     # what was sent. `started_by` marks a composer Start, `submitted` a command-line run.
@@ -7421,6 +7427,47 @@ def check_send_store_backed_runs(checks: Checks) -> None:
             "Identify it first" in fetch,
             f"NO ANSWERS, control: a run that no read started is still asked to be identified: {fetch!r}",
         )
+        checks.equal(
+            route_keys(run.name), ("run_unreadable", "That run's cards cannot be read."),
+            "NO ANSWERS, a run that no read started: the route refuses it, never as an empty selection",
+        )
+
+    # 4d. A RUN WITH NO ANSWERS IS ONE OF TWO. A press that sent nothing names its cards, which may be quoted again.
+    # A read that may be billed is refused with the run's own words, and no card is named.
+    def said_of(directory):
+        row = pipeline_routes._summary(directory)
+        return (row.get("nothing_sent", "absent"), row.get("answers_not_in", "absent"))
+
+    both = ["3/1", "3/2"]
+    died = {"started_by": "app", "failed_reason": "The send was refused."}
+    for label, manifest in (
+        ("refused after the command recorded its send", {**died, "submitted": both, "pressed": ["3/9"]}),
+        ("died before the command recorded its send", {"started_by": "app", "pressed": ["3/2", "3/1"]}),
+    ):
+        with synced_home():
+            run = runs.create("t7-nothing-sent")
+            run.set(**manifest)
+            checks.equal(route_keys(run.name), both, f"NOTHING SENT, {label}: the route names the press's cards")
+            checks.equal(
+                cmd_identify._run_keys_of(run.name, lambda _line: None), both,
+                f"NOTHING SENT, {label}: `identify --run` takes the press's cards",
+            )
+            checks.equal(said_of(run.directory), (2, False), f"NOTHING SENT, {label}: the run list counts the press's cards")
+
+    not_in = ("run_answers_not_in", "Its answers are not in yet. Its Identify step shows how far the read got.")
+    for label, extra, live in (
+        ("a batch is out", {"batch_ids": ["batch-1"]}, False),
+        ("a send was not confirmed", {"unconfirmed": ["3/1"]}, False),
+        ("a send may be billed", {"may_be_billed": ["3/1"]}, False),
+        ("its child is still running", {}, True),
+    ):
+        with synced_home():
+            run = runs.create("t7-may-be-billed")
+            run.set(**died, submitted=both, **extra)
+            if live:
+                run.path(runs.PID_FILE).write_text(str(os.getpid()))
+            checks.equal(route_keys(run.name), not_in, f"ANSWERS NOT IN, {label}: the route refuses in the run's own words")
+            checks.equal(said_of(run.directory), (None, True), f"ANSWERS NOT IN, {label}: the run list says so")
 
     # 2. SEND over the wire, 3. MIXED SEND with a classic run
     for mixed in (False, True):

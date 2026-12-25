@@ -212,7 +212,7 @@ type Sent = { method: string; url: string; body: unknown }
  *  shell's own stub. A case steers the answer through the returned object, or registers its own routes, which win.
  *  `paidKeys` are the cards waiting for a paid look; `paid` is their count. */
 /* `scoped` answers only about the keys the band asked, as the server does; without it every read gets every key. */
-type BandSweep = { paidKeys: string[]; unread: number; heldKeys: string[]; stuckKeys: string[]; scoped?: boolean }
+type BandSweep = { paidKeys: string[]; unread: number; heldKeys: string[]; stuckKeys: string[]; scoped?: boolean; over?: Record<string, unknown> }
 
 async function stubBandReads(page: Page): Promise<BandSweep> {
   await stubMatchState(page)
@@ -225,7 +225,7 @@ async function stubBandReads(page: Page): Promise<BandSweep> {
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: paid.length, paid_keys: paid, held_keys: named(answer.heldKeys), stuck_keys: named(answer.stuckKeys), unread: answer.unread }),
+      body: JSON.stringify({ on: false, running: false, blocked: null, aside: 0, matched: 0, matched_here: 0, paid: paid.length, paid_keys: paid, held_keys: named(answer.heldKeys), stuck_keys: named(answer.stuckKeys), unread: answer.unread, ...answer.over }),
     })
   })
   return answer
@@ -2467,12 +2467,13 @@ test('the press names the waiting count and this store’s own past cost per car
   await waiting(page, 12)
   /* The rate is spend over the cards SENT: $0.60 over 200 is $0.003 a card, so 12 cards is about $0.036.
      The first run held 250 cards and sent 100: the rest were answered already, or did not go. The second
-     does not record what its batch held, so its photographed count stands in. */
+     does not record what its batch held, so its 150 photographed stand in, less the 30 never sent, the 10 whose
+     send may be billed and the 10 unconfirmed. */
   await runsReads(
     page,
     [
       runRow({ counts: { cards_in: 250 }, photographed: 200, batched: 100, usage: { cost_usd: 0.2 } }),
-      runRow({ run: 'g', counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 0.4 } }),
+      runRow({ run: 'g', counts: { cards_in: 150 }, photographed: 150, unsent: 30, billed_waiting: 10, unconfirmed: 10, usage: { cost_usd: 0.4 } }),
       /* None of the rest may move the rate: no spend, no record of a send, nothing sent, an unfinished
          run whose spend covers only part of its send, and a run a press would not read with today. */
       runRow({ run: 'b', counts: { cards_in: 50 }, photographed: 50, usage: { cost_usd: 0 } }),
@@ -2637,6 +2638,34 @@ test('a stopped run’s locked cards lead to the release, and the press comes ba
   await expect(press(page), 'the released card is offered without waiting for the idle poll').toContainText(/Read the 3 left/i, { timeout: 5000 })
   await expect(health).not.toContainText('locked by a stopped run')
 })
+
+/* THE HEALTH LINE IS ONE LIST IN READING ORDER, joined by one comma. A press stands right behind its own words, so
+ * "Why It Paused" follows the pause and never the count of cards being read. */
+for (const line of [
+  {
+    name: 'a paused reader, a run’s cards, a stopped run’s locks and cards set aside',
+    held: ['9/1', '9/2', '9/3'],
+    over: { on: true, fault: 'it was busy for too long', aside: 2 },
+    says: 'Paused, trying again, Why It Paused, 2 being read now, 1 locked by a stopped run, 2 Set Aside',
+  },
+  {
+    name: 'no health words, a stopped run’s lock and cards set aside',
+    held: ['9/3'],
+    over: { aside: 2 },
+    says: '1 locked by a stopped run, 2 Set Aside',
+  },
+]) {
+  test(`the health line reads in order with ${line.name}`, async ({ page }) => {
+    await waiting(page, 5)
+    await runsReads(page, PAST, keysOf(5))
+    const sweep = await paidWait(page, keysOf(5))
+    sweep.heldKeys = line.held
+    sweep.stuckKeys = ['9/3']
+    sweep.over = line.over
+    await open(page)
+    await expect(page.locator('.review-band-health')).toHaveText(line.says)
+  })
+}
 
 /* AFTER A SPEND THE BAND STOPS OFFERING THOSE CARDS. The run claimed them, so the server's
  * list no longer holds them, and the band reads again once the press answers. */

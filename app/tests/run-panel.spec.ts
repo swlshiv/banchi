@@ -1049,9 +1049,11 @@ for (const run of [
   { name: 'some cards were answered before it', sent: 2, before: 3, said: '2 cards sent to be read, 3 already answered' },
   { name: 'every card was answered before it', sent: 0, before: 5, said: '5 cards already answered' },
   { name: 'no card was answered before it', sent: 5, before: 0, said: '5 cards read' },
+  /* Three cards: one answered before, and one of the two the run was over was never sent. */
+  { name: 'one card was answered before it and one was never sent', sent: 2, batched: 1, before: 1, said: '1 card sent to be read, 1 already answered' },
 ]) {
   test(`a finished read where ${run.name} counts what it sent`, async ({ page }) => {
-    const done = { phase: 'join', joined: false, counts: { cards_in: 5 }, photographed: run.sent }
+    const done = { phase: 'join', joined: false, counts: { cards_in: 5 }, photographed: run.sent, batched: run.batched }
     await open(page, { runs: [runRow(done)], detail: { ...done, already_answered: run.before } })
     await openRun(page)
     const step = await identifyStep(page)
@@ -1944,22 +1946,81 @@ test('the run picker’s rows carry each run’s card count and time', async ({ 
   const row = (run: string, created_at: string, sent: number, cards: number, answered?: number) =>
     runRow({ run, created_at, photographed: sent, counts: { cards_in: cards }, answered })
   /* The first run answered 40 cards and 3 failed before the join, so picking it takes 40. The second has no
-     `answered`, and states the join's count. */
+     `answered`, and states the join's count. The third sent nothing: picking it takes the cards of its press.
+     The fourth holds no answers yet. */
   await open(page, {
-    runs: [row('2026-08-24-box9-01', '2026-08-24T18:12:00+00:00', 0, 37, 40), row('2026-08-24-box9-02', '2026-08-24T18:45:00+00:00', 58, 58)],
+    runs: [
+      row('2026-08-24-box9-01', '2026-08-24T18:12:00+00:00', 0, 37, 40),
+      row('2026-08-24-box9-02', '2026-08-24T18:45:00+00:00', 58, 58),
+      runRow({ run: '2026-08-24-box9-03', created_at: '2026-08-24T19:05:00+00:00', counts: {}, nothing_sent: 7, answers_not_in: false }),
+      runRow({ run: '2026-08-24-box9-04', created_at: '2026-08-24T19:20:00+00:00', counts: {}, answers_not_in: true }),
+    ],
   })
   await openComposer(page)
   await page.locator('.runs-starts').getByRole('button', { name: 'A previous run’s cards' }).click()
   await page.locator('.runs-composer').getByRole('button', { name: /Pick one/ }).click()
   const options = page.getByRole('listbox').getByRole('option')
-  await expect(options).toHaveCount(2)
-  const [first = '', second = ''] = await options.allInnerTexts()
+  await expect(options).toHaveCount(4)
+  const [first = '', second = '', unsent = '', notIn = ''] = await options.allInnerTexts()
+  expect.soft(unsent, 'a run that sent nothing counts its press and says so').toMatch(/\b7 cards\b[\s\S]*nothing sent/)
+  expect.soft(notIn, 'a run with no answers yet says so').toContain('answers not in')
+  expect.soft(first, 'control: an answered run says neither').not.toMatch(/nothing sent|answers not in/)
   expect(first, 'the first run’s row counts the cards picking it takes').toMatch(/\b40 cards\b/)
   expect(second, 'the second run’s row carries its card count').toMatch(/\b58\b/)
   const clock = /\b\d{1,2}:\d{2}\b/
   expect(first, 'the first run’s row carries its time').toMatch(clock)
   expect(second, 'the second run’s row carries its time').toMatch(clock)
   expect(first.match(clock)?.[0]).not.toBe(second.match(clock)?.[0])
+})
+
+const NOT_IN = 'Its answers are not in yet. Its Identify step shows how far the read got.'
+
+/** Picks a run whose answers are not in as the selection and checks its cost: the server refuses it. */
+async function refusedRunCheck(page: Page) {
+  const runs = ['2026-08-24-box9-01', '2026-08-24-box9-02'].map((run, at) =>
+    runRow({ run, created_at: `2026-08-24T18:${at}5:00+00:00`, answered: 40, answers_not_in: at === 1 }),
+  )
+  await open(page, { runs })
+  await page.route(/\/pipeline\/preflight$/, async (route) => {
+    const body = route.request().postDataJSON() as { run?: string }
+    if (body.run !== '2026-08-24-box9-02') return route.fallback()
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'run_answers_not_in', message: NOT_IN } }),
+    })
+  })
+  await openComposer(page)
+  await page.locator('.runs-starts').getByRole('button', { name: 'A previous run’s cards' }).click()
+  await page.locator('.runs-composer').getByRole('button', { name: /Pick one/ }).click()
+  /* By its place, so the case reaches the check whatever words the row carries. */
+  await page.getByRole('listbox').getByRole('option').nth(1).click()
+  await toReading(page)
+  await page.getByRole('button', { name: /^Check cost/ }).click()
+  await expect(page.locator('.runs-composer .bn-notice').filter({ hasText: NOT_IN })).toBeVisible()
+}
+
+test('a run whose answers are not in is refused in its own words, with a press that opens that run', async ({ page }) => {
+  const detailReads: string[] = []
+  page.on('request', (request) => {
+    const found = /\/pipeline\/runs\/([^/]+)$/.exec(new URL(request.url()).pathname)
+    if (found !== null) detailReads.push(found[1] ?? '')
+  })
+  await refusedRunCheck(page)
+  const way = page.locator('.runs-composer').getByRole('button', { name: 'Open That Run' })
+  await expect(way, 'the refusal carries a way to the run').toBeVisible()
+  await way.click()
+  await expect(page.locator('.runs-composer')).toBeHidden()
+  await expect(page.locator('.runs-detail-panel')).toBeVisible()
+  await expect.poll(() => detailReads.at(-1), { message: 'the run opened is the refused one' }).toBe('2026-08-24-box9-02')
+})
+
+test('a refusal about one run is not said of the next run picked', async ({ page }) => {
+  await refusedRunCheck(page)
+  await page.locator('.runs-stages').getByRole('button', { name: 'Cards' }).click()
+  await page.locator('.runs-composer .runs-pick-said').getByRole('button', { name: /40 cards/ }).click()
+  await page.getByRole('listbox').getByRole('option').nth(0).click()
+  await expect(page.locator('.runs-composer .bn-notice').filter({ hasText: NOT_IN })).toHaveCount(0)
 })
 
 /** Holds preflight number `n` (from 1) until the case releases it, and answers it as `answers[n]` says: a quote whose
