@@ -971,6 +971,22 @@ def check_card_move_refusals(checks: Checks) -> None:
             "and so is a ticked move of it",
         )
         checks.equal((_walk(1), _walk(2)), walks, "and no card moved")
+        # THE REFUSAL NAMES THE CARD THAT LEFT, so the box sheet, which ticks many cards, can say which and lead to it.
+        capture_server.do_retire(1, 4, {"cid": cid_at(1, 4), "reason": "lost"})
+        for index, how in ((3, "sold"), (4, "retired")):
+            cid = cid_at(1, index)
+            named = Store().read().inventory.cards[f"1/{index}"].name
+            left = {"how": how, "box": 1, "index": index, "cid": cid, "name": named}
+            for door, press in (
+                ("one-card", lambda i=index, c=cid: capture_server.do_move_card(1, i, {"cid": c, **stale})),
+                ("ticked", lambda i=index, c=cid: capture_server.do_move_cards(1, {"indices": [i], "cid": [c], **stale})),
+            ):
+                try:
+                    press()
+                    said = None
+                except capture_server.BadRequest as caught:
+                    said = (caught.code, caught.data)
+                checks.equal(said, (f"card_{how}", {"left": left}), f"a {door} move of a {how} card names the card in its refusal")
 
 
 def check_divider_editor_keys(checks: Checks) -> None:
