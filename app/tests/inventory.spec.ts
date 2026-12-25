@@ -4196,7 +4196,20 @@ for (const reading of [
       listings: { '8937370': { sku: '8937370', condition: 'Near Mint', pushed: 0, staged: 0, live: 3, at: reading.at, staged_at: null, live_as_of: reading.at, sold_here: 0, sold_here_at: null } },
     })
     await openBoxOps(page)
-    await expect(page.locator('.bn-set-census-cell', { hasText: 'Listing-held' }).locator('.bn-set-census-note')).toHaveText(reading.said)
+    const note = page.locator('.bn-set-census-cell', { hasText: 'Listing-held' }).locator('.bn-set-census-note')
+    await expect(note).toHaveText(reading.said)
+    /* The note is one line of its tile, so the tile row keeps its height. */
+    for (const width of [1440, 820]) {
+      await setViewport(page, { width, height: 900 })
+      await settleFonts(page)
+      await expect(note).toBeVisible()
+      const lines = await note.locator('.boxops-readbound').evaluate((said) => {
+        const range = document.createRange()
+        range.selectNodeContents(said)
+        return new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size
+      })
+      expect(lines, `the reading line wraps in its tile at ${width}`).toBe(1)
+    }
   })
 }
 
@@ -5676,11 +5689,14 @@ test('a moved record whose card could not be read offers Try Again, and it leads
   const held = new Promise<void>((resolve) => {
     answer = resolve
   })
+  /* At 820, with this name, the sentence for a failed read is the longest the pane says: the press is measured there. */
+  await setViewport(page, { width: 820, height: 1180 })
+  const named = { boxes: TWO_BOXES.boxes.map((box) => (box.box === 7 ? { ...box, name: 'BOX 2 ROW 3' } : box)) }
   /* The store names where the links end (`stands_at`). The first hop names another box, which the pane must not say. */
   await openOnMovedRecord(page, (cards) => {
     cards['2/4']!.moved_to = '2/99'
     cards['2/4']!.stands_at = '7/41'
-  })
+  }, named)
   await page.route(/\/inventory\/7(\?.*)?$/, async (route) => {
     await held
     return down ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }) : route.fallback()
@@ -5688,14 +5704,24 @@ test('a moved record whose card could not be read offers Try Again, and it leads
   await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
   const pane = page.locator('.browse-absent')
   await expect(pane.getByRole('button', { name: 'Show Card' }), 'the read is not out').toBeDisabled()
-  await expect.soft(pane, 'the box is not named while the card is being read').toContainText('ME01 spares')
+  /* The press's top inside the pane. */
+  const pressTop = async (name: string) => {
+    await settleFonts(page)
+    const press = await pane.getByRole('button', { name }).boundingBox()
+    return Math.round(press!.y - (await pane.boundingBox())!.y)
+  }
+  const whileReading = await pressTop('Show Card')
+  await expect.soft(pane, 'the box is not named while the card is being read').toContainText('BOX 2 ROW 3')
   await expect.soft(pane, 'the first hop is named, not the box the card stands in').not.toContainText(/ME01 commons|another box/)
   answer()
   await expect(pane, 'the failed read is not said').toContainText('could not be read')
-  await expect(pane, 'the box is not named after the read failed').toContainText('ME01 spares')
+  await expect(pane, 'the box is not named after the read failed').toContainText('BOX 2 ROW 3')
+  expect.soft(await pressTop('Try Again'), 'the press moved when the read failed').toBe(whileReading)
   down = false
   await pane.getByRole('button', { name: 'Try Again' }).click()
-  await expect(pane, 'Try Again did not read where the card is').toContainText('moved to ME01 spares')
+  await expect(pane.getByRole('button', { name: 'Show Card' }), 'Try Again did not read where the card is').toBeEnabled()
+  await expect(pane).toContainText('moved to BOX 2 ROW 3')
+  expect(await pressTop('Show Card'), 'the press moved once the card was found').toBe(whileReading)
 })
 
 for (const [state, words] of [['sold', 'Sold from'], ['retired', 'Retired from']] as const) {

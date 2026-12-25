@@ -665,7 +665,7 @@ export function BoxOps({
                       {/* A recent reading says so. Past that, one old SKU anywhere in the store sets this age, so it is
                           said as the oldest read and never as when this box was read. The words are short so the line
                           holds one line of the tile and the tile row keeps its height. */}
-                      {staleReading(readAt) ? `Oldest read ${readingBound(readAt)}` : readingBound(readAt)}
+                      {staleReading(readAt) ? `Oldest reading ${readingBound(readAt)} old` : readingBound(readAt)}
                     </span>
                   )
                 }
