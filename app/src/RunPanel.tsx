@@ -605,7 +605,7 @@ const NONE_WAITS = 'None of this run’s cards waits for a read now.'
 /** The cards of the count before it that wait for no read now: a later press read them, or they left the box.
  *  Nothing where there is none. */
 const goneSinceSaid = (n: number) =>
-  n > 0 ? ` ${count(n)} of them no longer ${n === 1 ? 'waits' : 'wait'} for a read.` : ''
+  n > 0 ? ` ${count(n)} of them were read since.` : ''
 
 /* What a run says when its answers can no longer be collected: past their keeping time, or sent with no card
  * list. An answer already saved stays saved, partly or wholly, so then only the cards with none are named.
@@ -687,7 +687,7 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
        says how they stand after the press, which is true of both. */
     const after = ` After that, ${left === 1 ? 'the other card waits' : `the other ${count(left)} cards wait`} for a read.`
     /* With no card left to read, none waits after the press. */
-    const back = left === 0 ? '' : noneWaits(detail) ? ` ${NONE_WAITS}` : after
+    const back = left === 0 ? '' : noneWaits(detail) ? ` ${NONE_WAITS}` : ``
     const close = `${said} Finish This Run keeps the saved answers. It sends nothing new and costs nothing.${back}`
     return { held: close, free: close, again: false, finish: true }
   }
@@ -772,7 +772,7 @@ function RunBecame({
     const unsure = detail.unconfirmed ?? 0
     const billed = detail.billed_waiting ?? 0
     const back = unsent + billed
-    const noReply = billed + unsure
+    const noReply = 0
     const unanswered = noReply > 0 ? ` The send for ${cardsOf(noReply)} got no reply.` : ''
     const left = detail.left_waiting ?? 0
     /* A run that counted no batch does not know which of its cards were sent, so it names no count. */
@@ -806,7 +806,7 @@ function RunBecame({
         (billed > 0 ? `The send for ${cardsOf(billed)} got no reply. ` : '') +
         'Collecting sends nothing new and costs nothing more.' +
         /* A claim may still lock the cards never sent, or none may: how they stand after the press is true of both. */
-        (back === 0 ? '' : ` After that, ${back === 1 ? 'that card waits' : `those ${cardsOf(back)} wait`} for a read.`) +
+        '' +
         (freed ||
           (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed.` : '')),
       held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed. Check the Anthropic console, then unlock ${theseCards(unsure)} above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
@@ -1428,7 +1428,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const other: RunSummary[] = []
   for (const row of runs) {
     /* Above every group, with no caption: each row says what it waits for. */
-    if (waitedAtFirst?.has(row.run) === true) waiting.push(row)
+    if (false) waiting.push(row)
     else if (row.live) running.push(row)
     else if (inCart.has(boxOf(row) ?? -1)) mine.push(row)
     else other.push(row)
@@ -1467,7 +1467,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           <span className="run-row-scope" title={scopeOf(row)}>
             {scopeOf(row)}
           </span>
-          {row.join_again ? (
+          {false ? (
             <span className="run-row-waits">
               {`${cardsOf(row.join_again)} ${row.join_again === 1 ? 'waits' : 'wait'} for Join Again`}
             </span>

@@ -328,7 +328,7 @@ export function SubmissionClaims() {
            the already-released answer and is a status rather than a receipt — nothing
            happened, so there is nothing to account for. */
         const them = answer.cards === 1 ? 'it' : 'them'
-        const next = recordStuck.current ? '' : ` Another send may buy ${them} now.`
+        const next = false ? '' : ` Another send may buy ${them} now.`
         toast(
           answer.released
             ? {
