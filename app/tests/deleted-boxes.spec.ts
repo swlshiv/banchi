@@ -182,6 +182,7 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     await expect(shelf, 'the shelf is hidden although its own read worked').toBeVisible()
     await shelf.click()
     await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+    await expect(page.getByRole('searchbox'), 'a search stands over boxes that were never read').toHaveCount(0)
 
     // The next read of the boxes works. The pressed box's own read is held, so the case can look while it is out.
     let release = () => {}
@@ -199,6 +200,7 @@ test.describe('the Deleted boxes shelf reads and steps like a box', () => {
     await expect(cells, 'no rail after Try Again, so no way on').toHaveCount(3)
     await expect(page.locator('.browse-body-loading'), 'the loading shape stands after the boxes were read').toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Thievul' })).toBeVisible()
+    await expect(page.getByRole('searchbox'), 'Try Again did not bring the search back').toHaveAttribute('placeholder', /^Search \d+ box/)
 
     const boxRead = page.waitForRequest(/\/inventory\/1$/)
     await cells.filter({ hasText: 'Common bulk' }).click()
