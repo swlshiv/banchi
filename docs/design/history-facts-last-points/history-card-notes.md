@@ -15,7 +15,7 @@ The line under each pair measures the card while it reads and in the state.
 2. **The marks sit on the lower 45% of the plot, and the words sit above them.** Gain: no line crosses a word.
    Loss: the price steps are closer together. Pick: this. Where a capped card leaves the chart box under 90px, draw the
    words alone.
-3. **The words: "No price history in the last 90 days. The last price in it is from Aug 3, 2026."** They say
+3. **The words: "No price history in the last 90 days. The newest price in the history is from Aug 3, 2026."** They say
    "history" because Market under the chart can be a newer saved reading, and "no price" would then be false.
    The day is the newest point with a market price in **any** range of the answer. Today `latestMarketDay` reads one
    range only, and that one can be empty while a longer one has points. Where no range has one, draw the first

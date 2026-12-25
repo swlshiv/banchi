@@ -8,8 +8,8 @@ Source read: `app/src/ProductHistory.tsx` `HistoryBody`, `RangeSection`, `Produc
 Deep links: `#s=<state>&t=<light|dark|abyssal-bloom|carnival-midway>`, at 1440 or 820. States: `old`,
 `orders-failed`, `all`.
 
-1. **A range with no price gives the day of the last one:** "No price history in this period. The last price in it is
-   from Aug 3, 2026." The words sit where "No prices in this period." sits, in the same 160px. The day is read as the
+1. **A range with no price gives the day of the last one:** "No price history in this period. The newest price in the
+   history is from Aug 3, 2026." The words sit where "No prices in this period." sits, in the same 160px. The day is read as the
    history card reads it (`history-card-notes.md` item 3). Where no range has a price, today's sentence stays.
    Gain: the person learns how old the data is. Loss: none found. Pick: this.
 2. **No asking line or suggestion is added to the page.** `RangeSection` passes neither to `ProductChart` today, and

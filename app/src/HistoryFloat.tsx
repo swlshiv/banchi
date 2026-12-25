@@ -48,7 +48,7 @@ import { describeFailure, floatReadsKept, getFloatHistory, getFloatPriceFacts, t
 import type { PriceFacts, ProductHistoryPayload, ProductHistoryRange } from './types'
 import { describeReadFailure } from './useRead'
 import { Button, CardThumb, FailureNotice, Icon, IconButton, Money, Section, UnreadLine, useScreenKeys } from './kit'
-import { bucketDays, bucketEnd, GUTTER_B, historyFailureTitle, latestPriced, ProductChart, rangeSince, type Fill } from './ProductHistory'
+import { bucketDays, GUTTER_B, historyFailureTitle, lastDrawnDay, latestPriced, ProductChart, rangeSince, type Fill } from './ProductHistory'
 import { absoluteDate, dayDate, localDay, monthDay } from './dates'
 import { marketDay } from './PriceFacts'
 import './HistoryFloat.css'
@@ -124,8 +124,9 @@ const DAY_MS = 86_400_000
 /** A history whose last bucket ended longer ago than this is headed by its dates, not as the last days. */
 const ENDED_DAYS = 14
 
-/** The heading names the span the chart draws. `begins` is the history's own begin day. */
-function spanWords(range: ProductHistoryRange, begins: string | null, now: Date = new Date()): string {
+/** The heading names the span the chart draws. `begins` is the history's own begin day, and `fills` his sales,
+ * which can move the chart's right edge. */
+function spanWords(range: ProductHistoryRange, begins: string | null, fills: readonly Fill[], now: Date = new Date()): string {
   /* `pickRange` cuts to 90 days, so a longer window is never the one drawn. */
   const own = NAMED_SPAN[range.range]
   const named = own !== undefined && own.days > 90 ? NAMED_SPAN.quarter! : own
@@ -137,14 +138,15 @@ function spanWords(range: ProductHistoryRange, begins: string | null, now: Date 
   const today = Date.parse(localDay(now))
   /* `at` is a bucket's first day. */
   if (today - (Date.parse(last) + width * DAY_MS) > ENDED_DAYS * DAY_MS) {
-    /* The last day the last bucket covers, which the chart's right edge names too. */
-    const end = bucketEnd(last, width)
+    /* The chart's right edge names this day too. */
+    const end = lastDrawnDay(range, fills)!
     return first === end ? dayDate(first) : `${monthDay(`${first}T12:00:00`)} to ${dayDate(end)}`
   }
   const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS) + width
   if (named !== undefined && days <= named.days * 1.1) {
-    /* A history that begins inside the window draws less than the window. */
-    const held = begins === null ? named.days : Math.max(1, Math.round((today - Date.parse(begins)) / DAY_MS))
+    /* A history that begins inside the window draws less than the window. With no begin day stated, it begins at the
+       first day drawn. */
+    const held = Math.max(1, Math.round((today - Date.parse(begins ?? first)) / DAY_MS))
     return held >= named.days * 0.9 ? named.words : `Last ${held} ${held === 1 ? 'day' : 'days'}`
   }
   return days < 60 ? `Last ${days} days` : `Last ${Math.round(days / 30.4)} months`
@@ -380,7 +382,7 @@ export function HistoryFloat({
         <IconButton icon="x" label="Close" onClick={close} tabIndex={mode === 'focus' ? -1 : undefined} {...{ 'data-history-float-close': '' }} />
       </header>
       <div className="hfloat-headline">
-        <h3 className="hfloat-h">{range === null ? null : empty ? NAMED_SPAN.quarter!.words : spanWords(range, payload?.history_begins ?? null)}</h3>
+        <h3 className="hfloat-h">{range === null ? null : empty ? NAMED_SPAN.quarter!.words : spanWords(range, payload?.history_begins ?? null, fills)}</h3>
         {/* Drawn only while the card is too short for any chart (`data-chart`, set by `move`), in the heading's place. */}
         {range === null ? null : <p className="hfloat-short">No room for the chart</p>}
         {unread === null ? null : <UnreadLine words={unread} onRetry={retry} busy={unreadBusy} tabIndex={tabStop} />}
