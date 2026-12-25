@@ -2,7 +2,7 @@
 
     POST   /capture                        take a photo into the next position in a box
     GET    /status                         counts, next index per box, store health
-    GET    /photo/<box>/<index>            the stored JPEG bytes
+    GET    /photo/<box>/<index>            the stored JPEG bytes, or `?width=480|960` scaled down
     GET    /inventory                      the whole card map, each row carrying its label
     PUT    /inventory/<box>/<index>        correct one card's capture claims (PUT_FIELDS)
     PUT    /inventory/<box>                apply capture-claim corrections to every
@@ -3640,8 +3640,56 @@ def app_owns(path: str) -> bool:
     return app_claims(path) and (app_dist() / "index.html").is_file()
 
 
-def do_photo(box: int, index: int) -> Tuple[bytes, str]:
+def _photo_rule(crop: bool, width: Optional[int]) -> str:
+    """The ETag suffix of a final answer: the crop's rule, then the width and the scaling's rule."""
+    from identify import images
+
+    cut = "c" + images.CROP_RULE_VERSION if crop else ""
+    return cut + ("w{}s{}".format(width, images.SCALE_RULE_VERSION) if width else "")
+
+
+def _photo_body(path: Path, crop: bool, width: Optional[int]) -> Tuple[bytes, str, bool]:
+    """The bytes to send for one photograph, the ETag suffix they earn, and whether they are final.
+
+    A CROP NEVER WAITS FOR THE FINDER. One finder runs at a time (`identify.images.preview_cut`);
+    a request that finds it busy answers the whole photograph at once, under an ETag starting `p`
+    that no final answer shares, so a later view gets the crop. A scaling that fails answers the
+    whole photograph the same way. Neither touches the store."""
+    from identify import images
+
+    blob, final = None, True
+    if crop:
+        try:
+            cut = images.preview_cut(path, wait=False)
+        except Exception:
+            cut = None
+        if cut is None:
+            final = False
+        else:
+            _, blob, final = cut
+    if blob is None:
+        blob = path.read_bytes()
+    suffix = _photo_rule(crop, width) if final else "p" + _photo_rule(False, width)
+    if width:
+        try:
+            blob = images.scaled_jpeg(blob, width)
+        except Exception:
+            return path.read_bytes(), "p", False
+    return blob, suffix, final
+
+
+def do_photo(
+    box: int,
+    index: int,
+    width: Optional[int] = None,
+    crop: bool = False,
+    if_none_match: Optional[str] = None,
+) -> Tuple[Optional[bytes], str]:
     """The stored capture, and a validator for it. D6's route, D183's validator.
+
+    WITH A `width` the answer is scaled (`_photo_body`), and `crop` cuts it to the card first. Its
+    ETag is the stored bytes' digest plus the rule suffix, so a 304 (bytes None) costs no scaling.
+    Without one, `crop` is not read and the stored bytes go out as they are.
 
     THE URL NAMES A SLOT, NOT A PHOTOGRAPH, AND THAT IS WHY THE SECOND RETURN VALUE EXISTS.
     `/photo/2/180` means "whatever is in box 2's slot 180 today", and three operations move
@@ -3696,7 +3744,14 @@ def do_photo(box: int, index: int) -> Tuple[bytes, str]:
             f"No photo stored at {join.said_place(inventory, box, index)}.",
         )
     blob = path.read_bytes()
-    return blob, '"' + hashlib.sha256(blob).hexdigest()[:32] + '"'
+    digest = hashlib.sha256(blob).hexdigest()[:32]
+    if width is None:
+        return blob, '"' + digest + '"'
+    unchanged = '"' + digest + _photo_rule(crop, width) + '"'
+    if _etag_matches(if_none_match, unchanged):
+        return None, unchanged
+    blob, suffix, _ = _photo_body(path, crop, width)
+    return blob, '"' + digest + suffix + '"'
 
 
 def _etag_matches(header: Optional[str], etag: str) -> bool:
@@ -3710,6 +3765,7 @@ def do_photo_by_card(
     if_none_match: Optional[str] = None,
     version: Optional[str] = None,
     crop: bool = False,
+    width: Optional[int] = None,
 ) -> Tuple[Optional[bytes], str]:
     """The photograph called `cid` (D172), and the validator that follows its BYTES.
 
@@ -3728,7 +3784,7 @@ def do_photo_by_card(
     IT DOES NOT TOUCH THE STORE. The path is a function of the argument, so an unknown or
     malformed name is a 404 from the filesystem rather than a lookup.
     """
-    return do_photo_by_card_ex(cid, if_none_match, version, crop)[:2]
+    return do_photo_by_card_ex(cid, if_none_match, version, crop, width)[:2]
 
 
 def do_photo_by_card_ex(
@@ -3736,13 +3792,11 @@ def do_photo_by_card_ex(
     if_none_match: Optional[str] = None,
     version: Optional[str] = None,
     crop: bool = False,
+    width: Optional[int] = None,
 ) -> Tuple[Optional[bytes], str, bool]:
     """`do_photo_by_card` plus `final`: False when the bytes are a stopgap (the finder was
-    busy or failed), so the route must not send them under a long cache.
-
-    A CROP NEVER WAITS FOR THE FINDER. One finder runs at a time (`identify.images.preview_cut`);
-    a request that finds it busy answers the whole photograph at once, under an ETag ending `p`
-    that no final answer shares, so a later view gets the crop."""
+    busy or failed, or the scaling failed; `_photo_body`), so the route must not send them
+    under a long cache."""
     if not photos.is_photo_cid(cid):
         raise BadRequest(
             HTTPStatus.NOT_FOUND,
@@ -3756,32 +3810,14 @@ def do_photo_by_card_ex(
             "photo_not_found",
             f"No photograph stored under {cid[:12]}….",
         )
-    from identify import images
-
-    rule = "c" + images.CROP_RULE_VERSION if crop else ""
-
-    def body() -> Tuple[bytes, str, bool]:
-        """Bytes, the ETag suffix they earn, and whether they are final."""
-        if crop:
-            try:
-                cut = images.preview_cut(path, wait=False)
-            except Exception:
-                cut = (None, None, False)
-            if cut is None:
-                return path.read_bytes(), "p", False
-            _, jpeg, final = cut
-            if jpeg is not None:
-                return jpeg, rule if final else "p", final
-            return path.read_bytes(), rule if final else "p", final
-        return path.read_bytes(), "", True
-
     if version:
         stem = '"' + cid[:16] + "-" + hashlib.sha256(version.encode("utf-8")).hexdigest()[:16]
-        if _etag_matches(if_none_match, stem + rule + '"'):
-            return None, stem + rule + '"', True
-        blob, suffix, final = body()
+        unchanged = stem + _photo_rule(crop, width) + '"'
+        if _etag_matches(if_none_match, unchanged):
+            return None, unchanged, True
+        blob, suffix, final = _photo_body(path, crop, width)
         return blob, stem + suffix + '"', final
-    blob, suffix, final = body()
+    blob, suffix, final = _photo_body(path, crop, width)
     etag = '"' + hashlib.sha256(blob).hexdigest()[:32] + suffix + '"'
     return (None if _etag_matches(if_none_match, etag) else blob), etag, final
 
@@ -16924,6 +16960,25 @@ class CaptureHandler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 self._client_left()
 
+    def _photo_asks(self) -> Tuple[Optional[str], bool, Optional[int]]:
+        """What a photo address asks for beside the photograph: `(v, crop=card, width)`.
+
+        TWO WIDTHS AND NO OTHER (`identify.images.PHOTO_WIDTHS`), so nobody can ask for a
+        thousand sizes."""
+        from identify import images
+
+        query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+        width = None
+        if "width" in query:
+            width = {str(one): one for one in images.PHOTO_WIDTHS}.get(",".join(query["width"]))
+            if width is None:
+                raise BadRequest(
+                    HTTPStatus.BAD_REQUEST,
+                    "bad_width",
+                    "A photograph comes in two small widths only. Ask for one of them, or leave the width out.",
+                )
+        return (query.get("v") or [None])[0], (query.get("crop") or [None])[0] == "card", width
+
     def _photo(self, box: int, index: int) -> None:
         """`GET /photo/<box>/<index>`, as a conditional request. See `do_photo`.
 
@@ -16944,20 +16999,12 @@ class CaptureHandler(BaseHTTPRequestHandler):
         app sends it; a proxy or a `fetch` written later might, and a server that treated it
         as an ordinary tag would answer 200 forever and look like it worked.
         """
-        blob, etag = do_photo(box, index)
+        _, crop, width = self._photo_asks()
+        asked = self.headers.get("If-None-Match")
+        blob, etag = do_photo(box, index, width, crop, asked)
         headers = (("ETag", etag), ("Cache-Control", "no-cache"))
-        offered = [
-            tag.strip()
-            for tag in (self.headers.get("If-None-Match") or "").split(",")
-            if tag.strip()
-        ]
-        # A weak comparison, which is what RFC 9110 requires of If-None-Match: a cache that
-        # holds `W/"abc"` is holding the same photograph as `"abc"`, and refusing to say so
-        # would send 1.9 MB to answer a question already answered.
-        fresh = "*" in offered or etag in [
-            tag[2:] if tag.startswith("W/") else tag for tag in offered
-        ]
-        if fresh:
+        # A weak comparison (`_etag_matches`), which is what RFC 9110 requires of If-None-Match.
+        if blob is None or _etag_matches(asked, etag):
             self.send_response(int(HTTPStatus.NOT_MODIFIED))
             for header, value in self._cors_headers():
                 self.send_header(header, value)
@@ -16979,16 +17026,14 @@ class CaptureHandler(BaseHTTPRequestHandler):
         WITHOUT `v` IT IS `no-cache` over a content digest, the slot route's own posture: an
         unversioned address cannot say which bytes it means after a re-shoot.
         """
-        query = parse_qs(urlparse(self.path).query)
-        version = (query.get("v") or [None])[0]
-        crop = (query.get("crop") or [None])[0] == "card"
-        blob, etag, final = do_photo_by_card_ex(cid, self.headers.get("If-None-Match"), version, crop)
-        # A crop is cached for a day and then revalidated, so a finder or guard change (the
-        # ETag carries `CROP_RULE_VERSION`) reaches old URLs. A stopgap lives seconds.
+        version, crop, width = self._photo_asks()
+        blob, etag, final = do_photo_by_card_ex(cid, self.headers.get("If-None-Match"), version, crop, width)
+        # A crop or a scaled answer is cached for a day and then revalidated, so a changed finder,
+        # guard or scaling (the ETag carries their rule numbers) reaches old URLs. A stopgap lives seconds.
         control = (
             "no-cache" if not version
             else "public, max-age=15" if not final
-            else "public, max-age=86400" if crop
+            else "public, max-age=86400" if crop or width
             else "public, max-age=31536000, immutable"
         )
         headers = (("ETag", etag), ("Cache-Control", control))

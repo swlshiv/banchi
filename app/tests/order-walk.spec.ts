@@ -1,7 +1,7 @@
 // Protects: Undo in the order walk stays on the newest pull and never expires on a clock.
 // Governs: D313, D136, D164, D252
 import { test, expect, type Page } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, expectSizedPhoto } from './shell'
 import { showDoneOnly } from './ordersFilterSheet'
 import { line, order, payloadOf, pick, place, progressOf } from './routeFixtures'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
@@ -861,6 +861,8 @@ test('a join miss draws the owner\'s own photograph in the strip, and the count 
   await expect(thumbs.nth(1).locator('img')).toHaveAttribute('src', /\/photo\//)
   await expect(thumbs.nth(0).locator('.orders-strip-count')).toHaveText('3')
   await expect(thumbs.nth(1).locator('.orders-strip-count')).toHaveText('2')
+  await expectSizedPhoto(thumbs.nth(0).locator('img'), 'the first picture in the walk')
+  await expectSizedPhoto(thumbs.nth(1).locator('img'), 'the second picture in the walk')
 })
 
 test('a stock image that fails to load falls back to the owner\'s photograph, and the other thumbnail keeps its own', async ({ page }) => {
@@ -3969,7 +3971,11 @@ test('with the card pane hidden by a narrow column, the missing cards are in the
   await expect(page.locator('.orders-walk').getByRole('region', { name: 'Missing cards' })).toBeVisible()
 })
 
-test('a missing card whose picture is still pending is asked for again, and draws it when it arrives', async ({ page }) => {
+for (const [kind, answer] of [
+  ['the stock picture', (sku: string) => ({ photos: {}, stock_photos: { [sku]: PIC_A }, pending: [] })],
+  ['his own photograph', (sku: string) => ({ photos: { [sku]: { box: 3, index: 7, cid: 'a'.repeat(64), capture_id: 'cap-7' } }, stock_photos: {}, pending: [] })],
+] as const) {
+test(`a missing card whose picture is still pending is asked for again, and draws it when it arrives: ${kind}`, async ({ page }) => {
   const late: Missing = { ...UNSEEN, image: null }
   const orders = missingWorld([{ buyer: 'Ada Lovelace', number: ORDER_NUMBER, missing: [late], onHand: true }])
   orders.orders[0]!.lines = orders.orders[0]!.lines.map((one) => (one.sku === late.sku ? { ...one, image_pending: true } : one))
@@ -3983,7 +3989,7 @@ test('a missing card whose picture is still pending is asked for again, and draw
     asked.push(new URL(route.request().url()).searchParams.get('exact') ?? 'absent')
     const first = asks === 1
     if (!first) await arrived
-    const body = first ? { photos: {}, stock_photos: {}, pending: [late.sku] } : { photos: {}, stock_photos: { [late.sku]: PIC_A }, pending: [] }
+    const body = first ? { photos: {}, stock_photos: {}, pending: [late.sku] } : answer(late.sku)
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   })
   await open(page, { orders })
@@ -3992,9 +3998,11 @@ test('a missing card whose picture is still pending is asked for again, and draw
   await expect.poll(() => asks, { message: 'the screen asks /skus/photos again after a pending answer' }).toBeGreaterThanOrEqual(2)
   await expect(row.locator('.bn-thumb'), 'the slot waits, and does not say there is no photo').toHaveAttribute('data-pending', 'true')
   release()
-  await expect(row.locator('img'), 'the late picture is drawn').toHaveAttribute('src', PIC_A)
+  if (kind === 'the stock picture') await expect(row.locator('img'), 'the late picture is drawn').toHaveAttribute('src', PIC_A)
+  else await expectSizedPhoto(row.locator('img'), 'a missing card')
   expect([...new Set(asked)], 'every re-ask matches the exact product, by number and name').toEqual(['1'])
 })
+}
 
 /* ------------------------------------------------- a sale that closes a ticked buyer's order */
 
