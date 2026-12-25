@@ -677,16 +677,19 @@ export function Slot({
   as: Tag = 'div',
   className,
   ghost,
+  role,
   children,
 }: {
   readonly show?: boolean
   readonly as?: 'div' | 'span' | 'p'
   readonly className?: string
   readonly ghost?: ReactNode
+  /** For a slot that is its own live region: the region is drawn before its words arrive. */
+  readonly role?: 'status'
   readonly children?: ReactNode
 }) {
   return (
-    <Tag className={['bn-slot', className].filter(Boolean).join(' ')} aria-hidden={show ? undefined : true}>
+    <Tag className={['bn-slot', className].filter(Boolean).join(' ')} role={role} aria-hidden={show ? undefined : true}>
       {show ? children : ghost === undefined ? null : <span className="bn-slot-ghost">{ghost}</span>}
     </Tag>
   )

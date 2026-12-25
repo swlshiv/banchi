@@ -207,6 +207,10 @@ export type Camera = {
    *  last decoded frame, so nothing about the `<video>` says the picture is stale. */
   ready: boolean
 
+  /** True from a track `ended` or `mute` that came after video had arrived, until the track comes
+   *  back or is opened again. */
+  lost: boolean
+
   /** Degrees clockwise a captured frame is turned before it is stored. The capture
    *  screen turns its previews to match; the frames themselves are never touched — see
    *  ROTATION_KEY. */
@@ -268,10 +272,9 @@ function describeCameraError(cause: unknown): string {
       return `That camera cannot deliver ${MIN_WIDTH}x${MIN_HEIGHT}. Check it is in clean-HDMI output mode, then reopen the camera below.`
     case 'AbortError':
       return 'The camera stopped responding. Unplug the Cam Link, plug it back in, then reopen the camera below.'
+    // The browser's own words name no next step, so an unknown error gets the plain sentence.
     default:
-      return cause instanceof Error
-        ? `The camera did not open: ${cause.message}`
-        : 'The camera did not open. Unplug the Cam Link, plug it back in, then reopen the camera below.'
+      return 'The camera did not open. Unplug the Cam Link, plug it back in, then reopen the camera below.'
   }
 }
 
@@ -409,6 +412,9 @@ export function useCamera(): Camera {
   const [deviceId, setDeviceId] = useState<string | null>(null)
   const [missing, setMissing] = useState(false)
   const [ready, setReady] = useState(false)
+  /* The track ended or muted after it had delivered video. `ready` is false for more reasons than
+     that (a retry, a change of device), and only this one stops a motion run. */
+  const [lost, setLost] = useState(false)
 
   /* Bumped by `retry`, and in the acquisition effect's dependencies purely so that bumping
    * it re-runs acquisition. A counter rather than a boolean, because a boolean has to be
@@ -598,6 +604,7 @@ export function useCamera(): Camera {
   useEffect(() => {
     setStreamError(null)
     setReady(false)
+    setLost(false)
     if (deviceId === null) return
 
     const media = mediaDevices()
@@ -610,8 +617,11 @@ export function useCamera(): Camera {
     let opened: MediaStream | null = null
     let attached: HTMLVideoElement | null = null
     let watched: MediaStreamTrack | null = null
+    let delivered = false
     const onMetadata = () => {
-      if (!canceled) setReady(true)
+      if (canceled) return
+      delivered = true
+      setReady(true)
     }
 
     /* The three track events, and the only things besides a device change that move `ready`.
@@ -625,16 +635,19 @@ export function useCamera(): Camera {
     const onTrackEnded = () => {
       if (canceled) return
       setReady(false)
+      setLost(delivered)
       setStreamError(SIGNAL_ENDED_MESSAGE)
     }
     const onTrackMuted = () => {
       if (canceled) return
       setReady(false)
+      setLost(delivered)
       setStreamError(SIGNAL_MUTED_MESSAGE)
     }
     const onTrackUnmuted = () => {
       if (canceled) return
       setStreamError(null)
+      setLost(false)
       const video = videoRef.current
       setReady(video !== null && video.readyState >= HTMLMediaElement.HAVE_METADATA)
     }
@@ -806,37 +819,8 @@ export function useCamera(): Camera {
      * main thread, a visible stall in the live preview at the moment the next card is
      * being placed. ImageCapture.takePhoto remains rejected too: not implemented across
      * browsers, and against a UVC capture card it returns the same video frame anyway. */
-    let blob: Blob | null
-    if (typeof OffscreenCanvas !== 'undefined' && typeof Worker !== 'undefined') {
-      const worker =
-        encodeWorkerRef.current ??
-        new Worker(new URL('./encode-worker.ts', import.meta.url), { type: 'module' })
-      encodeWorkerRef.current = worker
-      /* The element holds a decoded frame — the readyState guard above proved it — so
-       * createImageBitmap resolves against exactly that frame, and the transfer list
-       * hands it across without a copy. One job in flight at a time is CaptureScreen's
-       * busyRef guarantee, which is what makes reassigning onmessage per call safe. */
-      const bitmap = await createImageBitmap(video)
-      blob = await new Promise<Blob>((resolve, reject) => {
-        worker.onmessage = (
-          event: MessageEvent<{ ok: true; blob: Blob } | { ok: false; message: string }>,
-        ) => {
-          if (event.data.ok) {
-            resolve(event.data.blob)
-            return
-          }
-          console.error('The encode worker refused the frame.', event.data.message)
-          reject(new CameraRefusal(ENCODE_FAILED_MESSAGE))
-        }
-        worker.onerror = () => {
-          reject(new CameraRefusal(ENCODE_FAILED_MESSAGE))
-        }
-        worker.postMessage(
-          { bitmap, quality: JPEG_QUALITY, rotation: rotationRef.current },
-          [bitmap],
-        )
-      })
-    } else {
+    /* The same JPEG off a canvas on the page, for where the worker cannot run. */
+    const encodeOnPage = (source: CanvasImageSource): Promise<Blob | null> => {
       /* See captureCanvasRef above for why this is one canvas and never a fresh one per
        * press. Dimensions are assigned only when they differ: assigning a canvas
        * dimension clears the bitmap and resets context state even to an equal value, and
@@ -863,10 +847,63 @@ export function useCamera(): Camera {
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.translate(outWidth / 2, outHeight / 2)
       context.rotate((turn * Math.PI) / 180)
-      context.drawImage(video, -width / 2, -height / 2, width, height)
-      blob = await new Promise<Blob | null>((resolve) => {
+      context.drawImage(source, -width / 2, -height / 2, width, height)
+      return new Promise<Blob | null>((resolve) => {
         canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY)
       })
+    }
+
+    let blob: Blob | null
+    if (typeof OffscreenCanvas !== 'undefined' && typeof Worker !== 'undefined') {
+      const unloaded = encodeWorkerRef.current === null
+      const worker =
+        encodeWorkerRef.current ??
+        new Worker(new URL('./encode-worker.ts', import.meta.url), { type: 'module' })
+      encodeWorkerRef.current = worker
+      /* Listened to before the first await: a load error that came first would be lost, and the capture would
+       * never end. Null says the worker failed. One job in flight at a time is CaptureScreen's busyRef
+       * guarantee, which is what makes reassigning onmessage per call safe. */
+      const answered = new Promise<Blob | null>((resolve, reject) => {
+        worker.onmessage = (
+          event: MessageEvent<{ ok: true; blob: Blob } | { ok: false; message: string }>,
+        ) => {
+          if (event.data.ok) {
+            resolve(event.data.blob)
+            return
+          }
+          console.error('The encode worker refused the frame.', event.data.message)
+          reject(new CameraRefusal(ENCODE_FAILED_MESSAGE))
+        }
+        // A worker that failed is dropped: it answers no later job.
+        worker.onerror = () => {
+          worker.terminate()
+          encodeWorkerRef.current = null
+          resolve(null)
+        }
+      })
+      /* The element holds a decoded frame — the readyState guard above proved it — so
+       * createImageBitmap resolves against exactly that frame, and the transfer list
+       * hands it across without a copy. */
+      const bitmap = await createImageBitmap(video)
+      /* A worker just made may not load: its script is fetched now, and with the server down it never
+       * arrives. A copy of this press's frame is kept, so the page can encode it and the save then says
+       * what is wrong. The live preview may show another card by then. */
+      const spare = unloaded ? await createImageBitmap(bitmap) : null
+      try {
+        worker.postMessage(
+          { bitmap, quality: JPEG_QUALITY, rotation: rotationRef.current },
+          [bitmap],
+        )
+        blob = await answered
+        if (blob === null) {
+          if (spare === null) throw new CameraRefusal(ENCODE_FAILED_MESSAGE)
+          blob = await encodeOnPage(spare)
+        }
+      } finally {
+        spare?.close()
+      }
+    } else {
+      blob = await encodeOnPage(video)
     }
     if (blob === null) throw new CameraRefusal(ENCODE_FAILED_MESSAGE)
 
@@ -886,6 +923,7 @@ export function useCamera(): Camera {
       missing,
       error: streamError ?? listError,
       ready,
+      lost,
       rotation,
       setRotation,
       grabFrameJpeg,
@@ -900,6 +938,7 @@ export function useCamera(): Camera {
       streamError,
       listError,
       ready,
+      lost,
       rotation,
       setRotation,
       grabFrameJpeg,

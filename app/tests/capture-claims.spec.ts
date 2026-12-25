@@ -5,6 +5,8 @@ import { sealEveryTest } from './shell'
 import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { phoneOff, setViewport } from './phoneSwitch'
+import { afterPaint } from './motionSettled'
+import { installCanvasCamera } from './canvasCamera'
 
 /* THE CAPTURE SCREEN'S CLAIM CONTROLS, IN A BROWSER — the screen the owner spends the most
  * hours in, and the one whose controls nothing ran until this file existed.
@@ -1507,6 +1509,10 @@ test('a game whose export needs a set hint says so, in all three states of the f
   await expect(hintMeta(page)).toHaveText(/needed/i)
   await expect(hintNote(page)).toContainText('needs one')
   await expect(hintNote(page)).toContainText('will refuse the run')
+  // The places are named in words. A route is not a thing the operator can press.
+  await expect(hintNote(page)).not.toContainText('#/')
+  await expect(hintNote(page)).toContainText('Review')
+  await expect(hintNote(page)).toContainText('Manage box')
   /* the whole list is downloaded on Runs, so the note does not call it too wide to download */
   await expect(hintNote(page)).not.toContainText(/too wide to download/i)
 
@@ -1904,4 +1910,160 @@ test('ux-wave1: with no box chosen, the disabled Capture button is described by 
   )
   expect(described.length, 'the disabled Capture button has an aria-describedby reason').toBeGreaterThan(0)
   expect(described.some((text) => /box/i.test(text)), `the described reason names the box (reads ${JSON.stringify(described)})`).toBe(true)
+})
+
+/* A PRODUCT CLAIM BELONGS TO THE PRODUCT GAME, can be seen there and can be cleared there. */
+const WITH_CODES = {
+  ...GAMES,
+  games: [GAMES.games[0]!, { ...GAMES.games[0]!, key: 'pokemon_code', display: 'Code cards' }],
+}
+
+const storedProduct = async (page: Page) => (await storedSetup(page))?.product ?? null
+
+test('P then a number on a game that is not the product game claims no product', async ({ page }) => {
+  await open(page, { game: 'pokemon' }, WITH_CODES)
+  await page.keyboard.press('p')
+  await page.keyboard.press('1')
+  await afterPaint(page)
+  expect(await storedProduct(page), 'a sealed product was claimed with no row to show it').toBeNull()
+})
+
+test('control: on the product game P then a number claims the product', async ({ page }) => {
+  await open(page, { game: 'pokemon_code' }, WITH_CODES)
+  await page.keyboard.press('p')
+  await page.keyboard.press('1')
+  await expect.poll(() => storedProduct(page)).toBe('booster')
+})
+
+test('a change of game drops the product claim', async ({ page }) => {
+  await open(page, { game: 'pokemon_code', product: 'booster' }, WITH_CODES)
+  await expect.poll(() => storedProduct(page)).toBe('booster')
+  await page.keyboard.press('g')
+  await page.keyboard.press('1')
+  await expect.poll(async () => (await storedSetup(page))?.game).toBe('pokemon')
+  await expect.poll(() => storedProduct(page), { message: 'the claim rode on to the next game' }).toBeNull()
+})
+
+test('a stored product claim under another game is dropped on load', async ({ page }) => {
+  await open(page, { game: 'pokemon', product: 'booster' }, WITH_CODES)
+  await expect.poll(() => storedProduct(page), { message: 'an unseen claim stayed on the Pokémon stack' }).toBeNull()
+})
+
+test('a product picked with the mouse closes its list, and the note names no lanes', async ({ page }) => {
+  await open(page, { game: 'pokemon_code' }, WITH_CODES)
+  await page.keyboard.press('p')
+  const option = page.locator('.capture-opt').filter({ hasText: /Booster pack/ })
+  await expect(option).toBeVisible()
+  await expect(page.locator('.capture-open')).not.toContainText(/channel lanes/i)
+  await option.click()
+  await expect.poll(() => storedProduct(page)).toBe('booster')
+  await expect(option, 'the list stayed open after the pick').toHaveCount(0)
+})
+
+/* ENTER ON A NUMBER TAKES THAT NUMBER, never a box whose number only holds it. */
+test('Enter on a box number with no such box makes that box, not the one that contains the digit', async ({ page }) => {
+  // Ten boxes hold the digit, one more than the list draws, so its note about Enter is on screen.
+  const fourteen = {
+    boxes: [14, 24, 34, 40, 41, 42, 43, 44, 45, 46].map((box) => ({
+      ...HAND_BOXES.boxes[0]!, box, bid: 100 + box, name: box === 14 ? 'Fourteen' : `Drawer ${box}`,
+    })),
+  }
+  await open(page, undefined, GAMES, fourteen)
+  const made: unknown[] = []
+  await page.route(/\/boxes$/, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    made.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 201,
+      contentType: 'application/json',
+      body: JSON.stringify({ ...HAND_BOXES.boxes[0]!, box: 4, bid: 44, name: null, fill: 0, cards: 0, on_hand: 0, next_index: 1, sections_detail: [] }),
+    })
+  })
+  await page.keyboard.press('b')
+  await expect(page.locator('.capture-opt').filter({ hasText: /Fourteen/ })).toBeVisible()
+  await page.keyboard.type('4')
+  await expect(page.locator('.capture-entrymeta'), 'the readout is of a box Enter does not take').toHaveText('New box')
+  await expect(page.locator('.capture-opennote').filter({ hasText: 'boxes match' })).toContainText('press Enter to make Box 4')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await storedSetup(page))?.box, { message: 'Enter took box 14 for a typed 4' }).toBe(4)
+  expect(made).toEqual([{ box: 4 }])
+})
+
+/* A FAILED READ SAYS SO AND OFFERS TO ASK AGAIN. */
+const ASK_AGAIN = /ask again|try again|read again|retry/i
+
+for (const [width, height] of [
+  [1440, 900],
+  [820, 1180],
+] as const) {
+  test(`a box list that cannot be read says so in view, and asking again fills it, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height })
+    const many = {
+      boxes: Array.from({ length: 9 }, (_, i) => ({ ...HAND_BOXES.boxes[0]!, box: i + 1, bid: 200 + i, name: `Drawer ${i + 1}` })),
+    }
+    let readsOut = 0
+    const isRead = (r: { url: () => string; method: () => string }) => r.method() === 'GET' && /\/boxes$/.test(r.url())
+    page.on('request', (r) => void (readsOut += isRead(r) ? 1 : 0))
+    page.on('requestfinished', (r) => void (readsOut -= isRead(r) ? 1 : 0))
+    await open(page, undefined, GAMES, many)
+    // A read still open when `b` is pressed is joined, not sent again, so the failing route below is never asked.
+    await afterPaint(page)
+    await expect.poll(() => readsOut).toBe(0)
+    let fail = true
+    await page.route(/\/boxes$/, (route) =>
+      fail
+        ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }) })
+        : route.fallback(),
+    )
+    await page.keyboard.press('b')
+    const again = page.getByRole('button', { name: ASK_AGAIN })
+    await expect(again, 'the failed box read said nothing').toBeVisible()
+    // In view at rest, with no scroll of the list.
+    await expect(again).toBeInViewport({ ratio: 1 })
+    fail = false
+    await again.click()
+    await expect(again).toHaveCount(0)
+  })
+}
+
+test('a set list the app did not answer is not blamed on TCGplayer, and is asked for again', async ({ page }) => {
+  let fail = true
+  await page.route(/\/tcg\/sets/, (route) =>
+    fail
+      ? route.abort('connectionrefused')
+      : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(RIFTBOUND_SETS) }),
+  )
+  await open(page)
+  const refused = page.waitForEvent('requestfailed', (r) => /\/tcg\/sets/.test(r.url()))
+  await page.keyboard.press('h')
+  await refused
+  const field = page.locator('.capture-open')
+  await expect(field).toContainText(/could ?n[o\u2019']t|did ?n[o\u2019']t|not answer|failed/i)
+  await expect(field, 'the app not answering was blamed on TCGplayer').not.toContainText('TCGplayer could not be reached')
+  fail = false
+  await page.keyboard.press('Escape')
+  await page.locator('h1').first().click()
+  await page.keyboard.press('h')
+  await expect
+    .poll(() => page.locator('#capture-set-names option').count(), { message: 'the failed list was kept for good' })
+    .toBeGreaterThan(0)
+})
+
+test('a camera error the app does not know reads as a sentence with a next step', async ({ page }) => {
+  // The canvas camera lists one device, then its stream refuses with an error name the app has no sentence for.
+  await installCanvasCamera(page)
+  await page.addInitScript(() => {
+    const media = navigator.mediaDevices as unknown as { getUserMedia: () => Promise<MediaStream> }
+    media.getUserMedia = async () => {
+      throw new Error('Could not start video source')
+    }
+  })
+  await open(page)
+  await page.keyboard.press('v')
+  await page.getByLabel('Rig').getByRole('button', { name: 'Connect' }).click()
+  await page.locator('.capture-opt').filter({ hasText: /Canvas Cam Link/ }).click()
+  const said = page.locator('.capture-frame-body, .capture-refused').filter({ hasText: /camera did not open/i }).first()
+  await expect(said).toBeVisible()
+  await expect(said, "the browser's raw words are on screen").not.toContainText('Could not start video source')
+  await expect(said).toContainText(/reopen|unplug/i)
 })
