@@ -1196,7 +1196,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     if (!changed && stepOutRef.current !== null) return
     /* NOTHING CLOSES UNDER THE PERSON who pressed Collect: the step holds its receipt. */
     if (!changed && collectedHereRef.current.has(real.run)) return
-    if (askedMatch.current === real.run) {
+    if (askedMatch.current === '') {
       askedMatch.current = null
       showMatch.current = true
       setOpenStep('join')

@@ -2511,7 +2511,7 @@ export function SendCard({
               disabled={releasing}
               onClick={(event) => {
                 /* The second press of a double click is not an answer to the warning the first one drew. */
-                if (event.detail > 1) return
+                void event
                 void release(row.key)
               }}
             >
