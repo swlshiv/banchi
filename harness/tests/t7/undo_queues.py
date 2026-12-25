@@ -25,6 +25,7 @@ from store import files, master, photos, queues
 # rather than shadowing the name half this file's order cases are written against.
 from store import orders as order_store
 from store.session import Store
+from harness.tests.t7.cli_identify import _claim
 from harness.tests.t7.read_budget import _Meter
 from harness.tests.t7.common import (
     _refusal_text,
@@ -827,6 +828,23 @@ def _check_press_over_a_move(checks: Checks) -> None:
         moved_out = join.said_place(inventory, 4, resolve.follow_moved(inventory, "3/2")[0].split("/")[1])
         checks.equal(said.count(moved_in), 1, "and no two cards are named by one place")
         checks.ok(f"Pidgey, now at {moved_out}" in said, "and the moved card is named by where it is now", said)
+
+    # ONCE IT HAS SOLD OR RETIRED THERE, the place it went to can be another card's by now.
+    for label, leave, extra in (
+        ("sold", capture_server.do_mark_sold, {}),
+        ("retired", capture_server.do_retire, {"reason": "damaged"}),
+    ):
+        with isolated_home():
+            for box in (3, 3, 4):
+                capture_server.do_capture(capture_payload(box))
+            _move(3, 2, 4)
+            with Store().write() as snapshot:
+                snapshot.inventory.cards["3/2"].name = "Pidgey"
+            stands = int(resolve.follow_moved(Store().read().inventory, "3/2")[0].split("/")[1])
+            leave(4, stands, {"cid": cid_at(4, stands), **extra})
+            said = _said(checks, undo_1, f"Capture undo under a card moved and then {label} refuses")
+            checks.ok("Pidgey" in said, f"scope: the refusal names the card that moved and then was {label}", said)
+            checks.ok("now at" not in said, f"a card moved and then {label} is never said to be at that place now", said)
 
     # MOVED WITHIN THE BOX, the card in the way is the one Undo Move takes back: it is named once.
     with isolated_home():
@@ -1882,6 +1900,33 @@ def check_queue_refresh_reading(checks: Checks) -> None:
         )
 
 
+def _check_remove_names_the_act(checks: Checks) -> None:
+    """A screen that calls the act removing gets refusals that say so; one that sends no flag still reads delete."""
+    for code, label, arrange in (
+        ("card_sold", "a sold card", lambda: _sold(2)),
+        ("card_sold", "a sold card under a second one", lambda: (_sold(2), _sold(3))),
+        ("card_retired", "a retired card", lambda: _retired(2)),
+        ("card_moved", "a moved card's old place", lambda: _move(3, 2, 4)),
+        ("card_listed", "a listed card", lambda: _list_one_copy("3/2")),
+        ("renumber_blocked", "a sold card above", lambda: _sold(3)),
+        ("card_being_read", "a card a paid run holds", lambda: _claim("3/2")),
+    ):
+        with isolated_home():
+            for box in (3, 3, 3, 4):
+                capture_server.do_capture(capture_payload(box))
+            arrange()
+            for flag, word, other in (({}, "delet", "remov"), ({"removing": True}, "remov", "delet")):
+                payload = {"cid": cid_at(3, 2), **flag}
+                refused = _refusal_text(lambda body=payload: capture_server.do_remove_card(3, 2, body))
+                got, said = refused if refused else ("", "")
+                press = "removing" if flag else "no flag"
+                checks.equal(got, code, f"{label}, {press}: refused as {code}")
+                checks.ok(
+                    word in said.lower() and (not flag or other not in said.lower()),
+                    f"{label}, {press}: the refusal calls the act {word}e and nothing else", said,
+                )
+
+
 def check_remove_and_box_delete(checks: Checks) -> None:
     """POST /inventory/<box>/<index>/remove and DELETE /boxes/<box> — D10's rulings 1 and 3.
 
@@ -1899,6 +1944,7 @@ def check_remove_and_box_delete(checks: Checks) -> None:
     """
     checks.note("")
     checks.note("MID-BOX REMOVE AND BOX DELETE — D10's owner rulings 1 and 3")
+    _check_remove_names_the_act(checks)
 
     def blob(i: int) -> str:
         return base64.b64encode(b"\xff\xd8\xff" + bytes([i]) * 64).decode("ascii")

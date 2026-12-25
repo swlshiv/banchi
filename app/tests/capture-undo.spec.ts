@@ -268,7 +268,7 @@ async function open(
         body: JSON.stringify({
           error: {
             code: 'renumber_blocked',
-            message: `Deleting Box ${box}, Section 1, Card ${index} would renumber every higher card in the box, and that is blocked: Section 1, Card 6 is sold. A sold or retired card above it keeps its place on record. Undo a mistaken sale or retirement, or leave the gap.`,
+            message: `Removing Box ${box}, Section 1, Card ${index} would renumber every higher card in the box, and that is blocked: Section 1, Card 6 is sold. A sold or retired card above it keeps its place on record. Undo a mistaken sale or retirement, or leave the gap.`,
           },
         }),
       })
@@ -987,6 +987,32 @@ for (const [width, height] of [[1440, 700], [820, 900]] as const) {
   })
 }
 
+/* A note that is not done and offers no press answers a press too, so its words come into view. */
+for (const answer of ['a refused remove', 'a damaged store after U'] as const) {
+  test(`with a long stack of recent cards, the note of ${answer} comes into view`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 1000 })
+    await open(page, { blockRemoveOf: 12 })
+    await shoot(page, 12)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const strip = await page.locator('.capture-undo').boundingBox()
+    expect(strip!.y + strip!.height, 'scope: the end of the strip, where the note stands, is below the fold').toBeGreaterThan(1000)
+    if (answer === 'a refused remove') {
+      await drops(page).nth(0).click()
+      await page.getByRole('button', { name: 'Remove this card' }).click()
+    } else {
+      const error = { code: 'store_damaged', message: "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup." }
+      await page.route(/\/inventory\/3\/12(\?.*)?$/, (route) =>
+        route.request().method() === 'DELETE' ? route.fulfill({ status: 500, json: { error } }) : route.fallback(),
+      )
+      await page.route(/\/capture\/sitting$/, (route) => route.abort())
+      await page.keyboard.press('u')
+    }
+    const note = page.locator('.capture-undo-note p')
+    await expect(note).toContainText(answer === 'a refused remove' ? 'Card 6 is sold' : 'store on the Mac is damaged')
+    await expect(note, 'the answer to the press is below the fold').toBeInViewport({ ratio: 1 })
+  })
+}
+
 /* UN-2's fix-after: once the sitting has ended, the ordinary
  * undo route refuses `capture_built_on` (undo.md 11.1's own table row for Capture), and the
  * strip offers the route that DOES still reach the card: Inventory, open at that card. */
@@ -1530,6 +1556,7 @@ test('the one confirm this screen keeps says plainly that the removal is permane
   const body = page.locator('.inv-dialog-body')
   await expect(body).toContainText('permanently deletes')
   await expect(body).toContainText('photograph')
+  await expect(body).toContainText('Refused if a card after it was sold, retired or moved.')
 })
 
 test('removing a middle row deletes that card alone, and the later ones survive shifted', async ({
@@ -1592,7 +1619,9 @@ test('a blocked removal reaches the operator as a sentence naming what blocked i
   await shoot(page, 5)
 
   await drops(page).nth(2).click()
+  const asked = page.waitForRequest(/\/inventory\/3\/3\/remove$/)
   await page.getByRole('button', { name: 'Remove this card' }).click()
+  expect((await asked).postDataJSON(), 'the server is told that this screen calls the act removing').toMatchObject({ removing: true })
 
   // NOTHING LEFT THE LIST. The refusal changed nothing, which is the whole point of a route
   // that checks before it writes a single file.
@@ -1607,8 +1636,7 @@ test('a blocked removal reaches the operator as a sentence naming what blocked i
   const refusal = page.locator('.capture-undo .capture-refused')
   await expect(refusal).toContainText('Card 6 is sold')
   // It was a removal, so the note says so and counts no undo, and it names that one act one way.
-  await expect(refusal).toContainText(/Not (removed|deleted)\./)
-  await expect(refusal, 'one act is called removing and then deleting').not.toContainText(/Not removed\.\s*Deleting/)
+  await expect(refusal, 'one act is called removing and then deleting').toContainText(/Not removed\.\s*Removing/)
   await expect(page.locator('.capture-undo')).not.toContainText('Undid')
   await expect(page.locator('.capture-halt-code')).toHaveCount(0)
 

@@ -341,7 +341,7 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 # `make server` runs this by path, so sys.path[0] is server/ and the project packages are
@@ -963,8 +963,22 @@ RESHOOT_FIELDS = ("image", "capture_id", "cid")
 # capture, a deleted box's number is used again. `cid` follows the card through a re-shoot
 # and a move (D172), and `capture_id` does not.
 
-# The mid-box delete's whole body (D10, ruling 1): the target's `cid`.
-REMOVE_FIELDS = ("cid",)
+# The mid-box delete's whole body (D10, ruling 1): the target's `cid`, and `removing`, true from a
+# screen that calls this act removing, so that its refusals say so too.
+REMOVE_FIELDS = ("cid", "removing")
+
+
+class _ActWords(NamedTuple):
+    """What the screen that pressed calls `do_remove_card`'s act: Inventory deletes, Capture removes."""
+
+    verb: str
+    past: str
+    doing: str
+    noun: str
+
+
+_DELETING = _ActWords("delete", "deleted", "Deleting", "delete")
+_REMOVING = _ActWords("remove", "removed", "Removing", "removal")
 
 # One card's move (D83). `to_box` is the one thing this body adds that a delete does not
 # need: a destination.
@@ -5000,9 +5014,10 @@ def _above_a_capture(
 
 def _said_above(inventory: master.Inventory, box: int, card: master.Card, index: int) -> str:
     """How a capture undo's refusal names a card above the refused one at `index`: as the one
-    right after it, or as a later one. A moved card is named by where it is now, because a card
-    still in the box can hold the number it left. A sold or retired card, or a moved one that was
-    deleted afterwards, is named by where it stood, with the refused card counted with them."""
+    right after it, or as a later one. A moved card that is on hand is named by where it is now,
+    because a card still in the box can hold the number it left. A sold or retired card, or a moved
+    one that is no longer on hand, is named by where it stood, with the refused card counted with
+    them: a place it was sold or retired from can be another card's by now."""
     from_here = [other for at, _key, other in inventory.records_in(box) if at >= int(index)]
     stands = _moved_card_stands_at(inventory, box, int(card.index)) if card.state == master.MOVED else None
     if stands is not None:
@@ -5340,7 +5355,7 @@ def _blocked_remedy(
 
 
 def _undo_then_delete(
-    snapshot, store: Store, box: int, index: int, act: str
+    snapshot, store: Store, box: int, index: int, act: str, words: _ActWords
 ) -> Tuple[str, Optional[dict]]:
     """How the remove refusal of a sold or retired card ends, and its data. Every card after it
     that blocks the delete is named, and only an act that leads to the delete is offered. A move
@@ -5357,30 +5372,30 @@ def _undo_then_delete(
     if not blockers:
         if held:
             return f"{if_so}undo the {act}. This card stays even then, {listed}", None
-        return f"{if_so}undo the {act} first, then delete the card.", None
+        return f"{if_so}undo the {act} first, then {words.verb} the card.", None
     named, stood = _said_blockers(inventory, box, index, blockers)
     moves, stuck = _moves_that_unwind(store, inventory, above)
     if stuck:
         return (
-            f"Cards after it block the delete: {named}. The move of {stood[stuck[0].key]} cannot be undone "
+            f"Cards after it block the {words.noun}: {named}. The move of {stood[stuck[0].key]} cannot be undone "
             f"from here, so this card stays, even if the {act} is undone. Retire it if it leaves the box."
         ), None
     if held:
-        return f"Cards after it block the delete: {named}. This card stays even if all of that is undone, {listed}", None
+        return f"Cards after it block the {words.noun}: {named}. This card stays even if all of that is undone, {listed}", None
     data = _move_undo_aim(moves[0]) if moves else None
     if any(card.state in (master.SOLD, master.RETIRED) for card in blockers):
         way = (
-            "press Undo Move first. Then undo each sale and retirement, and delete the card. Undo one "
+            f"press Undo Move first. Then undo each sale and retirement, and {words.verb} the card. Undo one "
             "of them first and the move can never be undone."
-            if moves else "undo them all, and delete the card."
+            if moves else f"undo them all, and {words.verb} the card."
         )
         return (
-            f"Cards after it block the delete too: {named}. If this {act} was a mistake, and so was "
+            f"Cards after it block the {words.noun} too: {named}. If this {act} was a mistake, and so was "
             f"every sale and retirement among those, {way} If not, this card stays."
         ), data
     return (
         f"{if_so}press Undo Move first, because a card after it keeps its old place: {named}. Then undo "
-        f"the {act} and delete the card. Undo the {act} first and the move can never be undone."
+        f"the {act} and {words.verb} the card. Undo the {act} first and the move can never be undone."
     ), data
 
 
@@ -5427,6 +5442,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
     line about a shifted position silently changes subject.
     """
     _reject_unknown(payload, REMOVE_FIELDS)
+    words = _DELETING
     key = master.position_key(box, index)
 
     store = Store()
@@ -5434,16 +5450,16 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
         inventory = snapshot.inventory
         card = inventory.aimed_card(box, index, payload.get("cid"))
         if card.state == master.SOLD:
-            way, data = _undo_then_delete(snapshot, store, box, index, "sale")
+            way, data = _undo_then_delete(snapshot, store, box, index, "sale", words)
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_sold",
-                f"{join.said_place(inventory, box, index)} is sold, and its place keeps the record of that sale, so it cannot be deleted. "
+                f"{join.said_place(inventory, box, index)} is sold, and its place keeps the record of that sale, so it cannot be {words.past}. "
                 f"{way}",
                 data=data,
             )
         if card.state == master.RETIRED:
-            way, data = _undo_then_delete(snapshot, store, box, index, "retirement")
+            way, data = _undo_then_delete(snapshot, store, box, index, "retirement", words)
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_retired",
@@ -5457,7 +5473,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 "card_moved",
                 _moved_marker_words(
                     inventory, box, index, card,
-                    "Its place stays reserved. Delete the card at {at} instead.",
+                    f"Its place stays reserved. {words.verb.capitalize()} the card at {{at}} instead.",
                 ),
             )
         held = _listing_hold(snapshot, card)
@@ -5467,7 +5483,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 HTTPStatus.CONFLICT,
                 "card_listed",
                 f"{join.said_place(inventory, box, index)} is one copy of SKU {card.sku}, and that SKU is "
-                f"already out of this Mac: {summary}. Deleting this copy would leave an "
+                f"already out of this Mac: {summary}. {words.doing} this copy would leave an "
                 f"import file — and then TCGplayer — disagreeing with the inventory. Pull "
                 f"the listing on TCGplayer and reconcile, or mark this copy sold if it "
                 f"has left; either way, leave the position alone.",
@@ -5508,7 +5524,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "renumber_blocked",
-                f"Deleting {join.said_place(inventory, box, index)} would renumber every higher card in the box, and that is blocked: {named}. "
+                f"{words.doing} {join.said_place(inventory, box, index)} would renumber every higher card in the box, and that is blocked: {named}. "
                 f"{remedy}",
                 data=data,
             )
@@ -5520,8 +5536,8 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
             [key] + [other_key for _at, other_key, _other in movers],
             join.said_place(inventory, box, index) if aimed
             else f"A card behind {join.said_place(inventory, box, index)}",
-            "Delete this card",
-            "deleted",
+            f"{words.verb.capitalize()} this card",
+            words.past,
         )
         _refuse_unmoved_photos(inventory)
 
