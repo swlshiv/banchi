@@ -5,11 +5,14 @@
 # `lane-touched-tests.yml` calls it with the specs a draft edits. A person starts it by hand, on a throwaway branch:
 #
 #   branch="tmp-run-$(git rev-parse --short HEAD)-$$"
-#   git push origin "$(git commit-tree 'HEAD^{tree}' -p HEAD -m 'Throwaway: one run on GitHub')":"refs/heads/$branch"
+#   git branch "$branch" "$(git commit-tree 'HEAD^{tree}' -p HEAD -m 'Throwaway: one run on GitHub')"
+#   git push origin "$branch"
 #   gh workflow run try.yml --ref "$branch" -f specs='tests/orders.spec.ts' -f grep='undo'
 #   gh workflow run try.yml --ref "$branch" -f harness='t7_store_and_seams check_send_review_r3'
 #   gh workflow run try.yml --ref "$branch" -f make='docs-audit'
-#   git push origin --delete "$branch"      once the run has ended
+#
+# Once the run has ended, take the branch off the list. The archive copy comes first, or the shared guard refuses the delete:
+#   git push origin "$branch:refs/heads/archive/$branch" && git push origin --delete "$branch"
 #
 # WHY A THROWAWAY BRANCH. GitHub hangs a run's checks on the commit, so a red here would block the pull request whose head
 # that commit is. The branch needs a commit of its own for that reason: the same commit under a second name blocks too, and

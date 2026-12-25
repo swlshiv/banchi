@@ -926,7 +926,7 @@ jobs:
 
       # Every full-suite run keeps each shard's per-file seconds, for `browser-scope.py shard-refresh` (a narrowed run times only some specs, so it keeps none).
       - name: Keep the shard's timings
-        if: ${{ always() && steps.gate.outputs.run == 'true' && needs.browser-scope.outputs.specs == 'all' }}
+        if: ${{ always() && steps.gate.outputs.run == 'true' && (github.event_name == 'merge_group' || needs.browser-scope.outputs.specs == 'all') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: design-check-times-${{ matrix.shard }}
