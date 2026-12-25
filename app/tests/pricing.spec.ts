@@ -14297,49 +14297,167 @@ for (const { press, options, before, run } of [
   })
 }
 
-/* ANOTHER WRITER PRICED THE SAME CARD, so this screen's save is refused as moved and the read that follows meets both figures.
-   The server is modeled: a write names the digest it read, and a write that names an old one is refused. */
-test("a price another writer saved first is shown and said, and this screen's next save does not wipe it", async ({ page }) => {
-  const wire = await open(page, {
-    skus: [sku(), DUNSPARCE_BESIDE()],
-    sends: (seen) => (seen.some((r) => r.path.endsWith('/take-back')) ? SENDS_NONE : { ...SENDS_NONE, sends: [SHORT_DOWNLOAD()] }),
-  })
-  let current = 'rev-1'
-  let file: Record<string, unknown> = {}
-  const accepted: Record<string, { value?: unknown }>[] = []
+type SavedBook = { policy: Record<string, unknown>; skus: Record<string, { value?: unknown }> }
+
+/** A price file another writer can move, as the server keeps it: a write names the digest it read, and one that names an old
+ *  digest is refused. It dates the answer a hold keeps (`before`), as the server does. `next` says what the next write gets:
+ *  `unanswered` is taken and answered with a 503, and `down` is not taken and answered with one. */
+async function movingFile(page: Page, wire: Wire[], policy: Record<string, unknown> = { rule: 'match', basis: 'market' }) {
+  const file = {
+    version: 1,
+    revision: 'rev-1',
+    book: { policy, skus: {} } as SavedBook,
+    accepted: [] as SavedBook[],
+    next: 'ok' as 'ok' | 'unanswered' | 'down',
+    otherWrites(change: Partial<SavedBook>) {
+      file.book = { ...file.book, ...change }
+      file.revision = `rev-${(file.version += 1)}`
+    },
+  }
   await page.route(/\/pricing$/, async (route) => {
     const json = (status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
-    if (route.request().method() === 'PUT') {
-      const body = route.request().postDataJSON() as { revision?: string; corpus: { skus: Record<string, { value?: unknown }> } }
-      wire.push({ method: 'PUT', path: '/pricing', body })
-      if (body.revision !== current) return refuseMoved(route)
-      current = 'rev-3'
-      file = body.corpus.skus
-      accepted.push(body.corpus.skus)
-      return json(200, { ok: true, written: '/tmp/prices.json', answers: 2, revision: current })
+    const down = () => json(503, { error: { code: 'store_unavailable', message: 'The server said no.' } })
+    if (route.request().method() === 'GET') {
+      /* The load's own read is `open`'s, until something has moved the file. */
+      if (file.version === 1) return route.fallback()
+      return json(200, { corpus: { version: 1, ...file.book }, path: '/tmp/prices.json', revision: file.revision })
     }
-    if (route.request().method() !== 'GET' || current === 'rev-1') return route.fallback()
-    return json(200, { corpus: { version: 1, policy: { rule: 'match', basis: 'market' }, skus: file }, path: '/tmp/prices.json', revision: current })
+    if (route.request().method() !== 'PUT') return route.fallback()
+    const body = route.request().postDataJSON() as { revision?: string; corpus: SavedBook }
+    wire.push({ method: 'PUT', path: '/pricing', body })
+    if (file.next === 'down') return down()
+    if (body.revision !== file.revision) return refuseMoved(route)
+    const skus = structuredClone(body.corpus.skus)
+    for (const answer of Object.values(skus)) {
+      const before = (answer.value as { before?: { at?: string } } | null)?.before
+      if (before !== undefined) before.at = '2026-09-24T12:00:00+00:00'
+    }
+    file.book = { policy: body.corpus.policy, skus }
+    file.revision = `rev-${(file.version += 1)}`
+    file.accepted.push(file.book)
+    if (file.next !== 'unanswered') return json(200, { ok: true, written: '/tmp/prices.json', answers: 2, revision: file.revision })
+    file.next = 'ok'
+    return down()
   })
+  return file
+}
 
-  current = 'rev-2'
-  file = { '8608859': { value: '25.00', channel: 'price' } }
+const TAKE_BACK_SENDS = (seen: Wire[]) => (seen.some((r) => r.path.endsWith('/take-back')) ? SENDS_NONE : { ...SENDS_NONE, sends: [SHORT_DOWNLOAD()] })
+const takeBackPress = (page: Page) => page.getByRole('button', { name: /^Take 4 copies back$/i })
+const putCount = (wire: Wire[]) => wire.filter((r) => r.method === 'PUT').length
+
+/* ONE PRESS WRITES TWO KEYS, so a read that another writer moved takes the pair whole: half of each is a rule nobody pressed. */
+for (const { pair, theirs, press } of [
+  {
+    pair: 'the rule and its basis',
+    theirs: { rule: 'undercut:5' },
+    press: (sheet: Locator) => sheet.getByRole('button', { name: 'TCG Low −1%', exact: true }).click(),
+  },
+  {
+    pair: 'the two floor figures',
+    theirs: { sub_threshold: { flat: '0.24' } },
+    press: async (sheet: Locator) => {
+      await sheet.getByLabel('Floor', { exact: true }).fill('0.14')
+      await sheet.getByLabel('Floor', { exact: true }).press('Enter')
+    },
+  },
+]) {
+  test(`another writer's change to one of ${pair} is kept whole, and this screen's change is said as not saved`, async ({ page }) => {
+    const stored = { rule: 'match', basis: 'market', threshold: '0.40', sub_threshold: { flat: '0.40' } }
+    const wire = await open(page, { skus: [sku(), DUNSPARCE_BESIDE()], sends: TAKE_BACK_SENDS, decisions: { ...stored, overrides: {} } })
+    const file = await movingFile(page, wire, stored)
+    file.otherWrites({ policy: { ...stored, ...theirs } })
+
+    await page.getByRole('button', { name: 'Change', exact: true }).click()
+    const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
+    await press(sheet)
+    await expect.poll(() => putCount(wire), { message: 'precondition: the press was tried' }).toBe(1)
+    await page.keyboard.press('Escape')
+    await expect(sheet).toHaveCount(0)
+    await expect(page.locator('.bn-status-slot'), 'precondition: the refusal is said').toContainText('changed since this screen read it')
+
+    await takeBackPress(page).click()
+    await expect
+      .soft(page.locator('.bn-toast-refusal', { hasText: 'Your change to the price rule was not saved' }), 'the lost change is said')
+      .toBeVisible()
+    await priceFor(page, 'Dunsparce').fill('5.00')
+    await priceFor(page, 'Dunsparce').press('Tab')
+    await expect.poll(() => file.book.skus['8608459']?.value, { message: 'precondition: the next save is accepted' }).toBe('5.00')
+    for (const saved of file.accepted) expect(saved.policy, 'no save writes a rule that nobody pressed').toEqual({ ...stored, ...theirs })
+  })
+}
+
+test('a price this screen saved and got no answer for is not said to be saved somewhere else', async ({ page }) => {
+  const wire = await open(page, { skus: [sku(), DUNSPARCE_BESIDE()], sends: TAKE_BACK_SENDS })
+  const file = await movingFile(page, wire)
+
+  file.next = 'unanswered'
+  await priceFor(page, 'Articuno').fill('5.00')
+  await priceFor(page, 'Articuno').press('Tab')
+  await expect.poll(() => putCount(wire), { message: 'precondition: the first save was tried' }).toBe(1)
+  await expect(page.locator('.bn-toast-refusal').first(), 'precondition: the unanswered save is said').toBeVisible()
+  await priceFor(page, 'Articuno').fill('6.00')
+  await priceFor(page, 'Articuno').press('Tab')
+  await expect.poll(() => putCount(wire), { message: 'precondition: the second save was tried' }).toBe(2)
+  await expect(page.locator('.bn-status-slot'), 'precondition: the second save is refused as moved').toContainText('changed since this screen read it')
+
+  await takeBackPress(page).click()
+  await expect.poll(() => file.book.skus['8608859']?.value, { message: 'the newest typed price is saved' }).toBe('6.00')
+  await expect(priceFor(page, 'Articuno'), 'and the row keeps it').toHaveValue('6.00')
+  await expect(page.locator('.bn-toast', { hasText: /somewhere else/i }), 'nobody else wrote').toHaveCount(0)
+})
+
+/* THE SERVER DATES THE ANSWER A HOLD KEEPS, and the screen never reads that date back. It is no other writer's change. */
+test('a Release that could not be saved stands through a read of the hold this screen saved', async ({ page }) => {
+  const wire = await open(page, { skus: [sku(), DUNSPARCE_BESIDE()], sends: TAKE_BACK_SENDS })
+  const file = await movingFile(page, wire)
+
+  await priceFor(page, 'Articuno').fill('5.00')
+  await priceFor(page, 'Articuno').press('Tab')
+  await expect.poll(() => file.accepted.length, { message: 'precondition: the price is saved' }).toBe(1)
+  await keepOff(page, 'Articuno - 161/159')
+  await expect.poll(() => file.accepted.length, { message: 'precondition: the hold is saved' }).toBe(2)
+  file.next = 'down'
+  await page.getByRole('button', { name: 'Release Articuno - 161/159', exact: true }).click()
+  await expect.poll(() => putCount(wire), { message: 'precondition: the Release was tried' }).toBe(3)
+  await expect(page.locator('.bn-toast-refusal').first(), 'precondition: the failed save is said').toBeVisible()
+
+  file.next = 'ok'
+  const read = page.waitForResponse((answer) => answer.request().method() === 'GET' && /\/pricing$/.test(answer.url()))
+  await takeBackPress(page).click()
+  await (await read).finished()
+  await twoFrames(page)
+  await expect.soft(priceFor(page, 'Articuno'), 'the row keeps the released price').toHaveValue('5.00')
+  await expect.soft(page.locator('.bn-toast', { hasText: /somewhere else/i }), 'nobody else wrote').toHaveCount(0)
+  /* A SAVE THAT FAILED STAYS SAID until the next change, which carries what is still held. */
+  await priceFor(page, 'Dunsparce').fill('6.00')
+  await priceFor(page, 'Dunsparce').press('Tab')
+  await expect.poll(() => file.book.skus['8608459']?.value, { message: 'precondition: the next save is accepted' }).toBe('6.00')
+  expect(file.book.skus['8608859']?.value, 'the next save carries the Release').toBe('5.00')
+})
+
+/* ANOTHER WRITER PRICED THE SAME CARD, so this screen's save is refused as moved and the read that follows meets both figures. */
+test("a price another writer saved first is shown and said, and this screen's next save does not wipe it", async ({ page }) => {
+  const wire = await open(page, { skus: [sku(), DUNSPARCE_BESIDE()], sends: TAKE_BACK_SENDS })
+  const file = await movingFile(page, wire)
+
+  file.otherWrites({ skus: { '8608859': { value: '25.00' } } })
   await priceFor(page, 'Articuno').fill('21.00')
   await priceFor(page, 'Articuno').press('Tab')
-  await expect.poll(() => wire.filter((r) => r.method === 'PUT').length, { message: 'precondition: the first save was tried' }).toBe(1)
+  await expect.poll(() => putCount(wire), { message: 'precondition: the first save was tried' }).toBe(1)
   await priceFor(page, 'Dunsparce').fill('5.00')
   await priceFor(page, 'Dunsparce').press('Tab')
-  await expect.poll(() => wire.filter((r) => r.method === 'PUT').length, { message: 'precondition: the second save was tried' }).toBe(2)
+  await expect.poll(() => putCount(wire), { message: 'precondition: the second save was tried' }).toBe(2)
   await expect(page.locator('.bn-status-slot'), 'precondition: the refusal is said').toContainText('changed since this screen read it')
 
-  await page.getByRole('button', { name: /^Take 4 copies back$/i }).click()
+  await takeBackPress(page).click()
   await expect.soft(priceFor(page, 'Articuno'), 'the row shows what the other writer saved').toHaveValue('25.00')
   const said = page.locator('.bn-toast-refusal', { hasText: /Your change to Articuno.* was not saved/ })
   await expect.soft(said, 'and says what was typed here').toContainText('You typed $21.00. Somewhere else saved $25.00 first')
   await expect.soft(priceFor(page, 'Dunsparce'), 'a price only this screen changed stays').toHaveValue('5.00')
-  await expect.poll(() => accepted.length, { message: 'the read answers the refusal, so what is left is saved' }).toBeGreaterThan(0)
-  expect(accepted.at(-1)!['8608459']?.value, 'the change only this screen made is saved').toBe('5.00')
-  expect(accepted.at(-1)!['8608859']?.value, "the other writer's price is still in the file").toBe('25.00')
+  await expect.poll(() => file.accepted.length, { message: 'the read answers the refusal, so what is left is saved' }).toBeGreaterThan(0)
+  expect(file.accepted.at(-1)!.skus['8608459']?.value, 'the change only this screen made is saved').toBe('5.00')
+  expect(file.accepted.at(-1)!.skus['8608859']?.value, "the other writer's price is still in the file").toBe('25.00')
   await expect.soft(page.locator('.bn-status-slot', { hasText: 'changed since this screen read it' }), 'the refusal that asked for a read is over').toHaveCount(0)
 })
 
@@ -14403,31 +14521,43 @@ for (const [sentPrice, says, not] of [
     await expect(smiteField(page), 'precondition: the saved price is drawn').toHaveValue('9.00')
     await expect(rowNamed(page, 'Smite').getByText(says, { exact: true })).toBeVisible()
     await expect(rowNamed(page, 'Smite').getByText(not, { exact: true })).toHaveCount(0)
+    if (says === 'Sent') {
+      await expect(rowNamed(page, 'Smite').getByText(says, { exact: true })).toHaveAttribute('title', 'This price was sent. TCGplayer has not shown it yet.')
+    }
   })
 }
 
-/* THE LIVE EXPORT STILL ASKS THE OLD PRICE after a send, until TCGplayer is read again. */
-test('one list: a typed price that a send just carried never reads as not sent', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  const wire = await open(page, {
-    ...savedSmite(null),
-    decisions: (seen) =>
-      seen.some((r) => r.method === 'PUT' && r.path === '/pricing')
-        ? { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000004': '9.00' } }
-        : null,
+/* THE LIVE EXPORT STILL ASKS THE OLD PRICE after a send, until TCGplayer is read again. A read taken after the publish wait
+   answers for the press it names (`sent_read`), so this visit stops saying that price is on its way. */
+for (const [which, readFor, saysSent] of [
+  ['never reads as not sent', undefined, 1],
+  ['stops reading Sent once a later read still asks the old price', sendSummary().stamp as string, 0],
+] as const) {
+  test(`one list: a typed price that a send just carried ${which}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const smite = listing('9000004', 'Smite', 'suggested', '3.40', '12.41')
+    const wire = await open(page, {
+      ...savedSmite(null),
+      live: (seen) => [{ ...smite, ...(readFor !== undefined && sendPosts(seen).length > 0 ? { sent_read: readFor } : {}) }],
+      decisions: (seen) =>
+        seen.some((r) => r.method === 'PUT' && r.path === '/pricing')
+          ? { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000004': '9.00' } }
+          : null,
+    })
+    await smiteField(page).fill('9.00')
+    await smiteField(page).press('Tab')
+    await expect.poll(() => sentAnswers(wire)['9000004'], 'precondition: the typed price is saved').toBe('9.00')
+    const read = page.waitForResponse(/\/pipeline\/pricing/)
+    await pressSend(page, wire)
+    expect(smiteSent(wire), 'precondition: the send carried the typed price').toMatchObject([{ price: '9.00' }])
+    await (await read).finished()
+    await twoFrames(page)
+    await expect(rowNamed(page, 'Smite').getByText('Sent', { exact: true })).toHaveCount(saysSent)
+    if (readFor === undefined) await expect.soft(rowNamed(page, 'Smite'), 'a price that went is not said to be unsent').not.toContainText(/not sent|retype/i)
+    await expect.soft(smiteField(page), 'the row shows the price that went').toHaveValue('9.00')
+    await expect(smiteBox(page), 'the old suggestion does not go out next').not.toBeChecked()
   })
-  await smiteField(page).fill('9.00')
-  await smiteField(page).press('Tab')
-  await expect.poll(() => sentAnswers(wire)['9000004'], 'precondition: the typed price is saved').toBe('9.00')
-  const read = page.waitForResponse(/\/pipeline\/pricing/)
-  await pressSend(page, wire)
-  expect(smiteSent(wire), 'precondition: the send carried the typed price').toMatchObject([{ price: '9.00' }])
-  await (await read).finished()
-  await twoFrames(page)
-  await expect.soft(rowNamed(page, 'Smite'), 'a price that went is not said to be unsent').not.toContainText(/not sent|retype/i)
-  await expect.soft(smiteField(page), 'the row shows the price that went').toHaveValue('9.00')
-  await expect(smiteBox(page), 'the old suggestion does not go out next').not.toBeChecked()
-})
+}
 
 test('one list: a price saved before this visit is not counted as typed by him now', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
