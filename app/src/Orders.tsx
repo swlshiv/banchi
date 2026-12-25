@@ -5354,8 +5354,13 @@ function statusWords(status: Status, group: BuyerGroup, answers: ReadonlyMap<str
   return status === 'look' ? lookWords(group, answers, unboxed) : STATUS_PILL[status].label
 }
 
-/** The one status a buyer shows, as pill props: words, tone and icon. */
-function statusPill(status: Status, group: BuyerGroup, answers: ReadonlyMap<string, ResolvedOrder>, unboxed = 0) {
+/** The one status a buyer shows, as pill props: words, tone and icon, and `roomFor` where the words say a shortage. */
+function statusPill(
+  status: Status,
+  group: BuyerGroup,
+  answers: ReadonlyMap<string, ResolvedOrder>,
+  unboxed = 0,
+): { label: string; tone: PillTone; icon: IconName; roomFor?: string } {
   /* A buyer walked for shipped orders alone is short of nothing (D63): the one word is the feed's. */
   if (isShippedOnly(group)) return SHIPPED_PILL
   /* A finished buyer whose orders were all canceled is not "Done" with a tick. */
@@ -5479,7 +5484,7 @@ function OrderPanel({
         <IconButton icon="settings" label="Manage" name="Manage This Buyer's Orders" className="orders-manage" aria-haspopup="dialog" onClick={onManage} />
       </div>
       <div className="orders-panel-facts">
-        <Pill tone={pill.tone} icon={pill.icon} roomFor={'roomFor' in pill ? pill.roomFor : undefined}>
+        <Pill tone={pill.tone} icon={pill.icon} roomFor={pill.roomFor}>
           {pill.label}
         </Pill>
         <div className="orders-panel-figures">

@@ -286,8 +286,12 @@ changes. A press that leaves the key set unchanged fetches it only after a faile
 or a buyer already walked pressed again. On a return (window focus, or the tab becoming visible) it fetches
 once more, after a 300 ms debounce and silently. A write's answer sets its own order's `owed`
 (`applyOwed`) and the refreshed places, and nothing else on the plan moves. A plan is drawn and sold
-from only for the key set it was read for. While a read is out, the old plan stands dimmed. A read that fails for a new key set leaves no
+from only for the walk it was read for. While a read is out, the old plan stands dimmed. A read that fails for a new key set leaves no
 plan: the card panel says so and offers Try Again. A failed read for the same key set keeps its plan.
+
+**An order that the walk's own sale closes leaves the key set, and the walk is the same walk** (`closedInWalk`). So it is
+when that order comes back, as after the Undo. The sold rows and their Undo stand through both. Any other change of which
+orders are walked starts another walk.
 The screen's re-reads after a write (`useRereadOnWrite` in
 `app/src/Orders.tsx`, whatever the write's outcome) re-read the orders and the store, not the plan. The
 walk's own Undo, and a write made on this screen off the walk (a pull, a hand fill, a stand-down, a
@@ -295,7 +299,7 @@ reopen and their undos), also read the plan again, whatever the write came to. A
 answer for any other key set is dropped, whenever it lands. There is no `Re-plan` control. A new order that arrives is not in the walked set, so it does not touch the
 walk.
 
-**A read for the same key set does not choose again** (`holdWalk`). The walk keeps its stops, its
+**A read for the same walk does not choose again** (`holdWalk`). The walk keeps its stops, its
 copies and their order. It takes each card's place from the answer, matched by card id (D172), and
 the `owed` and listing figures. Once nothing owes a card the answer names no copy of it, and the
 places come from `POST /inventory/copies`, with their neighbors from each of those boxes
@@ -306,13 +310,14 @@ spare. A copy moved to another box, or to a section that is not its stop's, no l
 stop, and becomes a spare at its new place. A renamed box or section renames its stop. The walk takes
 the answer as a new plan only when the held copies cannot cover what is owed, the answer's
 `shortfall` for a held card grew, or a card is owed that it does not hold. A new plan for the same
-buyers keeps the rows this walk sold, with their Undo (`keepingSales`). A press refused because
+walk keeps the rows this walk sold, with their Undo (`keepingSales`). A kept row whose pick the answer
+does not list keeps the card's other copies as spares, so On Hand still counts them. A press refused because
 another screen sold or pulled the copy first is no sale of the walk's: its row reads Sold, the
 line still asks for the copy, and the walk reads the plan again, so a shortage that the refusal
 shows is drawn at once. A new plan keeps that row too, so the card pane never steps to another
 card's Mark Sold under the pointer. Where no line can ask a copy of the card and the store is short,
-the list and the pane's chip say `N short` alone. A read that a write overtook changes nothing here,
-and is asked once more when the write line is empty.
+the list and the pane's chip say `N short` alone. A read that a write overtook changes none of the held
+rows, and is asked once more when the write line is empty.
 
 While the walk holds its stops, a copy that leaves the store marks its own row and moves nothing
 around it (D313). The stop stays in the list even when every copy in it has left the store, because

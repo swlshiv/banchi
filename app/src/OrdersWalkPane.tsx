@@ -993,12 +993,28 @@ function putBack<T>(items: readonly T[], item: T, order: readonly T[], keyOf: (o
   return next < 0 ? [...items, item] : [...items.slice(0, next), item, ...items.slice(next)]
 }
 
-/** A NEW PLAN FOR THE SAME BUYERS KEEPS THE ROWS THIS WALK PRESSED: its answer lists no sold copy. Each goes back to
- *  the stop and pick it was pressed at, in the held order. A sale keeps its Undo, and that pick and its card want the
- *  sale on top of what the answer asks for, which `askedNow` counts there. A refused press (`isSale`) adds nothing to
- *  what is wanted: its row stays, so the pane never steps to another card's Mark Sold under the pointer (D313). */
-function keepingSales(next: HeldPlan, held: WalkPlan, receipts: ReadonlyMap<string, Receipt>): HeldPlan {
-  const listed = new Set(takesOf(next.plan).flatMap((take) => take.copies.map((copy) => copy.key)))
+/** THE CARD'S OTHER COPIES, FOR A PICK THE NEW PLAN DOES NOT LIST: spares, so On Hand counts every copy still in the
+ *  boxes. Every take of a card lists them all. Where the answer names the card nowhere, they are the held copies that
+ *  the on-hand read still finds. */
+function sparesKept(take: WalkPlanTake, answered: readonly WalkPlanTake[], onHand: OnHand | null): WalkPlanCopy[] {
+  const copies =
+    answered.find((one) => one.sku === take.sku)?.copies ??
+    take.copies.flatMap((copy) => {
+      const now = onHand?.places.get(copyIdOf(copy))
+      if (now === undefined) return []
+      return [now === null ? copy : { ...copy, place: withHeldNeighbors(now, copy.place) }]
+    })
+  return copies.map((copy) => ({ ...copy, here: false }))
+}
+
+/** A NEW PLAN FOR THE SAME WALK KEEPS THE ROWS THIS WALK PRESSED: its answer lists no sold copy. Each goes back to
+ *  the stop and pick it was pressed at, in the held order, with the card's other copies (`sparesKept`). A sale keeps its
+ *  Undo, and that pick and its card want the sale on top of what the answer asks for, which `askedNow` counts there. A
+ *  refused press (`isSale`) adds nothing to what is wanted: its row stays, so the pane never steps to another card's
+ *  Mark Sold under the pointer (D313). */
+function keepingSales(next: HeldPlan, held: WalkPlan, receipts: ReadonlyMap<string, Receipt>, onHand: OnHand | null): HeldPlan {
+  const answered = takesOf(next.plan)
+  const listed = new Set(answered.flatMap((take) => take.copies.map((copy) => copy.key)))
   const totals = new Map(next.totals)
   let stops: readonly WalkPlanStop[] = next.plan.stops
   for (const heldStop of held.stops) {
@@ -1010,7 +1026,7 @@ function keepingSales(next: HeldPlan, held: WalkPlan, receipts: ReadonlyMap<stri
       const stop = stops.find((one) => one.key === heldStop.key)
       const take = stop?.takes.find((one) => one.sku === heldTake.sku)
       const owed = next.plan.shortfall.find((short) => short.sku === heldTake.sku)?.for ?? []
-      let copies = take?.copies ?? []
+      let copies = take?.copies ?? sparesKept(heldTake, answered, onHand).filter((copy) => !pressed.some((one) => one.key === copy.key))
       for (const copy of pressed) copies = putBack(copies, copy, heldTake.copies, (one) => one.key)
       /* A pick with no copy at its stop draws no row, so a pressed spare's pick keeps it there. */
       if (!copies.some((copy) => copy.here)) copies = copies.map((copy) => (pressed.includes(copy) ? { ...copy, here: true } : copy))
@@ -1053,7 +1069,7 @@ async function readOnHand(skus: readonly string[]): Promise<OnHand> {
 const withHeldNeighbors = (now: Place, held: Place): Place =>
   now.neighbors == null && now.box === held.box && now.section === held.section ? { ...now, neighbors: held.neighbors ?? null } : now
 
-/** THE HELD WALK OVER A RE-READ FOR THE SAME BUYERS: the stops, takes, copies and their order stay, and each copy takes
+/** THE HELD WALK OVER A RE-READ FOR THE SAME WALK: the stops, takes, copies and their order stay, and each copy takes
  *  the place the answer (or `onHand`) gives its card. Owed and listing figures are the answer's. A copy that left
  *  elsewhere stays, in `gone`. A copy moved to another box or section no longer stands at its stop: it becomes a spare.
  *  A line counts a copy that left as picked (`waived`) only as far as the orders owe that much less: a copy sold to
@@ -1206,6 +1222,26 @@ const drawnAs = (held: HeldPlan): string => JSON.stringify([held.plan, [...held.
 /** An order that shipped and still owes copies. `open` alone is false too for an order a sale has just filled. */
 const shippedOwing = (order: OrderRow | undefined): boolean => order !== undefined && !order.open && ownsAWalkableBody(order)
 
+/** IS `keys` STILL THE WALK THAT `held` IS FOR, and which of its orders then stand closed. An order that this walk's own
+ *  sale closes leaves the walked set, and its Undo brings it back: neither starts another walk, so the sold rows and
+ *  their Undo stand (D313). Any other order taken off or put on does. Null for another walk. */
+function closedInWalk(
+  held: { readonly keys: ReadonlySet<string>; readonly closed: ReadonlySet<string> },
+  keys: ReadonlySet<string>,
+  receipts: ReadonlyMap<string, Receipt>,
+  orders: ReadonlyMap<string, OrderRow>,
+): ReadonlySet<string> | null {
+  if (keys.size === 0 || [...keys].some((key) => !held.keys.has(key) && !held.closed.has(key))) return null
+  const soldFrom = new Set([...receipts.values()].filter(isSale).map((receipt) => receipt.orderKey))
+  const left = [...held.keys].filter((key) => !keys.has(key))
+  const stillWalkable = (key: string): boolean => {
+    const order = orders.get(key)
+    return order !== undefined && ownsAWalkableBody(order)
+  }
+  if (left.some((key) => !soldFrom.has(key) || stillWalkable(key))) return null
+  return new Set([...held.closed, ...left].filter((key) => !keys.has(key)))
+}
+
 /** EACH CARD THE PLAN NAMES, AND HOW MANY COPIES OF IT THE STORE CANNOT GIVE, by SKU, 0 included. It is the plan's own
  *  (`plan.shortfall`), because a return reads the plan and not the orders, less what only shipped orders want (D63: the
  *  open orders take the copies first). A sale in the walk keeps the plan's list, and so the figure. The orders read can
@@ -1304,12 +1340,16 @@ const NO_SHARES: ReadonlyMap<string, number> = new Map()
 /** What each line of a plan wants, as one string: it changes when a share moves from one line to another. */
 const wantedSigOf = (plan: WalkPlan): string => planLinesOf(plan).map((line) => line.take.wanted).join(' ')
 
-/** A plan and the key set it was read for, held as one value so neither can move without the other. `shares` is
- *  `shippedSharesOf` the plan with the orders in `shipped`: it is worked when a plan is read, when an order in it ships
- *  and when a sale or an undo moves a share between lines (`wantedSig`). A sale's answer patches the plan and leaves the
- *  rows' words as drawn. */
+/** A plan and the key set it is held for, held as one value so neither can move without the other. `keys` are that set
+ *  (`sig` as a set), `closed` the orders the walk's own sales have closed out of it (`closedInWalk`), and `walk` the set
+ *  this walk began with, which names it. `shares` is `shippedSharesOf` the plan with the orders in `shipped`: it is
+ *  worked when a plan is read, when an order in it ships and when a sale or an undo moves a share between lines
+ *  (`wantedSig`). A sale's answer patches the plan and leaves the rows' words as drawn. */
 type ReadPlan = HeldPlan & {
   readonly sig: string
+  readonly keys: ReadonlySet<string>
+  readonly closed: ReadonlySet<string>
+  readonly walk: string
   readonly shipped: ReadonlySet<string>
   readonly shares: ReadonlyMap<string, number>
   readonly wantedSig: string
@@ -1395,12 +1435,14 @@ export function useOrderWalk({
   /* A WALK-PLAN READ, noted with what the line had done when it was sent. */
   const keysNow = useRef(walkedKeys)
   keysNow.current = walkedKeys
+  /* The held walk's closed orders over the key set walked now, or null where that set is another walk's. */
+  const closedNow = (held: ReadPlan) => closedInWalk(held, keysNow.current, receiptsRef.current, ordersNow.current)
   const readWalk = async (sig: string) => {
     const issued = { owed: writes.current, answered: writesAnswered(WALK_LINE) }
     const answer = await walkPlan([...keysNow.current])
     /* A card no order owes any more is in no take, so the store is asked whether its copies are still there. */
     const held = planNow.current
-    const unnamed = held === null || held.sig !== sig ? [] : unnamedSkus(held.plan, answer)
+    const unnamed = held === null || closedNow(held) === null ? [] : unnamedSkus(held.plan, answer)
     const onHand = unnamed.length === 0 ? null : await readOnHand(unnamed).catch(() => null)
     if (live.current && currentSig.current === sig) land(sig, answer, issued, onHand)
   }
@@ -1422,10 +1464,12 @@ export function useOrderWalk({
   /** A read that answered. The plan is for `sig`, and `sig` is the key set walked now. */
   const land = (sig: string, answer: WalkPlan, issued: { readonly owed: number; readonly answered: number }, onHand: OnHand | null) => {
     const held = planNow.current
-    const same = held !== null && held.sig === sig
+    const closedOrders = held === null ? null : closedNow(held)
+    const same = held !== null && closedOrders !== null
     const overtaken = writesAnswered(WALK_LINE) !== issued.answered || writesInLine(WALK_LINE) > 0
     if (overtaken) askAgainOnceDrained()
-    /* An overtaken read of the key set already held changes nothing: the walk holds what the write answered. */
+    const walked = { sig, keys: keysNow.current, closed: closedOrders ?? new Set<string>(), walk: same ? held.walk : sig }
+    /* An overtaken read of the walk already held changes none of its rows: the walk holds what the write answered. */
     if (!same || !overtaken) {
       const back = same ? reversedSales(receiptsRef.current, answer, onHand) : []
       const standing = new Map([...receiptsRef.current].filter(([key]) => !back.includes(key)))
@@ -1436,19 +1480,23 @@ export function useOrderWalk({
           gone: NO_SOLD,
           waived: NO_WAIVED,
         }
-        return same ? keepingSales(fresh, held.plan, standing) : fresh
+        return same ? keepingSales(fresh, held.plan, standing, onHand) : fresh
       }
       const next: HeldPlan = (same ? holdWalk(held, answer, standing, onHand) : null) ?? drawnAnew()
       if (back.length > 0) commitReceipts(standing)
       /* An identical answer keeps the held object, so a re-read never moves the list (D313). */
-      if (!same || drawnAs(next) !== drawnAs(held)) {
+      if (!same || held.sig !== sig || drawnAs(next) !== drawnAs(held)) {
         const shipped = new Set(shippedIn(next.plan, ordersNow.current))
-        /* The same key set keeps its rows, so a picked one keeps its words. */
+        /* The same walk keeps its rows, so a picked one keeps its words. */
         const drawn = same ? held.shares : NO_SHARES
         const wantedSig = wantedSigOf(askedNow(next, receiptsRef.current).plan)
-        planNow.current = { sig, ...next, shipped, wantedSig, shares: shippedSharesOf(next, shipped, receiptsRef.current, drawn) }
+        planNow.current = { ...walked, ...next, shipped, wantedSig, shares: shippedSharesOf(next, shipped, receiptsRef.current, drawn) }
         setRead(planNow.current)
       }
+    } else if (held !== null && held.sig !== sig) {
+      /* A closed or reopened order moved the key set: the held rows are that set's, and a press may sell from them. */
+      planNow.current = { ...held, ...walked }
+      setRead(planNow.current)
     }
     setFailure(null)
     setSettledSig(sig)
@@ -1473,12 +1521,14 @@ export function useOrderWalk({
       .catch((err) => {
         if (!live.current || currentSig.current !== asked) return
         startAt.current = null
-        /* A FAILED READ OF A NEW KEY SET LEAVES NO PLAN: the old one is another buyer's, and nothing may be sold from it.
-           A failed re-read of the SAME key set keeps the plan read for it. */
+        /* A FAILED READ OF A NEW KEY SET LEAVES NO PLAN: the old one may be another buyer's, and nothing may be sold from
+           it. A failed re-read of the SAME key set keeps the plan read for it. */
         if (planNow.current?.sig === asked) setFailure(null)
         else {
           planNow.current = null
           setRead(null)
+          /* With no plan there is no walk to keep sales for. */
+          commitReceipts(lineReceipts())
           setFailure(describeFailure(err))
         }
         setSettledSig(asked)
@@ -1533,18 +1583,18 @@ export function useOrderWalk({
      never off `rows`'s content, so re-deriving `rows` from an unchanged plan cannot reset where
      the operator is standing. */
   const planRef = useRef<WalkPlan | null>(null)
-  const planSig = useRef<string | null>(null)
+  const planWalk = useRef<string | null>(null)
   /* THE KEY SET A START WALK PRESS WAITS FOR: its plan is the one to stand on the first row of. */
   const startAt = useRef<string | null>(null)
   useEffect(() => {
     if (plan === planRef.current) return
     const before = rowsOf(planRef.current)
-    const sameBuyers = planSig.current === planNow.current?.sig
+    const sameWalk = planWalk.current === planNow.current?.walk
     planRef.current = plan
-    planSig.current = planNow.current?.sig ?? null
+    planWalk.current = planNow.current?.walk ?? null
     /* A NEW PLAN STARTS ON ITS FIRST ROW, unless the walk already stands on a row this plan holds: a key
        pressed in the frame the plan landed has moved `current` already, and this effect must not put
-       it back. A plan read again for the same buyers stays on the same copy, else the same card, wherever it
+       it back. A plan read again for the same walk stays on the same copy, else the same card, wherever it
        stands now. A plan a Start Walk press asked for starts on its first row whatever it holds. */
     const first = rowsOf(plan)
     const started = startAt.current !== null && planNow.current?.sig === startAt.current
@@ -1552,7 +1602,7 @@ export function useOrderWalk({
     setCurrent((held) => {
       if (!started && held !== null) {
         if (first.some((row) => row.rowKey === held)) return held
-        const was = sameBuyers ? before.find((row) => row.rowKey === held) : undefined
+        const was = sameWalk ? before.find((row) => row.rowKey === held) : undefined
         const again = was && (first.find((row) => row.copy.key === was.copy.key) ?? first.find((row) => row.take.sku === was.take.sku))
         if (again) return again.rowKey
       }
@@ -1584,9 +1634,11 @@ export function useOrderWalk({
 
   useEffect(() => {
     if (startAt.current !== keysSig) startAt.current = null
-    const held = lineReceipts()
-    commitReceipts(held)
+    /* The same walk keeps the sales it holds, so their rows and Undo stand. Another starts from what the line holds. */
+    const held = planNow.current
+    if (held === null || closedNow(held) === null) commitReceipts(lineReceipts())
     setBusyCopy(lineBusyCopy)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key set is the event; the walk is read at it.
   }, [keysSig])
 
   /* START WALK STANDS ON THE FIRST STOP: at once when the walked set does not change, else when its plan lands. The
@@ -1943,7 +1995,8 @@ export function useOrderWalk({
 
   return {
     loading,
-    keysSig,
+    /** Names the walk the plan is held for: a sale that closes an order keeps it (`closedInWalk`). */
+    walkOf: read?.walk ?? null,
     pending: keysSig !== settledSig,
     /** The old frame stands, dimmed, while the new plan is out: no key may act on it (D313). A failed read's frame too. */
     held: keysSig !== settledSig && (plan !== null || failure !== null),
@@ -2246,10 +2299,10 @@ export function WalkReadFailed({ walk, arrows }: { readonly walk: OrderWalk; rea
 export function usePickedFold(walk: OrderWalk, hideSold: boolean): { readonly picks: ReadonlySet<string>; readonly count: number } {
   const [foldedKeys, setFoldedKeys] = useState<ReadonlySet<string>>(new Set())
   const wasHiding = useRef(hideSold)
-  const selectionRef = useRef(walk.keysSig)
+  const foldedWalk = useRef(walk.walkOf)
   useEffect(() => {
-    if (walk.keysSig !== selectionRef.current) {
-      selectionRef.current = walk.keysSig
+    if (walk.walkOf !== foldedWalk.current) {
+      foldedWalk.current = walk.walkOf
       setFoldedKeys(new Set())
     } else if (hideSold && !wasHiding.current) {
       const picked = new Set<string>()
@@ -2260,7 +2313,7 @@ export function usePickedFold(walk: OrderWalk, hideSold: boolean): { readonly pi
     }
     wasHiding.current = hideSold
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `walk` is a new object each render; these are what it reads here.
-  }, [hideSold, walk.keysSig, walk.sections, walk.pickedBy, walk.waived])
+  }, [hideSold, walk.walkOf, walk.sections, walk.pickedBy, walk.waived])
   const count = allTakeLinesOf(walk.sections).filter((line) => (hideSold ? foldedKeys.has(line.takeKey) : pickedAllOf(line, walk))).length
   return { picks: foldedKeys, count }
 }
