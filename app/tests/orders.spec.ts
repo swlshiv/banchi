@@ -5356,6 +5356,24 @@ test('stand down plus Undo leaves a line closed earlier alone', async ({ page })
   expect(closes()[2]?.body, 'an order shipped elsewhere names only the line still owed').toEqual({ lines: [owed], reason: 'shipped_elsewhere' })
 })
 
+test('a shipped order that still owes a copy takes Already Shipped under This Order, then Undo', async ({ page }) => {
+  const shipped = order({ status: 'Shipped - In Transit', open: false, terminal: true })
+  const wire = await open(page, { orders: payloadOf([shipped], []) })
+  await showDoneOnly(page)
+  await page.locator('.orders-index-row').first().click()
+  await openManage(page)
+  const sheet = page.locator('.orders-manage-sheet')
+  const closes = () => wire.filter((one) => one.path === '/orders/close')
+  await expect(sheet.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }), 'a shipped order is not cancelled from here').toHaveCount(0)
+  await sheet.getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+  await expect.poll(() => closes().length).toBe(1)
+  const owed = [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }]
+  expect(closes()[0]?.body).toEqual({ lines: owed, reason: 'shipped_elsewhere' })
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+  await expect.poll(() => closes().length).toBe(2)
+  expect(closes()[1]?.body, 'Undo names the same line').toEqual({ lines: owed, undo: true })
+})
+
 test('standing down an order with nothing open says so plainly, with no write and no Undo', async ({ page }) => {
   const wire = await open(page, { orders: payloadOf([halfClosedOrder(true)], []) })
   await openManage(page)

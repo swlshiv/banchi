@@ -2385,7 +2385,7 @@ test('an empty send titles every reason it had, never only the price', async ({ 
   await sendPress(page).click()
   const title = page.locator('.send-failure .bn-notice-title')
   await expect(title).toHaveText(
-    'Nothing was sent. 1 card needs a price first. TCGplayer already had every copy of 2 cards (Dunsparce, Dunsparce).',
+    'Nothing was sent. 1 card needs a price first. TCGplayer already had every copy of 2 cards (Dunsparce; Dunsparce).',
   )
 })
 
@@ -7375,6 +7375,45 @@ test('at 390 the count and the bought part of a row share no pixel with the Mark
     expect(await printedOverMarket(row), `${name}: these facts print over the Market price`).toEqual([])
   }
 })
+
+/* "Now $x" AND "N bought" TAKE THEIR OWN ROOM. With a live listing the list draws what TCGplayer holds now before the
+ * price, and the bought part must not stand in that cell. With none the list has its Range 7d column and no Now text,
+ * and the bought part shares no pixel with the Market price or the price field. */
+for (const width of [1440, 820]) {
+  for (const live of [true, false]) {
+    test(`at ${width} the bought part shares no pixel with ${live ? 'Now $x' : 'the Market price, with no live listing'}`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      const bought = {
+        ...sku({ sku: '9100001', name: 'Umbreon VMAX', copies: 4, add_to_quantity: 1, committed: 3, listing: live ? { pushed: 0, staged: 0, live: 2, sold_here: 0 } : null, copies_out: live ? 2 : 0 }),
+        bought: 1,
+        bought_orders: [{ key: 'TCGplayer:ORDER-1', buyer: 'Ada Birch', names: ['Umbreon VMAX'], copies: 1 }],
+        on_hand: 4,
+        in: [{ run: RUN, add_to_quantity: 1 }],
+        claimed_add: 1,
+        over_cap: false,
+      }
+      await open(page, {
+        worklist: { runs: [{ run: RUN, box: 7, box_name: 'Box 7', skus: 1 }], skus: [bought] },
+        ...(live ? { live: [tickRow(1, 'Umbreon VMAX', { asking: '1234.50' })] } : {}),
+      })
+      const row = page.locator('.pricing-row', { hasText: 'Umbreon VMAX' })
+      await expect(row.locator('.pricing-bought'), 'the row has a bought part').toBeVisible()
+      await expect(row.getByText('Now $1,234.50', { exact: true }), live ? 'the Now text is drawn' : 'no live listing, no Now text').toHaveCount(live ? 1 : 0)
+      await settleFonts(page)
+      await settleMotion(page)
+      const shared = await row.evaluate((el) => {
+        const boxes = (selector: string) => [...el.querySelectorAll(selector)].map((one) => ({ text: one.textContent || selector, box: one.getBoundingClientRect() })).filter((one) => one.box.width > 0 && one.box.height > 0)
+        const others = boxes('.pricing-was, .pricing-col-market, .pricing-input')
+        return boxes('.pricing-bought > *').flatMap((mine) =>
+          others
+            .filter((other) => Math.min(mine.box.right, other.box.right) - Math.max(mine.box.left, other.box.left) > 0.5 && Math.min(mine.box.bottom, other.box.bottom) - Math.max(mine.box.top, other.box.top) > 0.5)
+            .map((other) => `${mine.text} over ${other.text}`),
+        )
+      })
+      expect(shared, 'these share pixels').toEqual([])
+    })
+  }
+}
 
 // ------------------------------------------------------------------ 7b: pricing opens on fresh prices
 /* SPEC 7B, CHECKS 14 TO 20 (`docs/specs/stale-listings.md`). The server half is T7's `price_fresh`.
