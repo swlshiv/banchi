@@ -2723,7 +2723,7 @@ def _sold_cards(
     inventory, buried: Callable[[], List[dict]], sku: str, since: datetime
 ) -> List[Tuple[Optional[str], datetime]]:
     """(capture id, when) for each copy of `sku` marked sold since `since`, pulled or by hand."""
-    return [(capture_id, at) for capture_id, at in _sales(inventory, buried, sku) if at is not None and at >= since]
+    return [(capture_id, at) for capture_id, at in _sales(inventory, lambda: [], sku) if at is not None and at >= since]
 
 
 def do_live_check(payload: dict) -> dict:

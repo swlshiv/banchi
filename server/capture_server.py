@@ -5725,7 +5725,7 @@ def _moves_that_unwind(
     can. At most one can be taken back, because a later move out of a box builds on every
     earlier one (`_move_built_on`)."""
     moved = [card for card in above if card.state == master.MOVED]
-    undoable = [card for card in moved if _move_still_undoable(store, inventory, card)]
+    undoable = [card for card in moved[-1:] if _move_still_undoable(store, inventory, card)]
     return undoable, [card for card in moved if card not in undoable]
 
 
