@@ -178,7 +178,8 @@ export function PressResultLine({
 
 type LeftRow = NonNullable<MarkdownOutcome['left_rows']>[number]
 
-/** A card whose price did not change. `later` is a newer press's row for leaving that card out. */
+/** A card whose price did not change. `later` is a newer press's row for leaving that card out, and where there is one the
+ *  card is said with that reason alone: the earlier check's figure is from another moment. */
 type CheckRow = MarkdownOutcome['unchanged'][number] & { readonly later?: LeftRow | undefined }
 
 /** When each of several price changes was sent. */
@@ -206,7 +207,7 @@ function joined(list: readonly MarkdownOutcome[]): { outcome: JoinedOutcome; sta
   const unchanged = new Map<string, CheckRow>()
   const left = new Map<string, LeftRow>()
   /* THE LIST IS NEWEST FIRST, so a card two results name is said as the newer one says it. A card a newer press left out
-     still did not take its earlier price, so it stays unchanged, with that press's reason beside it. */
+     still did not take its earlier price, so it stays in the unchanged list, said with that press's reason. */
   for (const one of group) {
     for (const row of one.unchanged ?? []) if (!unchanged.has(row.sku)) unchanged.set(row.sku, { ...row, later: left.get(row.sku) })
     for (const row of one.left_rows ?? []) if (!unchanged.has(row.sku) && !left.has(row.sku)) left.set(row.sku, row)
@@ -303,7 +304,9 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
       ) : one !== undefined ? (
         <>
           <span data-typed>{one.name || one.sku}</span>
-          {one.live === null ? (
+          {one.later !== undefined ? (
+            <> was left out: {why(one.later, null)}.</>
+          ) : one.live === null ? (
             ' has no price live.'
           ) : shownOther(one) ? (
             <>
@@ -323,7 +326,7 @@ function checkWords(outcome: JoinedOutcome): ReactNode {
       )}
       {outcome.unread ? `${rows.length > 0 ? ' ' : ''}${unreadWords(outcome.unreadSent)}` : null}
       {outcome.staged ? ' Do not publish the upload in TCGplayer’s Staged list.' : null}
-      {left > 0 ? ` ${count(left, 'card')} ${left === 1 ? 'was' : 'were'} not sent.` : null}
+      {left > 0 ? ` ${count(left, one?.later === undefined ? 'card' : 'other card')} ${left === 1 ? 'was' : 'were'} not sent.` : null}
     </>
   )
 }
@@ -338,8 +341,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: JoinedOutcome; rea
             {row.name || row.sku}
           </span>
           <span className="send-figure">
-            {row.live === null ? 'no price live' : shownOther(row) ? <>shows {money(row.live)}</> : known(row.live) ? <>still {money(row.live)}</> : 'did not change'}
-            {row.later === undefined ? null : <>, {why(row.later, null)}</>}
+            {row.later !== undefined ? why(row.later, null) : row.live === null ? 'no price live' : shownOther(row) ? <>shows {money(row.live)}</> : known(row.live) ? <>still {money(row.live)}</> : 'did not change'}
           </span>
         </li>
       ))}
@@ -355,7 +357,7 @@ function CheckList({ outcome, id, open }: { readonly outcome: JoinedOutcome; rea
   )
 }
 
-/** The result in the free end of a press row (`.send-unread`), where a timer may draw it without moving a press. */
+/** The result on a press row's own line (`.send-unread`), where a timer may draw it without moving a press. */
 export function MarkdownCheckEnd({ check }: { readonly check: ReturnType<typeof useMarkdownCheck> }) {
   const outcome = check.outcome
   const cards = useCards(outcome === null ? 0 : listedIn(outcome))
@@ -372,14 +374,14 @@ export function MarkdownCheckEnd({ check }: { readonly check: ReturnType<typeof 
   )
 }
 
-/** The classes a press row's free end takes while it holds the check's result. */
+/** The classes a press row's own line takes while it holds the check's result. */
 export function markdownCheckClass(outcome: JoinedOutcome | null): string {
   if (outcome === null) return 'send-unread'
   const moves = folds(outcome) ? ' send-moves' : ''
   return `send-unread${allTook(outcome) ? ' send-check-ok' : ''}${moves}`
 }
 
-/** The result on the read view's reserved line, where there is no free end. */
+/** The result on the read view's reserved line, where no press row holds it. */
 export function MarkdownCheckLine({ check }: { readonly check: ReturnType<typeof useMarkdownCheck> }) {
   const outcome = check.outcome
   const cards = useCards(outcome === null ? 0 : listedIn(outcome))

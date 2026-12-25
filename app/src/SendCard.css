@@ -22,29 +22,25 @@
   flex: 0 1 auto;
 }
 
-/* THE READ-FAILED LINE TAKES THE FREE END OF THE ACT ROW. Always mounted and empty until a read of the send status fails,
-   so its place and height are decided before any failure. The 18rem floor keeps that sentence to two lines. A price
-   change's result (`markdownResult.tsx`) shares the end with two presses and runs to three, so the end holds three
-   lines from the first paint and the row does not grow when a timer draws one. */
-.send-act .send-unread { flex: 1 1 18rem; min-width: 0; min-height: max(var(--bn-control-h-lg), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); display: flex; align-items: center; gap: var(--bn-2); }
+/* THE READ-FAILED LINE HAS ITS OWN ROW UNDER THE PRESS, at every width. It is always mounted and empty until a read of
+   the send status fails or a price change's check answers (`markdownResult.tsx`). Beside the press its words have too
+   little room, and the press's own reason would push it to another row and move the press (D313). */
+.send-act .send-unread { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: var(--bn-2); }
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
 .send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-snug); }
 .send-unread > .bn-btn { flex: none; }
-/* WHERE THE DOORS SIT BEHIND More, THE LINE HAS ITS OWN ROW whatever the press says: a bar still loading, with its
-   shorter words, is then the height of the loaded one (D313). */
-@container bn-page (max-width: 899px) {
-  .send-act .send-unread { flex-basis: 100%; }
-}
-/* THAT ROW'S ROOM IS GIVEN BACK SO THE FIRST CARD STAYS IN VIEW: the line is the small press high, which holds its
-   one line of words and Try Again, and the capped moves panel under it takes a thinner edge. */
+/* ONE HEIGHT, before the words arrive and after, so nothing under the line moves: three lines, which the longest result
+   takes at 820 when it names a long card. */
 @media (min-width: 640px) {
+  .send-act .send-unread { height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
+  /* The capped moves panel under it takes a thinner edge, so the first card stays in view. */
   @container bn-page (max-width: 899px) {
-    .send-act .send-unread { min-height: var(--bn-control-h-sm); }
     .send-live-moves.bn-notice-compact { padding-block: var(--bn-1); }
   }
 }
-/* A phone's bar is fixed to the bottom, so there the empty box takes no room. */
+/* A phone's bar is fixed to the bottom, so there the empty box takes no room, and the words take what they need. */
 @media (max-width: 639px) {
+  .send-act .send-unread { min-height: max(var(--bn-control-h-lg), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
   .send-act .send-unread:empty { display: none; }
 }
 
@@ -347,7 +343,7 @@
 .send-owed .send-names .bn-notice-said { grid-column: 1 / -1; grid-row: auto; justify-self: start; padding-left: 0; }
 .send-owed .send-names .bn-notice-said-body { position: static; margin-top: var(--bn-1); box-shadow: inset 0 0 0 1px var(--bn-line); }
 /* THE CHECK'S RESULT IN A PRESS ROW (`markdownResult.tsx`): its card list floats, and a result with nothing to act on is not a warning. */
-.send-unread.send-moves .send-names { left: 0; right: 0; }
+.send-unread.send-moves .send-names { right: auto; width: min(36rem, 100%); }
 .send-unread.send-check-ok > .bn-icon { color: var(--bn-ok); }
 .send-unread > .bn-icon-btn { flex: none; }
 .send-moves .send-names .send-more { display: block; color: var(--bn-ink); }
