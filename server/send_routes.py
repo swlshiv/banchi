@@ -496,9 +496,9 @@ class Reading:
         self.buried: Callable[[], List[dict]] = functools.cache(store.buried)
 
     @functools.cached_property
-    def owed(self) -> Dict[str, int]:
-        """SKU -> the copies open orders still owe (`Ledger.open_quantities`)."""
-        return self.store.ledger.open_quantities()
+    def open_owed(self) -> Dict[str, List[Tuple[Optional[str], int]]]:
+        """SKU -> (when placed, copies owed) for each open order that owes it (`Ledger.open_owed`)."""
+        return self.store.ledger.open_owed()
 
     @functools.cached_property
     def synced(self) -> Optional[datetime]:
@@ -576,10 +576,12 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     `_hold_removed` writes `removed` to the listing. None when it cannot judge, and the stored
     figures stand. The shipped copies are still named then (`_shipped_unjudged`).
 
-    outstanding = min(sent and still on the shelf, shelf unsold) - open-order copies -
-    shipped copies with no pull, and gap = max(0, outstanding - live now), per SKU across every
-    receipt that still counts copies out (`_kept`: a failed one counts none, and a taken-back one
-    counts the copies it kept). A SHIPPED ORDER PLACED SINCE THE OLDEST PRESS IS A SALE TOO
+    outstanding = min(sent and still on the shelf - open-order copies placed since the oldest
+    press, shelf unsold - every open-order copy) - shipped copies with no pull, and
+    gap = max(0, outstanding - live now), per SKU across every receipt that still counts copies out
+    (`_kept`: a failed one counts none, and a taken-back one counts the copies it kept). An open
+    order placed before that press never had its copy sent, so it takes from the shelf alone. A
+    SHIPPED ORDER PLACED SINCE THE OLDEST PRESS IS A SALE TOO
     (`Ledger.shipped_unpulled`), though no card was marked. A card marked sold by hand
     is one of those copies, so one sale is taken off once. THE GAP SPLITS (R-S4):
     `missing = min(gap, never_seen)`, where never_seen is the copies no check credited
@@ -636,7 +638,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     oldest_stamp, oldest = min(parts, key=lambda item: _press_order(*item))
     # SALES SINCE THE OLDEST COUNTED-OUT PRESS, not every sale ever: a copy sold before it is
     # already out of the baseline, and taking it off again would hide a send that did not land.
-    sold = _sold_since(oldest, sku, inventory, reading.buried)
+    sold = _sold_since(oldest, sku, reading.store, reading.buried)
     # COPIES A TAKE-OFF REMOVED (settled, or still outstanding; a lapsed one never landed) are
     # off TCGplayer by the owner's hand, not missing.
     since = _press_order(oldest_stamp, oldest)
@@ -654,10 +656,15 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
         if not other.get("failure") and _press_order(name, other) >= since
     )
     out_there = max(0, int(_baseline(oldest).get(sku, 0)) + sum(sent.values()) - sold - taken - unheld)
-    outstanding = min(out_there, len(inventory.copies_on_hand(sku))) - reading.owed.get(sku, 0)
+    pressed = _pressed_at(oldest_stamp, oldest)
+    # AN ORDER PLACED BEFORE THE PRESS LEFT ITS COPY OUT OF THE SEND, so that copy comes off the
+    # shelf alone. Only an order placed since, or with no readable time, can have bought a sent one.
+    owed = reading.open_owed.get(sku, [])
+    owed_since = sum(n for placed, n in owed if (store_clock.latest_moment(placed) or pressed) >= pressed)
+    outstanding = min(out_there - owed_since, len(inventory.copies_on_hand(sku)) - sum(n for _, n in owed))
     # EVERY SUCH COPY, SHORT OR NOT: the card says how many were sold and shipped, and that count must
     # not turn on whether this card can be judged (`_shipped_unjudged`) or on what TCGplayer shows.
-    shipped = reading.shipped_unpulled(sku, _pressed_at(oldest_stamp, oldest))
+    shipped = reading.shipped_unpulled(sku, pressed)
     gap = max(0, outstanding - sum(count for _, count in shipped) - live)
     # THE LEDGER IS THE PROOF OF "SEEN LIVE" (D273 R-S4): a copy a check credited was live once. A gap
     # beyond the copies never credited is the owner's hand removal: held, never missing.
@@ -3114,17 +3121,20 @@ def _sent_moment(record: dict) -> Optional[datetime]:
     return exact if exact.replace(microsecond=0) == at.replace(microsecond=0) else at
 
 
-def _sold_since(record: dict, sku: str, inventory, buried: Callable[[], List[dict]]) -> int:
+def _sold_since(record: dict, sku: str, store, buried: Callable[[], List[dict]]) -> int:
     """Copies of `sku` sold since this send, which the live figure no longer shows.
 
     EACH SALE IS COUNTED BY ITS OWN TIME (`_sales`), never as a difference of two totals: an
     earlier sale undone, or a box of sold cards deleted, would cancel a later real sale. A sale
-    with no readable time counts.
+    with no readable time counts. A card pulled for an order placed before the send does not: the
+    live figure had already dropped for it when the send was pressed (`Ledger.pulled_before`).
     """
     started = _sent_moment(record)
     if started is None:
         return 0
-    return sum(1 for _, at in _sales(inventory, buried, sku) if (at or started) >= started)
+    sold = [capture_id for capture_id, at in _sales(store.inventory, buried, sku) if (at or started) >= started]
+    left_out = store.ledger.pulled_before(sku, started) if any(sold) else set()
+    return sum(1 for capture_id in sold if str(capture_id) not in left_out)
 
 
 def _sold_cards(
@@ -3274,7 +3284,7 @@ def _credits(
         anchor = min(group, key=lambda stamp: ranks[stamp])
         record = by_stamp[anchor]
         before = int(_baseline(record).get(sku, 0))
-        rise = live_now.get(sku, 0) - before + _sold_since(record, sku, read_store().inventory, buried)
+        rise = live_now.get(sku, 0) - before + _sold_since(record, sku, read_store(), buried)
         left = rise - sum(
             _credited(by_stamp[stamp], sku, sent_by[stamp][sku])
             for stamp in group

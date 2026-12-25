@@ -1677,19 +1677,38 @@ class Ledger:
         box does not yet show (`server/send_routes._sku_snapshot` subtracts them from the shelf).
         A terminal status owes nothing here (`shipped_unpulled` reads the shipped ones), a
         stood-down line owes nothing, and a pulled copy is already sold (`outstanding` counts it
-        off), so no copy is counted twice.
+        off), so no copy is counted twice."""
+        return {sku: sum(count for _, count in rows) for sku, rows in self.open_owed().items()}
+
+    def open_owed(self) -> Dict[str, List[Tuple[Optional[str], int]]]:
+        """SKU -> (when placed, copies still owed) for each open order of `open_quantities`.
 
         ONE PASS OVER THE ORDERS FOR EVERY SKU: a caller that judges many SKUs asks once."""
         # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each open order costs a statement.
         list(self.fulfilment)
-        owed: Dict[str, int] = {}
+        owed: Dict[str, List[Tuple[Optional[str], int]]] = {}
         for key, record in self.orders.items():
             if is_terminal_status(record.status):
                 continue
             for sku in {str(line.sku).strip() for line in record.lines}:
                 if not self.recorded(key, sku).closed:
-                    owed[sku] = owed.get(sku, 0) + self.outstanding(key, sku)
+                    owed.setdefault(sku, []).append((record.placed_at, self.outstanding(key, sku)))
         return owed
+
+    def pulled_before(self, sku: Any, since: datetime) -> Set[str]:
+        """The capture id of each card of `sku` pulled for an order, not canceled, surely placed
+        before `since`. TCGplayer's figure had already dropped for such a sale by `since`."""
+        wanted = str(sku).strip()
+        list(self.fulfilment)
+        out: Set[str] = set()
+        for key, record in self.orders.items():
+            copies = self.recorded(key, wanted).copies
+            if not copies or is_canceled_status(record.status):
+                continue
+            latest = clock.latest_moment(record.placed_at)
+            if latest is not None and latest < since:
+                out.update(str(copy) for copy in copies)
+        return out
 
     def shipped_unpulled(
         self, sku: Any, since: datetime, sold: Sequence[Tuple[Optional[str], datetime]] = ()
