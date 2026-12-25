@@ -1890,7 +1890,8 @@ def check_move_again_after_a_committed_move(checks: Checks) -> None:
             said = None
         except capture_server.BadRequest as caught:
             said = (caught.code, caught.data, str(caught))
-        left = {"how": "moved", "box": 7, "index": 1, "cid": mover.cid, "name": mover.name}
+        # The capture above holds 7/1, so the moved copy lands at 7/2.
+        left = {"how": "moved", "box": 7, "index": 2, "cid": mover.cid, "name": mover.name}
         checks.equal(
             said and said[:2],
             ("card_moved", {"left": left}),

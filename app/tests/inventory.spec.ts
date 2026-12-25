@@ -4185,8 +4185,9 @@ test('the box panel draws its census as bn-stat figures, not the old dotted line
 })
 
 for (const reading of [
-  /* Past the recent bound the line names what is that old: a bare "115 days" under Listing-held says nothing. */
-  { at: '2026-05-28T12:00:00Z', age: 'far past recent', said: /^(?!.*recent)(?=.*\b(read|reading|checked|seen)\b).*\b115 days\b/i },
+  /* Past the recent bound the line names what is that old: a bare "115 days" under Listing-held says nothing. The
+     age is the oldest reading in the whole store, so it is said as that and never as when this box was read. */
+  { at: '2026-05-28T12:00:00Z', age: 'far past recent', said: /^(?!.*recent)(?=.*\boldest\b).*\b115 days\b/i },
   { at: '2026-09-20T07:00:00Z', age: 'five hours old', said: /^Recent, 5 hours$/ },
 ]) {
   test(`the box sheet says a listing reading that is ${reading.age} by its age`, async ({ page }) => {
@@ -7042,19 +7043,22 @@ for (const [press, code, how] of [
 }
 
 for (const gone of [
-  { what: 'a sold card', how: 'sold', name: 'Inteleon', says: 'It is sold.', leads: /Box 2, Section 2, Card / },
-  { what: 'a sold card with no name', how: 'sold', name: null, says: 'It is sold.', leads: /Box 2, Section 2, Card / },
-  { what: 'a card that already moved', how: 'moved', name: 'Inteleon', says: 'It has already moved. Show the card to see where it is.', leads: /^Box 7, Section 1, Card 41$/ },
+  { what: 'a sold card', how: 'sold', name: 'Inteleon', says: 'It is sold.', leads: /Box 2, Section 2, Card /, cid: '', alone: false },
+  { what: 'a sold card with no name', how: 'sold', name: null, says: 'It is sold.', leads: /Box 2, Section 2, Card /, cid: '', alone: false },
+  { what: 'a card that already moved', how: 'moved', name: 'Inteleon', says: 'It has already moved. Show the card to see where it is.', leads: /^Box 7, Section 1, Card 41$/, cid: 'inteleon-cid', alone: false },
+  /* The hand pick is that one card, so nothing is left in it. */
+  { what: 'the only card picked', how: 'sold', name: 'Inteleon', says: 'It is sold.', leads: /Box 2, Section 2, Card /, cid: '', alone: true },
 ] as const) {
   test(`the box sheet’s Move refused for ${gone.what} names it and leads there`, async ({ page }) => {
-    const { cards } = await openAimed(page)
+    /* A moved card is named at its new place, so only its cid finds it in the pick. */
+    const { cards } = await openAimed(page, gone.cid === '' ? {} : { '2/6': inteleon({ index: 6, at: 4, section: 2, sectionStart: 4, sectionEnd: 5, cid: gone.cid }) })
     await page.route(/\/inventory\/2\/move$/, async (route) => {
       const moved = gone.how === 'moved'
       cards['2/6'] = moved
         ? ({ ...inteleon({ index: 6, at: 4, state: 'moved', section: 2, sectionStart: 4, sectionEnd: 5 }), moved_to: '7/41' } as Cards[string])
         : card({ index: 6, at: 4, state: 'sold', name: 'Inteleon', sku: '8937373', section: 2, sectionStart: 4, sectionEnd: 5 })
-      if (moved) cards['7/41'] = inteleon(IN_SPARES)
-      const left = { how: gone.how, box: moved ? 7 : 2, index: moved ? 41 : 6, cid: '', name: gone.name }
+      if (moved) cards['7/41'] = inteleon({ ...IN_SPARES, cid: gone.cid })
+      const left = { how: gone.how, box: moved ? 7 : 2, index: moved ? 41 : 6, cid: gone.cid, name: gone.name }
       await route.fulfill({
         status: 409,
         json: { error: { code: `card_${gone.how}`, message: 'The server’s own words.', data: { left } } },
@@ -7062,19 +7066,20 @@ for (const gone of [
     })
     await openBoxOps(page)
     await page.getByRole('button', { name: /^Move,/ }).click()
-    /* A hand pick of two cards: the first, and Inteleon, which is the one that has left. */
+    /* A hand pick of Inteleon, which is the one that has left, and beside it the first card unless it is alone. */
     await page.locator('.bn-set-picker').getByRole('button', { name: 'Some cards' }).click()
     await page.locator('.bn-set-picker').getByRole('button', { name: 'None' }).click()
     const picks = page.locator('.bn-set-picker-card')
     const kept = (await picks.nth(0).innerText()).trim()
-    await picks.nth(0).locator('input').check()
+    if (!gone.alone) await picks.nth(0).locator('input').check()
     await picks.nth(3).locator('input').check()
     await page.locator('.bn-field .bn-pick').click()
     await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
     await page.locator('.bn-section-pick-item').click()
     await page.locator('.boxops-sheet').getByRole('button', { name: 'Move', exact: true }).click()
 
-    const told = standingToasts(page).filter({ hasText: `because of ${gone.name ?? 'a card with no name'}.` })
+    const title = gone.alone ? `This press did not move ${gone.name}.` : `because of ${gone.name ?? 'a card with no name'}.`
+    const told = standingToasts(page).filter({ hasText: title })
     await expect(told, 'the refusal does not say what happened to the card').toContainText(gone.says)
     await told.getByRole('button', { name: 'Show Card' }).click()
     await expect(currentIdentity(page), 'Show Card did not land on the card').toHaveAttribute('aria-label', gone.leads)
@@ -7089,9 +7094,14 @@ for (const gone of [
     if (await moveRow.isVisible()) await moveRow.click()
     await expect(sheet.locator('.bn-field .bn-pick-value'), 'the destination box is lost').toHaveText('ME01 spares')
     await expect(sheet.locator('.bn-section-pick-item input:checked, .bn-section-pick-item[aria-checked="true"], .bn-section-pick-item[aria-pressed="true"]'), 'the section pick is lost').toHaveCount(1)
+    if (gone.alone) {
+      await expect(sheet, 'an empty pick is not said').toContainText('No card is picked.')
+      await expect(sheet, 'an empty pick is said as the whole box').not.toContainText('Moves all')
+      return
+    }
     await expect(sheet.locator('.bn-set-picker-card').filter({ hasText: kept }).locator('input'), 'the hand pick is lost').toBeChecked()
-    const ticked = await sheet.locator('.bn-set-picker-card input:checked').count()
-    expect(ticked, 'the pick grew back to the whole box').toBeLessThanOrEqual(2)
+    /* The card that left is out of the pick: kept there, unseen, it would refuse every next press. */
+    await expect(sheet, 'the pick is not the one card that stayed').toContainText('Moves the 1 selected card.')
   })
 }
 
