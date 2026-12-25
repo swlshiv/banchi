@@ -424,7 +424,11 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 .orders-walk-press:hover { background: var(--bn-hover); }
 .orders-walk-press[aria-current='true'] { background: var(--bn-accent-tint); }
-.orders-walk-slot { grid-area: slot; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
+.orders-walk-slot { grid-area: slot; display: grid; justify-items: start; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
+/* The slot keeps the room of the numbers it was first drawn with (`data-room`), so a sale does not change the row. */
+.orders-walk-slot > span,
+.orders-walk-slot::after { grid-area: 1 / 1; }
+.orders-walk-slot::after { content: attr(data-room); visibility: hidden; }
 /* "(either)": more candidate copies stand here than this take wants (D212, review finding 2).
    Quiet and unweighted on purpose — it names a fact about the copies, not a second number. */
 .orders-walk-slot-either { font-weight: 400; font-variant-numeric: normal; color: var(--bn-ink-3); }
@@ -453,8 +457,15 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-pick-reserve { visibility: hidden; pointer-events: none; }
 .orders-pick-reserve > .bn-pill::before { content: attr(data-text); }
 .orders-walk-for { grid-area: for; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Which condition, where the walk holds two of one card: under the name. */
+.orders-walk-condition { grid-column: 2 / -1; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+/* The share of the pick that is for shipped orders, last in the row, under the pick figure. A row with none keeps the
+   line unseen, so a share that comes or goes moves nothing (D313). */
+.orders-walk-shipped { grid-column: 1 / -1; justify-self: end; font-size: var(--bn-fs-sm); font-weight: 600; color: var(--bn-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orders-walk-shipped.is-held { visibility: hidden; }
 .orders-walk-line.is-done .orders-walk-name,
-.orders-walk-line.is-done .orders-walk-slot { color: var(--bn-ink-3); text-decoration: line-through; }
+.orders-walk-line.is-done .orders-walk-slot { color: var(--bn-ink-3); }
+.orders-walk-line.is-done .orders-walk-name { text-decoration: line-through; }
 .orders-walk-line.is-done .orders-walk-pick { color: var(--bn-ok); }
 .orders-walk-empty { padding: var(--bn-3); font-size: var(--bn-fs-md); }
 
@@ -1313,6 +1324,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
     padding: var(--bn-1) var(--bn-2);
   }
   .orders-walk-name { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+  .orders-walk-condition { grid-column: 1 / -1; }
   .orders-walk-slot { font-size: var(--bn-fs-sm); }
   /* CENTERED, NOT BASELINE: a Picked line's check icon would otherwise move the pick's baseline and grow the row (D313). */
   .orders-walk-pick { align-self: center; flex-wrap: nowrap; white-space: nowrap; min-width: 14ch; justify-content: flex-end; }
@@ -1328,7 +1340,8 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 .orders-strip-card { position: relative; display: block; padding: 0; border: 0; border-radius: var(--bn-r); background: none; transition: box-shadow var(--bn-t-fast) var(--bn-ease), opacity var(--bn-t-fast) var(--bn-ease); }
 .orders-strip-card .bn-thumb { display: block; }
 .orders-strip-card.is-current { box-shadow: 0 0 0 2px var(--bn-accent); }
-.orders-strip-card.is-done { opacity: var(--bn-disabled); }
+.orders-strip-card.is-done,
+.orders-strip-card.is-unneeded { opacity: var(--bn-disabled); }
 .orders-strip-count { position: absolute; right: var(--bn-1); bottom: var(--bn-1); display: inline-flex; align-items: center; gap: var(--bn-0-5); padding: 0 var(--bn-1); border-radius: var(--bn-r-xs); background: var(--bn-surface); font-size: var(--bn-fs-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
 .orders-strip-missing { flex: none; margin-inline-start: auto; }
 .orders-strip-missing.is-held { visibility: hidden; }

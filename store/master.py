@@ -212,6 +212,8 @@ RETIRE_REASONS = ("pulled", "damaged", "lost", "given_away", MASTER_SET)
 # shows an empty slot, through `Inventory.retire_empty_slot` alone. Not a `RETIRE_REASONS` member, because
 # that tuple is what a person may pick, what the retire route accepts and what `Inventory.retire` takes.
 EMPTY_SLOT = "empty_slot"
+# The history line of a photograph replaced in place (`server/capture_server.py` `do_reshoot` writes it).
+RESHOT = "reshot"
 
 PUSHED = "pushed"
 STAGED = "staged"
@@ -3188,7 +3190,8 @@ class Inventory:
         measured, so a wrong retirement is found from the store record alone."""
         if not self.can_retire_empty_slot(key):
             return False
-        return self._retire(key, EMPTY_SLOT, p99=p99, best_match=best_match, identify_run=identify_run)
+        card = self.cards[key]  # `cid` on the line: a position is reused, and a retirement taken back follows the card
+        return self._retire(key, EMPTY_SLOT, p99=p99, best_match=best_match, identify_run=identify_run, cid=card.cid)
 
     def _retire(self, key: str, reason: str, **evidence) -> bool:
         card = self.cards.get(key)

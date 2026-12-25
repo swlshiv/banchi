@@ -1,7 +1,7 @@
 // Protects: Every row of the Fulfillment constraints table in DESIGN.md holds on the Fulfiller's screen, measured from the rendered page.
 // Governs: D5, D10, D13, D93, D115, D136, D212, D218
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { sealEveryTest, settleAnimations } from './shell'
+import { sealEveryTest, settleAnimations, expectSizedPhoto, expectWholePhoto, expectWidePhoto } from './shell'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
 import { setViewport } from './phoneSwitch'
@@ -4643,7 +4643,12 @@ test('the search rows ask for the card crop', async ({ page }) => {
   for (const photo of await photos.all()) {
     await expect(photo).toHaveAttribute('src', /[?&]crop=card(&|$)/)
     await expect(photo).toHaveAttribute('loading', 'lazy')
+    await expectSizedPhoto(photo, 'a copy in the list')
   }
+  /* The layout draws one past 480 px only at a phone width, which `setViewport` skips while phone is off,
+   * so the picture's column is widened here, to a width that the words beside it cannot take back. */
+  await page.addStyleTag({ content: '.ff .card-locations-copy { grid-template-columns: 600px minmax(0, 1fr) !important; }' })
+  for (const photo of await photos.all()) await expectWidePhoto(photo, 'a copy drawn wide in the list')
 })
 
 test('the pull photo asks for the card crop and its zoom shows the whole photo', async ({ page }) => {
@@ -4654,6 +4659,13 @@ test('the pull photo asks for the card crop and its zoom shows the whole photo',
   const zoomed = page.locator('.ff-zoom-img')
   await expect(zoomed).toBeVisible()
   expect(await zoomed.getAttribute('src')).not.toContain('crop=')
+  await expectWholePhoto(zoomed, 'the full view on the Fulfiller page')
+  await zoomed.click()
+  await expect(zoomed).toHaveCount(0)
+  await expectSizedPhoto(view(page).locator('.fulfillment-photo'), 'the card he is pulling')
+  /* A tablet held upright draws his card far wider. */
+  await setViewport(page, { width: 820, height: 1180 })
+  await expectWidePhoto(view(page).locator('.fulfillment-photo'), 'the card he is pulling on an upright tablet')
 })
 
 test('every copy the search finds is its own card, with its own photo, place, bar and action', async ({

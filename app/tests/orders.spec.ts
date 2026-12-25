@@ -1353,10 +1353,10 @@ test('UN-6 — a sale changes nothing but its own row, at 390 (D313, the Opus re
     .toBe(true)
   /* SETTLED, NOT JUST LANDED: the pane's own Undo appears before the walk LIST'S count badge
      re-renders (two different consumers of the same `walk`), so waiting on Undo alone reads
-     `.browse-card` a beat before the list has caught up. `.bn-hidetoggle-count` reaching
-     "1" is the walk list's own proof that it has now re-rendered off the fresh `soldKeys` —
-     the real state D263 asks this row to sit through, not a fixed pause. */
-  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('1')
+     `.browse-card` a beat before the list has caught up. A done line in the walk list is its own
+     proof that it has re-rendered off the sale — the real state D263 asks this row to sit
+     through, not a fixed pause. The toggle counts the rows it hides, and a sale hides none. */
+  await expect(page.locator('.orders-walk-line.is-done')).toHaveCount(1)
 
   /* THE CARD DID NOT ADVANCE (the rebuilt fix): Volcanion is still what the pane shows, its own
      row now reading Undo. Tricksy Tentacles stays in the walk list (it was always the next
@@ -1446,13 +1446,16 @@ test('Hide picked folds at the PRESS, not the sale (owner ruling, 2026-09-27)', 
   // Sell Volcanion (the default landing card). The row must NOT fold at once (UN-6's own fix).
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.getByRole('button', { name: /^Undo/ }).first()).toBeVisible()
-  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('1')
+  await expect(page.locator('.orders-walk-line.is-done')).toHaveCount(1)
+  // The toggle counts the rows it hides, and the sale hid none.
+  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('0')
   await expect(page.locator('.orders-walk-line')).toHaveCount(2)
 
   // Toggle Hide picked off, then on: the ON press is what folds Volcanion's row, right now.
   const hideToggle = page.getByRole('button', { name: /^Picked/ })
   await hideToggle.click()
   await expect(page.locator('.orders-walk-line')).toHaveCount(2)
+  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('1')
   await hideToggle.click()
   await expect(page.locator('.orders-walk-line')).toHaveCount(1)
   await expect(page.locator('.orders-walk-line')).toHaveText(/Tricksy Tentacles/)
@@ -1461,7 +1464,9 @@ test('Hide picked folds at the PRESS, not the sale (owner ruling, 2026-09-27)', 
   await page.locator('.orders-walk-press', { hasText: 'Tricksy Tentacles' }).click()
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.getByRole('button', { name: /^Undo/ }).first()).toBeVisible()
-  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('2')
+  await expect(page.locator('.orders-walk-line.is-done')).toHaveCount(1)
+  // One row is still hidden: the one just picked stays drawn, so it is not counted.
+  await expect(page.locator('.orders-walk-tools .bn-hidetoggle-count')).toHaveText('1')
   await expect(page.locator('.orders-walk-line')).toHaveCount(1)
   await expect(page.locator('.orders-walk-line')).toHaveText(/Tricksy Tentacles/)
 })
@@ -1591,7 +1596,11 @@ test('U undoes the newest pull, on the Pull stage', async ({ page }) => {
     .poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length)
     .toBe(2)
   const pulls = wire.filter((one) => one.path.endsWith('/orders/pull'))
-  expect(pulls[1]?.body, 'the Undo names the sale it takes back').toEqual({ undo: true, targets: [{ box: 3, index: 21, cid: 'cap-a', state_at: '2026-09-20T10:00:01.000+00:00' }] })
+  expect(pulls[1]?.body, 'the undo names the sale it takes back, and asks for the place of the card coming back').toEqual({
+    undo: true,
+    targets: [{ box: 3, index: 21, cid: 'cap-a', state_at: '2026-09-20T10:00:01.000+00:00' }],
+    refresh: [{ box: 3, index: 21 }],
+  })
   await expect(page.locator('.bn-toast', { hasText: 'Pull undone' })).toBeVisible()
 })
 
@@ -4204,9 +4213,11 @@ function seededOrder(seed: {
   status: string
   placedAt: string
   reason: ResolvedLine['reason']
+  /* The card, where two orders want the same one. */
+  sku?: string
 }): { row: OrderRow; resolved: ResolvedOrder } {
   const key = `TCGplayer:${seed.number}`
-  const sku = `SKU-${seed.number}`
+  const sku = seed.sku ?? `SKU-${seed.number}`
   const theLine = line({
     order: seed.number,
     order_key: key,
@@ -4272,9 +4283,17 @@ test('no row is unreachable at the default: every buyer is reachable with no con
 })
 
 test('the default ordering puts a buyer whose copies are all in the boxes first, then the oldest order', async ({ page }) => {
-  await open(page, { orders: threeBuyerPayload() })
-  await expect(page.locator('.orders-index-row')).toHaveCount(3)
-  expect(await buyerOrder(page)).toEqual(['Alice', 'Bob', 'Carol'])
+  /* Dee has the two oldest orders, over one card with one copy: each line can be filled, and not both (D212). */
+  const dee = ['D0001', 'D0002'].map((number, at) => {
+    return seededOrder({ number, buyer: 'Dee', status: 'Ready to Ship', placedAt: `2026-08-0${at + 1}T00:00:00+00:00`, reason: 'resolved', sku: 'SKU-SHARED' })
+  })
+  const three = threeBuyerPayload()
+  await open(page, { orders: payloadOf([...three.orders, ...dee.map((one) => one.row)], [...three.resolution.orders, ...dee.map((one) => one.resolved)]) })
+  await expect(page.locator('.orders-index-row')).toHaveCount(4)
+  await expect.soft(page.locator('.orders-index-number'), 'a buyer one copy short over two orders does not lead as ready').toHaveText(['Alice', 'Dee', 'Bob', 'Carol'], { timeout: 2000 })
+  await page.locator('.orders-index-row', { hasText: 'Dee' }).click()
+  await expect(page.locator('.orders-panel-name'), 'control: the panel is Dee\u2019s').toHaveText('Dee')
+  await expect(page.locator('.orders-panel-facts .bn-pill'), 'her pill does not say Ready').toHaveText('Partly picked')
 })
 
 /* THE OLDEST ORDER IS THE BUYER'S EARLIEST OPEN ONE (D296): who has waited longest. Ann holds an
@@ -5543,7 +5562,10 @@ test('a copy the walk sells drops off the On Hand figure at once, with no focus 
  * not have, and a short card says so in a few words rather than a sentence — "say what's
  * short but it's not intuitive to use so much verbiage." `wanted` is 3 across the walked
  * orders, ONE copy is on hand, so "of 3" would be the diagnosed lie (Rengar's own case). */
-test('a short card says "Pick 1" and "2 short", never a wrong "of 3"', async ({ page }) => {
+/** The plan's own shortage for a card three are owed of and one is in the boxes. */
+const twoShortOf = (key: string, number: string): WalkPlanShort => ({ sku: SKU, name: 'Volcanion', wanted: 3, on_hand: 1, short: 2, for: [{ key, number, buyer: 'Ada Lovelace', owed: 3 }] })
+
+test('a short card says "Pick 1" and "2 Short", never a wrong "of 3"', async ({ page }) => {
   const owing = order({
     wanted: 3,
     recorded: 0,
@@ -5569,18 +5591,18 @@ test('a short card says "Pick 1" and "2 short", never a wrong "of 3"', async ({ 
       [owing],
       [{ key: owing.key, number: owing.number, complete: false, outstanding: 3, lines: [line({ wanted: 3, owed: 3, outstanding: 0, on_hand: 1 })] }],
     ),
-    walkPlan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [{ key: owing.key, number: owing.number, buyer: 'Ada Lovelace', owed: 3 }] })] })]),
+    walkPlan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [{ key: owing.key, number: owing.number, buyer: 'Ada Lovelace', owed: 3 }] })] })], [twoShortOf(owing.key, owing.number)]),
   })
 
   const pane = page.locator('.browse-card')
   await expect(pane.locator('.orders-pick-chip')).toContainText('Pick 1')
   await expect(pane.locator('.orders-pick-chip')).not.toContainText('of 3')
-  await expect(pane.locator('.orders-pick-chip')).toContainText('2 short')
+  await expect(pane.locator('.orders-pick-chip')).toContainText('2 Short')
   /* THE SECOND ROUND'S FINDING 7 — REAL SPACING, NEVER A CONCATENATED "Pick 12 short". A
    *  Pill sitting right after "Pick 1" with no text node between them reads as one run of
    *  characters to the accessibility tree exactly as it does on screen; `toHaveText` (whole
    *  string, not `toContainText`'s substring) is what would catch the missing space. */
-  await expect(pane.locator('.orders-pick-chip')).toHaveText('Pick 1 2 short')
+  await expect(pane.locator('.orders-pick-chip')).toHaveText('Pick 1 2 Short')
 
   /* THE 390 HALF OF THIS CASE IS REMOVED, NOT ADAPTED (lane A3): it proved the walk-mode
    *  "thin" card row (`.orders-card-thin-meta` and siblings), which `WalkCardPane` drew and
@@ -5630,11 +5652,11 @@ test('a progress row with no closed_at key at all is read as open, never as stoo
   }
   await open(page, {
     orders: raw as unknown as OrdersPayload,
-    walkPlan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 3 }] })] })]),
+    walkPlan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 3 }] })] })], [twoShortOf(`TCGplayer:${ORDER_NUMBER}`, ORDER_NUMBER)]),
   })
 
   const pane = page.locator('.browse-card')
-  await expect(pane.locator('.orders-pick-chip')).toContainText('2 short')
+  await expect(pane.locator('.orders-pick-chip')).toContainText('2 Short')
 })
 
 /* THE REVIEW ROUND'S FINDING 3, THE REAL `pickOrderFor` DRIVEN THROUGH THE BROWSER — every
@@ -6039,7 +6061,10 @@ test('a sale does not re-sort the walk list, and this section leads', async ({ p
      and `after` differ for a reason this case is not naming. */
   await page.getByRole('button', { name: /^Picked/ }).click()
 
-  const before = await page.locator('.orders-walk-list .browse-secttitle, .orders-walk-list .orders-walk-name').allTextContents()
+  const order = page.locator('.orders-walk-list .browse-secttitle-head, .orders-walk-list .orders-walk-name')
+  const counts = page.locator('.orders-walk-list .browse-secttitle-count')
+  const before = await order.allTextContents()
+  await expect(counts, 'before the sale both sections say their count').toHaveCount(2)
 
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
   /* UN-6 REBUILD: the pane no longer advances itself. Wait for the sale to land (the row's
@@ -6050,8 +6075,8 @@ test('a sale does not re-sort the walk list, and this section leads', async ({ p
     .poll(async () => (await page.locator('.browse-card .browse-hero-name').textContent()) ?? '')
     .not.toBe('Volcanion')
 
-  const after = await page.locator('.orders-walk-list .browse-secttitle, .orders-walk-list .orders-walk-name').allTextContents()
-  expect(after).toEqual(before)
+  await expect(counts, 'the section with every copy sold says no count; the other keeps its own').toHaveCount(1)
+  expect(await order.allTextContents()).toEqual(before)
 })
 
 /* ---------------------------------------------------------------- the sidebar-review "Should" pass */
@@ -6135,6 +6160,9 @@ test('the walk folds every section at once, and Picked carries a count', async (
   await expect(hide).toContainText('0')
   await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(page.locator(CURRENT_PICK).getByRole('button', { name: /^Undo/ })).toBeVisible()
+  /* Hide picked is on: the sold row stays drawn, so the toggle hides none. Off, it says what a press would hide. */
+  await expect(hide).toContainText('0')
+  await hide.click()
   await expect(hide).toContainText('1')
 })
 
@@ -6507,8 +6535,9 @@ function historyPayload(): OrdersPayload {
     key: one.key,
     number: one.number,
     complete: false,
-    outstanding: owing[i]!,
-    lines: [line({ order: one.number, order_key: one.key, owed: owing[i]!, wanted: owing[i]! })],
+    outstanding: 0,
+    /* Every order wants the same card, and the boxes hold a copy for each of the 21 owed. */
+    lines: [line({ order: one.number, order_key: one.key, owed: owing[i]!, wanted: owing[i]!, on_hand: 21 })],
   }))
   return payloadOf([...openRows, ...doneRows], resolved)
 }
@@ -6671,6 +6700,8 @@ for (const { title, pulled, byHand, builtOn } of CANCELED_CASES) {
     await expect.soft(done.locator('.bn-icon'), 'a canceled order wears no tick').toHaveCount(0)
     await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
     await expect.soft(page.locator('.orders-panel .bn-pill'), 'the head pill says Canceled').toHaveText('Canceled')
+    const chip = page.locator('.orders-buyerchip-text')
+    await expect.soft(chip, 'the buyer chip names only the buyer: the banner says how it finished').toHaveText('Grace Hopper', { timeout: 2000 })
 
     await openManage(page, 'overview')
     const census = page.locator('.orders-manage-sheet .bn-set-census-cell', { hasText: 'Picked' })
@@ -7348,7 +7379,7 @@ test('the lightbox traps focus, closes on Escape, and gives focus back to the ph
 /* "FLAGGED" (was "Missing a copy", the owner's option c at the PR 2 integration): a real "Show" option,
  * every buyer whose product the store has never seen or holds sealed, whatever that buyer's state. Its count
  * is the rows it shows, it is drawn only while it has any, and each row under it says its own
- * flagged copies and orders (`orderBuyers.ts:groupMissing`, the rule Home's line sums). */
+ * flagged copies and orders (`app/src/orderBuyers.ts` `groupFacetCopies`). */
 test('the Show facet offers "Flagged" (a product never seen, or sealed), counts its buyers, and lists only them', async ({ page }) => {
   const alice = seededOrder({ number: 'A0001', buyer: 'Alice', status: 'Ready to Ship', placedAt: '2026-08-01T00:00:00+00:00', reason: 'resolved' })
   const bob = seededOrder({ number: 'B0002', buyer: 'Bob', status: 'Ready to Ship', placedAt: '2026-08-15T00:00:00+00:00', reason: 'sku_unseen' })
@@ -8160,7 +8191,15 @@ test('a remount with a sale in flight keeps it: the toast fires, its row reads S
   await stubStore(page)
   await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan() })
   const seen = await gatedPulls(page)
+  /* As the server answers: a copy whose sale has been written is in no later plan. Sales go one at a time, in press order. */
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    const sold = seen.asked.slice(0, seen.answered).filter((cid) => !seen.undoneIds.includes(cid))
+    const copies = threeCopyPlan().stops[0]!.takes[0]!.copies.filter((copy) => !sold.includes(copy.cid!))
+    const plan = walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: copies.length, copies })] })])
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(plan) })
+  })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
+  const rowOf = (index: number) => page.locator(`${CURRENT_PICK} [data-copy-key="3/${index}"]`)
   await expect(page.locator(`${CURRENT_PICK} .card-locations-sell[aria-keyshortcuts]`)).toHaveCount(3)
   await walkTakesKeys(page)
   await page.keyboard.press('1')
@@ -8173,18 +8212,18 @@ test('a remount with a sale in flight keeps it: the toast fires, its row reads S
   await page.locator('a.app-nav-link[href="#/shipping"]').click()
   await expect(page).toHaveURL(/#\/shipping/)
   await page.locator('a.app-nav-link[href="#/orders"]').click()
-  await expect(rows).toHaveCount(3)
+  await expect(rows, 'the walk that mounts next lists the two copies not yet written as sold').toHaveCount(2)
   await letNextWrite(seen)
   await expect.poll(() => seen.answered).toBe(2)
   /* cap-b is recorded, so cap-a's receipt has lost its Undo: only the newest receipt keeps one. */
   await expect(page.locator('.bn-toast-receipt button.bn-toast-action')).toHaveCount(1)
-  await expect(rows.nth(1).getByRole('button', { name: /^Undo/ })).toBeVisible()
-  await expect(rows.nth(0).getByRole('button', { name: /^Undo/ })).toHaveCount(0)
+  await expect(rowOf(22).getByRole('button', { name: /^Undo/ })).toBeVisible()
+  await expect(rowOf(23).getByRole('button', { name: /^Undo/ })).toHaveCount(0)
   await page.keyboard.press('u')
   await expect.poll(() => seen.undoneIds, 'U reversed the newest press, the one left in flight').toEqual(['cap-b'])
   await letNextWrite(seen)
-  await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
-  await expect(rows.nth(0).getByRole('button', { name: /^Undo/ })).toHaveCount(0)
+  await expect(rowOf(22).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
+  await expect(page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Undo/ }), 'U did not hand the older sale an Undo here').toHaveCount(0)
 })
 
 /* THE TOAST'S UNDO BEHIND A SALE. The toast's own Undo runs through the page's line, so it waits for the write in
@@ -9319,7 +9358,7 @@ test('a sale undone after the walk was left and reopened re-reads the rows the w
   await letNextWrite(seen)
   await expect.poll(() => seen.undone, 'control: the reversal went out').toBe(1)
   const sent = (seen.undoBodies[0] as { refresh?: { box: number; index: number }[] }).refresh ?? []
-  expect(sent.map((one) => one.index).sort(), 'the reversal names the rows the mounted walk draws').toEqual([22, 23, 24])
+  expect(sent.map((one) => one.index).sort(), 'the reversal names the rows the mounted walk draws, and the card that comes back').toEqual([21, 22, 23, 24])
   await letNextWrite(seen)
 })
 
