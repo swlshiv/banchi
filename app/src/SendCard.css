@@ -26,7 +26,7 @@
    It is always mounted and empty until a read of the send status fails or a price change's check answers
    (`markdownResult.tsx`). Its lines are set close, so three fit inside the press's height and a result that a timer
    draws moves nothing (D313). A longer one grows the row rather than spill over what is under it. */
-.send-act .send-unread { flex: 1 1 18rem; min-width: 0; min-height: var(--bn-control-h-lg); display: flex; align-items: center; gap: var(--bn-2); }
+.send-act .send-unread { flex: 1 1 100%; min-width: 0; height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); display: flex; align-items: center; gap: var(--bn-2); }
 .send-unread > .bn-icon { flex: none; color: var(--bn-warn); }
 .send-unread > .send-why { min-width: 0; line-height: var(--bn-lh-tight); }
 .send-unread > .bn-btn { flex: none; }

@@ -1932,6 +1932,7 @@ export function SendCard({
         >
           {label}
         </Button>
+        {incomplete ? <span className="send-why">Deal with your last send first.</span> : null}
         <span className="bn-sr" role="status">
           {doing}
         </span>

@@ -3259,7 +3259,7 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
       started.started === false && (skipped || death !== undefined) && (before === null || listings?.at === listingsWas)
     /* The listings step answers first, and for itself: neither a later step that failed nor a skip note another
        job left while this run worked drops the file it saved. A run that failed never hands back an earlier run's file. */
-    if (!unread && listings !== undefined && (now.state === 'done' || ours(listings.at, listingsWas))) {
+    if (!unread && listings !== undefined && (now.state === 'done' || !ours(listings.at, listingsWas))) {
       if (listings.ok && listings.fetched !== undefined) return { ok: true, fetched: listings.fetched } as LiveExportFetched
       throw liveReadFailure(listings.code, listings.message)
     }
@@ -3278,7 +3278,8 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
 
 /** The codes the live read makes up. No server sent them, so a screen draws such a failure with no
  *  "What the server said". */
-export const LIVE_READ_CODES: ReadonlySet<string> = new Set([
+export const LIVE_READ_CODES: ReadonlySet<string> = new Set<string>()
+export const TAKEN_OUT: ReadonlySet<string> = new Set([
   'refresh_skipped',
   'live_read_failed',
   'live_read_slow',
