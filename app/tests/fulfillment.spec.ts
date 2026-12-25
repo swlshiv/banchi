@@ -5111,8 +5111,10 @@ test('the screen when the photo is missing is his too', async ({ page }) => {
   await openList(page, [], { noPhoto: true })
   await (await cardRow(page, 'Charizard ex')).click()
 
-  // The photo is gone and the card is not, so the screen says where it still is.
-  await expect(view(page)).toContainText('The photo is missing. The card is still in the place shown here.')
+  // The photo did not load and the card is not gone, so the screen says where it still is.
+  await expect(view(page), 'the screen does not say the photo did not load').toContainText(/did not load/i)
+  await expect(view(page), 'a photo that did not load is called missing').not.toContainText(/missing/i)
+  await expect(view(page)).toContainText('The card is still in the place shown here.')
   await expect(view(page).locator('.fulfillment-photo')).toHaveCount(0)
   // D218: the seam is CSS now (`.ff-place-elem::before`), never part of `textContent`.
   await expect(view(page)).toContainText('Box 3Section 1Card 7')
@@ -5442,6 +5444,17 @@ test('every copy the search finds is its own card, with its own photo, place, ba
     const card = copyCard(page, place)
     await expect(card.locator('.card-locations-photo')).toHaveCount(1)
     await expect(card.getByRole('button', { name: 'Pull' })).toBeVisible()
+  }
+})
+
+test('a searched copy whose photo did not load says so, and never that it is missing', async ({ page }) => {
+  await openSearch(page, 'Eiscue', 2, [], { noPhoto: true })
+  for (const place of EISCUE) {
+    const card = copyCard(page, place)
+    await card.scrollIntoViewIfNeeded()
+    await expect(card, 'the copy does not say its photo did not load').toContainText(/did not load/i)
+    await expect(card, 'a photo that did not load is called missing').not.toContainText(/missing/i)
+    await expect(card.getByRole('button', { name: 'Pull' }), 'the copy can still be pulled').toBeVisible()
   }
 })
 

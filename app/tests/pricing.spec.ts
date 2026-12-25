@@ -252,6 +252,8 @@ async function open(
       box_name: string | null
       skus: number
       created_at?: string | null
+      /** The batch's cards still waiting in Review, on the run list. Default: none. */
+      queued?: number
     }[]
     /** Land with NO run selected, which is the only state the picker is drawn in. The default
      *  route carries `?run=` and goes straight to the table. */
@@ -373,6 +375,8 @@ async function open(
     ticks?: (body: Record<string, unknown>) => TickAnswer | Promise<TickAnswer>
     /** Fails `GET /pipeline/runs` with a 503 once this settles, so a case can draw the screen before the failure lands. */
     runsFailure?: Promise<unknown>
+    /** `GET /pipeline/runs` answers a 503 while this says true. */
+    runsDown?: () => boolean
     /** `GET /pricing` answers the save's own revision, `rev-2`, once a `PUT /pricing` is in the wire, as the server does.
      *  For a case that reads the revision a later press carries. */
     revisionFollowsSave?: boolean
@@ -914,7 +918,7 @@ async function open(
   })
 
   await page.route(/\/pipeline\/runs$/, async (route) => {
-    if (options.runsFailure !== undefined) {
+    if (options.runsFailure !== undefined || options.runsDown?.() === true) {
       await options.runsFailure
       return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The server said no.' } }) })
     }
@@ -937,7 +941,7 @@ async function open(
              state passes `runs: []`. */
           joined: true,
           collected: true,
-          counts: { skus: row.skus, cards_in: 3, queued_main: 0, queued_parked: 0 },
+          counts: { skus: row.skus, cards_in: 3, queued_main: ('queued' in row ? row.queued : 0) ?? 0, queued_parked: 0 },
           batch_ids: [],
           usage: {},
         })),
@@ -13227,6 +13231,28 @@ test('a batch list that could not be read stays said after a price saves', async
   await (await saved).finished()
   await twoFrames(page)
   await expect(slot, 'the save did not read the batches again, so the failure still stands').toContainText(said)
+})
+
+/* The warning that cards wait in Review comes off the batch list. A list that fails before the worklist lands must not
+   be wiped by that later good read. */
+const QUEUED_RUNS = [{ run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1, queued: 3 }]
+
+test('a batch list that failed ahead of the worklist is still said, and Try Again draws the Review warning', async ({ page }) => {
+  let down = true
+  const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
+  await open(page, { runs: QUEUED_RUNS, runsDown: () => down, pricingHold: listFailed })
+  await expect(field(page), 'precondition: the worklist landed after the batch list failed').toBeVisible()
+  const retry = page.locator('main.pricing').getByRole('button', { name: /try again/i })
+  await expect(retry, 'the failed batch list is wiped by the worklist, and the Review warning is lost in silence').toBeVisible()
+  down = false
+  await retry.click()
+  await expect(page.locator('main.pricing'), 'Try Again did not draw the Review warning').toContainText('3 cards wait in Review')
+})
+
+test('a batch list that answers draws the Review warning with no retry', async ({ page }) => {
+  await open(page, { runs: QUEUED_RUNS })
+  await expect(page.locator('main.pricing')).toContainText('3 cards wait in Review')
+  await expect(page.locator('main.pricing').getByRole('button', { name: /try again/i })).toHaveCount(0)
 })
 
 /* The server refuses a hold whose alert price is not a number only when a send reads it, and then every send of that card is refused. */
