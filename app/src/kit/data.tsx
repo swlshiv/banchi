@@ -90,7 +90,7 @@ export function Money({
 }
 
 /** `1,179` in Inter tabular figures. */
-function countText(value: number): string {
+export function countText(value: number): string {
   return Number.isFinite(value) ? Math.round(value).toLocaleString('en-US') : '—'
 }
 
@@ -424,8 +424,9 @@ export function CardLine({
 
 export type CardThumbSize = 'sm' | 'md' | 'lg'
 
-/** A card's photograph at one of three sizes, in a card-shaped frame. A card with no photograph,
- *  or one that will not load, draws THE ONE "no photo" state at every size. */
+/** A card's photograph at one of three sizes, in a card-shaped frame. A card with no photograph, or one
+ *  that did not load, draws an empty frame at every size. The words tell the two apart: an image error
+ *  gives no reason, so it never says there is no photograph. */
 export function CardThumb({
   src,
   alt,
@@ -469,14 +470,14 @@ export function CardThumb({
       className={['bn-thumb', `bn-thumb-${size}`, className ?? ''].filter(Boolean).join(' ')}
       data-missing={missing ? 'true' : undefined}
       role={missing ? 'img' : undefined}
-      aria-label={missing ? `${alt}: no photo` : undefined}
+      aria-label={missing ? `${alt}: ${shown === null ? 'no photo' : 'photo did not load'}` : undefined}
     >
       {missing ? (
         <>
           <Icon name="image" size={size === 'sm' ? 14 : size === 'md' ? 18 : 24} />
           {size === 'sm' ? null : (
             <span className="bn-thumb-none" aria-hidden="true">
-              No photo found
+              {shown === null ? 'No photo found' : 'Photo did not load'}
             </span>
           )}
         </>

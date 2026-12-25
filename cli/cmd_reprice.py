@@ -557,8 +557,8 @@ def _list(args, say) -> int:
 
     try:
         export = tcgcsv.read_export(path)
-    except tcgcsv.MalformedCsv as exc:
-        say(f"not a TCGplayer live export: {exc}")
+    except tcgcsv.UNREADABLE as exc:
+        say(f"Nothing was read from {path}. {exc}.")
         _report(args, say, "reprice_list", {"code": NOT_LIVE_EXPORT})
         return 1
     absent = [column for column in LIVE_COLUMNS if column not in export.header]
