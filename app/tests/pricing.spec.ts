@@ -3259,7 +3259,7 @@ for (const [kind, warning, said, folded] of [
   [
     'download',
     'staged',
-    ['Do not upload the file written at', 'If it still waits in TCGplayer’s Staged list, do not publish it there.'],
+    ['Do not upload the file written at', 'If TCGplayer still holds it unpublished, do not publish it there.'],
     'Do not upload or publish the file.',
   ],
 ] as const) {
