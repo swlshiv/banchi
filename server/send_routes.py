@@ -1561,6 +1561,10 @@ def do_send(payload: dict) -> dict:
     `runs` names the runs whose copies go (the worklist's own list). `download: true` stops
     after the write and records a receipt the screen names as "written, not confirmed".
     `split_threshold` is honoured on a download only: a send is one file.
+
+    `revision` is the digest of the typed prices the screen read. Prices saved since are prices that screen never showed,
+    so the press refuses `corpus_moved`: at once, before anything is read or written, and again where `emit` reads the
+    prices, before anything is sent. Absent means "did not read one", as `PUT /pricing` has it.
     """
     wanted = payload.get("runs")
     if not isinstance(wanted, list):
@@ -1590,8 +1594,37 @@ def do_send(payload: dict) -> dict:
         )
     directories = [pipeline_routes._open_run(str(name)) for name in wanted]
     with _press("listing"):
+        # BEFORE THE REFRESH, which can write the price file itself: its `revision` then moves under the screen's own send.
+        shown = _shown_prices(payload, "written" if download else "sent")
         refreshed = pipeline_routes.refresh_before_send([d.name for d in directories], progress=lambda *_: files.mark_activity())
-        return _send(payload, directories, download, refreshed)
+        return _send(payload, directories, download, refreshed, shown)
+
+
+def _shown_prices(payload: dict, step: str) -> Optional[str]:
+    """Refuse `corpus_moved` a press whose `revision` is not the price file's: the screen did not show what it would send.
+
+    Returns what that screen showed (`corpus.typed_digest`), which `emit` holds its own later read to, or None where
+    the press names no revision. One lock over both reads, so no save lands between them.
+    """
+    offered = payload.get("revision")
+    if not isinstance(offered, str) or not offered:
+        return None
+    with files.exclusive(files.inventory_dir()):
+        current = pipeline_routes._corpus_revision()
+        if current and offered != current:
+            raise _prices_moved(step)
+        try:
+            return corpus.typed_digest(corpus.Corpus.read())
+        except (OSError, ValueError):
+            return None  # `emit` refuses the press by name
+
+
+def _prices_moved(step: str) -> PipelineRefusal:
+    return PipelineRefusal(
+        HTTPStatus.CONFLICT,
+        "corpus_moved",
+        f"{pipeline_routes._MOVED_SINCE_READ} Nothing was {step}. Read the prices again, then press again.",
+    )
 
 
 def _named_prices(payload: dict) -> List[dict]:
@@ -1942,7 +1975,9 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
     return payload, moved, left_out
 
 
-def _send(payload: dict, directories: Sequence[Path], download: bool, refreshed: Optional[dict] = None) -> dict:
+def _send(
+    payload: dict, directories: Sequence[Path], download: bool, refreshed: Optional[dict] = None, shown: Optional[str] = None
+) -> dict:
     step = "written" if download else "sent"
     _refuse_unreadable_claim()
 
@@ -1998,7 +2033,7 @@ def _send(payload: dict, directories: Sequence[Path], download: bool, refreshed:
     # receipt naming them rather than a claim nobody can see.
     _write(directory, record)
     try:
-        answer = _write_and_send(payload, directories, download, record, live_path, live_before, offered)
+        answer = _write_and_send(payload, directories, download, record, live_path, live_before, offered, shown)
         # WHAT THE PRESS DID TO THE KEPT SUGGESTIONS, by key, each absent when none: `held` (left out, live and
         # held), `moved` (sent at the fresh price) and `left_out` (changed past `sendguard.drift_allowed`, or gone).
         # A SKU `emit` left out (its price already shown, no copy live, moved at TCGplayer) went at no fresh price.
@@ -2095,6 +2130,7 @@ def _write_and_send(
     live_path: Path,
     live_before: Dict[str, int],
     offered: bool,
+    shown: Optional[str] = None,
 ) -> dict:
     """Steps 3 on, once the receipt exists. Any exception here reaches `_settle`."""
     step = "written" if download else "sent"
@@ -2116,6 +2152,8 @@ def _write_and_send(
         encoding="utf-8",
     )
     argv += ["--reprice-live", str(named)]
+    if shown:
+        argv += ["--typed-prices", shown]
     # A TAKE-OFF STILL OUTSTANDING IS NOT SIZED AGAIN (D100): `emit` writes no second row for these.
     outstanding = _outstanding_takes()
     if outstanding:
@@ -2144,6 +2182,8 @@ def _write_and_send(
         # nothing.
         shutil.rmtree(directory, ignore_errors=True)
         pipeline_routes._refuse_lost_prices()  # by its own name, never "the file was not written"
+        if _json_line(console, "send_moved") is not None:
+            raise _prices_moved(step)
         # A PRESS WHOSE ONLY PRICES MOVED AT TCGPLAYER COUNTED NOTHING: `emit` left those cards out
         # (`live_moved`), so the refusal names them and carries them as data for the resend offer.
         moved_live = [

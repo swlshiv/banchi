@@ -598,7 +598,9 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
   gap: var(--bn-2);
   padding: var(--bn-4) 0 0;
 }
-.runs-quote-money {
+/* The second selector is the failed check's hidden copy: the figure's box without the figure's class. */
+.runs-quote-money,
+.runs-quote-money-space {
   font-family: var(--bn-font-display);
   font-size: clamp(44px, 7vw, 64px);
   font-weight: 800;
@@ -664,6 +666,14 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
 .runs-quote-held > [data-off] { visibility: hidden; }
 .runs-quote-fine { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); text-align: center; }
 .runs-quote-cache { align-self: center; text-align: center; }
+/* A FAILED CHECK HOLDS THE BOX OF AN ANSWERED ONE: the notice and an invisible copy of the answered
+   layout sit in one grid cell, so the dialog's head and foot stay put. The notice sits at the top and
+   takes no part in the cell's height, so opening what the server said grows it downward, then scrolls,
+   and moves nothing. */
+.runs-check-held { display: grid; position: relative; }
+.runs-check-held > * { grid-area: 1 / 1; min-width: 0; }
+.runs-check-held > .runs-check-failed { position: absolute; inset: var(--bn-4) 0 auto; max-height: calc(100% - var(--bn-4)); overflow-y: auto; }
+.runs-quote-sizer { display: flex; flex-direction: column; gap: var(--bn-4); visibility: hidden; }
 .runs-disclose {
   display: inline-flex;
   align-items: center;
@@ -792,6 +802,12 @@ button.runs-stage:hover { background: var(--bn-hover); color: var(--bn-ink); }
   margin: 0;
   color: var(--bn-ink-3);
 }
+/* The run picker is as wide as its widest row, past the kit's cap, so no row loses its card count or
+   time. Only the box name gives way. */
+.bn-pick.runs-run-pick { max-width: 100%; }
+.runs-run-row { display: flex; min-width: 0; }
+.runs-run-box { overflow: hidden; text-overflow: ellipsis; }
+.runs-run-facts { flex: none; }
 .runs-partial-said { margin: var(--bn-1) 0 0; }
 
 /* ---- the narrowing row, which applies on top of whichever start was chosen ---- */
