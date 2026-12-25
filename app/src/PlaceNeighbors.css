@@ -34,6 +34,7 @@
   height: 18px;
 }
 .nb-here svg { display: block; }
+.nb-here.is-gone { visibility: hidden; }
 /* Light theme: the brackets take the ink, as the lockup's do (chrome vanishes on a light panel). */
 :root:not([data-theme='dark']) .nb-here .logo-brackets path { stroke: var(--bn-ink); }
 /* One sheen across the card per card change. Opacity and transform only; the resting state is

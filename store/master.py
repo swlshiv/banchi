@@ -72,7 +72,7 @@ import hashlib
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from typing import (
-    TYPE_CHECKING, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union,
+    TYPE_CHECKING, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Union,
 )
 
 # `Skus` (`store/skus.py`) IS A TYPE-CHECKING-ONLY IMPORT, NEVER A RUNTIME ONE.
@@ -144,6 +144,9 @@ MOVED = "moved"
 # The event a whole box leaving the store writes. One home: `server/capture_server.py`,
 # `cli/resolve.py`, `cli/cmd_rescue.py` and `server/pipeline_routes.py` all read it.
 BOX_DELETED = "box_deleted"
+# The history line that keeps a departed card's record whole when its box is deleted (D134).
+# `Inventory.buried_sales` counts the sales on these lines.
+BURIED = "buried"
 
 # THE HISTORY EVENT A RECLAIMED PHOTOGRAPH WRITES (D89). An event and not a state: the card
 # stays `sold`, and what changed is that the bytes behind `photo` are gone. Not a member of
@@ -1307,10 +1310,6 @@ class Listing:
     # counts them as out. The live check (`server/send_routes._live_check`) writes it; the
     # absent key of a row written before this field reads as zero.
     held_copies: int = 0
-    # WHEN EACH SOLD COPY WHOSE CARD RECORD A BOX DELETE REMOVED HAD SOLD (D134). The sale
-    # still happened, so it counts against what was sent exactly as while the card stood.
-    # `Inventory.sale_stamps` reads these beside the sold cards.
-    buried_sales: List[Optional[str]] = field(default_factory=list)
 
     @classmethod
     def from_record(cls, record: dict) -> "Listing":
@@ -1801,6 +1800,15 @@ def _known(cls, record: dict) -> dict:
     return {k: v for k, v in record.items() if k in cls.__annotations__}
 
 
+def _sales_on(lines: Iterable[dict]) -> Dict[str, List[Tuple[Optional[str], Optional[str]]]]:
+    """SKU -> (capture id, when) for each sold copy a `buried` line among `lines` keeps."""
+    sales: Dict[str, List[Tuple[Optional[str], Optional[str]]]] = {}
+    for line in lines:
+        if line.get("event") == BURIED and line.get("state") == SOLD and line.get("sku"):
+            sales.setdefault(line["sku"], []).append((line.get("capture_id"), line.get("state_at")))
+    return sales
+
+
 @dataclass
 class Inventory:
     """The master record. Written through `store.session`, one transaction per session.
@@ -1842,6 +1850,12 @@ class Inventory:
     # so unlike `box_ids_issued` it travels one way only and `store/session.py` does not
     # write it back.
     photos_relocated: Optional[str] = None
+    # READS THE COMMITTED `buried` HISTORY LINES. `store/session.py` binds it to the database. A
+    # memory-backed inventory has none but the ones in its own `events`.
+    read_buried: Callable[[], Sequence[dict]] = field(default=tuple, repr=False, compare=False)
+    _committed_sales: Optional[Dict[str, List[Tuple[Optional[str], Optional[str]]]]] = field(
+        default=None, init=False, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         # A caller handing in a plain dict gets the same mapping the default gives.
@@ -3830,11 +3844,13 @@ class Inventory:
         before = list(entry.sections)
         layout = check_sections(sections)
         # THE NAMES RIDE THE DIVIDERS (D132). `section_names` is keyed by the index a divider
-        # sits at. A divider that stayed keeps its name. With the SAME NUMBER of dividers, one
-        # that is gone and one that is new between the same two that stayed are one divider
-        # nudged, and its name goes with it. Nothing else is paired: guessing would put a name
-        # on the wrong plastic. A dropped name is on the record, because the `resectioned` line
-        # below carries both layouts.
+        # sits at. With the SAME NUMBER of dividers the layout is read as the same dividers
+        # moved, and each keeps its name in order, also where one lands on another's old start.
+        # Where removing and adding dividers explains the change with fewer edits than moving
+        # them, a divider that stayed keeps its name, and one gone and one new between the same
+        # two that stayed are one divider nudged. With another number, only a divider that stayed
+        # keeps its name: guessing would put a name on the wrong plastic. A dropped name is on
+        # the record, because the `resectioned` line below carries both layouts.
         old_keys = [divider_key(at) for at in (check_sections(before) if before else [1])]
         new_keys = [divider_key(at) for at in (layout or [1])]
         stayed = set(old_keys) & set(new_keys)
@@ -3852,11 +3868,16 @@ class Inventory:
             return gaps
 
         if len(old_keys) == len(new_keys):
-            nudged = between(new_keys)
-            for gap, gone in between(old_keys).items():
-                for was, now_at in zip(gone, nudged.get(gap, [])):
-                    if held.get(was):
-                        names[now_at] = held[was]
+            moved = sum(was != now_at for was, now_at in zip(old_keys, new_keys))
+            # A removed divider and the one added for it are two edits.
+            if moved <= 2 * len(set(old_keys) - stayed):
+                names = {now_at: held[was] for was, now_at in zip(old_keys, new_keys) if held.get(was)}
+            else:
+                nudged = between(new_keys)
+                for gap, gone in between(old_keys).items():
+                    for was, now_at in zip(gone, nudged.get(gap, [])):
+                        if held.get(was):
+                            names[now_at] = held[was]
         entry.section_names = names
         entry.sections = list(layout)
         self._log(
@@ -4188,13 +4209,31 @@ class Inventory:
             return 0
         return sum(1 for at in self.sale_stamps(sku) if newer_stamp(as_of, at) is True)
 
+    def buried_sales(self) -> Mapping[str, Sequence[Tuple[Optional[str], Optional[str]]]]:
+        """SKU -> (capture id, when) for each sold copy whose card record a box delete removed.
+
+        THE ONE HOME of those sales is the `buried` history line (D134). Every box delete writes
+        one for each sold card, so a sale counts whenever its box was deleted, and whether or not
+        its SKU had a listing then. The capture id keeps an order's pull and its sale one copy."""
+        if self._committed_sales is None:
+            self._committed_sales = _sales_on(self.read_buried())
+        # `events` holds what this session has buried and not yet committed.
+        pending = _sales_on(self.events)
+        if not pending:
+            return self._committed_sales
+        skus = {*self._committed_sales, *pending}
+        return {sku: self._committed_sales.get(sku, []) + pending.get(sku, []) for sku in skus}
+
+    def sales(self, sku: str) -> List[Tuple[Optional[str], Optional[str]]]:
+        """(capture id, when) for each sold copy of this SKU: the sold cards, and `buried_sales`.
+        THE ONE COUNT of what has sold, so a delete cannot change a figure built on it."""
+        return [
+            (c.capture_id, c.state_at) for c in self.positions_for_sku(sku) if c.state == SOLD
+        ] + list(self.buried_sales().get(sku, ()))
+
     def sale_stamps(self, sku: str) -> List[Optional[str]]:
-        """When each sold copy of this SKU sold: the sold cards, and the sales a box delete
-        buried (`Listing.buried_sales`). THE ONE COUNT of what has sold, so a delete cannot
-        change a figure built on it."""
-        entry = self.listings.get(sku)
-        buried = list(entry.buried_sales) if entry is not None else []
-        return [c.state_at for c in self.positions_for_sku(sku) if c.state == SOLD] + buried
+        """When each sold copy of this SKU sold (`sales`)."""
+        return [at for _capture_id, at in self.sales(sku)]
 
     def listing_counts(self) -> Dict[str, int]:
         """Copies at each TCGplayer stage, summed across every SKU."""

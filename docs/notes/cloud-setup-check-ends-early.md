@@ -1,0 +1,1 @@
+- cloud-setup-check-ends-early: At the start of a cloud session a claude-settings hook printed "repo setup check: unknown, it did not finish (exit 143)". The setup itself was complete. Cause unread. The hook is claude-settings' own. Seen: 2026-12-25 x1
