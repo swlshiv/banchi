@@ -33,6 +33,7 @@ from decimal import Decimal
 from functools import partial
 from http import HTTPStatus
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, List, Optional, Tuple
 from unittest import mock
 from harness import t7_run_support
@@ -2871,8 +2872,8 @@ def check_master_take_off_mutants(checks: Checks) -> None:
             check_master_take_off, "UNTOUCHED",
         ),
         (
-            "settle: the take-off is taken off pushed twice", "listing.bump(master.PUSHED, -n)",
-            "listing.bump(master.PUSHED, -2 * n)", check_master_take_off,
+            "settle: the take-off is taken off pushed twice", "listing.unpush(n, None)",
+            "listing.unpush(2 * n, None)", check_master_take_off,
             "the live check settles the take-off, undo or no undo",
         ),
         (
@@ -2936,7 +2937,7 @@ def check_master_take_off_mutants(checks: Checks) -> None:
         module, function = send_routes, "_master_take_off"
         if "record.get" in anchor:
             function = "_outstanding_takes"
-        elif "listing.bump" in anchor:
+        elif "listing.unpush" in anchor:
             function = "_lower_takes"
         elif "card.retire_reason = None" in anchor:
             module, function = capture_server, "do_retire"
@@ -4745,8 +4746,8 @@ def check_bought_money_points(checks: Checks) -> None:
         moved = send_routes.do_take_back(stamp, {"confirm": True})["moved"]
         checks.equal((moved, _offered()), (2, 2), "TAKE BACK OF A SEND BOUGHT FROM SINCE: copies moved, then offered")
 
-    # AN ORDER OLDER THAN THE SEND THAT SYNCS AFTER IT. Its copy takes from the shelf alone, and all
-    # three sent copies are missing. One press brings all three back, and none shows again.
+    # AN ORDER OLDER THAN THE SEND THAT SYNCS AFTER IT. Its copy takes from the shelf alone, so two of
+    # the three sent copies are all that the shelf leaves. A second press brings back the third.
     with _case(checks, "bought, Take Back: an older order synced after the send"), send_portal() as portal, synced_home():
         stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 4)), {ARTICUNO_SKU: 0})
         _open_order(ARTICUNO_SKU, 1, "O-LATE-SYNC", _from_press(stamp, -86400))
@@ -4754,9 +4755,11 @@ def check_bought_money_points(checks: Checks) -> None:
         offered_back = _banner_send(stamp)["takeable"]
         moved = send_routes.do_take_back(stamp, {"confirm": True})["moved"]
         checks.equal(
-            (offered_back, moved, _banner_send(stamp)["takeable"], _offered()), (3, 3, 0, 2),
-            "ONE PRESS TAKES EVERY MISSING COPY: offered back, moved, still offered back, free to send",
+            (offered_back, moved, _banner_send(stamp)["takeable"], _offered()), (2, 2, 1, 1),
+            "NO PRESS OFFERS MORE THAN THE SHELF LEAVES: offered back, moved, still offered back, free to send",
         )
+        moved = send_routes.do_take_back(stamp, {"confirm": True})["moved"]
+        checks.equal((moved, _offered()), (1, 2), "THE SECOND PRESS BRINGS BACK THE REST: moved, free to send")
 
     # A DELETED BOX TAKES ITS PULLED CARD'S RECORD, NOT ITS SALE. The order is older than the send, so
     # its card takes nothing off the claim, before the box is deleted and after.
@@ -4775,6 +4778,30 @@ def check_bought_money_points(checks: Checks) -> None:
         checks.equal(_offered(), 0, "control: with the card pulled, no copy is free")
         capture_server.do_delete_box(3)
         checks.equal(_offered(), 0, "A BOX DELETE GIVES BACK NO COPY that the order took")
+
+    # THE SAME CARD, PULLED BEFORE THE SEND. Its sale is older than the send, so it stands for no later
+    # one: the listed copy sold by hand afterwards comes off the claim, its box deleted or not. Four cards
+    # are left, three listed, and one is free.
+    with _case(checks, "bought: a later hand sale after an older pulled card's box is deleted"), synced_home():
+        cards = _articuno_cards([1]) + [(4, index, "Articuno", "161", None) for index in range(1, 5)]
+        cards += [(5, 1, "Articuno", "161", None)]
+        run_dir, _ = _bought_seam(checks, cards, live={ARTICUNO_SKU: 1})
+        _open_order(ARTICUNO_SKU, 1, "O-OLD-PULL", _ORDERED_BEFORE)
+        with Store().write() as snapshot:  # a pull is recorded against the card's capture id
+            snapshot.inventory.cards[master.position_key(3, 1)].capture_id = "pulled-old"
+        capture_server.do_order_pull({
+            "source": "TCGplayer", "number": "O-OLD-PULL", "sku": ARTICUNO_SKU,
+            "targets": [{"box": 3, "index": 1, "cid": cid_at(3, 1)}],
+        })
+        _emit_said(run_dir, flags=("--cap", "4"))
+        checks.equal(
+            (_pushed_count(ARTICUNO_SKU), _offered()), (3, 1),
+            "control: three copies are sent beside the one live, and one is free",
+        )
+        capture_server.do_delete_box(3)
+        capture_server.do_mark_sold(5, 1, {"cid": cid_at(5, 1)})
+        capture_server.do_delete_box(5)
+        checks.equal(_offered(), 1, "A HAND SALE AFTER AN OLD PULL COMES OFF THE CLAIM: copies offered")
 
     _check_bought_claim_moves(checks)
 
@@ -4920,215 +4947,375 @@ def check_bought_rows_and_capture(checks: Checks) -> None:
 # ------------------------------------------------------------ the model of the shelf
 
 _MODEL_SKU = "1001"
-_MODEL_STEPS = 5
+_MODEL_STEPS = 4  # every order of up to four events, all of them
+_MODEL_OLD_STEPS = 5  # and up to five of the first eleven
 _MODEL_COPIES = 3
 _MODEL_OPEN, _MODEL_SHIPPED = "Pending", "Shipped - In Transit"
-_MODEL_EVENTS = (
+_MODEL_OLD_EVENTS = (
     "capture", "list outside", "send", "send one", "read", "order", "order, no time", "ship", "pull", "mark", "close",
+)
+_MODEL_EVENTS = _MODEL_OLD_EVENTS + (
+    "order two", "already shipped", "delete box", "lost", "remove", "take off", "check", "take back", "unhold",
+)
+#: A send that a check has seen, then up to three more events: `unhold` needs that many to be reached.
+_MODEL_SEEN = ("send", "check")
+_MODEL_SEEN_STEPS = len(_MODEL_SEEN) + 3
+#: (label, copies captured, events) for each fault that the random hunt found.
+_MODEL_ROWS = (
+    (
+        "a hand sale after Already Shipped is not that line's card", 2,
+        ("send", "read", "order", "already shipped", "mark", "check"),
+    ),
+    (
+        "an order with no readable time takes no hand mark from a line stood down", 2,
+        ("send", "read", "mark", "order, no time", "already shipped", "check"),
+    ),
+    (
+        "Take Back after a canceled line offers no more than the shelf leaves", 2,
+        ("send", "read", "order two", "close", "send", "lost", "check"),
+    ),
+    (
+        "Unhold takes no sent copy off the claim for a held copy that was never in it", 2,
+        ("list outside", "send", "remove", "lost", "check", "take back", "send", "unhold"),
+    ),
+    (
+        "Unhold frees the held copy after the first send's copy has sold", 2,
+        ("send one", "read", "mark", "send", "check", "remove", "check", "unhold", "read"),
+    ),
+    (
+        "a settled take-off frees its copy after the first send's copy has sold", 2,
+        ("send one", "read", "mark", "send", "read", "take off", "check"),
+    ),
 )
 #: Past every date a store holds, and never the real clock.
 _MODEL_START = datetime(2030, 1, 1, 0, 17, tzinfo=timezone.utc)
-
-
-class _ModelCards:
-    """The one read of the card table that the count makes."""
-
-    def __init__(self) -> None:
-        self.rows: dict = {}
-
-    def select(self, columns, sku=None):
-        return [(key, tuple(row.get(name) for name in columns)) for key, row in self.rows.items()]
+_MODEL_SENDS = Path("/model-sends")  # named, never made: every read and write of a receipt is the shelf's
 
 
 class _ModelOrder:
-    def __init__(self, number: str, placed_at) -> None:
-        self.number, self.placed_at, self.status = number, placed_at, _MODEL_OPEN
-        self.closed = self.pulled = self.marked = False
-
-    @property
-    def owes(self) -> bool:
-        return not (self.closed or self.pulled)
-
-
-def _model_record_send(entry, copies: int, send: str, live: int) -> None:
-    """The store's record of a send, by the writer the code under test has: a red run against older
-    code must fail on the model's asserts and not on the call."""
-    push = getattr(entry, "push", None)
-    if push is None:
-        entry.bump(master.PUSHED, copies)
-        return
-    for args in ((copies, send, live), (copies, send)):
-        try:
-            push(*args)
-            return
-        except TypeError:
-            continue
-    push(copies)
+    def __init__(self, number: str, placed_at, quantity: int) -> None:
+        self.number, self.placed_at, self.quantity, self.status = number, placed_at, quantity, _MODEL_OPEN
+        self.owed = quantity  # copies bought whose card is still in the box
+        self.marked = 0  # of them, those a hand mark took out
 
 
 class _ModelShelf:
+    """The store (`inventory`, `ledger`, `send_claims`) as the send routes read it, the receipts of
+    its sends, and beside them THE TRUTH: where each copy really is."""
+
     def __init__(self, captured: int) -> None:
         self.step = 0
-        self.cards = _ModelCards()
-        self.listings: dict = {}
+        self.inventory = master.Inventory()
         self.ledger = order_store.Ledger()
+        self.send_claims = SimpleNamespace(get=lambda _stamp: None, release=lambda *_a: None)
+        self.receipts: dict = {}
         self.orders: list = []
-        self.listed = 0  # the truth: copies live at TCGplayer
-        self.sent = 0  # the truth: copies in a file that no live read has seen live yet
+        self.cards_made = 0
+        self.listed = 0  # copies live at TCGplayer
+        self.sent = 0  # copies in a file that will show at the next read
+        self.lost = 0  # copies in a file that never reaches TCGplayer: free again
+        self.removed = 0  # copies the owner took down at TCGplayer by hand, not yet back on the list
+        self.canceled = 0  # copies whose order was canceled or refunded: free again
+        self.taking = 0  # copies a take-off removed that no check has settled
+        self.either = 0  # hand marks made while two lines owed: nothing says which line each was
         self.listed_outside = False  # the one copy listed by hand
-        self.unlisted_sale = False  # a copy left by hand while nothing was listed
-        self.closed_line = False  # a line was closed while its card was still in the box
         for _ in range(captured):
             self._capture()
 
+    def moment(self) -> datetime:
+        return _MODEL_START + timedelta(hours=self.step)
+
     def now(self) -> str:
-        return clock.iso(_MODEL_START + timedelta(hours=self.step))
+        return clock.iso(self.moment())
 
     # ------------------------------------------------------------------ the truth
 
     def boxed(self) -> list:
-        return [key for key, row in self.cards.rows.items() if row["state"] != master.SOLD]
+        return [key for key, card in self.inventory.cards.items() if card.state != master.SOLD]
 
-    def waiting(self) -> list:
-        """The orders whose card is still in the box."""
-        return [order for order in self.orders if order.owes and not order.marked]
+    def waiting(self) -> int:
+        """The copies bought whose card is still in the box."""
+        return sum(order.owed for order in self.orders)
 
-    def truth(self) -> int:
-        return max(0, len(self.boxed()) - self.listed - self.sent - len(self.waiting()))
+    def free(self) -> int:
+        return max(0, len(self.boxed()) - self.listed - self.sent - self.waiting())
 
     def holds(self) -> int:
-        return sum(
-            1 for order in self.orders
-            if order.placed_at is None
-            or (order.owes and order.marked and order.status == _MODEL_OPEN)
+        """The copies the offer may stay under the truth by. Each hold, and the event that ends it:
+        an order with NO READABLE TIME holds what it asks for (nothing ends it: D147); a hand mark
+        beside an OPEN order may or may not be its card (`ship` or `pull`); a hand mark made while
+        TWO LINES owed may be either's (the other line's `pull` or stand-down); a LOST copy and a
+        TAKE-OFF are still counted out until a `check` (then `take back`); a copy REMOVED by hand,
+        and each copy a check HOLDS as removed (R-S4), until `unhold`."""
+        undated = sum(order.quantity for order in self.orders if order.placed_at is None)
+        marked = sum(
+            order.marked for order in self.orders if order.placed_at is not None and order.status == _MODEL_OPEN
         )
+        entry = self.inventory.listings.get(_MODEL_SKU)
+        held = entry.held_copies if entry is not None else 0
+        return undated + marked + self.either + self.lost + max(self.removed, held) + self.taking
 
-    def zero_reading(self) -> bool:
-        entry = self.listings.get(_MODEL_SKU)
-        return entry is not None and entry.live == 0
+    def bound(self) -> int:
+        """The most Take Back may offer: the sent copies TCGplayer does not show and nobody has."""
+        return min(self.lost + self.removed + self.canceled, self.free())
 
     # ------------------------------------------------------------------ the code
 
     def offer(self) -> int:
-        bought = resolve.bought_copies(self, self.ledger, resolve.read_times(self, {})).get(_MODEL_SKU)
-        rows = [
-            resolve._SkuCardRow(
-                key,
-                *(row.get(name) for name in ("state", "box", "idx", "captured_at", "state_at", "run")),
-                *([row.get("capture_id")] if "capture_id" in resolve._SkuCardRow._fields else []),
-            )
-            for key, row in self.cards.rows.items()
-        ]
-        out, _live = resolve._out_for(self.listings.get(_MODEL_SKU), None, rows, bought)
+        """What Pricing offers, as the worklist asks it."""
+        rows = resolve._rows_for(self.inventory, [_MODEL_SKU])[_MODEL_SKU]
+        bought = resolve.bought_copies(
+            self.inventory, self.ledger, resolve.read_times(self.inventory, {}), [_MODEL_SKU], {_MODEL_SKU: rows}
+        ).get(_MODEL_SKU)
+        out, _live = resolve._out_for(
+            self.inventory.listings.get(_MODEL_SKU), None, rows,
+            self.inventory.buried_sales().get(_MODEL_SKU, ()), bought,
+        )
         return sendguard.unsent(out or 0, self.boxed(), 0 if bought is None else bought.copies)
+
+    def newest_first(self) -> list:
+        """The receipts as `send_routes._receipts` answers them: a copy of each, newest press first."""
+        found = [(stamp, self.read_receipt(stamp)) for stamp in self.receipts]
+        return sorted(found, key=lambda item: send_routes._press_order(*item), reverse=True)
+
+    def read_receipt(self, stamp: str) -> dict:
+        return {key: dict(value) if isinstance(value, dict) else value for key, value in self.receipts[stamp].items()}
+
+    def takeable(self) -> list:
+        """(stamp, copies) for each receipt that offers Take Back now, as the send card asks it."""
+        if not any(record["check"] for record in self.receipts.values()):
+            return []
+        reading = send_routes.Reading(self.newest_first(), self)
+        offers = [(stamp, send_routes._judge(stamp, record, reading).offer) for stamp, record in reading.receipts]
+        return [(stamp, offer[_MODEL_SKU]) for stamp, offer in offers if offer.get(_MODEL_SKU)]
+
+    def observe(self) -> None:
+        """A live export read now, as `reconcile --live` records it."""
+        if self.listed or self.inventory.listings.get(_MODEL_SKU) is not None:
+            entry = self.inventory.listing(_MODEL_SKU)
+            entry.observe_live(self.listed, self.now())
+            if self.listed:
+                entry.sight(self.now())
 
     # ------------------------------------------------------------------ the events
 
     def _capture(self) -> None:
-        number = len(self.cards.rows) + 1
-        self.cards.rows[f"3/{number}"] = {
-            "state": master.IDENTIFIED, "box": 3, "idx": number, "captured_at": self.now(),
-            "state_at": self.now(), "capture_id": f"copy-{number}",
+        self.cards_made += 1
+        number = self.cards_made
+        # ONE BOX A COPY, so a box of departed cards can be deleted while the others stand.
+        self.inventory.cards[master.position_key(number, 1)] = master.Card(
+            box=number, index=1, sku=_MODEL_SKU, state=master.IDENTIFIED, captured_at=self.now(),
+            state_at=self.now(), capture_id=f"copy-{number}",
+        )
+
+    def _receipt(self, copies: dict, taken: dict) -> dict:
+        live = {_MODEL_SKU: self.listed}
+        return {
+            "kind": send_routes.KIND_SEND, "phase": send_routes.PHASE_DONE, "at": self.now(),
+            "published_at": self.now(), "check_after": clock.iso(self.moment() + send_routes._lag()),
+            "copies": copies, "copies_total": sum(copies.values()), "taken_off": taken,
+            "live_before": live, "live_seen": live, "names": {_MODEL_SKU: "Card"},
+            "check": None, "checked_at": None, "taken_back_at": None, "failure": None,
         }
 
     def _ingest(self, order: _ModelOrder) -> None:
         self.ledger.ingest([order_store.OrderRecord(
             source="TCGplayer", number=order.number, status=order.status, placed_at=order.placed_at,
-            lines=[order_store.OrderLine(sku=_MODEL_SKU, quantity=1)],
+            lines=[order_store.OrderLine(sku=_MODEL_SKU, quantity=order.quantity)],
         )])
 
     def _leave(self, key: str, sold_at=None) -> None:
-        self.cards.rows[key].update(state=master.SOLD, state_at=self.now())
-        entry = self.listings.get(_MODEL_SKU)
+        self.inventory.set_state(key, master.SOLD)
+        entry = self.inventory.listings.get(_MODEL_SKU)
         if entry is not None:
             entry.sale(at=sold_at or self.now())
 
     def play(self, event: str) -> bool:
-        """Do one event. False where the shelf as it stands does not allow it."""
+        """Do one event, as the store and the server do it. False where the shelf does not allow it."""
         self.step += 1
-        entry = self.listings.get(_MODEL_SKU)
+        # AN ORDER SYNCS AS IT IS PLACED: the last complete sync is never older than a reading.
+        self.ledger.synced_at = clock.iso(self.moment() + timedelta(seconds=2))
+        entry = self.inventory.listings.get(_MODEL_SKU)
+        owing = [order for order in self.orders if order.owed]
         if event == "capture":
-            if len(self.cards.rows) >= _MODEL_COPIES:
+            if self.cards_made >= _MODEL_COPIES:
                 return False
             self._capture()
         elif event == "list outside":
             # One copy put up for sale by hand, before this Mac sends any, and read by the store.
-            if self.listed_outside or (entry is not None and entry.pushed) or self.truth() < 1:
+            if self.listed_outside or (entry is not None and entry.pushed) or self.free() < 1:
                 return False
             self.listed_outside = True
-            entry = self.listings.setdefault(_MODEL_SKU, master.Listing(sku=_MODEL_SKU))
+            self.inventory.listing(_MODEL_SKU)
             self.listed += 1
-            entry.observe_live(self.listed, self.now())
-            entry.sight(self.now())
+            self.observe()
         elif event in ("send", "send one"):
+            if self.taking:  # a card with a take-off on its way is not sent
+                return False
+            self.listed, self.sent = self.listed + self.sent, 0  # past the last publish's wait, so it shows
+            self.observe()  # the press reads what is live first
             offered = self.offer()
             if offered < (1 if event == "send" else 2):
                 return False
             copies = offered if event == "send" else 1
-            entry = self.listings.setdefault(_MODEL_SKU, master.Listing(sku=_MODEL_SKU))
-            _model_record_send(entry, copies, f"send-{self.step}", self.listed)
+            stamp = f"send-{self.step:02d}"
+            self.inventory.listing(_MODEL_SKU).push(copies, stamp, self.listed)
+            self.receipts[stamp] = self._receipt({_MODEL_SKU: copies}, {})
             self.sent += copies
         elif event == "read":
             if entry is None:
                 return False
             self.listed, self.sent = self.listed + self.sent, 0
-            entry.observe_live(self.listed, self.now())
-            if self.listed:
-                entry.sight(self.now())
-        elif event in ("order", "order, no time"):
-            if self.listed < 1 or len(self.boxed()) <= len(self.waiting()):
+            self.observe()
+        elif event == "lost":
+            if not self.sent:
                 return False
-            self.listed -= 1
-            order = _ModelOrder(f"O-{len(self.orders) + 1}", self.now() if event == "order" else None)
+            self.sent, self.lost = self.sent - 1, self.lost + 1
+        elif event == "remove":
+            if not self.listed or self.taking:
+                return False
+            self.listed, self.removed = self.listed - 1, self.removed + 1
+        elif event == "take off":
+            if not self.listed or self.sent or self.taking:
+                return False
+            self.observe()
+            self.receipts[f"take-{self.step:02d}"] = self._receipt({}, {_MODEL_SKU: 1})
+            self.listed, self.taking = self.listed - 1, 1
+        elif event == "check":
+            # The live check past every wait: each copy that will show has shown.
+            if not self.receipts:
+                return False
+            self.listed, self.sent = self.listed + self.sent, 0
+            send_routes.do_live_check({"force": True})
+            self.taking = 0
+        elif event == "take back":
+            offers = self.takeable()
+            if not offers:
+                return False
+            back = send_routes.do_take_back(offers[0][0], {"confirm": True})["moved"]
+            for name in ("lost", "removed", "canceled"):
+                taken = min(back, getattr(self, name))
+                setattr(self, name, getattr(self, name) - taken)
+                back -= taken
+        elif event == "unhold":
+            if entry is None or not entry.held_copies:
+                return False
+            try:
+                count = send_routes.do_unhold(_MODEL_SKU, {"confirm": True})["unheld"]
+            except pipeline_routes.PipelineRefusal:  # no receipt counts the card out: the press changes nothing
+                return False
+            self.removed -= min(self.removed, count)
+        elif event in ("order", "order, no time", "order two"):
+            quantity = 2 if event == "order two" else 1
+            if self.listed < quantity or len(self.boxed()) - self.waiting() < quantity:
+                return False
+            self.listed -= quantity
+            placed = None if event == "order, no time" else self.now()
+            order = _ModelOrder(f"O-{len(self.orders) + 1}", placed, quantity)
             self.orders.append(order)
             self._ingest(order)
         elif event == "ship":
-            unshipped = [order for order in self.orders if order.owes and order.status == _MODEL_OPEN]
+            unshipped = [order for order in owing if order.status == _MODEL_OPEN]
             if not unshipped:
                 return False
             unshipped[0].status = _MODEL_SHIPPED
             self._ingest(unshipped[0])
         elif event == "pull":
-            waiting = self.waiting()
-            if not waiting:
+            if not owing:
                 return False
-            order, key = waiting[0], self.boxed()[0]
+            order, key = owing[0], self.boxed()[0]
             self.ledger.record_pull(
-                order_store.order_key("TCGplayer", order.number), _MODEL_SKU, [self.cards.rows[key]["capture_id"]]
+                order_store.order_key("TCGplayer", order.number), _MODEL_SKU, [self.inventory.cards[key].capture_id]
             )
-            order.pulled = True
+            order.owed -= 1
             self._leave(key, order.placed_at)
         elif event == "mark":
             if not self.boxed():
                 return False
-            waiting = self.waiting()
-            if waiting:
-                waiting[0].marked = True
+            if owing:
+                self.either += len(owing) > 1
+                owing[0].owed -= 1
+                owing[0].marked += 1
             elif self.listed:
                 self.listed -= 1
-            else:
-                self.unlisted_sale = True
             self._leave(self.boxed()[0])
-        else:
-            owing = [order for order in self.orders if order.owes]
+        elif event == "delete box":
+            gone = [(key, card) for key, card in self.inventory.cards.items() if card.state == master.SOLD]
+            if not gone:
+                return False
+            key, card = gone[0]
+            # The `buried` line `do_delete_box` writes, then the record goes.
+            self.inventory._log(
+                master.BURIED, key, state=card.state, state_at=card.state_at, capture_id=card.capture_id, sku=card.sku
+            )
+            del self.inventory.cards[key]
+        else:  # "close" (Cancelled or Refunded) and "already shipped": the line is stood down
             if not owing:
                 return False
-            self.ledger.close_line(order_store.order_key("TCGplayer", owing[0].number), _MODEL_SKU, "closed")
-            self.closed_line = self.closed_line or not owing[0].marked
-            owing[0].closed = True
+            order = owing[0]
+            reason = order_store.CLOSE_NOT_SHIPPING if event == "close" else order_store.CLOSE_SHIPPED_ELSEWHERE
+            self.ledger.close_line(order_store.order_key("TCGplayer", order.number), _MODEL_SKU, reason)
+            if event == "close":
+                self.canceled += order.owed
+            order.owed = 0
         return True
 
 
 @contextmanager
 def _model_time():
-    """The stamps the store writes by itself come from the shelf that is playing."""
+    """The clock, the store and the receipts of the send routes are the playing shelf's. The press,
+    the check, Take Back and Unhold are the server's own; only their reads and writes are replaced."""
     playing: list = []
-    held = master.now, order_store.now
-    master.now = order_store.now = lambda: playing[-1].now()
-    try:
+
+    def nothing(*_args, **_kwargs):
+        return None
+
+    def reconcile(_path, _step) -> str:
+        playing[-1].observe()
+        return ""
+
+    def live_quantities(_path, _step) -> dict:
+        return {_MODEL_SKU: playing[-1].listed} if playing[-1].listed else {}
+
+    def keep(directory, record) -> None:
+        playing[-1].receipts[directory.name] = dict(record)
+
+    def stamp_text() -> str:
+        return playing[-1].now()
+
+    def store():
+        return SimpleNamespace(
+            read=lambda: playing[-1], write=lambda: contextlib.nullcontext(playing[-1]), directory=None
+        )
+
+    patches = [
+        mock.patch.object(master, "now", stamp_text),
+        mock.patch.object(order_store, "now", stamp_text),
+        mock.patch.object(clock, "now", lambda: playing[-1].moment()),
+        mock.patch.object(cmd_reprice, "published_recently", lambda *_a, **_k: {}),
+        mock.patch.multiple(
+            send_routes,
+            Store=store,
+            files=SimpleNamespace(exclusive=lambda *_: contextlib.nullcontext(), log_note=nothing),
+            sends_dir=lambda: _MODEL_SENDS,
+            _open_send=lambda stamp: _MODEL_SENDS / stamp,
+            _receipts=lambda: playing[-1].newest_first(),
+            _read=lambda directory: playing[-1].read_receipt(directory.name),
+            _write=keep,
+            _summary=lambda *_a, **_k: {},
+            _held_stamps=lambda *_a: frozenset(),
+            _release=nothing,
+            _close_uncounted=nothing,
+            _markdown_due_list=lambda *_a: [],
+            _fetch_live=lambda _step: ("model", None),
+            _reconcile=reconcile,
+            _live_quantities=live_quantities,
+        ),
+    ]
+    with contextlib.ExitStack() as stack:
+        for patch in patches:
+            stack.enter_context(patch)
         yield playing
-    finally:
-        master.now, order_store.now = held
 
 
 def _model_replay(playing: list, captured: int, events: tuple):
@@ -5140,59 +5327,70 @@ def _model_replay(playing: list, captured: int, events: tuple):
     return shelf
 
 
-def check_bought_shelf_model(checks: Checks) -> None:
-    """A SMALL MODEL OF THE SHELF for the unsent count (D147, D273): one product, up to three copies.
+def _model_broken(shelf, after_read: bool) -> list:
+    """Each rule the shelf breaks now, as (kind, what the code said, what is true)."""
+    broken = []
+    offered, free = shelf.offer(), shelf.free()
+    if offered > free:
+        kind = "undated" if any(order.placed_at is None for order in shelf.orders) else "over"
+        broken.append((kind, f"offered {offered}", f"truth {free}"))
+    elif after_read and offered < free - shelf.holds():
+        broken.append(("short", f"offered {offered}", f"truth {free}, held {shelf.holds()}"))
+    back = sum(copies for _stamp, copies in shelf.takeable())
+    if back > shelf.bound():
+        broken.append(("takeable", f"Take Back offers {back}", f"at most {shelf.bound()}"))
+    return broken
 
-The model holds the truth (which copies are in the box, listed, bought) and plays every order of up
-to five events. After each event the offer of the code, as the worklist asks it (`bought_copies`,
-`_out_for`, `sendguard.unsent`), is compared with the truth. It reads no store on disk.
+
+def check_bought_shelf_model(checks: Checks) -> None:
+    """A SMALL MODEL OF THE SHELF for the unsent count and Take Back (D147, D273): one product, up to
+three copies.
+
+The model holds the truth (which copies are in the box, listed, bought, lost) and plays every order of
+up to four events, up to five of the first eleven, and up to three after a send that a check saw.
+After each event the offer of the code, as the
+worklist asks it, and what each send's Take Back offers are compared with the truth. It reads no store
+on disk: the shelf is the store that the send routes read (`_model_time`).
 
 WHAT THE MODEL TAKES AS TRUE:
-  - A send is in a file until the next live read, which shows it live. An order can buy a live copy only.
-  - Before this Mac sends a copy, one can be listed by hand, once, and the store reads it. A send records
-    what is live. A second listing by hand is not drawn.
-  - An order buys one listed copy. The copy stays in the box until a pull or a hand mark.
-  - A hand mark beside an order that still owes a card is that order's card. With no such order it
-    is a listed copy that sold (D7), or a copy from the box when nothing is listed.
+  - A send is in a file until the next live read, which shows it live, but for a LOST copy. The next
+    press and a check run past every wait, so both read it.
+  - Before this Mac sends a copy, one can be listed by hand, once, and the store reads it.
+  - An order buys one listed copy, or two. The copy stays in the box until a pull or a hand mark.
+  - A hand mark beside an order that still owes a card is that order's card (the first such line).
+    With no such order it is a listed copy that sold (D7), or a copy from the box when nothing is
+    listed.
+  - A canceled line and a line stood down as already shipped leave the card in the box, free. Only
+    the canceled one puts a sent copy back on what Take Back may offer: the other was bought.
+  - A copy removed at TCGplayer by hand and a take-off leave their card in the box, free.
 
-THE HOLDS, where the offer may stay under the truth by one copy for each:
-  - a hand mark beside an OPEN order: nothing says that the mark is the order's card;
-  - an order with NO READABLE TIME, pulled or not, its line closed or not: nothing shows that it bought
-    from a send, so it never lowers the claim.
-
-FOUR MORE DIFFERENCES ARE NOT HOLDS. Each has an assert of its own, so the two asserts that judge every
-other order of events stay readable while one of them is red.
+The holds, where the offer may stay under the truth, are `_ModelShelf.holds`.
     """
     checks.note("")
-    checks.note("BOUGHT COPIES, THE MODEL OF THE SHELF: every order of up to five events")
-    found: dict = {name: [] for name in ("over", "short", "unlisted", "closed", "pulled", "undated")}
+    checks.note("BOUGHT COPIES, THE MODEL OF THE SHELF: every order of up to four events, five of the old ones")
+    found: dict = {name: [] for name in ("over", "short", "takeable", "undated")}
     played = 0
 
     def judge(shelf, captured: int, events: tuple, after_read: bool) -> None:
-        offered, truth = shelf.offer(), shelf.truth()
-        if offered > truth:
-            undated = any(order.placed_at is None for order in shelf.orders)
-            kind = "undated" if undated else "unlisted" if shelf.unlisted_sale else "over"
-        elif after_read and offered < truth - shelf.holds():
-            pulled_on_nothing = any(order.pulled for order in shelf.orders) and shelf.zero_reading()
-            kind = "closed" if shelf.closed_line else "pulled" if pulled_on_nothing else "short"
-        else:
-            return
-        found[kind].append((len(events), captured, events, offered, truth))
+        for kind, said, true in _model_broken(shelf, after_read):
+            found[kind].append((len(events), captured, events, said, true))
 
     with _model_time() as playing:
         for captured in range(1, _MODEL_COPIES + 1):
-            waiting: list = [()]
+            waiting: list = [(), _MODEL_SEEN]
             while waiting:
                 events = waiting.pop()
                 shelf = _model_replay(playing, captured, events)
                 if shelf is None:
                     continue
                 played += 1
-                last_is_read = events[-1:] == ("read",)
+                last_is_read = events[-1:] in (("read",), ("check",))
                 judge(shelf, captured, events, last_is_read)
-                if len(events) < _MODEL_STEPS:
+                steps = _MODEL_SEEN_STEPS if events[:2] == _MODEL_SEEN else _MODEL_STEPS
+                if len(events) < steps:
                     waiting.extend(events + (event,) for event in _MODEL_EVENTS)
+                elif len(events) < _MODEL_OLD_STEPS and set(events) <= set(_MODEL_OLD_EVENTS):
+                    waiting.extend(events + (event,) for event in _MODEL_OLD_EVENTS)
                 # A live read that follows the last event.
                 if not last_is_read and shelf.play("read"):
                     judge(shelf, captured, events + ("read",), True)
@@ -5200,17 +5398,26 @@ other order of events stay readable while one of them is red.
     checks.ok(played > 1000, "control: the model played its orders of events", str(played))
     for kind, claim in (
         ("over", "THE MODEL: never more offered than the truth"),
+        ("takeable", "THE MODEL: Take Back never offers a copy that TCGplayer shows or somebody has"),
         ("short", "THE MODEL: after a live read the offer is the truth, but for the holds"),
-        ("unlisted", "A COPY SOLD BY HAND WHILE NOTHING WAS LISTED never lets a later send go out twice"),
-        ("closed", "AFTER A LINE IS CLOSED AND TCGPLAYER IS READ the offer is the truth"),
-        ("pulled", "A COPY PULLED AFTER A READING OF NOTHING is off the claim once TCGplayer is read again"),
         ("undated", "AN ORDER WITH NO READABLE TIME never lets a copy be offered twice"),
     ):
         shortest = "\n".join(
-            f"{captured} captured, then {', '.join(events) or 'nothing'}: offered {offered}, truth {truth}"
-            for _n, captured, events, offered, truth in sorted(found[kind])[:5]
+            f"{captured} captured, then {', '.join(events) or 'nothing'}: {said}, {true}"
+            for _n, captured, events, said, true in sorted(found[kind])[:5]
         )
         checks.ok(not found[kind], f"{claim} ({len(found[kind])} orders of events break it)", shortest)
+
+    # THE SHORTEST ORDERS THAT BROKE A RULE, longer than the walk above reaches.
+    with _model_time() as playing:
+        for label, captured, events in _MODEL_ROWS:
+            with _case(checks, f"the model: {label}"):
+                shelf = _model_replay(playing, captured, events)
+                last_is_read = events[-1] in ("read", "check")
+                broken = None if shelf is None else [
+                    f"{said}, {true}" for _kind, said, true in _model_broken(shelf, last_is_read)
+                ]
+                checks.equal(broken, [], f"THE MODEL, {label}: no rule is broken after {', '.join(events)}")
 
 
 def check_send_snapshot_reading_before_wait(checks: Checks) -> None:
