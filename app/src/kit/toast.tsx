@@ -209,20 +209,14 @@ export function ToastLine({ current, states }: { readonly current: string; reado
 }
 
 /* ---- the stack keeps off a dialog -------------------------------------------------------------
-   A refusal stays until dismissed, so it must not stand on a title or a control of the dialog or sheet on
-   top. The stack is never moved in the tree (that restarts each drain bar and reads each alert again) and
-   takes no room in the dialog (that moves its buttons). It takes the first of these that covers nothing
-   the panel draws: its own column in its corner, then one cell in that corner (kit.css
-   `.bn-toasts[data-cell]`). With neither it stands over the panel's body, above the foot, and the body
-   gets as much extra scroll at its end. It is a column there when one cell would hide a receipt's Undo. */
+   A refusal stays until dismissed, so it must not stand on the title or the buttons of the dialog or
+   sheet on top. The stack is never moved in the tree (that restarts each drain bar and reads each alert
+   again) and takes no room in the dialog (that moves its buttons). It stays in its corner while the
+   corner crosses no part of the panel. Otherwise it stands over the panel's body, right above the foot,
+   as one cell (kit.css `.bn-toasts[data-over]`), and the body gets as much extra scroll at its end. */
 
 const BODY = '.bn-overlay-body, .inv-dialog-body, .inv-sheet-body, .runs-composer-body'
 const FOOT = '.bn-overlay-foot, .inv-dialog-foot, .runs-composer-foot'
-/** What a person presses. */
-const PRESS = 'button, a[href], input, select, textarea, summary, label, .bn-check, [role="button"], [role="radio"], [role="checkbox"], [role="option"], [tabindex]:not([tabindex="-1"])'
-/** The presses that lift the stack even where not every press can be cleared. */
-const MAIN_PRESS = '.bn-btn, .bn-check'
-const PICTURE = 'img, svg, canvas, video, progress'
 /** Between the stack and what it stands above, and between it and the panel's side. */
 const GAP = 8
 const SIDE = 16
@@ -230,7 +224,7 @@ const SIDE = 16
 /** The dialog or sheet on top, as the overlay stack tells it (`kit/overlay.tsx`). */
 let panelOnTop: HTMLElement | null = null
 const panelWatchers = new Set<(panel: HTMLElement | null) => void>()
-/** The panel the stack was last drawn together or stood over for. */
+/** The panel the stack was last put over. */
 let stoodOver: HTMLElement | null = null
 
 export function keepToastsOff(panel: HTMLElement | null): void {
@@ -246,41 +240,13 @@ function canScroll(body: HTMLElement): boolean {
   return /auto|scroll/.test(getComputedStyle(body).overflowY)
 }
 
-/** Where a body's content ends, from the top of its scroll. */
-function contentEnd(body: HTMLElement): number {
-  const content = document.createRange()
-  content.selectNodeContents(body)
-  return content.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop + parseFloat(getComputedStyle(body).paddingBottom)
-}
-
-/** Whether the stack, standing at `at`, covers no press, picture or word of the panel. Blank padding is free.
- *  A panel or a body that scrolls is taken whole, as what it holds can be scrolled under the stack. */
-function coversNothing(panel: HTMLElement, body: HTMLElement | null, at: DOMRect): boolean {
-  if (!crosses(at, panel.getBoundingClientRect())) return true
-  if (canScroll(panel) && panel.scrollHeight > panel.clientHeight + 1) return false
-  if (body !== null && canScroll(body) && (body.scrollTop > 0 || contentEnd(body) > body.clientHeight + 1) && crosses(at, body.getBoundingClientRect())) return false
-  const hit = (box: DOMRect) => box.width > 0 && box.height > 0 && crosses(at, box)
-  if ([...panel.querySelectorAll(`${PRESS}, ${PICTURE}`)].some((el) => hit(el.getBoundingClientRect()))) return false
-  const words = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT)
-  const range = document.createRange()
-  for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
-    if (node.textContent?.trim() === '') continue
-    range.selectNodeContents(node)
-    if ([...range.getClientRects()].some(hit)) return false
-  }
-  return true
-}
-
-/** Whether one cell would put a receipt's Undo behind a newer toast. */
-function hidesUndo(stack: HTMLElement): boolean {
-  return [...stack.querySelectorAll('.bn-toast-receipt > button.bn-toast-action')].some((press) => press.parentElement?.nextElementSibling != null)
-}
-
 /** Extra scroll at the end of a body that scrolls, which never changes its size. It never shrinks past
  *  where the scroll stands, so a toast that goes moves nothing. */
 function makeRoom(body: HTMLElement | null, wanted: number): void {
   if (body === null || !canScroll(body)) return
-  const end = contentEnd(body)
+  const content = document.createRange()
+  content.selectNodeContents(body)
+  const end = content.getBoundingClientRect().bottom - body.getBoundingClientRect().top + body.scrollTop + parseFloat(getComputedStyle(body).paddingBottom)
   const room = Math.max(wanted, body.scrollTop + body.clientHeight - end, 0)
   if (room === 0 && body.dataset.bnToastRoom === undefined) return
   body.dataset.bnToastRoom = ''
@@ -289,25 +255,18 @@ function makeRoom(body: HTMLElement | null, wanted: number): void {
 }
 
 function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void {
-  /* Once drawn together or over a panel the stack stays so until the panel goes, so a dismissed toast
-     uncovers the next one in the same place. */
-  const wasOver = stack !== null && stack.dataset.over !== undefined && stoodOver === panel
-  const wasCell = stack !== null && stack.dataset.cell !== undefined && stoodOver === panel
+  /* Once over a panel the stack stays there until the panel goes, so a dismissed toast uncovers the
+     next one in the same place. */
+  const stays = stack !== null && stack.dataset.over !== undefined && stoodOver === panel
   stack?.removeAttribute('data-over')
-  stack?.removeAttribute('data-cell')
   stack?.removeAttribute('style')
   if (panel === null) return
   const body = panel.querySelector<HTMLElement>(BODY)
   /* A scrollbar's width is held from the moment the panel is on top. Otherwise a body that scrolls only
      for the toast room gains a bar when a toast arrives, and what it holds moves sideways. */
   if (body !== null && canScroll(body)) body.style.scrollbarGutter = 'stable'
-  if (stack === null || (!wasOver && !wasCell && coversNothing(panel, body, stack.getBoundingClientRect()))) {
-    makeRoom(body, 0)
-    return
-  }
-  stoodOver = panel
-  stack.dataset.cell = ''
-  if (!wasOver && coversNothing(panel, body, stack.getBoundingClientRect())) {
+  const bounds = panel.getBoundingClientRect()
+  if (stack === null || (!stays && !crosses(stack.getBoundingClientRect(), bounds))) {
     makeRoom(body, 0)
     return
   }
@@ -315,8 +274,8 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
      each screen's own place for the stack. */
   Object.assign(stack.style, { position: 'fixed', inset: 'auto 0 0 auto' })
   const edge = stack.getBoundingClientRect()
-  const bounds = panel.getBoundingClientRect()
   stack.dataset.over = ''
+  stoodOver = panel
   stack.style.right = `${edge.right - bounds.right + SIDE}px`
   stack.style.width = `${Math.min(380, bounds.width - 2 * SIDE)}px`
   const stand = (above: number) => {
@@ -324,62 +283,29 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
     return stack.getBoundingClientRect()
   }
   const floor = Math.min(panel.querySelector(FOOT)?.getBoundingClientRect().top ?? bounds.bottom, bounds.bottom)
+  let at = stand(floor)
   const ceiling = body?.getBoundingClientRect().top ?? bounds.top
-  const boxesOf = (selector: string) =>
-    [...(body?.querySelectorAll(selector) ?? [])]
-      .map((el) => el.getBoundingClientRect())
-      .filter((box) => box.height > 0)
-      .sort((a, b) => b.top - a.top)
-  /* A press of the body that stands in that place lifts the stack above it, lowest first. */
-  const liftOver = (presses: readonly DOMRect[]) => {
-    let at = stand(floor)
-    for (const press of presses) {
-      if (crosses(at, press) && press.top - GAP - at.height >= ceiling) at = stand(press.top)
-    }
-    return at
-  }
-  const settle = () => {
-    const presses = boxesOf(PRESS)
-    const at = liftOver(presses)
-    return presses.some((press) => crosses(at, press)) ? liftOver(boxesOf(MAIN_PRESS)) : at
-  }
-  if (hidesUndo(stack)) delete stack.dataset.cell
-  let at = settle()
-  if (at.top < ceiling && stack.dataset.cell === undefined) {
-    stack.dataset.cell = ''
-    at = settle()
+  /* A button or a tick box of the body that stands in that place lifts the stack above it, lowest first. */
+  const presses = [...(body?.querySelectorAll('.bn-btn, .bn-check') ?? [])].map((el) => el.getBoundingClientRect()).sort((a, b) => b.top - a.top)
+  for (const press of presses) {
+    if (press.height > 0 && crosses(at, press) && press.top - GAP - at.height >= ceiling) at = stand(press.top)
   }
   /* A body too short to hold it would put it on the title. One cell is low enough for the corner under
-     most short dialogs: it goes back there when that covers nothing. */
+     most short dialogs: it goes back there when that is clear. */
   if (at.top < ceiling) {
     const over = stack.style.cssText
     stack.removeAttribute('style')
-    delete stack.dataset.over
-    if (coversNothing(panel, body, stack.getBoundingClientRect())) {
+    if (!crosses(stack.getBoundingClientRect(), bounds)) {
       makeRoom(body, 0)
       return
     }
-    stack.dataset.over = ''
     stack.style.cssText = over
   }
   makeRoom(body, floor - at.top)
 }
 
-/** Tab brings a control into the body's view, not out from under the stack, which stands in that view. This
- *  scrolls the body until the focused control is clear: above the stack where it fits, else below it. */
-function showFocus(stack: HTMLElement | null, panel: HTMLElement): void {
-  const focused = document.activeElement
-  const body = panel.querySelector<HTMLElement>(BODY)
-  if (stack?.dataset.over === undefined || body === null || focused === body || !(focused instanceof HTMLElement) || !body.contains(focused)) return
-  const cover = stack.getBoundingClientRect()
-  const box = focused.getBoundingClientRect()
-  if (!crosses(cover, box)) return
-  const fitsAbove = cover.top - GAP - box.height >= body.getBoundingClientRect().top
-  body.scrollTop += fitsAbove ? box.bottom - cover.top + GAP : box.top - cover.bottom - GAP
-}
-
-/** Places the stack again when its list changes, when the panel on top or what it holds changes size or
- *  ends an animation, and when the window changes size. Never on a scroll. */
+/** Places the stack again when its list changes, when the panel on top or what it holds changes size,
+ *  and when the window does. Never on a scroll. */
 function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
   const [panel, setPanel] = useState(panelOnTop)
   useLayoutEffect(() => {
@@ -408,19 +334,11 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
       place()
     })
     content.observe(panel, { childList: true, subtree: true })
-    const tabbed = (event: KeyboardEvent) => {
-      if (event.key === 'Tab') showFocus(stack.current, panel)
-    }
-    /* A panel still sliding in is measured where it is not yet. */
-    panel.addEventListener('animationend', place)
     window.addEventListener('resize', place)
-    window.addEventListener('keyup', tabbed)
     return () => {
       sizes.disconnect()
       content.disconnect()
-      panel.removeEventListener('animationend', place)
       window.removeEventListener('resize', place)
-      window.removeEventListener('keyup', tabbed)
     }
   }, [stack, panel, list])
 }
