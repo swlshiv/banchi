@@ -506,6 +506,25 @@ test('the live check report sits behind What the server said, before and after t
   await expect(raw.first()).toBeVisible()
 })
 
+test('a match that left listings as they were says so and counts them, not that the store now matches', async ({ page }) => {
+  await open(page)
+  await page.route(/\/pipeline\/reconcile-live$/, (route) => {
+    const write = Boolean(route.request().postDataJSON().write)
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, exit_code: 0, wrote: write, console: REPORT, counts: { copies: 4, recorded: 0, ...(write ? { held: 2, kept: 1 } : {}) } }),
+    })
+  })
+  await pick(page)
+  await settle(page).click()
+  await expect.soft(panel(page), 'no notice says listings were left').toContainText('Some listings were left as they were')
+  await expect.soft(panel(page), 'the held listings are not counted').toContainText('2 listings were published too recently for this export to show them.')
+  await expect.soft(panel(page), 'the newer listing is not counted').toContainText('1 listing is newer in the store than in this export.')
+  await expect.soft(panel(page), 'the panel says the store matches').not.toContainText('The store now matches TCGplayer')
+  await expect.soft(page.locator('.bn-toast').filter({ hasText: 'Store reconciled' }), 'the toast says every listing was written').toContainText('3 listings left as they were.')
+})
+
 /* `live_read_at` is the store's own reading time on the answer, the field `LiveReconcile.tsx` names.
    `harness/tests/t7/emit_pricing.py` pins that the route sends it. */
 for (const answer of [

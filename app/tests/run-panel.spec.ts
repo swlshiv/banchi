@@ -3653,6 +3653,9 @@ test('a claim with no send says a release is safe, in singular words for one car
   await expect.soft(ask).not.toContainText(/billed/i)
   await ask.getByRole('button', { name: /^Release/ }).click()
   await expect.soft(page.getByText('no longer holds it. Another send may buy it now.')).toBeVisible()
+  /* The list is read again only at the next poll, so the warning is written from the claims still held. */
+  await expect.soft(notice, 'the warning does not say the released card is free').toContainText('The released cards are no longer held.')
+  await expect.soft(notice, 'the warning still calls the released card held').not.toContainText('stays held')
 })
 
 test('with both kinds of claim stuck, the notice and the row say which one is safe', async ({ page }) => {
@@ -5346,7 +5349,7 @@ test('a half-typed Max edge is not sent, and the range is said in plain words', 
   expect.soft(sent.filter((value) => value === 500), 'a prefix of the typed number was sent').toEqual([])
 })
 
-test('Join again does not spin the Preview button', async ({ page }) => {
+test('Join again does not spin the Preview button, and its answer does not claim every card matched', async ({ page }) => {
   const wire = await open(page)
   const held = gate()
   await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
@@ -5366,6 +5369,8 @@ test('Join again does not spin the Preview button', async ({ page }) => {
   } finally {
     held.open()
   }
+  /* A match that sent cards to Review or parked them still ends ok. */
+  await expect(page.locator('.run-result .runs-step-lede'), 'the sentence after a match').toHaveText('The match finished. Any card it sent to Review or parked is counted above.')
 })
 
 test('a run with no files draws no Files disclosure', async ({ page }) => {

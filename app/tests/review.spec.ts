@@ -236,7 +236,8 @@ async function open(
   parked: Entry[] = [],
   catalogRows: Candidate[] = CATALOG_ROWS,
   holdAnswers: AnswerHold = () => null,
-  catalogFails: () => boolean = () => false,
+  /* `true` is a server fault; an object is the refusal the route answers with. */
+  catalogFails: () => boolean | { status: number; code: string; message: string } = () => false,
 ): Promise<Sent[]> {
   const sent: Sent[] = []
 
@@ -259,8 +260,10 @@ async function open(
   await page.route(/\/catalog\?/, async (route) => {
     const request = route.request()
     sent.push({ method: request.method(), url: request.url(), body: null })
-    if (catalogFails()) {
-      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'internal', message: 'The server said no.' } }) })
+    const fails = catalogFails()
+    if (fails) {
+      const { status, code, message } = fails === true ? { status: 500, code: 'internal', message: 'The server said no.' } : fails
+      await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) })
       return
     }
     const url = new URL(request.url())
@@ -4224,6 +4227,14 @@ test('a catalog lookup that failed offers Try again, and the press asks again', 
   await again.click()
   await expect.poll(lookups).toBeGreaterThan(before)
   await expect(page.getByText('Master Yi, Wuju Master (Overnumbered)')).toBeVisible()
+})
+
+test('a catalog search refused for want of an export says its remedy in plain view, with no Try again', async ({ page }) => {
+  const remedy = 'No export for this card’s game is saved on this Mac, so there is no catalog to search. Match a run of this game, then search again.'
+  await open(page, NO_ROWS, [], CATALOG_ROWS, () => null, () => ({ status: 409, code: 'no_export_for_game', message: remedy }))
+  const panel = page.locator('.review-catalog')
+  await expect(panel.getByText(remedy).locator('visible=true'), 'the remedy is not in plain view').toHaveCount(1)
+  await expect.soft(panel.getByRole('button', { name: /try again/i }), 'trying again cannot answer this refusal').toHaveCount(0)
 })
 
 test('Needs setup leads to the sheet that holds Prepare', async ({ page }) => {

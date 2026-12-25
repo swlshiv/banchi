@@ -1995,7 +1995,12 @@ def check_live_reconcile(checks: Checks) -> None:
             "than the file's — and promises no correction",
             preview,
         )
-        command(checks, "reconcile", "--live", str(older_path), "--write")
+        wrote_older = command(checks, "reconcile", "--live", str(older_path), "--write", "--json")
+        _, counts = pipeline_routes._split_counts(wrote_older)
+        checks.equal(
+            (counts or {}).get("kept"), len(older_rows),
+            "the write's counts name the listings it kept, so the screen does not say the store matches",
+        )
         checks.equal(
             {sku: entry.live for sku, entry in Store().read().inventory.listings.items()},
             {sku: entry.live for sku, entry in after.items()},
@@ -2011,6 +2016,24 @@ def check_live_reconcile(checks: Checks) -> None:
             "store took later",
         )
         checks.ok("0 listing(s) kept" in written, "and nothing was kept that time", written)
+        # A SKU published a moment ago is held back from the write (D273), and the counts name it too.
+        receipt = files.inventory_dir() / "markdowns" / "just-published"
+        receipt.mkdir(parents=True)
+        tcgcsv.write_csv(
+            receipt / cmd_reprice.IMPORT,
+            (tcgcsv.SKU_COLUMN, tcgcsv.PRICE_COLUMN),
+            [{tcgcsv.SKU_COLUMN: ARTICUNO_SKU, tcgcsv.PRICE_COLUMN: "1.00"}],
+        )
+        (receipt / "push.json").write_text(
+            json.dumps({"published_at": datetime.now(timezone.utc).isoformat()}), encoding="utf-8"
+        )
+        wrote_held = command(checks, "reconcile", "--live", str(older_path), "--write", "--json")
+        _, counts = pipeline_routes._split_counts(wrote_held)
+        checks.equal(
+            (counts or {}).get("held"), 1,
+            "the write's counts name the listing held back as published too recently",
+        )
+        shutil.rmtree(receipt)
         checks.ok(
             "unexplained" in said and DUNSPARCE_SKU in said,
             "and it is REPORTED by SKU rather than counted (D59's rule): a copy that quietly "
