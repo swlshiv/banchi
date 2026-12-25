@@ -3706,10 +3706,10 @@ export function Pricing() {
 
   /* THE SLIM BAR (D277, Q4): where pricing stands and the one press. Its height is published so
      the list clears it where it is pinned to the bottom, on a phone. */
-  const barObserver = useRef<ResizeObserver | null>(null)
+  const barUnwatch = useRef<(() => void) | null>(null)
   const measureBar = useCallback((node: HTMLElement | null) => {
-    barObserver.current?.disconnect()
-    barObserver.current = null
+    barUnwatch.current?.()
+    barUnwatch.current = null
     if (node === null) {
       document.body.style.removeProperty('--pricing-bar-h')
       return
@@ -3724,11 +3724,23 @@ export function Pricing() {
     const publish = () => {
       host.style.setProperty('--pricing-bar-h', `${node.offsetHeight}px`)
       document.body.style.setProperty('--pricing-bar-h', `${node.offsetHeight}px`)
+      /* A BAR TALLER THAN THE WINDOW LESS 8rem DOES NOT STICK (`Pricing.css`): stuck, it covers the list, and its
+         foot and the lists it opens are past the window. */
+      const tall = node.offsetHeight > window.innerHeight - 8 * parseFloat(getComputedStyle(document.documentElement).fontSize)
+      if (tall === node.hasAttribute('data-tall')) return
+      const top = node.getBoundingClientRect().top
+      node.toggleAttribute('data-tall', tall)
+      /* A BAR THAT WAS STUCK STAYS WHERE IT STOOD (D313): the page goes to it. */
+      if (tall && node.getBoundingClientRect().top < top) node.scrollIntoView({ block: 'start' })
     }
     publish()
     const observer = new ResizeObserver(publish)
     observer.observe(node)
-    barObserver.current = observer
+    window.addEventListener('resize', publish)
+    barUnwatch.current = () => {
+      observer.disconnect()
+      window.removeEventListener('resize', publish)
+    }
   }, [])
 
   /* THE MASTER-SET TAKE-OFFS STILL OWED are read with the worklist, so the bar's first paint holds their line (D313). */

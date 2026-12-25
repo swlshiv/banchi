@@ -125,17 +125,18 @@
   color: inherit;
 }
 
-/* EVERY CARD OF A LIST IS NAMED, in a box that scrolls, so the sticky bar stays short. ITS EDGE IS DRAWN: a name cut
-   by it reads as more to scroll to. */
+/* EVERY CARD OF A LIST IS NAMED, in a box that scrolls, so the sticky bar stays short. THE EDGE OF A BOX THAT SCROLLS
+   IS DRAWN: a name cut by it reads as more to scroll to. One that does not keeps a clear edge of the same width. */
 .send-names-all {
   max-height: min(24vh, 12rem);
   margin-top: var(--bn-1);
   padding: var(--bn-1) var(--bn-2);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--bn-line-strong);
+  border: 1px solid transparent;
   border-radius: var(--bn-r);
 }
+.send-names-all[data-scrolls] { border-color: var(--bn-line-strong); }
 .send-names-all > .send-names { margin: 0; }
 
 /* ON A PHONE ONLY THE PRESS STAYS ON THE FIRST LINE (UX-007). The two quiet doors take the
@@ -284,18 +285,21 @@
 }
 
 /* THE OLDER RECEIPTS OPEN BELOW THEIR PRESS, over the worklist: above it they would cover the drawn
-   receipts' presses. The bar is sticky, so the list is no taller than a stuck bar leaves of the window,
-   and a bar too tall to leave 8rem takes the list up by the shortfall, where it can still be reached. */
+   receipts' presses. A stuck bar holds still as the page scrolls, so there the list is no taller than the
+   bar leaves of the window. A bar too tall to stick (`data-tall`) scrolls with the page. */
 .send-older-list {
   display: grid;
   align-content: start;
   gap: var(--bn-2);
-  top: calc(100% - max(0px, var(--pricing-bar-h, 0px) + 8rem - 100vh));
-  max-height: min(40vh, 360px, max(8rem, 100vh - var(--pricing-bar-h, 0px)));
+  max-height: min(40vh, 360px, 100vh - var(--pricing-bar-h, 0px));
+}
+.pricing-bar[data-tall] .send-older-list {
+  max-height: min(40vh, 360px);
 }
 /* A PHONE'S BAR IS PINNED TO THE BOTTOM (`Pricing.css`), so there the list opens upward. */
 @media (max-width: 639px) {
-  .send-older-list {
+  .send-older-list,
+  .pricing-bar[data-tall] .send-older-list {
     inset: auto 0 100% 0;
     margin: 0 0 var(--bn-1);
     max-height: min(40vh, 360px);
@@ -410,6 +414,10 @@
 /* Where the kit moves a compact notice's press to a second row (narrow or coarse), this line keeps it beside the sentence: a
    wrapped sentence is two text lines, not a text line and a press row. */
 @media (max-width: 1023px), (hover: none) and (pointer: coarse) {
-  .send-suggestions.bn-notice-compact .bn-notice-text { grid-column: 2; }
-  .send-suggestions.bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 1; }
+  .send-suggestions.bn-notice-compact .bn-notice-text,
+  .send-took-back.bn-notice-compact .bn-notice-text { grid-column: 2; }
+  .send-suggestions.bn-notice-compact .bn-notice-action,
+  .send-took-back.bn-notice-compact .bn-notice-action { grid-column: 3; grid-row: 1; }
 }
+/* The Take Back answer may run to many lines of names, and its Close stands on the row of its first words. */
+.send-took-back.bn-notice-compact .bn-notice-action { align-self: start; }

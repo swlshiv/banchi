@@ -33,6 +33,11 @@
   background: var(--bn-surface);
   box-shadow: var(--bn-shadow-1);
 }
+/* A BAR TALLER THAN THE WINDOW LESS 8rem DOES NOT STICK (`Pricing.tsx` `measureBar` marks it). It stays positioned,
+   so the lists it opens still paint over the worklist. A phone's bar is pinned to the bottom (below). */
+@media (min-width: 640px) {
+  .pricing-bar[data-tall] { position: relative; }
+}
 .pricing-bar-says {
   flex: 0 0 auto;
   min-width: 0;
@@ -222,6 +227,10 @@
 .pricing-row[data-cap='full'][data-listed] .pricing-ref { opacity: 1; }
 .pricing-row input,
 .pricing-row button { scroll-margin-block: calc(var(--pricing-bar-h, 0px) + var(--bn-4)) var(--bn-10); }
+/* A bar that does not stick covers no row, so no room is left for it. */
+@media (min-width: 640px) {
+  .pricing:has(.pricing-bar[data-tall]) .pricing-row button { scroll-margin-block-start: var(--bn-4); }
+}
 
 .pricing-thumb {
   position: relative;

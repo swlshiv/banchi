@@ -63,6 +63,8 @@ class SendClaim:
     proc_start: Optional[str] = None
     released_at: Optional[str] = None
     released_by: Optional[str] = None
+    #: The SKUs of this press's take-offs that the store's sent counts have come down by.
+    took_off: List[str] = field(default_factory=list)
 
     @property
     def live(self) -> bool:
@@ -187,6 +189,27 @@ class SendClaims(UnreadableRows):
         # key this session has not written through `__setitem__`.
         self.entries[claim.stamp] = claim
         return claim
+
+    def not_taken_off(self, stamp: str, skus: Iterable[str]) -> List[str]:
+        """Of `skus`, those the store never lowered for this press. A row that will not parse cannot
+        tell, so it names none."""
+        claim = self.get(stamp)
+        if claim is None and str(stamp) in self.entries:
+            return []
+        done = set() if claim is None else set(claim.took_off)
+        return [sku for sku in skus if sku not in done]
+
+    def mark_taken_off(self, stamp: str, skus: Iterable[str]) -> None:
+        """Mark these take-offs lowered, in the same transaction as the counts. A press that claimed
+        nothing gets a released row to carry the mark."""
+        claim = self.get(stamp)
+        if claim is None:
+            if str(stamp) in self.entries:
+                return
+            claim = self.claim(stamp, KIND_LISTING, {})
+            claim = self.release(stamp, "took_off") or claim
+        claim.took_off = sorted(set(claim.took_off) | {str(sku) for sku in skus})
+        self.entries[claim.stamp] = claim
 
 
 def alive(claim: SendClaim) -> bool:

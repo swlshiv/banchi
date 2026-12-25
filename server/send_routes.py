@@ -1132,18 +1132,6 @@ def _takes_and_prices(path: Path) -> dict:
         return {}
 
 
-def _sold_by_sku(skus) -> Dict[str, int]:
-    """Copies marked sold, per named SKU, now: a receipt's record of the shelf at its press
-    (`sold_before`). No check measures from it; each sale is counted by its own time (`_sold_since`).
-
-    ONE INDEXED READ PER SKU (`Inventory.sale_stamps`), never a walk of every card: the
-    send names its SKUs, and a full-table read is not
-    free here (it materialises every card).
-    """
-    inventory = Store().read().inventory
-    return {sku: len(inventory.sale_stamps(sku)) for sku in skus}
-
-
 def _take_back(copies: Dict[str, int], stamp: str, by: str) -> int:
     """Put these copies back on the list and release the send's claim. One store write."""
     with Store().write() as writable:
@@ -2305,7 +2293,6 @@ def _write_and_send(
             "moves": list(said_prices.get("moves") or []),
             "names": names,
             "live_before": {sku: live_before.get(sku, 0) for sku in copies},
-            "sold_before": _sold_by_sku(copies),
             "guard": guard,
             # THE CARDS A STORE-BACKED RUN HELD THAT THE STORE NO LONGER HAS, by last-known
             # name: skipped, and named on the receipt.
@@ -2697,7 +2684,7 @@ def do_sends() -> dict:
     held = _held_stamps(store)
     reading = _reading(store, receipts)
     # A RECEIPT THAT STILL NEEDS THE OWNER IS LISTED WHATEVER ITS AGE: one carrying a warning, one
-    # not confirmed, one that offers copies back or waits on the orders to offer them, and one
+    # not confirmed, one that offers copies back or cannot be judged yet (`Judged.held`), and one
     # naming copies sold and shipped with no pull. Newer sends never push it off the list. Only a
     # receipt carrying a SKU that is owed by a shipped order, or short of a credit, is judged.
     # THE LEDGER IS WALKED ONLY WHERE SUCH A RECEIPT CAN EXIST: past the newest `SENDS_SHOWN`.
@@ -2710,7 +2697,7 @@ def do_sends() -> dict:
         if not judgeable.intersection(record.get("copies") or {}):
             return False
         judged = _judge(stamp, record, reading)
-        return bool(judged.offer or judged.shipped or judged.awaiting_orders)
+        return bool(judged.offer or judged.shipped or judged.held)
 
     listed = receipts[:SENDS_SHOWN] + [(stamp, record) for stamp, record in older if needed(stamp, record)]
     shown = [_summary(stamp, record, now, held, reading) for stamp, record in listed]
@@ -2857,13 +2844,15 @@ def do_take_back(stamp: str, payload: dict) -> dict:
     # COMPARE AND SET, INSIDE THE STORE'S OWN WRITE (the round-3 review, H4). Two presses at once
     # both read "not taken back" above; the store write lets one in at a time, whatever process
     # it came from, and the receipt is read again inside it. The second press finds it taken.
-    with Store().write() as writable:
+    undo: list = []
+    with _receipt_undone_on_failure(undo), Store().write() as writable:
         record = _read(directory)
         # THE FIGURE IS READ AGAIN INSIDE THE WRITE: a reading that landed since the screen's
         # own moves only what is missing now, never the copies the screen showed.
         judged = _judge(stamp, record, _reading(writable))
         offer = judged.offer
         if offer:
+            undo.append((directory, dict(record), ("taken_back", "taken_back_at", "dismissed_at", "from_staged")))
             moved = _take_out(writable, offer, record)
             writable.send_claims.release(stamp, "taken_back")
             back = dict(record.get("taken_back") or {})
@@ -2878,9 +2867,9 @@ def do_take_back(stamp: str, payload: dict) -> dict:
             left = _judge(stamp, record, _reading(writable, receipts))
             if not (left.offer or left.held or left.record["check"]["missing"]):
                 record["taken_back_at"] = store_clock.iso(store_clock.now())
-            # WRITTEN BEFORE THE STORE COMMITS. A crash between the two leaves a receipt that
-            # says "taken back" over copies still counted out: the safe side, since nothing is
-            # sent twice, and the owner reads the receipt and presses nothing more.
+            # WRITTEN BEFORE THE STORE COMMITS, and put back if the commit fails
+            # (`_receipt_undone_on_failure`). A death between the two leaves a receipt that says
+            # "taken back" over copies still counted out: the safe side, nothing is sent twice (DEBT104).
             _write(directory, record)
     if not offer:
         raise _nothing_to_take(record, judged.held)
@@ -2979,8 +2968,8 @@ def do_unhold(sku: str, payload: dict) -> dict:
     """`POST /pipeline/held/<sku>/unhold` — the copies the owner removed by hand go back on the list.
 
     A copy a send check saw live that later left TCGplayer with no sale and no open order is
-    held (R-S4). This press is the way back: it lowers `pushed` by the held copies, the same
-    undo as Take Back (`_bump_back`), so the next worklist offers them, and clears the listing's
+    held (R-S4). This press is the way back: it takes the held copies out of the sent count, the
+    same undo as Take Back (`_take_out`), so the next worklist offers them, and clears the listing's
     held count. It also writes the copies on the newest receipt that still counts the SKU out and
     whose press is not running (`unheld`), so the next live check does not hold them again. With no
     such receipt it refuses and changes nothing. It takes nothing off TCGplayer.
@@ -3032,7 +3021,8 @@ def _unhold(sku: str, payload: dict) -> dict:
                 "send_in_progress",
                 "A send of this card is still going out. Unhold it once that send is done. Nothing changed.",
             )
-        moved = _bump_back(writable, {sku: count})
+        # NO RECEIPT IS MARKED `from_staged`: a check saw these copies live, so no upload of them waits.
+        moved = _take_out(writable, {sku: count}, {})
         entry.held_copies = 0
     return {"sku": sku, "moved": moved, "unheld": count, "pushed": int(entry.pushed)}
 
@@ -3251,7 +3241,6 @@ def _credits(
     due: frozenset,
     sent_by: Dict[str, Dict[str, int]],
     live_now: Dict[str, int],
-    sold_now: Dict[str, int],
     now: datetime,
 ) -> Dict[str, Dict[str, int]]:
     """Stamp -> SKU -> copies found, for every due receipt. THE ONE CREDIT LEDGER PER SKU.
@@ -3278,8 +3267,6 @@ def _credits(
     is in the group, with its credit taken off. What the ledger cannot see is a copy that went
     live with no receipt at all (a hand upload); that over-credits, which holds copies out of
     the next send rather than sending them twice.
-
-    `sold_now` is not read: each sale since the anchor is counted by its own time (`_sold_since`).
     """
     out: Dict[str, Dict[str, int]] = {stamp: {} for stamp in due}
     by_stamp = dict(receipts)
@@ -3425,6 +3412,7 @@ _CHECK_KEYS = (
     "first_checked_at",
     "take_settled",
     "take_lapsed",
+    "take_marked",
 )
 
 
@@ -3446,7 +3434,9 @@ def _lower_takes(
     stamp, as written.
 
     THEY LAND TOGETHER. A receipt write or a commit that fails rolls the store back and puts back
-    every receipt written, so the next check settles the take again, and once."""
+    every receipt written, so the next check settles the take again, and once. A server that stops
+    before the commit puts nothing back, so each claim is marked in that same commit, and
+    `_mend_takes` lowers what a receipt names (`take_marked`) and no claim holds."""
     written: Dict[str, dict] = {}
     if not gone:
         return written
@@ -3460,9 +3450,44 @@ def _lower_takes(
             listing.set(master.LIVE, live_now.get(sku, 0))
         for stamp, record in settling:
             directory = sends_dir() / stamp
-            undo.append((directory, _read(directory), _CHECK_KEYS))
+            was = _read(directory)
+            settled = set(record.get("take_settled") or []) - set(was.get("take_settled") or [])
+            record["take_marked"] = sorted(set(was.get("take_marked") or []) | settled)
+            writable.send_claims.mark_taken_off(stamp, settled)
+            undo.append((directory, was, _CHECK_KEYS))
             written[stamp] = _write_check(directory, record)
     return written
+
+
+def _unlowered_takes(receipts: Sequence[Tuple[str, dict]], claims) -> Dict[str, Dict[str, int]]:
+    """Stamp -> SKU -> copies, for each take-off a receipt says settled that the store never lowered."""
+    out: Dict[str, Dict[str, int]] = {}
+    for stamp, record in receipts:
+        takes = record.get("taken_off") or {}
+        marked = [sku for sku in record.get("take_marked") or [] if sku in takes]
+        left = claims.not_taken_off(stamp, marked) if marked else []
+        if left:
+            out[stamp] = {sku: int(takes[sku]) for sku in left}
+    return out
+
+
+def _mend_takes() -> None:
+    """Lower the sent count for each take-off whose settle stopped between its receipt and the
+    store's commit (`_lower_takes`). No check reads such a receipt again, so its copies would stay
+    counted out for ever. One count per SKU, as the settle counted it. The caller holds `_CHECK`."""
+    receipts = [(stamp, record) for stamp, record in _receipts() if record.get("take_marked")]
+    if not receipts or not _unlowered_takes(receipts, Store().read().send_claims):
+        return
+    with Store().write() as writable:
+        gone: Dict[str, int] = {}
+        for stamp, takes in _unlowered_takes(receipts, writable.send_claims).items():
+            for sku, n in takes.items():
+                gone.setdefault(sku, n)
+            writable.send_claims.mark_taken_off(stamp, takes)
+        for sku, n in gone.items():
+            listing = writable.inventory.listings.get(sku)
+            if listing is not None:
+                listing.bump(master.PUSHED, -n)
 
 
 def _stopped_uncounted(record: dict, now: datetime) -> bool:
@@ -3534,6 +3559,7 @@ def _settle_old_takes(live_now: Dict[str, int]) -> None:
     releases, so a new take-off of its card would refuse the whole press."""
     now = store_clock.now()
     with _CHECK:  # the live check's own lock: both rewrite whole receipts
+        _mend_takes()
         lowered: Dict[str, int] = {}
         settling: List[Tuple[str, dict]] = []
         lapsed: List[Tuple[str, dict]] = []
@@ -3590,6 +3616,7 @@ def _hold_removed(skus) -> None:
 def _live_check(force: bool) -> dict:
     now = store_clock.now()
     _close_uncounted(now)
+    _mend_takes()
     receipts = _receipts()
     due = [(stamp, record) for stamp, record in receipts if _due(record, now)]
     due.reverse()  # OLDEST FIRST — `_receipts` is newest first.
@@ -3622,7 +3649,7 @@ def _live_check(force: bool) -> dict:
     # THE PRICES A SEND CHANGED ARE READ OFF THE SAME EXPORT, once, only when one carried any.
     live_prices = _live_prices(path) if any(record.get("prices") for _, record in due) else {}
     due_stamps = frozenset(stamp for stamp, _ in due)
-    credits = _credits(receipts, due_stamps, sent_by, live_now, {}, now)
+    credits = _credits(receipts, due_stamps, sent_by, live_now, now)
 
     lowered: Dict[str, int] = {}
     settling: List[Tuple[str, dict]] = []
@@ -4401,7 +4428,6 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "moves": [],
             "names": {sku: card_name},
             "live_before": {},
-            "sold_before": {},
             "guard": {},
             "gone": [],
             "pushed": None,
