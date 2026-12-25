@@ -1295,9 +1295,9 @@ def check_export_fetch(checks: Checks) -> None:
                 # ------------- AND A GAME THAT CANNOT AFFORD THE WIDENING REFUSES INSTEAD
                 #
                 # THE CLIFF, CLOSED AT THE CAUSE. Measured 2026-09-12: the whole Pokemon
-                # category is 32,629,598 B — 97.24% of `MAX_BYTES`, 903 KB of headroom —
+                # category is 32,629,598 B, 24% of `MAX_BYTES`,
                 # against 238,482 B for the one set the owner's 543 Pokemon cards name. D76
-                # held that a widening is always safe; here it is 903 KB short of a refusal,
+                # held that a widening is always safe; here it downloads 137 times the bytes,
                 # and D76's own unanimity rule means ONE unhinted card reaches it. So the two
                 # runs above, which widen on any other game, are refused on this one.
                 #
@@ -1337,7 +1337,7 @@ def check_export_fetch(checks: Checks) -> None:
                         label,
                     )
                     checks.equal(
-                        ("32.6 MB" in message, "97%" in message, "Manage box" in message),
+                        ("32.6 MB" in message, "24% of the 128 MB" in message, "Manage box" in message),
                         (True, True, True),
                         "and it carries the three things a refusal owes: what the widening "
                         "would have weighed, how close that is to the ceiling the download "

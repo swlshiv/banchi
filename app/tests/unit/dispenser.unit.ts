@@ -557,6 +557,11 @@ test('4b: no photo taken within SAVE_WAIT_MS after COMPLETE stops the dealer wit
   expect(read(dealer).said).toMatch(/no photo/i)
   expect(read(dealer).said).toMatch(/tray/i)
   expect(read(dealer).said).not.toMatch(/save|timeout|COMPLETE|MOTOR/i)
+  // The photo comes after all and is saved, so the line that says none came is no longer true.
+  dealer.photoTaken(ok)
+  await advance(0)
+  expect(read(dealer).said ?? '').not.toMatch(/no photo/i)
+  expect(starts()).toBe(1)
 })
 
 test('4c: two photos for one card let one START through', async () => {

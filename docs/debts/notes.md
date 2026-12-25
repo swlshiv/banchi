@@ -17,7 +17,6 @@ One line per finding that is not yet a debt. A note becomes a debt after a real 
 - `#/pricing` at 820: a new copy's details take 2 lines ("Near Mint, set" then "number, rarity") where the mockup draws one, so rows are about 101px, not 90.
 - `app/src/Pricing.css` `.pricing-refs .pricing-ref-age` at 820: a stale date pushes Lowest right and can wrap the line on a narrow item column with a $1,000+ price. Unmeasured.
 - `pipeline/rosterholdings.py`'s `build_roster_report`: a product id whose archive SKUs are only partly in `skus` prices from the ones present, so a foil line can take a non-foil price. `no_sku_row` covers only all-missing. `skus` has no delete path today.
-- `app/src/CaptureScreen.tsx` `capture-undo-far`: a far tile woken while its write is still in flight shows the drop button enabled.
 - `app/tests/stability.spec.ts`'s case S17 (web fonts): flaky in the cloud container, 7 of 25 runs on main. Not seen in CI.
 - The claude-settings code-check comment rule flags `owner's ruling` in a code comment as history narration. This is a false alarm owned by claude-settings, not banchi.
 - The auto-mode classifier refuses `Bash` for `git push --force-with-lease --force-if-includes` of a rebased lane branch. A push under a new branch name, or a merge of the base in place of a rebase, needs no force.

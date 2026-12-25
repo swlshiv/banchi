@@ -2712,15 +2712,15 @@ export async function preflightRun(send: RunSend): Promise<RunPreflight> {
   })) as RunPreflight
 }
 
-/** The cards a spend over this selection would buy: photographed, and held by no live claim.
- *  FREE, decodes nothing, and writes nothing. Review's Identify strip counts, prices and spends this one list
- *  (D291), so the press can never buy a card the strip did not name. */
-export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number }> {
+/** The cards a spend over this selection would buy (`keys`): photographed, and held by no live claim.
+ *  `held` names the ones a claim holds, and is there only when one does. FREE: it decodes nothing and
+ *  writes nothing. Review's band asks about both lists and its press sends none of the held ones (D291). */
+export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number; held?: string[] }> {
   return (await request('/pipeline/waiting', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(onTheWire({ selection })),
-  })) as { keys: string[]; claimed: number }
+  })) as { keys: string[]; claimed: number; held?: string[] }
 }
 
 /** ONE PRESS IN THE SHAPE THE ROUTE READS, and the selection is the payload rather than a field
@@ -2874,6 +2874,23 @@ export async function releaseSubmission(receipt: string): Promise<ClaimRelease> 
   })) as ClaimRelease
 }
 
+/** Free a live claim the server cannot read, by key. `restoreUnreadableSubmission` undoes it. */
+export async function releaseUnreadableSubmission(key: string): Promise<SubmissionClaims> {
+  return (await request(`/pipeline/submissions/unreadable/${encodeURIComponent(key)}/release`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  })) as SubmissionClaims
+}
+
+export async function restoreUnreadableSubmission(key: string): Promise<SubmissionClaims> {
+  return (await request(`/pipeline/submissions/unreadable/${encodeURIComponent(key)}/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })) as SubmissionClaims
+}
+
 /** `POST /pipeline/runs/<name>/collect`: save the answers of a run whose batch was sent and not collected.
  *  It sends nothing new and costs nothing. */
 export async function collectRun(name: string): Promise<RunStarted> {
@@ -2929,6 +2946,10 @@ export function forgetPricing(): void {
 const PRICING_TABLE_TTL_MS = 5 * 60_000
 const pricingTables = new Map<string, { at: number; table: PricingPayload }>()
 
+/** What the live check counted. A preview counts what it would correct and record. A write also counts
+ *  the listings it left as they were: `held`, published too recently, and `kept`, newer in the store. */
+type LiveCounts = { copies: number; recorded: number; held?: number; kept?: number }
+
 /**
  * The whole store against one live TCGplayer export — the fourth command, unscoped (D87).
  *
@@ -2944,7 +2965,7 @@ export async function reconcileLive(
    *  already holds (D104). Never both — the route refuses rather than guessing. */
   file: CsvUpload | null,
   options: { write?: boolean; fetched?: string } = {},
-): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string }> {
+): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; counts?: LiveCounts | null; live_read_at?: string | null }> {
   return (await request('/pipeline/reconcile-live', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2953,7 +2974,7 @@ export async function reconcileLive(
       ...(options.fetched === undefined ? {} : { fetched: options.fetched }),
       write: Boolean(options.write),
     }),
-  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string }
+  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; counts?: LiveCounts | null; live_read_at?: string | null }
 }
 
 /* --------------------------------------------- the standing queues, refreshed store-wide */

@@ -134,8 +134,8 @@ export type GameEntry = {
 
   /** MUST EVERY CARD OF THIS GAME NAME ITS SET BEFORE ITS EXPORT MAY BE FETCHED?
    *
-   *  `true` on a game whose whole TCGplayer category has been weighed and found too close
-   *  to the transport's own ceiling to widen into on a guess. D76 scopes an export to the
+   *  `true` on a game whose whole TCGplayer category has been weighed and found too wide
+   *  to widen into on a guess. D76 scopes an export to the
    *  sets the run's cards name and widens the moment they stop agreeing, so on such a game
    *  ONE unhinted card is the whole difference between a narrow fetch and a refused one.
    *  `server/pipeline_routes.py:_scope_for_run` refuses that run; this flag is why.
@@ -153,7 +153,7 @@ export type GameEntry = {
   /** What this game's whole category weighs, where anyone has measured it. Bytes, or absent.
    *
    *  The evidence for the flag above, carried so a sentence can quote a figure instead of
-   *  an adjective: Pokemon is 32,629,598 B, 97% of the 32 MB the download is refused past,
+   *  an adjective: Pokemon measured 32,629,598 B
    *  against 238,482 B for one set. Absent means nobody has weighed it — never zero. */
   export_category_bytes?: number
 
@@ -2929,7 +2929,8 @@ export type RunFile = {
 /** A run that holds cards a re-check counted, with how many of its cards the count holds. */
 export type MovedRun = RunSummary & { left: number }
 
-/** A re-check's answer. `lost` counts the cards held in Review because the typed-prices file is lost.
+/** A re-check's answer. `counts` is what the command counted, null where it printed none. `left` and
+ *  `runs` answer a write. `lost` counts the cards held in Review because the typed-prices file is lost.
  *  `no_export` counts the cards with no export for their game, and names the runs to fetch one from.
  *  `stopped` says that no export at all could be read, so the pass ended there. */
 export type RefreshAnswer = {
@@ -2937,6 +2938,7 @@ export type RefreshAnswer = {
   exit_code: number
   wrote: boolean
   console: string
+  counts?: { touched: number; refreshed: number; resolved: number } | null
   left?: number
   runs?: MovedRun[]
   lost?: { held: number; message: string }
@@ -3012,6 +3014,23 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
+  /** How many boxes the run's cards stand in now, sent for a run with no scope box where that is more
+   *  than one. */
+  boxes?: number
+  /** The places of the cards this run's read retired as empty slots, and their names by place. */
+  retired_empty?: string[]
+  retired_cids?: Record<string, string>
+  /** The places of this run's cards that still wait for a read, on a run that may ask for one. Null where the
+   *  server does not know, and on every other run. Optional because an older server sends no key. */
+  to_identify?: string[] | null
+  /** Cards this run answered, which picking it as a selection takes, a card that failed before the join
+   *  included. Null where the run has no answers file. */
+  answered?: number | null
+  /** Cards of a press that ended with nothing sent, which picking the run takes. Null for every other run,
+   *  and for one that sent nothing and recorded no cards (`phase` is `failed`). */
+  nothing_sent?: number | null
+  /** The read started, holds no answers, and may be billed: picking the run is refused. */
+  answers_not_in?: boolean
   /** What was raised or printed where a run that sent nothing ended (`phase` is `failed`), and the
    *  sentence the screen says for it. */
   failed_reason?: string | null
@@ -3086,6 +3105,9 @@ export type RunDetail = RunSummary & {
   console: string
   files: RunFile[]
   manifest: Record<string, unknown>
+  /** Cards of this run it did not send, because their answers were saved before it. Null where the run
+   *  cannot say. */
+  already_answered?: number | null
 }
 
 /** What a run WOULD cost. Free, and creates no run directory at all — `identify --dry-run`
@@ -3130,8 +3152,12 @@ export type MatchSweep = {
   matched_here?: number
   /** Only on the keys-scoped read: named cards that wait for a paid look (tried by the free reader, not accepted, not set aside). */
   paid?: number
-  /** Only on the keys-scoped read: the named keys counted in `paid`. A paid press sends these and no others. */
+  /** Only on the keys-scoped read: the named keys counted in `paid`. A paid press sends no other card. */
   paid_keys?: string[]
+  /** Only on the polled keys-scoped read: the `paid_keys` a run holds. They stay in `paid`, and no press sends them. */
+  held_keys?: string[]
+  /** Only on the polled keys-scoped read: the `held_keys` whose run has stopped. They wait for a release. */
+  stuck_keys?: string[]
   /** Only on the keys-scoped read: the named keys that carry a free-reader row. `matched_here` is its length. */
   matched_keys?: string[]
   /** Only on the keys-scoped read: named Pokemon cards with no set hint. No reader can read them yet, so they are in no other count. */
@@ -3142,6 +3168,8 @@ export type MatchSweep = {
   down?: boolean
   /** Only on the keys-scoped read: what stopped the last read, in words that read after "because". */
   fault?: string
+  /** Only on the keys-scoped read: the games whose cards alone `fault` stops. Absent, it stops the reader. */
+  fault_games?: string
   /** Only on the keys-scoped read: named cards the reader matched that are not identified yet. */
   unadopted?: number
   /** Only on the keys-scoped read: the watcher's state file names a worker. */
@@ -3176,6 +3204,8 @@ export type MatchSweepCard = {
   accept?: string
   game?: string
   game_id?: string
+  /** `unadopted` only: today's whole price list of the card's game is on this Mac, so no fetch is offered. */
+  list_here?: boolean
   cause?: string
   has_product?: boolean
 }
@@ -3270,7 +3300,12 @@ export type SubmissionClaim = {
 export type SubmissionClaims = {
   claims: SubmissionClaim[]
   counts: { claims: number; keys: number; stale: number }
+  /** Live claims the server cannot read. Each blocks every press until released. Absent from an older server. */
+  unreadable?: UnreadableSubmission[]
 }
+
+/** A live claim the server cannot read. Only its indexed facts survive. */
+export type UnreadableSubmission = { key: string; run: string | null; started_at: string; holder_alive?: boolean }
 
 /** What a release did. `released: false` is an ordinary answer and not a failure — the claim
  *  was already released, which is what a replayed request and a stale screen both land on. */
@@ -3378,6 +3413,8 @@ export type RunPreflight = {
   ok: boolean
   exit_code: number
   selection: RunSelection
+  /** The position keys of the cards this quote counted. The press sends these and no others. */
+  keys: string[]
   /** What this press is over, in words, composed by the server so the report, the refusals and
    *  this screen cannot describe one press three ways. */
   sentence: string
@@ -3431,6 +3468,10 @@ export type RunStepResult = {
   step: 'join' | 'emit' | 'reconcile'
   run: string
   console: string
+  /** A refusal's own line for the screen, drawn in plain view. Null where the command's words stay in `console`. */
+  sentence?: string | null
+  /** A compare that ran and found mismatches. `ok` is false then too. */
+  differences?: boolean
   dry_run: boolean
   files: RunFile[]
   summary: RunSummary
@@ -3563,12 +3604,9 @@ export type ExportFetched = {
  *  MEASURED, NEVER ESTIMATED — the only thing that can size an export is an export, so this is
  *  null until the game has been fetched once at a scope that covers what is being asked for.
  *
- *  WHY IT IS ON THE WIRE AT ALL. `server/tcg_export.py:MAX_BYTES` is 32 MB and the fetch
- *  refuses past it. Measured 2026-09-12, the whole Pokemon category is 32,629,598 B —
- *  **97.24% of that cap**, 903 KB of headroom — against 238,482 B for the one set the owner's
- *  543 Pokemon cards all name. So a D76 widening is a 137x change in what comes back and lands
- *  two per cent short of a hard refusal, which is not a thing an operator should discover by
- *  pressing. `widened` says whether the figure is the WIDE one: a narrow reading drawn beside a
+ *  WHY IT IS ON THE WIRE AT ALL. `server/tcg_export.py:MAX_BYTES` is the size the fetch is
+ *  refused past. A D76 widening on Pokemon is a 137x change in what comes back (D166), which is
+ *  not a thing an operator should discover by pressing. `widened` says whether the figure is the WIDE one: a narrow reading drawn beside a
  *  widened scope is a measurement of a different request, and saying so is the difference
  *  between a preview and a reassurance. */
 export type ExportWidth = {
