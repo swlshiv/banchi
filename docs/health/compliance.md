@@ -36,8 +36,9 @@ Rewritten in place on each run by compliance-check.
 | ios | n/a | in shape | no iOS app | no project.yml for iOS, no .xcodeproj |
 | excel | n/a | in shape | no Excel or VBA file | none cited |
 | words | out | in shape |  | none cited |
-| words: stamp | finding | in shape | scripts/cloud-setup-selftest.sh name $tree/.venv/.deps-stamp uses 'stamp'; the glossary name is 'Verified line' | none cited |
-| words: stamp | finding | in shape | scripts/venv-files.py name STAMP uses 'stamp'; the glossary name is 'Verified line' | none cited |
+| words: gate | finding | in shape | scripts/docs_audit/selftest_code_invariants_1.py name browser_gate_findings uses 'gate'; the glossary name is 'guard' | none cited |
+| words: gate | finding | in shape | scripts/docs_audit/selftest_code_invariants_1.py name browser_gate_findings uses 'gate'; the glossary name is 'check' | none cited |
+| words: gate | finding | in shape | scripts/docs_audit/selftest_code_invariants_1.py name browser_gate_findings uses 'gate'; the glossary name is 'Verified line' | none cited |
 | supersede | in shape | in shape | 10 file(s) read | none cited |
 | ci | out | in shape |  | none cited |
 | ci: draft-skip | unknown | in shape | job ci-static may run on a draft and has a `run:` step that is not shown to be heavy or light (step make ci-check-static) | .github/workflows/checks.yml |
@@ -50,13 +51,13 @@ Rewritten in place on each run by compliance-check.
 | ci: pull-request | pass | in shape | runs on ready_for_review | .github/workflows/checks.yml |
 | ci: edited-tests | pass | in shape | job touched: runs on each draft push | .github/workflows/lane-touched-tests.yml |
 | ci: shared-checks | pass | in shape | each shared check that this repo's files ask for is called | .github/workflows |
-| ci: hang-stop | pass | in shape | each `run:` step runs under hang-shell and no job or step caps its time | none cited |
+| ci: hang-stop | pass | in shape | each `run:` step runs under hang-shell, each checkout has a silence stop for git, and no job or step caps its time | none cited |
 | Test-pick | partial | in shape | counted with the shared profile, which has no browser spec and no self-test part yet | pick_check.py |
 | Test-pick: no-rule | gap | in shape | 89 paths; 11 with the two parts added, 8 of them mockups | docs/notes/ci-test-pick-gaps.md |
 | Test-pick: shared | partial | in shape | 34 paths pick more than half of 71 suites, wide by nature | docs/notes/ci-test-pick-gaps.md |
 | Test-pick: stale-case | unknown | in shape | two stored cases whose catcher cannot be read | pick_check.py |
 | facts | in shape | in shape | 0 claim(s) checked in 0 record(s) | none cited |
-| hand | in shape | in shape | child a32feb0219e19d7d2ea893b99c51ad829fe12f95, parent ecb798575633c68624ddb52c309eb560bc06ae62 | none cited |
+| hand | in shape | in shape | child f7b2465304c8062e206bfaf80ebef1ae51a87d72, parent ecb798575633c68624ddb52c309eb560bc06ae62 | none cited |
 | hand: ci-rollup-job | pass | in shape | "all-jobs-passed:" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-rollup-needs | pass | in shape | "needs: [scope, ci-check, ci-static, revert-guard, records, checks" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-required-checks | pass | in shape | "all-jobs-passed" | ran gh api repos/swlshiv/banchi/rules/branches/main |
