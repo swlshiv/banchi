@@ -1023,7 +1023,7 @@ export function Pricing() {
   /** The pricing corpus — one document for the store, and the authority (D86). */
   const [book, setBook] = useState<PricingCorpus | null>(null)
   /* A NUMBER ON A CARD'S ROW, THIS PRESS ONLY (D7, amended 2026-09-11): the copies that go in
-     this file, as typed. Blank is blank and not zero. Spent by the write. */
+     this file, as typed. Blank is blank and not zero. Spent by the write (`spendAsked`). */
   const [sendQty, setSendQty] = useState<Record<string, string>>({})
   const askedByHand = useCallback(
     (sku: string): number | undefined => {
@@ -1042,7 +1042,14 @@ export function Pricing() {
       return now
     })
   }, [])
-  const clearAsked = useCallback(() => setSendQty({}), [])
+  /* A CARD THE SEND LEFT OUT KEEPS ITS NUMBER, as it keeps its typed price. A 0 on it outlives the later presses too:
+     they no longer name the card, and without its 0 they would add its copies and move its live ones. */
+  const leftOutHere = useRef(new Set<string>())
+  const spendAsked = useCallback((leftOut: readonly string[]) => {
+    for (const sku of leftOut) leftOutHere.current.add(sku)
+    const keeps = ([sku, text]: [string, string]) => leftOut.includes(sku) || (Number(text) === 0 && leftOutHere.current.has(sku))
+    setSendQty((held) => Object.fromEntries(Object.entries(held).filter(keeps)))
+  }, [])
   const latestRows = useRef<readonly PricingSku[]>([])
 
   const toggleRun = useCallback((name: string) => {
@@ -1634,8 +1641,8 @@ export function Pricing() {
     setListedTyped((held) => ({ ...held, ...Object.fromEntries(Object.entries(taken.listed).filter(([sku]) => restored.includes(sku))) }))
   }, [])
 
-  const afterSend = useCallback(() => {
-    clearAsked()
+  const afterSend = useCallback((leftOut: readonly string[]) => {
+    spendAsked(leftOut)
     forgetTyped()
     /* WHAT WAS SENT IS NO LONGER A CHANGE TO MAKE: the prices typed on listings and the ticks leave
        with the send, and the list reads again, so a sent suggestion stops reading as one. */
@@ -1644,7 +1651,7 @@ export function Pricing() {
     setTicks({})
     setListedTicks({})
     reload()
-  }, [clearAsked, reload, forgetTyped])
+  }, [spendAsked, reload, forgetTyped])
 
   /** A send said these cards have no tick to go on. This tab's press on each is dropped: its box reads unticked until
    *  the next load brings what the store holds. The entry holds no figure, so it matches no later read, and it keeps

@@ -113,6 +113,9 @@ const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refus
 /** The refusals a new read of the list answers: each asks for that read, or speaks of an unsaved price that the read drops. */
 const ANSWERED_BY_A_READ = new Set(['corpus_moved', 'suggestion_changed', 'suggestion_unticked', 'run_name_invalid', 'no_such_run', 'answers_not_saved', UNCONFIRMED_SAVE_CODE])
 
+/** The refusals whose own cause still stands after them: the same press is refused again, or must not be made. */
+const CAUSE_STANDS = new Set(['send_unknown', 'suggestion_past_cap'])
+
 /** The send status line's place on the act row. ALWAYS MOUNTED, empty until a read fails, so it is decided before any
  *  failure (D313): a bar still loading draws it too. The demo has no send status, and no place for one. */
 export function UnreadSlot({ children }: { readonly children?: ReactNode }) {
@@ -298,7 +301,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       return 'Your prices could not be saved, so nothing was sent.'
     case 'pricing_not_written':
     case 'pricing_unreadable':
-      return 'A batch on this list has no prices file that can be read, so nothing was sent.'
+      return `A batch on this list has no prices file that can be read, so nothing was ${press?.download ? 'written' : 'sent'}. Match that batch again, then ${press?.download ? 'write the file' : 'send'}.`
     default:
       /* The tcg_* codes come from the far side; any other unknown code does not blame it. */
       return code.startsWith('tcg_')
@@ -690,9 +693,9 @@ function HeldForRead({ held, copies }: { readonly held?: readonly string[]; read
  *  A card with no box (`why: 'saved_price'`) is told neither to tick nor to check and send again: the sentence names
  *  TCGplayer's price and the saved one, what a second send does with the saved one, and how to keep TCGplayer's. With
  *  a typed quantity of 0 (`adds` false) a second send does nothing with it, so only a typed price is offered.
- *  A refused press draws the rows it left out here too, under the refusal. `unconfirmed` is a press TCGplayer did not
- *  confirm, whose refusal says not to send: the note then keeps its first sentence alone. */
-function SuggestionNotes({ answer, unconfirmed }: { readonly answer: Pick<SendAnswer, 'moved' | 'left_out'>; readonly unconfirmed?: boolean }) {
+ *  A refused press draws the rows it left out here too, under the refusal. `stands` is a refusal whose own cause
+ *  still stands (`CAUSE_STANDS`): the note says who stayed out and why, and nothing about sending again. */
+function SuggestionNotes({ answer, stands }: { readonly answer: Pick<SendAnswer, 'moved' | 'left_out'>; readonly stands?: boolean }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
   const moved = answer.moved ?? []
@@ -706,18 +709,24 @@ function SuggestionNotes({ answer, unconfirmed }: { readonly answer: Pick<SendAn
   const saved = left.filter((row) => row.why === 'saved_price' && row.adds !== false).length
   const still = left.filter((row) => row.why === 'saved_price' && row.adds === false).length
   /* A row with no tick held may have had neither its price nor its tick changed, so no sentence here says one did. */
-  const changed =
+  const noBox = 'Their rows have no tick box.'
+  const noTickHeld = 'Banchi holds no tick for them at the prices their rows show now.'
+  const sinceLoad = `${unticked === 0 ? 'Their prices changed' : unticked === total ? 'Their ticks were taken off' : 'Their prices or ticks changed'} ${since}.`
+  const next =
     saved === total
       ? `Sending again adds their new copies and moves their live copies to your saved prices. To keep TCGplayer's prices, type them first.`
       : saved > 0
         ? `Sending again moves the live copies of ${count(saved, 'card')} to your saved ${saved === 1 ? 'price' : 'prices'}. Check your list first.`
         : still === total
-          ? 'Their rows have no tick box. To send new prices, type them.'
+          ? `${noBox} To send new prices, type them.`
           : noTick === total
-          ? 'Banchi holds no tick for them at the prices their rows show now. Tick them in your list and send again.'
-          : noTick > 0 || still > 0
-            ? 'Check your list and send again.'
-            : `${unticked === 0 ? 'Their prices changed' : unticked === total ? 'Their ticks were taken off' : 'Their prices or ticks changed'} ${since}.`
+            ? `${noTickHeld} Tick them in your list and send again.`
+            : noTick > 0 || still > 0
+              ? 'Check your list and send again.'
+              : sinceLoad
+  /* Under a cause that stands, only the reason all share is said. Where the reasons differ, the fold names each card's. */
+  const why = saved + still === total ? noBox : noTick === total ? noTickHeld : saved + still + noTick > 0 ? null : sinceLoad
+  const changed = stands ? why : next
   if (total === 1) {
     const one = moved[0]
     const out = left[0]
@@ -731,13 +740,9 @@ function SuggestionNotes({ answer, unconfirmed }: { readonly answer: Pick<SendAn
             <>
               <span data-typed>{one.name || one.sku}</span> went at <Money value={Number(one.price)} />, not <Money value={Number(one.was)} />. Its price moved {since}.
             </>
-          ) : out !== undefined && unconfirmed ? (
+          ) : out?.why === 'saved_price' && (out.adds === false || stands) ? (
             <>
-              <span data-typed>{out.name || out.sku}</span> was left out.
-            </>
-          ) : out?.why === 'saved_price' && out.adds === false ? (
-            <>
-              <span data-typed>{out.name || out.sku}</span> was left out. TCGplayer shows <Money value={Number(out.live)} /> now. Your saved price is <Money value={Number(out.saved)} />, so its row has no tick box. To send a new price, type it.
+              <span data-typed>{out.name || out.sku}</span> was left out. TCGplayer shows <Money value={Number(out.live)} /> now. Your saved price is <Money value={Number(out.saved)} />, so its row has no tick box.{stands ? null : ' To send a new price, type it.'}
             </>
           ) : out?.why === 'saved_price' ? (
             <>
@@ -745,15 +750,15 @@ function SuggestionNotes({ answer, unconfirmed }: { readonly answer: Pick<SendAn
             </>
           ) : out?.why === 'unticked' ? (
             <>
-              <span data-typed>{out.name || out.sku}</span> was left out. Its tick was taken off {since}. Check it in your list and send again.
+              <span data-typed>{out.name || out.sku}</span> was left out. Its tick was taken off {since}.{stands ? null : ' Check it in your list and send again.'}
             </>
           ) : out?.why === 'no_tick' ? (
             <>
-              <span data-typed>{out.name || out.sku}</span> was left out. Banchi holds no tick for it at the prices its row shows now. Tick it in your list and send again.
+              <span data-typed>{out.name || out.sku}</span> was left out. Banchi holds no tick for it at the prices its row shows now.{stands ? null : ' Tick it in your list and send again.'}
             </>
           ) : out !== undefined && out.now !== null ? (
             <>
-              <span data-typed>{out.name || out.sku}</span> was left out. Its price went from <Money value={Number(out.price)} /> to <Money value={Number(out.now)} /> {since}. Check it in your list and send again.
+              <span data-typed>{out.name || out.sku}</span> was left out. Its price went from <Money value={Number(out.price)} /> to <Money value={Number(out.now)} /> {since}.{stands ? null : ' Check it in your list and send again.'}
             </>
           ) : (
             <>
@@ -773,7 +778,7 @@ function SuggestionNotes({ answer, unconfirmed }: { readonly answer: Pick<SendAn
       tone={tone}
       compact
       className="send-suggestions send-moves"
-      title={unconfirmed ? `${said.join(' and ')}.` : `${said.join(' and ')}. ${changed}`}
+      title={[`${said.join(' and ')}.`, changed].filter(Boolean).join(' ')}
       action={<CardsToggle open={open} onToggle={() => setOpen((on) => !on)} total={total} listId={listId} />}
     >
       <ul className="send-names" id={listId} hidden={!open}>
@@ -786,7 +791,7 @@ function SuggestionNotes({ answer, unconfirmed }: { readonly answer: Pick<SendAn
           <li key={`out-${row.sku}`}>
             <span className="send-name" data-typed>{row.name || row.sku}</span>
             <span className="send-figure">
-              {row.why === 'saved_price' && row.adds !== false ? (
+              {row.why === 'saved_price' && row.adds !== false && !stands ? (
                 <>
                   <Money value={Number(row.live)} />
                   {' to '}
@@ -2066,8 +2071,9 @@ export function SendCard({
   readonly held: boolean
   /** Which read of the list is on screen. It moves when a new one lands, whichever press asked for it. */
   readonly read: number
-  /** A send or a download of what was typed landed: what was typed is spent, and the worklist should read again. */
-  readonly onSent: () => void
+  /** A send or a download of what was typed landed: what was typed is spent, and the worklist should read again.
+   *  `leftOut` is each card the answer names under `left_out`, whose typed quantity is not spent. */
+  readonly onSent: (leftOut: readonly string[]) => void
   /** A send named cards with no tick to go on: the screen drops its own press on each. */
   readonly onLapsed: (skus: readonly string[]) => void
   /** A press that spent nothing typed (Take Back, the left-out prices again, a list that is behind): read the list again and keep what was typed. */
@@ -2224,7 +2230,7 @@ export function SendCard({
         answeredWith(answer)
         setFailure(null)
         setConfirmed({ was: {}, moves: {} })
-        onSent()
+        onSent((answer.left_out ?? []).map((row) => row.sku))
       } catch (err) {
         const failed = describeFailure(err)
         /* THE ANSWER NEVER ARRIVED. The receipts are read first: a press still running shows as
@@ -2730,7 +2736,7 @@ export function SendCard({
       )}
       {/* WHAT THE REFUSED PRESS HAD ALREADY LEFT OUT: the next read unticks those boxes, so they are named here. */}
       {failure === null ? null : (
-        <SuggestionNotes answer={{ left_out: (failure.data as Pick<SendAnswer, 'left_out'> | undefined)?.left_out }} unconfirmed={failure.code === 'send_unknown'} />
+        <SuggestionNotes answer={{ left_out: (failure.data as Pick<SendAnswer, 'left_out'> | undefined)?.left_out }} stands={CAUSE_STANDS.has(failure.code)} />
       )}
 
       {undoFailure === null ? null : (
