@@ -469,7 +469,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
         failure = null
       }
     }
-    /* A refusal is drawn after the re-read. Where that read fails too, the notice of the failed read says that the map
+    /* A refusal is drawn after the re-read. Where that read fails too, the receipt says beside the refusal that the map
        may be out of date. An Undo with no answer that the read shows as done has nothing left to say. */
     const settled = await load()
     setUndoFailure(settled ? null : failure)
@@ -663,6 +663,24 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const editing = mode === 'edit'
   const dirty = moves.length > 0
 
+  /* A re-read that failed is said once, by the press it followed: in the receipt under a refused Undo, else under the
+     toolbar. The receipt stands below every box, out of sight of the toolbar. */
+  const mapUnread =
+    readFailure === null ? null : (
+      <Retry
+        title="Could not read your boxes again, so this map may be out of date."
+        code={readFailure.code}
+        detail={readFailure.message}
+        retryLabel="Try Again"
+        busy={rereading}
+        onRetry={readAgain}
+        compact
+      >
+        {storeFaultSentence(readFailure)}
+      </Retry>
+    )
+  const unreadUnderUndo = receipt !== null && undoFailure !== null
+
   return (
     <Page
       className="shelf"
@@ -714,7 +732,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             Layout
           </Button>
         )}
-        {failure === null && readFailure === null ? null : (
+        {failure === null && (mapUnread === null || unreadUnderUndo) ? null : (
           <Answer>
             {/* A refused Confirm leaves the layout open, so a failure outside it is the press that opens it. It stands
                 over the first box row, which it may tell the person to read, so it closes. */}
@@ -725,19 +743,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
                 action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
               />
             )}
-            {readFailure === null ? null : (
-              <Retry
-                title="Could not read your boxes again, so this map may be out of date."
-                code={readFailure.code}
-                detail={readFailure.message}
-                retryLabel="Try Again"
-                busy={rereading}
-                onRetry={readAgain}
-                compact
-              >
-                {storeFaultSentence(readFailure)}
-              </Retry>
-            )}
+            {unreadUnderUndo ? null : mapUnread}
           </Answer>
         )}
       </div>
@@ -837,7 +843,15 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
       )}
 
       {receipt === null ? null : (
-        <MoveReceipt result={receipt} undone={undone} busy={busy} failure={undoFailure} onUndo={() => void undo()} onDone={() => setReceipt(null)} />
+        <MoveReceipt
+          result={receipt}
+          undone={undone}
+          busy={busy}
+          failure={undoFailure}
+          mapUnread={mapUnread}
+          onUndo={() => void undo()}
+          onDone={() => setReceipt(null)}
+        />
       )}
     </Page>
   )
@@ -1252,6 +1266,7 @@ function MoveReceipt({
   undone,
   busy,
   failure,
+  mapUnread,
   onUndo,
   onDone,
 }: {
@@ -1259,6 +1274,8 @@ function MoveReceipt({
   readonly undone: 'now' | 'already' | null
   readonly busy: boolean
   readonly failure: Failure | null
+  /** The notice of a re-read that failed. It is drawn with a refused Undo only. */
+  readonly mapUnread: ReactNode
   readonly onUndo: () => void
   readonly onDone: () => void
 }) {
@@ -1296,6 +1313,7 @@ function MoveReceipt({
         {failure === null ? null : (
           <Answer>
             <Answered failure={failure} title={failureTitle(failure, 'undo')} />
+            {mapUnread}
           </Answer>
         )}
       </div>
