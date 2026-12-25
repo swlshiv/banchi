@@ -1592,7 +1592,7 @@ function CopiesPanel({
         <Loading rows={1} className="inventory-looking" label="Reading this card's copies" />
       ) : null}
 
-      {/* The wrapper stands in every state, so the list is never remounted when the one notice lies on it. */}
+      <div className="card-locations-owner"><i className="card-locations-claim">x</i></div>
       <div className={bothOrders === null ? 'inventory-slot' : 'inventory-stuck bn-narrow-column'}>
         {failure === null || bothOrders === null ? null : (
           <FailureNotice
