@@ -36,6 +36,7 @@ import {
   ALREADY_SOLD,
   gotNoAnswer,
   sectionGoneLine,
+  storeFaultSentence,
   ROW_CONTROL_SEEN,
   unconfirmedCopyMove,
   unconfirmedCopyWrite,
@@ -1179,7 +1180,11 @@ function InventoryWalk({
               return
             }
             if ('unread' in result) {
-              keepUndo(receipt, describeFailure(result.unread), `${who} stays in ${to}.`, 'Undo could not read your boxes, so nothing moved.', 'Search for the card, then use Move.', SAYS_BOXES_UNREAD)
+              /* This toast stands for the failed read, so it is the one that names a full disk or a damaged store. */
+              const unread = describeFailure(result.unread)
+              const fault = storeFaultSentence(unread)
+              const body = `Undo could not read your boxes, so nothing moved.${fault === null ? '' : ` ${fault}`}`
+              keepUndo(receipt, unread, `${who} stays in ${to}.`, body, 'Search for the card, then use Move.', SAYS_BOXES_UNREAD)
               setBusyKey(null)
               return
             }
