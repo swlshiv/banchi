@@ -2532,7 +2532,7 @@ export function SendCard({
           }
         />
       ) : joinOwed !== undefined ? (
-        <JoinFirst join={joinOwed} code={failure.code} detail={failure.message} busy={busy} onJoined={onBehind} />
+        <JoinFirst join={joinOwed} code={failure.code} detail={failure.message} busy={busy} onJoined={onReread} />
       ) : RETRYABLE.has(failure.code) ? (
         <Retry
           compact
