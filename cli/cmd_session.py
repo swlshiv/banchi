@@ -9,7 +9,8 @@ THE SOURCE IS CHROME FIRST, THE CLIPBOARD SECOND. When Chrome holds no sign-in, 
 not decrypt, the clipboard is read instead and the output says which source was used and why the
 first failed. `--clipboard` goes straight there. Two Chrome profiles that both hold a sign-in is
 not guessed at: the command stops and lists their names, and `--profile NAME` picks one. It stops
-the same way when a profile's cookie file cannot be read and another profile holds a sign-in.
+the same way when a profile's cookie file cannot be read, or the profile of the last confirmed
+save is signed out, and another profile holds a sign-in.
 
 NO COOKIE VALUE IS EVER PRINTED, and neither is the whole header. Output carries each cookie's
 NAME and the LENGTH of its value. Every line goes through `_Quiet`, which replaces any cookie
@@ -64,7 +65,7 @@ def _source(args, say) -> Tuple[List[tcg_session.Cookie], str, str]:
     if not args.clipboard:
         chrome_dir = Path(args.chrome_dir) if args.chrome_dir else tcg_session.CHROME_DIR
         try:
-            profile = tcg_session.choose_profile(chrome_dir, args.profile or "")
+            profile = tcg_session.choose_profile(chrome_dir, args.profile or "", usual=tcg_session.saved_profile())
             cookies, notes = tcg_session.read_chrome(profile, tcg_session.keychain_password)
             for note in notes:
                 say(f"  note: {note}")
@@ -76,10 +77,14 @@ def _source(args, say) -> Tuple[List[tcg_session.Cookie], str, str]:
                 # FAIL CLOSED, FOR EVERY CHROME FAILURE. The owner named this profile, so a sign-in
                 # found elsewhere is not what they asked for, and the clipboard may hold another
                 # account's session. `--clipboard` is the explicit way to read it.
+                said = str(problem)
+                # The refusal of a signed-out profile names the profile itself.
+                if not said.startswith("Chrome profile "):
+                    said = f"Chrome profile {args.profile!r}: {said}"
                 raise tcg_session.SessionProblem(
                     problem.code,
-                    f"Chrome profile {args.profile!r}: {problem} Nothing was written, and the clipboard "
-                    "was not tried. Fix that, or run again without --profile, or with --clipboard in its place.",
+                    f"{said} Nothing was written, and the clipboard was not tried. Fix that, or run again "
+                    "without --profile, or with --clipboard in its place.",
                     exit_code=2,
                 ) from None
             why = str(problem)
@@ -126,7 +131,7 @@ def _run(args, say: _Quiet) -> int:
         return 0
 
     outcome = envfile.set_value(portal_http.COOKIE_ENV, header)
-    # The press asks before it takes a profile other than the last confirmed one, saved here or there.
+    # The command and the press both ask before they take a profile other than the last confirmed one.
     confirmed = folder and all(verdict == "ok" for _host, verdict, _code in verdicts)
     tcg_session.record_saved(profile=folder if confirmed else None)
     say("")

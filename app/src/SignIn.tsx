@@ -46,7 +46,8 @@ type Phase =
   | { kind: 'idle' }
   | { kind: 'working' }
   | { kind: 'done'; answer: SessionSaved }
-  | { kind: 'failed'; failure: Failure; source: Source }
+  /* `pressed` is the label that the pressed choice drew. */
+  | { kind: 'failed'; failure: Failure; source: Source; pressed?: string }
 
 export type SignIn = {
   phase: Phase
@@ -55,7 +56,7 @@ export type SignIn = {
   /** This device cannot press: it is not the Mac. */
   off: boolean
   working: boolean
-  press: (source?: Source, profile?: string) => void
+  press: (source?: Source, profile?: SessionProfile) => void
   /** Back to idle: for a refusal that is read again under the same key, such as a match's Try again. */
   reset: () => void
 }
@@ -113,18 +114,18 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
   }, [])
 
   const press = useCallback(
-    (source: Source = 'chrome', profile?: string) => {
+    (source: Source = 'chrome', profile?: SessionProfile) => {
       if (busy.current) return
       busy.current = true
       setPhase({ kind: 'working' })
       void (async () => {
         try {
-          const answer = await saveSession(source, profile)
+          const answer = await saveSession(source, profile?.folder)
           setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
           setPhase({ kind: 'done', answer })
           savedToast(answer, () => void undo())
         } catch (err) {
-          setPhase({ kind: 'failed', failure: describeFailure(err), source })
+          setPhase({ kind: 'failed', failure: describeFailure(err), source, pressed: profile?.label })
         } finally {
           busy.current = false
         }
@@ -220,12 +221,16 @@ function savedSays(answer: SessionSaved, from: string): string {
   return sellerKeySays(key, 'check') ?? 'If the next read is refused, sign in to TCGplayer in Chrome again.'
 }
 
-const SIGNED_OUT = 'That Chrome profile is signed out of TCGplayer. Nothing was saved.'
+/* The redrawn choice no longer holds the pressed profile, so the title names it. */
+function signedOut(pressed: string | undefined): string {
+  const who = pressed === undefined ? 'That Chrome profile' : `The Chrome profile ${pressed}`
+  return `${who} is signed out of TCGplayer. Nothing was saved.`
+}
 /* The ways to the store's sign-in where no offered profile may be the store's. It ends a sentence. */
 const ELSEWHERE = `sign in to TCGplayer in Chrome as the store, then press ${ACT}. If the store is already signed in there, copy its header and press ${COPIED}.`
 
 /* What each refusal of a save says, in the app's words. The server's sentence stays behind the disclosure. */
-function refused(failure: Failure, source: Source): Refused {
+function refused(failure: Failure, source: Source, pressed: string | undefined): Refused {
   const state = (failure.data as { state?: string } | undefined)?.state
   if (failureGotNoAnswer(failure)) {
     const said = unconfirmedWrite('sign-in save', 'Press it again.')
@@ -247,7 +252,7 @@ function refused(failure: Failure, source: Source): Refused {
       /* The pressed profile signed out after the choice was drawn. */
       if (failure.code === 'no_chrome_login') {
         return {
-          title: SIGNED_OUT,
+          title: signedOut(pressed),
           body: one ? `Press the other profile only if it is the store’s. If it is not, ${ELSEWHERE}` : many,
           presses: 'profiles',
         }
@@ -278,7 +283,7 @@ function refused(failure: Failure, source: Source): Refused {
   /* The pressed profile is signed out and none is offered, yet not `no_login`: another went unread. */
   if (failure.code === 'no_chrome_login') {
     return {
-      title: SIGNED_OUT,
+      title: signedOut(pressed),
       body: `Another Chrome profile could not be read, and it may hold the store’s sign-in. To get it, ${ELSEWHERE}`,
       presses: 'copied',
     }
@@ -373,15 +378,15 @@ export function SignInNotice({
   }
 
   if (phase.kind === 'failed') {
-    const said = refused(phase.failure, phase.source)
+    const said = refused(phase.failure, phase.source, phase.pressed)
     const key = sheet ? null : <KeyPress signIn={signIn} />
     const presses =
       said.presses === 'profiles' ? (
         <>
           <span className="bn-row-wrap" role="group" aria-label="Chrome profile">
-            {offered(phase.failure).map(({ label, folder }) => (
-              <Button key={folder} size="sm" onClick={() => signIn.press('chrome', folder)}>
-                {label}
+            {offered(phase.failure).map((profile) => (
+              <Button key={profile.folder} size="sm" onClick={() => signIn.press('chrome', profile)}>
+                {profile.label}
               </Button>
             ))}
           </span>
@@ -410,8 +415,8 @@ export function SignInNotice({
         code={phase.failure.code}
         detail={phase.failure.message}
         action={presses === null ? undefined : presses}
-        /* A choice is several presses, and a signed-out profile's answer is a long sentence: side by side, one squeezes the other. */
-        actionUnder={said.presses === 'profiles' || said.title === SIGNED_OUT}
+        /* Two presses or more beside the sentence squeeze it, so they take a row of their own. */
+        actionUnder={said.presses !== 'key' && said.presses !== 'none'}
       >
         {said.body}
       </Notice>
