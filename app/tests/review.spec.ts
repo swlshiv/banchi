@@ -104,7 +104,9 @@ type Entry = {
     set: string
     rarity_claim?: string[]
     matcher_pick?: { name: string | null; number: string | null; set: string | null; reason: string } | null
+    free_reader?: boolean
   }
+  filed?: { name: string | null; number: string | null; printed_total: string | null } | null
   confidence: string
   first_seen: string
   age_days: number
@@ -699,20 +701,22 @@ test('an Undo refused because the card has left says so, and the Undo comes down
   await expect(undo).toHaveCount(0)
 })
 
-/** A group of three answered, and its Undo refused for each card in `left` as a card that has gone, and for card `missing`
- *  as a card with no record. */
-async function undoGroupWithDeparted(page: Page, left: number[], missing?: number): Promise<void> {
-  await open(page, [uniform(1), uniform(2), uniform(3), TWO_ROW_ODD_ONE])
+type Reply = { status: number; contentType: string; body: string }
+
+/** A group of `cards` answered, and its Undo pressed. `reply` gives each card's reversal: a refusal, `lost` for a request
+ *  that gets no answer, or nothing to let it through. */
+async function undoGroup(page: Page, cards: Entry[], reply: (index: number) => Reply | 'lost' | undefined, beforeUndo?: () => Promise<void>): Promise<Sent[]> {
+  const sent = await open(page, [...cards, TWO_ROW_ODD_ONE])
   await page.route(/\/group-answer$/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        answered: ['2/1', '2/2', '2/3'],
-        count: 3,
+        answered: cards.map((card) => card.position),
+        count: cards.length,
         reason: 'rarity_claim_mismatch',
-        results: [1, 2, 3].map((index) => ({
-          position: `2/${index}`,
+        results: cards.map(({ position, index }) => ({
+          position,
           box: 2,
           index,
           review_cleared: true,
@@ -723,24 +727,59 @@ async function undoGroupWithDeparted(page: Page, left: number[], missing?: numbe
     }),
   )
   await page.route(/\/review\/2\/\d+\/answer$/, async (route) => {
-    const index = Number(/\/review\/2\/(\d+)\//.exec(route.request().url())?.[1])
-    if (index === missing) {
-      const error = { code: 'card_not_found', message: NO_CARD_SENTENCE }
-      return route.fulfill({ ...DEPARTED, status: 404, body: JSON.stringify({ error }) })
-    }
-    if (!left.includes(index)) return route.fallback()
-    const message = departedSentence(index)
-    await route.fulfill({ ...DEPARTED, body: JSON.stringify({ error: { code: 'card_departed', message } }) })
+    const given = reply(Number(/\/review\/2\/(\d+)\//.exec(route.request().url())?.[1]))
+    if (given === undefined) return route.fallback()
+    if (given === 'lost') return route.abort()
+    await route.fulfill(given)
   })
 
-  await page.getByRole('button', { name: /Answer all 3 together/i }).click()
+  await page.getByRole('button', { name: new RegExp(`Answer all ${cards.length} together`, 'i') }).click()
   await page.locator('.review-group-confirm').click()
+  await beforeUndo?.()
   await page.locator('.review-receipt').getByRole('button', { name: 'Undo' }).click()
+  return sent
 }
 
 const departedSentence = (index: number) => `Box 2, Section 1, Card ${index} has left the inventory (sold). Nothing was written.`
+const departedReply = (index: number): Reply => ({
+  ...DEPARTED,
+  body: JSON.stringify({ error: { code: 'card_departed', message: departedSentence(index) } }),
+})
+
+/* The closing words of an aim refusal, worded unlike the server's own: the screen reads them from `data.remedy`, so a
+ * copy of the server's words in the screen leaves these on it. */
+const AIM_REMEDY = 'Load the screen afresh and choose that card again.'
+/* The words that point at the screen, in `data.on_screen`, also unlike the server's own. */
+const AIM_ON_SCREEN = 'than the one you are looking at'
+
+/** The server's aim refusal. */
+function aimRefusal(code: 'card_changed' | 'card_not_found', said: string): Reply {
+  return {
+    status: code === 'card_changed' ? 409 : 404,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: { code, message: `${said} Nothing was changed. ${AIM_REMEDY}`, data: { remedy: AIM_REMEDY, on_screen: AIM_ON_SCREEN } } }),
+  }
+}
+
+const changedSaid = (index: number) => `Box 2, Section 1, Card ${index} holds a different card ${AIM_ON_SCREEN}.`
 /* The server's sentence for a card with no record names the box and no card. */
-const NO_CARD_SENTENCE = 'No card at that place in Box 2. Nothing was changed. Reload the page and pick the card again.'
+const NO_CARD_SAID = 'No card at that place in Box 2.'
+
+/** A group of three answered, and its Undo refused for each card in `left` as a card that has gone, and for card `missing`
+ *  as a card with no record. */
+async function undoGroupWithDeparted(page: Page, left: number[], missing?: number): Promise<void> {
+  await undoGroup(page, [uniform(1), uniform(2), uniform(3)], (index) => {
+    if (index === missing) return aimRefusal('card_not_found', NO_CARD_SAID)
+    return left.includes(index) ? departedReply(index) : undefined
+  })
+}
+
+/** Three cards of one group, each with its own name, so a sentence that names cards says which. */
+const namedCards = (): Entry[] =>
+  ['Alpha', 'Bravo', 'Charlie'].map((name, at) => {
+    const card = uniform(at + 1)
+    return { ...card, candidates: card.candidates.map((row) => ({ ...row, name })), read: { ...card.read, name } }
+  })
 
 test('a group Undo with one card that has left says how many answers were undone', async ({ page }) => {
   await undoGroupWithDeparted(page, [2])
@@ -751,51 +790,220 @@ test('a group Undo with one card that has left says how many answers were undone
 })
 
 test('a group Undo with two refusals puts the row label in front of the one that names no card', async ({ page }) => {
-  /* Card 2 is refused first: the walk goes on past a card that has left, and stops at any other refusal. */
+  /* Card 2 is refused first: the walk goes on past a card that has left. */
   await undoGroupWithDeparted(page, [2], 3)
 
   const refusal = page.locator('.review-refusal')
   const departed = departedSentence(2).replace('Nothing was written.', 'Nothing was written for that card.')
-  const noCard = NO_CARD_SENTENCE.replace('Nothing was changed.', 'Nothing was changed for that card.')
-  await expect(refusal.locator('.bn-notice-title')).toHaveText(`1 answer was undone. ${departed} ${uniform(3).label}: ${noCard}`)
+  const title = refusal.locator('.bn-notice-title')
+  await expect.soft(title).toContainText('Not undone: 2 cards named Ezreal, Dashing.')
+  await expect(title).toContainText(`1 answer was undone. Ezreal, Dashing: ${departed} Ezreal, Dashing: ${uniform(3).label}: No card at that place in Box 2.`)
+  await expect(title).toContainText('Nothing was changed for that card.')
+  await expect(title, 'the notice names a control the screen does not have').not.toContainText(AIM_REMEDY)
+  await expect(title).toContainText('Reload the queue.')
   await expect(refusal.getByRole('button', { name: /Reload the Queue/ })).toBeVisible()
 })
 
-test('a group Undo stopped by one changed card says that nothing was changed for that card alone', async ({ page }) => {
-  await open(page, [uniform(1), uniform(2), uniform(3), TWO_ROW_ODD_ONE])
-  await page.route(/\/group-answer$/, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        answered: ['2/1', '2/2', '2/3'],
-        count: 3,
-        reason: 'rarity_claim_mismatch',
-        results: [1, 2, 3].map((index) => ({
-          position: `2/${index}`,
-          box: 2,
-          index,
-          review_cleared: true,
-          parked_cleared: false,
-          restores_to: { sku: null, condition: null },
-        })),
-      }),
-    }),
-  )
-  /* The server's sentence for a place that holds another card. */
-  const message = 'Box 2, Section 1, Card 3 holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.'
-  await page.route(/\/review\/2\/\d+\/answer$/, async (route) => {
-    if (!route.request().url().includes('/review/2/3/')) return route.fallback()
-    await route.fulfill({ ...DEPARTED, body: JSON.stringify({ error: { code: 'card_changed', message } }) })
+/** The reversals that reached the server, in the order sent. */
+const reversals = (sent: Sent[]) => sent.filter((s) => (s.body as { undo?: boolean } | null)?.undo === true).map((s) => new URL(s.url).pathname)
+
+test('a group Undo goes past a card that changed and a card that was sold, and each gets words it can act on', async ({ page }) => {
+  const sent = await undoGroup(page, namedCards(), (index) => {
+    if (index === 1) return aimRefusal('card_changed', changedSaid(1))
+    return index === 2 ? departedReply(2) : undefined
   })
 
-  await page.getByRole('button', { name: /Answer all 3 together/i }).click()
-  await page.locator('.review-group-confirm').click()
-  await page.locator('.review-receipt').getByRole('button', { name: 'Undo' }).click()
-
-  await expect(page.locator('.review-refusal .bn-notice-title')).toHaveText(
-    `2 answers were undone. ${message.replace('Nothing was changed.', 'Nothing was changed for that card.')}`,
+  await expect.poll(() => reversals(sent), 'the card behind the refused ones was never tried').toEqual(['/review/2/3/answer'])
+  const title = page.locator('.review-refusal .bn-notice-title')
+  await expect.soft(title, 'an Undo points at a screen that shows none of its cards').toContainText('holds a different card now.')
+  await expect(title).toContainText('1 answer was undone.')
+  await expect(title).toContainText('Nothing was changed for that card.')
+  await expect(title, 'the notice does not name the cards that were not undone').toContainText('Not undone: Alpha and Bravo.')
+  await expect(title, 'the correction is not offered for the changed card alone').toContainText(
+    'If the answer for Alpha is wrong and the card is still in Inventory, search for its name there and correct it.',
   )
+  await expect(title, 'the notice names a control the screen does not have').not.toContainText(AIM_REMEDY)
+  await expect(title).toContainText('Reload the queue.')
+  await expect(title, 'no card is left for Undo').not.toContainText('press Undo')
+  await expect(page.locator('.review-refusal').getByRole('button', { name: /Reload the Queue/ })).toBeVisible()
+  await expect(page.locator('.review-receipt', { hasText: 'all 3' }), 'the receipt still counts the undone cards').toHaveCount(0)
+})
+
+test('a group Undo that stops in the middle keeps the cards it can still try, and names every answer that stands', async ({ page }) => {
+  const icon = page.locator('.review-receipt .review-receipt-icon path')
+  let completed: string | null = null
+  const sent = await undoGroup(
+    page,
+    namedCards(),
+    (index) => {
+      if (index === 1) return aimRefusal('card_changed', changedSaid(1))
+      return index === 2 ? 'lost' : undefined
+    },
+    async () => {
+      completed = await icon.getAttribute('d')
+    },
+  )
+  expect(completed, 'no icon was read off the completed receipt').not.toBeNull()
+
+  const title = page.locator('.review-refusal .bn-notice-title')
+  await expect(page.locator('.review-receipt.is-stopped')).toBeVisible()
+  await expect.soft(icon, 'a stopped Undo wears the mark of a completed act').not.toHaveAttribute('d', completed!)
+  await expect(title, 'the card never tried is not named as answered').toContainText('Not undone: Alpha and Charlie.')
+  await expect(title, 'the card whose request got no answer is not said to be in doubt').toContainText('Bravo may still be answered.')
+  await expect(title).toContainText('To undo Bravo and Charlie, press Undo.')
+  const receipt = page.locator('.review-receipt.is-stopped')
+  await expect(receipt).toContainText('Undo stopped')
+  await expect(receipt).toContainText('2 cards')
+  await expect(receipt.getByRole('button', { name: 'Undo' })).toBeVisible()
+  expect(reversals(sent), 'the walk went on past a request that got no answer').toEqual([])
+})
+
+test('a group Undo that stops with one card left shows that card by its place', async ({ page }) => {
+  await undoGroup(page, namedCards(), (index) => {
+    if (index === 1) return aimRefusal('card_changed', changedSaid(1))
+    return index === 3 ? 'lost' : undefined
+  })
+
+  const receipt = page.locator('.review-receipt.is-stopped')
+  await expect(receipt).toContainText('Undo stopped')
+  await expect(receipt.locator('.review-receipt-label')).toHaveText(uniform(3).label)
+  /* The card to press Undo for is named last, so "that answer" would read as it and not as the card that stands. */
+  await expect(page.locator('.review-refusal .bn-notice-title')).toContainText(
+    'To undo Charlie, press Undo. If the answer for Alpha is wrong and the card is still in Inventory, search for its name there and correct it.',
+  )
+})
+
+test('a group Undo says a name that several cards share once, with their count', async ({ page }) => {
+  const named = (index: number, name: string): Entry => {
+    const card = uniform(index)
+    return { ...card, candidates: card.candidates.map((row) => ({ ...row, name })), read: { ...card.read, name } }
+  }
+  const cards = [...[1, 2, 3, 4, 5].map((index) => uniform(index)), named(6, 'Poro Herder'), named(7, 'Calm Rune')]
+  await undoGroup(page, cards, (index) => (index === 7 ? 'lost' : aimRefusal('card_changed', changedSaid(index))))
+
+  const title = page.locator('.review-refusal .bn-notice-title')
+  /* One name holds a comma, so a semicolon parts the two. */
+  await expect(title).toContainText('Not undone: 5 cards named Ezreal, Dashing; and Poro Herder.')
+  await expect(title).toContainText('If an answer for one of the 5 cards named Ezreal, Dashing; or Poro Herder is wrong')
+})
+
+/* A listing that is in no export is not a queue that has moved on, so only the server's `data.stale` can say. */
+test('a refused group offers the reload only when a reload can help it', async ({ page }) => {
+  await open(page, [uniform(1), uniform(2)])
+  let stale = true
+  await page.route(/\/group-answer$/, (route) =>
+    route.fulfill({
+      ...DEPARTED,
+      body: JSON.stringify({ error: { code: 'group_entry_refused', message: `Refused while stale is ${stale}.`, data: { stale } } }),
+    }),
+  )
+  await page.getByRole('button', { name: /Answer all 2 together/i }).click()
+  const refusal = page.locator('.review-refusal')
+  const reload = refusal.getByRole('button', { name: /Reload the Queue/ })
+
+  await page.locator('.review-group-confirm').click()
+  await expect(refusal).toContainText('stale is true')
+  await expect(reload).toBeVisible()
+
+  stale = false
+  await page.locator('.review-group-confirm').click()
+  await expect(refusal).toContainText('stale is false')
+  await expect(reload, 'a reload is offered that cannot help').toHaveCount(0)
+})
+
+test('a refusal with no card on screen stands above the panel and covers none of it', async ({ page }) => {
+  await open(page, [uniform(1)])
+  await page.route(/\/review\/2\/1\/answer$/, (route) => route.fulfill(aimRefusal('card_not_found', NO_CARD_SAID)))
+
+  await page.locator('.review-candidate').first().click()
+  const refusal = page.locator('.review-refusal')
+  const panel = page.locator('.review-done')
+  await expect(refusal).toBeVisible()
+  await expect(panel).toBeVisible()
+  await settleAnimations(page)
+
+  const notice = (await refusal.boundingBox())!
+  const under = (await panel.boundingBox())!
+  expect(notice.y + notice.height, 'the refusal lies over the panel').toBeLessThanOrEqual(under.y)
+})
+
+/* One card's Undo refused as another card, or as none: the same lines as a group, with the remedy that its own act has.
+ * `close` is the key in the close panel. `stored` is the name that the act's reply sends, which is not the name the
+ * photo was read as; null is a card that Inventory holds no name for, which no name search can find. */
+const SINGLE_UNDOS = [
+  {
+    act: 'an answer',
+    close: null,
+    url: /\/review\/2\/14\/answer$/,
+    stored: 'Munchlax',
+    refused: aimRefusal('card_changed', changedSaid(14)),
+    stands: 'Not undone: Munchlax.',
+    remedy: 'If that answer is wrong and the card is still in Inventory, search for its name there and correct it.',
+  },
+  {
+    act: 'a stand-down',
+    close: '1',
+    url: /\/review\/2\/14\/stand-down$/,
+    stored: 'Munchlax',
+    refused: aimRefusal('card_not_found', NO_CARD_SAID),
+    stands: 'Not undone: Munchlax.',
+    remedy: 'If the card should come back and is still in Inventory, search for its name there and press Bring Back to Review.',
+  },
+  {
+    act: 'a retirement',
+    close: '4',
+    url: /\/inventory\/2\/14\/retire$/,
+    stored: 'Munchlax',
+    refused: aimRefusal('card_changed', changedSaid(14)),
+    stands: 'Not undone: Munchlax.',
+    remedy: 'If the card should come back and is still in Inventory, turn off In stock only there, search for its name, and press Bring this card back under Actions.',
+  },
+  {
+    act: 'a stand-down on a card with no name',
+    close: '1',
+    url: /\/review\/2\/14\/stand-down$/,
+    stored: null,
+    refused: aimRefusal('card_not_found', NO_CARD_SAID),
+    stands: 'Not undone: Box 2 · Section 1 · Card 14.',
+    remedy: 'If the card should come back and is still in Inventory, find it in its box there and press Bring Back to Review.',
+  },
+] as const
+
+for (const single of SINGLE_UNDOS) {
+  test(`the Undo of ${single.act} refused for a lost card says what still stands and what to press`, async ({ page }) => {
+    await open(page)
+    await page.route(single.url, async (route) => {
+      const body = route.request().postDataJSON() as { undo?: boolean }
+      if (body.undo === true) return route.fulfill(single.refused)
+      const restores_to = single.close === null ? { sku: null, condition: null } : { state: 'identified' }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ restores_to, name: single.stored }) })
+    })
+
+    if (single.close === null) await page.locator('.review-candidate').first().click()
+    else {
+      await page.keyboard.press('x')
+      await expect(page.locator('.review-close')).toBeVisible()
+      await page.keyboard.press(single.close)
+    }
+    await page.locator('.review-receipt').getByRole('button', { name: 'Undo' }).click()
+
+    const title = page.locator('.review-refusal .bn-notice-title')
+    await expect(title).toContainText(single.stands)
+    await expect(title).toContainText(`Reload the queue. ${single.remedy}`)
+    await expect(title, 'the notice names a control the screen does not have').not.toContainText(AIM_REMEDY)
+    await expect(page.locator('.review-refusal').getByRole('button', { name: /Reload the Queue/ })).toBeVisible()
+    await expect(page.locator('.review-receipt').getByRole('button', { name: 'Undo' }), 'the Undo stayed up').toHaveCount(0)
+  })
+}
+
+/* A card with no record cannot be undone by a second press, and the screen is behind the store. */
+test('a group Undo that finds no record of a card offers the reload and takes its Undo down', async ({ page }) => {
+  await undoGroupWithDeparted(page, [], 3)
+
+  await expect(page.locator('.review-refusal')).toContainText('No card at that place')
+  await expect(page.locator('.review-refusal').getByRole('button', { name: /Reload the Queue/ }), 'no Reload the Queue button').toBeVisible()
+  await expect(page.locator('.review-receipt').getByRole('button', { name: 'Undo' }), 'the Undo stayed up').toHaveCount(0)
+  await expect(page.locator('.review-receipt', { hasText: 'all 3' }), 'the receipt still counts the undone cards').toHaveCount(0)
 })
 
 test('a refused answer is in view at 820 wide, where the card is one column', async ({ page }) => {
@@ -827,6 +1035,28 @@ test('a refused answer is in view at 820 wide, where the card is one column', as
       return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
     })
     expect(hit, `something lies over ${words}`).toBe(true)
+  }
+})
+
+test('a refusal does not lie over Clear skips', async ({ page }) => {
+  await open(page, [uniform(1)])
+  const error = { code: 'sku_unknown', message: 'That listing is in no export on this Mac. Nothing was written.' }
+  await page.route(/\/review\/2\/1\/answer$/, (route) => route.fulfill({ ...DEPARTED, body: JSON.stringify({ error }) }))
+  await page.keyboard.press('s')
+  await expect(page.locator('.review-tray-notice')).toContainText('Every waiting card has been skipped')
+  await page.locator('.review-candidate').first().click()
+  await expect(page.locator('.review-refusal')).toContainText('in no export')
+
+  const clear = page.getByRole('button', { name: /Clear skips/ })
+  for (const width of [820, DESK.width]) {
+    await setViewport(page, { width, height: DESK.height })
+    await settleAnimations(page)
+    await clear.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const hit = await clear.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })
+    expect(hit, `something lies over Clear skips at ${width} wide`).toBe(true)
   }
 })
 
@@ -1482,6 +1712,14 @@ test('the contradiction names both words, not just that there was one', async ({
      new one — two sentences saying the same thing differently is how a screen stops being
      read. */
   await expect(sentence).not.toContainText('rarities claimed at capture')
+  await expect(sentence).toContainText('A confident misread number')
+
+  /* The free reader matched a picture and read no number, so nothing was misread. */
+  const free = NAMED_CONTRADICTION.map((one) => ({ ...one, read: { ...one.read, free_reader: true } }))
+  await open(page, free) // a later route for /queues wins over the earlier one
+  await page.reload()
+  await expect(sentence).toContainText('The free reader matched the picture to this listing.')
+  await expect(sentence).not.toContainText('misread')
 })
 
 test('the claim is a chip, so it is on screen before the sentence is read', async ({ page }) => {
@@ -1692,6 +1930,29 @@ const TWO_ROW_ODD_ONE: Entry = {
   read: { name: 'Leona, Radiant Dawn', number: '61/298', set: '', rarity_claim: ['Epic'] },
 }
 
+/* A notice taller than all that lies under the tray. It must add to the page's height: one that only hangs past the
+ * shell's end scrolls the page further than the shell reaches, and the nav rail leaves with the shell. */
+test('a tall refusal at 820 wide is held by the page, and the nav rail stays', async ({ page }) => {
+  await openWide(page)
+  await setViewport(page, { width: 820, height: DESK.height })
+  const error = { code: 'sku_unknown', message: 'That row is not in the SKU list yet. Nothing was written. '.repeat(150) }
+  await page.route(/\/review\/\d+\/\d+\/answer$/, (route) => route.fulfill({ ...DEPARTED, body: JSON.stringify({ error }) }))
+
+  await page.locator('.review-catalog .review-candidate').first().click()
+  const refusal = page.locator('.review-refusal')
+  await expect(refusal).toContainText('not in the SKU list')
+  await settleAnimations(page)
+  expect((await refusal.boundingBox())!.height, 'the notice is too short to reach past the card').toBeGreaterThan(DESK.height)
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const rail = (await page.locator('.bn-side').boundingBox())!
+  /* A scroll to a fraction of a pixel leaves the rail a fraction above the window's head. */
+  expect(rail.y, 'the nav rail scrolled off with the end of the page').toBeGreaterThan(-1)
+  const shell = (await page.locator('.bn-shell').boundingBox())!
+  const notice = (await refusal.boundingBox())!
+  expect(notice.y + notice.height, 'the notice hangs past the shell').toBeLessThanOrEqual(shell.y + shell.height)
+})
+
 test('one two-row entry no longer suppresses the group press for every other card', async ({
   page,
 }) => {
@@ -1709,6 +1970,28 @@ test('the group press says what it is leaving behind', async ({ page }) => {
   /* An unstated remainder reads as "the queue is done", which is the one way this control
      can mislead now that it answers a subset. */
   await expect(page.locator('.review-group-left')).toContainText('1 more card is still in this list')
+  await expect(page.locator('.review-group'), 'the panel spells it the British way').not.toContainText(/catalogue/i)
+})
+
+/* Two cards of one group with different listings: the press answers each with its own row, so each cell names it. */
+const OTHER_LISTING: Entry = {
+  ...entry(2, 'rarity_claim_mismatch', '1.00', [
+    { sku: '9200005', name: 'Poro Herder', set: 'Origins', number: '061/298', condition: 'Near Mint', market: '1.00', rarity: 'Rare' },
+  ]),
+  read: { name: 'Poro Herder', number: '061/298', set: '', rarity_claim: ['Epic'] },
+}
+
+test('the group panel shows each card the listing it will be answered with', async ({ page }) => {
+  await open(page, [uniform(1), OTHER_LISTING])
+  await page.getByRole('button', { name: /Answer all 2 together/i }).click()
+  const cells = page.locator('.review-group-cell')
+
+  await expect(cells.nth(0)).toContainText('Ezreal, Dashing')
+  await expect(cells.nth(0)).toContainText('082/221')
+  await expect(cells.nth(0)).toContainText('Foil')
+  await expect(cells.nth(1)).toContainText('Poro Herder')
+  await expect(cells.nth(1)).toContainText('061/298')
+  await expect(cells.nth(1), 'the non-foil listing reads as the foil one').not.toContainText('Foil')
 })
 
 test('a disputed name is never swept into a group, even a uniform one', async ({ page }) => {
@@ -1719,6 +2002,30 @@ test('a disputed name is never swept into a group, even a uniform one', async ({
   const disputed = (index: number): Entry => ({ ...NAME_DISPUTED[0]!, position: `2/${index}`, index })
   await open(page, [disputed(1), disputed(2), disputed(3)])
   await expect(page.getByRole('button', { name: /Answer all/i })).toHaveCount(0)
+})
+
+/* A `match audit` warning asks whether one filed card is the card in one photograph. */
+test('the free reader’s audit rows are never offered as a group', async ({ page }) => {
+  const audit = (index: number): Entry => ({ ...uniform(index), reason: 'free_reader_disagrees' })
+  await open(page, [audit(1), audit(2), audit(3)])
+  await expect(page.locator('.review-card')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Answer all/i })).toHaveCount(0)
+})
+
+test('an old audit row with no listing to choose says what the free reader saw and opens the search', async ({ page }) => {
+  /* The server serves no candidate without a SKU, so such a row arrives with none. */
+  const old: Entry = {
+    ...entry(61, 'free_reader_disagrees', '0.31', []),
+    read: { name: 'Death from Below', number: '186', set: '' },
+    filed: { name: 'Articuno', number: '161', printed_total: '159' },
+  }
+  await open(page, [old, uniform(2)])
+  const sentence = page.locator('.review-sentence')
+  await expect(sentence).toContainText('It is filed as Articuno 161/159.')
+  await expect(sentence).toContainText('The free reader sees')
+  await expect(sentence).toContainText('Death from Below')
+  await expect(sentence).toContainText('which is not the card it is filed as')
+  await expect(page.locator('.review-catalog')).toBeVisible()
 })
 
 /* ------------------------------------------------------------- D218: no typed interpunct */
@@ -1826,6 +2133,33 @@ async function contrastOf(page: Page, selector: string): Promise<number> {
 }
 
 const ORDER_LINE_FLOOR = 4.5
+
+/* Every piece of text in a group cell, its place and whatever names its listing, against the ground under it. */
+for (const theme of ['light', 'dark'] as const) {
+  test(`the group panel's cells read ${ORDER_LINE_FLOOR}:1 in ${theme}`, async ({ page }) => {
+    await open(page, [uniform(1), uniform(2)])
+    await page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme)
+    await page.getByRole('button', { name: /Answer all 2 together/i }).click()
+    await expect(page.locator('.review-group-cell')).toHaveCount(2)
+    const words = await page.locator('.review-group-cell').first().evaluate((cell) =>
+      [...cell.querySelectorAll('*')]
+        .filter((el) => [...el.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? '').trim() !== ''))
+        .map((el, at) => {
+          el.setAttribute('data-probe', String(at))
+          return (el.textContent ?? '').trim()
+        }),
+    )
+    const slot = page.locator('.review-group-cell').first().locator('.review-group-pos .position-run-num')
+    await expect(slot, 'the cell draws no place').toHaveText('1')
+
+    const thin: string[] = []
+    for (const [at, word] of words.entries()) {
+      const ratio = await contrastOf(page, `[data-probe="${at}"]`)
+      if (ratio < ORDER_LINE_FLOOR) thin.push(`${word} ${ratio.toFixed(2)}`)
+    }
+    expect(thin, 'words under the contrast floor').toEqual([])
+  })
+}
 
 for (const theme of ['light', 'dark'] as const) {
   test(`the pill's order line reads ${ORDER_LINE_FLOOR}:1 in ${theme}: back, the neighbours, front`, async ({
@@ -2608,6 +2942,10 @@ test.describe('the Review summary band', () => {
     unhinted: number
     /** keys that carry a free-reader row AND an open review row */
     alsoReview: string[]
+    /** what stopped the last read, when it was not a photograph */
+    fault?: string
+    /** matched cards that are not identified yet */
+    unadopted?: number
     /** runs when a spend lands, so a case can move the cards the way the server would */
     onSpend: (() => void) | null
   }
@@ -2664,7 +3002,7 @@ test.describe('the Review summary band', () => {
       if (wire.hold !== null) await wire.hold
       const count = (fate: Fate) => keys.filter((key) => wire.fates[key] === fate).length
       return route.fulfill(
-        json({ on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: wire.aside, matched_here: count('matched'), paid: count('paid'), matched_keys: keys.filter((key) => wire.fates[key] === 'matched'), unhinted: wire.unhinted, paid_keys: keys.filter((key) => wire.fates[key] === 'paid'), unread: count('unread') }),
+        json({ on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: wire.aside, matched_here: count('matched'), paid: count('paid'), matched_keys: keys.filter((key) => wire.fates[key] === 'matched'), unhinted: wire.unhinted, paid_keys: keys.filter((key) => wire.fates[key] === 'paid'), unread: count('unread'), fault: wire.fault, unadopted: wire.unadopted }),
       )
     })
     await page.route(/\/queues$/, (route) =>
@@ -2769,13 +3107,19 @@ test.describe('the Review summary band', () => {
       })
 
       test('a long health line keeps the presses inside the band, clear of the photo, and the band the same height', async ({ page }) => {
-        const wire = await seed(page, { running: true, aside: 2, unhinted: 2 })
+        /* the longest line the band can say: a pause, cards not filed, cards set aside and cards with no set */
+        const wire = await seed(page, { running: true, aside: 2, unhinted: 2, fault: 'it was busy for too long', unadopted: 128 })
         await setViewport(page, size)
         await openReview(page)
-        await expect(health(page)).toHaveText(/matching now/i)
+        await expect(health(page)).toHaveText(/paused, trying again/i)
+        await expect(health(page)).toHaveText(/128 matched but not filed/i)
         await expect(health(page)).toHaveText(/2 set aside/i)
         await expect(health(page)).toHaveText(/2 need a set named/i)
         await expect(press(page)).toBeVisible()
+        await health(page).getByRole('button', { name: 'Why It Paused' }).click()
+        await expect(page.getByRole('dialog')).toContainText('The store could not be used because it was busy for too long. The free reader tries again by itself.')
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
         await settleMotion(page)
         const boxes = () =>
           page.evaluate(() => {
@@ -2802,6 +3146,8 @@ test.describe('the Review summary band', () => {
         wire.running = false
         wire.aside = 0
         wire.unhinted = 0
+        wire.fault = undefined
+        wire.unadopted = 0
         await expect(health(page)).not.toHaveText(/set aside/i, { timeout: 8_000 }) // keep: waits one 3s poll tick
         await settleMotion(page)
         const short = await boxes()
@@ -2853,6 +3199,65 @@ test.describe('the Review summary band', () => {
       await expect(count(page, 'not (?:yet )?looked at(?: yet)?')).toHaveText(/3\s+not (?:yet )?looked at(?: yet)?/i)
       expect(new Set(wire.asked.at(-1)), 'the keys are the unidentified captured cards').toEqual(new Set(EVERY_OPEN.filter((key) => FATES[key] !== 'review')))
     })
+
+    for (const [left, after] of [
+      [3, ' Each now has its product.'],
+      [0, ''],
+    ] as const) {
+      test(`Re-Check Every Waiting Card says which press prices what left Review, with ${left} gone`, async ({ page }) => {
+        await seed(page)
+        /* made on one day and written again on another: both are old enough to be said as a date */
+        const dated = { created_at: '2025-01-05T12:00:00+00:00', updated_at: '2025-03-20T12:00:00+00:00' }
+        const held = [
+          { ...runRow({ run: '2026-09-25-box3-01', box: 3, box_name: 'Band box', ...dated }), left: 2 },
+          { ...runRow({ run: '2026-09-25-box4-01', box: 4, box_name: 'Starter', ...dated }), left: 1 },
+        ]
+        await page.route(/\/queues\/refresh$/, (route) => {
+          const write = (route.request().postDataJSON() as { write: boolean }).write
+          const moved = write ? { left, runs: left === 0 ? [] : held } : {}
+          return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...moved }))
+        })
+        await openReview(page)
+        await page.getByRole('button', { name: 'Re-Check Every Waiting Card' }).click()
+        const recheck = page.getByRole('dialog', { name: 'Re-Check Every Waiting Card' })
+        const steps = 'To price it, open Runs, open its run, open its Match step and press Fetch from TCGplayer.'
+        await expect(recheck).toContainText(steps)
+        const dots = await recheck.locator('.review-recheck-body .bn-eyebrow').evaluate((el) =>
+          Array.from(el.children)
+            .flatMap((child) => ['::before', '::after'].map((part) => getComputedStyle(child, part).content))
+            .filter((content) => content !== 'none' && content !== 'normal'),
+        )
+        expect(dots, 'the eyebrow draws one separator between its two words').toHaveLength(1)
+        await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
+        const toast = page.locator('.bn-toast', { hasText: 'The queues were re-checked' })
+        await expect(toast).toContainText(`Every card that could be placed has left Review.${after}`)
+        await expect(toast, 'the toast names no run').not.toContainText(/Band box|Starter/)
+        if (left === 0) {
+          await expect(toast).not.toContainText('Fetch from TCGplayer')
+          await expect(recheck.getByRole('link')).toHaveCount(0)
+          await expect(recheck, 'with no run link, the sheet still says the steps').toContainText(steps)
+          return
+        }
+        await expect(recheck).toContainText('To price them, open each run below, open its Match step and press Fetch from TCGplayer.')
+        await expect.soft(recheck, 'the line above the links holds the steps alone').not.toContainText('To price it, open Runs')
+        const links = recheck.getByRole('link')
+        await expect(links).toHaveCount(2)
+        await expect.soft(links.nth(0), 'the run is dated by when it was made').toContainText('Jan 5')
+        await expect(links.nth(0)).toContainText('Band box')
+        await expect(links.nth(0)).toContainText('2 cards')
+        await expect(links.nth(0)).toHaveAttribute('href', '#/runs?run=2026-09-25-box3-01')
+        await expect(links.nth(1)).toContainText('Starter')
+        await expect(links.nth(1)).toContainText('1 card')
+        const opened = page.waitForRequest(/\/pipeline\/runs\/2026-09-25-box4-01$/)
+        await links.nth(1).click()
+        await opened
+        await expect(page.getByRole('dialog', { name: 'Runs', exact: true })).toBeVisible()
+        await expect(page, 'the press opened the run over Review, without leaving it').toHaveURL(/#\/review$/)
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog', { name: 'Runs', exact: true })).toHaveCount(0)
+        await expect(links, 'the other run is still there to open').toHaveCount(2)
+      })
+    }
 
     test('the health line says matching now while a worker runs', async ({ page }) => {
       await seed(page, { running: true })
@@ -3013,7 +3418,7 @@ test.describe('the Review band sheets', () => {
     { width: 820, height: 1000 },
   ] as const
 
-  type Fate = 'matched' | 'paid' | 'unread' | 'review' | 'done' | 'unhinted'
+  type Fate = 'matched' | 'paid' | 'unread' | 'review' | 'done' | 'unhinted' | 'unadopted' | 'aside'
   type Why = { code: string | null; candidates?: { name: string; set: string; number: string }[] }
 
   const keyOf = (n: number): string => `3/${n}`
@@ -3048,6 +3453,8 @@ test.describe('the Review band sheets', () => {
     on: boolean
     running: boolean
     blocked: null | 'runtime_missing'
+    /** the game of a not-filed card, as `[id, name on screen]`; Pokemon where none is given */
+    games: Record<string, [string, string]>
   }
 
   function reviewEntry(key: string) {
@@ -3069,14 +3476,22 @@ test.describe('the Review band sheets', () => {
   }
 
   async function seed(page: Page, over: Partial<Wire> = {}): Promise<Wire> {
-    const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, ...over }
+    const wire: Wire = { fates: { ...FATES }, why: { ...WHY }, sitting: Object.keys(FATES), boxes: { 3: 'Band box', 4: 'Starter' }, asked: [], details: [], hold: null, on: true, running: false, blocked: null, games: {}, ...over }
     const keysOf = (fate: Fate, keys: string[]) => keys.filter((key) => wire.fates[key] === fate)
     const rowOf = (key: string, fate: Fate) => {
       const [box, index] = key.split('/').map(Number) as [number, number]
       const why = wire.why[key]
       const base = { key, box_name: wire.boxes[box] ?? `Box ${box}`, index, cid: `cid-${box}-${index}` }
       if (fate === 'paid') return { ...base, code: why?.code ?? null, candidates: why?.candidates ?? (why?.code ? CANDIDATES : []) }
-      if (fate === 'matched') return { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
+      if (fate === 'matched' || fate === 'unadopted') {
+        const said = { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', accept: 'baseline' }
+        const [game_id, game] = wire.games[key] ?? ['pokemon', 'Pokémon']
+        return fate === 'unadopted' ? { ...said, game, game_id } : said
+      }
+      /* the first card has no product and a kept cause; any other keeps its product */
+      if (fate === 'aside') return index === 1
+        ? { ...base, name: '', set: '', number: '', has_product: false, cause: 'ValueError: bad claim' }
+        : { ...base, name: 'Snorlax', set: 'Mega Evolution', number: '051', has_product: true, cause: '' }
       return base
     }
     await page.route(/\/capture\/sitting$/, (route) =>
@@ -3099,10 +3514,11 @@ test.describe('the Review band sheets', () => {
         if (wire.hold !== null) await wire.hold
       } else wire.details.push(detail)
       const body: Record<string, unknown> = {
-        on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: 0,
+        on: wire.on, running: wire.on && wire.running, worker: wire.running, blocked: wire.blocked, aside: keysOf('aside', keys).length,
         matched_here: keysOf('matched', keys).length, matched_keys: keysOf('matched', keys),
         paid: keysOf('paid', keys).length, paid_keys: keysOf('paid', keys),
         unread: keysOf('unread', keys).length, unhinted: keysOf('unhinted', keys).length,
+        unadopted: keysOf('unadopted', keys).length,
       }
       if (detail !== null) {
         const fate = detail as Fate
@@ -3293,6 +3709,157 @@ test.describe('the Review band sheets', () => {
         await expect(line).toBeFocused()
       })
 
+      for (const [on, needs, next] of [
+        [true, '', 'The free reader then files each card by itself.'],
+        [false, ', and the free reader on', 'Turn on the free reader (Background Match, under Rig on Capture) to file each card.'],
+      ] as const) {
+        test(`22. the not-filed sheet lists its cards and says what files them, with the reader ${on ? 'on' : 'off'}`, async ({ page }) => {
+          await seed(page, { on, fates: { '3/1': 'unadopted', '3/2': 'unadopted', '3/3': 'matched' }, sitting: ['3/1', '3/2', '3/3'], why: {} })
+          await openReview(page)
+          await loaded(page)
+          await openCount(page, /2 matched but not filed$/i)
+          await expect(sheet(page)).toHaveAccessibleName(/^2 matched but not filed$/i)
+          await expect(sheet(page).getByRole('listitem')).toHaveCount(2)
+          await expect(sheet(page).getByRole('listitem').first()).toContainText('Snorlax')
+          await expect(sheet(page).getByRole('group'), 'the group names the game that needs a price list').toHaveAccessibleName('Mega Evolution (Pokémon)')
+          await expect(sheet(page).locator('.rbs-pointer')).toHaveText(
+            `Each needs a TCGplayer price list of its whole game${needs}. Fetch a game’s list below if it is not here yet. ${next} If the set named on a card is wrong, press its row to correct it.`,
+          )
+          await expect(sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })).toBeEnabled()
+        })
+      }
+
+      /* the not-filed sheet's own press: two Pokemon cards and one Riftbound card wait for a price list */
+      /* built for each case: a case moves a card out of the fates it was given */
+      const waitingForLists = () => ({
+        fates: { '3/1': 'unadopted', '3/2': 'unadopted', '3/3': 'unadopted' } as Record<string, Fate>,
+        games: { '3/3': ['riftbound', 'Riftbound'] } as Record<string, [string, string]>,
+        sitting: ['3/1', '3/2', '3/3'],
+        why: {},
+      })
+
+      test('the not-filed sheet fetches one price list per game, says when it was not fetched, and reads the cards again', async ({ page }) => {
+        const wire = await seed(page, waitingForLists())
+        const sent: string[] = []
+        const refusal = (status: number, code: string, message: string) => ({ status, contentType: 'application/json', body: JSON.stringify({ error: { code, message } }) })
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) => {
+          sent.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`)
+          if (sent.length === 1) return route.fulfill(refusal(502, 'tcg_export_rejected', 'TCGplayer refused that download.'))
+          if (sent.length === 2) return route.abort()
+          if (sent.length === 3) return route.fulfill(refusal(502, 'tcg_session_expired', 'The sign-in has expired.'))
+          wire.fates['3/1'] = 'matched'
+          return route.fulfill(json({ ok: true, game: 'pokemon', rows: 10, reused: false }))
+        })
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        const pokemon = sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })
+        const riftbound = sheet(page).getByRole('button', { name: 'Fetch Riftbound Price List', exact: true })
+        await expect(riftbound).toBeEnabled()
+        await pokemon.click()
+        await expect(sheet(page)).toContainText('The Pokémon price list was not fetched.')
+        await expect(sheet(page)).toContainText('Press Fetch Pokémon Price List to try again.')
+        await pokemon.click()
+        await expect(sheet(page)).toContainText('The app got no answer about the Pokémon price list.')
+        await pokemon.click()
+        await expect(sheet(page)).toContainText('The TCGplayer sign-in has expired, so the Pokémon price list was not fetched.')
+        const reads = wire.details.length
+        await pokemon.click()
+        await expect(sheet(page)).toContainText('The Pokémon price list is here.')
+        await expect(sheet(page).getByRole('listitem'), 'the filed card left the sheet').toHaveCount(2)
+        await expect(sheet(page)).not.toContainText('price list was not fetched.')
+        await expect(pokemon).toHaveCount(0)
+        await expect(riftbound).toBeEnabled()
+        expect(sent).toEqual(Array<string>(4).fill('POST /pipeline/games/pokemon/export'))
+        expect(wire.details.length - reads, 'one read of the sheet after the fetch').toBe(1)
+      })
+
+      test('closing the not-filed sheet keeps a price list press and its failure, and the answer does not open it again', async ({ page }) => {
+        await seed(page, waitingForLists())
+        const release: Record<string, () => void> = {}
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, async (route) => {
+          const game = new URL(route.request().url()).pathname.split('/').at(-2) ?? ''
+          await new Promise<void>((done) => (release[game] = done))
+          if (game === 'pokemon') return route.fulfill(json({ ok: true, game, rows: 10, reused: false }))
+          return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_export_rejected', message: 'TCGplayer refused that download.' } }) })
+        })
+        await openReview(page)
+        await loaded(page)
+        const pokemon = sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true })
+        const riftbound = sheet(page).getByRole('button', { name: 'Fetch Riftbound Price List', exact: true })
+        const open = () => openCount(page, /3 matched but not filed$/i)
+        const close = async () => {
+          await page.keyboard.press('Escape')
+          await expect(sheet(page)).toHaveCount(0)
+        }
+        /** Press one list's button, then close the sheet and open it again while the answer is still out. */
+        async function leaveAndReturn(button: Locator, game: string, held: Locator[]): Promise<void> {
+          await button.click()
+          await expect.poll(() => release[game]).toBeDefined()
+          await close()
+          await open()
+          for (const each of held) await expect(each, 'the press that is still out holds the buttons').toBeDisabled()
+          await close()
+        }
+
+        await open()
+        await leaveAndReturn(pokemon, 'pokemon', [pokemon, riftbound])
+        const read = page.waitForResponse(/detail=unadopted/)
+        release.pokemon!()
+        await (await read).finished()
+        await afterPaint(page)
+        await expect(sheet(page)).toHaveCount(0)
+        await open()
+        await expect(sheet(page)).toContainText('The Pokémon price list is here.')
+
+        /* Pokemon's list is here now, so its button is gone */
+        await leaveAndReturn(riftbound, 'riftbound', [riftbound])
+        const answered = page.waitForResponse(/\/pipeline\/games\/riftbound\/export$/)
+        release.riftbound!()
+        await (await answered).finished()
+        await afterPaint(page)
+        await expect(sheet(page)).toHaveCount(0)
+        await open()
+        await expect(sheet(page)).toContainText('The Riftbound price list was not fetched.')
+      })
+
+      test('a whole-game list over the download limit is not offered another press', async ({ page }) => {
+        await seed(page, waitingForLists())
+        await page.route(/\/pipeline\/games\/[^/]+\/export$/, (route) =>
+          route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_export_too_large', message: 'The download passed 32 MB and was abandoned.' } }) }),
+        )
+        await openReview(page)
+        await loaded(page)
+        await openCount(page, /3 matched but not filed$/i)
+        await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
+        await expect(sheet(page)).toContainText('It is larger than this app downloads, so pressing again will not help.')
+        await expect(sheet(page)).not.toContainText('to try again')
+      })
+
+      test('the set-aside count opens a sheet with each card, by whether it keeps a product, and the cause behind a press', async ({ page }) => {
+        await seed(page, { fates: { '3/1': 'aside', '3/2': 'aside', '3/3': 'matched' }, sitting: ['3/1', '3/2', '3/3'], why: {} })
+        await openReview(page)
+        await loaded(page)
+        const line = band(page).locator('.review-band-health').getByRole('button', { name: /^2 set aside$/i })
+        await expect(line).toBeVisible()
+        await line.click()
+        await expect(sheet(page)).toHaveAccessibleName(/^2 set aside$/i)
+        const held = sheet(page).getByRole('group', { name: 'Stopped the free reader' })
+        const kept = sheet(page).getByRole('group', { name: 'Has a product, left its run' })
+        await expect(held.getByRole('listitem')).toHaveCount(1)
+        await expect(held).toContainText('The free reader leaves it until then.')
+        await expect(kept.getByRole('listitem')).toHaveCount(1)
+        await expect(kept).toContainText('Snorlax')
+        await expect(kept).toContainText('Correct what is wrong on the card. It then leaves this list.')
+        const said = held.locator('summary', { hasText: 'What the server said' })
+        await expect(said, 'the summary reads as a press').toHaveCSS('text-decoration-line', 'underline')
+        await expect(said).toHaveCSS('text-decoration-style', 'dotted')
+        await expect(held.getByText('ValueError: bad claim')).toBeHidden()
+        await held.getByText('What the server said').click()
+        await expect(held.getByText('ValueError: bad claim')).toBeVisible()
+        await expect(kept.getByText('What the server said')).toHaveCount(0)
+      })
+
       test('19. the set-named sheet groups by box, shows photo, box and slot, points to the fix, and a row goes to the card', async ({ page }) => {
         await seed(page, {
           fates: { '3/1': 'unhinted', '3/2': 'unhinted', '4/1': 'unhinted', '3/3': 'matched' },
@@ -3366,7 +3933,7 @@ test.describe('the Review band sheets', () => {
     })
 
     test('3. the no-reason pointer says a free read fills it in only while the reader is on', async ({ page }) => {
-      for (const [on, sentence] of [[true, 'A free read will fill it in.'], [false, 'Turn on the reader to fill it in.']] as const) {
+      for (const [on, sentence] of [[true, 'A free read will fill it in.'], [false, 'Turn on the free reader (Background Match, under Rig on Capture) to fill it in.']] as const) {
         await page.unrouteAll({ behavior: 'ignoreErrors' })
         await seed(page, { on, fates: { '3/1': 'paid' }, sitting: ['3/1'], why: { '3/1': { code: null } } })
         await openReview(page)

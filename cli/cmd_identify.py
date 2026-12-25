@@ -889,7 +889,8 @@ def retires_as_empty_slot(item: Item, held) -> bool:
     """The one rule for retiring an empty slot, asked by the quote and by the press alike so the two
     agree. True when the photograph is dark AND its best match over the whole pool is weak, the card is
     one the store allows (`Inventory.can_retire_empty_slot`: captured, or filed `identified` with no
-    name), and no person has answered it: no review stand-down, parked answer or flagged saved answer.
+    name), no person has answered it: no review stand-down, parked answer or flagged saved answer,
+    and nobody has put it back from this same retirement (`_put_back`).
     `held` is a store snapshot or the open writable session. A position the store has not recorded yet
     is captured by this press, so it counts."""
     if item.stage != STAGE_EMPTY or not item.capture.has_position or item.unread is None:
@@ -899,7 +900,30 @@ def retires_as_empty_slot(item: Item, held) -> bool:
     if item.key in held.inventory.cards and not held.inventory.can_retire_empty_slot(item.key):
         return False
     answered = (held.review.entries.get(item.key), held.parked.entries.get(item.key), held.cache.get(item.key))
-    return not any(a is not None and a.cleared_by_human for a in answered)
+    if any(a is not None and a.cleared_by_human for a in answered):
+        return False
+    return item.key not in held.inventory.cards or not _put_back(item.key, held)
+
+
+def _put_back(key: str, held) -> bool:
+    """True when this card was retired as an empty slot and a person took that back, with no new
+    photograph since. The caller has a card that is not retired now, so a retirement line with no
+    `reshot` line after it is one that was undone. Unreadable history answers True: nothing is retired."""
+    try:
+        events = Store(held.directory).history_at(key)
+    except (store_files.StoreError, OSError, ValueError):
+        return True
+    card = held.inventory.cards[key]
+    taken_back = False
+    for event in events:
+        same = event.get("cid") == card.cid if event.get("cid") else event.get("position") == key
+        if not same:
+            continue
+        if event.get("event") == master.RETIRED and event.get("reason") == master.EMPTY_SLOT:
+            taken_back = True
+        elif event.get("event") == master.RESHOT:
+            taken_back = False
+    return taken_back
 
 
 def cached_refusal(item: Item, entry) -> Optional[str]:
