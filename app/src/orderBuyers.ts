@@ -278,8 +278,12 @@ export function openCopiesOwed(orders: readonly OrderRow[]): number {
 /** An order's answered lines, less the stood-down ones: a line with `closed_at` owes nothing
  *  (`pipeline/walkplan.py:demand`'s own filter). `!= null` (loose): a wire that omits the key reads as open. */
 export function liveLinesOf(order: OrderRow, answers: ReadonlyMap<string, ResolvedOrder>): readonly ResolvedLine[] {
+  return liveLines(order, answers.get(order.key)?.lines ?? [])
+}
+
+function liveLines(order: OrderRow, lines: readonly ResolvedLine[]): readonly ResolvedLine[] {
   const closed = new Set(order.progress.filter((row) => row.closed_at != null).map((row) => row.sku))
-  return (answers.get(order.key)?.lines ?? []).filter((line) => !closed.has(line.sku))
+  return lines.filter((line) => !closed.has(line.sku))
 }
 
 export type CopyCounts = {
@@ -325,13 +329,20 @@ export function copiesBySku(orders: readonly OrderRow[], answers: ReadonlyMap<st
 }
 
 /** `counts` with each card's shortage raised to what `shorts` says the store cannot give (the walk plan's, which a
- *  return reads and the orders read does not). Those copies leave "to pick" and join "not in boxes", so the two still add
+ *  return reads and the orders read does not). A card named in `newer` takes the plan's figure even where it is lower: a
+ *  copy came back since the orders were read. The copies move between "to pick" and "not in boxes", so the two still add
  *  up to what is owed. */
-export function withShorts(counts: ReadonlyMap<string, CopyCounts>, shorts: ReadonlyMap<string, number>): ReadonlyMap<string, CopyCounts> {
+export function withShorts(
+  counts: ReadonlyMap<string, CopyCounts>,
+  shorts: ReadonlyMap<string, number>,
+  newer: ReadonlySet<string>,
+): ReadonlyMap<string, CopyCounts> {
   return new Map(
     [...counts].map(([sku, one]) => {
-      const more = Math.max(0, Math.min(one.toPick, (shorts.get(sku) ?? 0) - one.notInBoxes))
-      return [sku, { ...one, toPick: one.toPick - more, notInBoxes: one.notInBoxes + more }]
+      const owed = one.toPick + one.notInBoxes
+      const short = Math.min(owed, shorts.get(sku) ?? 0)
+      const notInBoxes = newer.has(sku) ? short : Math.max(one.notInBoxes, short)
+      return [sku, { ...one, toPick: owed - notInBoxes, notInBoxes }]
     }),
   )
 }
@@ -457,7 +468,7 @@ export function isShippedOnly(group: BuyerGroup): boolean {
 export function statusOf(order: OrderRow, answer: ResolvedOrder | null): Status {
   if (!ownsAWalkableBody(order)) return 'done'
   if (answer === null) return 'unresolved'
-  const reasons = answer.lines.map((line) => lineReason(order, line))
+  const reasons = liveLines(order, answer.lines).map((line) => lineReason(order, line))
   if (reasons.some((reason) => reason !== 'resolved' && reason !== 'short')) return 'look'
   if (reasons.some((reason) => reason === 'short')) return 'short'
   return 'ready'

@@ -4974,7 +4974,7 @@ export type SendSummary = {
    *  card offers it again at the figure TCGplayer shows now (`price` is the one the button named).
    *  A listing row (new copies) is left out the same way and holds `copies`: it needs the run to go again. */
   prices_left: (
-    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' }
+    | { sku: string; name: string; why: 'already' | 'not_live' | 'adds_copies' | 'held' | 'no_file' }
     | {
         sku: string
         name: string

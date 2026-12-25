@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { sealEveryTest } from './shell'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
-import { CARD, armMotion, cardLanded, control, crossLens, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
+import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
 
 /* THE DISPENSER'S BROWSER HALF, in a real browser against the real capture screen. The unit tier
  * (`unit/dispenser.unit.ts`) holds the loop against tcg-dealer's recorded sequences; this file
@@ -219,7 +219,7 @@ test('card 1 fails twice with card 2 queued: card 2 is never sent, the dealer st
   await page.waitForTimeout(2_000) // keep: card 2 gets time to be wrongly sent
   expect(wire.events()).toEqual(['sent:1', 'answered:1', 'sent:2', 'answered:2']) // no third POST: card 2 held
   await expect(control(page, 'Start dispenser')).toBeVisible() // the dealer is stopped
-  await expect(page.getByText(/Box 5, Card 1\b.*not saved|not saved.*Box 5, Card 1\b/i).first()).toBeVisible()
+  await expect(page.getByText(/Dispenser box\W+Card 1\b.*not saved|not saved.*Dispenser box\W+Card 1\b/i).first()).toBeVisible()
   await expect(page.getByRole('button', { name: 'Retry saving' })).toBeVisible()
 })
 
@@ -229,7 +229,7 @@ test('the not-saved line names the card that failed, never "the last card"', asy
   await twoCards(page, wire)
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
   await expect(control(page, 'Start dispenser')).toBeVisible()
-  await expect(page.getByText(/Box 5, Card 1\b/).first()).toBeVisible()
+  await expect(page.getByText(/Dispenser box\W+Card 1\b/).first()).toBeVisible()
   await expect(page.getByText(/last card/i)).toHaveCount(0)
 })
 
@@ -277,8 +277,14 @@ async function held(page: Page, failIf: (post: number) => boolean, setup?: () =>
 
 test('R1: Retry saving sends card 1 then card 2, in order, each once, and the notice clears', async ({ page }) => {
   const wire = await held(page, (n) => n <= 2)
+  // A third card passes under the stop, which draws no banner over a held photo in motion mode.
+  await sceneTo(page, CARD)
+  await expect(hudCount(page, 'fires')).toHaveText('fires 3')
   await page.getByRole('button', { name: 'Retry saving' }).click()
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(4)
+  await expect(page.locator('.capture-stage-warn'), 'Retry saving lost the count of the card that passed').toContainText(
+    '1 card passed',
+  )
   await page.waitForTimeout(1_500) // keep: a stray extra POST gets time to show
   expect(wire.events()).toEqual([
     'sent:1', 'answered:1', 'sent:2', 'answered:2', 'sent:3', 'answered:3', 'sent:4', 'answered:4',
@@ -289,12 +295,28 @@ test('R1: Retry saving sends card 1 then card 2, in order, each once, and the no
   await expect(unsaved(page)).toHaveCount(0)
 })
 
+test('under a stop with no banner the viewfinder counts the card that passed, and Set aside clears it', async ({ page }) => {
+  const wire = await held(page, (n) => n <= 2)
+  await sceneTo(page, CARD)
+  await expect(hudCount(page, 'fires')).toHaveText('fires 3')
+  await expect(page.locator('.capture-halt')).toHaveCount(0)
+  const warn = page.locator('.capture-stage-warn')
+  await expect(warn, 'the card passed with no word').toContainText('1 card passed and was not saved.')
+  await expect(warn, 'the line asks for a card that cannot be taken yet').toContainText('Set it aside and feed it again after the held photos are saved.')
+  await warn.getByRole('button', { name: 'Set aside' }).click()
+  await expect(warn, 'Set aside left the card on the stop').toHaveCount(0)
+  await page.getByRole('button', { name: 'Retry saving' }).click()
+  await expect.poll(wire.answered, { timeout: 10_000 }).toBe(4)
+  await expect(unsaved(page)).toHaveCount(0)
+  await expect(warn, 'the card set aside came back with the retry').toHaveCount(0)
+})
+
 test('R2: on retry card 1 saves and card 2 fails: card 2 stays held, the dealer stays stopped, the notice names card 2', async ({ page }) => {
   const wire = await held(page, (n) => n <= 2 || n === 4)
   await page.getByRole('button', { name: 'Retry saving' }).click()
   await expect.poll(wire.answered, { timeout: 10_000 }).toBe(4)
   await expect(unsaved(page)).toBeVisible()
-  await expect(unsaved(page)).toContainText(/Box 5, Card 2\b.*not saved|not saved.*Box 5, Card 2\b/i)
+  await expect(unsaved(page)).toContainText(/Dispenser box\W+Card 2\b.*not saved|not saved.*Dispenser box\W+Card 2\b/i)
   await expect(unsaved(page)).not.toContainText(/Card 1\b/)
   await expect(control(page, 'Start dispenser')).toBeVisible()
   await page.waitForTimeout(1_500) // keep: the dealer gets time to wrongly restart
@@ -308,6 +330,7 @@ test('R3: while a photo is held, Capture and the dispenser do nothing, there is 
   await page.waitForTimeout(800) // keep: a wrongly sent POST gets time to land
   expect(wire.posts()).toBe(posts)
   await expect(page.getByRole('button', { name: /^Resume captures/ })).toHaveCount(0) // a failed save has no Resume
+  await expect(page.locator('.capture-lamp-mode'), 'the chip reads a motion phase while captures wait').toContainText('Paused')
   await captureButton(page).click({ force: true })
   const start = control(page, 'Start dispenser')
   await expect(start).toBeDisabled() // and so is the dispenser
@@ -331,13 +354,17 @@ test('R10: manual mode, a server halt with a held photo keeps its banner and Res
   await expect(page.getByText(/Captures stopped/i).first()).toBeVisible()
   const resume = page.getByRole('button', { name: /^Resume captures/ })
   await expect(resume).toBeVisible()
-  await expect(unsaved(page).first()).toContainText(/Box 5, Card 1 was not saved/)
+  await expect(unsaved(page).first()).toContainText(/Dispenser box\W+Card 1 was not saved/)
+  // The halt's own advice: Capture stays blocked while the photo is held, so it must not say to capture again.
+  const advice = page.locator('.capture-halt-text')
+  await expect(advice).not.toContainText(/capture it again/i)
+  await expect(advice).toContainText('Retry saving')
   await expect(resume, 'with a photo held, Resume is not the main button').not.toHaveClass(/bn-btn-primary/)
   await resume.click()
   await captureButton(page).click({ force: true })
   await page.waitForTimeout(800) // keep: a wrongly sent POST gets time to land
   expect(wire.posts()).toBe(1) // Resume and Capture released nothing
-  await expect(unsaved(page).first()).toContainText(/Box 5, Card 1 was not saved/)
+  await expect(unsaved(page).first()).toContainText(/Dispenser box\W+Card 1 was not saved/)
   await page.getByRole('button', { name: 'Retry saving' }).first().click()
   await expect.poll(wire.answered, { timeout: 8_000 }).toBe(2)
   await expect(unsaved(page)).toHaveCount(0)
@@ -365,8 +392,10 @@ test('in Manual a full disk is named on the halt banner, and the notice does not
   await captureButton(page).click()
   const halt = page.locator('.capture-halt')
   await expect(halt).toContainText('Captures stopped — the disk on the Mac is full.')
-  await expect(halt).toContainText('Free some space, then press Retry saving.')
-  await expect(unsaved(page)).toContainText('Nothing after it was sent. Press Retry saving.')
+  await expect(halt).toContainText('Free some space, then press Retry saving. The photo is kept.')
+  await expect(halt, 'the banner says the press twice').not.toContainText('Press Retry saving to send it')
+  await expect(unsaved(page)).toContainText('Nothing after it was sent.')
+  await expect(unsaved(page), 'the notice repeats the press the banner says').not.toContainText('Press Retry saving')
   await page.getByRole('button', { name: /^Resume captures/ }).click()
   await expect(halt).toHaveCount(0)
   await expect(unsaved(page), 'after Resume drops the banner, the notice still names the full disk').toContainText(
@@ -435,7 +464,7 @@ for (const when of ['on the first send', 'on Retry saving']) {
 test('R4: the not-saved notice says what was sent and what to press, with no mechanism word', async ({ page }) => {
   await held(page, (n) => n <= 2)
   const notice = unsaved(page)
-  await expect(notice).toContainText(/Box 5, Card 1 was not saved/)
+  await expect(notice).toContainText(/Dispenser box\W+Card 1 was not saved/)
   await expect(notice).toContainText(/Nothing after it was sent/)
   await expect(notice).toContainText(/Retry saving/)
   await expect(notice).not.toContainText(/held here/i)
@@ -532,7 +561,7 @@ for (const [width, height] of [[1440, 900], [820, 1100]] as const) {
     await setViewport(page, { width, height })
     const wire = await held(page, (n) => n <= 2)
     const notice = unsaved(page)
-    const title = notice.getByText('Box 5, Card 1 was not saved')
+    const title = notice.getByText(/Dispenser box\W+Card 1 was not saved/)
     await expect(title).toBeVisible()
     const retry = page.getByRole('button', { name: 'Retry saving' })
     await expect(retry).toBeVisible()
@@ -581,6 +610,7 @@ test('R8: while held, another box and another section are refused and the claim 
   await expect(page.locator('.capture-row').filter({ hasText: /Dispenser box/ }).first()).toBeVisible()
   await expect(page.locator('.capture-row').filter({ hasText: /Other box/ })).toHaveCount(0)
   await expect(page.getByText('Retry saving first').first()).toBeVisible()
+  await expect(page.getByText(/Undid \d+ of \d+/), 'a refused press is counted as an undo that failed').toHaveCount(0)
 })
 
 test('R6: while held the Capture button is disabled; after a successful Retry Capture and Start are enabled again', async ({ page }) => {
@@ -591,6 +621,7 @@ test('R6: while held the Capture button is disabled; after a successful Retry Ca
   await expect(unsaved(page)).toHaveCount(0)
   await expect(captureButton(page)).toBeEnabled()
   await expect(control(page, 'Start dispenser')).toBeEnabled()
+  await expect(page.getByText('Stopped: a photo was not saved.'), 'every photo is saved, and the line still says one was not').toHaveCount(0)
 })
 
 /* The owner's sitting: a baseline taken with a card on the stand reads each similar card as the
@@ -700,5 +731,247 @@ for (const width of [1440, 820]) {
         return panel.x >= foot.x && panel.x + panel.width <= foot.x + foot.width
       })
       .toBe(true)
+  })
+}
+
+/* A LOST CAMERA AND A SWALLOWED FIRE EACH LEAVE A WORD THAT STAYS. In motion mode no hand is on a button, so
+ * the person feeds on unless the screen says stop. */
+for (const event of ['ended', 'mute'] as const) {
+  test(`with motion armed, a camera track that fires ${event} halts the run and names the camera`, async ({ page }) => {
+    await ready(page, true)
+    await expect(page.locator('.capture-halt')).toHaveCount(0)
+    await page.evaluate(async (name) => {
+      // The fake camera hands out one stream: this is the track the screen watches.
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true })
+      stream.getVideoTracks()[0]!.dispatchEvent(new Event(name))
+    }, event)
+    await expect(page.locator('.capture-halt'), 'nothing told the person to stop feeding').toContainText(/camera/i)
+  })
+}
+
+test('a motion fire swallowed by a save still out leaves a warning that stays after the save', async ({ page }) => {
+  await ready(page, true)
+  const wire = await slowCapture(page, 100)
+  wire.hold()
+  const words = /passed|not (recorded|photographed|captured|taken)|missed/i
+  const warned = page.getByText(words).filter({ visible: true })
+  await sceneTo(page, CARD)
+  await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1)
+  await expect(warned).toHaveCount(0)
+  await sceneTo(page, CARD - 40) // a second card, with the first still saving: the fire is dropped
+  await expect.poll(() => warned.count(), { timeout: 8_000, message: 'the dropped card shows only in the tuning figures' }).toBeGreaterThan(0)
+  wire.release()
+  await expect.poll(wire.answered).toBe(1)
+  await expect(warned.first()).toBeVisible()
+  expect(wire.posts()).toBe(1)
+})
+
+/* ---- A held photo that Retry saving cannot send: a claim refusal comes back every time ---- */
+test('a held photo refused for its claim names the reload way out, in the halt and after Close', async ({ page }) => {
+  await ready(page, true, true)
+  const wire = await slowCapture(page, 100, () => true, failedSave('variant_invalid'))
+  wire.hold() // S is pressed while this save is out, so S waits on a card that will be refused
+  await captureButton(page).click()
+  await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1)
+  await page.keyboard.press('s')
+  wire.release()
+  await expect.poll(wire.answered, { timeout: 8_000 }).toBe(1)
+  await expect(page.locator('.capture-halt-text'), 'the halt names no way out').toContainText('Reload the page')
+  await expect(page.getByRole('button', { name: 'Retry saving' }), 'a send that cannot work is offered').toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Reload Page' }), 'the way out has no press').toBeVisible()
+  await expect(page.getByRole('button', { name: 'Reload Page' }), 'the keyboard is not on the way out').toBeFocused()
+  await expect(page.getByText('Captures stopped.', { exact: true }).first()).toBeAttached()
+  await expect(page.getByText(/Resume them above/), 'the Setup line sends him to Resume').toHaveCount(0)
+  await expect(page.locator('p.capture-quiet:has(+ .capture-section-cell)'), 'the line under Section repeats Setup').toHaveCount(0)
+  await expect(page.getByText('A photo cannot be sent. Read the notice above.').first()).toBeAttached()
+  await expect(page.locator('.capture-section-note'), 'the note about the S asks for a send that cannot work').toContainText('cannot be sent')
+  await expect(page.getByText(/press Retry saving/i), 'a photo that cannot be sent is told to be sent again').toHaveCount(0)
+  const close = page.locator('.capture-halt').getByRole('button', { name: 'Close', exact: true })
+  await expect(close, 'the stop offers no Close').toBeVisible()
+  await expect(page.getByRole('button', { name: /^Resume captures/ }), 'a Resume that resumes nothing').toHaveCount(0)
+  await close.click()
+  await expect(unsaved(page), 'Close took the way out off the screen').toContainText('Reload the page')
+  await expect(unsaved(page).getByRole('button', { name: 'Reload Page' })).toBeVisible()
+  await expect(page.getByText(/press Retry saving/i)).toHaveCount(0)
+  let asked = ''
+  page.once('dialog', (dialog) => {
+    asked = dialog.message()
+    void dialog.dismiss()
+  })
+  await page.evaluate(() => {
+    window.location.hash = '#/inventory'
+  })
+  await expect.poll(() => asked, { message: 'leaving the screen asks nothing about the photo' }).toContain('cannot be sent')
+})
+
+test('two held photos that cannot be sent are both counted by the way out', async ({ page }) => {
+  await ready(page, true)
+  const wire = await slowCapture(page, slowThenQuick, () => true, failedSave('variant_invalid'))
+  await twoCards(page, wire)
+  await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
+  await expect(unsaved(page)).toContainText('That drops both photos')
+  await expect(page.locator('.capture-controls').getByText('A photo cannot be sent', { exact: true })).toBeVisible()
+  await expect(page.locator('.capture-lamp-mode'), 'the chip reads a motion phase while captures wait').toContainText('Paused')
+})
+
+/* Only a dealt card is grabbed while a save is out, so only here can a camera stop stand over a held photo. */
+async function cameraStopOverHeldPhoto(page: Page, code: string, word: string) {
+  await ready(page, true)
+  const wire = await slowCapture(page, 100, () => true, failedSave(code))
+  wire.hold()
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  await cardLanded(page, 1)
+  await sceneTo(page, CARD)
+  await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1)
+  await cardLanded(page, 2)
+  // Card 2's frame grab waits, and fails after card 1 has been refused.
+  await page.evaluate(() => {
+    const scope = window as unknown as { __dropGrab?: () => void }
+    window.createImageBitmap = (() =>
+      new Promise((_, reject) => {
+        scope.__dropGrab = () => reject(new Error('No frame.'))
+      })) as typeof window.createImageBitmap
+  })
+  await sceneTo(page, CARD - 40)
+  await expect.poll(() => page.evaluate(() => '__dropGrab' in window), { message: 'card 2 was not grabbed' }).toBe(true)
+  wire.release()
+  await expect(unsaved(page)).toContainText(word)
+  await page.evaluate(() => (window as unknown as { __dropGrab: () => void }).__dropGrab())
+  const stop = page.locator('.capture-halt')
+  await expect(stop).toContainText('no frame came from the camera')
+  return stop.locator('.capture-halt-message').first()
+}
+
+test('a camera stop over a photo that cannot be sent names no resume', async ({ page }) => {
+  const said = await cameraStopOverHeldPhoto(page, 'variant_invalid', 'cannot be sent')
+  await expect(said, 'the stop names a resume there is none of').toHaveText('Set aside the card at the lens and check the camera feed.')
+})
+
+test('a camera stop over a held photo that can be sent asks for Retry saving before the next capture', async ({ page }) => {
+  const said = await cameraStopOverHeldPhoto(page, 'capture_failed', 'Press Retry saving.')
+  await expect(said, 'the stop sends the person to a capture that is off').toHaveText(
+    'The camera gave no photo. Resume captures, press Retry saving, then capture again.',
+  )
+})
+
+/* ---- S between two cards: only a card pressed before it can stop it ---- */
+/** Card 1's save is held and S is pressed behind it. */
+async function sectionBehindFirstCard(page: Page, wire: Awaited<ReturnType<typeof slowCapture>>) {
+  wire.hold()
+  const start = control(page, 'Start dispenser')
+  await expect(start).toBeEnabled({ timeout: 5_000 })
+  await start.click()
+  await cardLanded(page, 1)
+  await sceneTo(page, CARD)
+  await expect.poll(wire.posts, { timeout: 8_000 }).toBe(1)
+  await page.keyboard.press('s')
+}
+
+/** The same, and card 2 lands while S waits. */
+async function sectionBetweenCards(page: Page, wire: Awaited<ReturnType<typeof slowCapture>>, beforeCard2?: () => Promise<void>) {
+  await sectionBehindFirstCard(page, wire)
+  await beforeCard2?.()
+  await cardLanded(page, 2)
+  await sceneTo(page, CARD - 40)
+}
+
+for (const behind of [true, false]) {
+  const which = behind ? 'a card pressed behind an S that wrote nothing is neither sent nor held, and the viewfinder says so'
+    : 'with no card behind the S, one that passes under the stop over a held photo goes after the S'
+  test(which, async ({ page }) => {
+    await ready(page, true)
+    const writesMade = await countWrites(page)
+    const wire = await slowCapture(page, slowThenQuick, (n) => n <= 2)
+    if (behind) {
+      await sectionBetweenCards(page, wire)
+      await expect.poll(() => keptIds(page), { message: 'card 2 is photographed behind the S' }).toBe(2)
+    } else await sectionBehindFirstCard(page, wire)
+    wire.release()
+    await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
+    await expect(unsaved(page)).toBeVisible()
+    if (behind) {
+      await expect(page.locator('.capture-stage-warn'), 'card 2 is not named as unrecorded').toContainText('1 card passed')
+      await expect(unsaved(page), 'card 2 is held, to be sent in front of the divider').not.toContainText('2 photos')
+      await sceneTo(page, CARD)
+    } else {
+      await cardLanded(page, 2)
+      await sceneTo(page, CARD - 40)
+    }
+    // One more card passes under the stop, which draws no banner over a held photo in motion mode.
+    await expect(hudCount(page, 'fires')).toHaveText(behind ? 'fires 3' : 'fires 2')
+    const note = page.locator('.capture-section-note')
+    const waiting = behind ? '2 cards were not saved. Capture them after that S.' : 'The next card was not saved. Capture it after that S.'
+    await expect.soft(note, 'the note leaves out a card that passed under the undrawn stop').toContainText(waiting)
+    await expect.soft(page.locator('.capture-stage-warn'), 'the viewfinder counts fewer cards than the note').toContainText(
+      behind ? '2 cards passed' : '1 card passed',
+    )
+    await page.getByRole('button', { name: 'Retry saving' }).click()
+    await expect.poll(wire.answered, { timeout: 8_000 }).toBe(3)
+    await expect(unsaved(page)).toHaveCount(0)
+    await expect.soft(note, 'the retried stop dropped its card from the note').toContainText(waiting)
+    const warn = page.locator('.capture-stage-warn')
+    await expect(warn).toContainText(behind ? '2 cards passed' : '1 card passed')
+    await expect(warn, 'the viewfinder does not end at the note that asks for those cards').toContainText('Do what the note under Section says.')
+    expect(wire.posts()).toBe(3)
+    expect(writesMade.opened()).toBe(0)
+  })
+}
+
+test('a frame that fails on a card pressed after S does not drop the S', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.createImageBitmap.bind(window)
+    window.createImageBitmap = (async (...args: Parameters<typeof real>) => {
+      if ((window as unknown as { __failGrab?: boolean }).__failGrab === true) throw new Error('no frame')
+      return real(...args)
+    }) as typeof window.createImageBitmap
+  })
+  await ready(page, true)
+  const writesMade = await countWrites(page)
+  const wire = await slowCapture(page, 100)
+  await sectionBetweenCards(page, wire, () =>
+    page.evaluate(() => {
+      ;(window as unknown as { __failGrab: boolean }).__failGrab = true
+    }),
+  )
+  await expect(page.getByText(/Captures stopped/i).first()).toBeVisible({ timeout: 8_000 })
+  wire.release()
+  await expect.poll(writesMade.opened, { timeout: 8_000, message: 'the divider the hand placed was not written' }).toBe(1)
+})
+
+for (const behind of [true, false]) {
+  test(`a lost card ahead of the S, with one ${behind ? 'behind it' : 'under the stop'}: both lines put the lost card and the S first`, async ({ page }) => {
+    await ready(page, true)
+    const writesMade = await countWrites(page)
+    const wire = await slowCapture(page, 100, (n) => n <= 2, failedSave('section_gone')) // the save and its one retry
+    if (behind) {
+      await sectionBetweenCards(page, wire)
+      await expect.poll(() => keptIds(page), { message: 'card 2 is photographed behind the S' }).toBe(2)
+    } else await sectionBehindFirstCard(page, wire)
+    wire.release()
+    await expect.poll(wire.answered, { timeout: 10_000 }).toBe(2)
+    if (!behind) {
+      await expect(page.locator('.capture-halt')).toBeVisible()
+      await cardLanded(page, 2)
+      await sceneTo(page, CARD - 40)
+      await expect(page.locator('.capture-halt-count')).toContainText('2 cards')
+    }
+    const note = page.locator('.capture-section-note')
+    await expect.soft(note, 'under the stop the note leaves the card out').toContainText('The next card was not saved. Capture it after that S.')
+    // Under the stop the banner is the one count. The lost card passed in front of the S, so it is not behind it.
+    const stop = page.locator('.capture-halt')
+    const order = '1 of them passed before S. Feed that one first, then do what the note under Section says for the rest.'
+    await expect.soft(stop.locator('.capture-halt-count'), 'the stop does not put the lost card and the S first').toContainText(order)
+    await stop.getByRole('button', { name: 'Use the last section' }).click()
+    await expect(stop).toHaveCount(0)
+    await expect.soft(note, 'the answered stop miscounts the cards behind the S').toContainText(
+      'The next card was not saved. Capture it after that S.',
+    )
+    const warn = page.locator('.capture-stage-warn')
+    await expect(warn, 'the viewfinder does not put the lost card and the S first').toContainText(order)
+    await expect(warn, 'the card can be fed before the lost one').not.toContainText('Press S again first')
+    expect(wire.posts(), 'card 2 was sent').toBe(2)
+    expect(writesMade.opened()).toBe(0)
   })
 }

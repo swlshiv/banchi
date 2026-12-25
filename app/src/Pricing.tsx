@@ -2629,7 +2629,9 @@ export function Pricing() {
     const kept: MergedSku[] = []
     const closed = new Map<string, MergedSku[]>()
     for (const row of sorted) {
-      const why = listed.has(row.sku) ? null : groupOf(row)
+      /* A KEPT-OFF ROW IS UNDER NO "ANSWER IT IN REVIEW" HEADING: no answer there sends it. */
+      const keptForRead = keptAtLoad.has(row.sku) && (row.held_for_read_copies ?? 0) > 0
+      const why = listed.has(row.sku) || keptForRead ? null : groupOf(row)
       if (why !== null) {
         const group = closed.get(why)
         if (group === undefined) closed.set(why, [row])

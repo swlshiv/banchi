@@ -228,7 +228,7 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
     case 'price_change_held':
       return 'Some of these cards wait on a price change TCGplayer has not confirmed, so nothing was sent.'
     case 'send_file_ahead':
-      return 'A card in this send sold while it was made, so nothing was sent. Press Send again.'
+      return 'A card in this send sold while it was made, so nothing was sent. Try again.'
     case 'send_unknown':
       return 'TCGplayer did not confirm this send. Do not send these copies again.'
     case 'send_rolled_back':
@@ -1060,6 +1060,7 @@ const LEFT_WHY: Record<string, string> = {
   not_live: 'no copy is live now',
   adds_copies: 'its new copies carry the price',
   held: 'the card is held, so its copies come off',
+  no_file: 'change it at TCGplayer',
 }
 
 /** WHAT A RECEIPT HOLDS, for its words (`server/send_routes.py` `_carries`): copies to send, price
@@ -1090,8 +1091,13 @@ function PricesRefreshed({ send }: { readonly send: SendSummary }) {
 function PricesLeft({ send }: { readonly send: SendSummary }) {
   const left = send.prices_left.filter((note) => note.why !== 'live_moved')
   if (left.length === 0) return null
+  const unfiled = left.filter((note) => note.why === 'no_file').length
   return (
     <Notice tone="info" compact className="send-prices-left" title={`${count(left.length, 'price change', 'price changes')} left out.`}>
+      {/* THE COUNT, BECAUSE THE LIST STOPS AT SIX: one header serves every such card, so there may be hundreds. */}
+      {unfiled === 0
+        ? null
+        : `TCGplayer's file does not match the file Banchi writes for ${count(unfiled, 'card')}, so ${unfiled === 1 ? 'its new price' : 'their new prices'} did not go.`}
       <ul className="send-names">
         {left.slice(0, 6).map((note) => (
           <li key={note.sku}>
@@ -2540,7 +2546,7 @@ export function SendCard({
         <Refusal
           compact
           className="send-failure"
-          title="Banchi could not make this send."
+          title={failure.press?.download ? 'Banchi could not write this file.' : 'Banchi could not make this send.'}
           code={failure.code}
           detail={(failure.data as { detail?: string } | undefined)?.detail}
         >

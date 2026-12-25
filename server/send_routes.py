@@ -484,8 +484,7 @@ class Snapshot(NamedTuple):
 class Reading:
     """One request's reading of the snapshot: the receipts (newest first), the store as read, and a
     cache of each SKU's figure, so a screen of twenty sends works each SKU out once. The figures
-    every SKU takes from the orders are worked out once too, when a SKU first asks, and so are the
-    store's `buried` records.
+    every SKU takes from the orders are worked out once too, when a SKU first asks.
 
     THEY LIVE HERE AND NOT ON THE LEDGER, so a write never reads a figure from before it."""
 
@@ -493,7 +492,6 @@ class Reading:
         self.receipts = receipts
         self.store = store
         self.cache: Dict[str, Optional[Snapshot]] = {}
-        self.buried: Callable[[], List[dict]] = functools.cache(store.buried)
 
     @functools.cached_property
     def owed(self) -> Dict[str, int]:
@@ -515,9 +513,7 @@ class Reading:
         shipped order owes."""
         if sku not in self.shipped_owing:
             return []
-        return self.store.ledger.shipped_unpulled(
-            sku, since, _sold_cards(self.store.inventory, self.buried, sku, since)
-        )
+        return self.store.ledger.shipped_unpulled(sku, since, _sold_cards(self.store.inventory, sku, since))
 
 
 def _reading(store=None, receipts: Optional[Sequence[Tuple[str, dict]]] = None) -> Reading:
@@ -636,7 +632,7 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     oldest_stamp, oldest = min(parts, key=lambda item: _press_order(*item))
     # SALES SINCE THE OLDEST COUNTED-OUT PRESS, not every sale ever: a copy sold before it is
     # already out of the baseline, and taking it off again would hide a send that did not land.
-    sold = _sold_since(oldest, sku, inventory, reading.buried)
+    sold = _sold_since(oldest, sku, inventory)
     # COPIES A TAKE-OFF REMOVED (settled, or still outstanding; a lapsed one never landed) are
     # off TCGplayer by the owner's hand, not missing.
     since = _press_order(oldest_stamp, oldest)
@@ -1199,7 +1195,7 @@ def _claim_refusal(console: str, step: str) -> Optional[PipelineRefusal]:
         HTTPStatus.CONFLICT,
         "send_in_progress",
         f"The listing counts of {len(said.get('stale') or [])} of these cards moved while this one "
-        f"was deciding. Nothing was {step}; press again to send what is left.",
+        f"was deciding. Nothing was {step}; press again for what is left.",
     )
 
 
@@ -1241,10 +1237,43 @@ def _trimmed_words(trimmed: list) -> str:
     return f" {len(trimmed)} held back: TCGplayer already had them ({_named_cards(trimmed)})."
 
 
+def _unfiled_notes(console: str) -> List[dict]:
+    """The new prices `emit` left out because TCGplayer's row for the card has no file to ride in."""
+    left = (_json_line(console, "send_prices") or {}).get("left") or []
+    return [note for note in left if note.get("why") == sendguard.LEFT_NO_FILE]
+
+
+def _unfiled_words(console: str) -> str:
+    """Those prices, counted and named, with the next step, as one or two sentences."""
+    notes = _unfiled_notes(console)
+    if not notes:
+        return ""
+    one = len(notes) == 1
+    return (
+        f" {len(notes)} new price{'' if one else 's'} cannot go, because TCGplayer's file for "
+        f"{'that card' if one else 'those cards'} does not match the file Banchi writes ({_named_cards(notes)}). "
+        f"Change {'it' if one else 'them'} at TCGplayer."
+    )
+
+
+def _unfiled_refusal(console: str, trimmed: list, step: str) -> Optional["PipelineRefusal"]:
+    """A press that sent nothing and left a new price with no file, or None: the copies on the list
+    being at TCGplayer already is not the answer for that price."""
+    notes = _unfiled_notes(console)
+    if not notes:
+        return None
+    return PipelineRefusal(
+        HTTPStatus.CONFLICT,
+        "not_sendable",
+        f"Nothing was {step}.{_trimmed_words(trimmed)}{_beside_words(console)}",
+        {"detail": "; ".join(str(note.get("name") or note.get("sku")) for note in notes)},
+    )
+
+
 def _beside_words(console: str) -> str:
-    """The take-offs already outstanding, the cards the store no longer has and the cards held for a disputed read, named
-    beside whatever a press with nothing to send answers."""
-    said = ""
+    """The new prices with no file, the take-offs already outstanding, the cards the store no longer has and the cards
+    held for a disputed read, named beside whatever a press with nothing to send answers."""
+    said = _unfiled_words(console)
     waiting = (_json_line(console, "send_outstanding") or {}).values()
     if waiting:
         said += f" {', '.join(sorted(map(str, waiting)))}: a take-off is already outstanding, so no second one was written."
@@ -2217,7 +2246,8 @@ def _write_and_send(
         if empty.code == "nothing_to_send":
             # NOTHING TO SEND HAS ITS OWN REASONS, and "TCGplayer already has every copy" is false for them.
             empty = (
-                _prices_left_refusal(console, payload["prices"], said_prices.get("left") or [], trimmed, step)
+                _unfiled_refusal(console, trimmed, step)
+                or _prices_left_refusal(console, payload["prices"], said_prices.get("left") or [], trimmed, step)
                 or _nothing_held_refusal(console, payload, offered, trimmed, step)
                 or _earlier_file_refusal({d.name for d in directories}, _trimmed_words(trimmed) + _beside_words(console), step)
                 # NOTHING TO ADD, NO PRICE, AND `emit` NAMED A TAKE-OFF THAT WAITS: that is the answer.
@@ -2301,7 +2331,7 @@ def _write_and_send(
         _fail(
             directory, record, "send_file_ahead",
             "A card in this send was sold or retired while the send was being made, so nothing was "
-            "sent. The other copies are back on the list. Press Send again.",
+            "sent. The other copies are back on the list. Try again.",
             HTTPStatus.CONFLICT,
         )
     if download:
@@ -3097,16 +3127,9 @@ def _baseline(record: dict) -> Dict[str, int]:
     return {str(sku): int(n) for sku, n in (before or {}).items()}
 
 
-def _sales(inventory, buried: Callable[[], List[dict]], sku: str) -> List[Tuple[Optional[str], Optional[datetime]]]:
-    """(capture id, when) for each copy of `sku` marked sold: the cards, and the records `buried`
-    with a deleted box, which are cards no longer."""
-    sales = [(card.capture_id, card.state_at) for card in inventory.positions_for_sku(sku) if card.state == master.SOLD]
-    sales += [
-        (event.get("capture_id"), event.get("state_at"))
-        for event in buried()
-        if event.get("state") == master.SOLD and event.get("sku") == sku
-    ]
-    return [(capture_id, store_clock.parse(at)) for capture_id, at in sales]
+def _sales(inventory, sku: str) -> List[Tuple[Optional[str], Optional[datetime]]]:
+    """(capture id, when) for each copy of `sku` marked sold (`Inventory.sales`), a deleted box's too."""
+    return [(capture_id, store_clock.parse(at)) for capture_id, at in inventory.sales(sku)]
 
 
 def _sent_moment(record: dict) -> Optional[datetime]:
@@ -3120,7 +3143,7 @@ def _sent_moment(record: dict) -> Optional[datetime]:
     return exact if exact.replace(microsecond=0) == at.replace(microsecond=0) else at
 
 
-def _sold_since(record: dict, sku: str, inventory, buried: Callable[[], List[dict]]) -> int:
+def _sold_since(record: dict, sku: str, inventory) -> int:
     """Copies of `sku` sold since this send, which the live figure no longer shows.
 
     EACH SALE IS COUNTED BY ITS OWN TIME (`_sales`), never as a difference of two totals: an
@@ -3130,14 +3153,12 @@ def _sold_since(record: dict, sku: str, inventory, buried: Callable[[], List[dic
     started = _sent_moment(record)
     if started is None:
         return 0
-    return sum(1 for _, at in _sales(inventory, buried, sku) if (at or started) >= started)
+    return sum(1 for _, at in _sales(inventory, sku) if (at or started) >= started)
 
 
-def _sold_cards(
-    inventory, buried: Callable[[], List[dict]], sku: str, since: datetime
-) -> List[Tuple[Optional[str], datetime]]:
+def _sold_cards(inventory, sku: str, since: datetime) -> List[Tuple[Optional[str], datetime]]:
     """(capture id, when) for each copy of `sku` marked sold since `since`, pulled or by hand."""
-    return [(capture_id, at) for capture_id, at in _sales(inventory, buried, sku) if at is not None and at >= since]
+    return [(capture_id, at) for capture_id, at in _sales(inventory, sku) if at is not None and at >= since]
 
 
 def do_live_check(payload: dict) -> dict:
@@ -3257,7 +3278,6 @@ def _credits(
     checked_at = {stamp: store_clock.parse(record.get("checked_at")) for stamp, record in receipts}
     skus = sorted({sku for stamp in due for sku in sent_by.get(stamp, {})})
     read_store = functools.cache(lambda: Store().read())
-    buried = functools.cache(lambda: read_store().buried())
     for sku in skus:
         members = [stamp for stamp in sent_by if sku in sent_by[stamp]]
         group = {stamp for stamp in members if stamp in due}
@@ -3280,7 +3300,7 @@ def _credits(
         anchor = min(group, key=lambda stamp: ranks[stamp])
         record = by_stamp[anchor]
         before = int(_baseline(record).get(sku, 0))
-        rise = live_now.get(sku, 0) - before + _sold_since(record, sku, read_store().inventory, buried)
+        rise = live_now.get(sku, 0) - before + _sold_since(record, sku, read_store().inventory)
         left = rise - sum(
             _credited(by_stamp[stamp], sku, sent_by[stamp][sku])
             for stamp in group
