@@ -89,7 +89,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/PlaceNeighbors.css` — The one-line shape: a flex row that wraps rather than truncates, an arrow between the two names, no key column and no mono — undoing the borrow of `.card-locations-boxname`, whose `10px` uppercase tracked mono once made the only running English in the product a rectangle.
   - Decisions: `D58`, `D260`, `D218`, `D313`, `D31`, `D41`
 - `app/src/PlaceNeighbors.tsx` — D58's neighbors, RANKED rather than joined, as ONE LINE.
-  - Decisions: `D58`, `D260`, `D41`, `D31`, `D92`, `D24`, `D218`, `D22`
+  - Decisions: `D58`, `D260`, `D41`, `D31`, `D92`, `D24`, `D218`, `D22`, `D313`
 - `app/src/PositionBar.css` — The two scales at two densities: the section ruler with its fill, graduations, edge labels and crossing pin, the demoted box strip with the caret that replaced the bracket, and both marks' knockout ring as `--pb-knockout` so the row the walk stands on can answer it.
   - Decisions: `D155`, `D218`, `D310`, `D313`, `D260`, `D5`, `D20`, `D41`, `D50`
 - `app/src/PositionBar.tsx` — Where a card sits: its SECTION drawn as a ticked (`5`, `10`) ruler that marks the exact card (its own cell filled, the pin at the cell's center) with section numbers at both ends, and under it a strip of the box's sections, numbered, with this section outlined, so the sections before and after show.

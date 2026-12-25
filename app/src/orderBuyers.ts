@@ -325,13 +325,20 @@ export function copiesBySku(orders: readonly OrderRow[], answers: ReadonlyMap<st
 }
 
 /** `counts` with each card's shortage raised to what `shorts` says the store cannot give (the walk plan's, which a
- *  return reads and the orders read does not). Those copies leave "to pick" and join "not in boxes", so the two still add
+ *  return reads and the orders read does not). A card named in `newer` takes the plan's figure even where it is lower: a
+ *  copy came back since the orders were read. The copies move between "to pick" and "not in boxes", so the two still add
  *  up to what is owed. */
-export function withShorts(counts: ReadonlyMap<string, CopyCounts>, shorts: ReadonlyMap<string, number>): ReadonlyMap<string, CopyCounts> {
+export function withShorts(
+  counts: ReadonlyMap<string, CopyCounts>,
+  shorts: ReadonlyMap<string, number>,
+  newer: ReadonlySet<string>,
+): ReadonlyMap<string, CopyCounts> {
   return new Map(
     [...counts].map(([sku, one]) => {
-      const more = Math.max(0, Math.min(one.toPick, (shorts.get(sku) ?? 0) - one.notInBoxes))
-      return [sku, { ...one, toPick: one.toPick - more, notInBoxes: one.notInBoxes + more }]
+      const owed = one.toPick + one.notInBoxes
+      const short = Math.min(owed, shorts.get(sku) ?? 0)
+      const notInBoxes = newer.has(sku) ? short : Math.max(one.notInBoxes, short)
+      return [sku, { ...one, toPick: owed - notInBoxes, notInBoxes }]
     }),
   )
 }

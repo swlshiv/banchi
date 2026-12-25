@@ -129,12 +129,11 @@ export function PlaceNeighbors({
       {/* THIS CARD'S SPOT, the Banchi card in its two brackets between the neighbours. It carries no
           number: `Card N of M` above and the ruler's pin already say it. It plays its glint once
           per card change when `glint` is on (`key` is the sentence, which changes with the card). aria-hidden: the
-          row's `aria-label` already says where the card sits. A departed copy has no card to mark. */}
-      {place?.card == null ? null : (
-        <span className="nb-here" aria-hidden="true">
-          <Logo part="both" size={18} glint={glint} variant={mark} key={parts.said} />
-        </span>
-      )}
+          row's `aria-label` already says where the card sits. A departed copy has no card to mark, and its spot keeps
+          the mark's room unseen: a sale moves no name, and takes no line off the row (D313). */}
+      <span className={place?.card == null ? 'nb-here is-gone' : 'nb-here'} aria-hidden="true">
+        <Logo part="both" size={18} glint={glint && place?.card != null} variant={mark} key={parts.said} />
+      </span>
       {parts.next === null ? (
         <span className="nb-end" aria-hidden="true">Front</span>
       ) : (
