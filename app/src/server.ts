@@ -34,6 +34,7 @@ import type {
   CatalogLookup,
   ReviewAnswer,
   CardAim,
+  LeftCard,
   SaleResult,
   SearchResult,
   ServerStatus,
@@ -329,6 +330,11 @@ export function moveInTheWay(refusal: unknown): CardAim | null {
   const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
   return (data as { readonly undo_move?: CardAim } | null | undefined)?.undo_move ?? null
 }
+/** The card that left, which a move was refused over, where the server names it. Reads a thrown error. */
+export function cardThatLeft(refusal: unknown): LeftCard | null {
+  const data = (refusal as { readonly data?: unknown } | null | undefined)?.data
+  return (data as { readonly left?: LeftCard } | null | undefined)?.left ?? null
+}
 /** Did the server answer an undo with a refusal (a 4xx) rather than fail or time out? The same press can clear a
  *  network failure, a 5xx, or a busy store (a `retry` failure), so those keep the pull for another try. Any other
  *  refusal drops the pull from the screen's undo list, whatever its code. */
@@ -489,6 +495,7 @@ const PRICES_UNREADABLE_LINE =
   'The file with your typed prices and the cards you keep off TCGplayer is damaged, so nothing was saved and nothing was priced or sent. Put a good copy of it back, then try again. Default settings also work once the damaged file is moved aside, but they release every card you keep off TCGplayer and drop every typed price.'
 const SCREEN_LINES: Readonly<Record<string, string>> = {
   [PRICES_LOST_CODE]: PRICES_LOST_LINE,
+  corpus_moved: 'The file with your typed prices changed since this screen read it. Read the prices again, then try once more.',
   corpus_unreadable: PRICES_UNREADABLE_LINE,
   order_seller_key_missing: SELLER_KEY_LINE,
   setting_unusable:
@@ -3119,6 +3126,8 @@ export async function sendCopies(
     prices?: readonly PriceChange[]
     /** The live copies the button said listing rows move (round 7). */
     moves?: readonly LiveMove[]
+    /** The digest of the typed prices the screen read. The send refuses `corpus_moved` when they were saved since. */
+    revision?: string
   } = {},
 ): Promise<SendAnswer> {
   return (await request('/pipeline/send', {
@@ -3126,6 +3135,7 @@ export async function sendCopies(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       runs,
+      ...(options.revision === undefined ? {} : { revision: options.revision }),
       ...(options.download ? { download: true } : { confirm: true }),
       ...(options.download && options.splitThreshold ? { split_threshold: true } : {}),
       ...quantitiesClaim(options.quantities),
@@ -3144,8 +3154,8 @@ export async function sendCopies(
  * limit on the live price it reads itself (refused `suggestion_past_cap`).
  * **This changes what buyers pay.**
  */
-export async function sendSuggestions(prices: readonly PriceChange[]): Promise<SendAnswer> {
-  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })) })
+export async function sendSuggestions(prices: readonly PriceChange[], revision?: string): Promise<SendAnswer> {
+  return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision })
 }
 
 /** Every send's receipt, what is written and not confirmed, and whether the live check is due. */

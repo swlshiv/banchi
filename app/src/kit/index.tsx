@@ -1024,6 +1024,7 @@ export function FailureNotice({
   title,
   onRetry,
   busy,
+  disabled,
   compact,
   retryLabel,
   retryTabIndex,
@@ -1033,6 +1034,8 @@ export function FailureNotice({
   readonly title?: ReactNode
   readonly onRetry?: () => void
   readonly busy?: boolean
+  /** The retry is off without being busy (`Retry`'s own). */
+  readonly disabled?: boolean
   readonly compact?: boolean
   readonly retryLabel?: string
   readonly retryTabIndex?: number
@@ -1042,7 +1045,7 @@ export function FailureNotice({
   const said = fault === title ? null : fault
   if (failure.kind === 'retry' && onRetry !== undefined) {
     return (
-      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className}>
+      <Retry title={title ?? 'That did not go through.'} code={failure.code} detail={failure.message} onRetry={onRetry} busy={busy} disabled={disabled} compact={compact} retryLabel={retryLabel} retryTabIndex={retryTabIndex} className={className}>
         {said}
       </Retry>
     )

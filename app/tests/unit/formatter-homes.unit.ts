@@ -211,8 +211,10 @@ test('readingBound says Recent, or Recent with the coarse age, and never a date'
     expect(bound(at(30_000))).toBe('Recent')
     expect(bound(at(5 * 3_600_000))).toBe('Recent, 5 hours')
     expect(bound(at(86_400_000 + 60_000))).toBe('Recent, 1 day')
-    expect(bound(at(3 * 86_400_000 + 60_000))).toBe('Recent, 3 days')
-    expect(bound(at(10 * 86_400_000))).toBe('Recent, 10 days')
+    expect(bound(at(2 * 86_400_000 + 60_000))).toBe('Recent, 2 days')
+    /* From `STALE_READING_DAYS` on, a reading is not recent: the age alone. */
+    expect(bound(at(3 * 86_400_000 + 60_000))).toMatch(/^3 days( ago)?$/)
+    expect(bound(at(115 * 86_400_000))).toMatch(/^115 days( ago)?$/)
   })
 })
 
