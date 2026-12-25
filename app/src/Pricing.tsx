@@ -105,7 +105,7 @@ import { forSale, soldSince } from './cardState'
 import { useCardCropWhenSeen } from './cardCrop'
 import { readUpload } from './csvUpload'
 import { absoluteDate, calendarDays, clockTime, relativeDate, stampDay } from './dates'
-import { moneyField, moneyGrouped } from './money'
+import { money, moneyField, moneyGrouped } from './money'
 import {
   Button,
   cropStyle,
@@ -560,7 +560,10 @@ function sayLost(
 ): void {
   const what = [...lost.map((sku) => names.get(sku) ?? 'one card'), ...(rule ? ['the price rule'] : [])]
   if (what.length === 0) return
-  const price = (answer: CorpusAnswer | undefined) => (typeof answer?.value === 'string' ? moneyField(answer.value) : null)
+  const price = (answer: CorpusAnswer | undefined) => {
+    const figure = typeof answer?.value === 'string' ? moneyField(answer.value) : null
+    return figure === null ? null : money(Number(figure))
+  }
   const typed = price(mine.skus?.[lost[0] ?? ''])
   const theirs = price(read.skus?.[lost[0] ?? ''])
   if (what.length > 1) {
@@ -576,7 +579,7 @@ function sayLost(
     title: `Your change to ${what[0]} was not saved`,
     body:
       typed !== null && theirs !== null
-        ? `You typed $${typed}. Somewhere else saved $${theirs} first, and the list shows that. Type yours again to use it.`
+        ? `You typed ${typed}. Somewhere else saved ${theirs} first, and the list shows that. Type yours again to use it.`
         : 'It was changed somewhere else first, and the list shows that change. Make yours again to keep it.',
   })
 }
