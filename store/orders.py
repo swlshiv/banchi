@@ -682,22 +682,24 @@ def _held_by_capture(
     owing: Sequence[Tuple[OrderRecord, int]], captured: Sequence[Optional[str]]
 ) -> List[Tuple[OrderRecord, int]]:
     """What each order holds. An open order holds all it still owes. A shipped one holds no more
-    copies than were captured by the time it was placed and that an order placed before it does not
-    hold: a card captured after it cannot have left in that package. `captured` is when each copy on
-    hand was captured. A copy or an order with no readable time counts as captured before."""
+    copies than were captured by the time it was placed and that a shipped order placed before it
+    does not hold: a card captured after it cannot have left in that package. What open orders hold
+    takes nothing from that bound, since a later copy can still fill an open order. `captured` is when
+    each copy on hand was captured. A copy or an order with no readable time counts as captured
+    before."""
     taken = [clock.parse(stamp) for stamp in captured]
     placed = [(clock.latest_moment(record.placed_at), record, owed) for record, owed in owing]
     out: List[Tuple[OrderRecord, int]] = []
-    held = 0
+    shipped_held = 0
     # THE ORDER WITH THE FEWEST COPIES TO HOLD GOES FIRST, and one with no time can hold any.
     for moment, record, owed in sorted(placed, key=lambda item: (item[0] is None, item[0] or datetime.max)):
         take = owed
         if is_terminal_status(record.status):
             there = sum(1 for at in taken if at is None or moment is None or at <= moment)
-            take = min(owed, there - held)
+            take = min(owed, there - shipped_held)
+            shipped_held += max(0, take)
         if take > 0:
             out.append((record, take))
-            held += take
     return out
 
 
@@ -1704,7 +1706,8 @@ class Ledger:
         `sold` IS (CAPTURE ID, WHEN) FOR EACH CARD OF THIS SKU MARKED SOLD SINCE `since`. The caller
         already counts each one. A card a line holds was pulled, so its line owes it no longer. A
         card no line holds was marked by hand: marked after an order was placed, it stands for one of
-        that order's copies, and that copy is not returned. A line filled by hand takes a mark first."""
+        that order's copies, and that copy is not returned. An order with no readable time takes no
+        mark. A line filled by hand takes a mark first."""
         wanted = str(sku).strip()
         rows: List[Tuple[str, OrderRecord]] = []
         # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each order costs a statement.
@@ -1766,7 +1769,8 @@ class Ledger:
         free = free[len(filled):]
         shipped: List[Tuple[OrderRecord, int]] = []
         for record, placed, owed in sorted(owing, key=lambda item: (item[0].placed_at or "", item[0].key)):
-            used = [at for at in free if placed is None or at >= placed][:owed]
+            # An order with no readable time takes no mark: none can be shown to be made after it.
+            used = [] if placed is None else [at for at in free if at >= placed][:owed]
             for at in used:
                 free.remove(at)
             marks += [(at, record.placed_at) for at in used]

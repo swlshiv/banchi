@@ -999,7 +999,7 @@ def _claim_out(
             events.append((moment, _SENT, (0, added)))
 
     # CARD BY CARD, WHICH ORDER HOLDS EACH PULLED ONE: one before the first reading (`before`), one
-    # counted here by its order (`since`), or one with no order event (`apart`).
+    # whose sale takes nothing more off (`since`), or one with no order event (`apart`).
     before: Set[str] = set()
     since: Set[str] = set()
     apart: Set[str] = set()
@@ -1008,10 +1008,15 @@ def _claim_out(
     for line in lines:
         placed = clock.earliest_moment(line.placed_at)
         cardless = [clock.parse(line.closed_at)] * max(0, line.quantity - len(line.pulled))
-        if placed is not None and placed < start:
+        if placed is None:
+            # AN ORDER WITH NO READABLE TIME HOLDS WHAT IT ASKS FOR AND NEVER LOWERS THE CLAIM: nothing
+            # shows that it bought from it, so a pull of its card takes nothing off. The offer may be
+            # one copy too low for such an order, never one too high.
+            since.update(line.pulled)
+        elif placed < start:
             before.update(line.pulled)
             waiting += cardless
-        elif placed is not None and (line.read or line.closed_at):
+        elif line.read or line.closed_at:
             # A closed line holds nothing as bought, so its copy comes off here, whenever it was read.
             since.update(line.pulled)
             events.append((placed, _ORDERED, (line.quantity, cardless)))
