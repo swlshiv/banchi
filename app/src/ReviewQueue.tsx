@@ -853,7 +853,7 @@ export function ReviewQueue() {
   const [grouping, setGrouping] = useState(false)
   const [closing, setClosing] = useState(false)
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
-  const [lookupFailed, setLookupFailed] = useState<string | null>(null)
+  const [lookupFailed, setLookupFailed] = useState<Failure | null>(null)
   /** The key of the card whose opening lookup has answered or failed. */
   const [lookupDone, setLookupDone] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
@@ -1571,7 +1571,7 @@ export function ReviewQueue() {
         if (!canceled) setLookup(answer)
       })
       .catch((err: unknown) => {
-        if (!canceled) setLookupFailed(describeFailure(err).message)
+        if (!canceled) setLookupFailed(describeFailure(err))
       })
       .finally(() => {
         if (!canceled) setLookupDone(lookupKey)
@@ -1590,7 +1590,7 @@ export function ReviewQueue() {
       setLookupFailed(null)
       void reviewCatalog(current.entry.box, current.entry.index, query)
         .then(setLookup)
-        .catch((err: unknown) => setLookupFailed(describeFailure(err).message))
+        .catch((err: unknown) => setLookupFailed(describeFailure(err)))
     },
     [current],
   )
@@ -2361,7 +2361,7 @@ type CardProps = {
   onChoose: (candidate: CandidateRow) => void
   onSkip: () => void
   lookup: CatalogLookup | null
-  lookupFailed: string | null
+  lookupFailed: Failure | null
   typed: string
   onTyped: (text: string) => void
   onSearch: () => void
@@ -2749,7 +2749,7 @@ function ClosePanel({
 
 export type CatalogPanelProps = {
   lookup: CatalogLookup | null
-  failed: string | null
+  failed: Failure | null
   typed: string
   onTyped: (text: string) => void
   onSearch: () => void
@@ -2810,8 +2810,11 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
         />
       </div>
 
-      {failed !== null ? (
-        <Retry title="The export rows did not load." detail={failed} onRetry={onSearch} busy={busy} />
+      {failed?.code === 'no_export_for_game' ? (
+        /* Trying again cannot answer this one, and its sentence is the remedy, so it stands in plain view. */
+        <Notice tone={failureTone(failed)}>{failed.message}</Notice>
+      ) : failed !== null ? (
+        <Retry title="The export rows did not load." detail={failed.message} onRetry={onSearch} busy={busy} />
       ) : lookup === null ? (
         /* AS MANY BARS AS THE LIST SHOWS BEFORE "Show more" (`MAX_KEYED_CANDIDATES`, the same
            constant `revealed` starts at), so the rows' first frame is the frame a full list

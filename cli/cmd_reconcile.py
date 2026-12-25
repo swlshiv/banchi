@@ -407,6 +407,10 @@ def run_live(args, say) -> int:
             f"sold.")
         say("Mark the sold ones on #/inventory; what is left is a listing you pulled or a")
         say("row TCGplayer refused. Nothing here adjusts them — `pushed` is a record.")
+    if getattr(args, "json", False):
+        # What the write left as it was, so the screen does not say the whole store matches.
+        say(json.dumps({"counts": {"copies": moved, "recorded": recorded,
+                                   "held": len(held_back), "kept": kept_count}}, sort_keys=True))
     return 0
 
 

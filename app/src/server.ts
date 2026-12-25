@@ -2990,6 +2990,10 @@ export function forgetPricing(): void {
 const PRICING_TABLE_TTL_MS = 5 * 60_000
 const pricingTables = new Map<string, { at: number; table: PricingPayload }>()
 
+/** What the live check counted. A preview counts what it would correct and record. A write also counts
+ *  the listings it left as they were: `held`, published too recently, and `kept`, newer in the store. */
+type LiveCounts = { copies: number; recorded: number; held?: number; kept?: number }
+
 /**
  * The whole store against one live TCGplayer export — the fourth command, unscoped (D87).
  *
@@ -3005,7 +3009,7 @@ export async function reconcileLive(
    *  already holds (D104). Never both — the route refuses rather than guessing. */
   file: CsvUpload | null,
   options: { write?: boolean; fetched?: string } = {},
-): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; counts?: { copies: number; recorded: number } | null; live_read_at?: string | null }> {
+): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; counts?: LiveCounts | null; live_read_at?: string | null }> {
   return (await request('/pipeline/reconcile-live', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -3014,7 +3018,7 @@ export async function reconcileLive(
       ...(options.fetched === undefined ? {} : { fetched: options.fetched }),
       write: Boolean(options.write),
     }),
-  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; counts?: { copies: number; recorded: number } | null; live_read_at?: string | null }
+  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; counts?: LiveCounts | null; live_read_at?: string | null }
 }
 
 /* --------------------------------------------- the standing queues, refreshed store-wide */

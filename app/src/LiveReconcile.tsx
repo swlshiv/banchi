@@ -38,8 +38,8 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
      THE STORE'S READING TIME COMES WITH AN ANSWER (`live_read_at`). Until one has landed it is unknown, which is
      not the same as an answer that says no time is on record. */
   const [readAt, setReadAt] = useState<string | null | undefined>(undefined)
-  /** What a preview would change, as the command counted it. */
-  const [counts, setCounts] = useState<{ readonly copies: number; readonly recorded: number } | null>(null)
+  /** What a preview would change, or a match left as it was, as the command counted it. */
+  const [counts, setCounts] = useState<NonNullable<Awaited<ReturnType<typeof reconcileLive>>['counts']> | null>(null)
   const held = useRef<Awaited<ReturnType<typeof readUpload>> | null>(null)
   /** The live export the SERVER holds, by name — the fetched counterpart to `held`'s bytes. */
   const fetchedName = useRef<string | null>(null)
@@ -66,7 +66,12 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
       if (answer.live_read_at !== undefined) setReadAt(answer.live_read_at)
       else if (answer.wrote) setReadAt(new Date().toISOString())
       if (answer.wrote) {
-        toast({ kind: 'ok', title: 'Store reconciled', body: 'Live quantities written for every SKU in the store.' })
+        const left = (answer.counts?.held ?? 0) + (answer.counts?.kept ?? 0)
+        toast({
+          kind: 'ok',
+          title: 'Store reconciled',
+          body: left === 0 ? 'Live quantities written for every SKU in the store.' : `${count(left, 'listing')} left as ${left === 1 ? 'it was' : 'they were'}.`,
+        })
       }
     } catch (err) {
       setFailure(describeFailure(err))
@@ -93,6 +98,10 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
     },
     [send],
   )
+
+  /* A match leaves some listings as they were, so the store does not match TCGplayer for those. */
+  const heldBack = counts?.held ?? 0
+  const keptNewer = counts?.kept ?? 0
 
   /* THE KIT'S OWN SHEET (D275): focus lands inside on open, stays inside under Tab, and
      returns to the opener on close. Nothing closes it while a read or a write is in flight —
@@ -205,6 +214,14 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
                   {refused.write
                     ? MATCH_UNCONFIRMED.body
                     : 'What the server said holds the reason. Then fetch your live listings again, or drop a new export.'}
+                </Notice>
+              ) : wrote && heldBack + keptNewer > 0 ? (
+                <Notice tone="warn" title="Some listings were left as they were">
+                  {heldBack > 0
+                    ? `${count(heldBack, 'listing')} ${heldBack === 1 ? 'was' : 'were'} published too recently for this export to show ${heldBack === 1 ? 'it' : 'them'}. `
+                    : null}
+                  {keptNewer > 0 ? `${count(keptNewer, 'listing')} ${keptNewer === 1 ? 'is' : 'are'} newer in the store than in this export. ` : null}
+                  Fetch your live listings again later, then match the store. Nothing was marked sold.
                 </Notice>
               ) : wrote ? (
                 <Notice tone="ok" title="The store now matches TCGplayer">

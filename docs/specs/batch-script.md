@@ -156,7 +156,11 @@ purpose, for example after a prompt change. A batch is waited for past the servi
 
 `--run-dir` with no cards named is a **collect**. It reads the run's own cards from its manifest, collects
 its sent batches, sends nothing and buys no retry. A free run applies its free matches again. A card that
-was never sent and has no free match is left unread and its claim goes with the save. The screen starts it
+was never sent and has no free match is left unread and its claim goes with the save. Past the 29 days,
+counted from the latest batch (`cli/runs.py` `answers_expired`), a collect fetches nothing. It finishes the run
+on the answers already saved. A card with no saved answer, sent or not, is left unread and its claim goes,
+save one whose send got no reply and is still claimed. A card whose first answer is saved and whose second is
+lost counts as read. The screen starts it
 with `POST /pipeline/runs/<name>/collect`, which takes a `confirm` and is refused while the run is live. It
 is also refused where every batch is already saved and the run's claim still holds an unconfirmed card: a
 collect can finish that run only after the claim is released. A run that recorded no card list is offered

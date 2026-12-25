@@ -119,9 +119,11 @@ export function boxLabel(
  *  name behind that title is the departed drawer's own, joined by the server off the
  *  `box_deleted` history line rather than off the registry — there is no registry entry left. */
 export function runBoxLabel(row: RunSummary): string | null {
+  /* The free reader's own run is named for who made it, so a person can find it. It is asked before the box:
+     the server names a box on any run whose cards stand in one. */
+  if (isFreeReaderRun(row)) return 'Free reader run'
   const box = boxOf(row)
-  /* The free reader's own run is named for who made it, so a person can find it. */
-  if (typeof box !== 'number') return isFreeReaderRun(row) ? 'Free reader run' : null
+  if (typeof box !== 'number') return null
   const title = boxTitle(row.box_name, box)
   return row.box_former === true ? `${title} (deleted)` : title
 }
