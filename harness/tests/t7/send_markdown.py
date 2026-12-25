@@ -967,6 +967,29 @@ def check_markdown_lens(checks: Checks) -> None:
             "and the earlier file is left as it was, the record of that press",
         )
 
+        # ANOTHER DEVICE SAVES A PRICE after the screen read the book: the screen's press is refused before it writes.
+        screen_read = corpus.revision()
+        code, said = apply_edits(directory, [(DUNSPARCE_REVERSE_SKU, "4.00")])
+        checks.ok(code == 0 and corpus.revision() != screen_read, "PRECONDITION: the other device's save moved the book")
+        other_file, other_book = (directory / cmd_reprice.IMPORT).read_bytes(), corpus.revision()
+        stale = pipeline_routes.do_markdown_apply(
+            directory.name, {"edits": edits, "write": True, "revision": screen_read}
+        )
+        checks.equal(
+            (stale["wrote"], stale["moved"]),
+            (False, True),
+            "A PRESS OF A SCREEN BEHIND THE BOOK writes nothing, and answers that the prices moved",
+        )
+        checks.equal(
+            ((directory / cmd_reprice.IMPORT).read_bytes(), corpus.revision()),
+            (other_file, other_book),
+            "and neither the upload file nor the saved prices changed",
+        )
+        fresh = pipeline_routes.do_markdown_apply(
+            directory.name, {"edits": edits, "write": True, "revision": corpus.revision()}
+        )
+        checks.equal((fresh["wrote"], fresh["moved"]), (True, False), "control: the press of a screen that is current writes")
+
         for payload, code in (
             ({"edits": [], "write": False}, "edits_invalid"),
             ({"edits": [{"sku": DUNSPARCE_SKU}], "write": False}, "edits_invalid"),
