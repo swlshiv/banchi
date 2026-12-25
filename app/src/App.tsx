@@ -560,7 +560,7 @@ function useBannerRoom(showing: boolean, path: string) {
       else el.style.setProperty('--bn-banner-room', `${held - spare}px`)
     }
     giveBack()
-    window.addEventListener('scroll', giveBack, { passive: true })
+    
     window.addEventListener('resize', giveBack)
     return () => {
       window.removeEventListener('scroll', giveBack)
