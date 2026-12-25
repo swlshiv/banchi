@@ -16,7 +16,7 @@ Plan: docs/specs/undo.md#112-what-the-store-guarantees (web)
 
 **One check, under the write's lock, before the state refusals.** `store/master.py` `Inventory`'s `aimed_card` is the home, and `aimed_cards` is its list form. The refusals are the subclasses of `store/master.py` `AimRefused`, and `server/capture_server.py` `_aim_refusal` turns them into HTTP answers once. A list write is refused whole.
 
-**An undo aims at the same `cid`.** For the move undo, and no other write, a move's tombstone counts as naming the card that left it.
+**An undo aims at the same `cid`.** For the two undos, the move's and the capture's, and no other write, a move's tombstone counts as naming the card that left it. The capture undo then refuses it as moved.
 
 **The client cannot leave it out.** Every card write function takes a `CardAim`. It goes through `app/src/server.ts` `cardWrite`, or sends one `cid` per card. `app/eslint.config.js` `CARD_PATH_RULES` refuses a card path spelled by hand. `app/src/demoServer.ts` `aimed` is a named copy of the check, because the published demo runs no Python.
 
