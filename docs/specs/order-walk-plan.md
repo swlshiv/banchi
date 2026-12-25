@@ -366,7 +366,8 @@ of what it first drew. The section title counts from a copy still there, and say
 section has none. A copy that left on another screen keeps its row, reads Gone, and offers no press:
 the answer does not say whether it was sold, retired or removed. A line that wants nothing reads Not
 needed in the list and Not Needed on the pane's chip, unless it is the one to say the card's shortage.
-It is never folded as picked. It prints `—` for
+Where a press found its copy already sold on another screen, and its stop holds no other, the line
+reads Gone in both places instead, because the card may still be needed (`goneFromStop`). It is never folded as picked. It prints `—` for
 its card numbers. A line that wants nothing, and a filled line whose orders owe no copy of the card,
 offer no Mark Sold, by press or by key. Their digit key sells nothing and says why: "Nobody here still
 owes a copy" where no order owes the card, and that the walk asks for no copy of it here where one
@@ -391,10 +392,10 @@ write refuses a full line.
   The figure is the walk plan's `shortfall`, because a return reads the plan and not the orders
   (`useWalkShorts`). It leaves out what only shipped orders want, so shipped orders are never short
   (D63). A sale in the walk leaves it as it is. The orders read can only lower it: after a stand-down
-  or a hand fill. The pane's chip reads the same figure. "Not in boxes" in the buyer's panel, its Manage
+  or a hand fill. The pane's chip reads the same figure, beside "Picked" on a filled line. "Not in boxes" in the buyer's panel, its Manage
   sheet, the strip and the missing cards takes the larger of this figure and the orders read's own, and
   "to pick" loses those copies (`withShorts`). Where the orders read's figure for a card has not
-  moved since the plan first said its shortage, the plan's is the newer one, and they take it even where
+  moved since the newest plan read, the plan's is the newer one, and they take it even where
   it is lower: a copy that came back is missing nowhere. A buyer with a missing copy reads no "Ready"
   (section 14).
 - **What a line still asks for has one function** (`stillAsked`): wanted, less what this walk sold for
@@ -626,11 +627,13 @@ lists both, because Home counts their orders. A row listed for that shared copy 
 
 A shortage the walk plan knows and the orders read does not counts as "short" too, and the chip adds it
 (`statusWithUnboxed`). A copy the newer plan finds back leaves the count. A buyer who is short reads "Partly picked"
-only with a copy picked (D304). With none picked the pill reads "N short", the "not in boxes" figure beside it. When
-the buyer's pill over the walk reads "N short", with a copy picked or not, it holds the width of "Partly picked", so no
-sale and no Undo changes its box (D313). An order's row in Manage reads "Short".
+only with a copy picked (D304). With none picked the pill reads "N short", the "not in boxes" figure beside it. The
+buyer's pill over the walk holds the width of "Partly picked" whatever it says, so no return, sale or Undo changes its
+box (D313). An order's row in Manage reads "Short" where its unfilled lines are only short of copies or have none
+left, and "Partly picked" once a copy of it is sold.
 An order that wants a card its buyer is short of does not read "Ready" there, and a card the newer plan finds every
-copy of leaves no order "Short" for it. The narrow chip over the walk says no "0 cards to pick" before the next place.
+copy of leaves no order "Short" for it, and no line of it. A stood-down line of an opened order says "Stood down", with
+no remaining figure and no press. The narrow chip over the walk says no "0 cards to pick" before the next place.
 
 Orders chips keep their form and have a hover text box that explains each one (B16, built).
 
@@ -771,8 +774,10 @@ Inventory never has to: what does this buyer get.
   section they stand large in the card pane (in the walk column where the pane is hidden). With sections they are the
   last group of the walk list, under a folding "Not in Boxes" head with the count. A sale can add a card there. From a
   Mark Sold press the walk column keeps its height and scrolls in place, so the buyer list under it holds still
-  (`HoldWalkHeight`, D313). It takes its own height again when the person changes what he sees, or undoes every sale and
-  the walk is whole again. While a plan is read, the figures and the missing cards say the orders as they were before.
+  (`HoldWalkHeight`, D313), through the Done state of a finished walk. It takes its own height again when the person
+  changes what he sees, or undoes every sale. While a plan is read, the figures and the missing cards say the orders as
+  they were before, and "sold" also counts the walk's own sales that read does not yet count (`aheadOfRead`), so "to
+  pick", "not in boxes" and "sold" add up.
 - **The pane never scrolls inside itself.** Its band keeps Inventory's height as a floor and grows past it. From 1000px the
   column is sticky. A column taller than the window turns sticky off (`data-tall`), so the page's own scroll reaches every copy.
 - **A digit sells only what can be seen.** Below the pane's breakpoint the pane is hidden until the card sheet opens. The

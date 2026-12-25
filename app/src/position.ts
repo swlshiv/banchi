@@ -240,6 +240,14 @@ export function sayPlace(label: string): string {
   return label.replace(/ · /g, ', ')
 }
 
+/** What a screen says where a copy has no label to say. */
+export const PLACE_UNKNOWN = 'place unknown'
+
+/** `sayPlace` over a label that may be absent: a copy's key or index is no place, so neither is ever said as one. */
+export function placeSaid(label: string | null | undefined): string {
+  return label == null ? PLACE_UNKNOWN : sayPlace(label)
+}
+
 /** A server place label read back into its three facts, or null for a label of no place shape
  *  (a pooled card's line, an empty string).
  *

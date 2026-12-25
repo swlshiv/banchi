@@ -1377,7 +1377,7 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
 }
 /* Where the pane is hidden the walk column draws them instead, in place of its empty line. */
 @container orders (min-width: 560px) { .orders-missing.is-fallback { display: none; } }
-/* HELD AFTER A SALE MADE A CARD MISSING (`HoldWalkHeight`): the walk scrolls in place, shaded while there is more below. */
+/* HELD FROM A MARK SOLD PRESS (`HoldWalkHeight`): the walk scrolls in place, shaded while there is more below. */
 @container orders (min-width: 560px) {
   .orders-walk[data-held] { height: var(--orders-walk-held); }
   .orders-walk[data-held],
