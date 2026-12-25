@@ -6814,7 +6814,7 @@ for (const move of ['leaves', 'reloads'] as const) {
   for (const state of [
     'with the copy not pulled still say press Pull',
     'after he pressed Pull again name Mark it sold only while its button is drawn',
-    'after he pressed Pull again and the order is cancelled still say to put the card back',
+    'after he pressed Pull again and the order is canceled still say to put the card back',
   ] as const) {
     test(`a changed-list refusal he ${move} ${state}`, async ({ page }) => {
       await setViewport(page, { width: 1440, height: 2000 })
@@ -6830,8 +6830,8 @@ for (const move of ['leaves', 'reloads'] as const) {
         await copy.getByRole('button', { name: 'Pull' }).click()
         await expect(copy).toContainText('Pulled.')
       }
-      const cancelled = state === 'after he pressed Pull again and the order is cancelled still say to put the card back'
-      if (cancelled) {
+      const canceled = state === 'after he pressed Pull again and the order is canceled still say to put the card back'
+      if (canceled) {
         mood.orders = NO_ORDERS
         mood.plan = EMPTY_PLAN
       }
@@ -6840,7 +6840,7 @@ for (const move of ['leaves', 'reloads'] as const) {
 
       const said = view(page).locator('.ff-trouble, .ff-receipt', { hasText: 'The list has changed' })
       await expect(said.first(), 'the refusal is no longer said').toBeVisible()
-      if (cancelled) {
+      if (canceled) {
         await expect(said.first(), 'he is not told to put the card back').toContainText('put that card back where you found it')
       } else if (state === 'with the copy not pulled still say press Pull') {
         await expect(copy.getByRole('button', { name: 'Pull' })).toBeVisible()
