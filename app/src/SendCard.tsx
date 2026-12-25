@@ -609,15 +609,20 @@ function OwedTakeOffsLine({
   )
 }
 
-/** SEND THE REST: the cards the run held that the store no longer has, by last-known name. */
+/** SEND THE REST: the cards the run held that the store no longer has, by last-known name, one entry per card. It words
+ *  them as `cli/resolve.py` `gone_sentence` does, which the receipt cannot call: each name once, with its copies past
+ *  one, and semicolons between names, since a name may hold a comma. */
 function NotSent({ gone }: { readonly gone?: readonly string[] }) {
   if (gone === undefined || gone.length === 0) return null
+  const copies = new Map<string, number>()
+  for (const name of gone) copies.set(name, (copies.get(name) ?? 0) + 1)
+  const names = [...copies].map(([name, n]) => (n === 1 ? name : `${name}, ${count(n, 'copy', 'copies')}`)).join('; ')
   return (
     <Notice
       tone="info"
       compact
       className="send-not-sent"
-      title={`Not sent: ${gone.join(', ')}. ${gone.length === 1 ? 'It is' : 'They are'} no longer in the store.`}
+      title={`Not sent: ${names}. ${gone.length === 1 ? 'It is' : 'They are'} no longer in the store.`}
     />
   )
 }
@@ -2564,12 +2569,13 @@ export function SendCard({
           onRetry={() => press(intent, only)}
         />
       ) : failure.code === 'not_sendable' ? (
-        /* THE PRICING STEP'S OWN SENTENCE names the cause and the next step, so it stands in the open. */
+        /* THE PRICING STEP'S OWN SENTENCE names the cause and the next step, so it stands in the open. A fold is
+           drawn only for words beside it: the bare code is none. */
         <Refusal
           compact
           className="send-failure"
           title={failure.press?.download ? 'Banchi could not write this file.' : 'Banchi could not make this send.'}
-          code={failure.code}
+          code={(failure.data as { detail?: string } | undefined)?.detail ? failure.code : undefined}
           detail={(failure.data as { detail?: string } | undefined)?.detail}
         >
           {moneyRuns(failure.message)}
