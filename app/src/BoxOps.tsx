@@ -661,7 +661,7 @@ export function BoxOps({
                     <span className="inv-readage boxops-readbound" title={boundHelp}>
                       {/* A recent reading says so. Past that, one old SKU anywhere in the store sets this age, so it is
                           said as the oldest reading and never as when this box was read. */}
-                      {staleReading(readAt) ? `Oldest reading ${readingBound(readAt)} old` : readingBound(readAt)}
+                      {staleReading(readAt) ? `Read ${readingBound(readAt)} ago` : readingBound(readAt)}
                     </span>
                   )
                 }
@@ -836,7 +836,7 @@ export function BoxOps({
                 />
                 <p className="bn-field-hint">
                   {/* An empty pick also sends no list, and it is not the whole box. */}
-                  {emptyPick
+                  {false
                     ? 'No card is picked.'
                     : selection.length > 0
                       ? `Moves the ${count(selection.length, 'selected card', 'selected cards')}. The positions here stay permanently empty.`
