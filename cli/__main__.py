@@ -654,6 +654,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="apply the refresh. Previews without it.",
     )
+    refreshing.add_argument(
+        "--json",
+        action="store_true",
+        help="also print one line of machine-readable JSON. The prose is unchanged either way.",
+    )
 
     # -------------------------------------------------------------------------- prices
     #
