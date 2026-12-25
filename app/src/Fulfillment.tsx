@@ -54,7 +54,7 @@ import { PositionBar } from './PositionBar'
 import { localDay } from './dates'
 import { placePartsOf, placeUnread, placeWordsOf, sayPlace } from './position'
 import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOverlayLayer, useScreenKeys, useUndoHotkey } from './kit'
-import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
+import { isQueued, queueWrite, sayQueued, writeOut, writesAnswered, writesInLine, type LineJob } from './writeLine'
 import { UNNAMED_BOX } from './kit/data'
 import { useSearch } from './useSearch'
 import { useKeptPhoto, usePhotoWidth } from './cardCrop'
@@ -1492,9 +1492,14 @@ export function Fulfillment() {
    * box-scoped, and the candidate primitive. */
   useEffect(() => {
     let livePage = true
+    const asked = writesAnswered(LINE)
     getInventory()
       .then((inventory) => {
         if (!livePage) return
+        if (writesAnswered(LINE) !== asked) {
+          reread()
+          return
+        }
         const offered = Object.entries(inventory.cards).filter(
           ([, card]) => forSale(card) && !pooled(card),
         )
