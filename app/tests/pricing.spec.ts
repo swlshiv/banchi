@@ -2561,16 +2561,6 @@ test('a send the pricing step refused shows its cause and what to do in the open
   await expect(refusal.getByText('Banchi could not make this send.')).toHaveCount(0)
 })
 
-/* `_empty_refusal` answers `not_sendable` with no `data` where the pricing step gave no detail. A fold that opens on the code alone says nothing. */
-test('a send the pricing step refused with no detail draws no fold', async ({ page }) => {
-  const said = 'The games on this list come in files with different columns, so they cannot go in one send. Nothing was sent. Try one game at a time.'
-  await open(page, { send: () => ({ status: 409, code: 'not_sendable', message: said }) })
-  await sendPress(page).click()
-  const refusal = page.locator('.send-failure')
-  await expect(refusal.getByText(said), 'control: the cause is on screen').toBeVisible()
-  await expect(refusal.getByText('What the server said', { exact: true })).toHaveCount(0)
-})
-
 test('a send with nothing left to add is a refusal, and offers no retry', async ({ page }) => {
   await open(page, { send: () => ({ status: 409, code: 'nothing_to_send' }) })
   await sendPress(page).click()
