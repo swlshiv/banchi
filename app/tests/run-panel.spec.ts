@@ -5631,12 +5631,37 @@ for (const end of [
 const SAID_NO = { error: { code: 'run_busy', message: 'The server said no.' } }
 
 for (const late of [
-  { press: 'Preview', path: 'join', status: 409, said: /The preview did not run/ },
-  { press: 'fetch', path: 'export', status: 409, said: /The fetch did not run/ },
-  { press: 'match after its fetch', path: 'join', status: 503, said: /did not confirm the match/ },
+  /* Each press is made on a run of another kind, because the toast names each kind its own way. */
+  {
+    press: 'Preview',
+    path: 'join',
+    status: 409,
+    said: /The preview did not run/,
+    ran: { run: '2026-08-24-match-sweep-1' },
+    heading: 'Free reader run',
+    named: /It ran on a free reader run, which is not open now\./,
+  },
+  {
+    press: 'fetch',
+    path: 'export',
+    status: 409,
+    said: /The fetch did not run/,
+    ran: { run: '2026-08-24-box9-01', box: null, scope: null, boxes: 2 },
+    heading: '2 boxes',
+    named: /It ran on a run over 2 boxes, which is not open now\./,
+  },
+  {
+    press: 'match after its fetch',
+    path: 'join',
+    status: 503,
+    said: /did not confirm the match/,
+    ran: { run: '2026-08-24-box9-01' },
+    heading: 'Box 9',
+    named: /It ran on Box 9, which is not open now\./,
+  },
 ]) {
   test(`a ${late.press} that fails after another run is opened is said, and names its run`, async ({ page }) => {
-    const first = runRow({ run: '2026-08-24-box9-01' })
+    const first = runRow({ ...late.ran, created_at: '2026-08-24T14:05:00Z' })
     const second = runRow({ run: '2026-08-24-box12-01', box: 12, box_name: 'codes', scope: { box: 12, whole_box: true, cards: null } })
     const wire = await open(page, { runs: [first, second] })
     await routeFetch(page, wire, { status: 200, body: fetchedBody() })
@@ -5647,7 +5672,7 @@ for (const late of [
       await route.fulfill({ status: late.status, contentType: 'application/json', body: JSON.stringify(SAID_NO) })
     })
     await page.locator(`.run-row[title="${first.run}"]`).click()
-    await expectLive(page, 'Box 9')
+    await expectLive(page, late.heading)
     const asked = page.waitForRequest(new RegExp(`/${late.path}$`))
     await (late.press === 'Preview' ? page.getByRole('button', { name: 'Preview' }) : fetchButton(page)).click()
     await asked
@@ -5655,7 +5680,9 @@ for (const late of [
     await expectLive(page, 'codes')
     held.open()
     await expect(page.getByText(late.said).first(), 'the failure is said nowhere').toBeVisible()
-    await expect.soft(page.getByText(/It ran on Box 9, which is not open now\./).first(), 'the run it ran on').toBeVisible()
+    await expect.soft(page.getByText(late.named).first(), 'the run it ran on').toBeVisible()
+    /* The browser runs in America/Chicago (playwright.config.ts), so 14:05 UTC reads 9:05 AM. */
+    await expect.soft(page.getByText(/That run started Aug 24, 2026 at 9:05\s+AM\./).first(), 'when that run started').toBeVisible()
     await expect.soft(page.locator('.run-result'), 'the other run’s failure is drawn on this run').toHaveCount(0)
   })
 }
