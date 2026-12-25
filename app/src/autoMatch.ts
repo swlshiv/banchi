@@ -74,7 +74,7 @@ async function whileMatching<T>(ask: () => Promise<T>): Promise<T> {
 }
 
 /** A person's own press asks `run` again. One that ends with nothing recorded on the run is kept against it, as
- *  `askEach` keeps its own, so the row never reads Matching with nothing running. */
+ *  `askOne` keeps its own, so the row never reads Matching with nothing running. */
 export function matchAgain(run: string) {
   failed.delete(run)
   return whileMatching(async () => {

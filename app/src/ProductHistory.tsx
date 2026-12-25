@@ -135,15 +135,16 @@ export const GUTTER_B = 20
  *  suggestion, so the page's own chart keeps its viewBox. */
 const GUTTER_R = 52
 const DAY_MS = 86_400_000
-/** The font size of an end figure (`.producthistory-tick`, `--bn-fs-2xs`), and one line of it. */
+/** The font size of an end figure (`.producthistory-tick`, `--bn-fs-2xs`), and the height of its text box. */
 const END_FONT = 10
-const END_LINE = END_FONT + 2
+const END_LINE = END_FONT + 3
 /** Half the width of a sale's mark. */
 const MARK_R = 5
 
-/** Where the time axis ends: at `endMs`, or far enough past the newest sale that its whole mark stands inside. */
-function axisEnd(fromMs: number, endMs: number, sales: readonly Fill[], w: number): number {
-  const newest = sales.reduce((ms, f) => Math.max(ms, f.at.getTime()), fromMs)
+/** Where the time axis ends: at `endMs`, or far enough past the newest sale or asking price that a sale's whole mark
+ *  stands inside. */
+function axisEnd(fromMs: number, endMs: number, sales: readonly Fill[], asking: readonly AskingPosting[], w: number): number {
+  const newest = [...sales.map((f) => f.at.getTime()), ...asking.map((p) => p.at * 1000)].reduce((ms, at) => Math.max(ms, at), fromMs)
   /* The one unit more is the mark's outline. */
   return Math.max(endMs, fromMs + ((newest - fromMs) * w) / (w - MARK_R - 1))
 }
@@ -208,12 +209,13 @@ export function latestPriced(ranges: readonly ProductHistoryRange[]): { readonly
   return latestBucket(ranges, (p) => p.market !== null)
 }
 
-/** The last day a chart of this range draws: the last day its newest bucket covers, or the day of a newer sale.
- *  The chart's right edge and the headings over it all name this one. Null where no bucket is dated. */
-export function lastDrawnDay(range: ProductHistoryRange, fills: readonly Fill[]): string | null {
+/** The last day a chart of this range draws: the last day its newest bucket covers, or the day of a newer sale or
+ *  asking price. The chart's right edge and the headings over it all name this one. Null where no bucket is dated. */
+export function lastDrawnDay(range: ProductHistoryRange, fills: readonly Fill[], asking: readonly AskingPosting[] = []): string | null {
   const last = range.points.flatMap((p) => (p.at ? [p.at] : [])).sort().pop()
   if (last === undefined) return null
-  return fills.reduce((day, f) => (localDay(f.at) > day ? localDay(f.at) : day), bucketEnd(last, bucketDays(range) ?? 1))
+  const newer = [...fills.map((f) => f.at), ...asking.map((p) => new Date(p.at * 1000))]
+  return newer.reduce((day, at) => (localDay(at) > day ? localDay(at) : day), bucketEnd(last, bucketDays(range) ?? 1))
 }
 
 /** `frame` is the window to draw where the range holds no price: the asking line, the suggestion and the sales in it,
@@ -224,7 +226,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
     if (frame !== undefined) {
       const { fromMs } = frame
       const relevant = fills.filter((f) => f.at.getTime() >= fromMs)
-      const toMs = axisEnd(fromMs, frame.toMs, relevant, w)
+      const toMs = axisEnd(fromMs, frame.toMs, relevant, asking ?? [], w)
       const drawn = drawnAsking(asking ?? [], fromMs, toMs)
       const prices = [...relevant.map((f) => f.unitPrice), ...drawn.map((p) => p.price), ...(suggestion == null ? [] : [suggestion])].filter((v) => Number.isFinite(v))
       if (prices.length === 0) return null
@@ -240,10 +242,10 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
     const fromMs = Math.min(...knownStarts)
     // Buckets are stamped at the START of their span, so the chart's own right edge is the
     // last bucket's start PLUS its width — otherwise a weekly bucket's whole week reads as
-    // one instant and every fill inside it draws past the line's own end. A sale newer than
-    // that moves the edge out to it. The date written there is `lastDrawnDay`.
+    // one instant and every fill inside it draws past the line's own end. A sale or an asking
+    // price newer than that moves the edge out to it. The date written there is `lastDrawnDay`.
     const relevant = fills.filter((f) => f.at.getTime() >= fromMs)
-    const toMs = axisEnd(fromMs, Math.max(...knownStarts) + (bucketDays(range) ?? 1) * DAY_MS, relevant, w)
+    const toMs = axisEnd(fromMs, Math.max(...knownStarts) + (bucketDays(range) ?? 1) * DAY_MS, relevant, asking ?? [], w)
     const prices = [
       ...range.points.flatMap((p) => [p.market, p.low, p.high].map((v) => (v === null ? null : Number(v)))),
       ...relevant.map((f) => f.unitPrice),
@@ -256,7 +258,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
     const span = hi - lo || 1
     const x = timeScale(fromMs, toMs, w)
     const y = (price: number) => h - ((price - lo) / span) * (h - 8) - 4
-    return { fromMs, toMs, rightDay: lastDrawnDay(range, relevant)!, x, y, relevant, lo, hi }
+    return { fromMs, toMs, rightDay: lastDrawnDay(range, relevant, asking)!, x, y, relevant, lo, hi }
   }, [range, fills, w, h, asking, suggestion, frame])
 
   if (parsed === null) {

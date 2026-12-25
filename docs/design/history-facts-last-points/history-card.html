@@ -3979,7 +3979,7 @@ function oldChart() {
   const y = (v) => h - 4 - ((v - lo) / (hi - lo)) * (h * 0.45)
   return svg(w, h, `${frame(w, h, [lo, (lo + hi) / 2, hi], y, DATES)}${marks(w, y, `M0 ${y(4.5)} H${w}`, 4.5, 4.9)}`)
 }
-const WORDS = '<p class="hfloat-none" id="old-words"><span>No price history in the last 90 days.</span><span>The last price in it is from Aug 3, 2026.</span></p>'
+const WORDS = '<p class="hfloat-none" id="old-words"><span>No price history in the last 90 days.</span><span>The newest price in the history is from Aug 3, 2026.</span></p>'
 
 const cell = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`
 const marketCell = (value, day, id = '') => `<div${id}><dt>Market</dt><dd class="hfloat-market"><span>${value}</span><span class="hfloat-day">${day}</span></dd></div>`

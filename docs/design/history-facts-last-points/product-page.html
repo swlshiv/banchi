@@ -3899,7 +3899,7 @@ function section(body) {
     <p class="producthistory-note">Reported precision decays over time for a fixed sale — the same sale sits in a finer bucket today than it will in a few months. This range currently reads at 3 days per bucket.</p>
   </section></div>`
 }
-const oldWords = () => '<div class="producthistory-chart-empty mk-new-words" id="old-words"><span>No price history in this period.</span><span>The last price in it is from Aug 3, 2026.</span></div>'
+const oldWords = () => '<div class="producthistory-chart-empty mk-new-words" id="old-words"><span>No price history in this period.</span><span>The newest price in the history is from Aug 3, 2026.</span></div>'
 
 const notice = (body, id = '', tone = 'info') => `<div class="bn-notice${tone === 'warn' ? ' bn-notice-warn' : ''}"${id} role="status">${icon(tone === 'warn' ? 'alert' : 'info', 16)}<div class="bn-notice-text"><div class="bn-notice-body">${body}</div></div></div>`
 const unread = '<span class="bn-unread" role="status"><span class="bn-unread-words">Your sales could not be read</span> <button type="button" class="bn-filtercount-clear">Try Again</button></span>'
