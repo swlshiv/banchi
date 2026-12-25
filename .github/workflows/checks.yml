@@ -163,13 +163,13 @@ defaults:
   run:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 
-# A checkout has no hang stop of its own. Git ends a download that brings under 1000 bytes a second for 120 seconds, and the
-# checkout then tries again, three times in all. NEVER A LIMIT OF 1: a server that is stuck still sends a 5-byte keepalive every
-# 5 seconds, which is 1 byte a second and not less, so the fetch hung for up to 38 minutes with the queue behind it. This is no
-# cap: a slow download goes on for as long as it brings bytes.
+# A checkout has no hang stop of its own. Git ends a download that brings under 1000 bytes a second for the 600 seconds of
+# `bin/hang-shell`, and the checkout then tries again, three times in all. NEVER A LIMIT OF 1: a server that is stuck still sends
+# a 5-byte keepalive every 5 seconds, which is 1 byte a second and not less, so that limit never ends the fetch. This is no cap
+# on the time: a download goes on for as long as it brings 1000 bytes a second.
 env:
   GIT_HTTP_LOW_SPEED_LIMIT: '1000'
-  GIT_HTTP_LOW_SPEED_TIME: '120'
+  GIT_HTTP_LOW_SPEED_TIME: '600'
 
 jobs:
   # WHICH STAGE IS THIS RUN? The shared action answers (claude-settings decision child-ci-split), and every
