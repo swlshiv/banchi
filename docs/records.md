@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit caa44dbecec16758430af12e85b4a4122f34054d
+Built from commit 1f8e7eaf12ca33392338970709b80444c15b29d3
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -344,7 +344,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `109-escape-runner-red` | A `design-check` shard fails on the assertion right after `keyboard.press('Escape')` in `capture-claims.spec.ts` or `live-reconcile.spec.ts`, and it does so on the CI runner. | [`docs/debts/109-escape-runner-red.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/109-escape-runner-red.md) |
 | `110-merge-speed-backstop` | `harness/tests/t7_box_map.py:check_merge_speed` can fail through its 10 s wall-clock backstop on a loaded machine, with no defect in the merge. | [`docs/debts/110-merge-speed-backstop.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/110-merge-speed-backstop.md) |
 | `114-waiting-scan-misses` | The shared waiting-page export (claude-settings skill `waiting-page`, `export_page.py`) scans each value before it writes the copy to this public repo's record branch. | [`docs/debts/114-waiting-scan-misses.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/114-waiting-scan-misses.md) |
-| `115-new-copy-tick-keyed-by-sku` | On `#/pricing`, the tick on a new copy under Needs You is keyed by SKU alone, so it survives a rule change or a refresh that moves the copy's price. | [`docs/debts/115-new-copy-tick-keyed-by-sku.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/115-new-copy-tick-keyed-by-sku.md) |
 | `118-commit-hook-skips-map-check` | The pre-commit hook does not run `make map-check`, so a code file added under `map.config.json`'s `mapPaths` with no `docs/map/` line commits clean and goes red only in `make check` and CI. | [`docs/debts/118-commit-hook-skips-map-check.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/118-commit-hook-skips-map-check.md) |
 | `121-hold-take-off-no-posting` | A hold take-off row writes the live price into a send's file, and `price_postings` (D243, every posted price is recorded once) gets no row for it. | [`docs/debts/121-hold-take-off-no-posting.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/121-hold-take-off-no-posting.md) |
 | `122-save-slowdown-unattributed` | The save's whole-box reads were fixed and counted, but the owner's `POST /capture` lines of 2 to 4 seconds were not reproduced on a copy of the store, so part of that cost has no measured cause. | [`docs/debts/122-save-slowdown-unattributed.md`](https://github.com/swlshiv/banchi/blob/main/docs/debts/122-save-slowdown-unattributed.md) |
