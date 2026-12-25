@@ -10291,6 +10291,32 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
         )
         checks.equal(joined_as(), (1, 1), f"{label}: and the match is made again, over the second answer")
 
+    # A FORCED SEND OVER A MATCHED OPEN RUN THAT GETS NO ANSWER leaves a batch to collect.
+    with isolated_home(), _stand_in_portal():
+        _capture_cards(2, set_hint="SV09")
+        client = _StubClient(weak_then_better)
+
+        def unanswered() -> None:
+            raise batch.BatchError("msgbatch_stub_3 still in_progress after 3600s")
+
+        client.messages.batches.during[2] = unanswered
+        client.messages.batches.during[3] = unanswered
+        crops = lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")]  # noqa: E731
+        _press_box(client, crops=crops)
+        run_dir = Path(runs.latest().directory)
+        label = "a forced send with no answer"
+        checks.equal(
+            (runs.latest().manifest.get("read_open"), runs.latest().manifest.get("joined")), (True, True),
+            f"{label}: the run is open and what is saved is matched (control)",
+        )
+        _press_box(client, crops=crops, extra=("--run-dir", str(run_dir), "--force-resubmit"))
+        checks.equal(len(client.messages.batches.sent), 3, f"{label}: the service took the forced batch (control)")
+        summary = pipeline_routes._summary(run_dir)
+        checks.equal(
+            (summary.get("phase"), summary.get("collectable")), ("identify", True),
+            f"{label}: the run stays at the read and offers a collect",
+        )
+
     # A MATCH REFUSED WHILE THE READ IS OPEN is the run's to say, and its door's press matches what is saved.
     with isolated_home():
         _capture_cards(2, set_hint="SV09")
@@ -10578,6 +10604,26 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             pipeline_routes._summary(first).get("billed_waiting"), 0,
             "a card whose answer the store holds is not counted as waiting",
         )
+    # NOR IS A CARD A LATER PRESS READ STILL "NEVER SENT" OR "OUT".
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(3)
+        client = _StubClient(_by_place())
+        client.messages.batches.during[1] = _drop_the_line
+        client.messages.batches.create_raises[2] = refused
+        _press_box(client)
+        first = Path(runs.latest().directory)
+        _release_claims()
+
+        def unread() -> tuple:
+            row = pipeline_routes._summary(first)
+            counts = row.get("counts") or {}
+            return row.get("unsent"), counts.get("cards_unsent", 0), counts.get("cards_out", 0)
+
+        checks.equal(unread(), (2, 2, 1), "two cards never sent and one out, before any later read (control)")
+        _press_box(_StubClient(_by_place()))
+        checks.ok(all(_name_at(f"3/{i}") for i in (1, 2, 3)), "a later press read all three (control)")
+        checks.equal(unread(), (0, 0, 0), "a card a later press read is counted neither as never sent nor as out")
+
     # A FORCED OR RESUMED SEND THAT IS REFUSED does not make a card with a lost first send "never sent".
     with isolated_home():
         _capture_cards(2)
@@ -10846,8 +10892,8 @@ def check_paid_killed_during_a_send_asks_first(checks: Checks) -> None:
             words = _reshoot_refusal(int(unsure[0][-1]))
             lower = words.lower()
             checks.ok(
-                "console" in lower and lower.find("console") < lower.find("release"),
-                f"{label}: a re-shoot's refusal names the console before the release",
+                "console" in lower and lower.find("console") < lower.find("unlock"),
+                f"{label}: a re-shoot's refusal names the console before the unlock",
                 words,
             )
             said: list = []
@@ -11916,8 +11962,8 @@ def check_paid_claim_says_whether_a_release_buys_again(checks: Checks) -> None:
         words = _reshoot_refusal(int(unsure[-1]))
         lower = words.lower()
         checks.ok(
-            "console" in lower and lower.find("console") < lower.find("release"),
-            "and a re-shoot's refusal names the console before the release",
+            "console" in lower and lower.find("console") < lower.find("unlock"),
+            "and a re-shoot's refusal names the console before the unlock",
             words,
         )
 

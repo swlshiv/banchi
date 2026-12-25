@@ -1103,9 +1103,11 @@ for (const left of [
 for (const at of [
   { what: 'one card read and one never sent', counts: { cards_read: 1, cards_unsent: 1 }, more: false },
   { what: 'no counts of its own', counts: {}, more: true },
+  /* A card that a later press read is counted neither as out nor as never sent. */
+  { what: 'one card read and no answer pending', counts: { cards_read: 1 }, over: { answers_pending: false }, more: false },
 ]) {
   test(`an open run with ${at.what} ${at.more ? 'says' : 'does not say'} that more may be billed`, async ({ page }) => {
-    const partly = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a'], counts: at.counts, usage: { cost_usd: 0.15 } }
+    const partly = { collected: false, phase: 'identify', batch_ids: ['msgbatch_a'], counts: at.counts, usage: { cost_usd: 0.15 }, ...at.over }
     await open(page, { runs: [runRow(partly)], detail: partly })
     await openRun(page)
     await expect.soft(page.locator('.run-step-money')).toContainText(at.more ? 'More may be billed' : 'Cost')
@@ -1139,8 +1141,9 @@ test('a run over one ticked card counts it in the singular, in its row and its h
   await expect.soft(page.locator('.run-row'), 'the row says (1 cards)').not.toContainText(/\b1 cards\b/i)
   await openRun(page)
   const head = page.locator('.runs-detail-head')
-  await expect(head).toContainText(/\b1 ticked card/i)
-  await expect.soft(head, 'the head says 1 ticked cards').not.toContainText(/\b1 ticked cards\b/i)
+  /* The head's text runs on from the button beside it, so no word boundary stands before the count. */
+  await expect(head).toContainText(/(?<!\d)1 ticked card/i)
+  await expect.soft(head, 'the head says 1 ticked cards').not.toContainText(/(?<!\d)1 ticked cards/i)
 })
 
 /* A refused answer in Review sends the person to "the run with the date in the card's run name". That date is
@@ -2276,7 +2279,7 @@ for (const state of [
     await openRun(page)
     const panel = page.locator('.runs-detail-panel')
     await expect(panel.getByText(state.says).filter({ visible: true })).toHaveCount(1)
-    if ('never' in state) await expect(panel.getByText(state.never).filter({ visible: true }), 'the run says what is not so').toHaveCount(0)
+    if ('never' in state && state.never) await expect(panel.getByText(state.never).filter({ visible: true }), 'the run says what is not so').toHaveCount(0)
     await expect(
       panel.locator('.runs-became').getByText(/releas|\bheld\b|the claim/i).filter({ visible: true }),
       'the run uses a retired word for a lock',
@@ -2423,7 +2426,7 @@ for (const at of [
   const row = page.locator('.claims-row')
   const notice = page.locator('.claims .bn-notice')
   await expect(row).toContainText(at.row)
-  await expect.soft(notice).toContainText(`This send is being collected. ${at.during} held until collecting is done.`)
+  await expect.soft(notice).toContainText(`This send is being collected. ${at.during} locked until collecting is done.`)
   const places = /3\/[123]\b/
   await expect(row, 'a send that is still held lists its places').toContainText(places)
   await page.route(/\/pipeline\/submissions$/, (route) =>
@@ -2435,7 +2438,7 @@ for (const at of [
   )
   /* The claims poll is eight seconds apart. */
   await expect(row).toContainText('Collected', { timeout: 20_000 })
-  await expect.soft(notice).toContainText(`Collecting is done, so ${at.after} no longer held.`)
+  await expect.soft(notice).toContainText(`Collecting is done, so ${at.after} no longer locked.`)
   await expect(row, 'no count is shown before the saved count is read').not.toContainText(/\d+ cards?\b/)
   /* A claim can hold places that got no answer, so a collected row names none. */
   await expect(row).not.toContainText(places)
