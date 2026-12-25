@@ -2079,10 +2079,11 @@ test('a copy moved to another box, with nothing to cover it, plans the walk agai
   await expect.soft(current, 'the walk stays on the same card, at the stop it is at now').toContainText('Volcanion', { timeout: 2000 })
 })
 
-/* A box the store cannot count has no section, no card number and no label (`capture_server.py`, `_of_uncached`). */
+/* A box the store cannot count has no section, no card number and no label (`capture_server.py`, `_of_uncached`). The server
+ * sends a null section start there, which `Place` types as a number. */
 const movedToUncounted = (): WalkPlanCopy => {
   const moved = movedCopyA(false)
-  return { ...moved, place: { ...moved.place, section: null, section_start: null, section_end: null, card: null, slot: null, label: null, fraction: null, box_total: 0 } }
+  return { ...moved, place: { ...moved.place, section: null, section_start: null as unknown as number, section_end: null, card: null, slot: null, label: null, fraction: null, box_total: 0 } }
 }
 
 for (const [where, movedAway] of [['', () => movedCopyA(false)], [' whose new place has no section', movedToUncounted]] as const) {
