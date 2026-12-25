@@ -439,6 +439,10 @@ export type InventoryCard = {
    *  it became. Absent on a route mock and null on every other card. */
   moved_to?: string | null
 
+  /** On a tombstone with a `moved_to`: `"box/index"` where the card stands now, however many moves
+   *  on. Null where the links lead to no card. Absent on a route mock. */
+  stands_at?: string | null
+
   /** THE CATALOGUE'S OWN SET (D213), ALREADY ON THIS WIRE AND NEVER TYPED HERE UNTIL NOW.
    *  `server/capture_server.py:_card_row` and `do_inventory` both ship `asdict(card)`
    *  raw — `store/master.py:Card.set_name` has carried this field since schema 8, and it
@@ -1006,6 +1010,9 @@ export type DepartedCard = {
   left_at: string | null
   how: 'sold' | 'retired'
   box: number
+  /** The box's own never-reused id (D145): a number is handed to a later box. Null on a record
+   *  buried before the line carried it. */
+  bid?: number | null
   index: number
   box_name: string | null
   name: string | null
@@ -1054,6 +1061,8 @@ export type PhotoReclaimResult = {
   bytes: number
   keys: string[]
   already_reclaimed: number
+  /** Records whose photograph could not be read, so it was kept: no digest, no delete. */
+  unreadable?: string[]
 }
 
 /** Copies at each TCGplayer stage. Stages sitting at zero are omitted rather than sent as 0,

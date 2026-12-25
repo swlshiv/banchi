@@ -3002,12 +3002,12 @@ function PhotoContent({ row, absent, onAbsent, width }: PhotoProps) {
   }
 
   if (entry.photo === null) {
-    return <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={entry} />
+    return <AbsentPhoto sentence={noPhotoSentence(entry.cid, undefined)} entry={entry} />
   }
 
   if (whole === null) {
     return (
-      <AbsentPhoto sentence={noPhotoSentence(entry.cid, null)} entry={isMovedCid(entry.cid) ? undefined : entry} />
+      <AbsentPhoto sentence={noPhotoSentence(entry.cid, undefined)} entry={isMovedCid(entry.cid) ? undefined : entry} />
     )
   }
 
