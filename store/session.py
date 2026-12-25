@@ -50,7 +50,7 @@ from typing import Callable, List, Optional, Set
 from store import db, files, queues
 from store.cache import Cache
 from store.dailyprices import DailyPrices
-from store.master import Inventory
+from store.master import BURIED, Inventory
 from store.orders import Ledger
 from store.pricearchive import PriceArchive
 from store.postings import Postings
@@ -197,6 +197,7 @@ class Store:
                 # and NEVER WRITTEN BACK: `banchi cards photos` is the only writer, so a
                 # session that carried a stale None could not un-stamp the store.
                 photos_relocated=db.photos_relocated(conn),
+                read_buried=lambda: db.events_named(conn, BURIED),
             ),
             cache=Cache(entries=bound(Cache.ENTRIES, "identifications")),
             review=Queue(name=MAIN, entries=bound(Queue.ENTRIES, "queues", {"queue": MAIN})),
@@ -234,7 +235,7 @@ class Store:
             # one too, empty and unused: nothing here ever calls `.record()` on it, since
             # nothing writes through a lock-free snapshot.
             postings=Postings(),
-            buried=lambda: db.events_named(conn, "buried"),
+            buried=lambda: db.events_named(conn, BURIED),
             stand_down_lines=lambda: db.events_named(conn, queues.STOOD_DOWN),
             events_at=lambda key: db.events_at(conn, key),
         )
@@ -346,6 +347,6 @@ class Store:
         event this store has ever written to filter them in Python."""
         conn = db.connect(self.directory)
         try:
-            return db.events_named(conn, "buried")
+            return db.events_named(conn, BURIED)
         finally:
             conn.close()

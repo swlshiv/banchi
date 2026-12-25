@@ -42,6 +42,7 @@ import {
   moveInTheWay,
   gotNoAnswer,
   unconfirmedLine,
+  unconfirmedSaid,
   closeSection,
   updateCard,
   cardAim,
@@ -854,12 +855,13 @@ function describe(err: unknown): Note {
 }
 
 /** The strip's note for a press with no answer, which may have gone through. `read` says whether
- *  the strip was read again after it, and `press` is what to do where the press did not go through. */
-function unanswered(thing: string, read: boolean, press = ''): Note {
+ *  the strip was read again after it, and `press` is what to do where the press did not go through.
+ *  A full disk and a damaged store are named in place of both (`unconfirmedSaid`). */
+function unanswered(err: unknown, thing: string, read: boolean, press = ''): Note {
   const body = read
     ? ['The strip shows what the store holds now.', press].filter(Boolean).join(' ')
     : 'Reload the page to see what the store holds now.'
-  return { text: unconfirmedLine(unconfirmedWrite(thing, body)), code: null }
+  return { text: unconfirmedLine(unconfirmedSaid(describeFailure(err), () => unconfirmedWrite(thing, body))), code: null }
 }
 
 /* THE ADDRESS FIRST, AND THE NONCE ONLY WHERE THE ADDRESS CANNOT ANSWER (D172).
@@ -1818,17 +1820,24 @@ export function CaptureScreen() {
       position: string | null
       did: number
       want: number
-      /* UN-2's "built on" fix-after (undo.md 11.1's own table row for Capture): "Manage
-       * box removes the card." Set only when the refusal's own code is `capture_built_on`
+      /* UN-2's "built on" fix-after (undo.md 11.1's own table row for Capture): Inventory
+       * deletes the card. Set only when the refusal's own code is `capture_built_on`
        * — the sitting the failing card belongs to has already ended (the 30-minute gap
-       * closed it, or the card was moved) — and it names the box the fix-after link goes to.
+       * closed it, or the card was moved) — and it names the card the fix-after link opens.
        * Null otherwise, including for every other refusal, which keeps its plain sentence. */
-      builtOnBox?: number | null
+      builtOn?: CardAim | null
       /** The move that stands above the card `U` or a remove reached for, while its undo still goes
        *  through. "Undo Move" takes it back from here: Inventory keeps a move's Undo only while it stays open. */
       moveInTheWay?: CardAim | null
     }) | null
   >(null)
+  /* A note that is not done answers a press, and under a long strip it opens below the fold. The strip's
+   * last element is the note, or the press under it, so that one comes into view. */
+  const recentRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (undoNote === null || undoNote.done) return
+    recentRef.current?.lastElementChild?.scrollIntoView({ block: 'nearest' })
+  }, [undoNote])
   /* SECTION 6'S GRANULARITY: A SEPARATE PRESS BESIDE `U`, NOT INSTEAD OF IT. `undoBack` above
    * always deletes the newest of a box (`undoCapture`) and walks newest-first; this is D10
    * ruling 1's other route (`removeCardInPlace`), aimed at any row the strip still shows, and
@@ -4515,7 +4524,7 @@ export function CaptureScreen() {
           // No count: the press that got no answer may have undone its card.
           const read = (await readStrip()) !== null
           const press = 'If a card you meant to undo is still in the strip, press U again.'
-          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered('undo', read, press) })
+          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered(failure, 'undo', read, press) })
         } else {
           /* Deliberately not a halt. Spec 5.5 stops the run when a card may have gone past
            * unrecorded; a refused undo changed nothing at all, and the refusal names the
@@ -4526,6 +4535,7 @@ export function CaptureScreen() {
            * not, and both halves leave the list either way — so the count is the only thing
            * left that says where the operator actually is. */
           const failed = describe(failure)
+          const blocked = plan[did]
           setUndoNote({
             done: false,
             position: did === 0 || reached === undefined ? null : positionText(reached),
@@ -4533,10 +4543,10 @@ export function CaptureScreen() {
             want: plan.length,
             ...failed,
             // UN-2: `capture_built_on` names the sitting the failing card already left —
-            // the gap closed, or the card was moved. `plan[did]` is that card, the first one this
+            // the gap closed, or the card was moved. `blocked` is that card, the first one this
             // walk never reached. undo.md 11.1's own fix-after for Capture, once its sitting
-            // is built on, is "Manage box removes the card" — offered below by box.
-            builtOnBox: failed.code === 'capture_built_on' ? (plan[did]?.box ?? null) : null,
+            // is built on, is Inventory's delete — offered below, open at that card.
+            builtOn: failed.code === 'capture_built_on' && blocked !== undefined ? cardAim(blocked) : null,
             moveInTheWay: moveInTheWay(failure),
           })
         }
@@ -4668,7 +4678,7 @@ export function CaptureScreen() {
           // THE DIVIDER STAYS PENDING WHILE IT MAY STAND, so `U` tries it again and takes no card.
           if (record !== undefined && !stands) dividerGone(record)
           const press = stands ? 'The divider is still there, so press U again.' : ''
-          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered('undo', boxes !== null, press) })
+          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered(err, 'undo', boxes !== null, press) })
         } else {
           // A REFUSED DIVIDER UNDO IS FINAL: the divider is built on, so `U` goes back to the
           // captures, and the server's one sentence says why.
@@ -4729,7 +4739,7 @@ export function CaptureScreen() {
       } else {
         // NOT `U`: the strip leaves out a moved card, so `U` would take another one.
         const said = gotNoAnswer(failure)
-          ? { ...unanswered('undo', read, 'If the card is still moved, press Undo Move again.'), moveInTheWay: aim }
+          ? { ...unanswered(failure, 'undo', read, 'If the card is still moved, press Undo Move again.'), moveInTheWay: aim }
           : describe(failure)
         setUndoNote({ done: false, position: null, did: 0, want: 0, ...said })
       }
@@ -4751,7 +4761,7 @@ export function CaptureScreen() {
       setRemoveBusy(true)
       setUndoNote(null)
       try {
-        const result: RemoveResult = await removeCardInPlace(cardAim(target))
+        const result: RemoveResult = await removeCardInPlace(cardAim(target), { removing: true })
         askAheadAgain(target)
         setShots((prev) =>
           prev
@@ -4809,7 +4819,7 @@ export function CaptureScreen() {
         if (gotNoAnswer(err)) {
           const read = (await readStrip()) !== null
           const press = 'If the card is still in the strip, remove it again.'
-          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered('removal', read, press) })
+          setUndoNote({ done: false, position: null, did: 0, want: 0, ...unanswered(err, 'removal', read, press) })
         } else {
           const refused = describe(err)
           setUndoNote({
@@ -7749,7 +7759,7 @@ export function CaptureScreen() {
         </section>
 
         {/* ============ RECENT: what undo can reach, as a filmstrip ============ */}
-        <footer className="capture-undo capture-film" aria-label="Recent captures">
+        <footer className="capture-undo capture-film" aria-label="Recent captures" ref={recentRef}>
           <div className="capture-film-head">
             <p className="capture-field-name bn-label">
               Recent
@@ -7823,16 +7833,19 @@ export function CaptureScreen() {
               built on, the strip cannot reach the card any more, so the way back is the
               other route that already reaches it. words="word-only-control" (rule 5): this
               is a link to another screen, not a mutating action here. */}
-          {undoNote?.builtOnBox == null ? null : (
+          {undoNote?.builtOn == null ? null : (
             <Button
               variant="ghost"
               size="sm"
               icon="box"
               iconRight="arrowRight"
-              onClick={() => (window.location.hash = `#/inventory?box=${undoNote.builtOnBox}`)}
+              onClick={() => {
+                const { box: at, cid } = undoNote.builtOn!
+                window.location.hash = `#/inventory?box=${at}${cid === '' ? '' : `&card=${encodeURIComponent(cid)}`}`
+              }}
               words="word-only-control"
             >
-              Manage box
+              Open on Inventory
             </Button>
           )}
           {undoNote?.moveInTheWay == null ? null : (
@@ -7841,6 +7854,7 @@ export function CaptureScreen() {
               variant="ghost"
               size="sm"
               icon="undo"
+              className="capture-undo-move"
               busy={busy}
               disabled={busy}
               onClick={() => {
@@ -7875,8 +7889,7 @@ export function CaptureScreen() {
                 it.
               </p>
               <p className="bn-muted">
-                It is refused if a card behind it has already sold, retired, or been picked up
-                for a listing.
+                Refused if a card after it was sold, retired or moved.
               </p>
             </div>
             <div className="inv-dialog-foot">
