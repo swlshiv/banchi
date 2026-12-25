@@ -2925,6 +2925,8 @@ test('a price file that moved under the press sends nothing, says so, and takes 
   await expect(sendCard(page)).toContainText('The saved prices changed, so nothing was sent.')
   await expect(sendCard(page), 'the card another tab repriced is named').toContainText('Articuno - 161/159 was left out: priced after this read, $25.00 kept.')
   expect(count(wire, '/send'), 'nothing is sent').toBe(0)
+  const pressed = wire.find((row) => row.path.endsWith('/apply'))?.body as { revision?: string } | undefined
+  expect(pressed?.revision, 'the press names the digest of the prices this screen read, so the server can refuse it').toBe('rev-1')
 
   const puts = () => wire.filter((row) => row.method === 'PUT')
   const before = puts().length
@@ -3063,69 +3065,136 @@ test('a long reason in a check result reads as its own card\u2019s', async ({ pa
   await expect.soft(rows.nth(1), 'a rule before the next card').toHaveCSS('border-top-width', '1px')
 })
 
-/* D313: a timer draws the result, so the press row holds its line's height before there is one. Where the page is wide
-   the result takes the free end of the press row, so it costs the bar no height; narrower, it has its own row. A result
-   over three lines grows the row, and never spills out of its line. */
+/* D313: a timer draws the result, so the press row holds its line's height before there is one. The result has a row of its
+   own under the presses at every width. A result longer than the held height grows the row, and never spills out of its line. */
+const LEFT_OUT = { ...stayedResult(STAMP, [pricedAfter('Moltres ex - 201/165', null)]), unread: true, sent_at: SENT_FIRST }
+const unchangedCard = (name: string) => ({
+  unchanged: [{ sku: '999999', name, live: '1234.56', was: '1100.00', sent: '1200.00' }],
+  staged: true,
+})
+
+/** The left edge, top and width of each press drawn on the send card's row. A narrow page folds Download and Refresh
+ *  behind More, so there the row draws Send and More. */
+async function pressBoxes(page: Page): Promise<Record<string, { x: number; y: number; width: number }>> {
+  const row = page.locator('.send-act')
+  const presses = {
+    Send: row.locator('.pricing-emit'),
+    More: row.locator('.send-more-press'),
+    Download: row.getByRole('button', { name: 'Download' }),
+    Refresh: row.getByRole('button', { name: 'Refresh' }),
+  }
+  const boxes: Record<string, { x: number; y: number; width: number }> = {}
+  for (const [name, press] of Object.entries(presses)) {
+    if (!(await press.isVisible())) continue
+    const { x, y, width } = (await press.boundingBox())!
+    boxes[name] = { x, y, width }
+  }
+  return boxes
+}
+
 for (const held of [
-  { width: 1280, freeEnd: true, lines: [1, 20], what: 'an unread price change with a left-out card', over: {} },
-  {
-    width: 820,
-    freeEnd: false,
-    lines: [3, 3],
+  ...[1200, 1280, 1440, 820].map((width) => ({ width, lines: [1, 20], what: 'an unread price change with a left-out card', over: {} })),
+  ...[820, 1200, 1280, 1440].map((width) => ({
+    width,
+    lines: width === 820 ? [3, 3] : [1, 3],
     what: 'a three-line check result',
-    over: {
-      unchanged: [{ sku: '999999', name: 'Zapdos ex Special Illustration Rare - 202/165', live: '1234.56', was: '1100.00', sent: '1200.00' }],
-      staged: true,
-    },
-  },
-  {
-    width: 820,
-    freeEnd: false,
-    lines: [4, 20],
-    what: 'a check result over three lines',
-    over: {
-      unchanged: [{ sku: '999999', name: 'Zapdos ex Special Illustration Rare Full Art Alternate '.repeat(4), live: '1234.56', was: '1100.00', sent: '1200.00' }],
-      staged: true,
-    },
-  },
+    over: unchangedCard('Zapdos ex Special Illustration Rare - 202/165'),
+  })),
+  { width: 820, lines: [4, 20], what: 'a check result over three lines', over: unchangedCard('Zapdos ex Special Illustration Rare Full Art Alternate '.repeat(4)) },
 ]) {
   const grows = held.lines[0]! > 3
   test(`${held.what} ${grows ? 'grows the press row and stays inside it' : 'does not grow the press row'} (${held.width})`, async ({ page }) => {
     await setViewport(page, { width: held.width, height: 900 })
     await page.clock.setFixedTime('2026-09-24T19:30:00+00:00')
     let found = false
-    const unread = { ...stayedResult(STAMP, [pricedAfter('Moltres ex - 201/165', null)]), unread: true, sent_at: SENT_FIRST, ...held.over }
     await open(page, {
       route: '/#/pricing',
       at: '2026-09-24T19:29:00+00:00',
       sends: () => ({
         ...SENDS_CLEAN,
-        markdown_outcomes: found ? [unread] : [],
+        markdown_outcomes: found ? [{ ...LEFT_OUT, ...held.over }] : [],
       }),
     })
     const row = page.locator('.send-act')
     await expect(row.locator('.pricing-emit'), 'PRECONDITION: the send card is drawn').toBeVisible()
     await settleFonts(page)
     const before = (await row.boundingBox())!.height
+    const pressesBefore = await pressBoxes(page)
+    expect(Object.keys(pressesBefore), 'PRECONDITION: the presses this width draws').toEqual(held.width === 820 ? ['Send', 'More'] : ['Send', 'Download', 'Refresh'])
+    const priceBox = page.locator('.pricing-input').first()
+    const priceBefore = (await priceBox.boundingBox())!.y
     found = true
     await page.reload()
     const said = row.locator('.send-why', { hasText: 'Banchi could not read the price change' })
     await expect(said, 'PRECONDITION: the result is in the press row').toBeVisible()
     await settleFonts(page)
+    const send = (await row.locator('.pricing-emit').boundingBox())!
+    const words = (await said.boundingBox())!
+    expect.soft(words.y, 'the result is on a row under the presses').toBeGreaterThanOrEqual(send.y + send.height - 0.5)
     const lines = Math.round(await said.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
     expect(lines, `PRECONDITION: the result runs to at least ${held.lines[0]} lines`).toBeGreaterThanOrEqual(held.lines[0]!)
     expect(lines, `PRECONDITION: the result runs to at most ${held.lines[1]} lines`).toBeLessThanOrEqual(held.lines[1]!)
-    const send = (await row.locator('.pricing-emit').boundingBox())!
-    const words = (await said.boundingBox())!
-    expect.soft(words.y < send.y + send.height, 'the result shares the press\u2019s row').toBe(held.freeEnd)
     if (grows) {
       const line = (await row.locator('.send-unread').boundingBox())!
       expect.soft(line.y - words.y, 'pixels the result spills above its line').toBeLessThanOrEqual(0.5)
       expect.soft(words.y + words.height - (line.y + line.height), 'pixels the result spills under its line').toBeLessThanOrEqual(0.5)
       return
     }
-    expect(Math.abs((await row.boundingBox())!.height - before), 'pixels the press row grew').toBeLessThanOrEqual(0.5)
+    expect.soft(Math.abs((await row.boundingBox())!.height - before), 'pixels the press row grew').toBeLessThanOrEqual(0.5)
+    for (const [name, box] of Object.entries(await pressBoxes(page))) {
+      for (const side of ['x', 'y', 'width'] as const) {
+        expect.soft(Math.abs(box[side] - pressesBefore[name]![side]), `pixels ${name} changed in ${side}`).toBeLessThanOrEqual(0.5)
+      }
+    }
+    const price = (await priceBox.boundingBox())!
+    expect.soft(Math.abs(price.y - priceBefore), 'pixels the first price box moved').toBeLessThanOrEqual(0.5)
+    /* At 820 the bar is taller, so only the two desk sizes hold the first price box on the first screen. */
+    if (held.width === 1280 || held.width === 1440) {
+      expect.soft(price.y + price.height, 'the first price box ends on the first screen, 900 high').toBeLessThanOrEqual(900)
+    }
   })
+}
+
+/* A SHORT LAST SEND HOLDS SEND AND SAYS SO beside the presses (R14). The sentence comes with a status read, so no press may
+   change its left edge or its width when it comes or goes. */
+for (const width of [1280, 1440]) {
+  for (const result of [false, true]) {
+    test(`Deal with your last send first keeps Send, Download and Refresh in place, ${result ? 'with' : 'without'} a check result (${width})`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      let short = false
+      const missing = [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }]
+      await open(page, {
+        route: '/#/pricing',
+        sends: () => ({
+          ...SENDS_CLEAN,
+          sends: short ? [sendSummary({ state: 'short', check: { export: 'live.csv', found: 0, expected: 3, missing } })] : [],
+          markdown_outcomes: result ? [LEFT_OUT] : [],
+        }),
+      })
+      const row = page.locator('.send-act')
+      const sentence = row.getByText('Deal with your last send first.')
+      const measure = async (comes: boolean) => {
+        short = comes
+        await page.reload()
+        await expect(row.locator('.pricing-emit'), 'PRECONDITION: the send card is drawn').toBeVisible()
+        await expect(row.getByText('Banchi could not read the price change'), 'PRECONDITION: the check result is as the case says').toHaveCount(result ? 1 : 0)
+        await expect(sentence, 'PRECONDITION: the sentence is there only beside a short send').toHaveCount(comes ? 1 : 0)
+        await settleFonts(page)
+        const boxes = await pressBoxes(page)
+        expect(Object.keys(boxes), 'PRECONDITION: the presses this width draws').toEqual(['Send', 'Download', 'Refresh'])
+        return boxes
+      }
+      const without = await measure(false)
+      for (const comes of [true, false]) {
+        const now = await measure(comes)
+        for (const [name, box] of Object.entries(now)) {
+          for (const side of ['x', 'width'] as const) {
+            expect.soft(Math.abs(box[side] - without[name]![side]), `pixels ${name} changed in ${side} when the sentence ${comes ? 'came' : 'went'}`).toBeLessThanOrEqual(0.5)
+          }
+        }
+      }
+    })
+  }
 }
 
 /* A FAILURE LONGER THAN THE READ'S WORDS wraps inside its cell, never over the presses beside it. */
