@@ -321,7 +321,7 @@ def build_parser() -> argparse.ArgumentParser:
     session_source.add_argument(
         "--profile",
         default="",
-        help="the Chrome profile to read, by folder or display name. Needed only when two profiles are signed in.",
+        help="the Chrome profile to read, by folder or display name. Needed when the command stops and lists the profiles.",
     )
     session_source.add_argument(
         "--clipboard",

@@ -862,7 +862,9 @@ def _copies_out(
     for sku in set(live_by_sku) | set(inventory.listings) if skus is None else skus:
         entry = inventory.listings.get(sku)
         reading = live_by_sku.get(sku)
-        figure, live = _out_for(entry, reading, by_sku.get(sku, ()))
+        # A sale only ages a claim, so a SKU that claims nothing reads no history.
+        buried = inventory.buried_sales().get(sku, ()) if entry is not None and entry.held else ()
+        figure, live = _out_for(entry, reading, by_sku.get(sku, ()), buried)
         if reading is not None or entry is not None:
             live_now[sku] = live
         if figure is not None:
@@ -874,10 +876,11 @@ def _out_for(
     entry: Optional[master.Listing],
     reading: Optional[LiveReading],
     rows: Sequence[_SkuCardRow],
+    buried: Sequence[Tuple[Optional[str], Optional[str]]],
 ) -> Tuple[Optional[int], int]:
     """`_copies_out` for one SKU: `(copies out, live)`. The first is None where nothing was read
-    and nothing was claimed. `entry` may be a detached copy, which is how a release preview asks
-    what the figure would be."""
+    and nothing was claimed. `buried` is the SKU's `Inventory.buried_sales`. `entry` may be a
+    detached copy, which is how a release preview asks what the figure would be."""
     # THE STORE'S OWN `live` IS A SECOND READING, NOT A SECOND FLOOR, AND THE TWO ARE
     # TOLD APART BY TIME. `max(export, entry.live)` was tried and reverted: it closed
     # the post-reconcile hazard (pushed and staged both zero, a later under-reporting
@@ -992,10 +995,9 @@ def _out_for(
     # THE SAME TWO ARMS `positions_for_sku`/`copies_not_sold`/`sales_before` COMPUTED,
     # over the rows the caller read once, instead of three separate per-SKU
     # store reads each time the SKU is visited.
-    # `Inventory.sale_stamps` over the rows already read: the sold rows, and the sales a box
-    # delete buried on the listing.
+    # `Inventory.sales` over the rows already read: the sold rows, and `buried`.
     stamps = [row.state_at for row in rows if row.state == master.SOLD]
-    stamps += entry.buried_sales if entry is not None else []
+    stamps += [at for _capture_id, at in buried]
     if read > 0:
         sold = len(stamps)
     else:

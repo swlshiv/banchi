@@ -58,7 +58,7 @@ export const SAID_OFF = 'Bluetooth is off. Turn it on, then connect again.'
 const SAID_FAILED = 'Could not connect. Check it is on, then try again.'
 export const SAID_NO_PHOTO = 'Stopped: no photo came after the last card. Check the tray.'
 export const SAID_NOT_SAVED = 'Stopped: a photo was not saved.'
-export const SAID_DROPPED = 'Stopped: a card was not photographed. Resume captures first.'
+export const SAID_DROPPED = 'Stopped: a card was not photographed.'
 
 export type DealerState = 'idle' | 'connecting' | 'connected' | 'dealing' | 'stopped' | 'error'
 export interface DealerSnapshot {
@@ -340,6 +340,13 @@ export function createDealer({
     publish()
     deal()
   }
+  /** Every held photo was sent after all, so the line that says one was not saved is no longer true. */
+  function photosSaved(): void {
+    if (note !== SAID_NOT_SAVED) return
+    note = null
+    publish()
+  }
+
   /** A Start while a START is still awaiting its COMPLETE waits for it, or for the settle timer. */
   async function start(): Promise<void> {
     if (command === null || (state !== 'connected' && state !== 'stopped')) return
@@ -374,6 +381,7 @@ export function createDealer({
     connect,
     start,
     stop,
+    photosSaved,
     getSnapshot: () => snap,
     log: log.read,
     subscribe(fn: () => void) {
@@ -403,7 +411,16 @@ export function createDealer({
         owed = false
         clearTimeout(owedTimer)
       }
-      if (state !== 'dealing') return save()
+      if (state !== 'dealing') {
+        // A photo came and was saved after all, so the line that says none did is no longer true.
+        return save().then((v) => {
+          if (note === SAID_NO_PHOTO || note === SAID_NOT_SAVED) {
+            note = null
+            publish()
+          }
+          return v
+        })
+      }
       const ticket = { card: owedPhoto ? 0 : sent }
       out.add(ticket)
       onMark?.('photo-taken', ticket.card)
@@ -483,5 +500,5 @@ export function useDealer({
     if (dropped > droppedAtStart.current) void dealer.stop(SAID_DROPPED, 'dropped')
   }, [dealer, dropped])
 
-  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, mayPhotograph: dealer.mayPhotograph, start, stop: () => dealer.stop(), log: dealer.log }
+  return { ...snap, connect: dealer.connect, photoTaken: dealer.photoTaken, photosSaved: dealer.photosSaved, mayPhotograph: dealer.mayPhotograph, start, stop: () => dealer.stop(), log: dealer.log }
 }
