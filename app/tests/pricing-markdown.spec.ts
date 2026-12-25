@@ -3384,7 +3384,7 @@ test('after a reload a price that was not sent is said by the bar and by its row
   /* A card held before this load is filed behind the kept-off press. */
   const keptOff = page.getByRole('button', { name: /^Show Kept Off/ })
   await keptOff.click()
-  await expect.soft(row('Kled').locator('.pricing-stayed'), 'the kept-off row says why').toHaveText('Not sent: kept off TCGplayer after this read')
+  await expect.soft(row('Kled').locator('.pricing-stayed'), 'the kept-off row says why').toHaveText('Not sent: kept off after this read')
   await keptOff.click()
   /* The new price starts a new read, which fails here, so the screen stays on this one. */
   await stubRead(page, READ_DONE, { ok: false, exit_code: 1, wrote: false, console: 'live export not found', stamp: null })
@@ -3392,6 +3392,52 @@ test('after a reload a price that was not sent is said by the bar and by its row
   await field.fill('1.00')
   await field.blur()
   await expect(row('Dunsparce'), 'a new price takes the word away').not.toContainText('Not sent')
+})
+
+/* A ROW'S PRICE COLUMN HOLDS TWO LINES, so each reason is said short enough to be whole there, at the largest price. */
+for (const width of [1440, 1280]) {
+  test(`after a reload every reason is whole on its row (${width})`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const most = '9999.99'
+    const rows = [
+      { sku: '8608859', name: 'Articuno - 161/159', why: 'already', price: most },
+      { sku: '8608464', name: 'Dunsparce - 120/159', why: 'priced_after', price: '18.00', kept: most },
+      { sku: '8608000', name: 'Kled', why: 'price_cleared', price: most },
+      { sku: '8608001', name: 'Iono', why: 'earlier_lower', price: most },
+      { sku: '8608002', name: 'Mew ex', why: 'live_moved', price: most, live: most, shown: most },
+      { sku: '8608003', name: 'Pecharunt ex', why: 'held', price: most },
+    ]
+    await open(page, {
+      skus: rows.map((row) => live({ sku: row.sku, name: row.name })),
+      answers: Object.fromEntries(rows.map((row) => [row.sku, { value: row.why === 'held' ? 'unlisted' : (row.kept ?? row.price) }])),
+      pushed: () => ({ upload_id: 'u-1', rows: 1, accepted: 1, messages: [], pushed_at: WENT, published_at: WENT }),
+      stayed: rows.map((row) => ({ here: true, kept: null, ...row })),
+    })
+    const whole = async (name: string) => {
+      const line = page.locator('.pricing-row', { hasText: name }).locator('.pricing-stayed')
+      await expect(line, `PRECONDITION: the row of ${name} says why`).toContainText('Not sent:')
+      await settleFonts(page)
+      expect.soft(await line.evaluate((el) => el.scrollHeight - el.clientHeight), `pixels of the reason of ${name} that are cut off`).toBeLessThanOrEqual(1)
+    }
+    for (const row of rows.filter((one) => one.why !== 'held')) await whole(row.name)
+    await page.getByRole('button', { name: /^Show Kept Off/ }).click()
+    await whole('Pecharunt ex')
+  })
+}
+
+/* A NAME IS CUT ONLY WHERE ITS RESULT FOLDS: a shorter one has no list to say it whole, however wide its letters. */
+test('a card name that its result does not fold is whole in the line', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wide = 'WWWWW WWWWW WWWWW WWWWW WWWWW'
+  await open(page, {
+    route: '/#/pricing',
+    sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [{ ...stayedResult(STAMP, []), unchanged: [{ ...notTaken('999999'), name: wide }] }] }),
+  })
+  const name = sendCard(page).getByTitle(wide)
+  await expect(name, 'the line names the card').toHaveText(wide)
+  await expect(sendCard(page).getByRole('button', { name: /^Show \d+ Cards?$/ }), 'PRECONDITION: no list says the name').toHaveCount(0)
+  await settleFonts(page)
+  expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth), 'pixels of the name that are cut off').toBeLessThanOrEqual(1)
 })
 
 /* THE OPEN LIST OF LEFT-OUT CARDS COVERS NO PRESS OF ITS BAR. */
