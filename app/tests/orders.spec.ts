@@ -7140,7 +7140,10 @@ test('a profile that signed out before its press is said to be signed out, and t
   ])
   await notice.getByRole('button', { name: 'Shop (Profile 2)', exact: true }).click()
   await expect(notice.locator('.bn-notice-code'), 'control: the second answer is drawn').toHaveText('no_chrome_login')
-  await expect.soft(notice, 'the notice says the pressed profile is signed out').toContainText(/signed out|not signed in/i, { useInnerText: true })
+  await expect.soft(notice, 'the title names the pressed profile by its button’s label').toContainText(
+    'The Chrome profile Shop (Profile 2) is signed out of TCGplayer. Nothing was saved.',
+    { useInnerText: true },
+  )
   await expect
     .soft(notice, 'the notice does not deny every sign-in in Chrome while others hold one')
     .not.toContainText('Chrome holds no TCGplayer sign-in', { useInnerText: true })
@@ -7170,7 +7173,7 @@ test('a profile that signed out before its press is said to be signed out, and t
   await expect.poll(() => sent[4], 'and it offers the copied header').toEqual({ source: 'clipboard' })
 })
 
-/* The two answers whose presses take a row of their own, each with the presses it draws. */
+/* Answers whose presses take a row of their own, each with the buttons it draws. */
 const UNDER_ANSWERS = [
   {
     what: 'the two-profile choice',
@@ -7182,6 +7185,20 @@ const UNDER_ANSWERS = [
     reply: {
       status: 409,
       body: { error: { code: 'no_chrome_login', message: "Another profile's cookie file could not be read.", data: { state: 'unreadable' } } },
+    },
+    presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
+  },
+  {
+    what: 'no sign-in in Chrome at all',
+    reply: { status: 409, body: { error: { code: 'no_chrome_login', message: 'No Chrome profile holds a TCGplayer sign-in.', data: { state: 'no_login' } } } },
+    /* Open TCGplayer is a link, so the buttons are one. */
+    presses: ['Use Chrome’s Sign-in'],
+  },
+  {
+    what: 'a copied header that holds no sign-in',
+    reply: {
+      status: 409,
+      body: { error: { code: 'clipboard_no_ticket', message: 'The copied header holds no sign-in.', data: { state: 'clipboard_refused' } } },
     },
     presses: ['Use Chrome’s Sign-in', 'Use a Copied Header'],
   },
