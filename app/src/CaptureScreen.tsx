@@ -4295,7 +4295,7 @@ export function CaptureScreen() {
         // A saved card ends the word that a section is still empty.
         if (onScreen) setSectionNote((note) => (note?.quiet === true && note.removed === undefined ? null : note))
         // Not the word about a pick pressed while this card was saving: that stands until the next press.
-        if (onScreen) setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? note : null))
+        setSectionPickNote((note) => (note === UNREAD_PICK_NOTE ? note : null))
         // A card saved in that box since the S that started no section.
         const owed = owedSRef.current
         if (owed !== null && owed.box === card.box && press > owed.after) {
