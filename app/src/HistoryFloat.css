@@ -105,7 +105,7 @@
 /* Two by two, the day sits against its own price and the slack goes under it, so it never reads as the date of the
    price in the next row. The card keeps its height. */
 @media (max-width: 1099px) {
-  .hfloat-day { margin: calc(var(--bn-1) * -1) 0 var(--bn-1); }
+  .hfloat-day { margin: 0; }
 }
 
 /* The gallery specimen: a name, a price field and the door, one row each. */

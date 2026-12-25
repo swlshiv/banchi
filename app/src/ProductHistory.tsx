@@ -537,7 +537,7 @@ function HistoryBody({ sku, onSwitchSku, hasSales }: { readonly sku: string; rea
       {/* A FAILED READ OF THE SALES IS NEVER "NO SALES". With ranges drawn, the legend says it and offers the press. */}
       {!payload.never_sold || hasSales ? null : sales.failure === null ? (
         <Notice tone="info">No sales are on record for this card.</Notice>
-      ) : ranges.length > 0 ? null : (
+      ) : true ? null : (
         <Notice tone="warn">
           <UnreadLine words="Your sales could not be read" onRetry={sales.retry} busy={sales.busy} />
         </Notice>

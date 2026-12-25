@@ -385,7 +385,7 @@ export function HistoryFloat({
               <ProductChart range={range} fills={fills} w={plot.w} h={plotRoom ?? plot.h} asking={postings} suggestion={suggested} frame={frame} />
             )}
             <p className="hfloat-none hfloat-over">
-              <span>No price history in the last 90 days.</span>
+              
               {lastDay === null ? null : <span>The last price in it is from {lastDay}.</span>}
             </p>
           </>
