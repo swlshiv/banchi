@@ -865,6 +865,9 @@ export async function pageBuiltFrom(page: Page, name: () => string | null): Prom
   )
 }
 
+/** A screen that takes the offer and reads nothing of its own. */
+export const PLAIN_SCREEN = '#/gallery'
+
 /** `GET /status` from a server whose boot id and build name are what `says` holds now. Returns a poll: the
  *  window's focus asks for the status at once, and the poll ends when that answer is in. */
 export async function serverNames(page: Page, says: { boot: string; build?: string }, body: unknown): Promise<() => Promise<void>> {
@@ -914,7 +917,7 @@ export async function openScreen(page: Page, hash: string): Promise<void> {
 export async function offered(page: Page, poll: () => Promise<void>, why: string, screen = '#/'): Promise<void> {
   await expect(async () => {
     await poll()
-    if (page.url().endsWith(screen)) await openScreen(page, screen === '#/gallery' ? '#/' : '#/gallery')
+    if (page.url().endsWith(screen)) await openScreen(page, screen === PLAIN_SCREEN ? '#/' : PLAIN_SCREEN)
     await openScreen(page, screen)
     await expect(offerReload(page), why).toBeVisible({ timeout: 500 })
   }).toPass({ timeout: 10_000 })
@@ -924,7 +927,7 @@ export async function offered(page: Page, poll: () => Promise<void>, why: string
  *  Gallery and is held there past its 20 seconds, so it stands on whatever screen the case opens next. */
 export async function offerKeptUp(page: Page, body: unknown = SERVER_STATUS): Promise<void> {
   const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, body)
-  await offered(page, poll, 'no offer of the newer build', '#/gallery')
+  await offered(page, poll, 'no offer of the newer build', PLAIN_SCREEN)
   await page.evaluate(async () => {
     const kit = (await import('/src/kit/toast.tsx' as string)) as { holdToast: (id: number, held: boolean) => void }
     for (let id = 1; id <= 20; id += 1) kit.holdToast(id, true)
@@ -1363,7 +1366,7 @@ export async function toastsComeAndKeepClear(
   return before
 }
 
-/** Some scroll of the dialog's own body, or of the page where `body` is `html`, shows the whole control with no toast on it. */
+/** Some scroll of the dialog's own body shows the whole control with no toast on it. */
 export async function canBeScrolledClear(body: Locator, target: Locator): Promise<boolean> {
   const element = await target.elementHandle()
   return body.evaluate(
@@ -1373,8 +1376,7 @@ export async function canBeScrolledClear(body: Locator, target: Locator): Promis
       let clear = false
       for (let top = 0; !clear && top <= scroller.scrollHeight - scroller.clientHeight + 9; top += 10) {
         scroller.scrollTop = top
-        /* The page's own box is the whole document; what a scroll of it shows is the window. */
-        const view = scroller === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect()
+        const view = scroller.getBoundingClientRect()
         const r = el.getBoundingClientRect()
         const inView = r.top >= view.top - 1 && r.bottom <= view.bottom + 1
         clear =

@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, offerReload, offered, openScreen, pageBuiltFrom, serverNames, SERVER_STATUS } from './shell'
+import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, offerReload, offered, openScreen, PLAIN_SCREEN, pageBuiltFrom, serverNames, SERVER_STATUS } from './shell'
 import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -6355,14 +6355,14 @@ test('a good read of the run list leaves a refused press on screen', async ({ pa
 test('a newer build is not offered on the Runs sheet, and the next plain screen offers it', async ({ page }) => {
   await pageBuiltFrom(page, () => 'build-1')
   await open(page)
-  await openScreen(page, '#/gallery')
+  await openScreen(page, PLAIN_SCREEN)
   const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, SERVER_STATUS)
   await poll()
 
-  await openScreen(page, '#/runs')
+  await openScreen(page, VIEW_ROUTE.slice(1))
   await expect(page.locator(VIEW)).toBeVisible()
   await afterPaint(page)
   await expect(offerReload(page), 'the offer was posted under the open Runs sheet').toHaveCount(0)
 
-  await offered(page, poll, 'the plain screen after the Runs sheet has no offer', '#/gallery')
+  await offered(page, poll, 'the plain screen after the Runs sheet has no offer', PLAIN_SCREEN)
 })
