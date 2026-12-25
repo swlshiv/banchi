@@ -43,7 +43,7 @@ import { atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
 import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
 import { fetchOrderBatch } from './orderBatch'
-import { reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
+import { ordersLeftSaid, refuseStandDown, reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
 import { toast } from './kit/toast'
 import type { Failure } from './server'
 import type { ClosedLine, EmptySend, HeldTakeOff, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
@@ -83,7 +83,7 @@ const STANDS_MS = 24 * 60 * 60 * 1000
 const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refused', 'tcg_write_unreadable', 'tcg_session_expired', 'tcg_unreachable', 'step_timed_out', 'unreachable'])
 
 /** The refusals a new read of the list answers: each asks for that read, or speaks of an unsaved price that the read drops. */
-const ANSWERED_BY_A_READ = new Set(['corpus_moved', 'suggestion_changed', 'run_name_invalid', 'no_such_run', 'answers_not_saved', UNCONFIRMED_SAVE_CODE])
+const ANSWERED_BY_A_READ = new Set(['corpus_moved', 'suggestion_changed', 'suggestion_unticked', 'run_name_invalid', 'no_such_run', 'answers_not_saved', UNCONFIRMED_SAVE_CODE])
 
 /** The send status line's place on the act row. ALWAYS MOUNTED, empty until a read fails, so it is decided before any
  *  failure (D313): a bar still loading draws it too. The demo has no send status, and no place for one. */
@@ -222,10 +222,10 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
       const told = data as { changed?: readonly string[]; no_tick?: readonly string[] } | undefined
       /* "Taken off" only where that is so for every row refused: a row under `no_tick` may never have been touched. */
       const done = press?.download ? 'written' : 'sent'
-      if ((told?.no_tick?.length ?? 0) === 0) return `A tick on this list was taken off in another window, so nothing was ${done}. Reload the list.`
+      if ((told?.no_tick?.length ?? 0) === 0) return `A tick on this list was taken off since you loaded it, so nothing was ${done}. Reload the list.`
       return told?.changed?.length === 1
-        ? `Banchi holds no tick for a card on this list at this price now, so nothing was ${done}. Load the list again and tick it.`
-        : `Banchi holds no tick for some cards on this list at their prices now, so nothing was ${done}. Load the list again and tick them.`
+        ? `Banchi holds no tick for a card on this list at the prices its row shows now, so nothing was ${done}. Load the list again and tick it.`
+        : `Banchi holds no tick for some cards on this list at the prices their rows show now, so nothing was ${done}. Load the list again and tick them.`
     }
     case 'suggestion_past_cap':
       return 'A suggested price moves further from TCGplayer than your limit allows, so nothing was sent.'
@@ -612,8 +612,9 @@ function NotSent({ gone }: { readonly gone?: readonly string[] }) {
  *  names (`PricesList`'s fold: `.send-moves`, `.send-toggle`, `ul.send-names`), left out first because it asks the person to
  *  look. One card is named in the sentence, with no fold. "Check it in your list" holds for both a changed price and a
  *  tick taken off: a Needs-you row is unticked, a Suggested row is ticked again by default at its new price unless a saved
- *  price stands in its field. A row with no tick held is a Needs-you row, so it is ticked again there. */
-function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
+ *  price stands in its field. A row with no tick held is a Needs-you row, so it is ticked again there.
+ *  A refused press draws the rows it left out here too, under the refusal. */
+function SuggestionNotes({ answer }: { readonly answer: Pick<SendAnswer, 'moved' | 'left_out'> }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
   const moved = answer.moved ?? []
@@ -627,7 +628,7 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
   /* A row with no tick held may have had neither its price nor its tick changed, so no sentence here says one did. */
   const changed =
     noTick === total
-      ? 'Banchi holds no tick for them at their prices now. Tick them in your list and send again.'
+      ? 'Banchi holds no tick for them at the prices their rows show now. Tick them in your list and send again.'
       : noTick > 0
         ? 'Check your list and send again.'
         : `${unticked === 0 ? 'Their prices changed' : unticked === total ? 'Their ticks were taken off' : 'Their prices or ticks changed'} ${since}.`
@@ -646,11 +647,11 @@ function SuggestionNotes({ answer }: { readonly answer: SendAnswer }) {
             </>
           ) : out?.why === 'unticked' ? (
             <>
-              <span data-typed>{out.name || out.sku}</span> was left out. Its tick was taken off in another window. Check it in your list and send again.
+              <span data-typed>{out.name || out.sku}</span> was left out. Its tick was taken off {since}. Check it in your list and send again.
             </>
           ) : out?.why === 'no_tick' ? (
             <>
-              <span data-typed>{out.name || out.sku}</span> was left out. Banchi holds no tick for it at this price now. Tick it in your list and send again.
+              <span data-typed>{out.name || out.sku}</span> was left out. Banchi holds no tick for it at the prices its row shows now. Tick it in your list and send again.
             </>
           ) : out !== undefined && out.now !== null ? (
             <>
@@ -1383,17 +1384,23 @@ function ShippedLine({ sends }: { readonly sends: readonly SendSummary[] }) {
         return { source: source ?? '', number: number.join(':') }
       })
       const done = await afterWrite(() => closeOrders(aim, 'shipped_elsewhere'))
+      /* A LINE LEFT ALONE IS NOT ALWAYS CLOSED: another screen may have pulled it or marked it as sent. A pulled
+         one is still noted as already shipped (`said`), so the Undo takes that note back too. */
+      const skipped = [...(done.pulled ?? []), ...(done.filled ?? [])]
+      const words = ordersLeftSaid(aim.length - done.moved, skipped.some((line) => line.by_hand > 0))
+      const said = done.said ?? []
       if (done.moved === 0) {
-        sayNothingToStandDown('Those orders are already closed.')
+        if (skipped.length === 0) sayNothingToStandDown('Those orders are already closed.')
+        else refuseStandDown(words.alone, said)
       } else {
         const receipt = `Stood down ${count(done.moved, 'order')}`
         toast({
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: 'Nothing was marked sold.',
+          body: `Nothing was marked sold.${words.beside}`,
           ttlMs: UNDO_WINDOW_MS,
-          action: { label: 'Undo', onPress: () => void reopen(done.closed ?? [], receipt) },
+          action: { label: 'Undo', onPress: () => void reopen([...(done.closed ?? []), ...said], receipt) },
         })
       }
     } catch (err) {
@@ -2554,6 +2561,8 @@ export function SendCard({
       ) : (
         <Refusal compact className="send-failure" title={refusalTitle(failure.code, failure.data, failure.noAnswer, failure.press)} code={failure.code} detail={failure.message} />
       )}
+      {/* WHAT THE REFUSED PRESS HAD ALREADY LEFT OUT: the next read unticks those boxes, so they are named here. */}
+      {failure === null ? null : <SuggestionNotes answer={{ left_out: (failure.data as Pick<SendAnswer, 'left_out'> | undefined)?.left_out }} />}
 
       {undoFailure === null ? null : (
         <Refusal compact className="send-failure send-undo-failure" title={undoFailure.title} code={undoFailure.failure.code} detail={undoFailure.failure.message} />

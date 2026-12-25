@@ -45,7 +45,9 @@ The brief asks for one version per state, so no item has an option to hide.
   `failureWords` writes them there: "This card was sold again, so it was not put back."
 - **The price tick** (`server/send_routes.py` `_refuse_past_cap`). A send must refuse a row whose
   tick was taken off. `app/src/SendCard.tsx` already draws both shapes, so no new one is needed:
-  `SuggestionNotes` for one row ("<name> was left out. Its tick was taken off in another window.
-  Check it in your list and send again.") and `refusalTitle` when nothing is left ("A tick on this
-  list was taken off in another window, so nothing was sent. Reload the list."). The reply's
-  `left_out` rows need a reason field to choose the words.
+  `SuggestionNotes` for one row ("<name> was left out. Its tick was taken off since you loaded this
+  list. Check it in your list and send again.") and `refusalTitle` when nothing is left ("A tick on
+  this list was taken off since you loaded it, so nothing was sent. Reload the list."). The words
+  name no window, because this window can take a tick off while a send runs. A press refused for
+  another reason draws `SuggestionNotes` under the refusal, for the rows it had already left out.
+  The reply's `left_out` rows carry a reason field to choose the words.

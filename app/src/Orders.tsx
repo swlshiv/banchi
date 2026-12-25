@@ -1318,7 +1318,7 @@ function skippedSaid(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLin
  *  notes the press (`said`), which a later cancel reads: then the toast says so, and its Undo takes the note back. With
  *  no note nothing was written, so there is nothing to undo, and the screen draws the new read by itself: the words say
  *  what is so now, with no press. */
-function refuseStandDown(body: string, said: readonly ClosedLine[] = [], names: ReadonlyMap<string, string> = new Map()): void {
+export function refuseStandDown(body: string, said: readonly ClosedLine[] = [], names: ReadonlyMap<string, string> = new Map()): void {
   /* The re-read after a write leaves the walk's plan, which may still ask for a copy the other screen sent. */
   rereadWalk()
   if (said.length === 0) {
@@ -1352,6 +1352,17 @@ function ordersLeft(done: OrderCloseResult, shown: ReadonlyMap<string, OrderLine
   const closed = new Set((done.closed ?? []).map(order))
   const skipped = [...(done.pulled ?? []), ...(done.filled ?? []), ...(done.kept ?? [])].filter((line) => shown.has(lineAt(line)) && !closed.has(order(line)))
   return new Set(skipped.map(order)).size
+}
+
+/** The words for whole orders a press left as they were because another screen got there first. `alone` is for a press
+ *  that moved nothing, `beside` rides the receipt of one that moved something. `sent` where a line was marked as sent.
+ *  Both presses that stand whole orders down say these (`onStandDown` here, and the send card's). */
+export function ordersLeftSaid(left: number, sent: boolean): { readonly alone: string; readonly beside: string } {
+  const how = sent ? 'pulled, sent or closed' : 'pulled or closed'
+  return {
+    alone: `Those orders are already ${how}.`,
+    beside: left === 0 ? '' : left === 1 ? ` 1 order was already ${how}, and was left as it is.` : ` ${left} orders were already ${how}, and were left as they are.`,
+  }
 }
 
 /** A stand-down that moved nothing: there is nothing to say was done, and nothing to undo. */
@@ -2688,20 +2699,19 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const done = await afterWrite(() => closeOrders(aim, reason)).finally(rereadWalk)
         if (!live.current) return
         const left = ordersLeft(done, shown)
-        const how = skippedSince(done, shown).filled.length > 0 ? 'pulled, sent or closed' : 'pulled or closed'
+        const words = ordersLeftSaid(left, skippedSince(done, shown).filled.length > 0)
         const said = done.said ?? []
         if (done.moved === 0) {
           if (left === 0 && said.length === 0) sayNothingToStandDown('Those orders are already closed.')
-          else refuseStandDown(`Those orders are already ${how}.`, said, names)
+          else refuseStandDown(words.alone, said, names)
           return
         }
         const receipt = `Stood down ${countOf(done.moved, 'order')}`
-        const leftSaid = left === 0 ? '' : left === 1 ? ` 1 order was already ${how}, and was left as it is.` : ` ${left} orders were already ${how}, and were left as they are.`
         toast({
           kind: 'receipt',
           icon: 'check',
           title: receipt,
-          body: `${done.still_open} still open. Nothing was marked sold.${leftSaid}`,
+          body: `${done.still_open} still open. Nothing was marked sold.${words.beside}`,
           ttlMs: UNDO_WINDOW_MS,
           action: {
             label: 'Undo',

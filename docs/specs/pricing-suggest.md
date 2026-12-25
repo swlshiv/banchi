@@ -63,7 +63,8 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   the asking price moves, and a tick kept with no asking price holds nothing. A send leaves out a row that has no tick to
   go on: an untick that holds, or a Needs you row drawn ticked with no kept tick that holds. It says the tick was taken
   off (`unticked`) only for a kept untick, or a tick that a press dropped since the server started. Any other such row
-  reads as no tick held (`no_tick`). A press left with nothing refuses `suggestion_unticked`. A send carries the revision of the typed
+  reads as no tick held (`no_tick`). A row left out this way keeps its new copies back too. A press left with nothing
+  refuses `suggestion_unticked`. A refusal made after a row was left out names it under `left_out`. A send carries the revision of the typed
   prices the screen read, and refuses `corpus_moved` when they were saved since. On the screen, an untick pressed in this visit stands until the next
   load, whatever a saved floor does to the price. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever

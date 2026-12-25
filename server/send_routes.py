@@ -1943,6 +1943,27 @@ def _why_no_tick(sku: str, ticks: Dict[str, dict]) -> str:
     return NO_TICK if kept["on"] else UNTICKED
 
 
+def _no_tick_words(names: Sequence[str]) -> str:
+    """The sentence for cards with no tick held, without its end. It holds for every cause `_why_no_tick` calls `NO_TICK`."""
+    rows = "its row shows" if len(names) == 1 else "their rows show"
+    return f"Banchi holds no tick for {', '.join(names)} at the prices {rows} now"
+
+
+def _leave_out(payload: dict, skus: Set[str]) -> dict:
+    """The press without the cards `skus`: no price row, no named move of live copies, and no new copy of a card the
+    press named a move of. At any other price those copies would move the live ones to a price the button never
+    named."""
+    held_back = {row["sku"]: 0 for row in payload.get("moves") or [] if row["sku"] in skus}
+    asked = payload.get("quantities")
+    if held_back and (asked is None or isinstance(asked, dict)):  # any other shape is `_quantity_flags`'s to refuse
+        payload = dict(payload, quantities={**(asked or {}), **held_back})
+    return dict(
+        payload,
+        prices=[row for row in payload["prices"] if row["sku"] not in skus],
+        moves=[row for row in payload.get("moves") or [] if row["sku"] not in skus],
+    )
+
+
 def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> Tuple[dict, List[dict], List[dict]]:
     """`(payload, moved, left_out)`: the press the server stands behind, or a refusal.
 
@@ -1962,6 +1983,8 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
          not have seen what became of the tick: a kept untick that still holds, or a Needs you row marked `ticked`
          with no kept tick that holds. `why` says whether the tick was taken off (`_why_no_tick`). A press left
          with nothing refuses `suggestion_unticked`, and names the rows with no tick held under `no_tick`.
+    A card left out by 1 or 3 keeps its new copies back (`_leave_out`). A refusal made after a card was left out
+    carries it under `left_out`.
     """
     checked = {row["sku"]: (row["price"], row["was"]) for row in _checked_prices(payload)}
     if not checked:
@@ -2005,9 +2028,8 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
             moved.append({"sku": sku, "name": names.get(sku) or sku, "was": named, "price": sending[sku]})
     out = {row["sku"] for row in left_out}
     if out:
-        rest = [row for row in payload["prices"] if row["sku"] not in out]
-        moves = [row for row in payload.get("moves") or [] if row["sku"] not in out]
-        if not payload.get("runs") and not rest and not moves:
+        rest = _leave_out(payload, out)
+        if not rest.get("runs") and not rest["prices"] and not rest["moves"]:
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "suggestion_changed",
@@ -2015,13 +2037,7 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
                 f"Nothing was {step}. Reload the list and keep the suggestions again.",
                 data={"changed": sorted(out)},
             )
-        # A LEFT-OUT CARD'S NEW COPIES WAIT WITH IT: at any other price they would move its live copies to a price
-        # the button never named. Such a card is one the press named a move of.
-        held_back = {row["sku"]: 0 for row in payload.get("moves") or [] if row["sku"] in out}
-        asked = payload.get("quantities")
-        if held_back and (asked is None or isinstance(asked, dict)):  # any other shape is `_quantity_flags`'s to refuse
-            payload = dict(payload, quantities={**(asked or {}), **held_back})
-        payload = dict(payload, prices=rest, moves=moves)
+        payload = rest
     if sending:
         # THE MOVE OF LIVE COPIES GOES AT THE FRESH PRICE TOO, or `emit` reads it as a move the button did not name.
         for key in ("prices", "moves"):
@@ -2039,39 +2055,45 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
         and (row["sku"] in unticks or (row.get("ticked") is True and row["sku"] in needs_tick - kept_ticks))
     }
     payload = _keep_server_ticks(payload, kept_ticks)
+    gone = [
+        {"sku": row["sku"], "name": names.get(row["sku"]) or row["sku"], "price": row["price"], "now": None,
+         "why": _why_no_tick(row["sku"], ticks)}
+        for row in payload["prices"] if row["sku"] in unticked
+    ]
     over = sendguard.suggestions_past_cap({s: v for s, v in checked.items() if s not in ticked}, prices, limit, names)
     if over:
         parts = [
             f"{note.name or note.sku}: ${note.price} is more than {int(limit * 100)}% from the ${note.live} TCGplayer shows"
             for note in over
         ]
+        capped = {note.sku for note in over}
+        left = left_out + [row for row in gone if row["sku"] not in capped]
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "suggestion_past_cap",
             f"{'; '.join(parts)}. Nothing was {step}.",
-            data={"refused": [note.as_dict() for note in over]},
+            data={"refused": [note.as_dict() for note in over], **({"left_out": left} if left else {})},
         )
     if unticked:
-        rest = [row for row in payload["prices"] if row["sku"] not in unticked]
-        gone = [
-            {"sku": row["sku"], "name": names.get(row["sku"]) or row["sku"], "price": row["price"], "now": None,
-             "why": _why_no_tick(row["sku"], ticks)}
-            for row in payload["prices"] if row["sku"] in unticked
-        ]
-        if not payload.get("runs") and not rest and not payload.get("moves"):
+        rest = _leave_out(payload, unticked)
+        if not rest.get("runs") and not rest["prices"] and not rest["moves"]:
             taken = [row["name"] for row in gone if row["why"] == UNTICKED]
             none = [row for row in gone if row["why"] == NO_TICK]
             said = [f"The tick on {', '.join(taken)} was taken off since you loaded this list."] if taken else []
             if none:
-                said.append(f"Banchi holds no tick for {', '.join(row['name'] for row in none)} at this price now.")
+                said.append(f"{_no_tick_words([row['name'] for row in none])}.")
             again = f" and tick {'it' if len(gone) == 1 else 'them'}" if none else ""
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "suggestion_unticked",
                 f"{' '.join(said)} Nothing was {step}. Load the list again{again}.",
-                data={"changed": sorted(unticked), "no_tick": sorted(row["sku"] for row in none)},
+                data={
+                    "changed": sorted(unticked),
+                    "no_tick": sorted(row["sku"] for row in none),
+                    **({"left_out": left_out} if left_out else {}),
+                },
             )
-        payload = dict(payload, prices=rest)
+        payload = rest
         moved = [row for row in moved if row["sku"] not in unticked]
         left_out += gone
     return payload, moved, left_out
@@ -2146,8 +2168,12 @@ def _send(
             _forget_sent_ticks(record, _keep_suggested_prices(kept, answers, record))
         return dict(answer, **notes)
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
-        if (held or left_out) and isinstance(caught, PipelineRefusal) and caught.code in EMPTY_SEND_CODES:
-            _name_held(caught, held, _names(live_path), left_out)
+        if isinstance(caught, PipelineRefusal):
+            if (held or left_out) and caught.code in EMPTY_SEND_CODES:
+                _name_held(caught, held, _names(live_path), left_out)
+            elif left_out:
+                # ANY OTHER REFUSAL NAMES THEM TOO: the next read unticks their boxes, and nothing else would say so.
+                caught.data = dict(caught.data or {}, left_out=left_out)
         _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
 
 
@@ -2217,14 +2243,15 @@ def _name_held(refusal: PipelineRefusal, held: List[str], names: Dict[str, str],
         )
         refusal.data = dict(refusal.data or {}, held=held)
     if left_out:
-        for why, words in (
-            (None, "{} changed since you loaded this list"),
-            (UNTICKED, "{} had its tick taken off"),
-            (NO_TICK, "Banchi holds no tick for {} at this price now"),
-        ):
+        for why in (None, UNTICKED, NO_TICK):
             named = [row["name"] for row in left_out if row.get("why") == why]
-            if named:
-                refusal.args = (f"{refusal.args[0]} {words.format(', '.join(named))}, so the suggested price stayed out of this send.",)
+            if not named:
+                continue
+            if why == NO_TICK:
+                words = _no_tick_words(named)
+            else:
+                words = f"{', '.join(named)} {'had its tick taken off' if why == UNTICKED else 'changed since you loaded this list'}"
+            refusal.args = (f"{refusal.args[0]} {words}, so the suggested price stayed out of this send.",)
         refusal.data = dict(refusal.data or {}, left_out=list(left_out))
 
 
