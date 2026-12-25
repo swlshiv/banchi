@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { card as sittingCard, sealEveryTest, settleAnimations } from './shell'
 import { setViewport } from './phoneSwitch'
 import { markNow, watchShifts } from './layoutShift'
-import { changedToast, overlaps, rectOf, returnToWindow, shiftsSince, type Rect } from './changedElsewhere'
+import { changedToast, overlaps, rectOf, returnToWindow, shiftsSince, showAgain, type Rect } from './changedElsewhere'
 import { PHOTO_SVG } from './inventoryWire'
 import { installCanvasCamera } from './canvasCamera'
 import { afterPaint } from './motionSettled'
@@ -247,4 +247,41 @@ test('a label-only change on the Capture rail shows the toast at 1440', async ({
 
   await expect(changedToast(page), 'a return that reads a renamed capture shows the toast').toBeVisible()
   await shiftsSince(page, mark)
+})
+
+/* THE SITTING READ SENDS EVERY ROW WITH `created: false`. It is not a replay, so a card taken on this screen
+ * keeps the word it had when the read is drawn over it. */
+test('Show it again keeps Written on the card captured on this screen', async ({ page }) => {
+  const rail = await openRail(page, 1440, { capturable: true })
+  const label = 'Box 3, Section 1, Card 1'
+  const taken = {
+    box: 3, index: 1, key: '3/1', label, section: 1, card: 1, section_div: '1', new_box: false, created: true,
+    photo: '/tmp/3-1.jpg', capture_id: '', place: { box_total: 1, located: true, label },
+  }
+  await page.route(/\/capture$/, (route) => {
+    taken.capture_id = (route.request().postDataJSON() as { capture_id: string }).capture_id
+    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(taken) })
+  })
+  await page.getByRole('button', { name: 'Capture', exact: true }).click()
+  const written = page.locator('.capture-written')
+  await expect(page.locator('.capture-last')).toContainText(/Card\s*1/i)
+  await expect(written).toContainText('Written')
+
+  const renamed = 'Renamed box, Section 1, Card 1'
+  const read = sittingOf(3, 'Renamed box')
+  rail.setSitting({
+    ...read,
+    cards: [
+      ...read.cards.map((row) => ({ ...row, created: false })),
+      {
+        ...taken, created: false, label: renamed, place: { ...taken.place, label: renamed },
+        captured_at: new Date().toISOString(), set_hint: null, metadata_finish: null, game: 'pokemon', state: 'captured',
+      },
+    ] as unknown as Sitting['cards'],
+  })
+  await returnToWindow(page)
+  await showAgain(page).click()
+  await expect(page.locator('.capture-last'), 'the new read is not drawn').toContainText('Renamed box')
+  await expect(written, 'a card taken on this screen reads as a replay').toContainText('Written')
+  await expect(page.locator('.capture-last')).not.toContainText('Already recorded')
 })
