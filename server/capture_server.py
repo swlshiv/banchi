@@ -15786,7 +15786,8 @@ def do_order_fetch(payload: dict) -> dict:
     a READ against `order-management-api.tcgplayer.com` with the session cookie already in
     `.env` — the same account session `server/tcg_export.py` uses one host over — and it
     writes no card state, no listing count, no run directory and no order. The one thing it
-    may write is the time of a successful sync that brought no order (`_note_order_sync`).
+    may write is the record of a successful sync that brought no order: its time, and the keys
+    of the held orders it could not read (`_note_order_sync`).
 
     TWO PRESSES SINCE D91, BECAUSE ONE PRESS NEVER WORKED HERE. Measured 2026-09-02 on the
     owner's account: `LastThreeMonths` holds 370 orders against a detail cap of 100, and every
@@ -15826,7 +15827,8 @@ def do_order_fetch(payload: dict) -> dict:
     on `orders[]` and an ordinary `POST /orders/ingest` writes it, the same as `status` or
     `placed_at`. The steady-state press — nothing changed, everything already named —
     answers `names: []`, which is what makes looping this body safe to repeat: a press that
-    changed nothing costs one round of search pages and writes at most the time of the sync.
+    changed nothing costs one round of search pages and writes at most the time of the sync and
+    the keys of the held orders it could not read.
 
     `orders` IS STILL EXACTLY WHAT `POST /orders/ingest` ACCEPTS. The client forwards that
     array and nothing else — `ingestOrders(found.orders)` — so the counts beside it reach no
@@ -15997,8 +15999,9 @@ def do_order_names(payload: dict) -> dict:
     holds. FREE, and it creates nothing (D193).
 
     THIS IS NOT `/orders/ingest` WIDENED, AND THE CHOICE IS NAMED RATHER THAN DEFAULTED TO.
-    `POST /orders/fetch` stores no order and no name (the one thing it may write is the time of
-    a sync), and writing names there would change that. `/orders/ingest` was the other candidate and its
+    `POST /orders/fetch` stores no order and no name (the one thing it may write is the record of
+    a sync: its time and the keys of the held orders it could not read), and writing names there
+    would change that. `/orders/ingest` was the other candidate and its
     `lines_required` refusal is load-bearing — an order with no lines is refused as nothing
     a picker can act on — so a names-only payload would either have to fabricate lines or
     carry a body shape `_ingest_record` was never asked to read. A third, narrow route

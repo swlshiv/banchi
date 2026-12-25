@@ -2839,8 +2839,8 @@ def do_take_back(stamp: str, payload: dict) -> dict:
     Offered ONLY AFTER a live check has run past the wait for this receipt. What goes back is the
     snapshot's figure (`_sku_snapshot`), read again inside the store write, so a reading that
     landed since the screen's moves only what is missing now. Only the receipt that absorbs the
-    shortfall offers it, and a SKU the snapshot cannot judge (an old reading or order sync) is
-    held: the press says so and moves nothing.
+    shortfall offers it, and a SKU the snapshot cannot judge (an old reading or order sync, or a
+    held order the sync could not read) is held: the press says so and moves nothing.
     """
     directory = _open_send(stamp)
     record = _read(directory)
@@ -2911,9 +2911,9 @@ def _nothing_to_take(record: dict, held: bool) -> PipelineRefusal:
         return PipelineRefusal(
             HTTPStatus.CONFLICT,
             "take_back_held",
-            "Banchi cannot tell yet whether these copies reached TCGplayer: the live reading "
-            "or the order sync is too old to judge on. Check what is live, or sync orders, "
-            "and try again. Nothing changed.",
+            "Banchi cannot tell yet whether these copies reached TCGplayer: an order could not "
+            "be read, or the last order fetch or live reading is too old to judge on. Check what "
+            "is live, or fetch orders, and try again. Nothing changed.",
         )
     if not _take_back_ready(record):
         wait = _take_back_after(record)

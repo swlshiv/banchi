@@ -1591,7 +1591,7 @@ class Ledger:
     def open_quantities(self) -> Dict[str, int]:
         """SKU -> the copies open orders still owe: the sales TCGplayer has made that a card in a
         box does not yet show (`server/send_routes._sku_snapshot` subtracts them from the shelf).
-        A terminal status owes nothing here (`shipped_unpulled` reads the shipped ones), a
+        A terminal status owes nothing here (`order_sales` reads the shipped ones), a
         stood-down line owes nothing, and a pulled copy is already sold (`outstanding` counts it
         off), so no copy is counted twice.
 
@@ -1702,21 +1702,12 @@ class Ledger:
             for item in rows
         ]
 
-    def shipped_unpulled(
-        self, sku: Any, since: datetime, sold: Sequence[Tuple[Optional[str], datetime]] = ()
-    ) -> List[Tuple[OrderRecord, int]]:
-        """Each shipped order placed at or after `since` that still owes copies of this SKU and that
-        nobody has answered, with how many, oldest first (`order_sales`' `named`). Those copies left
-        with no pull recorded and no card marked sold.
-
-        SHIPPED IS A TERMINAL STATUS THAT IS NOT A CANCEL, the part `open_quantity` leaves out, so no
-        order is in both."""
-        lines = self.lines_by_sku().get(str(sku).strip(), {})
-        sales = self.order_sales(sku, lines, since, self.pulled_copies(), sold)
-        return [(sale.order, sale.named) for sale in sales if sale.named]
-
     def shipped_owing_skus(self) -> Set[str]:
-        """Every SKU a shipped order still owes copies of: the only SKUs `shipped_unpulled` can name."""
+        """Every SKU a shipped order still owes copies of: the only SKUs on which `order_sales` can
+        give a `named` copy.
+
+        SHIPPED IS A TERMINAL STATUS THAT IS NOT A CANCEL, the part `open_quantities` leaves out, so
+        no order is in both."""
         # THE PULLS ARE READ WHOLE, ONCE: asked order by order, each shipped order costs a statement.
         list(self.fulfilment)
         return {
