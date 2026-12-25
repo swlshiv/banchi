@@ -1035,19 +1035,21 @@ function quarterOf(days: readonly string[]): ProductHistoryPayload {
 type MarketFrom = { at: string; source: 'archive' | 'live' } | null
 
 /* One `price-facts` answer. */
-const factsBody = (readingAt: string | null, marketNow: string | null, from: MarketFrom, through: string | null = null, asking: string | null = null) =>
+const factsBody = (readingAt: string | null, marketNow: string | null, from: MarketFrom, through: string | null = null, live: string | null = null, asking: string | null = null) =>
   JSON.stringify({
     sku: 'GALLERY-1', name: 'Gardevoir ex', at: readingAt === null ? null : Date.parse(readingAt) / 1000, through,
     prices: readingAt === null ? null : { market: '2.72', low: '2.50', low_with_shipping: '3.00', direct_low: null },
     market_now: marketNow, market_now_at: from === null ? null : Date.parse(from.at) / 1000, market_now_source: from?.source ?? null,
-    /* `asking` is the card's live price, as the server's `shelf` states it. */
+    /* `live_price` is the price the card may call live. `shelf.asking` is the Pricing row's figure, which the
+       join can leave old, and a card on no run has no `shelf` at all. */
+    live_price: live,
     shelf: asking === null ? null : { on_hand: 1, can_be_sent: 0, listed_now: '1', asking }, days: [], facts: {},
   })
 
 /** `marketNow` is the server's pick of the reading or the archive (`price-facts` `market_now`), and
  *  `from` dates it. With no `readingAt` the card has no saved reading. `fails` answers the price read
  *  with a 503. `whileHeld` runs with the history drawn and the price read still out. */
-async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0], on = ON, live = null }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number]; on?: Date; live?: string | null } = {}) {
+async function openOver(page: Page, history: ProductHistoryPayload, readingAt: string | null, marketNow: string | null = null, from: { at: string; source: 'archive' | 'live' } | null = null, { fails = false, whileHeld, size = SIZES[0], on = ON, live = null, asking = null }: { fails?: boolean; whileHeld?: () => Promise<void>; size?: (typeof SIZES)[number]; on?: Date; live?: string | null; asking?: string | null } = {}) {
   let release!: () => void
   const held = new Promise<void>((done) => (release = done))
   if (whileHeld === undefined) release()
@@ -1059,7 +1061,7 @@ async function openOver(page: Page, history: ProductHistoryPayload, readingAt: s
     if (fails) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_busy', message: 'The server is busy.' } }) })
     return route.fulfill({
       contentType: 'application/json',
-      body: factsBody(readingAt, marketNow, from, null, live),
+      body: factsBody(readingAt, marketNow, from, null, live, asking),
     })
   })
   await page.goto(GALLERY)
@@ -1301,17 +1303,19 @@ for (const c of [
 
 /* The line draws every price he set, which need not be the price that is live. */
 for (const c of [
-  { what: 'names the live price beside it when the two differ', live: '2.00', says: /live \$2\.00/ },
-  { what: 'names no second price when the live one is the same', live: '16.50', says: null },
+  { what: 'names the live price beside it when the two differ', live: '2.00', asking: '14.00', says: /live \$2\.00/ },
+  { what: 'names no second price when the live one is the same', live: '16.50', asking: '14.00', says: null },
+  { what: 'names the live price of a card on no run', live: '2.00', asking: null, says: /live \$2\.00/ },
+  { what: 'names no live price where no read can say one', live: null, asking: '14.00', says: null },
 ]) {
   test(`the card calls its asking line the price you set, and ${c.what}`, async ({ page }) => {
     const history = { ...quarterOf(['2026-08-26', '2026-08-29']), asking_postings: [askingAt('2026-08-20', '14.00'), askingAt('2026-08-28', '16.50')] }
-    await openOver(page, history, '2026-09-04T12:00:00Z', null, null, { live: c.live })
+    await openOver(page, history, '2026-09-04T12:00:00Z', null, null, { live: c.live, asking: c.asking })
     await expect(askingFigure(page), 'the line no longer ends on the last price he set').toHaveText('$16.50')
     const legend = card(page).locator('.hfloat-legend')
     await expect(legend, 'the legend does not call the line the price he set').toContainText('Price you set')
     await expect(legend, 'the legend still calls a price that may not be live "Your price"').not.toContainText('Your price')
-    if (c.says === null) await expect(legend, 'one price is said twice, as if there were two').not.toContainText(/live \$/i)
+    if (c.says === null) await expect(legend, 'the legend names a second price where it has none to name').not.toContainText(/live \$/i)
     else await expect(legend, 'the card tells another price than the live one without a word').toContainText(c.says)
   })
 }

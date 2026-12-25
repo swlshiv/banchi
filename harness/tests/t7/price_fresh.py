@@ -24,6 +24,7 @@ import json
 import io
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,7 +42,7 @@ from unittest import mock
 from urllib.parse import parse_qs
 
 import envfile
-from cli import resolve, runs as run_files
+from cli import cmd_reprice, resolve, runs as run_files
 from harness.tests import Checks
 from harness.tests.t7.common import (
     DUNSPARCE_REVERSE_SKU,
@@ -59,7 +60,8 @@ from harness.tests.t7.common import (
     seam_run,
     write_export,
 )
-from harness.tests.t7.send_markdown import _markdown_dir, send_portal, synced_home
+from harness.tests.t7.one_list_wire import _write_live
+from harness.tests.t7.send_markdown import _live_export_priced, _markdown_dir, send_portal, synced_home
 from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, tcgcsv
 from server import capture_server, pipeline_routes, send_routes
 from store import clock, files, master
@@ -729,6 +731,64 @@ def check_series_window(checks: Checks) -> None:
         )
 
 
+def _live_price_reads(checks: Checks, w) -> None:
+    """Item 13, the live price. `price-facts` names one only off a live export that can show it."""
+
+    def said(sku: str) -> dict:
+        status, raw, _ = request(w.port, "GET", f"/pipeline/price-facts?sku={sku}")
+        return json.loads(raw or b"{}") if status == 200 else {}
+
+    def live_and_row(sku: str) -> tuple:
+        body = said(sku)
+        return body.get("live_price"), (body.get("shelf") or {}).get("asking")
+
+    joined = table_row(w.runs[0], DUNSPARCE_SKU)["snap"]["now"]
+    checks.ok(joined != "16.50", "13. precondition: the join's price is not the one the live export will hold", f"{joined!r}")
+    checks.equal(
+        live_and_row(DUNSPARCE_SKU), (None, joined),
+        "13. with no live export, no live price is named and the row's asking is the join's",
+    )
+
+    stamp, read_at = "20260301-000000", 1_700_000_000
+    export = files.inventory_dir() / pipeline_routes.LIVE_DIR / f"{pipeline_routes.LIVE_PREFIX}{stamp}.csv"
+    body = _live_export_priced(
+        {DUNSPARCE_SKU: 2, DUNSPARCE_REVERSE_SKU: 1, ARTICUNO_SKU: 0},
+        {DUNSPARCE_SKU: "16.50", DUNSPARCE_REVERSE_SKU: "3.25", ARTICUNO_SKU: "25.00"},
+    )
+    _write_live(stamp, body)
+    os.utime(export, (read_at, read_at))
+    checks.equal(
+        live_and_row(DUNSPARCE_SKU), ("16.50", "16.50"),
+        "13. `live_price` and `shelf.asking` follow the newest live export, not the join",
+    )
+    off_run = said(DUNSPARCE_REVERSE_SKU)
+    checks.ok("shelf" in off_run and off_run["shelf"] is None, "13. scope: the second card is on no run", f"{off_run.get('shelf')!r}")
+    checks.equal(off_run.get("live_price"), "3.25", "13. a card on no run has a live price too")
+    checks.equal(said(ARTICUNO_SKU).get("live_price"), None, "13. a card with no copy listed has no live price")
+
+    send = files.inventory_dir() / cmd_reprice.SENDS / stamp
+    send.mkdir(parents=True)
+    (send / "sent.csv").write_bytes(_live_export_priced({DUNSPARCE_SKU: 2}, {DUNSPARCE_SKU: "17.25"}))
+    published = datetime.fromtimestamp(read_at + 30, timezone.utc).isoformat()
+    (send / cmd_reprice.SEND_RECEIPT).write_text(json.dumps({"published_at": published, "files": ["sent.csv"]}), "utf-8")
+    checks.equal(
+        said(DUNSPARCE_SKU).get("live_price"), None,
+        "13. a price sent after the export was read leaves no live price, never the old one",
+    )
+    os.utime(export, (read_at + 90, read_at + 90))
+    checks.equal(
+        said(DUNSPARCE_SKU).get("live_price"), None,
+        "13. an export read a minute after the publish cannot show it yet, so no live price is named",
+    )
+    os.utime(export, (read_at + 3600, read_at + 3600))
+    checks.equal(
+        said(DUNSPARCE_SKU).get("live_price"), "16.50",
+        "13. an export read an hour after the publish names the live price again",
+    )
+    export.unlink()
+    shutil.rmtree(send)
+
+
 def check_saved_file_and_routes(checks: Checks) -> None:
     """Item 13. The preload writes `facts`, `days` and `through`; `trends-saved` omits `days`; `price-facts` serves them."""
     checks.note("")
@@ -779,6 +839,7 @@ def check_saved_file_and_routes(checks: Checks) -> None:
             (body.get("sales_read"), other.get("sales_read")), (True, False),
             "13. `sales_read` says whether the card's sales history was read, so no days can mean none sold",
         )
+        _live_price_reads(checks, w)
         table = w.runs[0].directory / pipeline_routes.run_files.PRICING
         kept = table.read_bytes()
         checks.ok(body.get("shelf") is not None, "13. the card is on the waiting list of the first run", f"{body.get('shelf')!r}")
