@@ -331,7 +331,8 @@ T7's `check_undo_until_built_on` proves each one.
 - **UN-2, screen half.** `getCaptureSitting()` runs once. It waits for the game registry, which is the one thing
   that can resolve a hydrated card's `game` key into a `GameEntry`. A second read would duplicate every row
   `shots` already holds. `undoNote` reads `capture_built_on` as it reads every other refusal: the server's own
-  sentence and code, unchanged. It also offers a "Manage box" button, named for the refused card's own box.
+  sentence and code, unchanged. It also offers an "Open on Inventory" button, which opens Inventory at the refused
+  card.
 
 ### 11.10 The sale, Review and Pricing screens
 
