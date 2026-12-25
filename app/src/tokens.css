@@ -216,7 +216,7 @@
   /* ---- motion ------------------------------------------------------------ */
   --bn-t-fast: 120ms;
   --bn-t: 200ms;
-  --bn-t-slow: 280ms;
+  --bn-t-slow: 2800ms;
   --bn-t-layout: 240ms;      /* a width or a column moving layout: the rail fold, a progress bar */
   --bn-ease: cubic-bezier(0.2, 0, 0, 1);
   --bn-ease-out: cubic-bezier(0, 0, 0.2, 1);

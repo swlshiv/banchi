@@ -4726,8 +4726,13 @@ test('two cards somebody else sold share one box under the receipt, in sight wit
   await expect(saidUnder(page)).toContainText('Somebody else sold these cards')
   for (const card of elsewhere) await expect(saidUnder(page), 'a card is not named').toContainText(card.name)
   await settleLayout(page)
-  const hidden = await page.locator('.ff-sheet').evaluate((el) => el.scrollHeight - el.clientHeight)
-  expect(hidden, "part of what stays said is below the sheet's cap").toBeLessThanOrEqual(0)
+  // Polled: a receipt slides up into its place inside the sheet, and until it is there the sheet reads as longer.
+  await expect
+    .poll(
+      () => page.locator('.ff-sheet').evaluate((el) => el.scrollHeight - el.clientHeight),
+      "part of what stays said is below the sheet's cap",
+    )
+    .toBeLessThanOrEqual(0)
 })
 
 /* Card A answers "already sold" while card B waits behind it. A's words stand under whatever B comes to. */
