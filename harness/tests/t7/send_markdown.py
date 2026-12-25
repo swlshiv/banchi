@@ -4118,9 +4118,8 @@ def _check_checked_release_fails(checks: Checks) -> None:
                 raise OSError(errno.ENOSPC, "No space left on device")
             return real(self, key, by, *args, **kwargs)
 
-        with _patched(claims, "release", release):
-            with contextlib.suppress(OSError):  # the disk error is the stop itself
-                send_routes.do_live_check({})
+        with _patched(claims, "release", release), contextlib.suppress(OSError):  # the disk error is the stop itself
+            send_routes.do_live_check({})
         checks.equal(failed, [stamp], "PRECONDITION: the first check's release failed")
         send_routes.do_live_check({})
         checks.equal(
