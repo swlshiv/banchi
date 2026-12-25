@@ -56,7 +56,7 @@ import {
 import { SearchField } from './SearchField'
 import { useSearch, type SearchState } from './useSearch'
 import { money } from './money'
-import { dayDate, saleDate, utcDay } from './dates'
+import { dayDate, localDay, saleDate, utcDay } from './dates'
 import { PriceFactsBlock } from './PriceFacts'
 import './ProductHistory.css'
 
@@ -134,37 +134,122 @@ export const GUTTER_B = 20
 /** Room at the right for the end labels, held only when the chart carries an asking line or a
  *  suggestion, so the page's own chart keeps its viewBox. */
 const GUTTER_R = 52
+const DAY_MS = 86_400_000
+/** The font size of an end figure (`.producthistory-tick`, `--bn-fs-2xs`), and the height of its text box. */
+const END_FONT = 10
+const END_LINE = END_FONT + 3
+/** Half the width of a sale's mark. */
+const MARK_R = 5
+
+/** Where the time axis ends: at `endMs`, or far enough past the newest sale or asking price that a sale's whole mark
+ *  stands inside. */
+function axisEnd(fromMs: number, endMs: number, sales: readonly Fill[], asking: readonly AskingPosting[], w: number): number {
+  const newest = [...sales.map((f) => f.at.getTime()), ...asking.map((p) => p.at * 1000)].reduce((ms, at) => Math.max(ms, at), fromMs)
+  /* The one unit more is the mark's outline. */
+  return Math.max(endMs, fromMs + ((newest - fromMs) * w) / (w - MARK_R - 1))
+}
+
+/** The baselines of the two figures at the right edge, null where one is not drawn. Each sits at its price's
+ *  height. Less than one line of the text apart, the upper goes up and the lower down by half of what is missing
+ *  each, and at the drawing's top or foot the other takes the whole of it. Two that print the same are one. */
+function endFigures(asking: number | null, suggested: number | null, y: (price: number) => number, foot: number): { readonly asking: number | null; readonly suggested: number | null } {
+  const a = asking === null ? null : y(asking) + 3
+  const s = suggested === null ? null : y(suggested) + 3
+  if (a === null || s === null) return { asking: a, suggested: s }
+  if (money(asking) === money(suggested)) return { asking: null, suggested: s }
+  const missing = END_LINE - Math.abs(a - s)
+  if (missing <= 0) return { asking: a, suggested: s }
+  const upper = Math.max(END_FONT, Math.min(Math.min(a, s) - missing / 2, foot - END_LINE))
+  return a < s ? { asking: upper, suggested: upper + END_LINE } : { asking: upper + END_LINE, suggested: upper }
+}
+
+/** The postings an asking step draws, oldest first: the one in force at the left edge, and each later one
+ *  inside the window. The price axis holds these and no other. */
+function drawnAsking(postings: readonly AskingPosting[], fromMs: number, toMs: number): { readonly ms: number; readonly price: number }[] {
+  const sorted = postings.map((p) => ({ ms: p.at * 1000, price: Number(p.price) })).filter((p) => Number.isFinite(p.price)).sort((a, b) => a.ms - b.ms)
+  const inForce = sorted.filter((p) => p.ms <= fromMs).pop()
+  return [...(inForce === undefined ? [] : [inForce]), ...sorted.filter((p) => p.ms > fromMs && p.ms < toMs)]
+}
 
 /** The owner's asking price as a step: from the price in force at the left edge (or the first
  *  posting inside the range), a level run to each later posting, a vertical to its new price,
  *  then on to the right edge. Only H and V runs, never a slope between two postings. */
 function askingStep(postings: readonly AskingPosting[], fromMs: number, toMs: number, x: (ms: number) => number, y: (price: number) => number): { d: string; now: number } | null {
-  const sorted = postings.map((p) => ({ ms: p.at * 1000, price: Number(p.price) })).filter((p) => Number.isFinite(p.price)).sort((a, b) => a.ms - b.ms)
-  const inForce = sorted.filter((p) => p.ms <= fromMs).pop()
-  const later = sorted.filter((p) => p.ms > fromMs && p.ms < toMs)
-  const first = inForce ?? later.shift()
+  const [first, ...later] = drawnAsking(postings, fromMs, toMs)
   if (first === undefined) return null
   let d = `M${x(Math.max(first.ms, fromMs)).toFixed(1)} ${y(first.price).toFixed(1)}`
   for (const p of later) d += ` H${x(p.ms).toFixed(1)} V${y(p.price).toFixed(1)}`
   return { d: `${d} H${x(toMs).toFixed(1)}`, now: (later.pop() ?? first).price }
 }
 
-export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestion }: { range: ProductHistoryRange; fills: readonly Fill[]; w?: number; h?: number; asking?: readonly AskingPosting[]; suggestion?: number | null }) {
+/** The last day a bucket that starts on `start` covers: today at the latest, and `start` at the earliest. A
+ *  bucket is stamped with its first day, so its figure and the axis's right edge are dated by this one. */
+function bucketEnd(start: string, days: number): string {
+  const end = utcDay(Date.parse(start) + (days - 1) * DAY_MS)
+  const today = localDay()
+  const capped = end < today ? end : today
+  return capped > start ? capped : start
+}
+
+/** The newest bucket that `holds` accepts in these ranges, as its first day and the last day it covers. On one
+ *  first day the finer bucket wins. Null where no range has one. */
+function latestBucket(ranges: readonly ProductHistoryRange[], holds: (p: ProductHistoryRange['points'][number]) => boolean): { readonly from: string; readonly to: string } | null {
+  const newest = ranges
+    .flatMap((r) => {
+      const days = bucketDays(r) ?? 1
+      return r.points.flatMap((p) => (holds(p) && p.at ? [{ at: p.at, days }] : []))
+    })
+    .sort((a, b) => a.at.localeCompare(b.at) || b.days - a.days)
+    .pop()
+  return newest === undefined ? null : { from: newest.at, to: bucketEnd(newest.at, newest.days) }
+}
+
+/** The newest bucket with a market price. */
+export function latestPriced(ranges: readonly ProductHistoryRange[]): { readonly from: string; readonly to: string } | null {
+  return latestBucket(ranges, (p) => p.market !== null)
+}
+
+/** The last day a chart of this range draws: the last day its newest bucket covers, or the day of a newer sale or
+ *  asking price. The chart's right edge and the headings over it all name this one. Null where no bucket is dated. */
+export function lastDrawnDay(range: ProductHistoryRange, fills: readonly Fill[], asking: readonly AskingPosting[] = []): string | null {
+  const last = range.points.flatMap((p) => (p.at ? [p.at] : [])).sort().pop()
+  if (last === undefined) return null
+  const newer = [...fills.map((f) => f.at), ...asking.map((p) => new Date(p.at * 1000))]
+  return newer.reduce((day, at) => (localDay(at) > day ? localDay(at) : day), bucketEnd(last, bucketDays(range) ?? 1))
+}
+
+/** `frame` is the window to draw where the range holds no price: the asking line, the suggestion and the sales in it,
+ *  on the lower part of the plot, so words can sit above them. Null is drawn where the window has none of them.
+ *  `lastDay` dates the last price under the words of an empty chart. */
+export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestion, frame, lastDay }: { range: ProductHistoryRange; fills: readonly Fill[]; w?: number; h?: number; asking?: readonly AskingPosting[]; suggestion?: number | null; frame?: { readonly fromMs: number; readonly toMs: number }; lastDay?: string | null }) {
   const parsed = useMemo(() => {
+    if (frame !== undefined) {
+      const { fromMs } = frame
+      const relevant = fills.filter((f) => f.at.getTime() >= fromMs)
+      const toMs = axisEnd(fromMs, frame.toMs, relevant, asking ?? [], w)
+      const drawn = drawnAsking(asking ?? [], fromMs, toMs)
+      const prices = [...relevant.map((f) => f.unitPrice), ...drawn.map((p) => p.price), ...(suggestion == null ? [] : [suggestion])].filter((v) => Number.isFinite(v))
+      if (prices.length === 0) return null
+      const lo = Math.min(...prices)
+      const hi = Math.max(...prices)
+      const span = hi - lo || 1
+      const y = (price: number) => h - 4 - ((price - lo) / span) * (h * 0.45)
+      return { fromMs, toMs, rightDay: utcDay(frame.toMs), x: timeScale(fromMs, toMs, w), y, relevant, lo, hi }
+    }
     const starts = range.points.map((p) => (p.at ? new Date(p.at).getTime() : null))
     const knownStarts = starts.filter((v): v is number => v !== null)
     if (knownStarts.length === 0) return null
     const fromMs = Math.min(...knownStarts)
     // Buckets are stamped at the START of their span, so the chart's own right edge is the
     // last bucket's start PLUS its width — otherwise a weekly bucket's whole week reads as
-    // one instant and every fill inside it draws past the line's own end.
-    const widthMs = (range.width_days ?? 1) * 86_400_000
-    const toMs = Math.max(...knownStarts) + widthMs
+    // one instant and every fill inside it draws past the line's own end. A sale or an asking
+    // price newer than that moves the edge out to it. The date written there is `lastDrawnDay`.
     const relevant = fills.filter((f) => f.at.getTime() >= fromMs)
+    const toMs = axisEnd(fromMs, Math.max(...knownStarts) + (bucketDays(range) ?? 1) * DAY_MS, relevant, asking ?? [], w)
     const prices = [
       ...range.points.flatMap((p) => [p.market, p.low, p.high].map((v) => (v === null ? null : Number(v)))),
       ...relevant.map((f) => f.unitPrice),
-      ...(asking ?? []).map((p) => Number(p.price)),
+      ...drawnAsking(asking ?? [], fromMs, toMs).map((p) => p.price),
       ...(suggestion == null ? [] : [suggestion]),
     ].filter((v): v is number => v !== null && Number.isFinite(v))
     if (prices.length === 0) return null
@@ -173,17 +258,28 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
     const span = hi - lo || 1
     const x = timeScale(fromMs, toMs, w)
     const y = (price: number) => h - ((price - lo) / span) * (h - 8) - 4
-    return { fromMs, toMs, x, y, relevant, lo, hi }
-  }, [range, fills, w, h, asking, suggestion])
+    return { fromMs, toMs, rightDay: lastDrawnDay(range, relevant, asking)!, x, y, relevant, lo, hi }
+  }, [range, fills, w, h, asking, suggestion, frame])
 
   if (parsed === null) {
-    return <div className="producthistory-chart-empty">No prices in this period.</div>
+    if (frame !== undefined) return null
+    return lastDay ? (
+      <div className="producthistory-chart-empty producthistory-chart-words">
+        <span>No price history in this period.</span>
+        <span>The newest price in the history is from {lastDay}.</span>
+      </div>
+    ) : (
+      <div className="producthistory-chart-empty">No prices in this period.</div>
+    )
   }
-  const { x, y, relevant, lo, hi, fromMs, toMs } = parsed
-  const priceTicks = [lo, (lo + hi) / 2, hi]
+  const { x, y, relevant, lo, hi, fromMs, toMs, rightDay } = parsed
+  /* One price alone draws one tick. */
+  const priceTicks = [...new Set([lo, (lo + hi) / 2, hi])]
   const dateTicks = [fromMs, (fromMs + toMs) / 2, toMs]
   const step = asking ? askingStep(asking, fromMs, toMs, x, y) : null
   const gutterR = asking || suggestion != null ? GUTTER_R : 0
+  /* The line and the dot keep their true heights. Only the figures beside them part. */
+  const figures = endFigures(step?.now ?? null, suggestion ?? null, y, h + GUTTER_B - 3)
 
   /* Every height is `y()`'s, so the line reads off the same axis as the bars and the sales. A run
      breaks at a bucket with no price, and a run of one point draws no line. */
@@ -218,7 +314,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
         <g key={`dt-${i}`}>
           <line className="producthistory-guide" x1={x(ms)} x2={x(ms)} y1={0} y2={h} />
           <text className="producthistory-tick" x={x(ms)} y={h + 14} textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>
-            {dayDate(utcDay(ms))}
+            {dayDate(i === 2 ? rightDay : utcDay(ms))}
           </text>
         </g>
       ))}
@@ -253,7 +349,7 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
         <path
           key={`fill-${i}`}
           className={`producthistory-fill-mark ${MONEY_CLASS}`}
-          d={diamond(x(f.at.getTime()), y(f.unitPrice), 5)}
+          d={diamond(x(f.at.getTime()), y(f.unitPrice), MARK_R)}
         >
           <title>{`${saleDate(f.at)} — ${f.quantity} sold at ${money(f.unitPrice)}`}</title>
         </path>
@@ -263,13 +359,17 @@ export function ProductChart({ range, fills, w = 640, h = 160, asking, suggestio
       {step !== null && (
         <>
           <path className="producthistory-asking" data-float="asking" d={step.d} />
-          <text className={`producthistory-tick producthistory-tick-end ${MONEY_CLASS}`} x={w + 8} y={y(step.now) + 3}>{money(step.now)}</text>
+          {figures.asking === null ? null : (
+            <text className={`producthistory-tick producthistory-tick-end ${MONEY_CLASS}`} x={w + 8} y={figures.asking}>{money(step.now)}</text>
+          )}
         </>
       )}
       {suggestion != null && (
         <>
           <circle className="producthistory-suggestion" data-float="suggestion" cx={w} cy={y(suggestion)} r={5} />
-          <text className={`producthistory-tick producthistory-tick-end producthistory-tick-suggest ${MONEY_CLASS}`} x={w + 8} y={y(suggestion) + 3}>{money(suggestion)}</text>
+          {figures.suggested === null ? null : (
+            <text className={`producthistory-tick producthistory-tick-end producthistory-tick-suggest ${MONEY_CLASS}`} x={w + 8} y={figures.suggested}>{money(suggestion)}</text>
+          )}
         </>
       )}
     </svg>
@@ -287,8 +387,6 @@ function diamond(cx: number, cy: number, r: number): string {
   return `M${cx} ${cy - r} L${cx + r} ${cy} L${cx} ${cy + r} L${cx - r} ${cy} Z`
 }
 
-const DAY_MS = 86_400_000
-
 /** How many days one bucket of this range covers. A live read states no width, so the points' own
  *  closest spacing answers. Null where neither can. */
 export function bucketDays(range: ProductHistoryRange): number | null {
@@ -298,9 +396,14 @@ export function bucketDays(range: ProductHistoryRange): number | null {
   return gaps.length === 0 ? null : Math.min(...gaps)
 }
 
-function RangeSection({ range, fills, live }: { range: ProductHistoryRange; fills: readonly Fill[]; live: boolean }) {
+/** `newestDay` is the last day any range has a price for. An empty chart names it only where it is before this
+ *  range's own period: a later one would say the period holds what the words say it does not. */
+function RangeSection({ range, fills, live, newestDay }: { range: ProductHistoryRange; fills: readonly Fill[]; live: boolean; newestDay: string | null }) {
   const label = RANGE_LABEL[range.range] ?? range.range
   const width = bucketDays(range)
+  const lastDay = newestDay !== null && range.from !== null && newestDay < range.from ? dayDate(newestDay) : null
+  /* A range with no dated bucket draws no axis, so its own last bucket is read. */
+  const to = lastDrawnDay(range, fills) ?? (range.to ? bucketEnd(range.to, width ?? 1) : null)
   return (
     <section className="producthistory-range">
       <header className="producthistory-range-head">
@@ -309,13 +412,13 @@ function RangeSection({ range, fills, live }: { range: ProductHistoryRange; fill
           <span className="producthistory-machine" data-typed>{range.range}</span>
         </div>
         <span className="producthistory-span">
-          {range.from ? dayDate(range.from) : '?'} → {range.to ? dayDate(range.to) : '?'}
+          {range.from ? dayDate(range.from) : '?'} → {to ? dayDate(to) : '?'}
           {width !== null ? (
             <span className="producthistory-bucket-width">{`${width}-day bucket${width === 1 ? '' : 's'}${live ? ', as read today' : ''}`}</span>
           ) : null}
         </span>
       </header>
-      <ProductChart range={range} fills={fills} />
+      <ProductChart range={range} fills={fills} lastDay={lastDay} />
       <p className="producthistory-note">
         Reported precision decays over time for a fixed sale — the same sale sits in a finer
         bucket today than it will in a few months. This range currently reads at{' '}
@@ -412,6 +515,7 @@ export function historyFailureTitle(code: string): string {
   if (code === 'history_unresolved') return 'Banchi could not match this card to a price listing.'
   if (code === 'sku_unknown') return 'No card in this store has this SKU.'
   if (code === 'not_catalogued') return 'This card has no price history.'
+  if (code === 'demo_not_recorded') return 'This price history is not in this demo.'
   return 'Price history could not be read.'
 }
 
@@ -444,13 +548,15 @@ function HistoryBody({ sku, onSwitchSku, hasSales, saidAbove }: { readonly sku: 
   const fills = useMemo(() => (payload && orders ? fillsFor(payload.sku, orders) : []), [payload, orders])
   /* The charts start where the history begins, the same day the older sales are split at below. */
   const ranges = useMemo(() => (payload === null ? [] : payload.ranges.map((r) => rangeSince(r, payload.history_begins))), [payload])
-  const through = useMemo(() => payload?.ranges.map((r) => r.to ?? '').sort().pop() ?? '', [payload])
+  const through = useMemo(() => latestBucket(payload?.ranges ?? [], () => true)?.to ?? '', [payload])
 
   const { withinHistory, beforeHistory } = useMemo(() => {
-    if (payload === null || payload.history_begins === null) {
+    /* Where the history states no begin day, it starts at the oldest bucket it holds. */
+    const starts = payload === null ? null : (payload.history_begins ?? payload.ranges.flatMap((r) => r.points.flatMap((p) => (p.at ? [p.at] : []))).sort()[0] ?? null)
+    if (starts === null) {
       return { withinHistory: fills, beforeHistory: [] as Fill[] }
     }
-    const cutoff = new Date(payload.history_begins).getTime()
+    const cutoff = new Date(starts).getTime()
     const within: Fill[] = []
     const before: Fill[] = []
     for (const fill of fills) {
@@ -500,15 +606,20 @@ function HistoryBody({ sku, onSwitchSku, hasSales, saidAbove }: { readonly sku: 
         <p className="producthistory-begins">History on this view begins {dayDate(payload.history_begins)} — nothing older than that is market data.</p>
       ) : null}
 
-      {payload.never_sold && !hasSales ? (
+      {/* A FAILED READ OF THE SALES IS NEVER "NO SALES". With ranges drawn, the legend says it and offers the press. */}
+      {!payload.never_sold || hasSales ? null : sales.failure === null ? (
         <Notice tone="info">No sales are on record for this card.</Notice>
-      ) : null}
+      ) : ranges.length > 0 ? null : (
+        <Notice tone="warn">
+          <UnreadLine words="Your sales could not be read" onRetry={sales.retry} busy={sales.busy} />
+        </Notice>
+      )}
 
       {ranges.length > 0 ? (
         <>
           <Legend onRetrySales={sales.failure === null ? undefined : sales.retry} busy={sales.busy} />
           {ranges.map((range) => (
-            <RangeSection key={range.range} range={range} fills={withinHistory} live={payload.source === 'live'} />
+            <RangeSection key={range.range} range={range} fills={withinHistory} live={payload.source === 'live'} newestDay={latestPriced(payload.ranges)?.to ?? null} />
           ))}
         </>
       ) : null}
@@ -517,8 +628,8 @@ function HistoryBody({ sku, onSwitchSku, hasSales, saidAbove }: { readonly sku: 
         <section className="producthistory-outside">
           <h3>Sales older than this history</h3>
           <p className="producthistory-note">
-            No market data exists for these at all — they sold before the archive's own
-            start date. Shown for the record, not plotted against anything.
+            No market data exists for these at all — they sold before{' '}
+            {payload.history_begins === null ? 'the oldest day in this history' : "the archive's own start date"}. Shown for the record, not plotted against anything.
           </p>
           <table className="bn-table">
             <thead>

@@ -61,16 +61,30 @@
    is one label's font size, so it holds the label at any font, and the SVG draws into it. */
 .hfloat-chart { box-sizing: content-box; height: 140px; padding-top: var(--bn-fs-2xs); overflow: hidden; }
 .hfloat-chart .producthistory-chart { height: 100%; overflow: visible; }
-/* A capped card takes its height from the chart alone, down to a chart still worth reading. Every other part keeps its
-   own, or a part with a `min-height` shrinks under its content and draws over the next. */
+/* A capped card takes its height from the chart alone, down to a chart still worth reading: at 60px its three price
+   labels stand apart. Every other part keeps its own, or a part with a `min-height` shrinks under its content and draws
+   over the next. */
 .hfloat > * { flex-shrink: 0; }
-.hfloat > .hfloat-chart:not([data-read='failed']) { flex-shrink: 1; min-height: 48px; }
-/* Too short for any chart (`HistoryFloat` `move`): the prices and Full History stay. A failed read's notice stays. */
+.hfloat > .hfloat-chart:not([data-read='failed']) { flex-shrink: 1; min-height: 60px; }
+/* Too short for any chart (`HistoryFloat` `move`): the prices and Full History stay, and the heading line says why the
+   chart is gone. A failed read's notice stays. */
 .hfloat[data-chart='off'] > .hfloat-legend,
 .hfloat[data-chart='off'] > .hfloat-chart:not([data-read='failed']) { display: none; }
+.hfloat-short { display: none; margin: 0; font-size: var(--bn-fs-xs); line-height: 16px; color: var(--bn-ink-3); white-space: nowrap; }
+.hfloat[data-chart='off'] .hfloat-short { display: block; flex: none; }
+.hfloat[data-chart='off'] .hfloat-h:has(+ .hfloat-short) { display: none; }
+/* With no legend and no chart under it, the heading line keeps its gap over the prices. */
+.hfloat[data-chart='off'] > .hfloat-headline { margin-bottom: 0; }
 /* The server's words open under the notice, so the failed box does not clip them. */
 .hfloat-chart[data-read='failed'] { display: flex; flex-direction: column; justify-content: center; overflow: visible; }
 .hfloat-none { margin: 0; color: var(--bn-ink-3); font-size: var(--bn-fs-sm); }
+/* The empty window's words sit over the top of the plot; its marks are drawn in the lower part. With no mark to draw,
+   the words stand alone, centered. */
+.hfloat-over { text-align: center; }
+.hfloat-over span { display: block; width: fit-content; margin: 0 auto; padding: 0 var(--bn-2); background: var(--bn-surface); }
+.hfloat-chart[data-empty] { position: relative; }
+.hfloat-chart[data-empty] > svg + .hfloat-over { position: absolute; inset: var(--bn-fs-2xs) 0 auto 0; }
+.hfloat-chart[data-empty]:not(:has(svg)) { display: flex; flex-direction: column; justify-content: center; }
 .hfloat-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--bn-4); min-height: 40px; }
 .hfloat-facts { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bn-1) var(--bn-4); margin: 0; }
 .hfloat-quiet { color: var(--bn-ink-4); font-size: var(--bn-fs-sm); }
@@ -88,6 +102,11 @@
 .hfloat-facts dd.hfloat-market { flex-direction: column; align-items: flex-start; height: auto; }
 .hfloat-market > span:first-child { display: flex; align-items: baseline; height: 24px; }
 .hfloat-day { height: var(--bn-4); line-height: var(--bn-4); white-space: nowrap; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); }
+/* Two by two, the day sits against its own price and the slack goes under it, so it never reads as the date of the
+   price in the next row. The card keeps its height. */
+@media (max-width: 1099px) {
+  .hfloat-day { margin: calc(var(--bn-1) * -1) 0 var(--bn-1); }
+}
 
 /* The gallery specimen: a name, a price field and the door, one row each. */
 .hfloat-specimen { display: flex; flex-direction: column; }
