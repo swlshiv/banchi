@@ -998,11 +998,14 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
         },
       ],
     )
-  const plan = groupedPlan(ONE_AND_ONE)
+  const full = groupedPlan(ONE_AND_ONE)
+  const ref = { key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, buyer: 'Ada Lovelace', owed: 3 }
+  /* The plan lists no sold copy: with `e` sold, the walk is the first stop alone. */
+  const afterSale = walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: 1, for: [ref], copies: [groupCopy('a', true)] })] })])
   await open(page, {
-    plan,
+    plan: () => (sold > 0 ? afterSale : full),
     orders,
-    cards: groupedCards(plan),
+    cards: groupedCards(full),
     onPull: () => {
       sold += 1
     },
@@ -1020,18 +1023,32 @@ test('one card at two stops with 2 missing keeps one thumbnail showing 2, and on
   await expect(page.locator(`${STRIP_CARD} .orders-strip-count`), 'one thumbnail, the count of both stops').toHaveText(['2'])
   await shortOnLastOnly('before any sale')
 
+  const copy = page.locator(`${CURRENT_PICK} [data-copy-key="5/40"]`)
+  const sellAndReadAgain = async () => {
+    const written = page.waitForResponse(/\/orders\/pull$/)
+    await sellInPane(page, 'e')
+    await (await written).finished()
+    /* The second read is sent once the first is answered, so the first has landed by then. */
+    await returnRead(page)
+    await returnRead(page)
+    await expect(copy.getByRole('button', { name: /^Undo sale: / }), 'a plan read sent after the sale leaves the sale standing').toBeVisible()
+  }
+
   await walkLine(page, 1).click()
-  await sellInPane(page, 'e')
+  await sellAndReadAgain()
   await expect(pickOf(1), 'control: the last row is picked').toContainText('Picked')
   await shortOnLastOnly('after the sale')
 
-  await page.locator(`${CURRENT_PICK} [data-copy-key="5/40"]`).getByRole('button', { name: /^Undo/ }).click()
+  /* The Undo plans the walk again, a moment later: that read is answered before the next sale. */
+  const planned = page.waitForResponse(/\/orders\/walk-plan$/)
+  await copy.getByRole('button', { name: /^Undo/ }).click()
+  await (await planned).finished()
   await expect(pickOf(1), 'control: the last row asks again').toContainText('Pick 1')
   await shortOnLastOnly('after the undo')
 
   /* The picked last line folds with Hide Picked: the shortage it carried is still said on the list. */
   await walkLine(page, 1).click()
-  await sellInPane(page, 'e')
+  await sellAndReadAgain()
   await expect(pickOf(1), 'control: the last row is picked again').toContainText('Picked')
   /* The toggle is on from the start, and folds the lines picked at the press that turns it on. */
   const hide = page.locator('.orders-walk-tools').getByRole('button', { name: /^Picked/ })
