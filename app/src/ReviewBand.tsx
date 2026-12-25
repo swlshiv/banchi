@@ -38,10 +38,11 @@ export function ReviewBand({
   rate,
   busy,
   onRead,
+  onSetup,
   onOpenRuns,
 }: {
-  /** Every card that waits to be read: captured, photographed, no identification. The ones a run has
-   *  locked are in it; the press leaves them out. */
+  /** Every card that waits to be read: captured, photographed, no identification. The ones a run
+   *  holds are in it; the press leaves them out. */
   readonly waiting: readonly string[]
   /** The keys a selection handed to Review names, or null. */
   readonly carried: readonly string[] | null
@@ -52,7 +53,9 @@ export function ReviewBand({
   readonly busy: boolean
   /** Starts the paid look over exactly these keys. */
   readonly onRead: (keys: readonly string[]) => Promise<void>
-  /** Opens the runs sheet, where a stopped run's lock is released. */
+  /** Opens the place that holds Prepare, for the health line's "Needs setup". */
+  readonly onSetup: () => void
+  /** Opens the runs sheet, where a stopped run's cards are released. */
   readonly onOpenRuns: () => void
 }) {
   /* undefined until the sitting answers: the band reads no scope before it knows which one it is. */
@@ -112,7 +115,7 @@ export function ReviewBand({
     enabled: keys !== null,
     restartKey: keys === null ? null : keys.join(','),
   })
-  /* A Start or a release in the runs sheet moves what is locked: the band reads again at once (D73). */
+  /* A Start or a release in the runs sheet moves what is held: the band reads again at once (D73). */
   useRereadOnWrite(async () => refresh())
 
   /* Open review rows in scope; with no named scope every open row counts. A card with one counts here and nowhere else.
@@ -160,32 +163,38 @@ export function ReviewBand({
     unread: sweep?.unread ?? 0,
     you: reviewing?.length ?? 0,
   }
-  /* The figure keeps every waiting card. The press counts and sends only the ones no run has locked. */
+  /* The figure keeps every waiting card. The press counts and sends only the ones no run holds. */
   const free = useMemo(() => {
     const held = new Set(sweep?.held_keys ?? [])
     return (sweep?.paid_keys ?? []).filter((key) => !held.has(key))
   }, [sweep])
   const left = free.length
   const about = rate === null ? null : rate * left
-  /* WHY THE FIGURE AND THE PRESS DIFFER, or why there is no press at all: a locked card is being read now, or its run
-     stopped and its lock waits for a release. The second is its own press, to where the release is. */
+  /* WHY THE FIGURE AND THE PRESS DIFFER, or why there is no press at all: a held card is being read now, or its run
+     stopped and the hold waits for a release. The second is its own press, to where the release is. */
   const stuck = loaded ? (sweep.stuck_keys?.length ?? 0) : 0
-  /* THE CAUSE OF A PAUSE IS BEHIND A PRESS: written out, it wraps the line past the room the band holds. */
-  const paused = loaded && sweep.blocked == null && !needsSetup && sweep.on && sweep.down !== true ? sweep.fault : undefined
-  let reader: string | null = null
+  /* THE CAUSE OF A STOP IS BEHIND A PRESS: written out, it wraps the line past the room the band holds. */
+  const stopped = loaded && sweep.blocked == null && !needsSetup && sweep.on && sweep.down !== true ? sweep.fault : undefined
+  /* A fault that names games stops their cards only: the reader goes on with the other games. */
+  const stoppedGames = stopped === undefined ? undefined : sweep?.fault_games
+  const setup = loaded && (sweep.blocked != null || needsSetup)
+  const reader: string[] = []
   if (loaded) {
-    if (sweep.blocked != null || needsSetup) reader = 'Needs setup'
-    /* Both clear by themselves: the server starts a reader that is not running, and a paused one tries again. */
-    else if (sweep.on && sweep.down === true) reader = 'Free reader not running, starting again'
-    else if (paused !== undefined) reader = 'Paused, trying again'
-    else if (sweep.running) reader = 'Matching now'
+    if (setup) reader.push('Needs setup')
+    /* Both clear by themselves: the server starts a reader that is not running, and a stopped one tries again. */
+    else if (sweep.on && sweep.down === true) reader.push('Free reader not running, starting again')
+    else if (stopped !== undefined && stoppedGames === undefined) reader.push('Stopped, trying again')
+    else {
+      if (sweep.running) reader.push('Matching now')
+      if (stoppedGames !== undefined) reader.push(`${stoppedGames} matching stopped, trying again`)
+    }
   }
   const reading = loaded ? (sweep.paid_keys?.length ?? 0) - left - stuck : 0
   const aside = loaded ? sweep.aside : 0
   const unhinted = loaded ? (sweep.unhinted ?? 0) : 0
   const unadopted = loaded ? (sweep.unadopted ?? 0) : 0
-  /* The pause cause as it stood when pressed (D313); it outlives the close for the leave beat. */
-  const [why, setWhy] = useState({ open: false, cause: '' })
+  /* The cause as it stood when pressed (D313); it outlives the close for the leave beat. */
+  const [why, setWhy] = useState<{ open: boolean; cause: string; games?: string }>({ open: false, cause: '' })
   /* THE PARTS OF THE LINE THAT ARE PRESSES: each names cards, so each opens its sheet. */
   const presses = (
     [
@@ -238,8 +247,16 @@ export function ReviewBand({
 
   /* THE HEALTH LINE, in reading order, joined by one comma. A press stands right behind the words it belongs to. */
   const line: (readonly [string, ReactNode])[] = []
-  if (reader !== null) line.push(['reader', reader])
-  if (paused !== undefined) {
+  if (reader.length > 0) line.push(['reader', reader.join(', ')])
+  if (setup) {
+    line.push([
+      'setup',
+      <button type="button" className="review-band-named" onClick={onSetup}>
+        Set Up Matching
+      </button>,
+    ])
+  }
+  if (stopped !== undefined) {
     line.push([
       'why',
       <button
@@ -247,9 +264,9 @@ export function ReviewBand({
         className="review-band-named"
         aria-haspopup="dialog"
         aria-expanded={why.open}
-        onClick={() => setWhy({ open: true, cause: paused })}
+        onClick={() => setWhy({ open: true, cause: stopped, games: stoppedGames })}
       >
-        Why It Paused
+        Why It Stopped
       </button>,
     ])
   }
@@ -258,7 +275,7 @@ export function ReviewBand({
     line.push([
       'stuck',
       <button type="button" className="review-band-named" aria-haspopup="dialog" onClick={onOpenRuns}>
-        {stuck} locked by a stopped run
+        {stuck} held by a stopped run
       </button>,
     ])
   }
@@ -338,8 +355,12 @@ export function ReviewBand({
         readerOn={sheet?.on === true}
         onAgain={() => sheet !== null && void readSheet(sheet.kind)}
       />
-      <Sheet open={why.open} onClose={() => setWhy((now) => ({ ...now, open: false }))} title="Why It Paused" icon="alert" className="review-band-sheet">
-        <p className="rbs-pointer">The store could not be used because {why.cause}. The free reader tries again by itself.</p>
+      <Sheet open={why.open} onClose={() => setWhy((now) => ({ ...now, open: false }))} title="Why It Stopped" icon="alert" className="review-band-sheet">
+        <p className="rbs-pointer">
+          {why.games === undefined
+            ? `The free reader stopped because ${why.cause}. The free reader tries again by itself.`
+            : `The free reader stopped matching ${why.games} cards because ${why.cause}. The free reader matches the other cards and tries these again by itself.`}
+        </p>
       </Sheet>
     </section>
   )

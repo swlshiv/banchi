@@ -133,6 +133,11 @@ class MalformedCsv(Exception):
     """The bytes are not the format this module contracts to read or write."""
 
 
+# What `parse` raises for bytes it cannot read: not this format, not UTF-8, or a line the CSV reader
+# itself refuses. A caller that skips an unreadable file, or says it is one, catches all three.
+UNREADABLE = (MalformedCsv, csv.Error, UnicodeError)
+
+
 class ReadOnlyColumn(Exception):
     """An attempt to write a column that is not one of WRITABLE_COLUMNS."""
 

@@ -61,6 +61,8 @@
  *  spelling of the same scope. */
 export type CarriedScope = {
   readonly keys: readonly string[]
+  /** Set where a run's Identify Again named these cards. Nobody ticked them, and nothing is stored. */
+  readonly fromRun?: boolean
 }
 
 /** One key, parsed, or null. A key is two positive integers and nothing else; anything that is
