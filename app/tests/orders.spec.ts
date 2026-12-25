@@ -1106,7 +1106,18 @@ test('the Show facet lists a buyer only in its own state, and each count is the 
 /** A buyer's one state says what is wrong in words (UX-200), and a pulled-out short line stays
  *  Short (UX-196). */
 test('Check names what to look at, in cards', async ({ page }) => {
-  await open(page, { orders: threeBuyerPayload() })
+  const base = threeBuyerPayload()
+  /* Carol also has a missing line that is stood down: it owes nothing, so her chip names one reason, not two. */
+  const carolRow = base.orders.find((one) => one.buyer === 'Carol')!
+  const stoodDown = line({ order: carolRow.number, order_key: carolRow.key, sku: 'SKU-STOOD-DOWN', reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, picks: [], line: { ...line().line, sku: 'SKU-STOOD-DOWN' } })
+  const closed = { ...carolRow.progress[0]!, sku: stoodDown.sku, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' as const }
+  await open(page, {
+    orders: {
+      ...base,
+      orders: base.orders.map((one) => (one === carolRow ? { ...one, wanted: one.wanted + 1, lines: [...one.lines, stoodDown.line], progress: [...one.progress, closed] } : one)),
+      resolution: { ...base.resolution, orders: base.resolution.orders.map((one) => (one.key === carolRow.key ? { ...one, lines: [...one.lines, stoodDown] } : one)) },
+    },
+  })
   /* THE ROW CARRIES NO CHIP (D304, Q2b): the state reads in the walk's head once the buyer is open. */
   const carol = page.locator('.orders-index-row', { hasText: 'Carol' })
   await carol.click()
@@ -7358,7 +7369,15 @@ test('"Short" lists a buyer whose product the store knows but has no copy left o
   const alice = seededOrder({ number: 'A0001', buyer: 'Alice', status: 'Ready to Ship', placedAt: '2026-08-01T00:00:00+00:00', reason: 'resolved' })
   const bob = seededOrder({ number: 'B0002', buyer: 'Bob', status: 'Ready to Ship', placedAt: '2026-08-15T00:00:00+00:00', reason: 'no_copies_on_hand' })
   const cy = seededOrder({ number: 'C0003', buyer: 'Cy', status: 'Ready to Ship', placedAt: '2026-08-16T00:00:00+00:00', reason: 'sku_unseen' })
-  await open(page, { orders: payloadOf([alice.row, bob.row, cy.row], [alice.resolved, bob.resolved, cy.resolved]) })
+  /* Dan's one card is here, and his only missing line is stood down: it owes nothing, so he is Ready and not Short. */
+  const dan = seededOrder({ number: 'D0004', buyer: 'Dan', status: 'Ready to Ship', placedAt: '2026-08-17T00:00:00+00:00', reason: 'resolved' })
+  const gone = line({ order: 'D0004', order_key: dan.row.key, sku: 'SKU-GONE', reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, picks: [], line: { ...line().line, sku: 'SKU-GONE' } })
+  const closed = { ...dan.row.progress[0]!, sku: gone.sku, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' as const }
+  const danRow = { ...dan.row, wanted: 2, lines: [...dan.row.lines, gone.line], progress: [...dan.row.progress, closed] }
+  await open(page, { orders: payloadOf([alice.row, bob.row, cy.row, danRow], [alice.resolved, bob.resolved, cy.resolved, { ...dan.resolved, lines: [...dan.resolved.lines, gone] }]) })
+
+  await page.locator('.orders-index-row', { hasText: 'Dan' }).click()
+  await expect.soft(page.locator('.orders-panel-facts .bn-pill'), 'a buyer whose only missing line is stood down is Ready').toHaveText('Ready')
 
   await (await openFilters(page)).getByRole('button', { name: /^Show/ }).click()
   const list = page.getByRole('listbox', { name: 'Show' })
