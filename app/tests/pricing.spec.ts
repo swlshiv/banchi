@@ -14415,10 +14415,10 @@ test('a Release that could not be saved stands through a read of the hold this s
   await priceFor(page, 'Articuno').fill('5.00')
   await priceFor(page, 'Articuno').press('Tab')
   await expect.poll(() => file.accepted.length, { message: 'precondition: the price is saved' }).toBe(1)
-  await keepOff(page, 'Articuno')
+  await keepOff(page, 'Articuno - 161/159')
   await expect.poll(() => file.accepted.length, { message: 'precondition: the hold is saved' }).toBe(2)
   file.next = 'down'
-  await page.getByRole('button', { name: 'Release Articuno', exact: true }).click()
+  await page.getByRole('button', { name: 'Release Articuno - 161/159', exact: true }).click()
   await expect.poll(() => putCount(wire), { message: 'precondition: the Release was tried' }).toBe(3)
   await expect(page.locator('.bn-toast-refusal').first(), 'precondition: the failed save is said').toBeVisible()
 
