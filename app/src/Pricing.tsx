@@ -2073,8 +2073,7 @@ export function Pricing() {
      a rule press or a typed price adds no line and takes none away (D313). */
   const unpricedAtLoad = useMemo(
     () => new Set(book === null ? [] : partitioned.filter((row) => row.add_to_quantity > 0 && owesPrice(row)).map((row) => row.sku)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- taken once per load
-    [landed, book === null],
+    [landed, book, partitioned, owesPrice],
   )
   /** What an unpriced row lacks, by the rule in force. */
   const lacks = useCallback(

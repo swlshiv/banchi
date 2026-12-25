@@ -2440,6 +2440,27 @@ test('a live check that cannot run refuses the send, says why, and offers Try ag
   await expect(page.locator('.send-failure')).toHaveCount(0)
 })
 
+/* A REFUSED PRICE NO PRESS CAN SEND AGAIN shows the pricing step's sentence in the open, and the route's own list behind the fold. */
+test('a price refused under the floor names its card, why and what to do in the open', async ({ page }) => {
+  const said = 'Articuno - 161/159 (8608859): its price is under your floor. Type a higher price. Then press Send again.'
+  const raw = 'Articuno - 161/159: under the floor of the store. Nothing was sent.'
+  await open(page, {
+    send: () => ({
+      status: 409,
+      code: 'price_refused',
+      message: raw,
+      data: {
+        refused: [{ sku: '8608859', name: 'Articuno - 161/159', why: 'below_floor', price: '0.05', live: '22.03', shown: '22.03', copies: 1 }],
+        sentence: said,
+      },
+    }),
+  })
+  await sendPress(page).click()
+  const refusal = page.locator('.send-failure')
+  await expect(refusal, 'the card, the cause and the next step are on screen').toContainText(said, { useInnerText: true })
+  await expect(refusal.getByText(raw), "the server's own list is closed away").toBeHidden()
+})
+
 /* THE PRICING STEP'S SENTENCE names the cause and what to do, so it stands in the open, not behind "What the server said". */
 test('a send the pricing step refused shows its cause and what to do in the open', async ({ page }) => {
   const said =
@@ -13389,6 +13410,64 @@ for (const width of [1440, 820]) {
   })
 }
 
+/** The widest space, on one line, between the words of two neighboring parts of the figures line. */
+const widestFiguresGap = (page: Page) =>
+  sendFigures(page)
+    .locator('.pricing-figures-parts')
+    .evaluate((line) => {
+      const words = [...line.children].map((part) => {
+        const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT)
+        const boxes: DOMRect[] = []
+        while (walker.nextNode()) {
+          const range = document.createRange()
+          range.selectNodeContents(walker.currentNode)
+          boxes.push(...range.getClientRects())
+        }
+        return boxes
+      })
+      let widest = 0
+      for (let i = 1; i < words.length; i += 1) {
+        const before = words[i - 1]?.at(-1)
+        const after = words[i]?.[0]
+        if (before && after && Math.abs(before.top - after.top) < before.height / 2) widest = Math.max(widest, after.left - before.right)
+      }
+      return Math.round(widest)
+    })
+
+/* A RULE PRESS CAN LEAVE A ROW WITH NO PRICE, and the line under its field says so without moving a row. The figures line above the
+ * list keeps its height through the press, and its parts sit close. */
+for (const width of [1440, 820]) {
+  test(`rule save at ${width}: a row left with no price moves no row, and the figures line stays close and as tall`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    await open(page, {
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
+      skus: (seen) => {
+        const presets = { market_match: '10.00', market_undercut_5: '9.50', low_undercut_1: '9.00' }
+        return [
+          /* A PRESET RULE'S FIGURE IS THE PRESET'S OWN, so the press leaves Charmander with no price by emptying that preset. */
+          sku({ sku: '9000007', name: 'Charmander', presets: underUndercut(seen) ? { ...presets, market_undercut_5: null } : presets, rule_price: underUndercut(seen) ? null : '10.00' }),
+          sku({ sku: '9000008', name: 'Squirtle', presets, rule_price: underUndercut(seen) ? '9.50' : '10.00' }),
+          sku(),
+        ]
+      },
+      /* A LISTED ROW, so the screen draws the one list and its figures line. */
+      live: [listing('9000009', 'Mew', 'at_rule', '3.40', '3.40')],
+    })
+    const names = ['Charmander', 'Squirtle', 'Articuno - 161/159']
+    const cell = rowByPriceField(page, 'Charmander').locator('.pricing-price')
+    const figures = sendFigures(page)
+    await expect(page.getByRole('textbox', { name: 'Price for Squirtle', exact: true })).toHaveValue('10.00')
+    await expect(cell, 'precondition: the row has its price').not.toContainText(/No (market price|lowest listing)/)
+    const before = await placesOf(page, names)
+    const tall = (await figures.boundingBox())?.height
+    await pressUndercut(page, { field: 'Squirtle', value: '9.50' })
+    await expect.soft(cell, 'the row says it has no price').toContainText(/No (market price|lowest listing)/)
+    expect.soft(await placesOf(page, names), 'no row moved or changed height').toEqual(before)
+    expect.soft((await figures.boundingBox())?.height, 'the figures keep their height').toBe(tall)
+    expect.soft(await widestFiguresGap(page), 'the parts of the figures line sit close').toBeLessThanOrEqual(32)
+  })
+}
+
 /* A CARD HELD FOR A DISPUTED READ IS NO DEAD END. With nothing else ready, Send stays on while the card is not yet in Review: the refused
  * send is what puts it there, and the row then says to answer it. */
 test('one price: a disputed card keeps Send on until the refused send puts it in Review, and the row says the next step', async ({ page }) => {
@@ -13398,11 +13477,14 @@ test('one price: a disputed card keeps Send on until the refused send puts it in
     skus: (seen) => {
       const queued = sendPosts(seen).length > 0
       const next = queued ? 'Answer it in Review.' : 'Press Send to put it in Review.'
-      return [{ ...sku({ add_to_quantity: 0, at_cap: true, nothing_to_add: `${held} ${next}`, held_for_read: `${held} ${next}` }), held_to_queue: !queued }]
+      const why = `${held} ${next}`
+      const row = sku({ add_to_quantity: 0, at_cap: true, on_hand: 3, nothing_to_add: why, held_for_read: why, held_for_read_copies: 2 })
+      return [{ ...row, held_to_queue: !queued }]
     },
     send: () => ({ status: 409, code: 'nothing_to_send' }),
   })
   await expect(page.getByText(`${held} Press Send to put it in Review.`)).toBeVisible()
+  await expect(page.locator('.pricing-row .pricing-copies'), 'a row under the held heading counts its held copies').toHaveText('3 on hand, 2 held back')
   await expect(sendByClass(page), 'Send is on for a card it has yet to put in Review').toBeEnabled()
   await sendByClass(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
