@@ -11679,12 +11679,12 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             checks.equal(code, 0, f"{label}: the queue refresh runs (control)")
             checks.equal(
                 (_held_card("3/1").sku, reasons("3/1")), (None, ["claim_changed"]),
-                f"{label}: a queue refresh leaves it in Review", said.getvalue(),
+                f"{label}: a queue refresh leaves it in Review",
             )
             code, text = send(run_dir)
-            checks.equal(
-                (code, _held_card("3/1").sku), (0, None),
-                f"{label}: after the join a send goes through and leaves the card out", text,
+            checks.ok(
+                (code, _held_card("3/1").sku) == (0, None),
+                f"{label}: after the join a send goes through and leaves the card out", f"{code}: {text}",
             )
 
     # A SECOND CORRECTION ADDS ITS CLAIMS TO THE FIRST ONE'S, and claims that agree end it.
