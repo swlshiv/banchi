@@ -341,7 +341,7 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Container, Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 # `make server` runs this by path, so sys.path[0] is server/ and the project packages are
@@ -15857,8 +15857,8 @@ def do_order_ingest(payload: dict) -> dict:
             report.changed += one.changed
             report.unchanged += one.unchanged
             stored.append(record.key)
-        if _orders_awaiting_store is not None and _orders_awaiting_store <= set(stored):
-            snapshot.ledger.record_sync()
+        if _orders_awaiting_store is not None and _orders_awaiting_store[0] <= set(stored):
+            snapshot.ledger.record_sync(_orders_awaiting_store[1])
             _orders_awaiting_store = None
 
     return {
@@ -15873,26 +15873,34 @@ def do_order_ingest(payload: dict) -> dict:
     }
 
 
-#: The order keys a complete fetch answered and nothing has stored yet, or None. In the process
-#: and not the store: losing it on a restart only leaves the last sync reading older.
-_orders_awaiting_store: Optional[FrozenSet[str]] = None
+#: The order keys a complete fetch answered and nothing has stored yet, with the held orders it
+#: could not read, or None. In the process and not the store: losing it on a restart only leaves
+#: the last sync reading older.
+_orders_awaiting_store: Optional[Tuple[FrozenSet[str], Tuple[str, ...]]] = None
 
 
-def _note_order_sync(result: "order_transport.FetchResult", every_status: bool) -> None:
+def _note_order_sync(result: "order_transport.FetchResult", every_status: bool, known: Container[str]) -> None:
     """Record a successful order sync (`Ledger.record_sync`), now or once its orders are stored.
 
-    Successful is every status, nothing left past the cap and nothing unread: a sale this press
-    did not bring in must not read as synced. A fetch with no new orders is recorded at once.
+    Successful is every status, nothing left past the cap and nothing unread that the store does
+    not hold (`known`, off `_known_orders`): a sale this press did not bring in must not read as
+    synced. A held order it could not read is recorded with the sync, and holds only the cards on
+    it (`Ledger.unread_skus`). A fetch with no new orders is recorded at once.
     """
     global _orders_awaiting_store
-    complete = every_status and result.remaining == 0 and not result.unread
+    held = tuple(
+        order_store.order_key(ORDER_FETCH_SOURCE, order["orderNumber"])
+        for order in result.unread
+        if str(order["orderNumber"]).strip().casefold() in known
+    )
+    complete = every_status and result.remaining == 0 and len(held) == len(result.unread)
     keys = frozenset(
         order_store.order_key(ORDER_FETCH_SOURCE, order["orderNumber"]) for order in result.orders
     )
-    _orders_awaiting_store = keys if complete and keys else None
+    _orders_awaiting_store = (keys, held) if complete and keys else None
     if complete and not keys:
         with Store().write() as snapshot:
-            snapshot.ledger.record_sync()
+            snapshot.ledger.record_sync(held)
 
 
 def _known_orders(ledger: order_store.Ledger) -> Dict[str, str]:
@@ -15940,7 +15948,8 @@ def do_order_fetch(payload: dict) -> dict:
     a READ against `order-management-api.tcgplayer.com` with the session cookie already in
     `.env` — the same account session `server/tcg_export.py` uses one host over — and it
     writes no card state, no listing count, no run directory and no order. The one thing it
-    may write is the time of a successful sync that brought no order (`_note_order_sync`).
+    may write is the record of a successful sync that brought no order: its time, and the keys
+    of the held orders it could not read (`_note_order_sync`).
 
     TWO PRESSES SINCE D91, BECAUSE ONE PRESS NEVER WORKED HERE. Measured 2026-09-02 on the
     owner's account: `LastThreeMonths` holds 370 orders against a detail cap of 100, and every
@@ -15980,7 +15989,8 @@ def do_order_fetch(payload: dict) -> dict:
     on `orders[]` and an ordinary `POST /orders/ingest` writes it, the same as `status` or
     `placed_at`. The steady-state press — nothing changed, everything already named —
     answers `names: []`, which is what makes looping this body safe to repeat: a press that
-    changed nothing costs one round of search pages and writes at most the time of the sync.
+    changed nothing costs one round of search pages and writes at most the time of the sync and
+    the keys of the held orders it could not read.
 
     `orders` IS STILL EXACTLY WHAT `POST /orders/ingest` ACCEPTS. The client forwards that
     array and nothing else — `ingestOrders(found.orders)` — so the counts beside it reach no
@@ -16081,7 +16091,7 @@ def do_order_fetch(payload: dict) -> dict:
         )
     except order_transport.FetchRefusal as exc:
         raise BadRequest(HTTPStatus.BAD_REQUEST, exc.code, exc.message) from None
-    _note_order_sync(result, every_status=wanted_statuses is None)
+    _note_order_sync(result, every_status=wanted_statuses is None, known=known)
 
     # THE SECOND, NARROWER FILTER (see `_known_buyers`'s docstring). The transport already
     # excludes an order it is about to detail — that one's `buyer` rides on `orders[]`
@@ -16151,8 +16161,9 @@ def do_order_names(payload: dict) -> dict:
     holds. FREE, and it creates nothing (D193).
 
     THIS IS NOT `/orders/ingest` WIDENED, AND THE CHOICE IS NAMED RATHER THAN DEFAULTED TO.
-    `POST /orders/fetch` stores no order and no name (the one thing it may write is the time of
-    a sync), and writing names there would change that. `/orders/ingest` was the other candidate and its
+    `POST /orders/fetch` stores no order and no name (the one thing it may write is the record of
+    a sync: its time and the keys of the held orders it could not read), and writing names there
+    would change that. `/orders/ingest` was the other candidate and its
     `lines_required` refusal is load-bearing — an order with no lines is refused as nothing
     a picker can act on — so a names-only payload would either have to fabricate lines or
     carry a body shape `_ingest_record` was never asked to read. A third, narrow route
