@@ -154,7 +154,10 @@ def run(ok) -> None:
     )
     # WHAT A BROWSER SHARD LEAVES OUT OF ITS CHECKOUT is nothing the suite needs.
     _suite = {"app/", "scripts/suite-lock.py", "Makefile"}
-    _sparse = lambda text: [m for _, m in sparse_checkout_findings("w", "design-check", text, _suite)]
+
+    def _sparse(text):
+        return [m for _, m in sparse_checkout_findings("w", "design-check", text, _suite)]
+
     ok("!/demo-assets/" in _design and not _sparse(_design), "the live shard checkout leaves out only what the suite does not need", str(_sparse(_design)))
     for _left_out, _lost in (("app/", "app/"), ("app/tests/", "app/"), ("scripts/", "scripts/suite-lock.py")):
         ok(any(f"needs `{_lost}`" in m for m in _sparse(_design.replace("!/demo-assets/", f"!/{_left_out}"))),
