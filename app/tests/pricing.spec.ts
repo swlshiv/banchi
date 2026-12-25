@@ -1950,6 +1950,30 @@ test('one left-out price names its card in one line with TCGplayer\'s live price
   await expect(notice.getByRole('button', { name: 'Send $30.00' }), 'and its button sends the price again').toHaveCount(1)
 })
 
+/* A NEW PRICE WITH NO FILE TO RIDE IN is left out and the rest goes: the receipt counts every such card, since its list stops at six. */
+for (const width of [1440, 820]) {
+  for (const [cards, title, words] of [
+    [1, '1 price change left out.', "TCGplayer's file does not match the file Banchi writes for 1 card, so its new price did not go."],
+    [8, '8 price changes left out.', "TCGplayer's file does not match the file Banchi writes for 8 cards, so their new prices did not go."],
+  ] as const) {
+    test(`receipt at ${width}: ${cards} left out with no file, counted and named`, async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      const left = Array.from({ length: cards }, (_, i) => ({ sku: `90001${i}`, name: `Card ${i + 1}`, why: 'no_file', price: '2.06', live: '2.50' }))
+      await open(page, { send: () => ({ status: 200, body: { send: sendSummary({ copies: 1, prices: 0, prices_left: left }), console: '' } }) })
+      await sendPress(page).click()
+      const notice = page.locator('.send-prices-left')
+      await expect(notice.locator('.bn-notice-title'), 'the title counts the price changes').toHaveText(title)
+      await expect(notice, 'the reason counts the cards').toContainText(words)
+      const rows = notice.locator('ul.send-names > li:not(.send-more)')
+      await expect(rows, 'the list names up to six').toHaveCount(Math.min(cards, 6))
+      await expect(rows.first().locator('.send-name')).toHaveText('Card 1')
+      await expect(rows.first().locator('.send-figure'), 'and each says where to change it').toHaveText('change it at TCGplayer')
+      await expect(notice.locator('.send-more')).toHaveText(cards > 6 ? [`and ${cards - 6} more`] : [])
+      expect(await notice.evaluate((el) => el.scrollWidth - el.clientWidth), 'nothing runs past the notice').toBeLessThanOrEqual(1)
+    })
+  }
+}
+
 /* A LISTING ROW LEFT OUT (D273, listing rows): a new copy of a card already live would
    write Banchi's price over the one TCGplayer shows, so the press leaves that card out with its live copies and
    sends the rest. The copies ride the run, so the card cannot go again alone: it names what changed and draws no
@@ -2475,6 +2499,12 @@ test('a send the pricing step refused shows its cause and what to do in the open
   await expect(refusal.getByText(detail), 'the run folder name is closed away').toBeHidden()
   await refusal.getByText('What the server said', { exact: true }).click()
   await expect(refusal.getByText(detail), 'and one press away').toBeVisible()
+
+  /* A REFUSED FILE PRESS MADE NO SEND, so its title names the file. */
+  await page.getByRole('button', { name: 'Download' }).click()
+  await page.getByRole('button', { name: 'Write the file' }).click()
+  await expect(refusal.getByText('Banchi could not write this file.'), 'a refused file press says so').toBeVisible()
+  await expect(refusal.getByText('Banchi could not make this send.')).toHaveCount(0)
 })
 
 test('a send with nothing left to add is a refusal, and offers no retry', async ({ page }) => {
@@ -13490,6 +13520,49 @@ test('one price: a disputed card keeps Send on until the refused send puts it in
   await expect(page.getByText(`${held} Press Send to put it in Review.`), 'no line keeps the old step').toHaveCount(0)
   await expect(sendByClass(page), 'with the card in Review, there is nothing to send').toBeDisabled()
 })
+
+/* A KEPT-OFF CARD IS UNDER NO "ANSWER IT IN REVIEW" HEADING: no answer there sends it. A held card that is not kept off keeps that heading. */
+test('one price: a kept-off card held for a read is under no held-for-read heading', async ({ page }) => {
+  const heading = (card: string) => `Held back: the name on ${card} does not match. Answer each held card in Review.`
+  const heldRow = (id: string, name: string) =>
+    sku({ sku: id, name, add_to_quantity: 0, at_cap: true, on_hand: 3, nothing_to_add: heading(name), held_for_read: heading(name), held_for_read_copies: 2 })
+  await open(page, {
+    skus: [heldRow('2', 'Dunsparce'), heldRow('3', 'Wattrel'), sku({ sku: '1', name: 'Articuno' })],
+    decisions: STORED_HOLD,
+  })
+  const heads = page.locator('.pricing-group-head')
+  await expect(heads.filter({ hasText: heading('Wattrel') }), 'control: a held card that is not kept off has its heading').toHaveCount(1)
+  await expect(heads.filter({ hasText: heading('Dunsparce') }), 'a kept-off card has none').toHaveCount(0)
+  await showKeptOff(page, 1)
+  await expect(page.locator('.pricing-row .pricing-name'), 'it is behind the kept-off press').toHaveText(['Dunsparce'])
+  await expect(heads.filter({ hasText: heading('Dunsparce') })).toHaveCount(0)
+})
+
+/* THE FIGURES LINE HOLDS ITS HEIGHT (D313): a rule press takes its figures from short to long, and the list under it does not move. */
+for (const width of [1440, 820]) {
+  test(`rule save at ${width}: the figures line keeps its height as its figures grow`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const ids = Array.from({ length: 4 }, (_, i) => `900020${i}`)
+    await open(page, {
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
+      skus: (seen) => {
+        const figure = underUndercut(seen) ? '999.00' : '0.10'
+        const presets = { market_match: figure, market_undercut_5: figure, low_undercut_1: figure }
+        return ids.map((id, i) =>
+          sku({ sku: id, name: `Card ${i + 1}`, copies: 2222, add_to_quantity: 2222, on_hand: 2222, presets, rule_price: figure }),
+        )
+      },
+      live: [listing('9000009', 'Mew', 'at_rule', '3.40', '3.40')],
+    })
+    const line = sendFigures(page)
+    await expect(line, 'precondition: the figures are short').toContainText('listing for $888.80')
+    const height = async () => Math.round((await line.boundingBox())?.height ?? -1)
+    const before = await height()
+    await pressUndercut(page, { field: 'Card 1', value: '999.00' })
+    await expect(line, 'precondition: the figures grew').toContainText('listing for $8,879,112.00')
+    expect(await height(), 'the figures line kept its height').toBe(before)
+  })
+}
 
 /* A SAVE THE SERVER FAILED MAY STILL BE WRITTEN, so the save after it is measured against that one too: a press back to the old rule reads
  * the figures again, and Send waits for that read. */
