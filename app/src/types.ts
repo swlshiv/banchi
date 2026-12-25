@@ -864,11 +864,12 @@ export type BoxClaimResult = {
 /** What `POST /inventory/<box>/<index>/remove` answers — D10 ruling 1's mid-box delete with
  *  the cards behind it slid forward.
  *
- *  `shifted` is the count that moved down one index, and it is 0 when the target was the
- *  top of its box (which is undo's case, reached by a different route). A non-zero value
- *  means every label above the deleted card has just changed, and the screen has to say
- *  that: it is the one operation in the product that renumbers, permitted only because the
- *  physical cards really do slide forward in a contiguous stack. */
+ *  `shifted` is the count that moved down one index across the whole box, and it is 0 when the
+ *  target was the top of its box (which is undo's case, reached by a different route). A card
+ *  number counts inside its own section, so only the labels behind the deleted card in its
+ *  section change, and the screen has to say that: it is the one operation in the product that
+ *  renumbers, permitted only because the physical cards really do slide forward in a
+ *  contiguous stack. */
 export type RemoveResult = {
   deleted: string
   box: number
