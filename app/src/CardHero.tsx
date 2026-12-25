@@ -38,6 +38,7 @@
  */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { usePhotoWidth } from './cardCrop'
 
 import { ReadingAge } from './CardLocations'
 import { collectorNumber } from './cardNumber'
@@ -58,6 +59,7 @@ import {
   getPriceFacts,
   getPricing,
   previewUrl,
+  type PhotoWidth,
   reviewCatalog,
   undoConfirmIdentity,
   undoCorrectAnswer,
@@ -766,8 +768,8 @@ export function CardPane({ row, game, dimmed = false, preChips, postChips, queue
  * key; `nonce` is the same id one step earlier, covering the window between the re-shoot's own
  * response and the inventory re-read that carries the new `capture_id` onto the row. Moved
  * from `BoxBrowse.tsx` whole — see that file's history for the measurement this rests on. */
-export function photoSrc(row: Row, nonce: string | null): string | null {
-  return previewUrl(row.card.box, row.card.index, row.card, nonce)
+export function photoSrc(row: Row, nonce: string | null, width?: PhotoWidth): string | null {
+  return previewUrl(row.card.box, row.card.index, row.card, nonce, width)
 }
 
 /** A `moved:` name is the tombstone a move left (D83). */
@@ -886,6 +888,9 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
      instead. Shared by `#/inventory` (`BoxBrowse.tsx`) and `#/orders`
      (`OrdersWalkPane.tsx`), so fixing it here fixes both callers at once. */
   const where = label === null ? `store key ${row.key}` : sayPlace(label)
+  /* The card column is 180 px in one layout and past 240 in another, so the frame is read. */
+  const [frame, setFrame] = useState<HTMLButtonElement | null>(null)
+  const width = usePhotoWidth(frame)
 
   if (gone !== undefined) {
     return (
@@ -932,12 +937,15 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
     )
   }
 
+  /* The panel asks for the size it draws. The full view (`onZoom`) asks for the whole file. */
+  const drawn = width === null ? undefined : (photoSrc(row, nonce, width) ?? undefined)
+
   return (
-    <button type="button" className="bn-photo browse-photo-frame" onClick={onZoom} aria-label="Open the photograph full size">
+    <button ref={setFrame} type="button" className="bn-photo browse-photo-frame" onClick={onZoom} aria-label="Open the photograph full size">
       <img
-        key={`${row.key}:${row.card.capture_id ?? 'no-id'}:${src}`}
+        key={`${row.key}:${row.card.capture_id ?? 'no-id'}:${drawn}`}
         className="browse-photo"
-        src={src}
+        src={drawn}
         alt={`The card photographed at ${where}`}
         onError={onAbsent}
       />

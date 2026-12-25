@@ -42,7 +42,7 @@ import {
   type Command,
 } from './RunsStage'
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
-import { boxOf, runPlaceLabel } from './runScope'
+import { boxOf, isFreeReaderRun, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
 import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
@@ -1560,7 +1560,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               </Button>
               <div className="runs-detail-title">
                 <span className="bn-eyebrow">
-                  {reachSaid(detail) === null ? null : <span>{reachSaid(detail)}</span>}
+                  {isFreeReaderRun(detail) || reachSaid(detail) === null ? null : <span>{reachSaid(detail)}</span>}
                   <span>{runWhen(detail.run, detail.created_at ?? detail.updated_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>

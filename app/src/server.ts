@@ -92,6 +92,7 @@ import type {
   RunStepResult,
   TcgSets,
   RunSummary,
+  MovedRun,
   IngestResult,
   OrderIngestOrder,
   OrderName,
@@ -686,6 +687,11 @@ const PHOTO_CID = /^[0-9a-f]{64}(?:-[1-9][0-9]*)?$/
 
 export type PhotoRef = { cid?: string | null; capture_id?: string | null }
 
+/** The widths the photo routes answer (`identify/images.py` `PHOTO_WIDTHS`), for a screen of double
+ *  density: 480 for a picture drawn up to 240 px wide, 960 up to 480 px. A picture drawn wider, and one
+ *  that can be enlarged or read closely, names none and gets the whole file. */
+export type PhotoWidth = 480 | 960
+
 /* `ref` is any row that carries the card's name and its photograph's version: pass the row.
  * `nonce` is a version newer than the row (a re-shoot's own response, a capture's revision). */
 export function photoUrl(
@@ -693,6 +699,7 @@ export function photoUrl(
   index: number,
   ref?: PhotoRef | null,
   nonce?: string | null,
+  width?: PhotoWidth,
 ): string | null {
   /* THE DEMO BUILD HAS NO PHOTO SERVICE, so the same address resolves to a bundled file.
    * `BASE_URL` rather than a leading slash: a static host serves the demo from a
@@ -712,10 +719,11 @@ export function photoUrl(
   /* A cid that names no photograph (`nophoto:…`, `moved:…`) means there is NO file to ask for:
    * the slot route would 404. Null, and every caller draws its no-photo state. */
   if (typeof cid === 'string' && cid !== '' && !PHOTO_CID.test(cid)) return null
+  const size = width === undefined ? '' : `${stamp === '' ? '?' : '&'}width=${width}`
   if (cid !== undefined && cid !== null && PHOTO_CID.test(cid) && version !== null) {
-    return `${base}/photo/by-card/${cid}${stamp}`
+    return `${base}/photo/by-card/${cid}${stamp}${size}`
   }
-  return `${base}/photo/${box}/${index}${stamp}`
+  return `${base}/photo/${box}/${index}${stamp}${size}`
 }
 
 /* A PREVIEW'S ADDRESS: `photoUrl` plus `crop=card`, so the server answers the card's region
@@ -726,8 +734,9 @@ export function previewUrl(
   index: number,
   ref?: PhotoRef | null,
   nonce?: string | null,
+  width?: PhotoWidth,
 ): string | null {
-  const url = photoUrl(box, index, ref, nonce)
+  const url = photoUrl(box, index, ref, nonce, width)
   return url === null || DEMO ? url : `${url}${url.includes('?') ? '&' : '?'}crop=card`
 }
 
@@ -3010,6 +3019,17 @@ export async function reconcileLive(
 
 /* --------------------------------------------- the standing queues, refreshed store-wide */
 
+/** `counts` is what the command counted, null where it printed none. `left` and `runs` answer a write. */
+type QueueRefreshAnswer = {
+  ok: boolean
+  exit_code: number
+  wrote: boolean
+  console: string
+  counts?: { touched: number; refreshed: number; resolved: number } | null
+  left?: number
+  runs?: MovedRun[]
+}
+
 /**
  * Re-resolve every OPEN queue entry against a current export, across every box.
  *
@@ -3023,15 +3043,18 @@ export async function reconcileLive(
  *
  * AN ANSWERED ENTRY IS NEVER RE-QUEUED. `store/queues.py:upsert` refuses a cleared position
  * and `release` refuses to drop one, so D28's undo stays the only door back out of an answer.
+ *
+ * A write also answers `left`, how many cards left Review, and `runs`, the runs that hold them,
+ * each with its own `left`.
  */
 export async function refreshQueues(
   options: { write?: boolean } = {},
-): Promise<{ ok: boolean; exit_code: number; wrote: boolean; console: string; counts?: { touched: number; refreshed: number; resolved: number } | null }> {
+): Promise<QueueRefreshAnswer> {
   return (await request('/queues/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ write: Boolean(options.write) }),
-  })) as { ok: boolean; exit_code: number; wrote: boolean; console: string; counts?: { touched: number; refreshed: number; resolved: number } | null }
+  })) as QueueRefreshAnswer
 }
 
 /* ------------------------------------------------- the stale-listing markdown (D100) */
@@ -4129,6 +4152,16 @@ export async function getExportScope(
     `/pipeline/runs/${encodeURIComponent(name)}/scope${tail === '' ? '' : `?${tail}`}`,
     NO_CACHE,
   )) as ExportScope
+}
+
+/** Fetch one game's whole TCGplayer price list, with no run: the press on the matched-but-not-filed
+ *  sheet. FREE. A list already taken today is reused. */
+export async function fetchGameExport(game: string): Promise<{ ok: boolean; game: string; rows: number; reused: boolean }> {
+  return (await request(`/pipeline/games/${encodeURIComponent(game)}/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })) as { ok: boolean; game: string; rows: number; reused: boolean }
 }
 
 export async function fetchExport(
