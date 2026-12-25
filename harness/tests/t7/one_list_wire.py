@@ -1013,40 +1013,69 @@ def check_send_held_drift_names_held(checks: Checks) -> None:
 
 
 def check_emit_suggestion_columns_differ(checks: Checks) -> None:
-    """A kept suggestion's live row must carry the columns of the file it is written with
-    (`cmd_emit._suggested_rows`). The row is in Riftbound, a game no run of the send files, so it is
-    written with the sent game's header: a live export with Photo URL dropped and Extra Note added
-    refuses the press, naming Dunsparce and both columns; nothing is written. The same columns in another
-    order files the row. Single run only: a press naming one run takes the single-run emit path.
+    """A kept suggestion's live row must carry the columns of the file it is written with (`cmd_emit._odd_columns`). A live
+    export with Photo URL dropped and Extra Note added leaves every such price out, named (`no_file`), and the rest goes.
+
+      One     one run named and nothing else to send. The row is in Riftbound, a game no run of the send files, so it is
+              written with the sent game's header. Refused `not_sendable`, naming the card and the next step.
+      Several no run named, so the file takes the canonical header. Both prices are counted and named in the refusal.
+      Rest    a run with a new copy beside two kept suggestions. The copy goes, both prices are left out on the receipt.
+
+    The same columns in another order files the row.
     """
     checks.note("")
-    checks.note("EMIT, COLUMNS — a kept suggestion's live row must carry the file's columns")
+    checks.note("EMIT, COLUMNS — a price with no file stays behind, named, and the rest goes")
     odd = [column for column in tcgcsv.CANONICAL_HEADER if column != "Photo URL"] + ["Extra Note"]
+    dunsparce = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
+    articuno = {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}
+    for label, runs_named, prices, count, names in (
+        ("one price, one run", True, [dunsparce], "1 new price cannot go", ("Dunsparce",)),
+        ("several prices, no run", False, [dunsparce, articuno], "2 new prices cannot go", ("Dunsparce", "Articuno")),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"emit: live columns differ, {label}"):
+                run_dir = _one_copy_live(checks, portal)
+                _seed_send_suggestions()
+                if runs_named:
+                    _live_product_line(run, portal, DUNSPARCE_SKU, RIFTBOUND_PRODUCT_LINE)
+                _live_columns(run, portal, odd)
+                before = (_postings(DUNSPARCE_SKU), _postings(ARTICUNO_SKU))
+                try:
+                    send_routes.do_send({"runs": [run_dir.name] if runs_named else [], "confirm": True, "prices": prices})
+                    code, said = "answered", ""
+                except pipeline_routes.PipelineRefusal as caught:
+                    code, said = caught.code, str(caught)
+                checks.equal(code, "not_sendable", f"{label}: with nothing else to send, the press is refused. Said: {said}")
+                checks.equal([part for part in (count, *names, "at TCGplayer") if part not in said], [],
+                             f"{label}: the count, each card and the next step are said. Said: {said}")
+                checks.equal(_rows(portal), {}, f"{label}: TCGplayer receives no row")
+                checks.equal((_postings(DUNSPARCE_SKU), _postings(ARTICUNO_SKU)), before,
+                             f"{label}: and no posting is written")
     with run_folder() as run, isolated_home(run), send_portal() as portal:
         _seed_sync()
-        with _case(checks, "emit: live columns differ from the file header"):
-            run_dir = _one_copy_live(checks, portal)
+        with _case(checks, "emit: live columns differ, the rest goes"):
+            _one_copy_live(checks, portal)
             _seed_send_suggestions()
-            _live_product_line(run, portal, DUNSPARCE_SKU, RIFTBOUND_PRODUCT_LINE)
+            second, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "reverse_holo")])
+            portal["live"] = _live_export_priced(
+                {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0},
+                {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "2.50"},
+            )
             _live_columns(run, portal, odd)
             try:
-                outcome = ("answered", send_routes.do_send({
-                    "runs": [run_dir.name],
-                    "confirm": True,
-                    "prices": [{"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}],
-                }))
+                sent = send_routes.do_send({"runs": [second.directory.name], "confirm": True,
+                                            "prices": [dunsparce, articuno]})["send"]
             except pipeline_routes.PipelineRefusal as caught:
-                outcome = ("refused", f"{caught.code}: {caught}")
-            checks.ok(outcome[0] == "refused", "the press is refused, not filed", f"answered: {outcome[1]!r:.200}")
-            if outcome[0] == "refused":
-                checks.ok(f"Dunsparce ({DUNSPARCE_SKU})" in outcome[1], "the refusal names Dunsparce by SKU",
-                          outcome[1])
-                checks.ok("Extra Note" in outcome[1] and "Photo URL" in outcome[1],
-                          "the refusal names both columns that differ", outcome[1])
-                checks.ok("Take its new price off this list, then try again." in outcome[1],
-                          "the refusal says the next step", outcome[1])
-            checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
-            checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
+                sent = {}
+                checks.ok(False, "the press with a new copy is answered", f"refused: {caught.code}: {caught}")
+            checks.equal(list(_rows(portal)), [DUNSPARCE_REVERSE_SKU], "the new copy alone goes to TCGplayer")
+            checks.equal((sent.get("copies"), sent.get("prices")), (1, 0), "the receipt counts one copy and no price")
+            checks.equal(
+                sorted((note["sku"], note["why"]) for note in sent.get("prices_left") or []),
+                sorted([(DUNSPARCE_SKU, "no_file"), (ARTICUNO_SKU, "no_file")]),
+                "and it names both prices it left out, as having no file",
+            )
     with run_folder() as run, isolated_home(run), send_portal() as portal:
         _seed_sync()
         with _case(checks, "emit: the same columns in another order files the row"):
@@ -1111,17 +1140,39 @@ def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
             run_dir = _one_copy_live(checks, portal)
             _seed_send_suggestions()
             _live_product_line(run, portal, DUNSPARCE_SKU, "Card Sleeves")
+            sleeves = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
             try:
-                send_routes.do_send({"runs": [run_dir.name], "confirm": True, "prices": [
-                    {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}]})
+                send_routes.do_send({"runs": [run_dir.name], "confirm": True, "prices": [sleeves]})
                 code, said = "answered", ""
             except pipeline_routes.PipelineRefusal as caught:
                 code, said = caught.code, str(caught)
-            checks.equal(code, "not_sendable", "a product line not filed is refused")
+            checks.equal(code, "not_sendable", "a product line not filed, with nothing else to send, is refused")
             checks.equal([part for part in (
-                f"Dunsparce ({DUNSPARCE_SKU})", "product line Banchi does not file (Card Sleeves)",
-                "Take its new price off this list, then try again.") if part not in said], [],
-                         f"the card, cause and next step are in the open. Said: {said}")
+                "1 new price cannot go", "Dunsparce", "Change it at TCGplayer.") if part not in said], [],
+                         f"the card and the next step are in the open. Said: {said}")
+            checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
+
+            seen = []
+            real = pipeline_routes._run_sync
+
+            def spy(*a):
+                out = real(*a)
+                seen.append(out)
+                [checks.ok(False, f"PROBE {n} {l}") for n, l in enumerate(out[1].split("\n")) if n > 5 and l.strip()]
+                return out
+
+            pipeline_routes._run_sync = spy
+            try:
+                sent = send_routes.do_send({"runs": [run_dir.name], "confirm": True, "prices": [
+                    sleeves, {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}]})["send"]
+            except pipeline_routes.PipelineRefusal as caught:
+                sent = {}
+                checks.ok(False, "the press with a price that has a file is answered", f"refused: {caught.code}: {caught}")
+            checks.equal(_rows(portal), {ARTICUNO_SKU: ("0", "24.00")}, "the price with a file goes alone")
+            checks.equal(
+                [(note["sku"], note["why"]) for note in sent.get("prices_left") or []], [(DUNSPARCE_SKU, "no_file")],
+                "and the receipt names the other as having no file",
+            )
 
 
 def check_send_empty_runs_without_prices_refused(checks: Checks) -> None:
