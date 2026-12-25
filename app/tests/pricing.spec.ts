@@ -11672,15 +11672,18 @@ for (const [what, code, data, title] of [
 }
 
 /* A REFUSAL THAT NAMES A CARD FOR ITS TICK drops this tab's own press on it, so its box shows what the store holds, also
- * when it was ticked in this visit. A card left out for a moved price (no `why`) keeps its tick. `send_unknown` says not
- * to send, so its note keeps the first sentence alone. */
+ * when it was ticked in this visit. A card left out for a moved price (no `why`) keeps its tick. Under `send_unknown` and
+ * `suggestion_past_cap` the cause still stands, so the note says who stayed out and why, and nothing about sending again. */
 const LEFT_IONO: LeftRow = { sku: '9000001', name: 'Iono', price: '11.00', now: null, why: 'unticked' }
-const WAS_TAKEN_OFF = 'Iono was left out. Its tick was taken off since you loaded this list. Check it in your list and send again.'
-for (const [what, code, data, title, keeps] of [
+const WAS_TAKEN_OFF = 'Iono was left out. Its tick was taken off since you loaded this list.'
+const SAVED_UNDER_CAUSE = 'Iono was left out. TCGplayer shows $12.41 now. Your saved price is $13.00, so its row has no tick box.'
+for (const [what, code, data, title, keeps, figure] of [
   ['another card past the limit', 'suggestion_past_cap', { refused: [], left_out: [LEFT_IONO] }, WAS_TAKEN_OFF, false],
+  ['a card with a saved price and no box, past the limit', 'suggestion_past_cap', { refused: [], left_out: [SAVED_IONO] }, SAVED_UNDER_CAUSE, false],
+  ['two cards with a saved price and no box, past the limit', 'suggestion_past_cap', { refused: [], left_out: [SAVED_IONO, { ...SAVED_IONO, ...SAVED_OTHER }] }, '2 cards were left out. Their rows have no tick box.', false, '$13.00, your saved price'],
   ['a refusal for the tick itself', 'suggestion_unticked', { changed: ['9000001'], no_tick: [] }, null, false],
-  ['a send TCGplayer did not confirm', 'send_unknown', { left_out: [LEFT_IONO] }, 'Iono was left out.', false],
-  ['a send of two TCGplayer did not confirm', 'send_unknown', { left_out: [LEFT_IONO, { ...LEFT_IONO, sku: '9000004', name: 'Roaring Moon ex' }] }, '2 cards were left out.', false],
+  ['a send TCGplayer did not confirm', 'send_unknown', { left_out: [LEFT_IONO] }, WAS_TAKEN_OFF, false],
+  ['a send of two TCGplayer did not confirm', 'send_unknown', { left_out: [LEFT_IONO, { ...LEFT_IONO, sku: '9000004', name: 'Roaring Moon ex' }] }, '2 cards were left out. Their ticks were taken off since you loaded this list.', false],
   ['a card left out for a moved price', 'suggestion_past_cap', { refused: [], left_out: [{ sku: '9000001', name: 'Iono', price: '11.00', now: null }] }, 'Iono was left out. It has no suggested price now.', true],
 ] as const) {
   test(`send suggestions: a refused press names the card left out and its box shows the store, after ${what}`, async ({ page }) => {
@@ -11695,6 +11698,11 @@ for (const [what, code, data, title, keeps] of [
     else await expect(page.locator(SUGGESTION_LINE).locator('.bn-notice-title'), 'the card left out is named under the refusal').toHaveText(title)
     if (keeps) await expect(box, 'a card with no tick reason keeps its tick').toBeChecked()
     else await expect(box, 'the box no longer shows a tick the store does not hold').not.toBeChecked()
+    if (figure !== undefined) {
+      await page.locator(SUGGESTION_LINE).getByRole('button', { name: 'Show 2 Cards' }).click()
+      const item = page.locator('ul.send-names > li', { hasText: 'Iono' })
+      await expect(item.locator('.send-figure'), 'the fold row shows the saved price alone, with no move to it').toHaveText(figure)
+    }
   })
 }
 
@@ -14426,6 +14434,42 @@ test('Take Back keeps the quantity and the listing price typed and not sent', as
   expect(sentBody(wire).quantities?.['8608859'], 'the card typed 0 sends no copy').toBe(0)
   expect((sentBody(wire).prices ?? []).find((one) => one.sku === '9000003')?.price, 'the typed price goes').toBe('3.10')
 })
+
+/* A CARD THE SEND LEFT OUT KEEPS ITS TYPED 0. The 0 was why it stayed out: cleared, the next press would add its copies and move its
+ * live ones. The second press names it no more, and its 0 outlives that one too. */
+for (const [what, names] of [['a card', ['Dunsparce']], ['two cards', ['Dunsparce', 'Paras']]] as const) {
+  test(`${what} with a typed 0, left out of a press that sends the rest, stays at 0 and out of the next presses`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const zeros = names.map((name, at) => ({ sku: `860845${9 - at}`, name }))
+    const leftOut = zeros.map((card) => ({ ...card, price: '12.41', now: null, why: 'saved_price', saved: '13.00', live: '12.41', adds: false }))
+    let presses = 0
+    const wire = await open(page, {
+      skus: [sku({ sku: '8608859', name: 'Articuno' }), ...zeros.map((card) => sku({ ...card, ...liveAt('12.41', 2) }))],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: Object.fromEntries(zeros.map((card) => [card.sku, '13.00'])) },
+      send: () => {
+        presses += 1
+        return { status: 200, body: { send: sendSummary(), console: '', moved: [], left_out: presses === 1 ? leftOut : [] } }
+      },
+    })
+    const asked = zeros.map((card) => page.getByLabel(ZERO_QTY(card.name)))
+    for (const field of asked) await field.fill('0')
+    const press = page.locator('.send-press')
+    await expect(press, 'control: at 0 the button counts the other card alone').toHaveAccessibleName('Send 1 SKU to TCGplayer')
+    for (const [at, when] of ['first', 'second', 'third'].entries()) {
+      const read = page.waitForResponse(/\/pipeline\/pricing/)
+      await press.click()
+      await expect.poll(() => sendPosts(wire).length).toBe(at + 1)
+      await (await read).finished()
+      await twoFrames(page)
+      const body = sentBody(wire, at) as SentMoves
+      expect(body.quantities, `the ${when} press holds each card at 0`).toEqual(Object.fromEntries(zeros.map((card) => [card.sku, 0])))
+      const posted = [...(body.moves ?? []), ...(body.prices ?? [])].map((row) => row.sku)
+      expect(posted, `the ${when} press posts no row and no move for them`).toEqual([])
+      for (const field of asked) await expect.soft(field, `after the ${when} press the field still says 0`).toHaveValue('0')
+      await expect.soft(press, `after the ${when} press the button does not count them`).toHaveAccessibleName('Send 1 SKU to TCGplayer')
+    }
+  })
+}
 
 /* A PRESS THAT SPENDS A TYPED PRICE DRAWS ITS BOX ANEW. A download writes the file and leaves the listing as it was. */
 test('after a download, a listing price box shows the price the next send would use', async ({ page }) => {
