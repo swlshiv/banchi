@@ -4960,7 +4960,8 @@ _MODEL_EVENTS = _MODEL_OLD_EVENTS + (
 #: A send that a check has seen, then up to three more events: `unhold` needs that many to be reached.
 _MODEL_SEEN = ("send", "check")
 _MODEL_SEEN_STEPS = len(_MODEL_SEEN) + 3
-#: (label, copies captured, events) for each fault that the random hunt found.
+#: (label, copies captured, events) for each fault that the random hunt found. The walk plays no
+#: `reopen` and no `fill`, so only a row does.
 _MODEL_ROWS = (
     (
         "a hand sale after Already Shipped is not that line's card", 2,
@@ -4986,6 +4987,45 @@ _MODEL_ROWS = (
         "a settled take-off frees its copy after the first send's copy has sold", 2,
         ("send one", "read", "mark", "send", "read", "take off", "check"),
     ),
+    (
+        "a check holds a removed copy again after a take-off emptied the claim", 3,
+        ("list outside", "send one", "check", "remove", "take off", "check", "send", "unhold"),
+    ),
+    (
+        "Unhold takes the held copy off what the claim held before a later send", 2,
+        ("send", "capture", "check", "remove", "check", "send", "mark", "mark", "unhold"),
+    ),
+    (
+        "Take Back of the newest send frees a copy when a take-off used its figure", 3,
+        ("send one", "send one", "send", "lost", "take off", "check", "take back", "read"),
+    ),
+    (
+        "a second take-off comes off the newest send that still counts a copy", 3,
+        ("send one", "send one", "send", "lost", "take off", "check", "take off", "check"),
+    ),
+    # A NAMED LOW HOLD, and the press that ends it: a canceled order's copy that a check holds can stay
+    # counted through the next send, until Take Back.
+    (
+        "Take Back ends the low offer after a canceled order's copy was held", 3,
+        ("send", "lost", "check", "order two", "close", "check", "send one", "check", "take back", "read"),
+    ),
+    # No press ends this one: Unhold has run and no receipt offers Take Back.
+    (
+        "a canceled order's held copy comes free again after Unhold", 2,
+        ("send", "check", "order two", "close", "check", "send one", "check", "unhold", "read"),
+    ),
+    (
+        "a line reopened after a hand sale is not offered before the next reading", 2,
+        ("list outside", "order", "close", "mark", "reopen"),
+    ),
+    (
+        "a line reopened after Take Back is bought, though the live figure never changed", 3,
+        ("list outside", "send one", "order", "check", "close", "take back", "reopen", "read"),
+    ),
+    (
+        "an order with no readable time, filled by hand, never lets the sent copy be offered again", 2,
+        ("list outside", "order, no time", "send", "read", "mark", "fill"),
+    ),
 )
 #: Past every date a store holds, and never the real clock.
 _MODEL_START = datetime(2030, 1, 1, 0, 17, tzinfo=timezone.utc)
@@ -4997,6 +5037,8 @@ class _ModelOrder:
         self.number, self.placed_at, self.quantity, self.status = number, placed_at, quantity, _MODEL_OPEN
         self.owed = quantity  # copies bought whose card is still in the box
         self.marked = 0  # of them, those a hand mark took out
+        self.filled = 0  # of `marked`, those recorded on the line
+        self.stood, self.reason = 0, None  # what a stand-down took off `owed`, and why
 
 
 class _ModelShelf:
@@ -5221,7 +5263,7 @@ class _ModelShelf:
             unshipped[0].status = _MODEL_SHIPPED
             self._ingest(unshipped[0])
         elif event == "pull":
-            if not owing:
+            if not owing or not self.boxed():
                 return False
             order, key = owing[0], self.boxed()[0]
             self.ledger.record_pull(
@@ -5249,15 +5291,33 @@ class _ModelShelf:
                 master.BURIED, key, state=card.state, state_at=card.state_at, capture_id=card.capture_id, sku=card.sku
             )
             del self.inventory.cards[key]
+        elif event == "fill":  # the card marked sold for a line is recorded on it (sold separately)
+            unrecorded = [order for order in self.orders if order.marked > order.filled and not order.stood]
+            if not unrecorded:
+                return False
+            order = unrecorded[0]
+            self.ledger.record_fill(
+                order_store.order_key("TCGplayer", order.number), _MODEL_SKU, 1, order_store.FILL_SOLD_SEPARATELY
+            )
+            order.filled += 1
+        elif event == "reopen":  # the way back from a stand-down: the line owes its copies again
+            stood = [order for order in self.orders if order.stood]
+            if not stood:
+                return False
+            order = stood[0]
+            self.ledger.reopen_line(order_store.order_key("TCGplayer", order.number), _MODEL_SKU)
+            if order.reason == order_store.CLOSE_NOT_SHIPPING:
+                self.canceled = max(0, self.canceled - order.stood)
+            order.owed, order.stood = order.stood, 0
         else:  # "close" (Cancelled or Refunded) and "already shipped": the line is stood down
             if not owing:
                 return False
             order = owing[0]
-            reason = order_store.CLOSE_NOT_SHIPPING if event == "close" else order_store.CLOSE_SHIPPED_ELSEWHERE
-            self.ledger.close_line(order_store.order_key("TCGplayer", order.number), _MODEL_SKU, reason)
+            order.reason = order_store.CLOSE_NOT_SHIPPING if event == "close" else order_store.CLOSE_SHIPPED_ELSEWHERE
+            self.ledger.close_line(order_store.order_key("TCGplayer", order.number), _MODEL_SKU, order.reason)
             if event == "close":
                 self.canceled += order.owed
-            order.owed = 0
+            order.stood, order.owed = order.owed, 0
         return True
 
 
