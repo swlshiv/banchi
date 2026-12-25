@@ -655,7 +655,7 @@ async function pressOnePrice(page: Page): Promise<void> {
 
 /* THE DIGEST AN APPLY THAT WROTE NOTHING CARRIES. `do_markdown_apply` answers the corpus digest on every apply, but `wrote` is false when no
    import file was written, so that digest is not one this screen wrote. The re-read after the apply is failed here: a re-read that lands takes its
-   own digest over the answer, which would hide the adoption. The next save must still name the digest the screen read. */
+   own digest over the answer, which would hide the adoption. The next save must still name the digest the screen holds: its own save's receipt, `rev-2`. */
 /** Presses one price, lets the apply's answer and its re-read settle, then saves a new price. Returns the digest that save names.
  *  The re-read fails unless `reread` says how it answers. */
 async function digestOfSaveAfterApply(
@@ -688,12 +688,12 @@ test('reread follow-on: a markdown apply that answers wrote false does not take 
     stamp: STAMP,
     revision: 'rev-moved',
   })
-  expect(digest, 'the next save names the digest the screen read, not the one an apply that wrote nothing carried').toBe('rev-1')
+  expect(digest, 'the next save names the digest the screen holds, not the one an apply that wrote nothing carried').toBe('rev-2')
 })
 
-/* THE CONTROL: the same press, with an answer that carries no digest. The screen keeps the one it read, so this passes on the old code, and the
+/* THE CONTROL: the same press, with an answer that carries no digest. The screen keeps the one it holds, so this passes on the old code, and the
    red above differs from it by the digest the answer carries and nothing else. */
-test('reread follow-on control: a markdown apply that answers wrote false with no digest keeps the digest the screen read', async ({ page }) => {
+test('reread follow-on control: a markdown apply that answers wrote false with no digest keeps the digest the screen holds', async ({ page }) => {
   const digest = await digestOfSaveAfterApply(page, {
     ok: true,
     exit_code: 0,
@@ -701,7 +701,7 @@ test('reread follow-on control: a markdown apply that answers wrote false with n
     console: 'DRY RUN — nothing written.',
     stamp: STAMP,
   })
-  expect(digest, 'with no digest in the answer, the next save names the digest the screen read').toBe('rev-1')
+  expect(digest, 'with no digest in the answer, the next save names the digest the screen holds').toBe('rev-2')
 })
 
 /* THE RE-READ'S KIND WHEN THE RE-READ LANDS. An apply that wrote nothing owes an `other` re-read, so a re-read that answers takes no digest either.
@@ -712,7 +712,7 @@ test('reread follow-on: a markdown apply that answers wrote false takes no diges
     { ok: true, exit_code: 0, wrote: false, console: 'DRY RUN — nothing written.', stamp: STAMP, revision: 'rev-moved' },
     { corpusRevisionAfterApply: 'rev-moved' },
   )
-  expect(digest, 'the next save names the digest the screen read; a re-read that lands after an apply that wrote nothing takes no digest').toBe('rev-1')
+  expect(digest, 'the next save names the digest the screen holds; a re-read that lands after an apply that wrote nothing takes no digest').toBe('rev-2')
 })
 
 test('reread follow-on: a write of the file that the server fails with a 5xx re-reads the saved prices', async ({ page }) => {
