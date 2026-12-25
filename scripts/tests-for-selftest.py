@@ -31,7 +31,7 @@ THE REACH RULES DECIDED HERE (the builder implements them; each rule has a case 
   `import`, or `t7_store_and_seams.<group>`).
 - A browser spec reaches what the spec map gives it, what it reads as text, and itself. A shared surface reaches
   every spec. A `SCOPE` path outside `app/` reaches the specs that read it, or every spec when none does. An
-  `app/` file the map does not hold reaches no spec.
+  `app/` file the spec map does not hold reaches every spec, as `classify_specs` answers for it.
 - A script self-test reaches what it imports, runs or names by a literal, and itself.
 - A file a group reaches only inside a check body selects that group alone, plus `t7_store_and_seams.py`.
 - A `tN_*.py` module with no top-level `run` is not a suite. `t7_box_map.py` is one: its checks run inside
@@ -245,10 +245,12 @@ def does_not_parse(text: str) -> bool:
     return False
 
 
-def load_guard_scope():
-    """scripts/guard-scope.py, loaded for its `derive_subjects`. No bytecode is written beside it."""
-    spec = importlib.util.spec_from_file_location("_guard_scope_for_selftest", ROOT / "scripts" / "guard-scope.py")
+def load_scope_script(filename: str):
+    """One of the two scope scripts, loaded to read what it holds. No bytecode is written beside it."""
+    alias = "_" + filename[:-3].replace("-", "_") + "_for_selftest"
+    spec = importlib.util.spec_from_file_location(alias, ROOT / "scripts" / filename)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[alias] = module
     was = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
@@ -1023,14 +1025,15 @@ def browser_tree(run: Path) -> Path:
 
 @case
 def screen_file_and_its_css_reach_the_spec_that_names_its_route() -> None:
-    """A screen and its stylesheet reach the spec that names the route. app/src/stray.ts, which no screen imports,
-    reaches no spec."""
+    """A screen and its stylesheet reach the spec that names the route alone. app/src/stray.ts, which no screen
+    imports, is unmapped, so it reaches every spec. docs/later.txt, outside app/ and read by nothing, reaches none."""
     CURRENT[0] = "screen_file_and_its_css_reach_the_spec_that_names_its_route"
     tree = browser_tree(_current_run())
     if not require_selector():
         return
     for rel, want in (("app/src/Orders.tsx", [_ORDERS_SPEC]), ("app/src/Orders.css", [_ORDERS_SPEC]),
-                      ("app/src/Home.tsx", [_HOME_SPEC]), ("app/src/stray.ts", [])):
+                      ("app/src/Home.tsx", [_HOME_SPEC]),
+                      ("app/src/stray.ts", [_HOME_SPEC, _ORDERS_SPEC]), ("docs/later.txt", [])):
         select_expect(rel, [rel], tree, want)
 
 
@@ -1065,6 +1068,31 @@ def file_a_spec_reads_and_a_scope_path_reach_specs() -> None:
     for rel, want in (("docs/words.json", [_ORDERS_SPEC]), ("scripts/kit-adoption.mjs", [_ORDERS_SPEC]),
                       ("scripts/machine-words.json", [_HOME_SPEC, _ORDERS_SPEC])):
         select_expect(rel, [rel], tree, want)
+
+
+@case
+def real_unmapped_app_file_reaches_every_spec() -> None:
+    """Three real `app/` files a spec loads and the spec map does not hold: the filters harness page, a worker and a
+    stylesheet. Each prints every spec. A gated spec is left out of the demand: it needs its own closure."""
+    CURRENT[0] = "real_unmapped_app_file_reaches_every_spec"
+    bs = load_scope_script("browser-scope.py")
+    every = set(bs.all_specs()) - set(bs.GATED_SPECS)
+    unmapped = ("app/tests/filters/harness.tsx", "app/src/encode-worker.ts", "app/src/fonts.css")
+    mapped = bs.build_reverse_map()
+    scope = [
+        expect("app/tests/filters.spec.ts" in every, "scope: app/tests/filters.spec.ts is not an ungated spec"),
+        expect(all((ROOT / rel).is_file() for rel in unmapped), "scope: an unmapped file of this case left the tree"),
+        expect(not [rel for rel in unmapped if rel in mapped or bs.is_shared_surface(rel)],
+               "scope: the spec map now holds a file of this case, so it proves nothing"),
+    ]
+    if not all(scope) or not require_selector():
+        return
+    for rel in unmapped:
+        code, lines, err = run_selector([rel], ROOT)
+        if not expect(code == 0, f"{rel}: the selector exited {code}, expected 0 ({err.strip()[-200:]})"):
+            continue
+        missing = sorted(every - set(lines))
+        expect(not missing, f"{rel}: {len(missing)} of {len(every)} specs are not printed, such as {missing[:2]}")
 
 
 # --------------------------------------------------------------------------------- script self-tests
@@ -1151,6 +1179,21 @@ def docs_audit_selftest_reaches_what_it_imports_runs_or_names() -> None:
     if not require_selector():
         return
     expect_selftest(tree, _AUDIT_TEST, ("pipeline/audit_leaf.py", "scripts/gamma_tool.py", "docs/gamma.md"))
+
+
+@case
+def real_eslint_config_reaches_the_selftest_that_runs_it() -> None:
+    """scripts/hand-search-selftest.py shells out to eslint and names app/eslint.config.js as its real subject."""
+    CURRENT[0] = "real_eslint_config_reaches_the_selftest_that_runs_it"
+    test, rel = "scripts/hand-search-selftest.py", "app/eslint.config.js"
+    scope = [expect((ROOT / rel).is_file(), f"scope: {rel} left the tree"),
+             expect((ROOT / test).is_file() and rel in (ROOT / test).read_text(encoding="utf-8"),
+                    f"scope: {test} no longer names {rel}")]
+    if not all(scope) or not require_selector():
+        return
+    code, lines, err = run_selector([rel], ROOT)
+    if expect(code == 0, f"{rel}: the selector exited {code}, expected 0 ({err.strip()[-200:]})"):
+        expect(test in lines, f"{rel}: {test} is not printed")
 
 
 @case
@@ -1479,7 +1522,7 @@ def derived_subjects_keep_the_subscript_widening() -> None:
                         "scope: price-refresh-daily.py no longer imports launchagent, so launchagent.py is not a subject"))
     if not all(scope):
         return
-    gs = load_guard_scope()
+    gs = load_scope_script("guard-scope.py")
     for rel, subjects in want.items():
         got = set(gs.derive_subjects(ROOT / rel))
         missing = sorted(set(subjects) - got)
