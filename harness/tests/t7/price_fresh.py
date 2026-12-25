@@ -1396,11 +1396,20 @@ def check_refused_refresh_sends_nothing(checks: Checks) -> None:
             if saved is not None:
                 os.environ["TCGPLAYER_STORE_COOKIE"] = saved
         code, text = _refused(outcome)
-        checks.equal(code, "prices_stale", "2a. with no cookie the refresh cannot run: the send refuses with `prices_stale`")
+        checks.equal(code, "tcg_cookie_missing", "2a. with no cookie the refresh cannot run: the send keeps the sign-in's own code")
         checks.ok(text.startswith("Nothing was sent"), "2a. the refusal opens `Nothing was sent`", text[:300])
         checks.equal(len(calls), 1, "2a. the refresh was asked once")
         checks.equal(_pushed(portal), [], "2a. and no pricing upload reached TCGplayer")
         checks.equal(_receipt_dirs(), [], "2a. and no receipt was written")
+
+        portal["signed_out"] = True
+        outcome = _send_now(run)
+        portal["signed_out"] = False
+        code, text = _refused(outcome)
+        checks.equal(code, "tcg_session_expired", "2c. an expired sign-in stops the refresh: the send keeps the sign-in's own code")
+        checks.ok(text.startswith("Nothing was sent"), "2c. the refusal opens `Nothing was sent`", text[:300])
+        checks.equal(_pushed(portal), [], "2c. and no pricing upload reached TCGplayer")
+        checks.equal(_receipt_dirs(), [], "2c. and no receipt was written")
 
         with pricerefresh.refresh_lock() as held:
             checks.ok(held, "2b. the probe holds the refresh lock, as another process would")

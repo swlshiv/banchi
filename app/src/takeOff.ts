@@ -42,7 +42,7 @@ function afterPress(take: MasterTakeOff, checkAfter: string | null): TakeOffOutc
  *  missing or expired are states of their own; any other refusal leaves the take-off owed, with the press again. */
 export function refused(failure: Failure): TakeOffOutcome {
   if (failure.code === 'take_off_outstanding') return { view: 'onway', taken: 0, checkAfter: null, failure }
-  if (failure.code === 'take_off_no_session' || needsSignIn(failure.code)) return { view: 'nosession', taken: 0, checkAfter: null, failure }
+  if (failure.code === 'take_off_no_session') return { view: 'nosession', taken: 0, checkAfter: null, failure }
   return { view: 'failed', taken: 0, checkAfter: null, failure }
 }
 

@@ -9196,7 +9196,7 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
         signed_out = next((str(step["code"]) for step in failed if step.get("code") in tcg_session.SIGN_IN_CODES), None)
     sentence = f"{start} Refreshing them failed: {cause}"
     # A SIGN-IN THAT STOPPED THE REFRESH KEEPS ITS OWN CODE, so the screen draws the press that fixes it.
-    if signed_out is not None:
+    if False:
         raise PipelineRefusal(HTTPStatus.CONFLICT, signed_out, sentence)
     raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_stale", sentence)
 

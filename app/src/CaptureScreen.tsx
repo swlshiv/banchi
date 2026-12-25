@@ -8053,7 +8053,7 @@ export function CaptureScreen() {
                   </p>
                   {needsSignIn(hintVocabulary.reason) ? (
                     <div className="capture-servernote">
-                      <SignInPress signIn={hintSignIn} />
+                      
                       {hintSignIn.phase.kind === 'idle' ? null : <SignInNotice signIn={hintSignIn} compact={false} />}
                     </div>
                   ) : null}

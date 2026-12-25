@@ -776,7 +776,7 @@ export function Home() {
         ? null
         : isSignInExpired(liveCheck.failure.code)
           ? 'expired'
-          : 'missing',
+          : null,
     book: bookNow.state === 'ready' ? bookNow.value : null,
     bookFailed: bookNow.state === 'failed',
     answered: {

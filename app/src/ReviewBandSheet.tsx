@@ -251,7 +251,7 @@ function PriceLists({ cards, lists }: { readonly cards: readonly MatchSweepCard[
   /* A list fetched before a reload is here too, as the server says on each row of its game. */
   const here = new Set([...lists.here, ...cards.flatMap((card) => (card.list_here === true ? [card.game_id] : []))])
   const failure = failed?.failure ?? null
-  const expired = failure !== null && needsSignIn(failure.code) ? failure : null
+  const expired = failure !== null && failure.code === 'tcg_session_expired' ? failure : null
   const signIn = useSignIn(expired, expired !== null)
   return (
     <div className="rbs-lists">

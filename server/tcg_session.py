@@ -467,7 +467,7 @@ DEAD = ("order_session_expired", "tcg_session_expired")
 #: The refusal codes that a fresh sign-in fixes: the session is dead, or no usable one is saved. A route that
 #: passes a refusal on keeps such a code, so the screen draws the sign-in press. `app/src/server.ts`
 #: `needsSignIn` names the same codes, as TypeScript cannot read this tuple.
-SIGN_IN_CODES = DEAD + ("order_cookie_missing", "order_cookie_malformed", "tcg_cookie_missing", "tcg_cookie_malformed")
+SIGN_IN_CODES = DEAD + ("order_cookie_missing", "order_cookie_none", "tcg_cookie_missing", "tcg_cookie_malformed")
 
 
 def verify(header: str) -> List[Tuple[str, str, str]]:

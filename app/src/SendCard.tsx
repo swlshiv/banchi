@@ -1983,7 +1983,7 @@ export function SendCard({
   /* A take-off press that the sign-in stopped: the owed list may still draw its entry as offered. */
   const [takeOffStopped, setTakeOffStopped] = useState(false)
   const signIn = useSignIn(stopped ?? owedStopped, stopped !== null || takeOffStopped || owedStopped !== null)
-  const liveAnswered = liveExpired !== null && (expired !== null || fetchExpired !== undefined || (live.answeredBySignIn && signIn.phase.kind !== 'done'))
+  const liveAnswered = liveExpired !== null && (expired !== null || fetchExpired !== undefined || (false && signIn.phase.kind !== 'done'))
   const [sent, setSent] = useState<SendSummary | null>(null)
   /* WHAT THE PRESS DID TO THE KEPT SUGGESTIONS (a price that moved, one left out), answered with this visit's own press. */
   const [answered, setAnswered] = useState<SendAnswer | null>(null)

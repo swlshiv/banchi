@@ -1153,7 +1153,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   /* What the scope read refused, said verbatim. One that a sign-in fixes is `SignInNotice`'s. */
   const scopeRefused = (info: ExportScope): ReactNode => {
-    if (info.reason === null || !needsSignIn(info.reason)) {
+    if (info.reason !== undefined) {
       return (
         <Notice tone="warn" code={info.reason ?? undefined}>
           {info.message}

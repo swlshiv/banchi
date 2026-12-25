@@ -342,6 +342,8 @@ async function open(
     sends?: (wire: Wire[]) => unknown
     /** What `POST /pipeline/live-check` answers. Default: ran, nothing to confirm. */
     liveCheck?: (body: Record<string, unknown>) => unknown
+    /** Answers `POST /pipeline/live-check` with this refusal instead of `liveCheck`. */
+    liveCheckRefusal?: { code: string; message: string }
     /** The live listings the one list carries (`PricingWorklist.live`), or a function of the wire so far,
      *  so a case can answer differently once a send has gone. Absent: the key is left off. */
     live?: LiveListing[] | ((wire: Wire[]) => LiveListing[])
@@ -445,8 +447,9 @@ async function open(
   await page.route(/\/pipeline\/live-check$/, async (route) => {
     const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>
     wire.push({ method: 'POST', path: '/pipeline/live-check', body })
-    const answer = (options.liveCheck ?? (() => ({ ran: true, checked: [] })))(body)
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
+    const refused = options.liveCheckRefusal
+    const answer = refused === undefined ? (options.liveCheck ?? (() => ({ ran: true, checked: [] })))(body) : { error: refused }
+    await route.fulfill({ status: refused === undefined ? 200 : 502, contentType: 'application/json', body: JSON.stringify(answer) })
   })
 
   /* THE MASTER-SET TAKE-OFFS STILL OWED (`docs/specs/master-set.md`, section 5): the send card's list, and each entry's own
@@ -12214,9 +12217,11 @@ test('reread follow-on control: a not-signed-in answer the press re-read still l
     message: 'a take-off the server refuses for no sign-in is followed by a read of the owed take-offs: no GET /pipeline/sends/owed reached the server after it',
   }).toBe(true)
   await expect(page.getByText(AS_OF), 'the header is read again once the owed list has been read').not.toHaveText(headerBefore ?? '')
-  await expect(page.locator(OWED_SHOWN), 'the press re-read still lists Thievul, so the sign-in answer stays on the line').toContainText(
-    'TCGplayer is not signed in, so Thievul stays listed.',
-  )
+  /* THE LINE DRAWS ITS SENTENCE AND THE SIGN-IN PRESS, both shown, so the sentence is narrowed to by its text. */
+  await expect(
+    page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' }),
+    'the press re-read still lists Thievul, so the sign-in answer stays on the line',
+  ).toContainText('TCGplayer is not signed in, so Thievul stays listed.')
 })
 
 test('reread follow-on: a not-signed-in answer does not outlive a later owed read that draws the entry as offered', async ({ page }) => {
@@ -12237,9 +12242,11 @@ test('reread follow-on: a not-signed-in answer does not outlive a later owed rea
     message: 'a take-off the server refuses for no sign-in is followed by a read of the owed take-offs: no GET /pipeline/sends/owed reached the server after it',
   }).toBe(true)
   await expect(page.getByText(AS_OF), 'the header is read again once the owed list has been read').not.toHaveText(headerBefore ?? '')
-  await expect(page.locator(OWED_SHOWN), 'the press re-read still lists Thievul, so the sign-in answer stays on the line').toContainText(
-    'TCGplayer is not signed in, so Thievul stays listed.',
-  )
+  /* THE LINE DRAWS ITS SENTENCE AND THE SIGN-IN PRESS, both shown, so the sentence is narrowed to by its text. */
+  await expect(
+    page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' }),
+    'the press re-read still lists Thievul, so the sign-in answer stays on the line',
+  ).toContainText('TCGplayer is not signed in, so Thievul stays listed.')
   const before = owedReadsSincePress(sent)
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   await expect.poll(() => owedReadsSincePress(sent), { message: 'a Refresh is followed by a read of the owed take-offs' }).toBeGreaterThan(before)
@@ -12253,6 +12260,43 @@ test('reread follow-on: a not-signed-in answer does not outlive a later owed rea
     page.locator(OWED_SHOWN).filter({ hasText: 'not signed in' }),
     'the sign-in answer must be gone once a later read lists Thievul as offered',
   ).toHaveCount(0)
+})
+
+/* A TAKE-OFF PRESS AN EXPIRED SIGN-IN STOPPED: `_fetch_live` answers `tcg_session_expired`, and the owed read still offers the entry. */
+const EXPIRED_TAKE_OFF = { status: 502, body: { error: { code: 'tcg_session_expired', message: 'Banchi could not read what is live at TCGplayer, so nothing was taken off.' } } }
+for (const [how, owed] of [
+  ['the only card', [THIEVUL]],
+  ['one of two cards', [THIEVUL, PIKACHU]],
+] as const) {
+  test(`a take-off of ${how} refused for an expired sign-in offers the sign-in press`, async ({ page }) => {
+    await open(page, { takeOffsOwed: [...owed], takeOff: () => EXPIRED_TAKE_OFF })
+    const line = page.locator('.send-owed')
+    if (owed.length === 1) await line.getByRole('button', { name: /take it off tcgplayer/i }).click()
+    else {
+      await line.getByRole('button', { name: /^Show 2 Cards$/ }).click()
+      await line.locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' }).click()
+    }
+    await expect(page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' }), 'the line says the sign-in is why').toHaveCount(1)
+    await expect(line.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'and offers the sign-in press').toBeVisible()
+  })
+}
+
+/* THE CARD AND THE PRICES AS OF BLOCK EACH DRAW A SIGN-IN PRESS. A save at one answers the live read the other shows. */
+test('a live refresh the sign-in stopped is not said as expired after a save at the Prices As Of press', async ({ page }) => {
+  const message = 'TCGplayer sent the download to its sign-in page, so the saved session has expired.'
+  const note = refreshNote(CATALOG_AT(), { ok: false, code: 'tcg_session_expired', message })
+  const listings = { at: CATALOG_AT(), ok: false, code: 'tcg_session_expired', message }
+  await open(page, {
+    refresh: refreshState('failed', { note: { ...note, steps: { ...note.steps, listings } } }),
+    liveCheckRefusal: { code: 'tcg_session_expired', message },
+  })
+  const saves = await stubSignIn(page)
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  const card = page.locator('.send-failure')
+  await expect(card, 'control: the send card says the sign-in stopped the live read').toContainText('could not read what is live')
+  await page.locator('.pricesasof').getByRole('button', { name: SIGN_IN_PRESS }).click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(card, 'the send card no longer says the sign-in has expired').toHaveCount(0)
 })
 
 test('reread follow-on: an on-its-way answer does not outlive a later owed read that draws the entry as failed', async ({ page }) => {

@@ -1407,8 +1407,13 @@ for (const [what, live, captured] of [['a run that is reading', true, 0], ['card
 }
 
 /* THE CHECK HOME RUNS BY ITSELF (D273). `server/send_routes.py` `_fetch_live` keeps the dead sign-in's own code. */
-for (const expired of [false, true]) {
-  test(`a live check ${expired ? 'an expired sign-in stopped is named on Home' : 'that ran leaves Home silent about the sign-in'}`, async ({ page }) => {
+const HOME_CHECKS = [
+  ['that ran leaves Home silent about the sign-in', null],
+  ['an expired sign-in stopped is named on Home', { code: 'tcg_session_expired', says: /sign[- ]?in[^.]*expired|expired[^.]*sign[- ]?in/i }],
+  ['stopped with no saved sign-in is named on Home', { code: 'tcg_cookie_missing', says: /no TCGplayer sign-in is saved/i }],
+] as const
+for (const [what, stopped] of HOME_CHECKS) {
+  test(`a live check ${what}`, async ({ page }) => {
     let checks = 0
     await page.route(/\/orders$/, (route) => json(route, emptyOrders))
     await page.route(/\/status$/, (route) => json(route, statusWith(0)))
@@ -1417,20 +1422,19 @@ for (const expired of [false, true]) {
     )
     await page.route(/\/pipeline\/live-check$/, (route) => {
       checks += 1
-      if (!expired) return json(route, { ran: true, checked: [] })
-      const message =
-        "Banchi could not read what is live at TCGplayer, so nothing was checked. TCGplayer sent the download to its sign-in page, so the saved session has expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was written."
-      return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: 'tcg_session_expired', message } }) })
+      if (stopped === null) return json(route, { ran: true, checked: [] })
+      const message = 'Banchi could not read what is live at TCGplayer, so nothing was checked.'
+      return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: stopped.code, message } }) })
     })
     await page.goto('/#/')
     await expect.poll(() => checks, { message: 'control: the check ran' }).toBe(1)
     const standing = page.locator('.home-standing')
     await expect(standing.locator('.home-standing-say'), 'control: the standing line is drawn').toContainText(/\w/)
-    if (!expired) {
+    if (stopped === null) {
       await expect(standing).not.toContainText(/sign[- ]?in/i)
       return
     }
-    await expect(standing, 'Home names the expired sign-in').toContainText(/sign[- ]?in[^.]*expired|expired[^.]*sign[- ]?in/i)
+    await expect(standing, 'Home names what is wrong with the sign-in').toContainText(stopped.says)
     /* The way to the press: the line itself leads to Pricing, or the press is on Home. */
     const way = page.locator('.home-standing a[href="#/pricing"]').or(page.locator('main.home').getByRole('button', { name: SIGN_IN_PRESS }))
     await expect(way.first(), 'and there is a way to fix it').toBeVisible()

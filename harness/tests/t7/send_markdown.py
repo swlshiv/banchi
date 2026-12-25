@@ -1776,6 +1776,34 @@ def check_live_refresh_expired_sign_in(checks: Checks) -> None:
         )
 
 
+def check_live_read_no_saved_sign_in(checks: Checks) -> None:
+    """With no usable saved sign-in, a send and a live refresh keep the sign-in's own `tcg_cookie_*`
+    code, so the screen draws the press. Neither writes to TCGplayer."""
+    checks.note("")
+    checks.note("LIVE READ — a missing or malformed sign-in is named, on a send and on a refresh")
+
+    cards = [(3, i, "Articuno", "161", None) for i in (1, 2, 3)]
+    cards.append((3, 4, "Dunsparce", "120", "normal"))
+
+    for cookie, code in ((None, "tcg_cookie_missing"), ("not-a-cookie", "tcg_cookie_malformed")):
+        with send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, cards)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
+            saved = os.environ.pop("TCGPLAYER_STORE_COOKIE", None)
+            if cookie is not None:
+                os.environ["TCGPLAYER_STORE_COOKIE"] = cookie
+            try:
+                sent = _route_refusal(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+                checked = _route_refusal(lambda: send_routes.do_live_check({"force": True}))
+            finally:
+                os.environ.pop("TCGPLAYER_STORE_COOKIE", None)
+                if saved is not None:
+                    os.environ["TCGPLAYER_STORE_COOKIE"] = saved
+            checks.equal(sent, code, f"A SEND with that sign-in answers `{code}`")
+            checks.equal(checked, code, f"A LIVE REFRESH with that sign-in answers `{code}`")
+            checks.equal([name for kind, name in portal["calls"] if kind == "POST"], [], f"and neither writes to TCGplayer (`{code}`)")
+
+
 def check_send_hold_takes_off(checks: Checks) -> None:
     """The press takes a held SKU's live copies off: one negative row, sized by the press's own
     fresh live read, and the store changes only when the live check confirms.
@@ -11701,6 +11729,7 @@ CHECKS = (
     check_send_guard,
     check_send_press,
     check_live_refresh_expired_sign_in,
+    check_live_read_no_saved_sign_in,
     check_send_hold_takes_off,
     check_send_take_outstanding,
     check_master_take_off,

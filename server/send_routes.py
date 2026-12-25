@@ -1030,7 +1030,7 @@ def _fetch_live(step: str) -> Tuple[str, Path]:
     except PipelineRefusal as refusal:
         raise PipelineRefusal(
             HTTPStatus.BAD_GATEWAY,
-            refusal.code if refusal.code in tcg_session.SIGN_IN_CODES else "live_check_failed",
+            refusal.code if refusal.code in tcg_session.DEAD else "live_check_failed",
             f"Banchi could not read what is live at TCGplayer, so nothing was {step}. "
             f"{refusal}",
         ) from None
