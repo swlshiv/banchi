@@ -2,7 +2,8 @@
 // Governs: D316, D19, D313
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { pageBuiltFrom, pageLoads, sealEveryTest, serverNames } from './shell'
+import { offerKeptUp, openScreen, pageBuiltFrom, pageLoads, sealEveryTest } from './shell'
+import { afterPaint } from './motionSettled'
 import { setViewport } from './phoneSwitch'
 import type { Page } from '@playwright/test'
 import { CARD, armMotion, cardLanded, control, crossLens, failedSave, fakeBluetooth, injectScene, slowCapture, throttleCpu, writes } from './dispenserRig'
@@ -72,10 +73,11 @@ async function stubWire(page: Page): Promise<void> {
 }
 
 /** Camera picked, optionally a box picked, motion armed, scene injected, dispenser connected. */
-async function ready(page: Page, withBox: boolean, manual = false): Promise<void> {
+async function ready(page: Page, withBox: boolean, manual = false, before?: () => Promise<void>): Promise<void> {
   await throttleCpu(page)
   await fakeBluetooth(page)
   await stubWire(page)
+  await before?.()
   await page.goto('/#/capture')
   await expect(page.getByLabel('Rig')).toBeVisible()
   await page.keyboard.press('v')
@@ -264,8 +266,8 @@ const unsaved = (page: Page) => page.locator('.capture-unsaved')
 const captureButton = (page: Page) => page.getByRole('button', { name: 'Capture', exact: true })
 
 /** Card 1's save fails twice, so card 2 is held behind it, and the dealer has stopped. */
-async function held(page: Page, failIf: (post: number) => boolean, setup?: () => Promise<void>) {
-  await ready(page, true)
+async function held(page: Page, failIf: (post: number) => boolean, setup?: () => Promise<void>, before?: () => Promise<void>) {
+  await ready(page, true, false, before)
   await setup?.()
   const wire = await slowCapture(page, slowThenQuick, failIf)
   await twoCards(page, wire)
@@ -311,25 +313,35 @@ test('under a stop with no banner the viewfinder counts the card that passed, an
   await expect(warn, 'the card set aside came back with the retry').toHaveCount(0)
 })
 
-/** The server starts serving a newer build; Reload is pressed once it is offered, and any question is refused. */
-async function pressReloadOfNewerBuild(page: Page): Promise<void> {
-  const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, { cards: 0, next_index: { '5': 1 } })
-  const reload = page.getByRole('button', { name: 'Reload', exact: true })
-  await expect(async () => {
-    await poll()
-    await expect(reload, 'the server serves a newer build and the page never says so').toBeVisible({ timeout: 500 })
-  }).toPass({ timeout: 10_000 })
-  page.on('dialog', (dialog) => void dialog.dismiss())
-  await reload.click()
-  await poll() // an answered read after the press: a reload would have asked for the document by now
+/** Capture takes no offer of a newer build, so it comes on another screen and is kept up into Capture. Each case runs
+ *  this before the camera and the dispenser are set up, which a later change of screen would drop. */
+async function offerBeforeCapture(page: Page): Promise<void> {
+  await page.goto('/#/capture')
+  await offerKeptUp(page, { cards: 0, next_index: { '5': 1 } })
+  await openScreen(page, '#/capture')
+}
+
+/** Presses the offer's Reload and refuses the question. Answers the kinds of question the page asked: its own is
+ *  `confirm`, and `beforeunload` is the browser's, which iPhone and iPad Safari never raise. */
+async function pressReloadAndRefuse(page: Page): Promise<() => string[]> {
+  const asked: string[] = []
+  page.on('dialog', (dialog) => {
+    asked.push(dialog.type())
+    void dialog.dismiss()
+  })
+  await page.locator('.bn-toasts').getByRole('button', { name: 'Reload', exact: true }).click()
+  await afterPaint(page) // a reload that was asked for has started by now
+  return () => asked
 }
 
 test('Reload of a newer build, pressed while a photo is held unsaved, does not drop the photo', async ({ page }) => {
   await pageBuiltFrom(page, () => 'build-1')
   const loads = pageLoads(page)
-  await held(page, (n) => n <= 2)
-  await pressReloadOfNewerBuild(page)
-  expect(loads.count, 'Reload dropped the photo that is not saved').toBe(1)
+  await held(page, (n) => n <= 2, undefined, () => offerBeforeCapture(page))
+  const before = loads.count
+  const asked = await pressReloadAndRefuse(page)
+  expect(asked(), 'the press did not ask by itself before it dropped the photo').toEqual(['confirm'])
+  expect(loads.count, 'Reload dropped the photo that is not saved').toBe(before)
   await expect(unsaved(page)).toBeVisible()
 })
 
@@ -337,7 +349,7 @@ test('Reload of a newer build, pressed while a photo is held unsaved, does not d
 test('Reload of a newer build, pressed with a note typed and not saved, keeps the note', async ({ page }) => {
   await pageBuiltFrom(page, () => 'build-1')
   const loads = pageLoads(page)
-  await ready(page, true)
+  await ready(page, true, false, () => offerBeforeCapture(page))
   const wire = await slowCapture(page, 50)
   await control(page, 'Start dispenser').click()
   await cardLanded(page, 1) // the screen photographs a card only once it has landed
@@ -346,8 +358,10 @@ test('Reload of a newer build, pressed with a note typed and not saved, keeps th
   await control(page, 'Stop dispenser').click()
   const note = page.locator('input[name="capture-note"]')
   await note.fill('water damage')
-  await pressReloadOfNewerBuild(page)
-  expect(loads.count, 'Reload threw away the typed note').toBe(1)
+  const before = loads.count
+  const asked = await pressReloadAndRefuse(page)
+  expect(asked(), 'the press did not ask by itself before it dropped the note').toEqual(['confirm'])
+  expect(loads.count, 'Reload threw away the typed note').toBe(before)
   await expect(note).toHaveValue('water damage')
 })
 
@@ -833,6 +847,14 @@ test('a held photo refused for its claim names the reload way out, in the halt a
   await expect(unsaved(page), 'Close took the way out off the screen').toContainText('Reload the page')
   await expect(unsaved(page).getByRole('button', { name: 'Reload Page' })).toBeVisible()
   await expect(page.getByText(/press Retry saving/i)).toHaveCount(0)
+  /* The press asks by itself: iPhone and iPad Safari raise no question of their own before a reload. */
+  let question = ''
+  page.once('dialog', (dialog) => {
+    question = dialog.type()
+    void dialog.dismiss()
+  })
+  await unsaved(page).getByRole('button', { name: 'Reload Page' }).click()
+  await expect.poll(() => question, { message: 'Reload Page did not ask by itself before it dropped the photo' }).toBe('confirm')
   let asked = ''
   page.once('dialog', (dialog) => {
     asked = dialog.message()

@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, offerNewerBuild, offerReload, pageBuiltFrom, raiseRefusal, canBeScrolledClear } from './shell'
+import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, offerReload, offered, openScreen, pageBuiltFrom, serverNames, SERVER_STATUS } from './shell'
 import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -10,7 +10,7 @@ import { afterPaint, settleMotion } from './motionSettled'
 import { boxTitle } from '../src/kit/dataRules'
 import { readAfterPost, recordSent } from './wireOrder'
 import { setViewport } from './phoneSwitch'
-import { buttonOnTop, expectPressesReach } from './noticePresses'
+import { expectPressesReach } from './noticePresses'
 
 /* THE PIPELINE IS REACHABLE FROM A SCREEN, ASSERTED WHERE NOTHING ELSE CAN SEE IT.
  *
@@ -6351,48 +6351,18 @@ test('a good read of the run list leaves a refused press on screen', async ({ pa
   await expect(refusal).toBeVisible()
 })
 
-/* Where the stack stands over a sheet is `kit/toast.tsx` `standClear`'s to choose: this asks only that the sheet and the
-   offer can both be used there, and that the offer's press stays where it is when the next message comes. */
-for (const width of [1440, 820]) {
-  test(`at ${width}, the standing offer covers no press of the Runs sheet with a run open, and its Reload stays put under refusals`, async ({ page }) => {
-    await pageBuiltFrom(page, () => 'build-1')
-    await setViewport(page, { width, height: 640 })
-    await open(page, { detail: { files: [{ name: 'report.txt', bytes: 900, modified: 0, is_import: false }] } })
-    await expect(page.locator(VIEW)).toBeVisible()
-    /* An open run in a short window makes the sheet's body scroll. */
-    await openRun(page)
-    await page.locator('.runs-detail-files > summary').click()
-    const report = page.locator('.run-file').filter({ hasText: 'report.txt' })
-    await expect(report).toBeVisible()
-    const body = page.locator('.review-runs-sheet .bn-overlay-body')
-    expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight), "the sheet's body does not scroll, so nothing is tested").toBe(true)
-    await offerNewerBuild(page)
-    await settleMotion(page)
+/* `#/runs` opens Review with the Runs sheet over it, and nothing is offered under an open layer. */
+test('a newer build is not offered on the Runs sheet, and the next plain screen offers it', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  await open(page)
+  await openScreen(page, '#/gallery')
+  const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, SERVER_STATUS)
+  await poll()
 
-    const actions = page.locator(`${VIEW} .runs-actions`)
-    const sheetPressesTake = async (when: string) => {
-      for (const name of ['Reload boxes and runs', 'Refresh']) {
-        /* A trial click runs the hit test and presses nothing. */
-        const takes = await actions.getByRole('button', { name, exact: true }).click({ trial: true, timeout: 2000 }).then(() => true, () => false)
-        expect.soft(takes, `${name} does not take its press ${when}`).toBe(true)
-      }
-    }
-    await sheetPressesTake('with the offer up')
-    const offer = (await page.locator('.bn-toasts .bn-toast').filter({ hasText: 'newer Banchi' }).boundingBox())!
-    expect.soft(offer.x, 'the offer starts left of the window').toBeGreaterThanOrEqual(0)
-    expect.soft(offer.x + offer.width, 'the offer runs past the window').toBeLessThanOrEqual(width)
-    expect.soft(await buttonOnTop(page, offerReload(page)), "something covers the offer's Reload").toBe('Reload')
+  await openScreen(page, '#/runs')
+  await expect(page.locator(VIEW)).toBeVisible()
+  await afterPaint(page)
+  await expect(offerReload(page), 'the offer was posted under the open Runs sheet').toHaveCount(0)
 
-    if (width === 820) {
-      expect.soft(await canBeScrolledClear(body, report), 'no scroll of the sheet gets the report link out from under the offer').toBe(true)
-    }
-
-    const before = await offerReload(page).boundingBox()
-    for (const refusals of [1, 2]) {
-      await raiseRefusal(page)
-      expect.soft(await offerReload(page).boundingBox(), `refusal ${refusals} moved the offer's Reload`).toEqual(before)
-      expect.soft(await buttonOnTop(page, offerReload(page)), `after refusal ${refusals} something covers the offer's Reload`).toBe('Reload')
-    }
-    await sheetPressesTake('after two refusals')
-  })
-}
+  await offered(page, poll, 'the plain screen after the Runs sheet has no offer', '#/gallery')
+})

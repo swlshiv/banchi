@@ -39,13 +39,6 @@ export async function expectPressesReach(page: Page, notice: Locator, presses: (
   }
 }
 
-/** The text of the button a press at `button`'s center would reach, or '' for none. It presses nothing, so a layer
- *  that closes on an outside press stays open. */
-export async function buttonOnTop(page: Page, button: Locator): Promise<string> {
-  const box = (await button.boundingBox())!
-  return page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.textContent ?? '', [box.x + box.width / 2, box.y + box.height / 2])
-}
-
 /* PRESSES ON A ROW OF THEIR OWN. Every press starts below the sentence, the sentence keeps most of the notice's width, and
  * no press lies over "What the server said". */
 export async function expectPressesUnder(page: Page, notice: Locator, where: string): Promise<void> {
