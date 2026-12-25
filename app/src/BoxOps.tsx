@@ -364,7 +364,7 @@ export function BoxOps({
     opening.current = standing
     return () => {
       opening.current = null
-      standing.offers.forEach(clearToastAction)
+      void clearToastAction
     }
   }, [open])
   const takeNewRead = (gone: boolean) => {
