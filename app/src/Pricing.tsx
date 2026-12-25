@@ -515,10 +515,11 @@ const PRESSED_TOGETHER: readonly (readonly string[])[] = [
   ['threshold', 'sub_threshold'],
 ]
 
-/** `read` with each key that `mine` changed from `saved` laid over it. The keys of one `together` group are one change.
- *  `written` holds each other book this screen may have put in the file since `saved`. A change the read holds
- *  differently from all of them was changed by another writer: the read keeps it and `lost` names its first key. A null
- *  `written` follows this screen's own write, so what was typed stands. */
+/** `read` with each key that `mine` changed laid over it. The keys of one `together` group are one change.
+ *  `written` holds each other book this screen may have put in the file since `saved`. A key is changed where `mine`
+ *  differs from `saved` or from one of those, so a value put back to the saved one is a change too. A change the read
+ *  holds differently from all of them was changed by another writer: the read keeps it and `lost` names its first key. A
+ *  null `written` follows this screen's own write, so what was typed stands. */
 function layOver<T extends object>(
   read: T,
   saved: T,
@@ -528,12 +529,12 @@ function layOver<T extends object>(
 ): { out: T; laid: boolean; lost: string[] } {
   const out = { ...read } as Record<string, unknown>
   const file = read as Record<string, unknown>
-  const was = saved as Record<string, unknown>
   const now = mine as Record<string, unknown>
+  const books: readonly object[] = [saved, ...(written ?? [])]
   const lost: string[] = []
   let laid = false
   const changes = new Map<string, readonly string[]>()
-  for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
+  for (const key of new Set([now, ...books].flatMap((one) => Object.keys(one)))) {
     const keys = together.find((group) => group.includes(key)) ?? [key]
     changes.set(keys[0] as string, keys)
   }
@@ -541,8 +542,8 @@ function layOver<T extends object>(
     const said = (one: object) => JSON.stringify(keys.map((key) => saidBy((one as Record<string, unknown>)[key])))
     const his = said(now)
     const theirs = said(file)
-    if (said(was) === his || theirs === his) continue
-    if (written !== null && [saved, ...written].every((one) => said(one) !== theirs)) {
+    if (theirs === his || books.every((one) => said(one) === his)) continue
+    if (written !== null && books.every((one) => said(one) !== theirs)) {
       lost.push(name)
       continue
     }
@@ -1275,8 +1276,14 @@ export function Pricing() {
   const loadWalk = useRef(0)
   /** The digest of `inventory/prices.json` as this screen last saw it (D86's stale-write guard). */
   const revision = useRef<string>('')
+  /* EVERY BOOK THE FILE MAY HOLD BECAUSE ITS SAVE GOT NO ANSWER, with the digest that save named. A later refusal does
+     not take one back, so a read that shows it shows this screen's own change. */
+  const unanswered = useRef<{ book: PricingCorpus; against: string }[]>([])
   const takeRevision = useCallback((next: string) => {
     revision.current = next
+    /* A SAVE CAN STILL LAND ONLY WHILE THE FILE HAS THE DIGEST IT NAMED. Past a read of another digest, or an answered
+       write of this screen's own, it can land no more. */
+    unanswered.current = unanswered.current.filter((one) => one.against === next)
   }, [])
   const savedBook = useRef<PricingCorpus | null>(null)
   const inFlight = useRef(false)
@@ -1285,9 +1292,6 @@ export function Pricing() {
   const failedUnconfirmed = useRef(false)
   /* THE SAVE THAT FAILED WAS REFUSED BECAUSE THE FILE HAD MOVED, so the next read of the file is its answer. */
   const failedMoved = useRef(false)
-  /* EVERY BOOK THE FILE MAY HOLD BECAUSE ITS SAVE GOT NO ANSWER, with the digest that save named. A later refusal does
-     not take one back, so a read that shows it shows this screen's own change. */
-  const unanswered = useRef<{ book: PricingCorpus; against: string }[]>([])
   /* The book the save in flight carries, and how many saves have answered. */
   const sendingBook = useRef<PricingCorpus | null>(null)
   const savesAnswered = useRef(0)
@@ -1371,8 +1375,6 @@ export function Pricing() {
       setBook(next)
       takeRevision(held.revision)
       savedBook.current = held.corpus
-      /* A SAVE CAN STILL LAND ONLY WHILE THE FILE HAS THE DIGEST IT NAMED. Past that, this read holds what it wrote. */
-      unanswered.current = unanswered.current.filter((one) => one.against === held.revision)
       failedBook.current = stillFailed ? next : null
       for (const id of readAgainToasts) if (!stillFailed || id !== saveToast.current) dismissToast(id)
       readAgainToasts.clear()
