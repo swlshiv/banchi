@@ -4946,9 +4946,9 @@ def check_order_walk_plan_route(checks: Checks) -> None:
             )
             if said is not None:
                 checks.equal(
-                    [(take["condition"], take.get("printing")) for stop in said["stops"] for take in stop["takes"]],
+                    [(take["condition"], take.get("finish")) for stop in said["stops"] for take in stop["takes"]],
                     [(condition, printing)],
-                    f"a take whose SKU is {condition} sends printing {printing!r}",
+                    f"a take whose SKU is {condition} sends finish {printing!r}",
                 )
         if plan is not None:
             stops = [stop for stop in plan["stops"] if not stop["pooled"]]

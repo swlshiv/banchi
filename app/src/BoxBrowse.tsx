@@ -660,8 +660,12 @@ type BoxBrowseProps = {
   /** The cards a Move from the box sheet took. */
   onCardsMoved?: (taken: readonly MovedCard[]) => void
 
-  /** A Move from the box sheet refused because a ticked card was sold, retired or moved. */
-  onCardLeft?: (left: LeftCard, picked: number) => void
+  /** A Move from the box sheet refused because a ticked card was sold, retired or moved. `from` is the place the card
+   *  was drawn at, or null where none is on screen. */
+  onCardLeft?: (left: LeftCard, picked: number, from: string | null) => void
+
+  /** A press on a row of the walk list, so the screen can bring that card's own copy row into view. */
+  onRowPress?: (key: string) => void
 
   /** Every SKU's listing record, as this component's own `GET /inventory` answered it. Handed
    *  up so the screen above can put a reading age beside the live count it draws — the same
@@ -955,6 +959,7 @@ export function BoxBrowse({
   onListings,
   onCardsMoved,
   onCardLeft,
+  onRowPress,
   goTo,
   searchAsked,
   reloadToken = 0,
@@ -2267,6 +2272,7 @@ export function BoxBrowse({
           cid: row.card.cid,
           label: name === null ? rowSlot(row) : `${rowSlot(row)} ${name}`,
           departed: hasDeparted(row.card),
+          game: row.card.game,
         }
       }),
     }))
@@ -2528,6 +2534,7 @@ export function BoxBrowse({
   /* The phone's sheet closes once a card is chosen; the box picker keeps it open. */
   const pickRow = (key: string) => {
     direct()
+    onRowPress?.(key)
     setSelected(key)
     if (phone) setRailOpen(false)
   }
@@ -3379,6 +3386,7 @@ export function BoxBrowse({
                       <CardOps
                         key={panelRow.key}
                         row={panelRow}
+                        oneSection={(boxRecords.find((record) => record.box === panelRow.card.box)?.sections_detail.length ?? 2) <= 1}
                         reshoot={
                           <ReshootControl
                             row={panelRow}
@@ -3485,7 +3493,16 @@ export function BoxBrowse({
           open={manage}
           onClose={() => setManage(false)}
           onMoved={onCardsMoved}
-          onCardLeft={onCardLeft}
+          onCardLeft={
+            onCardLeft === undefined
+              ? undefined
+              : (left, picked) => {
+                  const drawn = rows?.find((row) =>
+                    left.cid !== '' ? row.card.cid === left.cid : row.card.box === left.box && row.card.index === left.index,
+                  )
+                  onCardLeft(left, picked, drawn === undefined || hasDeparted(drawn.card) ? null : positionLabel(drawn.card))
+                }
+          }
         />
       )}
 
@@ -3493,12 +3510,17 @@ export function BoxBrowse({
         <Overlay kind="lightbox" label="The photograph, full size" onClose={() => setZoomed(false)}>
           <img
             src={photoSrc(selectedRow, reshot[selectedRow.key] ?? null) ?? undefined}
-            alt={`The card photographed at ${selectedLabel ?? `store key ${selectedRow.key}`}`}
+            alt={`The card photographed at ${selectedLabel ?? 'place unknown'}`}
           />
         </Overlay>
       ) : null}
     </section>
   )
+}
+
+/* The place over a sheet or a dialog of one card. A pooled card's key tells it from the card's other pooled copies; any other key is no place. */
+function placeHead(row: Row): string {
+  return positionLabel(row.card) ?? (isPooled(row.card) ? pooledText(row.card, row.key) : 'Place unknown')
 }
 
 /* How a toast names a card: by its name and its place, never by its store key. */
@@ -3556,9 +3578,12 @@ function ReshootControl({ row, busy, failure, onPick }: ReshootControlProps) {
  * record of the move, and the server refuses every write on it. */
 function CardOps({
   row,
+  oneSection,
   reshoot,
 }: {
   row: Row
+  /** The card's box holds one section, so a delete's count of moved cards is a count of new numbers. */
+  oneSection: boolean
   reshoot?: ReactNode
 }) {
   const [menu, setMenu] = useState(false)
@@ -3623,10 +3648,13 @@ function CardOps({
         kind: 'ok',
         icon: 'trash',
         title: `${nameOf(row.card) ?? 'The card'} is deleted`,
+        /* `shifted` counts the whole box, and a card number counts inside its own section. */
         body:
           result.shifted === 0
             ? 'It was the last card in its box, so no number changed.'
-            : `${result.shifted} ${result.shifted === 1 ? 'card after it takes' : 'cards after it take'} the number before.`,
+            : oneSection
+              ? `${result.shifted} ${result.shifted === 1 ? 'card behind it moves' : 'cards behind it move'} down one place.`
+              : 'Any card behind it in its section moves down one place. Other sections keep their card numbers.',
         ttlMs: 12000,
       })
       setOpen(null)
@@ -3670,13 +3698,10 @@ function CardOps({
     setBusy(true)
     setTrouble(null)
     try {
-      // NOT `positionLabel`: for a departed card that reads "Box 1 · departed · B1 #1"
-      // (D68), which would say a card just brought back is still departed. The box's own
-      // NAME (S1: never its number) plus the store index names the same physical card
-      // without the tense clash `storeKeyText`'s box number used to carry.
-      // sigil-ok: a store key, `storeKeyText`'s own shape (D92) with the box respelled from
-      // its number to its name — this card is not in a slot to count, same as that one.
-      const label = `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`
+      /* THE CARD AND ITS BOX, NOT ITS PLACE: a departed card's label would say the card just brought back is still
+       * departed (D68), and its store index is not its number in the box. */
+      const who = nameOf(row.card) ?? 'The card'
+      const where = row.card.place?.box_name ?? UNNAMED_BOX
       /* ONE VOCABULARY (UN-5, finding #15, the Opus review round, `docs/specs/undo.md`
        * §11.9): a true reversal is always "<what it undid> undone", the same words
        * `Inventory.tsx` uses for the identical write reached from its own screen. */
@@ -3687,8 +3712,8 @@ function CardOps({
           icon: 'undo',
           title: 'Sale undone',
           body: result.order_released
-            ? `${label} is back in its box. The order it was pulled for no longer counts it.`
-            : `${label} is back in its box.`,
+            ? `${who} is back in ${where}. The order it was pulled for no longer counts it.`
+            : `${who} is back in ${where}.`,
           ttlMs: 12000,
         })
       } else {
@@ -3697,7 +3722,7 @@ function CardOps({
           kind: 'ok',
           icon: 'undo',
           title: 'Retirement undone',
-          body: `${label} is back in its box.`,
+          body: `${who} is back in ${where}.`,
           ttlMs: 12000,
         })
       }
@@ -3731,15 +3756,14 @@ function CardOps({
     setBusy(true)
     setTrouble(null)
     try {
-      // sigil-ok: a store key, the same shape `resurrect`'s own label above draws and the
-      // same reason (D92) — this card is not in a slot to count, same as that one.
-      const label = `${row.card.place?.box_name ?? UNNAMED_BOX} #${row.card.index}`
+      const who = nameOf(row.card) ?? 'The card'
+      const where = row.card.place?.box_name ?? UNNAMED_BOX
       const result = await afterWrite(() => saleStillHere(cardAim(row.card)))
       toast({
         kind: 'ok',
         icon: 'undo',
         title: 'Card undone',
-        body: `${label} is back in stock.${stillHereOrderNote(result.order_effect)}`,
+        body: `${who} is back in stock in ${where}.${stillHereOrderNote(result.order_effect)}`,
         ttlMs: 12000,
       })
       setMenu(false)
@@ -3869,7 +3893,7 @@ function CardOps({
           <header className="inv-sheet-head">
             <div className="inv-sheet-head-text">
               {/* The ADDRESS, not the store key: `1/1` in an eyebrow reads as a page counter. */}
-              <span className="bn-eyebrow">{positionLabel(row.card) ?? `store key ${row.key}`}</span>
+              <span className="bn-eyebrow">{placeHead(row)}</span>
               <h2 className="inv-sheet-title">Correct Claims</h2>
               <p className="browse-claims-who">{nameOf(row.card) ?? 'Not Identified Yet'}</p>
             </div>
@@ -3899,15 +3923,16 @@ function CardOps({
         <Overlay kind="dialog" label="Remove this card" onClose={() => setOpen(null)}>
           <div className="inv-dialog-head">
             <span className="bn-eyebrow bn-facts">
-              <span>{positionLabel(row.card) ?? row.key}</span>
+              <span>{placeHead(row)}</span>
             </span>
             <h2 className="inv-dialog-title">Delete {nameOf(row.card) ?? 'this card'}?</h2>
           </div>
           <div className="inv-dialog-body">
             <p>
-              Every card after it takes the number before it. <strong>No undo.</strong>
+              Every card behind it in its section moves down one place. Other sections keep their card numbers.{' '}
+              <strong>No undo.</strong>
             </p>
-            <p className="bn-muted">Refused if a card after it was sold, retired or moved.</p>
+            <p className="bn-muted">Refused if a card behind it was sold, retired or moved.</p>
             {trouble === null ? null : <Notice tone={failureTone(trouble)} title={trouble.message} code={trouble.code} />}
             {blockingMove === null ? null : (
               /* words="word-only-control" (rule 5): the refusal above names this press by its words. */

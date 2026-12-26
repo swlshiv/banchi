@@ -4993,16 +4993,22 @@ test('a product claim armed against the code game leaves with it, rather than ri
 
 // ---------------------------------------------------------------- the destructive controls
 
-test('the mid-box delete aims with the target’s own cid and reports the shift', async ({
+/* A card number counts inside its own section, and `shifted` counts the whole box: the toast gives the count
+   only where the two are one number. */
+for (const sections of [2, 1] as const) test(sections === 2
+  ? 'the mid-box delete aims with the target’s own cid and reports the shift'
+  : 'a mid-box delete in a box of one section counts the cards that take a new number', async ({
   page,
 }) => {
   /* THE AIM IS THE CID, so the target has to carry one: a card with none would send the empty
      string and assert nothing about which card it is. */
+  const held = sections === 2 ? Object.entries(CARDS) : Object.entries(CARDS).filter(([, row]) => row.section === 1)
+  const boxes = sections === 2 ? BOXES : { boxes: [{ ...BOXES.boxes[0]!, sections: [1], sections_detail: [{ section: 1, start: 1, end: 3, count: 3 }] }] }
   const cards: Cards = {
-    ...CARDS,
+    ...Object.fromEntries(held),
     '2/3': card({ index: 3, state: 'identified', name: 'Thievul', sku: '8937370', section: 1, sectionStart: 1, sectionEnd: 3, cid: 'd3'.repeat(32) }),
   }
-  const wire = await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE)
+  const wire = await open(page, boxes, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE)
 
   await expandAll(page)
   await page.locator('.browse-row', { hasText: 'Thievul' }).nth(1).click()
@@ -5012,6 +5018,8 @@ test('the mid-box delete aims with the target’s own cid and reports the shift'
   const dialog = page.getByRole('dialog', { name: 'Remove this card' })
   await expect(dialog, 'a moved card is not named as one that refuses the delete').toContainText(/sold, retired,? or moved/i)
   await expect(dialog, 'a listed card is named as one that refuses the delete').not.toContainText(/or listed/i)
+  await expect(dialog, 'it says every later card moves, across sections').not.toContainText(/every card after it takes/i)
+  await expect(dialog, 'it does not say which section the move is in').toContainText(/section/i)
   await page.getByRole('button', { name: 'Delete this card' }).click()
 
   const removed = wire.find((sent) => sent.path.endsWith('/remove'))
@@ -5023,7 +5031,13 @@ test('the mid-box delete aims with the target’s own cid and reports the shift'
 
   /* `shifted > 0` means every label above the deleted card has changed, and the receipt has to
      say so: it is the one operation in the product that renumbers. */
-  await expect(page.locator('.bn-toast')).toContainText('the number before')
+  const toast = page.locator('.bn-toast', { hasText: 'is deleted' })
+  if (sections === 1) {
+    await expect(toast, 'a box of one section does not count the renumbered cards').toContainText('2 cards behind it move down one place.')
+    return
+  }
+  await expect(toast, 'the toast does not say that other sections keep their numbers').toContainText('Other sections keep their card numbers.')
+  await expect(toast, 'the toast counts cards of later sections as renumbered').not.toContainText(/\d+ cards? after it/i)
 })
 
 test('and the photograph follows the shift, because the URL names the capture', async ({
@@ -5860,8 +5874,8 @@ test('a moved card’s old place draws no On Hand figure', async ({ page }) => {
   })
   await expect(page.locator('.browse-absent'), 'the old place is the one drawn').toContainText('deleted afterwards')
   await expect(page.locator('.browse-hero-name')).toContainText('Thievul')
-  await expect(page.locator('.browse-hero-lead'), 'the header has its figure column').toHaveCount(1)
   await expect(page.locator('.browse-hero-lead[data-pending]'), 'the copies search has answered').toHaveCount(0)
+  await expect(page.locator('.browse-hero-lead'), 'an empty band stands where the figures were').toHaveCount(0)
   await expect(page.locator('.browse-hero-lead .browse-hero-fig:visible').filter({ hasText: 'On Hand' })).toHaveCount(0)
   await expect(page.locator('.card-locations-row.is-current'), 'the row of a deleted card does not say where it is').toContainText('Not in any box now')
 })
@@ -6290,7 +6304,9 @@ test('S1 — bringing a card back names the box, never its number', async ({ pag
   await bring.click()
 
   const toast = page.locator('.bn-toast', { hasText: 'Sale undone' })
-  await expect(toast).toContainText('ME01 commons #4 is back in its box')
+  await expect(toast, 'the toast does not name the card').toContainText('Eiscue')
+  await expect(toast, 'the toast does not name the box').toContainText('ME01 commons')
+  await expect(toast, 'the toast shows a store number for the card').not.toContainText('#4')
   await expect(toast).not.toContainText('B2 #4')
 
   const sent = wire.find((entry) => entry.path === '/inventory/2/4/sold')
@@ -6368,7 +6384,10 @@ test('UN-7 — a sale built on is refused, and "This card is still here" is a di
 
   /* THE OWNER'S RULING, 2026-09-25: "Card back, order re-points." Plain, not neutral. */
   const toast = page.locator('.bn-toast', { hasText: 'Card undone' })
-  await expect(toast).toContainText('ME01 commons #4 is back in stock')
+  await expect(toast, 'the toast does not name the card').toContainText('Eiscue')
+  await expect(toast, 'the toast does not name the box').toContainText('ME01 commons')
+  await expect(toast).toContainText('back in stock')
+  await expect(toast, 'the toast shows a store number for the card').not.toContainText('#4')
   await expect(toast).toContainText('marked filled by hand')
 
   const calls = wire.filter((entry) => entry.path === '/inventory/2/4/sold')
@@ -13543,7 +13562,7 @@ for (const [code, status, message, said, final] of [
   ['card_moved', 409, `${PLACE} was already moved to 7/41. Use the card at 7/41 instead.`, /moved/i, true],
   ['card_not_found', 404, 'No card at that place in ME01 commons. Nothing was changed. Reload the page and pick the card again.', /no card|not found|gone/i, true],
   ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, unlock it on Runs, then move it. Nothing was moved.`, /^A paid run (holds|locks) this card\. Press Move once it ends or you unlock it on Runs\.$/, false],
-  ['photos_not_moved', 409, 'Some photographs are still filed by box and card number, so removing or moving a card would give cards the wrong photograph. Run ./banchi cards photos --write in Terminal, in the app\'s folder, and follow what it says, then try again. Nothing was changed.', /^No card can move until the photos are moved once on the Mac\. .*Run it in Terminal on the Mac, then press Cancel and try again\.$/, true],
+  ['photos_not_moved', 409, 'Some photographs are still filed by box and card number, so removing or moving a card would give cards the wrong photograph. Run ./banchi cards photos --write in Terminal, in the app\'s folder, and follow what it says, then try again. Nothing was changed.', /^No card can move until the photos are moved\b/, true],
   ['demo_read_only', 409, 'Not in this demo.', /^Not in this demo\.$/, true],
   /* The server's own answer says to try again, so a second press can work. */
   ['card_unnamed', 409, `${PLACE} has no card ID on file, so it cannot be checked. Nothing was changed. Try again, and if it repeats, restart the app on the Mac.`, /\S/, false],
@@ -13557,6 +13576,10 @@ for (const [code, status, message, said, final] of [
 
     const dialog = page.getByRole('dialog', { name: /^Move/ })
     await expect(dialog.locator('.bn-notice-text').filter({ hasText: said }), 'the refusal is not said inside the Move dialog').toHaveCount(1)
+    if (code === 'photos_not_moved') {
+      const lines = await dialog.locator('.bn-notice-text').filter({ hasText: said }).evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))
+      expect(Math.round(lines), 'the sentence on photos that are not moved runs over more than two lines').toBeLessThanOrEqual(2)
+    }
     /* A refusal may clear the pick, which alone turns Move off. Pick again, where the dialog still offers one. */
     const pick = dialog.locator('.bn-section-pick-item')
     if ((await pick.count()) > 0 && (await pick.first().isEnabled())) await pick.first().click()
@@ -13626,7 +13649,7 @@ test('with the copies search and the orders read both failed, the orders Try Aga
   await page.reload()
   const panel = page.locator('.inventory-copies')
   const said = { hasText: 'Could not read your orders.' }
-  await expect(panel.locator('.bn-notice', { hasText: 'The search did not answer.' }), 'the copies search has not failed').toHaveCount(1)
+  await expect(panel.locator('.bn-notice', { hasText: /could not read the copies/i }), 'the copies pane does not say its own read failed').toHaveCount(1)
   await expect(panel.locator('.bn-notice', said), 'the failed orders read is not said once').toHaveCount(1)
   await expect(panel.locator('[inert] .bn-notice', said), 'the orders Try Again stands inside the list that is off').toHaveCount(0)
 
@@ -13645,7 +13668,7 @@ for (const fault of [BOX_READ_FAULTS[1]!, BOX_READ_FAULTS[2]!]) {
     await page.reload()
     const panel = page.locator('.inventory-copies')
     await expect(panel.getByRole('button', { name: /^try again$/i }), 'the panel does not draw both failed reads').not.toHaveCount(0)
-    await expect(panel.getByText('The search did not answer.'), 'the copies search has not failed').toHaveCount(1)
+    await expect(panel.getByText(/could not read the copies/i), 'the copies pane does not say its own read failed').toHaveCount(1)
     await expect(panel.getByText(/your orders/i).first(), 'the failed orders read is not said').toBeVisible()
     await expect(panel.getByText(fault.message).filter({ visible: true }), 'the sentence that says what to do').toHaveCount(1)
   })
@@ -14223,13 +14246,13 @@ test('an older, taller toast does not stand out above a newer, shorter one over 
   expect(older, 'the older toast reaches above the front one').toBeGreaterThanOrEqual((front ?? Number.NaN) - 1)
 })
 
-/* CARD DETAILS SAY TRUE FACTS. A card with a SKU is the printing its SKU names: the server sends it as `listing.printing`
+/* CARD DETAILS SAY TRUE FACTS. A card with a SKU is the printing its SKU names: the server sends it as `listing.finish`
  * beside the listing's name and number (`_listing_decoration`). The finish claim speaks only for a card with no SKU. */
 const skuPrinting = (key: '2/1', finish: string | null, printing: string | null): Cards[string] =>
   ({
     ...CARDS[key]!,
     metadata_finish: finish,
-    listing: { name: 'Thievul', number: '090', printed_total: '132', printing },
+    listing: { name: 'Thievul', number: '090', printed_total: '132', finish: printing },
     listing_differs: false,
     reading_differs: false,
   }) as unknown as Cards[string]
@@ -14560,3 +14583,178 @@ for (const opener of ['Search', 'box chip'] as const) {
     else await expect(field).not.toBeFocused()
   })
 }
+
+/* EACH MESSAGE NAMES THE CARD AND ITS PLACE, and a place that cannot be read is said as that, never as the store key. */
+function unreadPlace(cards: Cards, key: string): Cards {
+  /* The server draws no flat `label`, `section` or `card` on a row whose place has no label (`_flat_place`). */
+  const { label: _label, section: _section, card: _card, ...held } = cards[key]!
+  return { ...cards, [key]: { ...held, place: { ...held.place, label: null } } as unknown as Cards[string] }
+}
+
+test('a card with no readable place has its photograph read out as place unknown, never a store key', async ({ page }) => {
+  const cards = unreadPlace(CARDS, '2/1')
+  await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
+  await expect(page.getByRole('img', { name: /place unknown/i }).first(), 'the photograph is not read out as place unknown').toBeAttached()
+  await expect(page.getByRole('img', { name: /store key/i }), 'the photograph is read out as a store key').toHaveCount(0)
+})
+
+for (const [press, title] of [['Correct', 'Correct Claims'], ['Remove', 'Delete Thievul?']] as const) {
+  test(`the ${press} sheet of a card with no readable place says place unknown, never the store key`, async ({ page }) => {
+    const cards = unreadPlace(CARDS, '2/1')
+    await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
+    await page.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: press }).click()
+    const sheet = page.getByRole('dialog')
+    await expect(sheet.getByRole('heading', { name: title })).toBeVisible()
+    await expect.soft(sheet.locator('.bn-eyebrow').first(), 'the sheet does not say that the place is unknown').toHaveText('Place unknown')
+    await expect.soft(sheet, 'the sheet shows the store key').not.toContainText('2/1')
+  })
+}
+
+test('a move whose old and new places cannot be read says place unknown in its receipt, never the store key', async ({ page }) => {
+  const cards = unreadPlace(ELSEWHERE, '2/1')
+  await open(page, TWO_BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, {
+    route: '/#/inventory?box=2',
+    move: () => ({ status: 200, body: { moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41, card: { capture_id: 'cap-1' } } }),
+  })
+  await moveToSpares(page)
+  const toast = page.locator('.bn-toast', { hasText: 'Moved to' })
+  await expect(toast).toContainText(/place unknown/i)
+  await expect(toast, 'the receipt shows the store key').not.toContainText('2/1')
+})
+
+for (const act of ['sale', 'retirement'] as const) {
+  test(`a ${act} of a card with no readable place names the card on its receipt`, async ({ page }) => {
+    const { store, sell, unsell, retire } = sellableStore()
+    const held = store.cards['2/1']!
+    held.place = { ...held.place, label: null } as unknown as typeof held.place
+    await open(page, BOXES, store, () => PRICING, movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1'))), {
+      retire: () => {
+        retire('2/1')
+        return { status: 200, body: { position: '2/1', box: 2, index: 1, undone: false, state: 'retired', previous_state: 'identified', restores_to: 'identified', reason: 'damaged', card: null } }
+      },
+    })
+    const row = page.locator('.card-locations-row.is-current')
+    if (act === 'sale') await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    else {
+      await row.getByRole('button', { name: 'Retire' }).click()
+      await page.getByRole('button', { name: /damaged/i }).click()
+    }
+    const toast = page.locator('.bn-toast', { hasText: act === 'sale' ? 'Marked sold' : 'Retired' })
+    await expect(toast, 'the receipt names no card').toContainText('Thievul')
+    await expect(toast).toContainText(/place unknown/i)
+    if (act === 'sale') {
+      await toast.getByRole('button', { name: 'Undo' }).click()
+      await expect(page.locator('.bn-toast', { hasText: 'Sale undone' }), 'the Undo toast names no card').toContainText('Thievul')
+    }
+  })
+}
+
+/* SEVERAL COPIES OF ONE CARD: a refusal that names no place reads the same for each of them. */
+for (const press of ['Mark Sold', 'Retire', 'Move'] as const) {
+  test(`a ${press} refused because the card left names the copy's section and card`, async ({ page }) => {
+    const left = { status: 409, body: { error: { code: 'card_retired', message: 'ME01 commons, Section 1, Card 1 is retired (damaged), so it already left the inventory.' } } }
+    await open(page, TWO_BOXES, ACROSS, () => PRICING, () => left, { route: '/#/inventory?box=2', retire: () => left, move: () => left })
+    const row = page.locator('.card-locations-row.is-current')
+    if (press === 'Move') await moveToSpares(page)
+    else {
+      await row.getByRole('button', { name: press === 'Retire' ? 'Retire' : /^Mark Sold/ }).click()
+      if (press === 'Retire') await page.getByRole('button', { name: /damaged/i }).click()
+    }
+    const toast = page.locator('.bn-toast', { hasText: 'This press did not' })
+    await expect(toast).toContainText('Thievul')
+    await expect(toast, 'the refusal names no section and no card, so the copies read alike').toContainText(/Section 1, Card 1/)
+  })
+}
+
+/* A REFUSAL THAT SAYS THE CARD LEFT KEEPS THE ROW'S PRESSES OFF until the store has been read again. */
+for (const [code, left] of [['card_retired', true], ['store_busy', false]] as const) {
+  test(`after a sale refused as ${code}, Mark Sold is ${left ? 'off until the row is read again' : 'still there to press'}`, async ({ page }) => {
+    let release: () => void = () => {}
+    const reread = new Promise<void>((resolve) => { release = resolve })
+    let refused = false
+    const wire = await open(page, BOXES, STORE, () => PRICING, () => {
+      refused = true
+      return { status: left ? 409 : 503, body: { error: { code, message: left ? 'That card is retired, so it already left the inventory.' : 'Another job is using the inventory. Try again.' } } }
+    }, {
+      beforeGoto: async () => {
+        for (const path of [/\/search(\?|$)/, /\/inventory\/2$/]) {
+          await page.route(path, async (route) => {
+            if (refused && left) await reread
+            await route.fallback()
+          })
+        }
+      },
+    })
+    const row = copyRow(page, CARD_1)
+    await row.getByRole('button', { name: /^Mark Sold/ }).click()
+    await expect(page.locator('.bn-toast').first(), 'the refusal is not said').toBeVisible()
+    await expect(row.getByRole('button', { name: /^Mark Sold/, disabled: false }), left ? 'Mark Sold can be pressed again on a card that left' : 'a refusal that wrote nothing took Mark Sold away').toHaveCount(left ? 0 : 1)
+    expect(wire.filter((call) => call.path.endsWith('/sold'))).toHaveLength(1)
+    release()
+  })
+}
+
+/* At 820 the page holds the copy rows, so a scroll to one would take the card's name and photo off the screen. */
+test('a press on another row of the walk list brings its copy row into view at 1440, and leaves the page still at 820', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 600 })
+  await open(page, BOXES, MANY_STORE)
+  await expandAll(page)
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 1')
+  const list = page.locator('.inventory-detail .card-locations-rows')
+  expect(await list.evaluate((el) => el.scrollHeight > 2 * el.clientHeight), 'the list is short, so its row is in view anyway').toBe(true)
+  await page.locator('.browse-row').nth(34).click()
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 35')
+  await expect(page.locator('.card-locations-row.is-current'), 'the card’s own row, with Mark Sold and Move, is out of view').toBeInViewport({ ratio: 0.5 })
+
+  await setViewport(page, { width: 820, height: 1180 })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const pressed = page.locator('.browse-row').nth(29)
+  await pressed.scrollIntoViewIfNeeded()
+  await settled(page)
+  const scrolled = () => page.evaluate(() => window.scrollY)
+  const stood = await scrolled()
+  const rowAt = (await pressed.boundingBox())!.y
+  await pressed.click()
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', 'Box 2, Section 1, Card 30')
+  await settled(page)
+  expect(await scrolled(), 'the walk press scrolled the page at 820').toBe(stood)
+  expect(Math.abs((await pressed.boundingBox())!.y - rowAt), 'the walk list moved under the pointer').toBeLessThanOrEqual(1)
+  await expect(page.locator('.browse-hero-name'), 'the card’s name left the screen').toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.card-locations-row.is-current'), 'the copy row is in the window, so no page scroll was at stake').not.toBeInViewport({ ratio: 1 })
+})
+
+test('a refused new photo leaves the Re-Shoot button where it was', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page)
+  await page.route(/\/inventory\/2\/1\/photo$/, (route) =>
+    route.fulfill({ status: 415, json: { error: { code: 'image_not_jpeg', message: 'Send JPEG bytes. The server stores what it is given and never converts.' } } }),
+  )
+  await openCardOps(page)
+  await page.getByRole('menuitem', { name: 'Correct' }).click()
+  const button = page.getByRole('button', { name: 'Re-shoot this photo' })
+  await expect(button).toBeVisible()
+  await settled(page)
+  const before = (await button.boundingBox())!.x
+  await page.locator('[data-reshoot] input[type="file"]').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a jpeg') })
+  await expect(page.locator('[data-reshoot] .bn-notice'), 'the refusal is not drawn').toBeVisible()
+  await settled(page)
+  expect(Math.abs((await button.boundingBox())!.x - before), 'the button moved when the refusal opened').toBeLessThanOrEqual(1)
+})
+
+test('Claims on a box of Riftbound cards offers Riftbound rarities before a game is picked', async ({ page }) => {
+  const cards: Cards = Object.fromEntries(Object.entries(CARDS).map(([key, held]) => [key, { ...held, game: 'riftbound' } as Cards[string]]))
+  await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
+  await page.route(/\/games$/, (route) =>
+    route.fulfill({
+      json: {
+        ...GAMES,
+        games: [...GAMES.games, { ...GAMES.games[0]!, key: 'riftbound', display: 'Riftbound', rarities: ['Common', 'Uncommon', 'Rare', 'Epic', 'Showcase'], finishes: ['normal', 'foil'] }],
+      },
+    }),
+  )
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Claims/ }).click()
+  await page.locator('.boxops-claim-row', { hasText: 'RARITY' }).getByRole('switch').check()
+  await expect(page.locator('.boxops-claim-row', { hasText: 'RARITY' }).locator('.boxops-chip').filter({ hasText: /^epic$/i }), 'the box’s own game is not the one offered').toHaveCount(1)
+})
