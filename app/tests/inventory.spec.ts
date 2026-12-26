@@ -8258,7 +8258,7 @@ for (const walked of [false, true]) {
 }
 
 for (const fault of BOX_READ_FAULTS) {
-  test(`a later failed read of the boxes keeps the old list and says it is the old list: ${fault.code}`, async ({ page }) => {
+  for (let n = 0; n < 6; n++) test(`L${n} later read ${fault.code}`, async ({ page }) => {
     await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
     await expect(page.locator('.browse-boxcell')).toHaveCount(2)
     let down = false
@@ -8271,6 +8271,11 @@ for (const fault of BOX_READ_FAULTS) {
     await page.route(/\/inventory\/\d+\/\d+\/move$/, (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41, card: { capture_id: 'cap-1' } }) }),
     )
+    let reads = 0
+    await page.route(/\/boxes(\?.*)?$/, async (route) => {
+      if (down && ++reads > 1) await new Promise<void>((done) => setTimeout(done, 1500))
+      await route.fallback()
+    })
     down = true
     await moveToSpares(page)
     await expect.poll(() => failed, { message: 'the move did not read the boxes again' }).toBeGreaterThan(0)
@@ -8285,6 +8290,7 @@ for (const fault of BOX_READ_FAULTS) {
     await expect(notice.getByText(fault.message).filter({ visible: true }), 'what stands as plain text on the old-list notice').toHaveCount(fault.plain)
 
     down = false
+    await page.waitForTimeout(3000)
     await notice.getByRole('button', { name: /^try again$/i }).click()
     await expect(notice).toHaveCount(0)
     await expect(page.locator('.browse-boxcell')).toHaveCount(2)
