@@ -76,7 +76,7 @@ def ok(what: str) -> None:
 def bad(what: str) -> None:
     global FAIL
     FAIL += 1
-    print(f"  FAIL   {what}")
+    print(f"FAIL   {what}")
 
 
 def check(condition: bool, what: str) -> bool:

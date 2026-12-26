@@ -60,8 +60,7 @@ _LOOPS = re.compile(r"\bfor\s*\(|\.forEach\(|\.map\(")
 
 
 def ok(condition: bool, label: str) -> None:
-    # `FAIL` starts its line, which is what `bin/red-run` reads as a failed assert rather than a crash
-    print(f"  ok   {label}" if condition else f"FAIL {label}")
+    print(f"{'  ok  ' if condition else 'FAIL  '} {label}")
     if not condition:
         FAILURES.append(label)
 

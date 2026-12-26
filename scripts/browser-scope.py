@@ -562,7 +562,7 @@ def selftest() -> int:
     failures: List[str] = []
 
     def ok(condition: bool, label: str) -> None:
-        print(f"  {'ok  ' if condition else 'FAIL'} {label}")
+        print(f"{'  ok  ' if condition else 'FAIL  '} {label}")
         if not condition:
             failures.append(label)
 
