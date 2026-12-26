@@ -87,10 +87,13 @@ function isTop(root: HTMLElement): boolean {
   return stack[stack.length - 1] === root
 }
 
-/** Tells the toast stack which dialog or sheet is on top, after the layers change. The drawer is the
- *  shell's own, on the far side of the window from the stack. */
+/** Tells the toast stack which dialog or sheet is on top, after the layers change, or which popover where none is
+ *  open: a popover's presses can lie under the stack too. The drawer is the shell's own, on the far side of the
+ *  window from the stack. */
 function keepToastsOffTop(): void {
-  keepToastsOff([...stack].reverse().find((root) => root.matches('.bn-dialog, .bn-sheet:not(.bn-drawer)')) ?? null)
+  const top = [...stack].reverse()
+  const panel = top.find((root) => root.matches('.bn-dialog, .bn-sheet:not(.bn-drawer)'))
+  keepToastsOff(panel ?? top.find((root) => root.matches('.bn-popover')) ?? null)
 }
 
 /** `.bn-scrim`/`.bn-dialog`'s own z-index (kit.css) — the floor a layer's inline z-index never
@@ -331,8 +334,8 @@ export function useOverlayLayer(ref: RefObject<HTMLElement | null>, { active, on
       if (!trap || !isTop(root)) return
       const target = event.target
       if (target instanceof Node && root.contains(target)) return
-      // A toast sits above every layer and may be pressed; everything else is behind.
-      if (target instanceof HTMLElement && target.closest('.bn-toasts') !== null) return
+      // A toast may be pressed; everything else is behind.
+      if (inToasts(target)) return
       const items = focusables(root)
       ;(items[0] ?? root).focus({ preventScroll: true })
     }
@@ -350,6 +353,12 @@ export function useOverlayLayer(ref: RefObject<HTMLElement | null>, { active, on
 export function useFocusTrap(ref: RefObject<HTMLElement | null>, active = true): void {
   useOverlayLayer(ref, { active })
 }
+
+/* ---- a press in the toast stack ---------------------------------------------------------------- */
+
+/** A toast sits above every layer, so a press or focus in the stack never leaves a layer. Nor does a press on the
+ *  place of a toast that has just gone, which its guard takes. */
+const inToasts = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.bn-toasts, .bn-toast-guard') !== null
 
 /* ---- focus given back ------------------------------------------------------------------------ */
 
@@ -744,7 +753,7 @@ function floorY(): number {
 }
 
 /** A small panel under the control that opened it. Arrow keys move between `.bn-menu-item`s. Not blocking: no scrim, and the page stays
- *  live. Escape, a press outside, focus leaving it, or Tab past its last item closes it, and
+ *  live. Escape, a press outside (a toast aside), focus leaving it, or Tab past its last item closes it, and
  *  focus goes back to the control. It opens ABOVE the control when there is no room below, and
  *  shifts to stay inside the viewport and above the phone's tab bar. */
 export function Popover({
@@ -814,7 +823,7 @@ export function Popover({
      * every layer in the stack, so a popover opened inside a `Sheet` treated the whole Sheet as
      * "inside" and never closed on a press elsewhere in it. */
     const outside = (target: EventTarget | null) => {
-      if (!(target instanceof Node)) return false
+      if (!(target instanceof Node) || inToasts(target)) return false
       if (panel.current?.contains(target) === true || anchor.current?.contains(target) === true) return false
       const at = panel.current === null ? -1 : stack.indexOf(panel.current)
       const above = at < 0 ? [] : stack.slice(at + 1)

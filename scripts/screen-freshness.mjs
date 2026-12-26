@@ -338,6 +338,8 @@ const RECORDED = {
     // D207: listener-shaped exactly like `onServerBoot` above — it registers a
     // callback and returns an unsubscribe function, and makes no request of its own.
     'onServerReachable',
+    // The same shape again: it registers for a newer build's name and makes no request.
+    'onNewerBuild',
     // Read scoping (lane E1): who owns a read, and the client's kept price tables. State in this module, no request.
     'enterReadScope', 'leaveReadScope', 'setSheetOpen', 'forgetPricing',
     // The count of this window's writes, for the return read (`changedElsewhere.tsx`). No request.

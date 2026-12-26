@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, unloadPrevented, type Control } from './shell'
 import { runRow } from './routeFixtures'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
@@ -4389,9 +4389,14 @@ test('the card picker in the Claims sheet starts whole, narrows by card and by s
   await picker.getByRole('button', { name: 'None' }).click()
 
   await page.locator('.boxops-claim-row', { hasText: 'NOTE' }).getByRole('switch').check()
+  expect(await unloadPrevented(page), 'nothing is typed, so nothing asks').toBe(false)
   await page.getByRole('textbox', { name: 'Note' }).fill('x')
+  await expect.poll(() => unloadPrevented(page), 'a claim note that is not applied does not hold the page').toBe(true)
   await page.getByRole('button', { name: /^Apply to/ }).click()
   await expect(page.locator('.bn-notice', { hasText: 'Pick at least one card' })).toBeVisible()
+  expect(await unloadPrevented(page), 'a refused apply stored nothing, and the note no longer holds the page').toBe(true)
+  await page.getByRole('textbox', { name: 'Note' }).fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared claim note still holds the page').toBe(false)
 })
 
 test('the box claim sends only the switched-on fields, over only the cards picked in the sheet', async ({
@@ -4417,9 +4422,11 @@ test('the box claim sends only the switched-on fields, over only the cards picke
 
   await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
   await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
+  await expect.poll(() => unloadPrevented(page), 'a set hint that is not applied does not hold the page').toBe(true)
   await page.getByRole('button', { name: /^Apply to/ }).click()
 
   await expect(page.locator('.boxops-receipt')).toBeVisible()
+  await expect.poll(() => unloadPrevented(page), 'the applied claim still holds the page').toBe(false)
   const put = wire.find((sent) => sent.method === 'PUT')
   expect(put?.path).toBe('/inventory/2')
   /* Exactly one claim and the two indices. `game`, `variant`, `rarity_claim` and `note` are
@@ -7789,12 +7796,7 @@ for (const records of ['two records', 'one record with a higher number'] as cons
 
 test('UN-14 back — a reload while a move’s Undo is out asks first, or the Undo is offered again', async ({ page }) => {
   const { moved } = await movedWithNamedCard(page)
-  const asks = () =>
-    page.evaluate(() => {
-      const event = new Event('beforeunload', { cancelable: true })
-      window.dispatchEvent(event)
-      return event.defaultPrevented
-    })
+  const asks = () => unloadPrevented(page)
   expect(await asks(), 'the screen asks before a reload with nothing out').toBe(false)
   /* Held before the store sees it, so the card has not moved yet. */
   const held = gate()
@@ -11212,9 +11214,45 @@ test('D132 — a named section is said in the walk header, in the bar\'s sentenc
   await page.getByRole('button', { name: /^Naming/ }).click()
   const field = page.locator('.boxops-section-names input').first()
   await expect(field).toHaveValue('Rares')
+  expect(await unloadPrevented(page), 'an editor opened and not typed in asks nothing').toBe(false)
   await field.fill('Top rares')
+  await expect.poll(() => unloadPrevented(page), 'a typed section name does not hold the page').toBe(true)
   await page.getByRole('button', { name: 'Save names' }).click()
   await expect(page.locator('.bn-set-editor')).toHaveCount(0)
+  await expect.poll(() => unloadPrevented(page), 'the saved names still hold the page').toBe(false)
+})
+
+test('a typed box name holds the page until Save name stores it', async ({ page }) => {
+  await open(page)
+  await page.route(/\/boxes\/2$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...BOXES.boxes[0], name: 'SV commons' }) }),
+  )
+  await openBoxOps(page)
+  await page.getByRole('button', { name: 'Rename' }).click()
+  const name = page.getByRole('textbox', { name: 'Name', exact: true })
+  const was = await name.inputValue()
+  expect(await unloadPrevented(page), 'an editor opened and not typed in asks nothing').toBe(false)
+  await name.fill('SV commons')
+  await expect.poll(() => unloadPrevented(page), 'a typed box name does not hold the page').toBe(true)
+  await name.fill(was)
+  await expect.poll(() => unloadPrevented(page), 'the name put back still holds the page').toBe(false)
+  await name.fill('SV commons')
+  await page.getByRole('button', { name: 'Save name' }).click()
+  await expect(page.locator('.bn-set-editor')).toHaveCount(0)
+  await expect.poll(() => unloadPrevented(page), 'the saved name still holds the page').toBe(false)
+})
+
+test('typed section starts hold the page until the editor is cancelled', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Sections/ }).click()
+  const starts = page.getByRole('textbox', { name: 'Section starts' })
+  await expect(starts).toBeVisible()
+  expect(await unloadPrevented(page), 'an editor opened and not typed in asks nothing').toBe(false)
+  await starts.fill('1, 3')
+  await expect.poll(() => unloadPrevented(page), 'typed section starts do not hold the page').toBe(true)
+  await page.locator('.bn-set-editor').getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(() => unloadPrevented(page), 'the cancelled starts still hold the page').toBe(false)
 })
 
 // ---------------------------------------------------------------------------------------
