@@ -2500,6 +2500,8 @@ export function Pricing() {
       if (source.locked(sku) !== null) return 'not_live'
       const standing = answers[sku] ?? unpriced[sku]
       if (isWithheld(standing)) return 'held'
+      /* A price saved for want of a market price is not one the apply reads, and it was not cleared. */
+      if (answers[sku] === undefined && typeof standing === 'string') return 'priced_after'
       const own = notOffered(sku)
       const figure = centsOf(typeof standing === 'string' ? standing : null)
       const under = !typedHere.has(sku) && figure !== null && figure < (centsOf(cut) ?? 0)
