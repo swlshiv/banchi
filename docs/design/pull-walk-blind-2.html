@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pull walk, blind designer 2</title>
+<title>Pull walk, blind designer 2, finished</title>
 <style>
 /* ---------- tokens: 4px step, 8px radius, system font, colour by role ---------- */
 :root{
@@ -16,7 +16,7 @@
   --take:#087a35;--take-fill:#19d36a;--take-ink:#032611;
   --miss:#c20a34;--miss-wash:#ffdfe6;
   --ink-on-box:#ffffff;
-  --sliver-a:#9aa0b8;--sliver-b:#b7bccd;
+  --sliver-a:#9aa0b8;--sliver-b:#b7bccd;--stripe:#cbcfdd;
   --box0:#995c00;--box1:#006f8c;--box2:#6d28d9;--box3:#b5117f;--box4:#2545d8;--box5:#b8430a;
   --glow:none;
 }
@@ -27,7 +27,7 @@
   --take:#3dff8b;--take-fill:#3dff8b;--take-ink:#032611;
   --miss:#ff4d6d;--miss-wash:#2b0b15;
   --ink-on-box:#07080d;
-  --sliver-a:#3b4160;--sliver-b:#2a2f48;
+  --sliver-a:#3b4160;--sliver-b:#2a2f48;--stripe:#151826;
   --box0:#ffc22e;--box1:#22e4ff;--box2:#b98aff;--box3:#ff55d4;--box4:#6f8dff;--box5:#ff8a30;
   --glow:0 0 0 1px var(--h),0 0 18px -2px var(--h);
 }
@@ -39,13 +39,13 @@ button:focus-visible{outline:3px solid var(--text);outline-offset:2px}
 h1,h2,h3,p{margin:0}
 
 /* mockup bar: not part of the product */
-.mockbar{height:32px;padding-block:4px;overflow:hidden;display:flex;align-items:center;gap:var(--space-3);padding:0 var(--space-4);background:#1b1d26;color:#dfe2f0;font-size:12px;white-space:nowrap}
+.mockbar{height:32px;padding-block:4px;overflow:hidden;display:flex;align-items:center;gap:var(--space-2);padding:var(--space-1) var(--space-4);background:#1b1d26;color:#dfe2f0;font-size:12px;white-space:nowrap}
 .mockbar b{color:#fff}
 .mockbar .sample{background:#ffd23f;color:#221a00;font-weight:700;padding:2px var(--space-2);border-radius:var(--radius)}
 .mockbar .grp{display:flex;align-items:center;gap:var(--space-1)}
-.mockbar button{padding:2px var(--space-2);border-radius:var(--radius);border:1px solid #454a60;color:#dfe2f0}
+.mockbar button{padding:2px 6px;border-radius:var(--radius);border:1px solid #454a60;color:#dfe2f0}
 .mockbar button[aria-pressed="true"]{background:#eef1ff;color:#10121c;border-color:#eef1ff}
-.mockbar .x{border-style:dashed;padding:2px 6px}
+.mockbar .x{border-style:dashed;padding:2px 4px}
 .mockbar .new{border:1px dashed #8d93ad;border-radius:var(--radius);padding:1px var(--space-2)}
 .mockbar .end{margin-inline-start:auto}
 
@@ -53,7 +53,8 @@ h1,h2,h3,p{margin:0}
 
 /* ---------- shared pieces ---------- */
 .card-art{aspect-ratio:2/3;background:var(--art);border-radius:6%/4%;box-shadow:inset 0 0 0 1px var(--art-edge);flex:none}
-.noart{aspect-ratio:2/3;flex:none;border-radius:6%/4%;border:2px dashed var(--muted);display:flex;align-items:center;justify-content:center;text-align:center;padding:var(--space-1);font-weight:800;color:var(--text);background:var(--raised);overflow:hidden;line-height:1.05;overflow-wrap:anywhere}
+.noart{aspect-ratio:2/3;flex:none;border-radius:6%/4%;border:2px dashed var(--muted);display:flex;align-items:center;justify-content:center;text-align:center;padding:var(--space-1);font-weight:700;font-size:14px;color:var(--muted);background:var(--raised);overflow:hidden;line-height:1.15}
+.noart.named{color:var(--text);font-weight:800}
 .key{display:inline-block;min-width:22px;padding:1px 6px;border-radius:5px;border:1px solid currentColor;border-bottom-width:3px;font-size:12px;font-weight:700;text-align:center;opacity:.85;line-height:1.3}
 .plate{background:var(--h);color:var(--ink-on-box);border-radius:var(--radius);display:flex;align-items:baseline;gap:var(--space-3);padding:var(--space-2) var(--space-4);white-space:nowrap}
 .plate strong{font-size:40px;font-weight:850;letter-spacing:-.02em;line-height:1}
@@ -64,20 +65,22 @@ h1,h2,h3,p{margin:0}
 /* ---------- top of the pass: box plate, walk ribbon, count ---------- */
 .top{height:84px;flex:none;display:flex;align-items:center;gap:var(--space-4);padding:0 var(--space-4)}
 .top .plate{width:264px;height:60px;align-items:center;justify-content:space-between}
-.ribbon{flex:1;min-width:0;display:flex;gap:2px;height:60px}
-.stop{position:relative;min-width:24px;border-radius:5px;overflow:hidden;background:var(--sunk);border-top:6px solid var(--h);display:flex;flex-direction:column;align-items:center;justify-content:center;container-type:inline-size;flex-basis:0}
-.stop b{font-size:20px;font-weight:850;line-height:1;position:relative}
-.stop small{font-size:11px;color:var(--muted);white-space:nowrap;position:relative;display:none}
-@container (min-width:76px){.stop small{display:block}}
+.walk{flex:1;min-width:0;height:60px;display:flex;flex-direction:column;gap:var(--space-1)}
+.ribbon{display:flex;gap:2px;height:40px;min-width:0}
+.stop{position:relative;flex-grow:0;flex-shrink:1;min-width:18px;border-radius:5px;overflow:hidden;background:var(--sunk);border-top:4px solid var(--h);display:flex;align-items:center;justify-content:center;text-align:center}
+.stop b{font-size:18px;font-weight:850;line-height:1;position:relative}
 .stop i{position:absolute;inset:auto 0 0 0;background:var(--h);opacity:.28}
-.stop.cur,.stop.then1{min-width:96px}
 .stop.cur{background:var(--h);color:var(--ink-on-box);box-shadow:var(--glow)}
-.stop.cur small{color:var(--ink-on-box)}
 .stop.cur i{background:var(--ink-on-box);opacity:.22}
 .stop.done{border-top-color:var(--take-fill)}
 .stop.done b{color:var(--take)}
-.stray-room{flex:0 0 44px}
-.stop.stray{border-top-color:var(--miss);background:var(--miss-wash);min-width:44px;flex:0 0 44px}
+.stop.cur.done b{color:var(--ink-on-box)}
+.stop.moved{opacity:.4}
+.stop.stray{flex:0 0 44px;margin-inline-start:auto;border-top-color:var(--miss);background:var(--miss-wash)}
+.thenline{height:16px;display:flex;gap:var(--space-4);align-items:center;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden}
+.thenline span{display:flex;gap:6px;align-items:center}
+.thenline b{color:var(--text);font-weight:800}
+.thenline i{width:10px;height:10px;border-radius:3px;background:var(--h)}
 .tally{width:150px;flex:none;text-align:right;line-height:1}
 .tally b{font-size:52px;font-weight:850;letter-spacing:-.03em}
 .tally span{font-size:20px;color:var(--muted);font-weight:600}
@@ -86,19 +89,19 @@ h1,h2,h3,p{margin:0}
 
 /* ---------- OPEN BOX: stage ---------- */
 .stage{flex:1;min-height:0;display:grid;grid-template-columns:200px 300px 200px minmax(0,1fr);column-gap:var(--space-4);padding:var(--space-2) var(--space-4) 0}
-.side{padding-top:96px;display:flex;flex-direction:column;gap:var(--space-2);align-items:center;text-align:center}
+.side{position:relative;padding-top:96px;display:flex;flex-direction:column;gap:var(--space-2);align-items:center;text-align:center}
 .side .card-art,.side .noart{width:200px}
-.side .noart{font-size:28px}
+.side .noart{font-size:16px}
 .side .nm{font-weight:750;font-size:16px}
 .side .rel{font-size:12px;color:var(--muted)}
 .pair{display:grid;grid-template-columns:96px 96px;gap:var(--space-2);justify-content:center}
 .pair>div{display:flex;flex-direction:column;gap:var(--space-1);align-items:center}
 .pair .card-art,.pair .noart{width:96px}
-.pair .noart{font-size:14px}
+.pair .noart{font-size:12px}
 .pair .nm{font-size:12px}
 .hero{display:flex;flex-direction:column;gap:var(--space-3);align-items:stretch}
 .hero .card-art,.hero .noart{width:300px;box-shadow:inset 0 0 0 1px var(--art-edge),0 0 0 4px var(--h),0 14px 30px -12px var(--h)}
-.hero .noart{font-size:44px;border:0}
+.hero .noart{font-size:22px;border:0}
 .hero .slot{width:300px;aspect-ratio:2/3;border-radius:6%/4%;border:4px dashed var(--miss);background:repeating-linear-gradient(135deg,var(--miss-wash) 0 14px,transparent 14px 28px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--space-2);color:var(--miss);text-align:center;padding:var(--space-4)}
 .hero .slot b{font-size:32px;font-weight:850;line-height:1.05}
 .hero .slot span{font-size:20px;color:var(--text)}
@@ -106,24 +109,38 @@ h1,h2,h3,p{margin:0}
 .btn.primary{background:var(--take-fill);border-color:var(--take-fill);color:var(--take-ink)}
 .btn.small{height:40px;font-size:14px;padding:0 var(--space-3)}
 .btn.miss{color:var(--miss)}
+.btn.beside{position:absolute;left:0;right:0;top:462px;height:56px;padding:0 var(--space-2);font-size:16px;gap:var(--space-2);white-space:nowrap}
+.btn.beside .card-art,.btn.beside .noart{width:28px}
+.btn.beside .noart{font-size:0;padding:0}
+.btn.beside .bl{display:flex;flex-direction:column;gap:2px;min-width:0;text-align:left}
+.btn.beside .bl>span{display:flex;gap:var(--space-2);align-items:center}
+.btn.beside small{font-size:12px;font-weight:600;color:var(--muted);overflow:hidden;text-overflow:ellipsis;max-width:130px}
+.btn.beside.undo{border-color:var(--text)}
 .btn:disabled{opacity:.4;cursor:default}
 .info{display:flex;flex-direction:column;gap:var(--space-2);min-width:0;min-height:0;padding-left:var(--space-3)}
-.title{display:flex;flex-direction:column;gap:var(--space-2)}
-.title h1{font-size:44px;font-weight:850;letter-spacing:-.025em;line-height:1.02;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.title{display:flex;flex-direction:column;gap:2px}
+.title h1{font-size:44px;font-weight:850;letter-spacing:-.025em;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-4);color:var(--muted);font-size:16px}
 .meta b{color:var(--text);font-weight:750}
 .counts{display:flex;align-items:stretch;gap:var(--space-2)}
-.count{background:var(--raised);border-radius:var(--radius);padding:var(--space-2) var(--space-4);display:flex;align-items:center;gap:var(--space-3);min-width:150px}
-.count b{font-size:56px;font-weight:850;line-height:1;letter-spacing:-.03em}
+.count{background:var(--raised);border-radius:var(--radius);height:72px;padding:0 var(--space-3);display:flex;align-items:center;gap:var(--space-3);min-width:0}
+.count b{font-size:52px;font-weight:850;line-height:1;letter-spacing:-.03em}
 .count span{font-size:13px;color:var(--muted)}
-.count.where{flex:1;justify-content:space-between}
+.count.here{flex:0 0 150px}
+.count.all{flex:0 0 232px}
+.count .w{display:flex;flex-direction:column;gap:4px;white-space:nowrap}
+.count .w strong{font-size:14px;font-weight:800}
+.count.where{flex:1}
 .count.where b{font-size:44px}
-.pips{display:flex;gap:var(--space-1);flex-wrap:wrap}
-.pip{width:18px;height:27px;border-radius:3px;border:2px solid var(--line)}
+.pips{display:flex;gap:3px;flex-wrap:wrap}
+.pip{width:12px;height:18px;border-radius:2px;border:2px solid var(--line)}
 .pip.on{background:var(--take-fill);border-color:var(--take-fill)}
 .pip.no{border-color:var(--miss);background:var(--miss-wash)}
-.who{display:flex;flex-wrap:wrap;gap:var(--space-2)}
-.buyer{display:flex;align-items:center;gap:var(--space-2);height:36px;padding:0 var(--space-3);border-radius:var(--radius);background:var(--raised);border:2px solid transparent;font-weight:700}
+.who{display:flex;flex:none;height:36px;gap:var(--space-2);min-width:0}
+.who.many{gap:6px}
+.who.many .buyer{padding:0 var(--space-2);gap:var(--space-1);font-size:13px}
+.who .more{align-self:center;color:var(--muted);font-weight:700;white-space:nowrap}
+.buyer{display:flex;align-items:center;gap:var(--space-2);height:36px;padding:0 var(--space-3);border-radius:var(--radius);background:var(--raised);border:2px solid transparent;font-weight:700;white-space:nowrap}
 .buyer span{font-weight:500;color:var(--muted)}
 .buyer.full{border-color:var(--take-fill)}
 .buyer.next{background:var(--h);color:var(--ink-on-box)}
@@ -131,8 +148,8 @@ h1,h2,h3,p{margin:0}
 .places{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2)}
 .places h2{grid-column:1/-1;font-size:14px;font-weight:700;color:var(--muted)}
 .place{display:flex;align-items:center;gap:var(--space-2);background:var(--raised);border-radius:var(--radius);border-left:6px solid var(--h);padding:var(--space-1) var(--space-2);min-width:0;text-align:left}
-.place .card-art,.place .noart{width:28px}
-.place .noart{font-size:7px;padding:1px}
+.place .card-art,.place .noart{width:44px}
+.place .noart{font-size:0;padding:0}
 .place .t{min-width:0;flex:1}
 .place .t b{display:block;font-size:15px}
 .place .t span{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -142,7 +159,7 @@ h1,h2,h3,p{margin:0}
 .dock.live{border:2px solid var(--take-fill);background:var(--raised);color:var(--text)}
 .dock.bad{border:2px solid var(--miss);background:var(--miss-wash);color:var(--text)}
 .dock .card-art,.dock .noart{width:40px}
-.dock .noart{font-size:8px;padding:1px}
+.dock .noart{font-size:0;padding:0}
 .dock .t{flex:1;min-width:0}
 .dock .t b{display:block;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dock .t.wrap b{white-space:normal;line-height:1.1}
@@ -153,7 +170,7 @@ h1,h2,h3,p{margin:0}
 .tabs{position:absolute;inset:0 0 auto 0;height:110px}
 .tab{position:absolute;top:8px;display:flex;flex-direction:column;align-items:center;gap:2px}
 .tab .card-art,.tab .noart{width:52px}
-.tab .noart{font-size:9px;padding:2px}
+.tab .noart{font-size:9px;padding:2px;line-height:1.1}
 .tab small{font-size:12px;font-weight:700}
 .tab.cur{top:0}
 .tab.cur .card-art,.tab.cur .noart{box-shadow:0 0 0 3px var(--h),0 0 16px 0 var(--h)}
@@ -185,29 +202,38 @@ h1,h2,h3,p{margin:0}
 .steps{display:flex;gap:var(--space-2);margin-inline-start:auto;padding:0;list-style:none;counter-reset:s}
 .steps li{counter-increment:s;padding:var(--space-2) var(--space-3);font-weight:700;display:flex;gap:var(--space-2);align-items:center}
 .steps li::before{content:counter(s);width:22px;height:22px;border-radius:50%;background:var(--text);color:var(--surface);display:grid;place-items:center;font-size:12px}
-.lead .btn{width:250px;height:72px;font-size:26px}
+.lead .btn{width:250px;height:72px;font-size:26px;white-space:nowrap}
 .shelf{display:flex;flex-direction:column;gap:var(--space-2);flex:1;min-height:0}
 .boxrow{flex:1;display:flex;align-items:stretch;gap:var(--space-3);min-height:0}
 .boxrow .name{width:128px;flex:none;border-radius:var(--radius);background:var(--h);color:var(--ink-on-box);padding:var(--space-2) var(--space-3);display:flex;flex-direction:column;justify-content:center}
 .boxrow .name b{font-size:22px;font-weight:850;white-space:nowrap}
-.boxrow .name span{font-size:12px;font-weight:600}
+.boxrow .name span{font-size:13px;font-weight:700}
 .boxbody{flex:1;display:flex;gap:2px;padding:var(--space-1);background:var(--sunk);border-radius:var(--radius);border:2px solid var(--line);min-width:0}
-.sec{position:relative;flex-basis:0;min-width:36px;border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:repeating-linear-gradient(90deg,var(--sliver-b) 0 1px,transparent 1px 4px);color:var(--muted)}
-.sec small{position:absolute;left:4px;top:3px;font-size:11px;font-weight:700}
-.sec.lit{background:var(--raised);color:var(--text);box-shadow:inset 0 -8px 0 var(--h),var(--glow)}
-.sec.lit small{color:var(--muted)}
-.sec.lit b{font-size:32px;font-weight:850;line-height:1;letter-spacing:-.02em}
-.sec.first1{background:var(--h);color:var(--ink-on-box)}
-.sec.first1 small{color:var(--ink-on-box)}
+.sec{position:relative;flex-basis:0;min-width:36px;border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:repeating-linear-gradient(90deg,var(--stripe) 0 1px,transparent 1px 5px);color:var(--muted)}
+.sec small{position:absolute;left:5px;top:4px;font-size:11px;font-weight:700;white-space:nowrap}
+.sec b{font-size:34px;font-weight:880;line-height:1;letter-spacing:-.02em}
+.sec.lit{background:color-mix(in srgb,var(--h) 10%,var(--raised));box-shadow:inset 0 0 0 2px var(--h),inset 0 -8px 0 var(--h)}
+.sec.lit b{color:var(--h)}
+.sec.lit small{color:var(--text)}
+:root[data-theme="dark"] .sec.lit{background:color-mix(in srgb,var(--h) 18%,var(--surface));box-shadow:inset 0 0 0 2px var(--h),0 0 16px -4px var(--h),inset 0 0 18px -8px var(--h)}
+:root[data-theme="dark"] .sec.lit b{text-shadow:0 0 14px color-mix(in srgb,var(--h) 70%,transparent)}
+.sec.lit.first1,:root[data-theme="dark"] .sec.lit.first1{background:var(--h)}
+.sec.lit.first1 b,.sec.lit.first1 small{color:var(--ink-on-box);text-shadow:none}
+.sec.pulled{background:var(--raised);box-shadow:inset 0 -8px 0 var(--take-fill)}
+.sec.pulled b{color:var(--take);font-size:26px}
 .picker{flex:none;display:flex;flex-direction:column;gap:var(--space-2)}
 .picker .bar{display:flex;gap:var(--space-2);align-items:center}
 .picker .bar b{font-size:16px;margin-right:var(--space-2)}
 .chipbtn{height:28px;padding:0 var(--space-3);border-radius:999px;border:1px solid var(--line);background:var(--raised);font-weight:700;font-size:12px}
 .chips{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:var(--space-1)}
-.chip{display:flex;align-items:center;gap:6px;height:30px;padding:0 var(--space-2);border-radius:var(--radius);border:2px solid var(--line);color:var(--muted);white-space:nowrap;overflow:hidden;font-size:13px}
-.chip b{flex:1;overflow:hidden;text-overflow:ellipsis}
+.chip{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:6px;align-content:center;align-items:center;height:42px;padding:0 var(--space-2);border-radius:var(--radius);border:2px solid var(--line);color:var(--muted);white-space:nowrap;overflow:hidden;font-size:13px}
+.chip b{overflow:hidden;text-overflow:ellipsis}
 .chip.on{background:var(--raised);color:var(--text);border-color:var(--text)}
-.chip i{font-style:normal;font-weight:850}
+.chip i{font-style:normal;font-weight:850;font-size:15px}
+.chip i.ok{color:var(--take)}
+.chip small{grid-column:1/-1;display:flex;justify-content:space-between;font-size:11px;font-weight:600;color:var(--muted)}
+.chip small em{font-style:normal;font-weight:800;color:var(--miss)}
+.chip:not(.on) small em{color:var(--muted)}
 
 /* ---------- KEYS concept ---------- */
 .ktop .then{display:flex;gap:var(--space-2);flex:1;min-width:0;overflow:hidden;align-items:center}
@@ -221,14 +247,14 @@ h1,h2,h3,p{margin:0}
 .tile{width:188px;flex:none;position:relative;border-radius:var(--radius);background:var(--raised);border:2px solid var(--line);border-bottom-width:6px;padding:var(--space-1) 0 0;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer}
 .tile .hd{align-self:stretch;display:flex;justify-content:space-between;align-items:center;height:22px;padding:0 6px 0 4px}
 .tile .cap{font-size:18px;font-weight:850;width:28px;height:22px;border-radius:5px;background:var(--text);color:var(--surface);display:grid;place-items:center}
-.tile .pos{font-size:13px;font-weight:800}
+.tile .pos{font-size:13px;font-weight:800;white-space:nowrap}
 .tile .pos span{color:var(--muted);font-weight:500}
 .tile .trio{display:flex;align-items:flex-start;gap:2px}
 .tile .trio .m .card-art,.tile .trio .m .noart{width:74px}
-.tile .trio .m .noart{font-size:14px}
+.tile .trio .m .noart{font-size:11px}
 .tile .nb{width:52px}
 .tile .nb .card-art,.tile .nb .noart{width:52px}
-.tile .nb .noart{font-size:9px;padding:1px;border-width:1px}
+.tile .nb .noart{font-size:9px;padding:1px;border-width:1px;line-height:1.1}
 .tile .names{align-self:stretch;display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2);padding:0 6px;height:29px;overflow:hidden;font-size:12px;line-height:14px;font-weight:600}
 .tile .names span:last-child{text-align:right}
 .tile .wn{margin-top:auto;padding-bottom:2px;font-size:15px;font-weight:850;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
@@ -250,46 +276,39 @@ h1,h2,h3,p{margin:0}
 .ruler .tick.taken{background:var(--take-fill);color:var(--take-ink);opacity:.5}
 .ruler .tick.gone{background:var(--miss)}
 .ruler .e{position:absolute;top:10px;font-size:12px;font-weight:700;color:var(--muted)}
-.kfoot{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:var(--space-4);padding:var(--space-2) var(--space-4) var(--space-3);align-items:stretch}
+.kfoot{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 516px;gap:var(--space-4);padding:var(--space-2) var(--space-4) var(--space-3);align-items:stretch}
 .kfoot .dock{height:auto}
 .kfoot .dock .card-art,.kfoot .dock .noart{width:48px}
 .kfoot .places{grid-template-columns:repeat(3,minmax(0,1fr));flex:1;min-width:0;align-content:center}
-.kfoot .place .t b{font-size:14px;white-space:nowrap}
-.kfoot .place .t span{font-size:11px}
-.kfoot .place{height:64px;gap:var(--space-1)}
+.kfoot .place .t b{font-size:13px;line-height:1.2}
+.kfoot .place .t span{font-size:11px;white-space:normal;line-height:13px}
+.kfoot .place{height:80px;gap:var(--space-1)}
 .kfoot .dock .place .card-art,.kfoot .dock .place .noart{width:28px}
 .kfoot .places h2{display:none}
-.envs{display:grid;grid-template-columns:repeat(14,1fr);gap:3px;align-content:center}
-.ev{height:34px;border-radius:4px;background:var(--sunk);position:relative;overflow:hidden;display:grid;place-items:center;font-size:11px;font-weight:800;border:1px solid var(--line)}
-.ev i{position:absolute;left:0;right:0;bottom:0;background:var(--take-fill);opacity:.4}
+.envs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;align-content:center}
+.ev{height:24px;border-radius:4px;background:var(--sunk);position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:2px;padding:0 4px;font-size:11px;font-weight:800;border:1px solid var(--line);white-space:nowrap}
+.ev i{position:absolute;left:0;top:0;bottom:0;background:var(--take-fill);opacity:.4}
 .ev span{position:relative}
+.ev em{position:relative;font-style:normal;font-weight:600;color:var(--muted)}
 .ev.full{background:var(--take-fill);color:var(--take-ink);border-color:var(--take-fill)}
+.ev.full em{color:var(--take-ink)}
 .ev.off{opacity:.25}
 
 /* KEYS first screen: the envelope wall */
-.wall{flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:var(--space-2)}
+.wall{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:repeat(4,minmax(0,1fr));gap:var(--space-2)}
 .letter{position:relative;border-radius:var(--radius);border:2px solid var(--line);padding:var(--space-2);display:flex;flex-direction:column;gap:var(--space-1);min-width:0;min-height:0;overflow:hidden;text-align:left;color:var(--muted)}
 .letter.on{background:var(--raised);color:var(--text);border-color:var(--text)}
 .letter.parcel{border-width:2px 6px 6px 2px}
-.letter .h{display:flex;align-items:center;gap:var(--space-2);white-space:nowrap}
-.letter .h b{font-size:17px;font-weight:850;flex:1;overflow:hidden;text-overflow:ellipsis}
-.letter .h small{font-size:12px;color:var(--muted);font-weight:700}
-.letter .n{display:flex;align-items:baseline;gap:var(--space-2)}
-.letter .n b{font-size:36px;font-weight:880;letter-spacing:-.03em;line-height:1}
-.letter .n span{font-size:13px;color:var(--miss);font-weight:800}
-.minis{display:flex;flex-wrap:wrap;gap:2px;align-content:flex-start;overflow:hidden;min-height:0}
-.minis .card-art,.minis .noart{width:23px}
+.letter .h{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.letter .h b{font-size:15px;font-weight:850;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.letter .h strong{font-size:24px;font-weight:880;letter-spacing:-.03em;line-height:1}
+.letter .sub{display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:var(--muted);white-space:nowrap}
+.letter .sub em{font-style:normal;color:var(--miss);font-weight:800}
+.minis{display:flex;flex-wrap:wrap;gap:2px;align-content:center;justify-content:flex-start;overflow:hidden;min-height:0;min-width:0}
 .minis .noart{font-size:0;padding:0;border-width:1px}
-.minis .lack{width:23px;aspect-ratio:2/3;border-radius:2px;border:1.5px dashed var(--miss);flex:none}
-
-.letter .minis{flex:1;align-content:flex-end}
-.letter .minis.n1 .card-art,.letter .minis.n1 .noart{width:56px}
-.letter .minis.n2 .card-art,.letter .minis.n2 .noart{width:40px}
-.letter .minis.n3 .card-art,.letter .minis.n3 .noart{width:23px}
-.letter .minis.n4 .card-art,.letter .minis.n4 .noart{width:22px}
-.wall.dwall .minis.n1 .card-art,.wall.dwall .minis.n2 .card-art,.wall.dwall .minis.n1 .noart,.wall.dwall .minis.n2 .noart{width:36px}
-.wall.dwall .minis.n3 .card-art,.wall.dwall .minis.n4 .card-art,.wall.dwall .minis.n3 .noart,.wall.dwall .minis.n4 .noart{width:19px}
+.letter .minis{flex:1}
 .letter .minis em{font-style:normal;font-size:13px;color:var(--muted)}
+.minis .in{opacity:.25}
 
 /* ---------- done ---------- */
 .donetop{display:flex;align-items:center;gap:var(--space-6)}
@@ -301,26 +320,60 @@ h1,h2,h3,p{margin:0}
 .donetop .btn{padding:0 var(--space-6)}
 .donetop .btn:first-of-type{margin-inline-start:auto}
 .donegrid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:var(--space-4)}
-.sheets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(7,minmax(0,1fr));gap:var(--space-2);min-height:0}
-.sheet{background:var(--raised);border-radius:var(--radius);border:2px solid transparent;padding:6px var(--space-2);display:flex;flex-direction:column;gap:var(--space-1);min-width:0;overflow:hidden;text-align:left}
-.sheet .h{display:flex;gap:var(--space-2);align-items:center;white-space:nowrap}
-.sheet .h b{font-size:15px;font-weight:850;flex:1;overflow:hidden;text-overflow:ellipsis}
-.sheet .h i{font-style:normal;font-weight:850;color:var(--take);font-size:15px}
-.sheet .h i.r{color:var(--miss);font-size:13px}
-.sheet .minis{flex-wrap:nowrap}
-.sheet .minis .card-art,.sheet .minis .noart{width:18px}
-.sheet .names{font-size:11px;line-height:1.2;color:var(--miss);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.sheet.packed,.letter.packed{border-color:var(--take-fill);background:var(--surface)}
-.sheet.packed .h b::before,.letter.packed .h b::before{content:"\2713\00a0";color:var(--take)}
-.sheet{position:relative}
+.sheets{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(7,minmax(0,1fr));gap:var(--space-2);min-height:0}
+.slip{position:relative;min-width:0;min-height:0;border-radius:var(--radius);border:2px solid transparent;background:var(--raised)}
+.slip .open{position:absolute;inset:0;width:100%;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-1) var(--space-2);min-width:0;overflow:hidden;border-radius:6px}
+.slip .h{display:flex;gap:5px;align-items:center;white-space:nowrap;padding-left:30px;height:24px;flex:none}
+.slip .h b{font-size:14px;font-weight:850;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.slip .h i{font-style:normal;font-weight:850;color:var(--take);font-size:16px}
+.slip .h i.r{color:var(--miss);font-size:13px}
+.slip .h i small{font-size:12px;color:var(--muted)}
+.minis .later{opacity:.45;filter:grayscale(1);display:flex;flex:none}
+.slip .minis{flex:1;flex-wrap:nowrap;align-items:center}
+.pk{position:absolute;left:6px;top:4px;z-index:2;width:24px;height:24px;border-radius:6px;border:2px solid var(--muted);display:grid;place-items:center;font-size:15px;font-weight:900;color:transparent;background:var(--raised);text-align:center}
+.pk:hover{color:var(--muted)}
+.pk[aria-pressed="true"]{background:var(--take-fill);border-color:var(--take-fill);color:var(--take-ink)}
+.pk:disabled{border-style:dashed;opacity:.5;cursor:default;color:transparent}
+.letter .pk{left:auto;right:4px;bottom:4px;top:auto}
+.letter .open{position:absolute;inset:0;width:100%;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-2);min-width:0;overflow:hidden}
+.letter.slip{padding:0;border-color:var(--text)}
+.letter.slip .sub{justify-content:flex-start;gap:var(--space-2)}
+.letter.slip .h{padding-left:0}
+.letter.slip .minis{flex-wrap:wrap;align-content:center}
+.slip.packed,.letter.slip.packed{border-color:var(--take-fill);background:var(--surface)}
+.slip.sel{outline:3px solid var(--text);outline-offset:1px}
+.slip.mark{border-color:var(--miss);background:var(--miss-wash)}
+.has-open>.slip:not(.sel),.has-mark>.slip:not(.mark){opacity:.35}
+.slipopen{position:absolute;z-index:6;width:640px;max-height:100%;overflow:auto;background:var(--raised);color:var(--text);border:2px solid var(--text);border-radius:var(--radius);box-shadow:0 24px 60px -12px rgba(0,0,0,.55);padding:var(--space-3) var(--space-4) var(--space-4);display:flex;flex-direction:column;gap:var(--space-2);text-align:left}
+.slipopen header{display:flex;align-items:center;gap:var(--space-3);white-space:nowrap}
+.slipopen h2{font-size:26px;font-weight:880;letter-spacing:-.02em;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:1.25}
+.slipopen header>span{color:var(--muted);font-weight:700}
+.slipopen h3{font-size:14px;font-weight:850;margin:0}
+.slipopen .btn.packed{background:var(--take-fill);border-color:var(--take-fill);color:var(--take-ink)}
+.got{display:grid;gap:var(--space-2) 6px}
+.got figure{margin:0;display:flex;flex-direction:column;gap:2px;position:relative;min-width:0}
+.got .card-art,.got .noart{width:100%}
+.got .noart{font-size:11px}
+.got figcaption{font-size:11px;line-height:13px;font-weight:700;height:26px;overflow:hidden}
+.got figure>em{position:absolute;right:-2px;top:-4px;font-style:normal;font-size:14px;font-weight:900;background:var(--text);color:var(--surface);border-radius:999px;padding:1px 7px}
+.lacks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px var(--space-4);margin:0;padding:0;list-style:none}
+.lacks li{display:flex;gap:var(--space-2);align-items:baseline;font-size:13px;white-space:nowrap;min-width:0}
+.lacks li b{width:18px;text-align:right;font-size:14px;font-weight:850}
+.lacks li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.lacks li small{color:var(--muted);font-size:11px}
+.lacks li.nf span,.lacks li.nf small,.lacks li.nf b{color:var(--miss)}
+.lacks li.pull small{color:var(--text);font-weight:800}
+.donetop .big.t{color:var(--text)}
+.donetop .hint{display:flex;gap:var(--space-2);align-items:center;color:var(--muted);font-size:13px}
 .short{background:var(--raised);border-radius:var(--radius);border-top:6px solid var(--miss);padding:var(--space-2) var(--space-3);display:flex;flex-direction:column;gap:2px;min-height:0;overflow:auto}
 .short h2{font-size:14px;font-weight:850;display:flex;justify-content:space-between;padding:var(--space-1) 0;flex:none}
-.sline{display:flex;gap:var(--space-2);align-items:center;min-width:0;height:24px;flex:none}
+.sline{display:flex;gap:var(--space-2);align-items:center;min-width:0;height:24px;flex:none;border-radius:4px;text-align:left;width:100%}
+.sline[aria-pressed="true"]{background:var(--miss-wash)}
 .sline .card-art,.sline .noart{width:15px}
 .sline .noart{font-size:0;padding:0;border-width:1px}
 .sline .t{flex:1;min-width:0;display:flex;gap:var(--space-2);align-items:baseline;white-space:nowrap;overflow:hidden}
 .sline .t b{font-size:13px;flex:none}
-.sline .t span{font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.sline .t span{font-size:11px;color:var(--muted)}
 .sline em{font-style:normal;font-weight:850;font-size:15px}
 .shortstrip{flex:none;height:112px;background:var(--raised);border-radius:var(--radius);border-left:6px solid var(--miss);display:flex;gap:2px;padding:6px var(--space-2);overflow-x:auto}
 .shortstrip>div{width:55px;flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
@@ -330,7 +383,7 @@ h1,h2,h3,p{margin:0}
 .shortstrip span{font-size:10px;line-height:1.1;color:var(--muted);height:33px;overflow:hidden}
 .shortstrip>div.nf1 span,.shortstrip>div.nf1 b{color:var(--miss)}
 
-body.no-ribbon .ribbon{visibility:hidden}
+body.no-ribbon .walk{visibility:hidden}
 body.no-cut .cut{visibility:hidden}
 body.no-bulk [data-act="bulk"]{visibility:hidden}
 body.no-places .places{visibility:hidden}
@@ -350,7 +403,7 @@ body.no-hue{--box0:var(--muted);--box1:var(--muted);--box2:var(--muted);--box3:v
 <body>
 <div class="mockbar">
   <span class="sample">Sample: no figure here is real</span>
-  <b>Blind designer 2</b>
+  <b title="Directed: finish the page that stands, keep its idea">Blind 2 &middot; directed: finish</b>
   <span class="new">New: whole screen</span>
   <span class="grp" id="m-concept"></span>
   <span class="grp" id="m-state"></span>
@@ -501,7 +554,7 @@ if (FOCUS.k !== FK) { const src = wantedIn(stop0).reverse().find(c => c.k === FK
 }
 
 /* ================= state ================= */
-const S = { c: "box", view: "first", over: false, served: new Set(), gave: new Set(), sel: new Set(B.map(b => b.i)), route: [], cur: 0, focus: null, hist: [], packed: new Set(), miss: null, stray: null, theme: "light" };
+const S = { open: null, pick: null, mark: null, c: "box", view: "first", over: false, served: new Set(), gave: new Set(), sel: new Set(B.map(b => b.i)), route: [], cur: 0, focus: null, hist: [], packed: new Set(), miss: null, stray: null, theme: "light" };
 const where = {}; allSecIds.forEach(id => SEC[id].cards.forEach(c => { if (!K[c.k].filler) where[c.id] = id; }));
 const need0 = () => { const n = {}; S.sel.forEach(i => Object.entries(B[i].want).forEach(([k, q]) => n[k] = (n[k] || 0) + q)); return n; };
 const takenBy = () => { const t = {}; S.hist.forEach(h => { if (h.type === "take") t[h.k] = (t[h.k] || 0) + 1; }); return t; };
@@ -513,6 +566,7 @@ function makeRoute() {
     return { id: sid(st[0], st[1]), give, sum, s };
   }).filter(x => x.sum);
   r.sort((a, b) => b.sum - a.sum || a.s - b.s);
+  r.forEach(x => x.w = 24 + Math.round(x.sum * 1.2));
   return r;
 }
 /* what each stop still has to give, in walk order */
@@ -593,8 +647,9 @@ function take(copy, secId) {
 }
 function act(copy, secId) {
   if (secId === undefined) secId = where[copy.id];
-  take(copy, secId);
   const i = S.route.findIndex(s => s.id === secId);
+  if (i >= 0 && !(status().rem[i].r[copy.k] > 0)) moveWant(copy.k, S.route[i], null, 1);
+  take(copy, secId);
   if (S.c === "box") { if (i >= 0) S.cur = i; advance(i === S.cur ? copy : null); }
   else {
     const st = status();
@@ -620,22 +675,27 @@ function goOn() {
 function putBack(copy) {
   const h = copy ? S.hist.find(h => h.copy === copy) : S.hist[S.hist.length - 1];
   if (!h || (h.type === "take" && S.packed.has(h.b))) return;
-  if (!copy && h.batch) { h.batch.forEach(x => { x.batch = null; if (S.hist.includes(x)) putBack(x.copy); }); return; }
+  if (!copy && h.batch) { h.batch.forEach(x => { x.batch = null; if (S.hist.includes(x)) putBack(x.copy); }); S.focus = h.focus; return; }
   S.hist.splice(S.hist.indexOf(h), 1); h.copy.st = "in"; S.miss = null; S.cur = h.cur; S.view = "pass";
   S.focus = h.copy;
   const i = S.route.findIndex(s => s.id === h.sec); if (i >= 0) S.cur = i;
 }
-function bulk() {
+/* cards here that have only one place they can come from: one press records them */
+function bulkable(stat) {
   const st = S.route[S.cur];
-  const stat = status();
-  const from = S.hist.length;
-  Object.entries(stat.rem[S.cur].r).forEach(([k, n]) => {
+  return Object.entries(stat.rem[S.cur].r).flatMap(([k, n]) => {
     const cs = SEC[st.id].cards.filter(c => c.k === +k && c.st === "in");
-    if (cs.length === n) cs.forEach(c => take(c, st.id));
+    return n && cs.length === n ? cs : [];
   });
+}
+function bulk() {
+  const st = S.route[S.cur], keep = S.focus, from = S.hist.length;
+  const cards = bulkable(status());
+  if (!cards.length) return;
+  cards.forEach(c => take(c, st.id));
   const batch = S.hist.slice(from);
-  batch.forEach(h => h.batch = batch);
-  advance(null);
+  batch.forEach(h => { h.batch = batch; h.focus = keep; });
+  if (keep.st !== "in") advance(null);
 }
 function nextOpen() {
   if (S.miss && !S.miss.copy) S.gave.add(S.miss.k);
@@ -656,40 +716,81 @@ function hop(d) {
   const stat = status(), list = stopCopies(S.route[S.cur]);
   S.focus = list.find(c => open(c, S.cur, stat)) || list[0];
 }
+const takenAt = (id, k) => S.hist.filter(h => h.type === "take" && h.sec === id && h.k === k).length;
+const owedAt = (st, k) => Math.max(0, (st.give[k] || 0) - takenAt(st.id, k));
+/* the wanted count follows the place he takes from */
+function moveWant(k, to, fromId, most) {
+  const from = S.route.find(s => s !== to && s.id === fromId && owedAt(s, k) > 0) || S.route.find(s => s !== to && owedAt(s, k) > 0);
+  const free = SEC[to.id].cards.filter(x => x.k === k && x.st === "in").length - owedAt(to, k);
+  if (free <= 0) return;
+  let n = 0;
+  if (from) { n = Math.min(owedAt(from, k), free, most); from.give[k] -= n; from.sum -= n; }
+  else { const loose = status().stray.find(x => x.k === k); n = loose ? Math.min(loose.q, free, most) : 0; }
+  to.give[k] = (to.give[k] || 0) + n; to.sum += n;
+}
+/* the place this card is planned from, when it is not this one */
+const plannedAt = k => { const stat = status(); const i = S.route.findIndex((s, i) => i !== S.cur && stat.rem[i].r[k] > 0); return i < 0 ? null : S.route[i].id; };
 function goPlace(id, c) {
+  const k = c.k;
+  const fromId = S.miss && S.miss.sec ? S.miss.sec : S.route[S.cur].id;
   let i = S.route.findIndex(s => s.id === id);
-  if (i < 0) { S.route.push({ id, give: { [c.k]: 1 }, sum: 1, s: 99 }); i = S.route.length - 1; }
-  else if (!(status().rem[i].r[c.k] > 0)) { S.route[i].give[c.k] = (S.route[i].give[c.k] || 0) + 1; S.route[i].sum++; }
+  if (i < 0) { S.route.push({ id, give: {}, sum: 0, s: 99, w: 26 }); i = S.route.length - 1; }
+  const to = S.route[i];
+  if (id !== fromId) moveWant(k, to, fromId, Infinity);
+  if (to.give[k] === undefined) to.give[k] = 0;
   S.cur = i; S.focus = c; S.miss = null; S.view = "pass";
 }
 
 /* ================= drawing ================= */
 const esc = s => String(s);
-const art = (k) => K[k].nopic ? `<div class="noart" title="No picture">${K[k].name}</div>` : `<div class="card-art" data-name="${K[k].name}"></div>`;
+const art = (k, named, w) => {
+  const st = w ? ` style="width:${w}px"` : "";
+  return K[k].nopic ? `<div class="noart${named ? " named" : ""}" title="${K[k].name}: no picture"${st}>${named ? K[k].name : "No picture"}</div>` : `<div class="card-art" data-name="${K[k].name}" title="${K[k].name}"${st}></div>`;
+};
+/* the widest picture that lets n of them sit in a w by h space */
+const fit = (n, w, h) => { for (let p = 64; p > 12; p--) { const cols = Math.floor((w + 2) / (p + 2)); if (Math.ceil(n / cols) * (p * 1.5 + 2) - 2 <= h) return p; } return 12; };
 const hue = secId => `--h:var(--box${SEC[secId].b})`;
 const bname = secId => BOXES[SEC[secId].b].name;
 const money = v => "$" + v.toFixed(2);
 const envIcon = p => p ? `<svg class="env" viewBox="0 0 16 12" aria-label="Parcel"><path d="M1 3l7-2 7 2v7l-7 1.5L1 10zM1 3l7 2 7-2M8 5v6.5"/></svg>` : `<svg class="env" viewBox="0 0 16 12" aria-label="Envelope"><path d="M1 1h14v10H1zM1 1l7 6 7-6"/></svg>`;
 const gotBy = i => S.hist.filter(h => h.type === "take" && h.b === i);
 
+/* the walk as it stands: what is still to pull, and what can no longer be found */
+function ledger() {
+  const stat = status(), pull = {}, lost = {};
+  stat.rem.forEach(r => Object.entries(r.r).forEach(([k, n]) => pull[k] = (pull[k] || 0) + n));
+  stat.stray.forEach(x => pull[x.k] = (pull[x.k] || 0) + x.q);
+  Object.keys(stat.need).forEach(k => { const d = stat.need[k] - (stat.tk[k] || 0) - (pull[k] || 0); if (d > 0) lost[k] = d; });
+  const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+  return { stat, lost, left: sum(pull), nf: sum(lost) };
+}
 function ribbon(stat) {
-  return `<div class="ribbon" role="list" aria-label="Walk order">${S.route.map((st, i) => {
-    const r = stat.rem[i], done = r.sum === 0;
-    const all = r.sum + r.got || st.sum;
-    return `<button class="stop ${i === S.cur && !(S.miss && !S.miss.copy) ? "cur" : ""} ${i === S.cur + 1 ? "then1" : ""} ${done ? "done" : ""}" style="${hue(st.id)};flex-grow:${Math.max(1, st.sum)}" data-act="stop" data-i="${i}" title="${bname(st.id)} section ${SEC[st.id].n}"><i style="height:${100 * r.got / all}%"></i><b>${done ? "&#10003;" : r.sum}</b><small>${bname(st.id)} §${SEC[st.id].n}</small></button>`;
-  }).join("")}${stat.stray.length ? `<button class="stop stray" data-act="stray" title="Still wanted, look elsewhere"><b style="color:var(--miss)">${stat.stray.reduce((a, x) => a + x.q, 0)}</b></button>` : `<span class="stray-room"></span>`}</div>`;
+  const stops = S.route.map((st, i) => {
+    const r = stat.rem[i], all = r.sum + r.got;
+    const done = r.sum === 0 && r.got > 0, moved = r.sum === 0 && !r.got;
+    return `<button class="stop ${i === S.cur && !(S.miss && !S.miss.copy) ? "cur" : ""} ${done ? "done" : ""} ${moved ? "moved" : ""}" style="${hue(st.id)};flex-basis:${st.w}px" data-act="stop" data-i="${i}" title="${bname(st.id)} section ${SEC[st.id].n}: ${r.sum} to take, ${r.got} in hand"><i style="height:${all ? 100 * r.got / all : 0}%"></i><b>${done ? "&#10003;" : moved ? "&ndash;" : r.sum}</b></button>`;
+  }).join("");
+  const loose = stat.stray.reduce((a, x) => a + x.q, 0);
+  const next = [];
+  for (let n = 1; n < S.route.length && next.length < 3; n++) { const i = (S.cur + n) % S.route.length; if (stat.rem[i].sum) next.push(i); }
+  const names = next.map((i, j) => `<span style="${hue(S.route[i].id)}">${j ? "then" : "Next"}<i></i><b>${bname(S.route[i].id)} §${SEC[S.route[i].id].n}</b>${stat.rem[i].sum}</span>`).join("");
+  return `<div class="walk"><div class="ribbon" role="list" aria-label="Walk order">${stops}${loose ? `<button class="stop stray" data-act="stray" title="Still wanted, look elsewhere"><b style="color:var(--miss)">${loose}</b></button>` : ""}</div><div class="thenline">${names || "<span>Last section</span>"}</div></div>`;
 }
 const tally = (stat) => {
-  const away = [...S.sel].reduce((a, i) => a + B[i].out, 0);
-  return `<div class="tally"><b>${stat.inHand}</b><span> / ${stat.total}</span><div><button data-act="home">${S.sel.size === 1 ? B[[...S.sel][0]].short : S.sel.size + " buyers"}</button>&ensp;<button data-act="finish">${away} short</button></div></div>`;
+  const short = [...S.sel].reduce((a, i) => a + B[i].out, 0) + ledger().nf;
+  return `<div class="tally"><b>${stat.inHand}</b><span> / ${stat.total}</span><div><button data-act="home">${S.sel.size === 1 ? B[[...S.sel][0]].short : S.sel.size + " buyers"}</button>&ensp;<button data-act="finish">${short} short</button></div></div>`;
 };
 
 function buyerChips(k) {
   const bs = [...S.sel].map(i => B[i]).filter(b => b.want[k]).sort((a, b) => b.days - a.days);
-  return bs.map(b => {
-    const g = gotBy(b.i).filter(h => h.k === k).length;
-    return `<div class="buyer ${g >= b.want[k] ? "full" : pileFor(k) === b ? "next" : ""}">${envIcon(b.parcel)}${b.short}<span>${g} of ${b.want[k]}</span></div>`;
-  }).join("");
+  const had = b => gotBy(b.i).filter(h => h.k === k).length;
+  /* one row always: past six, the buyers still short of it come first */
+  const show = bs.length > 6 ? bs.filter(b => had(b) < b.want[k]).slice(0, 5) : bs;
+  const many = bs.length > 4;
+  return `<div class="who ${many ? "many" : ""}">${show.map(b => {
+    const g = had(b);
+    return `<div class="buyer ${g >= b.want[k] ? "full" : pileFor(k) === b ? "next" : ""}">${envIcon(b.parcel)}${b.short}<span>${g}${many ? "/" : " of "}${b.want[k]}</span></div>`;
+  }).join("")}${bs.length > show.length ? `<span class="more">+${bs.length - show.length}</span>` : ""}</div>`;
 }
 function placeRow(p, i) {
   const nb = neighbours(p.id, p.c, 1);
@@ -699,25 +800,46 @@ function placeRow(p, i) {
     <span class="t"><b>${bname(p.id)} §${SEC[p.id].n}, card ${nb.pos}</b><span>${bh ? K[bh.k].name : "back of box"} / ${fr ? K[fr.k].name : "front of box"}</span></span>
     ${i === undefined ? "" : `<span class="key">${i + 1}</span>`}</button>`;
 }
-function dock() {
+const lastUndo = () => {
   const h = S.hist[S.hist.length - 1];
-  if (!h) return `<div class="dock"><span class="t">The last card you take shows here, with the way to put it back.</span></div>`;
+  return h && !(h.type === "take" && S.packed.has(h.b)) ? h : null;
+};
+function dock(withButton) {
+  const h = S.hist[S.hist.length - 1];
+  if (!h) return `<div class="dock"><span class="t">The last card you take shows here.</span></div>`;
   const between = `between ${h.behind ? K[h.behind.k].name : "the back"} and ${h.front ? K[h.front.k].name : "the front"}`;
-  if (h.type === "miss") return `<div class="dock bad">${art(h.k)}<span class="t"><b>${K[h.k].name} marked not there</b><span>${bname(h.sec)} §${SEC[h.sec].n}, card ${h.pos}</span></span><button class="btn small" data-act="back">Undo <span class="key">Z</span></button></div>`;
-  if (h.batch) return `<div class="dock live">${art(h.k)}<span class="t"><b>${h.batch.length} cards marked in hand</b><span>${bname(h.sec)} §${SEC[h.sec].n}</span></span><button class="btn small" data-act="back">Undo all <span class="key">${S.c === "box" ? "Z" : "⌫"}</span></button></div>`;
-  return `<div class="dock live">${art(h.k)}<span class="t"><b>Took ${K[h.k].name} for ${B[h.b].short}</b><span>Goes back in ${bname(h.sec)} §${SEC[h.sec].n}, ${between}</span></span><button class="btn small" data-act="back">Put back <span class="key">${S.c === "box" ? "Z" : "⌫"}</span></button></div>`;
+  const btn = label => withButton && lastUndo() ? `<button class="btn small" data-act="back">${label} <span class="key">${S.c === "box" ? "Z" : "⌫"}</span></button>` : "";
+  if (h.type === "miss") return `<div class="dock bad">${art(h.k)}<span class="t"><b>${K[h.k].name} marked not there</b><span>${bname(h.sec)} §${SEC[h.sec].n}, card ${h.pos}</span></span>${btn("Undo")}</div>`;
+  if (h.batch) return `<div class="dock live">${art(h.k)}<span class="t"><b>${h.batch.length} cards marked in hand</b><span>${bname(h.sec)} §${SEC[h.sec].n}</span></span>${btn("Undo all")}</div>`;
+  return `<div class="dock live">${art(h.k)}<span class="t"><b>Took ${K[h.k].name} for ${B[h.b].short}</b><span>Goes back in ${bname(h.sec)} §${SEC[h.sec].n}, ${between}</span></span>${btn("Put back")}</div>`;
+}
+/* the way back, level with Take and one card's width from it */
+function undoBeside() {
+  const h = lastUndo();
+  if (!h) return `<button class="btn beside" disabled><span class="bl"><span>Put back <span class="key">Z</span></span></span></button>`;
+  const label = h.type === "miss" ? "Undo" : h.batch ? `Undo ${h.batch.length}` : "Put back";
+  return `<button class="btn beside undo" data-act="back">${art(h.k)}<span class="bl"><span>${label} <span class="key">Z</span></span><small>${h.batch ? "marked in hand" : h.type === "miss" ? "not there" : K[h.k].name}</small></span></button>`;
 }
 
 /* ----- Open box ----- */
-function side(list, which, secId) {
+function side(list, which, act) {
   const c = which === "behind" ? list[list.length - 1] : list[0];
-  if (!c) return `<div class="side"><div class="nm">${which === "behind" ? "Back of the box" : "Front of the box"}</div></div>`;
-  return `<div class="side">${art(c.k)}<div class="nm">${K[c.k].name}</div><div class="rel">${which === "behind" ? "behind it" : "in front of it"}</div></div>`;
+  if (!c) return `<div class="side"><div class="nm">${which === "behind" ? "Back of the box" : "Front of the box"}</div>${act}</div>`;
+  return `<div class="side">${art(c.k)}<div class="nm">${K[c.k].name}</div><div class="rel">${which === "behind" ? "behind it" : "in front of it"}</div>${act}</div>`;
 }
-function sidePair(list, which) {
+function sidePair(list, which, act) {
+  if (!list) return `<div class="side">${act}</div>`;
   const cells = which === "behind" ? [list[list.length - 2], list[list.length - 1]] : [list[0], list[1]];
-  return `<div class="side"><div class="pair">${cells.map(c => c ? `<div>${art(c.k)}<div class="nm">${K[c.k].name}</div></div>` : `<div></div>`).join("")}</div><div class="rel">${which === "behind" ? "2 behind the gap" : "2 in front of the gap"}</div></div>`;
+  return `<div class="side"><div class="pair">${cells.map(c => c ? `<div>${art(c.k)}<div class="nm">${K[c.k].name}</div></div>` : `<div></div>`).join("")}</div><div class="rel">${which === "behind" ? "2 behind the gap" : "2 in front of the gap"}</div>${act}</div>`;
 }
+const title = card => `<div class="title"><h1>${card.name}</h1>
+  <div class="meta"><span>${card.set} <b>${card.num}</b></span><span>${card.rar}</span>${card.foil ? `<span class="foil">Foil</span>` : `<span>not foil</span>`}<span><b>${money(card.price)}</b></span></div></div>`;
+/* how many of this card in all, in words and figures */
+const inAll = (need, got, short) => `<div class="count all"><b>${need}</b><div class="w"><strong>in all, ${got} in hand</strong><div class="pips" aria-hidden="true">${Array.from({ length: need }, (_, i) => `<span class="pip ${i < got ? "on" : i >= need - short ? "no" : ""}"></span>`).join("")}</div></div></div>`;
+const restBtn = stat => {
+  const n = stat ? bulkable(stat).length : 0;
+  return `<button class="btn small" data-act="bulk" title="Records every card here that has only one place it can come from" ${n ? "" : "disabled"}>Rest are in hand${stat ? ": " + n : ""} <span class="key">A</span></button>`;
+};
 function stageNormal(stat) {
   const st = S.route[S.cur], c = S.focus, k = c.k, card = K[k], secId = st.id;
   const isIn = c.st === "in";
@@ -726,22 +848,22 @@ function stageNormal(stat) {
   const hereLeft = stat.rem[S.cur].r[k] || 0;
   const others = placesOf(k, c);
   const canTake = isIn && need > got;
+  const elsewhere = canTake && !hereLeft ? plannedAt(k) : null;
   return `<div class="stage" id="stage-box" style="${hue(secId)}">
-    ${side(nb.behind, "behind", secId)}
-    <div class="hero">${art(k)}${c.st === "taken" ? `<button class="btn" data-act="unpick">In hand. Put it back</button>` : `<button class="btn primary" data-act="take" ${canTake ? "" : "disabled"}>${canTake ? `Take<span class="pn">for ${pileFor(k).short}</span> <span class="key">Space</span>` : "Enough of this one"}</button>`}</div>
-    ${side(nb.front, "front", secId)}
+    ${side(nb.behind, "behind", undoBeside())}
+    <div class="hero">${art(k)}${c.st === "taken" ? `<button class="btn" data-act="unpick">In hand. Put it back</button>` : `<button class="btn ${elsewhere ? "" : "primary"}" data-act="take" ${canTake ? "" : "disabled"}>${canTake ? `<span>${elsewhere ? "Take it here" : "Take"}<span class="pn"> for ${pileFor(k).short}</span></span> <span class="key">Space</span>` : "Enough of this one"}</button>`}</div>
+    ${side(nb.front, "front", `<button class="btn beside miss" data-act="miss" ${isIn ? "" : "disabled"}>Not there <span class="key">X</span></button>`)}
     <div class="info">
-      <div class="title"><h1>${card.name}</h1>
-        <div class="meta"><span>${card.set} <b>${card.num}</b></span><span>${card.rar}</span>${card.foil ? `<span class="foil">Foil</span>` : `<span>not foil</span>`}<span><b>${money(card.price)}</b></span></div></div>
+      ${title(card)}
       <div class="counts">
-        <div class="count"><b>${hereLeft}</b><span>to take<br>here</span></div>
-        <div class="count where"><div><b>${isIn ? nb.pos : "–"}</b> <span>of ${nb.size} from the back</span></div><div class="pips" aria-label="${got} of ${need} in hand">${Array.from({ length: need }, (_, i) => `<span class="pip ${i < got ? "on" : ""}"></span>`).join("")}</div></div>
+        <div class="count here"><b>${hereLeft}</b><span>${elsewhere ? `here, set for<br>${bname(elsewhere)} §${SEC[elsewhere].n}` : "to take<br>here"}</span></div>
+        ${inAll(need, got, 0)}
+        <div class="count where"><b>${isIn ? nb.pos : "–"}</b><span>from the back<br>of ${nb.size}</span></div>
       </div>
-      <div class="who">${buyerChips(k)}</div>
+      ${buyerChips(k)}
       <div class="places">${others.length ? `<h2>Also stands in</h2>${others.slice(0, 4).map(p => placeRow(p)).join("")}` : `<h2>This is the only copy left anywhere.</h2>`}</div>
       <div class="acts">
-        <button class="btn small miss" data-act="miss" ${isIn ? "" : "disabled"}>Not there <span class="key">X</span></button>
-        <button class="btn small" data-act="bulk" title="Records every card here that has only one possible copy">Rest are in hand <span class="key">A</span></button>
+        ${restBtn(stat)}
         <button class="btn small" data-act="next">Next section <span class="key">↓</span></button>
       </div>
       ${dock()}
@@ -754,21 +876,25 @@ function stageMissing(stat) {
   const others = placesOf(k, null);
   const nb = m.copy ? m.nb : null;
   const short = Math.max(0, need - got - others.length);
+  const wanted = Math.max(0, need - got);
   return `<div class="stage" id="stage-box" style="${hue(secId)}">
-    ${nb ? sidePair(nb.behind, "behind") : `<div></div>`}
-    <div class="hero"><div class="slot"><b>Not at card ${nb ? nb.pos : "any planned place"}</b><span>${nb ? "Look two cards either way" : "Pick another place"}</span></div>
+    ${sidePair(nb && nb.behind, "behind", undoBeside())}
+    <div class="hero"><div class="slot"><b>Not at ${nb ? "card " + nb.pos : "any planned place"}</b><span>${nb ? "Look two cards either way" : "Pick another place"}</span></div>
       ${nb ? `<button class="btn primary" data-act="found">Found it <span class="key">F</span></button>` : ""}</div>
-    ${nb ? sidePair(nb.front, "front") : `<div></div>`}
+    ${sidePair(nb && nb.front, "front", `<button class="btn beside" data-act="goon">Carry on <span class="key">Space</span></button>`)}
     <div class="info">
-      <div class="title"><h1>${card.name}</h1>
-        <div class="meta"><span>${card.set} <b>${card.num}</b></span><span>${card.rar}</span>${card.foil ? `<span class="foil">Foil</span>` : `<span>not foil</span>`}<span><b>${money(card.price)}</b></span></div></div>
+      ${title(card)}
       <div class="counts">
-        <div class="count"><b>${Math.max(0, need - got)}</b><span>still<br>wanted</span></div>
-        <div class="count where"><span>${short ? `<b style="color:var(--miss)">${short}</b> short if not found` : `<b>${others.length}</b> other ${others.length === 1 ? "copy" : "copies"}`}</span><div class="pips">${Array.from({ length: need }, (_, i) => `<span class="pip ${i < got ? "on" : i >= need - short ? "no" : ""}"></span>`).join("")}</div></div>
+        <div class="count here"><b>${wanted}</b><span>still<br>wanted</span></div>
+        ${inAll(need, got, short)}
+        <div class="count where">${short ? `<b style="color:var(--miss)">${short}</b><span>short if<br>not found</span>` : `<b>${others.length}</b><span>other<br>${others.length === 1 ? "copy" : "copies"}</span>`}</div>
       </div>
-      <div class="who">${buyerChips(k)}</div>
+      ${buyerChips(k)}
       <div class="places">${others.length ? `<h2>Take it from</h2>${others.slice(0, 4).map((p, i) => placeRow(p, i)).join("")}` : `<h2>No other copy. It will be listed as short.</h2>`}</div>
-      <div class="acts"><button class="btn small" data-act="goon">Carry on <span class="key">Space</span></button></div>
+      <div class="acts">
+        ${restBtn(null)}
+        <button class="btn small" data-act="next">Next section <span class="key">↓</span></button>
+      </div>
       ${dock()}
     </div></div>`;
 }
@@ -805,7 +931,7 @@ function cutaway(stat) {
     const enough = c.st === "in" && !(stat.rem[S.cur].r[c.k] > 0);
     const cur = c === focus || (m && m.copy === c);
     const pos = at[c.id] !== undefined && !gone ? live.indexOf(c) + 1 : "";
-    tabs += `<button class="tab ${cur ? "cur" : ""} ${taken ? "taken" : gone ? "gone" : enough ? "enough" : ""}" style="left:${cx - 26}px" data-act="focus" data-id="${c.id}" title="${K[c.k].name}">${art(c.k)}<small>${taken ? "in hand" : gone ? "not there" : pos}</small></button>`;
+    tabs += `<button class="tab ${cur ? "cur" : ""} ${taken ? "taken" : gone ? "gone" : enough ? "enough" : ""}" style="left:${cx - 26}px" data-act="focus" data-id="${c.id}" title="${K[c.k].name}">${art(c.k, true)}<small>${taken ? "in hand" : gone ? "not there" : pos}</small></button>`;
     if (at[c.id] !== undefined) leads += `<path class="${cur ? "cur" : ""}" d="M${cx} 0 C${cx} 24 ${at[c.id]} 14 ${at[c.id]} 40"/>`;
   });
   return `<div class="cut" style="${hue(st.id)}" aria-label="Section seen from the side">
@@ -825,29 +951,52 @@ function boxPass() {
 }
 const locked = () => S.hist.length > 0 && !S.over;
 const presets = () => locked() ? "" : [["all", "All"], ["none", "None"], ["one", "Oldest one only"], ["old", "Waiting 4 days or more"], ["parcel", "Parcels"]].map(([v, l]) => `<button class="chipbtn" data-act="sel" data-v="${v}">${l}</button>`).join("");
-function boxFirst() {
+/* what the first screen says: before a walk the whole route, during it only what is left */
+function outlook() {
   const route = locked() ? S.route : makeRoute();
-  const by = {}; route.forEach((r, i) => by[r.id] = { sum: r.sum, i });
-  const total = route.reduce((a, r) => a + r.sum, 0);
-  const away = [...S.sel].reduce((a, i) => a + B[i].out, 0);
-  const boxes = new Set(route.map(r => SEC[r.id].b));
+  const stat = locked() ? status() : null;
+  const rows = route.map((r, i) => ({ id: r.id, i, left: stat ? stat.rem[i].sum : r.sum, got: stat ? stat.rem[i].got : 0 }));
+  const loose = stat ? stat.stray.reduce((a, x) => a + x.q, 0) : 0;
+  const left = rows.reduce((a, r) => a + r.left, 0) + loose;
+  let next = null;
+  for (let n = 0; n < rows.length && next === null; n++) { const r = rows[((locked() ? S.cur : 0) + n) % rows.length]; if (r.left) next = r.id; }
+  const open = rows.filter(r => r.left);
+  const away = [...S.sel].reduce((a, i) => a + B[i].out, 0) + (stat ? ledger().nf : 0);
+  const piles = [...S.sel].filter(i => B[i].here).length;
+  return { rows, left, next, open, boxes: new Set(open.map(r => SEC[r.id].b)).size, away, piles, hand: stat ? stat.inHand : 0 };
+}
+const goBtn = o => o.left || !locked()
+  ? `<button class="btn primary" data-act="start" ${o.left ? "" : "disabled"}>${locked() ? "Carry on" : "Start"} <span class="key">Space</span></button>`
+  : `<button class="btn primary" data-act="finish">Envelopes <span class="key">Space</span></button>`;
+const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const sayLeft = o => o.left
+  ? `${plural(o.open.length, "section")} in ${o.boxes === 1 ? "1 box" : o.boxes + " boxes"}. ${o.hand ? `${o.hand} already in hand. ` : ""}${o.away} short.`
+  : `${o.hand} in hand. ${o.away} short.`;
+function boxFirst() {
+  const o = outlook();
+  const by = {}; o.rows.forEach(r => by[r.id] = r);
   return `<div class="first">
     <div class="lead">
-      <div class="big">${total}</div>
-      <div class="say">cards to pull<span>${route.length} sections in ${boxes.size} boxes. ${away} more are sealed or sold out.</span></div>
-      <ol class="steps"><li>Pull ${total}</li><li>Sort into ${S.sel.size} ${S.sel.size === 1 ? "pile" : "piles"}</li><li>Pack</li></ol>
-      <button class="btn primary" data-act="start" ${total ? "" : "disabled"}>${locked() ? "Carry on" : "Start"} <span class="key">Space</span></button>
+      <div class="big">${o.left}</div>
+      <div class="say">${o.left ? (o.hand ? "cards left to pull" : "cards to pull") : "All pulled"}<span>${sayLeft(o)}</span></div>
+      <ol class="steps"><li>Pull ${o.left}</li><li>Sort into ${plural(o.piles, "pile")}</li><li>Pack</li></ol>
+      ${goBtn(o)}
     </div>
     <div class="shelf" id="stage-box">${BOXES.map((bx, b) => {
-      const here = route.filter(r => SEC[r.id].b === b).reduce((a, r) => a + r.sum, 0);
-      return `<div class="boxrow" style="--h:var(--box${b})"><div class="name"><b>${bx.name}</b><span>${here} to take</span></div><div class="boxbody">${Array.from({ length: bx.secs }, (_, j) => {
-        const x = SEC[sid(b, j + 1)], w = by[sid(b, j + 1)];
-        return `<div class="sec ${w ? "lit" : ""} ${w && w.i === 0 ? "first1" : ""}" style="flex-grow:${x.size}"><small>§${j + 1}${w && w.i === 0 ? " first" : ""}</small>${w ? `<b>${w.sum}</b>` : ""}</div>`;
+      const mine = o.rows.filter(r => SEC[r.id].b === b);
+      const here = mine.reduce((a, r) => a + r.left, 0), got = mine.reduce((a, r) => a + r.got, 0);
+      return `<div class="boxrow" style="--h:var(--box${b})"><div class="name"><b>${bx.name}</b><span>${here ? `${here} to take` : got ? "All in hand" : "Nothing here"}</span>${here && got ? `<span>${got} in hand</span>` : ""}</div><div class="boxbody">${Array.from({ length: bx.secs }, (_, j) => {
+        const id = sid(b, j + 1), x = SEC[id], w = by[id];
+        const lit = w && w.left, pulled = w && !w.left && w.got, first = id === o.next;
+        return `<div class="sec ${lit ? "lit" : ""} ${first ? "first1" : ""} ${pulled ? "pulled" : ""}" style="flex-grow:${x.size}"><small>§${j + 1}${first ? (o.hand ? " next" : " first") : ""}</small>${lit ? `<b>${w.left}</b>` : pulled ? `<b title="${w.got} in hand">&#10003;</b>` : ""}</div>`;
       }).join("")}</div></div>`;
     }).join("")}</div>
     <div class="picker">
       <div class="bar"><b>For ${S.sel.size} of 28 buyers</b>${presets()}<span style="color:var(--muted);font-size:12px">${locked() ? `Buyers stay as they are while ${inHand()} cards are in hand.` : "Click adds or drops one. Double-click keeps only that one."}</span></div>
-      <div class="chips">${B.map(b => `<button class="chip ${S.sel.has(b.i) ? "on" : ""}" data-act="buyer" data-i="${b.i}" title="${b.name}: ${b.here} in boxes, ${b.out} not, ${b.days} days ago">${envIcon(b.parcel)}<b>${b.short}</b><i>${b.here}</i></button>`).join("")}</div>
+      <div class="chips">${B.map(b => {
+        const g = locked() ? gotBy(b.i).length : 0, left = b.here - g;
+        return `<button class="chip ${S.sel.has(b.i) ? "on" : ""}" data-act="buyer" data-i="${b.i}" title="${b.name}">${envIcon(b.parcel)}<b>${b.short}</b>${g && !left ? `<i class="ok">&#10003;</i>` : `<i>${left}</i>`}<small><span>${b.days ? plural(b.days, "day") : "today"}</span>${b.out ? `<em>${b.out} short</em>` : ""}</small></button>`;
+      }).join("")}</div>
     </div></div>`;
 }
 
@@ -873,7 +1022,7 @@ function keysPass() {
     const cls = c.st === "taken" ? "taken" : c.st === "missing" ? "gone" : !(stat.rem[S.cur].r[c.k] > 0) ? "enough" : "";
     const nbh = n => `<div class="nb">${n ? art(n.k) : ""}</div>`;
     return `<div class="tile ${cls} ${lastH && lastH.type === "take" && lastH.copy === c ? "last" : ""}" data-act="tile" data-id="${c.id}" role="button" tabindex="0" aria-label="${L}: take ${K[c.k].name}, card ${pos}">
-      <div class="hd"><span class="cap">${L}</span><span class="pos">card ${pos}<span> of ${nb.size}</span></span></div>
+      <div class="hd"><span class="cap">${L}</span><span class="pos">${c.st === "taken" ? "<span>in hand</span>" : c.st === "missing" ? "<span>not there</span>" : `card ${pos}<span> of ${nb.size}</span>`}</span></div>
       <div class="trio">${nbh(bh)}<div class="m">${art(c.k)}</div>${nbh(fr)}</div>
       <div class="names"><span>${bh ? K[bh.k].name : "back of box"}</span><span>${fr ? K[fr.k].name : "front of box"}</span></div>
       <div class="wn">${K[c.k].name}</div>
@@ -890,8 +1039,8 @@ function keysPass() {
   let foot;
   if (S.miss) {
     const others = placesOf(S.miss.k, null);
-    foot = `<div class="dock bad"><span class="t wrap" style="flex:0 0 100px"><b>${K[S.miss.k].name}</b><span>${others.length ? "1, 2 or 3" : "Short"}</span></span><div class="places">${others.slice(0, 3).map((p, i) => placeRow(p, i)).join("")}</div></div>`;
-  } else foot = dock();
+    foot = `<div class="dock bad"><span class="t wrap" style="flex:0 0 84px"><b>${K[S.miss.k].name}</b><span>${others.length ? "1, 2 or 3" : "Short"}</span></span><div class="places">${others.slice(0, 3).map((p, i) => placeRow(p, i)).join("")}</div></div>`;
+  } else foot = dock(true);
   const next = S.route.map((s, i) => ({ s, i })).filter(o => o.i > S.cur && stat.rem[o.i].sum > 0).slice(0, 5);
   return `<div class="top ktop" style="${hue(st.id)}">${boxPlate()}<div style="font-size:20px;font-weight:800;white-space:nowrap"><span style="font-size:40px;font-weight:880">${stat.rem[S.cur].sum}</span> here</div>
       <div class="then"><span>then</span>${next.map(o => `<button class="nxt" style="${hue(o.s.id)}" data-act="stop" data-i="${o.i}">${bname(o.s.id)} §${SEC[o.s.id].n}<b>${stat.rem[o.i].sum}</b></button>`).join("")}</div>${tally(stat)}</div>
@@ -899,65 +1048,111 @@ function keysPass() {
     <div class="ruler" style="${hue(st.id)}" aria-label="Where each key's card stands in the section"><span class="e" style="left:8px">Back</span>${ticks}<span class="e" style="right:8px">Front</span></div>
     <div class="kfoot">${foot}<div class="envs" aria-label="Envelopes filling">${B.map(b => {
       const g = gotBy(b.i).length, on = S.sel.has(b.i);
-      return `<div class="ev ${!on ? "off" : b.here && g >= b.here ? "full" : ""}" title="${b.name}: ${g} of ${b.here}"><i style="height:${b.here ? 100 * g / b.here : 0}%"></i><span>${b.name.split(" ").map(s => s[0]).join("")}</span></div>`;
+      return `<div class="ev ${!on ? "off" : b.here && g >= b.here ? "full" : ""}" title="${b.name}: ${g} of ${b.here}"><i style="width:${b.here ? 100 * g / b.here : 0}%"></i><span>${b.short}</span><em>${g}/${b.here}</em></div>`;
     }).join("")}</div></div>`;
 }
 function keysFirst() {
-  const route = locked() ? S.route : makeRoute();
-  const total = route.reduce((a, r) => a + r.sum, 0);
-  const boxes = new Set(route.map(r => SEC[r.id].b));
-  const away = [...S.sel].reduce((a, i) => a + B[i].out, 0);
+  const o = outlook();
   return `<div class="first">
-    <div class="lead"><div class="big">${S.sel.size}</div><div class="say">${S.sel.size === 1 ? "envelope" : "envelopes"}, ${total} cards<span>${route.length} sections in ${boxes.size} boxes. ${away} more are sealed or sold out.</span></div>
-      <div style="display:flex;gap:8px;align-items:center;margin-inline-start:auto">${locked() ? `<span style="color:var(--muted);font-size:12px">Buyers stay as they are while ${inHand()} cards are in hand.</span>` : presets()}</div>
-      <button class="btn primary" data-act="start" ${total ? "" : "disabled"}>${locked() ? "Carry on" : "Start"} <span class="key">Space</span></button></div>
-    <div class="wall" id="board-keys">${B.map(b => `<button class="letter ${S.sel.has(b.i) ? "on" : ""} ${b.parcel ? "parcel" : ""}" data-act="buyer" data-i="${b.i}" title="Click adds or drops. Double-click keeps only this one.">
-      <span class="h">${envIcon(b.parcel)}<b>${b.name}</b><small>${b.days ? b.days + "d" : "today"}</small></span>
-      <span class="n"><b>${b.here}</b>${b.out ? `<span>+${b.out} not here</span>` : ""}</span>
-      <span class="minis n${b.here > 12 ? 4 : b.here > 4 ? 3 : b.here > 2 ? 2 : 1}">${b.here ? Object.entries(b.want).flatMap(([k, q]) => Array(q).fill(art(+k))).join("") : "<em>Nothing to pull</em>"}</span></button>`).join("")}</div></div>`;
+    <div class="lead"><div class="big">${o.hand ? o.left : o.piles}</div><div class="say">${o.hand ? (o.left ? "cards left to pull" : "All pulled") : `${o.piles === 1 ? "envelope" : "envelopes"}, ${o.left} cards`}<span>${sayLeft(o)}</span></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-inline-start:auto">${locked() ? `<span style="color:var(--muted);font-size:12px">Buyers stay as they are.</span>` : presets()}</div>
+      ${goBtn(o)}</div>
+    <div class="wall" id="board-keys">${B.map(b => {
+      const got = locked() ? gotBy(b.i) : [], left = b.here - got.length;
+      const have = {}; got.forEach(h => have[h.k] = (have[h.k] || 0) + 1);
+      const pics = Object.entries(b.want).flatMap(([k, q]) => Array.from({ length: q }, (_, j) => ({ k: +k, in: j < (have[k] || 0) })));
+      const w = fit(pics.length || 1, 170, 100);
+      return `<button class="letter ${S.sel.has(b.i) ? "on" : ""} ${b.parcel ? "parcel" : ""}" data-act="buyer" data-i="${b.i}" title="Click adds or drops. Double-click keeps only this one.">
+      <span class="h">${envIcon(b.parcel)}<b>${b.name}</b><strong>${got.length && !left ? "&#10003;" : left}</strong></span>
+      <span class="sub"><span>${b.days ? plural(b.days, "day") : "today"}</span>${b.out ? `<em>${b.out} short</em>` : ""}</span>
+      <span class="minis">${pics.length ? pics.map(p => p.in ? `<span class="in">${art(p.k, false, w)}</span>` : art(p.k, false, w)).join("") : "<em>Nothing to pull</em>"}</span></button>`;
+    }).join("")}</div></div>`;
 }
 
 /* ----- done ----- */
 function summary() {
   const ids = [...S.sel];
+  const L = ledger();
+  const lost = { ...L.lost }, nfOf = {};
+  /* a card that cannot be found falls on the newest order that still wants it */
+  [...ids].map(i => B[i]).sort((a, b) => a.days - b.days || b.i - a.i).forEach(b => {
+    const g = {}; gotBy(b.i).forEach(h => g[h.k] = (g[h.k] || 0) + 1);
+    Object.entries(b.want).forEach(([k, q]) => { const n = Math.min(q - (g[k] || 0), lost[k] || 0); if (n > 0) { (nfOf[b.i] || (nfOf[b.i] = {}))[k] = n; lost[k] -= n; } });
+  });
   const short = {};
-  const add = (k, i, q, why) => { const e = short[why + k] || (short[why + k] = { k: +k, q: 0, who: [], why }); e.q += q; e.who.push(B[i].short); };
+  const add = (k, i, q, why) => { const e = short[why + k] || (short[why + k] = { k: +k, q: 0, who: [], ids: [], why, key: why + k }); e.q += q; e.who.push(B[i].short); e.ids.push(i); };
   const per = ids.map(i => {
     const b = B[i], got = gotBy(i);
     const g = {}; got.forEach(h => g[h.k] = (g[h.k] || 0) + 1);
-    const lack = [];
-    Object.entries(b.want).forEach(([k, q]) => { const d = q - (g[k] || 0); if (d > 0) { add(k, i, d, "nf"); for (let j = 0; j < d; j++) lack.push(+k); } });
-    Object.entries(b.none).forEach(([k, q]) => { add(k, i, q, K[k].sealed ? "sealed" : "out"); for (let j = 0; j < q; j++) lack.push(+k); });
-    return { b, got, lack };
+    const lack = [], pull = [];
+    Object.entries(b.want).forEach(([k, q]) => {
+      const nf = (nfOf[i] || {})[k] || 0, p = q - (g[k] || 0) - nf;
+      if (nf) { add(k, i, nf, "nf"); lack.push({ k: +k, q: nf, why: "nf" }); }
+      if (p > 0) pull.push({ k: +k, q: p, why: "pull" });
+    });
+    Object.entries(b.none).forEach(([k, q]) => { const why = K[k].sealed ? "sealed" : "out"; add(k, i, q, why); lack.push({ k: +k, q, why }); });
+    const count = l => l.reduce((a, e) => a + e.q, 0);
+    return { b, got, lack, pull, short: count(lack), toPull: count(pull) };
   });
   const list = Object.values(short).sort((a, b) => b.q - a.q);
   const got = per.reduce((a, p) => a + p.got.length, 0);
-  const lacking = per.reduce((a, p) => a + p.lack.length, 0);
+  const lacking = per.reduce((a, p) => a + p.short, 0);
   const nf = list.filter(e => e.why === "nf").reduce((a, e) => a + e.q, 0);
-  return { per, list, got, lacking, nf };
+  return { per, list, got, lacking, nf, left: L.left };
 }
+/* a buyer can be packed once nothing of theirs is still to pull and there is something to put in */
+const canPack = p => p.got.length > 0 && !p.toPull;
 function nextBuyer() {
   if (S.sel.size !== 1) return "";
   const b = [...B].sort((a, c) => c.days - a.days || a.i - c.i).find(b => b.here && !S.sel.has(b.i) && !S.served.has(b.i));
   return b ? `<button class="btn primary" data-act="nextbuyer" data-i="${b.i}">Next buyer: ${b.short}, ${b.here}</button>` : "";
 }
 function doneHead(s) {
-  return `<div class="donetop"><div class="big g">${s.got}</div><div class="say">in hand<span>${S.packed.size} of ${S.sel.size} packed. Click each as you seal it.</span></div>
-    <div class="big r">${s.lacking}</div><div class="say">short<span>${s.nf} not found, ${s.lacking - s.nf} sealed or sold out</span></div>
-    ${nextBuyer()}<button class="btn" data-act="resume">Back to the boxes <span class="key">Esc</span></button></div>`;
+  const piles = s.per.filter(p => p.got.length || p.toPull).length;
+  return `<div class="donetop"><div class="big g">${s.got}</div><div class="say">in hand<span>${S.packed.size} of ${piles} packed</span></div>
+    ${s.left ? `<div class="big t">${s.left}</div><div class="say">still to pull<span>in the boxes</span></div>` : ""}
+    <div class="big r">${s.lacking}</div><div class="say">short<span>${s.nf ? `${s.nf} not found, ` : ""}${s.lacking - s.nf} sealed or sold out</span></div>
+    ${s.left ? "" : `<div class="hint"><span class="key">Enter</span>open<span class="key">Space</span>mark packed</div>`}
+    ${nextBuyer()}${s.left ? `<button class="btn" data-act="resume">Back to the walk <span class="key">Esc</span></button>` : `<button class="btn" data-act="home">Back to the boxes <span class="key">Esc</span></button>`}</div>`;
 }
+function slipState(s, p) {
+  const e = s.list.find(x => x.key === S.mark);
+  return `${S.packed.has(p.b.i) ? "packed" : ""} ${S.pick === p.b.i ? "sel" : ""} ${e && e.ids.includes(p.b.i) ? "mark" : ""}`;
+}
+const tick = p => `<button class="pk" data-act="pack" data-i="${p.b.i}" aria-pressed="${S.packed.has(p.b.i)}" aria-label="${p.b.name} packed" title="${canPack(p) ? "Packed" : p.toPull ? "Still to pull" : "Nothing to pack"}" ${canPack(p) ? "" : "disabled"}>&#10003;</button>`;
+function slipOpen(s) {
+  const p = s.per.find(p => p.b.i === S.open);
+  if (!p) return "";
+  const kinds = {}; p.got.forEach(h => kinds[h.k] = (kinds[h.k] || 0) + 1);
+  const rows = [...p.pull, ...p.lack.filter(e => e.why === "nf"), ...p.lack.filter(e => e.why !== "nf")];
+  const why = { pull: "still to pull", nf: "not found", sealed: "sealed", out: "sold out" };
+  const packed = S.packed.has(p.b.i);
+  return `<div class="slipopen" role="dialog" aria-label="${p.b.name}">
+    <header>${envIcon(p.b.parcel)}<h2>${p.b.name}</h2><span>${p.b.parcel ? "Parcel" : "Envelope"}, ${p.b.days ? plural(p.b.days, "day") : "today"}</span>
+      ${canPack(p) ? `<button class="btn small ${packed ? "packed" : "primary"}" data-act="pack" data-i="${p.b.i}">${packed ? "&#10003; Packed" : "Mark packed"} <span class="key">Space</span></button>` : ""}
+      <button class="btn small" data-act="shut">Close <span class="key">Esc</span></button></header>
+    ${p.got.length ? `<h3>In hand: ${p.got.length}</h3><div class="got" style="grid-template-columns:repeat(${Math.max(5, Math.min(7, Object.keys(kinds).length))},minmax(0,1fr))">${Object.entries(kinds).map(([k, q]) => `<figure>${art(+k)}<figcaption>${K[k].name}</figcaption>${q > 1 ? `<em>${q}&times;</em>` : ""}</figure>`).join("")}</div>` : ""}
+    ${rows.length ? `<h3>${p.toPull ? `To pull: ${p.toPull}. ` : ""}${p.short ? `Short: ${p.short}` : ""}</h3><ul class="lacks">${rows.map(e => `<li class="${e.why}"><b>${e.q}</b><span>${K[e.k].name}</span><small>${why[e.why]}</small></li>`).join("")}</ul>` : ""}
+  </div>`;
+}
+/* every card of a slip: in hand solid, still to come faint */
+function slipPics(p, width) {
+  const later = p.pull.flatMap(e => Array(e.q).fill(e.k));
+  const w = width(p.got.length + later.length || 1);
+  return p.got.map(h => art(h.k, false, w)).join("") + later.map(k => `<span class="later">${art(k, false, w)}</span>`).join("");
+}
+const wallClass = () => `${S.open !== null ? "has-open" : ""} ${S.mark ? "has-mark" : ""}`;
 function boxDone() {
   const s = summary();
   const group = (why, label) => {
     const l = s.list.filter(e => e.why === why);
     if (!l.length) return "";
-    return `<h2><span>${label}</span><span>${l.reduce((a, e) => a + e.q, 0)}</span></h2>${l.map(e => `<div class="sline" title="${e.who.join(", ")}">${art(e.k)}<span class="t"><b>${K[e.k].name}</b><span>${[...new Set(e.who)].join(", ")}</span></span><em>${e.q}</em></div>`).join("")}`;
+    return `<h2><span>${label}</span><span>${l.reduce((a, e) => a + e.q, 0)}</span></h2>${l.map(e => `<button class="sline" data-act="mark" data-v="${e.key}" aria-pressed="${S.mark === e.key}" title="${e.who.join(", ")}">${art(e.k)}<span class="t"><b>${K[e.k].name}</b><span>${e.who.length < 3 && (e.who.join(", ").length + K[e.k].name.length) < 28 ? e.who.join(", ") : plural(e.who.length, "buyer")}</span></span><em>${e.q}</em></button>`).join("")}`;
   };
   return `<div class="first">${doneHead(s)}<div class="donegrid">
-    <div class="sheets" id="stage-box">${s.per.map(p => `<button class="sheet ${S.packed.has(p.b.i) ? "packed" : ""}" data-act="pack" data-i="${p.b.i}" title="Click when packed.${p.lack.length ? " Short: " + [...new Set(p.lack)].map(k => K[k].name).join(", ") : ""}">
-      <span class="h">${envIcon(p.b.parcel)}<b>${p.b.name}</b><i>${p.got.length}</i>${p.lack.length ? `<i class="r">${p.lack.length} short</i>` : ""}</span>
-      <span class="minis">${p.got.map(h => art(h.k)).join("")}</span>
-      <span class="names">${p.lack.length ? [...new Set(p.lack)].map(k => K[k].name).join(", ") : ""}</span></button>`).join("")}</div>
+    <div class="sheets ${wallClass()}" id="stage-box" data-cols="4">${s.per.map(p => `<div class="slip ${slipState(s, p)}" data-slip="${p.b.i}">${tick(p)}<button class="open" data-act="open" data-i="${p.b.i}">
+      <span class="h">${envIcon(p.b.parcel)}<b>${p.b.name}</b><i>${p.got.length}${p.toPull ? `<small> / ${p.got.length + p.toPull}</small>` : ""}</i>${p.short ? `<i class="r">${p.short} short</i>` : ""}</span>
+      <span class="minis">${slipPics(p, n => Math.max(12, Math.min(36, Math.floor((234 - (n - 1) * 2) / n))))}</span></button></div>`).join("")}${slipOpen(s)}</div>
     <div class="short">${group("nf", "Not found")}${group("sealed", "Sealed packs")}${group("out", "Sold out")}</div></div></div>`;
 }
 function keysDone() {
@@ -965,10 +1160,51 @@ function keysDone() {
   const ord = [...s.list].sort((a, b) => (a.why === "nf" ? 0 : 1) - (b.why === "nf" ? 0 : 1) || b.q - a.q);
   return `<div class="first">${doneHead(s)}
     <div class="shortstrip" aria-label="Short">${ord.map(e => `<div class="${e.why === "nf" ? "nf1" : ""}" title="${e.who.join(", ")}">${art(e.k)}<b>${e.q}${e.why === "nf" ? " lost" : ""}</b><span>${K[e.k].name}</span></div>`).join("")}</div>
-    <div class="wall dwall" id="board-keys">${s.per.map(p => `<button class="letter on ${p.b.parcel ? "parcel" : ""} ${S.packed.has(p.b.i) ? "packed" : ""}" data-act="pack" data-i="${p.b.i}">
-      <span class="h">${envIcon(p.b.parcel)}<b>${p.b.name}</b></span>
-      <span class="n"><b>${p.got.length}</b>${p.lack.length ? `<span>${p.lack.length} short</span>` : ""}</span>
-      <span class="minis n${p.got.length > 12 ? 4 : p.got.length > 4 ? 3 : p.got.length > 2 ? 2 : 1}">${p.got.map(h => art(h.k)).join("")}</span></button>`).join("")}</div></div>`;
+    <div class="wall dwall ${wallClass()}" id="board-keys" data-cols="7">${s.per.map(p => `<div class="letter on slip ${p.b.parcel ? "parcel" : ""} ${slipState(s, p)}" data-slip="${p.b.i}"><button class="open" data-act="open" data-i="${p.b.i}">
+      <span class="h">${envIcon(p.b.parcel)}<b>${p.b.name}</b><strong>${p.got.length}</strong></span>
+      <span class="sub">${p.toPull ? `<span>${p.toPull} to pull</span>` : ""}${p.short ? `<em>${p.short} short</em>` : ""}</span>
+      <span class="minis">${slipPics(p, n => fit(n, 140, 70))}</span></button>${tick(p)}</div>`).join("")}${slipOpen(s)}</div></div>`;
+}
+/* the open slip sits over its own place; nothing else moves */
+function placeSlip() {
+  const panel = document.querySelector(".slipopen");
+  if (!panel) return;
+  const wrap = panel.parentElement, slip = wrap.querySelector(`[data-slip="${S.open}"]`);
+  panel.style.left = Math.max(0, Math.min(slip.offsetLeft, wrap.clientWidth - panel.offsetWidth)) + "px";
+  panel.style.top = Math.max(0, Math.min(slip.offsetTop, wrap.clientHeight - panel.offsetHeight)) + "px";
+}
+function togglePack(i) {
+  const p = summary().per.find(p => p.b.i === i);
+  if (!p || !canPack(p)) return false;
+  S.packed.has(i) ? S.packed.delete(i) : S.packed.add(i);
+  return S.packed.has(i);
+}
+/* keys at the end: arrows pick a slip, Enter opens it, Space packs it and goes to the next */
+function doneKey(k) {
+  const s = summary(), order = s.per.map(p => p.b.i);
+  const cols = S.c === "box" ? 4 : 7;
+  const move = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[k];
+  const nextUp = from => { for (let n = 0; n < order.length; n++) { const p = s.per[(from + n) % order.length]; if (canPack(p) && !S.packed.has(p.b.i)) return p.b.i; } return null; };
+  if (move) {
+    if (S.pick === null) S.pick = order[0];
+    else S.pick = order[Math.max(0, Math.min(order.length - 1, order.indexOf(S.pick) + move))];
+    if (S.open !== null) S.open = S.pick;
+  } else if (k === "Enter") {
+    if (S.pick === null) S.pick = nextUp(0) ?? order[0];
+    S.open = S.open === null ? S.pick : null;
+  } else if (k === " ") {
+    if (S.pick === null) S.pick = nextUp(0);
+    else if (togglePack(S.pick)) {
+      const n = nextUp(order.indexOf(S.pick) + 1);
+      if (n !== null) { S.pick = n; if (S.open !== null) S.open = n; }
+    }
+  } else if (k === "Escape") {
+    if (S.open !== null) S.open = null;
+    else if (S.mark) S.mark = null;
+    else if (s.left) resume();
+    else S.view = "first";
+  } else return false;
+  return true;
 }
 
 /* ================= frame ================= */
@@ -988,18 +1224,20 @@ function render() {
   document.body.className = [...hidden].map(p => "no-" + p).join(" ");
   const app = document.getElementById("app");
   const box = S.c === "box";
+  if (S.view !== "done") { S.open = null; S.pick = null; S.mark = null; }
   app.innerHTML = S.view === "first" ? (box ? boxFirst() : keysFirst()) : S.view === "done" ? (box ? boxDone() : keysDone()) : (box ? boxPass() : keysPass());
+  placeSlip();
   mockbar();
 }
 function demo(name) {
   shown = name;
   S.sel = new Set(B.map(b => b.i)); S.packed = new Set(); S.miss = null; S.hist = [];
-  S.served = new Set(); S.over = false; S.gave = new Set();
+  S.served = new Set(); S.over = false; S.gave = new Set(); S.open = null; S.pick = null; S.mark = null;
   Object.values(SEC).forEach(x => x.cards.forEach(c => { c.st = "in"; c.old = false; }));
   if (name === "first") { S.view = "first"; return; }
   start();
   const id = S.route[0].id;
-  if (name === "done") {
+  if (name === "done" || name === "slip") {
     let guard = 0, lost = 0;
     while (S.view === "pass" && guard++ < 400) {
       if (S.miss) { const p = placesOf(S.miss.k, null)[0]; if (p && S.miss.copy) goPlace(p.id, p.c); else break; }
@@ -1014,11 +1252,14 @@ function demo(name) {
     }
     S.view = "done"; S.miss = null;
     [...S.sel].slice(0, 6).forEach(i => S.packed.add(i));
+    if (name === "slip") { S.pick = S.open = [...S.sel][6]; S.packed.delete(S.open); }
     return;
   }
   stopCopies(S.route[0]).forEach(c => { if (c !== FOCUS && S.hist.length < 7) take(c, id); });
   S.focus = FOCUS;
   if (name === "mid") return;
+  if (name === "back") { S.view = "first"; return; }
+  if (name === "short") { S.view = "done"; return; }
   if (name === "sold") { act(S.focus, id); return; }
   if (name === "missing") { notThere(S.focus); }
 }
@@ -1054,11 +1295,14 @@ document.addEventListener("click", e => {
   else if (a === "stray") { const s = status().stray[0]; if (s) showStray(s.k); }
   else if (a === "focus") { S.focus = byId(+d.id); S.miss = null; }
   else if (a === "place") goPlace(d.sec, byId(+d.id));
-  else if (a === "finish") S.view = "done";
+  else if (a === "finish") { S.view = "done"; S.open = null; S.pick = null; S.mark = null; }
+  else if (a === "open") { const i = +d.i; S.pick = i; S.open = S.open === i ? null : i; S.mark = null; }
+  else if (a === "shut") S.open = null;
+  else if (a === "mark") { S.mark = S.mark === d.v ? null : d.v; S.open = null; S.pick = null; }
   else if (a === "resume") resume();
   else if (a === "home") S.view = "first";
   else if (a === "nextbuyer") { S.served = new Set([...S.served, ...S.sel]); S.sel = new Set([+d.i]); S.over = true; S.packed = new Set(); start(); }
-  else if (a === "pack") { const i = +d.i; S.packed.has(i) ? S.packed.delete(i) : S.packed.add(i); }
+  else if (a === "pack") togglePack(+d.i);
   else if (a === "sel") {
     const v = d.v;
     S.sel = new Set(B.filter(b => v === "all" || (v === "one" && b.i === 0) || (v === "old" && b.days >= 4) || (v === "parcel" && b.parcel)).map(b => b.i));
@@ -1070,8 +1314,11 @@ document.addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key, up = k.toUpperCase();
   let done = true;
-  if (S.view === "first") { if (k === " " || k === "Enter") start(); else done = false; }
-  else if (S.view === "done") { if (k === "Escape") resume(); else done = false; }
+  if (S.view === "first") {
+    if (k === " " || k === "Enter") { if (locked() && !outlook().left) S.view = "done"; else start(); }
+    else done = false;
+  }
+  else if (S.view === "done") done = doneKey(k);
   else if (/^[1-4]$/.test(k) && S.miss) { const p = placesOf(S.miss.k, null)[+k - 1]; if (p) goPlace(p.id, p.c); }
   else if (S.c === "keys") {
     const i = ROWS.join("").indexOf(up);
@@ -1102,7 +1349,7 @@ function fromHash() {
   S.theme = q.get("t") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   S.c = q.get("c") === "keys" ? "keys" : "box";
   const s = q.get("s") || "first";
-  demo(["first", "mid", "sold", "missing", "done"].includes(s) ? s : "first");
+  demo(["first", "mid", "sold", "missing", "done", "back", "short", "slip"].includes(s) ? s : "first");
   render();
 }
 addEventListener("hashchange", fromHash);

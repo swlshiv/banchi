@@ -1,10 +1,14 @@
-# Pull walk: blind designer 2
+# Pull walk: blind designer 2, finished
 
-Mockup: `pull-walk-blind-2.html`. Drawn at 1440 by 900, light and dark. The phone width is not drawn.
-Every figure, name and card on it is sample data. All of it is new: it was drawn without the current screen.
+Mockup: `pull-walk-blind-2.html`. Designer kind: directed (finish the page that stands, keep its idea).
+The first drawing was blind, and this pass read no more of the app than it did. Drawn at 1440 by 900,
+light and dark. The phone width is not drawn. Every figure, name and card on it is sample data. All of
+it is new.
 
 Addresses: `#s=first|mid|sold|missing|done`, `&t=light|dark`, and `&c=keys` for the second concept
-(without it the page shows Open box). The element that carries the choice is `#stage-box` or `#board-keys`.
+(without it the page shows Open box). Three more states: `#s=back` (first screen mid-walk),
+`#s=short` (the slips mid-walk) and `#s=slip` (one slip open at the end). The element that carries the
+choice is `#stage-box` or `#board-keys`.
 
 The bar at the top hides a concept (the cross beside its name) and each optional part (the part buttons).
 
@@ -29,18 +33,21 @@ pictures, the side view scrolls, and Keys goes to three tiles a row.
    the row from the front end.
    Gain: shows how deep to reach and what comes next. Loss: 230 px of height. Pick: keep.
 
-4. **Walk ribbon (Open box).** All sections in walk order, as wide as the cards they give. The current
-   and next ones carry their box and section.
-   Gain: how much is left, and which box to reach for next. Loss: the narrow ones show a count only.
+4. **Walk ribbon (Open box).** All sections in walk order. Each stop takes its width at Start, from the
+   cards it gives, and never changes it. The current one is filled. One line under the ribbon names the
+   next three boxes and sections.
+   Gain: nothing moves under a press, and the next box to reach for is still named.
+   Loss: a stop shows a count only; its box is told by colour, or by the line when it is next.
    Pick: keep.
 
-5. **One colour for each box.** The header, ribbon and first screen take the colour of the box.
+5. **One colour for each box.** The header, ribbon and first screen take the colour of the box. A lit
+   section has a neon edge and number in the dark look.
    Gain: the right box by eye. Loss: the real boxes have no such colour unless stickers go on them.
    Pick: keep.
 
 6. **Take names the pile.** The button reads the buyer who gets this card: the oldest order still
    short of it. So the cards are sorted as they leave the box, and a short card falls on the newest order.
-   Gain: no second sorting pass. Loss: 28 piles need desk room. Pick: keep.
+   Gain: no second sorting pass. Loss: 26 piles need desk room. Pick: keep.
    Owner grant: yes. Nothing said who gets a card that several buyers want.
 
 7. **Walk order is held from Start.** The order is most cards first, over sample places. A missing card or
@@ -49,47 +56,68 @@ pictures, the side view scrolls, and Keys goes to three tiles a row.
    Pick: hold it.
    Owner grant: yes.
 
-8. **Not there.** The gap shows two neighbors each side, in case the card slipped. Every other place is
-   listed with its neighbors, on keys 1 to 4. Space carries on. With no other copy the card is listed short.
-   Gain: the walk never stops. Loss: the other-place pictures are small. Pick: keep.
+8. **The wanted count follows the place.** Choosing another place (a click, or keys 1 to 4) moves the
+   count there. A card taken where none was planned reads **Take it here**, in a plain button, and names
+   the section it was planned from. The press moves one count and takes the card.
+   Gain: any copy will do, and no section asks for a card already in hand. Loss: a stray press moves the
+   plan; Put back returns the card, and the count stays at the new place. Pick: keep.
 
-9. **Way back.** Z (Backspace in Keys) returns the last take and says between which two cards it goes.
-   A click on any card in hand returns that one. Both end when that buyer's envelope is marked packed.
-   Pick: keep.
+9. **How many, in words and figures.** Three tiles: to take here, in all (with how many are in hand),
+   and the place counted from the back.
+   Gain: no outline to count. Loss: three figures side by side. Pick: keep.
 
-10. **Rest are in hand (key A, Open box).** Records, in one press, each card left in the section that has
-    only one place it could have come from. One press takes them all back.
+10. **The acts sit around Take.** Put back is left of it, Not there is right of it, and both are level with
+    it. In the Not there state the same three places hold Undo, Found it and Carry on. The receipt, with
+    the two cards it goes back between, stays in the right column.
+    Gain: an undo is one card's width away. Loss: Not there is near Take; Z takes it back. Pick: keep.
+
+11. **Not there.** The gap shows two neighbors each side, in case the card slipped. Every other place is
+    listed with its neighbors, on keys 1 to 4. Space carries on. With no other copy the card is listed
+    short.
+    Gain: the walk never stops. Loss: the neighbors of other places are 44 px wide. Pick: keep.
+
+12. **Rest are in hand (key A, Open box).** The button says how many cards it will record. It takes each
+    card left in the section that has only one place it could have come from. One press takes them all
+    back, and the screen returns to the card that was in view.
     Gain: for cards already out of the box. Loss: a wrong press records many. Pick: keep.
 
-11. **A walk in hand is kept.** Leaving for the buyer list and coming back says Carry on, and the buyers
-    cannot change until the walk ends. Loss: no adding a late buyer mid-walk. Pick: keep.
+13. **A walk in hand is kept, and shows what is left.** Esc goes to the boxes. The total, each section,
+    each box and each buyer show what is left. A section all in hand shows a tick. The buyers cannot
+    change until the walk ends. Loss: no adding a late buyer mid-walk. Pick: keep.
     Keeping it across a reload is for the build; the mockup does not save.
 
-12. **One order at a time.** Keep one buyer (a double click, or Oldest one only). The end screen then
+14. **Short means short.** Mid-walk, the short link opens the slips with three figures: in hand, still to
+    pull, and short. Short counts only sealed, sold out and not found. A card still to pull is drawn faint
+    on its slip. Esc goes back to the walk. Pick: keep.
+
+15. **End screen: slips that open in place.** Each slip has its own packed box. The rest of the slip opens
+    it over its own place, with every card, its name and count, and each short line with its reason.
+    Arrows pick a slip, Enter opens it, Space marks it packed and goes to the next, so the envelopes come
+    one after another with no search. Esc closes the slip, then leaves for the boxes. A press on a short
+    line lights the buyers it falls on. Keys draws the same slips as envelope tiles.
+    Gain: what each buyer got is readable without leaving the screen.
+    Loss: an open slip covers its neighbors. Pick: the Open box layout, for its short list.
+
+16. **One order at a time.** Keep one buyer (a double click, or Oldest one only). The end screen then
     offers the next buyer. Pick: keep.
 
-13. **End screen.** Open box: a slip for each buyer, with a short list at the side grouped as not found,
-    sealed and sold out. Keys: the envelope tiles filled, with the short cards as a strip of pictures.
-    A click marks an envelope packed. Pick: the Open box one, because the short list names every card
-    and buyer at once.
-
-14. **First screen.** Open box: the six boxes, each section lit with its count, and buyers as chips.
-    Keys: the 28 envelopes as tiles. Pick: the boxes, with the envelope tiles if the buyer is how he
-    starts most days.
+17. **First screen.** Open box: the six boxes, each section lit with its count, and buyers as chips with
+    their age and short count. Keys: the envelopes as tiles. Pick: the boxes, with the envelope tiles if
+    the buyer is how he starts most days.
 
 ## Critique
 
-DEGRADED: single context (no sub-agent tool in this session). Detector and design review ran one after
-the other; the browser overlay was not run, and renders came from `shoot`.
+DEGRADED: single context (no sub-agent tool in this session). Design review ran first, then the
+detector. The browser overlay was not run, and renders came from `shoot`. No snapshot was stored.
 
 | Finding | Result |
 |---|---|
-| The pile was not named at the press | Fixed: item 6 |
-| Neighbor names too small in Keys | Fixed: 12 px under the three pictures |
-| A bulk take needed one undo for each card | Fixed: item 10 |
-| The next box was unnamed in the ribbon | Fixed |
-| The three process steps looked like buttons | Fixed |
+| The packed button read as a state, not an act | Fixed: Mark packed |
 | Mock bar with no inset (detector) | Fixed |
 | Coloured glow (detector) | Kept: the brief asks for neon in the dark look |
 | Striped fills (detector, advisory) | Kept: they are card edges in a box and an empty slot |
+| A ribbon stop tells its box by colour, and by name only when it is one of the next three | Open: item 4 |
+| Buyers on the first screen are picked by mouse, not by key | Open |
+| Card pictures are empty fills, so no size was judged with a real photo | Open until drawn with photos |
+| Juno Park's closed slip holds 13 pictures at 16 px wide | Open: the open slip shows them large |
 | Sealed packs are drawn in the 2 by 3 card shape | Open: their real shape is not known |
