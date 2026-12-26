@@ -6049,7 +6049,6 @@ export function CaptureScreen() {
   const toNote =
     sectionNote !== null &&
     (sectionNote.cardAhead !== undefined ||
-      keptHere !== null ||
       sectionNote.failed === 'unanswered' ||
       sectionNote.failed === 'stopped' ||
       sectionNote.savedSince === true ||
@@ -6174,7 +6173,7 @@ export function CaptureScreen() {
                 ? `Set ${them} aside. Do what the note under Section says${noteAsks ? '.' : `, then feed ${thoseAgain(them, cardsHere, missedNow)} again${heldEnd}.`}`
                 : `Set ${them} aside. Press S again${pressIn(cardsHere, missedNow)} first, then feed ${thoseAgain(them, cardsHere, missedNow)} again${heldEnd}.`
   // A reload drops these lines, so another box's card is put by before it.
-  const reloads = sectionNote?.failed === 'unanswered' || (held && way !== null && way.open === undefined)
+  const dropsLines = sectionNote?.failed === 'unanswered' || (held && way !== null && way.open === undefined)
   /* An S still to be pressed here, with no card behind it: no other words name it, and a box change drops it. */
   const sFirst =
     !allAhead || sectionBusy || box === null || sectionNote?.failed === 'unanswered'
@@ -6193,7 +6192,7 @@ export function CaptureScreen() {
     }))
     if (elsewhere.length === 0) return steps
     // Read before the step that reloads.
-    const apart = reloads
+    const apart = dropsLines
       ? elsewhere.map(({ label, n }) => `Keep the ${nounFor(n, 'card')} for ${label} apart before you reload. `).join('')
       : ''
     const pickBoxes = elsewhere
