@@ -14,6 +14,7 @@ WHAT THIS PROVES, on the plan the browser matrix reads (`plan_shards`, `shard`, 
 - `shard-refresh` gives a file that appears once whole and once as halves its whole-file time.
 - `shard-refresh` over a run with a shard's file absent names what is missing, keeps the old time of a spec
   it has no whole measurement for, and never takes one half as a whole file's time.
+- `shard-refresh` takes no time from a file whose `status` is not `passed`, and names it as missing.
 - `draft_shards` gives each spec once, as a `tests/...` path of a whole file, on six runners at most.
 - `draft-shards` picks the specs a diff adds or changes, writes them to GITHUB_OUTPUT, and exits 1 with no
   `shards=` line when git cannot make the diff.
@@ -196,7 +197,8 @@ def refresh_missing(specs) -> None:
     lost_names = sorted(Path(s).name for s in plan[lost - 1].specs)
     ok(len(lost_names) > 1 and lost not in halves, "scope: the lost whole-file shard also holds timed specs")
 
-    def run_files(folder: Path, without: int = 0) -> List[str]:
+    def run_files(folder: Path, without: int = 0, unpassed: int = 0, status: str = "") -> List[str]:
+        """One run's files. Shard `unpassed` holds inflated times under `status`; "" omits the field."""
         files = []
         for n, leg in enumerate(plan, 1):
             if n == without:
@@ -204,9 +206,14 @@ def refresh_missing(specs) -> None:
             secs = {Path(s).name: 20.0 for s in leg.specs}
             if leg.part:
                 secs = {Path(pricing).name: 560.0 if leg.part[0] == 1 else 540.0}
+            body = {"status": "passed", "fileSeconds": secs}
+            if n == unpassed:
+                body = {"status": status, "fileSeconds": {name: 999.0 for name in secs}}
+                if not status:
+                    del body["status"]
             path = folder / f"design-check-times-{n}" / "design-check.json"
             path.parent.mkdir(parents=True)
-            path.write_text(json.dumps({"fileSeconds": secs}), encoding="utf-8")
+            path.write_text(json.dumps(body), encoding="utf-8")
             files.append(str(path))
         return files
 
@@ -234,6 +241,29 @@ def refresh_missing(specs) -> None:
                f"{ {name: table.get(name) for name in lost_names} } != {kept}")
             ok("missing" in out.lower() and all(name in out for name in lost_names),
                f"missing shard: the output says `missing` and names each spec with no time: {out!r}")
+
+            # the reporter writes `fileSeconds` whatever its `status`, and every file that holds
+            # `fileSeconds` holds a `status` too, so a file without one is not a finished run
+            for status in ("failed", "timedout", "interrupted", ""):
+                label = status or "no status"
+                table, out = refresh(run_files(folder / f"bad-{label}", unpassed=lost, status=status))
+                got = {name: table.get(name) for name in lost_names}
+                ok(got == kept, f"{label} shard: no time is taken from it: {got} != {kept}")
+                ok("missing" in out.lower() and all(name in out for name in lost_names)
+                   and (f"shard(s) {lost} " in out or f"design-check-times-{lost}" in out),
+                   f"{label} shard: the output names it as missing, with its specs: {out!r}")
+
+            loose = []
+            for stem, status, name, secs in (("good", "passed", pricing, 1100.0), ("bad", "failed", new, 999.0)):
+                path = folder / "loose" / stem / "design-check.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({"status": status, "fileSeconds": {Path(name).name: secs}}),
+                                encoding="utf-8")
+                loose.append(str(path))
+            table, out = refresh(loose)
+            ok(table.get(Path(pricing).name) == 1100.0 and Path(new).name not in table,
+               f"loose files: the passed one is timed and the failed one is not: "
+               f"{table.get(Path(pricing).name)}, {table.get(Path(new).name)}")
 
             table, out = refresh(run_files(folder / "no-half", without=halves[1]))
             ok(table.get(Path(pricing).name) == 1000.0,
