@@ -1089,9 +1089,20 @@ class ExportPlan:
     notes: Tuple[str, ...] = ()
 
 
-def _needed_games(
-    cards: Mapping[str, dict], inventory: master.Inventory
-) -> "OrderedDict[str, List[str]]":
+def listing_game(card: Optional[master.Card], snapshot) -> Optional[str]:
+    """The game of the product `card` holds, where the card now claims another game; else None. A card that
+    holds a product is not matched again (`read_as_now`'s test), so it joins under that product's game, and
+    the game it claims now asks for no price list."""
+    if card is None or not card.sku or not card.game:
+        return None
+    entry = snapshot.skus.entries.get(card.sku)
+    held = None if entry is None else games.game_for_product_line(entry.product_line)
+    if held is None or games.get(held)["product_line"] == games.get(card.game)["product_line"]:
+        return None
+    return held
+
+
+def _needed_games(cards: Mapping[str, dict], snapshot) -> "OrderedDict[str, List[str]]":
     """game -> position labels, for every card in `cards` that will reach a catalog.
 
     THE HALF OF `_games_needed` THAT DOES NOT NEED A RUN, split out for `exports_for_store`
@@ -1109,6 +1120,7 @@ def _needed_games(
     string raises here exactly as it would in `load` — a typo'd game is a loud stop, never a
     quiet bucket.
     """
+    inventory = snapshot.inventory
     held_cards = inventory.cards
     # The same coordinates `load` renders in, off the same store, so a refusal names cards
     # by the numbers the operator will see on the screen they go looking on (D58). Bounded
@@ -1135,7 +1147,8 @@ def _needed_games(
         # mid-box delete reads its NEIGHBOUR's game here, since this pass deliberately skips
         # `realign`.
         game = (
-            record.get("game")
+            listing_game(held, snapshot)
+            or record.get("game")
             or (held.game if held is not None else None)
             or games.DEFAULT_GAME
         )
@@ -1262,7 +1275,7 @@ def _games_needed(run: runs.Run) -> "OrderedDict[str, List[str]]":
         payload = current_claims(payload, inventory)
     else:  # a store-read payload is at today's slots by construction
         payload = read_as_now(payload, snapshot)
-    return _needed_games(payload.get("cards") or {}, inventory)
+    return _needed_games(payload.get("cards") or {}, snapshot)
 
 
 def _refuse_uncovered(
@@ -1511,9 +1524,9 @@ def exports_for_store(
                 f"another file, or fetch a fresh one on #/runs (Fetch from TCGplayer).\n"
                 f"Nothing was joined, nothing was written, and no queue was touched."
             )
-    inventory = Store().read().inventory
-    payload = store_payload(keys, inventory)
-    needed = _needed_games(payload.get("cards") or {}, inventory)
+    snapshot = Store().read()
+    payload = store_payload(keys, snapshot.inventory)
+    needed = _needed_games(payload.get("cards") or {}, snapshot)
     by_game, notes = _claim_files(distinct, needed)
     return ExportPlan(by_game=by_game, notes=notes)
 
@@ -2694,7 +2707,8 @@ def _resolve(
         # The store rung is safe against a reused box number only because
         # `refuse_reallocated` fired above (D36 amended); `realign` cannot see that case.
         game = (
-            record.get("game")
+            listing_game(held, snapshot)
+            or record.get("game")
             or (held.game if held is not None else None)
             or games.DEFAULT_GAME
         )

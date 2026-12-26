@@ -10108,12 +10108,16 @@ def _scope_counts(directory: Path) -> Tuple[Dict[str, dict], Dict[str, dict]]:
     if run.store_backed:  # its records name the card's game as it is now: the cache says what was read
         now = run_resolve.read_as_now(now, snapshot)
     cards = now["cards"]
-    counted = [r for r in cards.values() if r.get("status") != routing.GAME_CHANGED] or list(cards.values())
+    counted = {k: r for k, r in cards.items() if r.get("status") != routing.GAME_CHANGED} or cards
 
     by_game: Dict[str, dict] = {}
-    for record in counted:
+    for key, record in counted.items():
         game = record.get("game") or game_registry.DEFAULT_GAME
         hint = (record.get("set_hint") or "").strip()
+        # A CARD THAT KEEPS ITS PRODUCT IS FETCHED FOR THAT PRODUCT'S GAME AND SET, whatever it claims now.
+        card = snapshot.inventory.cards.get(key) if run.store_backed else None
+        if kept := run_resolve.listing_game(card, snapshot):
+            game, hint = kept, (snapshot.skus.entries[card.sku].set_name or "").strip()
         held = by_game.setdefault(game, {"cards": 0, "hinted": 0, "hints": set()})
         held["cards"] += 1
         if hint:
