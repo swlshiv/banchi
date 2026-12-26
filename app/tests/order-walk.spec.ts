@@ -627,8 +627,15 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
   await rows.nth(1).getByRole('button', { name: /^Mark Sold/ }).click()
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(2)
 
+  const sold = page.locator('.bn-toast-receipt', { hasText: 'Marked sold' })
+  await expect(sold, 'control: each sale says Marked sold').toHaveCount(2)
+
   await rows.nth(1).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(3)
+  /* The sale that was undone takes its own message down. The sale that stands keeps its message. The wait is shorter
+     than the message's own clock. */
+  await expect.soft(sold.filter({ hasText: 'Card 18' }), 'the undone sale still says Marked sold').toHaveCount(0, { timeout: 3000 })
+  await expect.soft(sold.filter({ hasText: 'Card 17' }), 'the sale that stands keeps its message').toHaveCount(1)
   const undoBody = wire.filter((one) => one.path.endsWith('/orders/pull'))[2]?.body as { undo?: boolean; targets?: unknown }
   expect(undoBody?.undo).toBe(true)
   expect(undoBody?.targets).toEqual([{ box: 5, index: 22, cid: CID_B }])
@@ -2275,7 +2282,14 @@ test('a renamed box and section rename the head of the stop the walk holds, and 
   const onHand = () =>
     [21, 22]
       .filter((index) => !(sold && index === 21))
-      .map((index) => walkPlanCopy({ index, capture_id: index === 21 ? CID_A : CID_B, place: names() }))
+      .map((index) =>
+        walkPlanCopy({
+          index,
+          capture_id: index === 21 ? CID_A : CID_B,
+          /* The label is the server's: the box's name, then the section and the card (`pipeline/join.py:place_label`). */
+          place: { ...names(), label: `${names().box_name}, Section 2, Card ${index - 4}` },
+        }),
+      )
   await open(page, {
     plan: () => walkPlanOf([walkPlanStop({ ...names(), takes: [walkPlanTake({ wanted: onHand().length, copies: onHand() })] })]),
     orders: () => oneOpenOrder(0, sold ? 1 : 2),
@@ -2289,9 +2303,14 @@ test('a renamed box and section rename the head of the stop the walk holds, and 
   await expect(row, 'control: the row names the section').toContainText('Rares')
   await row.getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(row.getByRole('button', { name: /^Undo/ }), 'control: the sale has landed').toBeEnabled()
+  const photo = page.locator('img.browse-photo')
+  await expect(photo, 'control: the sold copy\'s photograph is named by its box and section').toHaveAttribute('alt', /RB Epics, Section 2$/)
 
   renamed = true
   await returnRead(page)
+  await expect.soft(row.getByRole('button', { name: /^Undo/ }), 'the sold row\'s Undo speaks the box\'s new name').toHaveAccessibleName(/Vintage/, { timeout: 2000 })
+  await expect.soft(row.getByRole('button', { name: /^Undo/ }), 'the sold row\'s Undo speaks no old box name').not.toHaveAccessibleName(/RB Epics/, { timeout: 2000 })
+  await expect.soft(photo, 'the photograph of the sold copy is named by the box\'s new name').toHaveAttribute('alt', /Vintage, Section 2$/, { timeout: 2000 })
   await expect(walkHeads(page), 'the head carries the name the store gives the box now').toContainText('Vintage')
   await expect(walkHeads(page), 'control: the head carries the section’s new name').toContainText('Promos')
   await expect.soft(row, 'the sold row names the section as the head does').toContainText('Promos', { timeout: 2000 })
@@ -4458,6 +4477,7 @@ interface Wanting {
   /** The copies the order asks for, 1 when left out, and how many of them are recorded as sold. */
   readonly wanted?: number
   readonly recorded?: number
+  readonly placedAt?: string
 }
 
 /** Orders for copies of `SKU`, with `onHand` copies in the boxes: the ledger's answer and the walk plan the server
@@ -4465,8 +4485,9 @@ interface Wanting {
 function wanting(wants: readonly Wanting[], onHand: number): { orders: OrdersPayload; plan: WalkPlan; cards: Record<string, object> } {
   const indices = Array.from({ length: onHand }, (_, at) => 22 + at)
   const owedOf = ({ wanted = 1, recorded = 0 }: Wanting) => wanted - recorded
-  const rows = wants.map(({ buyer, number, shipped, wanted = 1, recorded = 0 }) =>
+  const rows = wants.map(({ buyer, number, shipped, wanted = 1, recorded = 0, placedAt }) =>
     order({
+      ...(placedAt === undefined ? {} : { placed_at: placedAt }),
       key: `TCGplayer:${number}`,
       number,
       buyer,
@@ -4496,6 +4517,36 @@ const ADA: Wanting = { buyer: 'Ada Lovelace', number: ORDER_NUMBER }
 const ADA_AGAIN: Wanting = { buyer: 'Ada Lovelace', number: 'ORD-A2' }
 const ADA_SHIPPED: Wanting = { buyer: 'Ada Lovelace', number: 'ORD-A-SHIPPED', shipped: true }
 const BEN: Wanting = { buyer: 'Ben Franklin', number: 'ORD-B1' }
+
+/** Shipped long ago and still owing, so it wins the press rule's tie on age against every open order here. */
+const OLD_SHIPPED: Wanting = { ...ADA_SHIPPED, placedAt: '2026-07-01T10:00:00+00:00' }
+/** An open order of the shipped order's buyer with its copy already sold, so she is listed beside Ben. */
+const ADA_PULLED: Wanting = { ...ADA_AGAIN, recorded: 1 }
+
+for (const { who, openOne, beside } of [
+  { who: 'one buyer', openOne: ADA, beside: [] as readonly Wanting[] },
+  { who: 'another buyer', openOne: BEN, beside: [ADA_PULLED] },
+]) {
+  for (const onHand of [1, 2]) {
+    const said = onHand === 1 ? 'the one copy goes to the open order' : 'the open order takes the first copy, and the shipped one the second'
+    test(`an old shipped order and an open order of ${who} owe one card: ${said}`, async ({ page }) => {
+      const wire = await open(page, wanting([OLD_SHIPPED, ...beside, openOne], onHand))
+      if (beside.length > 0) {
+        await startWalking(page)
+        await expect(page.locator('.orders-walk-title'), 'control: the walk holds both buyers').toHaveText('2 buyers')
+      }
+      const press = page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ })
+      for (let sale = 1; sale <= onHand; sale += 1) {
+        await press.first().click()
+        await expect.poll(() => pullsOf(wire).length, `sale ${sale} reaches the server`).toBe(sale)
+      }
+      expect(
+        pullsOf(wire).map((one) => (one.body as { number: string }).number),
+        'the orders the sales are recorded on, in press order',
+      ).toEqual([openOne.number, OLD_SHIPPED.number].slice(0, onHand))
+    })
+  }
+}
 
 const headline = (page: Page) => page.locator(`${VIEW} .bn-verdict .bn-stat-value`)
 const panelFigure = (page: Page, label: string) =>
@@ -5224,6 +5275,48 @@ for (const width of [820, 1440]) {
     await expect(page.locator('.orders-buyers'), 'control: the buyer list is drawn').toBeVisible()
     expect.soft(await inWindow(), 'the buyer list stands where it stood in the window').toBe(stood)
     expect(await columnFrames(page), 'across the finishing sale, frame by frame, the column keeps its height and the list its top').toHaveLength(1)
+  })
+}
+
+/* A finished walk holds its heights until every sale of it is undone (`docs/specs/order-walk-plan.md`). With two sales,
+ * the first Undo leaves one standing, so nothing under the walk moves. The second leaves none, so the column is let go. */
+for (const width of [820, 1440]) {
+  test(`after a finished walk, an Undo keeps the walk column's height while another sale stands, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    const sold = new Set<string>()
+    const skuOf = (body: unknown) => ((body as { targets: PullTarget[] }).targets[0]!.box === 3 ? SKU : SKU_B)
+    const both = twoStopTwoSkuPlan()
+    await open(page, {
+      plan: () => walkPlanOf(both.stops.filter((stop) => !sold.has(stop.takes[0]!.sku))),
+      orders: () => ordersSold([{ number: ORDER_NUMBER, cards: [[SKU, 'Volcanion'], [SKU_B, 'Tricksy Tentacles']] }], sold),
+      cards: (): Record<string, object> => (sold.has(SKU) ? {} : { '3/21': WALK_CARD }),
+      onPull: (body) => sold.add(skuOf(body)),
+      onUndo: (body) => sold.delete(skuOf(body)),
+    })
+    const first = page.locator(`${CURRENT_PICK} [data-copy-key="3/21"]`)
+    const second = page.locator(`${CURRENT_PICK} [data-copy-key="5/40"]`)
+    const done = page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' })
+    await first.getByRole('button', { name: /^Mark Sold/ }).click()
+    await expect(first.getByRole('button', { name: /^Undo/ }), 'control: the first sale has landed').toBeEnabled()
+    if ((await second.count()) === 0) await walkLine(page, 1).click()
+    await second.getByRole('button', { name: /^Mark Sold/ }).click()
+    await expect(done, 'control: the walk is done').toBeVisible()
+    await settleMotion(page)
+    await afterPaint(page)
+
+    await watchColumn(page)
+    const replanned = page.waitForResponse(/\/orders\/walk-plan$/)
+    await page.keyboard.press('u')
+    await (await replanned).finished()
+    await expect(done, 'control: the Undo reopens the walk').toHaveCount(0)
+    await expect(second.getByRole('button', { name: /^Mark Sold/ }), 'control: the second card can be sold again').toBeVisible()
+    await settleMotion(page)
+    await afterPaint(page)
+    expect.soft(await columnFrames(page), 'with one sale standing, the column keeps its height and the buyer list its top').toHaveLength(1)
+
+    await page.keyboard.press('u')
+    await expect.poll(() => sold.size, 'control: the second Undo reaches the server').toBe(0)
+    await expect(page.locator('.orders-walk[data-held]'), 'with every sale undone, the column takes its own height').toHaveCount(0)
   })
 }
 
