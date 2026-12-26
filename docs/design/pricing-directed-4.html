@@ -14,6 +14,10 @@
 /* Light first: the app's own light colors, a cool desk with cards lying on it */
 /* Light first: the app's own light colors, a cool desk with cards lying on it */
 /* Light first: the app's own light colors, a cool desk with cards lying on it */
+/* Light first: the app's own light colors, a cool desk with cards lying on it */
+/* Light first: the app's own light colors, a cool desk with cards lying on it */
+/* Light first: the app's own light colors, a cool desk with cards lying on it */
+/* Light first: the app's own light colors, a cool desk with cards lying on it */
 :root{
   color-scheme:light;
   --bg:#f4f5f8;--paper:#ffffff;--sink:#eceef2;--wash:#f7f8fa;--hover:rgba(15,18,23,.045);
@@ -52,6 +56,9 @@ button,input{font:inherit;color:inherit;background:none;border:0}
 button{cursor:pointer;text-align:inherit}
 button:disabled{cursor:default}
 button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:8px}
+::selection{background:var(--accent);color:var(--on-accent)}
+input{caret-color:var(--accent)}
+.ico{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:inline-block;vertical-align:-1px}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.035em}
 .up{color:var(--up)}.down{color:var(--down)}
 kbd{font:600 13px/1 var(--mono);display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 4px;border-radius:5px;box-shadow:inset 0 0 0 1px currentColor;opacity:.72;white-space:nowrap;flex:none}
@@ -75,7 +82,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .top{display:flex;align-items:center;gap:2px;height:48px;flex:none}
 .tab{display:flex;align-items:center;gap:6px;height:40px;padding:0 7px;border-radius:8px;color:var(--ink-3);font-size:13px;font-weight:600;white-space:nowrap;position:relative}
 .tab:hover{background:var(--hover)}
-.tab b{font:700 18px var(--mono);letter-spacing:-.05em;color:var(--ink);font-variant-numeric:tabular-nums}
+.tab b{font:800 19px var(--mono);letter-spacing:-.04em;color:var(--ink);font-variant-numeric:tabular-nums}
 .tab.cur{color:var(--ink)}
 .tab.cur::after{content:"";position:absolute;left:7px;right:7px;bottom:1px;height:3px;border-radius:2px;background:var(--ink)}
 .tab svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.2}
@@ -83,7 +90,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .tabkey{margin:0 0 0 2px;color:var(--ink-3)}
 .top .gap{flex:1;min-width:8px}
 .count{display:flex;align-items:baseline;gap:5px;height:36px;padding:8px 6px 0;border-radius:8px;color:var(--accent);font-size:13px;font-weight:600;white-space:nowrap}
-.count b{font:700 17px var(--mono);letter-spacing:-.05em;color:var(--ink);font-variant-numeric:tabular-nums}
+.count b{font:600 14px var(--mono);letter-spacing:-.04em;color:var(--ink-2);font-variant-numeric:tabular-nums}
 .count:hover{background:var(--hover)}
 .count.on{background:var(--accent-tint)}
 .rest{margin-left:6px;box-shadow:inset 0 0 0 1px var(--line-2);background:var(--paper)}
@@ -135,7 +142,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 /* a price only proposed: light, in a dashed box. A price that will post: heavy, in a solid box */
 .field{display:flex;align-items:center;gap:4px;height:58px;margin-top:auto;padding:0 12px;border-radius:12px;background:var(--paper);border:2px dashed var(--ink-3);cursor:text}
 .field i{font:400 22px var(--mono);font-style:normal;color:var(--ink-3)}
-.field input{width:100%;min-width:0;font:400 34px var(--mono);letter-spacing:-.06em;text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+.field input{width:100%;min-width:0;font:400 34px var(--mono);letter-spacing:-.04em;text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
 .field input:focus{outline:0}
 .field input::placeholder{font:500 17px var(--ui);letter-spacing:0;color:var(--ink-3)}
 .field.set{border:3px solid var(--ink)}
@@ -148,10 +155,12 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .copies .lbl{font-weight:600;color:var(--ink-2);margin-right:auto}
 .copies button{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font:600 17px var(--mono);color:var(--accent);box-shadow:inset 0 0 0 1px var(--line-2);background:var(--paper);text-align:center}
 .copies button:disabled{color:var(--ink-3);opacity:.5}
-.copies .keys{font:600 13px var(--mono);color:var(--ink-3);white-space:pre}
+.copies .keys{font-weight:400;color:var(--ink-3);margin-left:6px;white-space:nowrap}
 .copies b{font:800 20px var(--mono);min-width:26px;text-align:center;color:var(--ink)}
 .copies-note{font-size:13px;color:var(--ink-3);height:18px;margin-bottom:6px;white-space:nowrap;text-align:right}
 .choices{display:flex;flex-direction:column;gap:5px}
+.choices.five{gap:4px}
+.choices.five .pick{height:30px}
 .pick{display:flex;align-items:center;gap:8px;height:35px;padding:0 7px 0 11px;border-radius:9px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line-2);font-weight:600;font-size:13.5px;color:var(--accent);white-space:nowrap;width:100%}
 .pick:hover{background:var(--accent-tint)}
 .pick .num{margin-left:auto;font-size:15px;font-weight:600;color:var(--ink)}
@@ -171,7 +180,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .facts{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:7px;margin-top:6px}
 .facts div{display:flex;flex-direction:column;gap:1px;font-size:13px;color:var(--ink-3);white-space:nowrap;align-items:flex-end}
 .facts div:first-child{align-items:flex-start}
-.facts b{font:600 18px var(--mono);letter-spacing:-.05em;color:var(--ink);font-variant-numeric:tabular-nums}
+.facts b{font:600 18px var(--mono);letter-spacing:-.04em;color:var(--ink);font-variant-numeric:tabular-nums}
 
 /* the group */
 .group{display:flex;flex-direction:column;min-width:0;min-height:0}
@@ -197,7 +206,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .tile:hover .pic{transform:translateY(-3px)}
 .tile.cur .pic{box-shadow:var(--ring),var(--lift);transform:translateY(-3px)}
 .tile .pl{display:flex;align-items:center;gap:8px;height:29px;margin-top:5px}
-.price{font:400 22px/1 var(--mono);letter-spacing:-.06em;font-variant-numeric:tabular-nums;color:var(--ink);padding:0 1px 3px;border-bottom:2px dashed var(--ink-3);white-space:nowrap}
+.price{font:400 22px/1 var(--mono);letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:var(--ink);padding:0 1px 3px;border-bottom:2px dashed var(--ink-3);white-space:nowrap}
 .price.set{font-weight:800;border-bottom:3px solid var(--ink);padding-bottom:2px}
 .price.none{font:600 13px var(--ui);letter-spacing:0;color:var(--ink-3);border:2px dashed var(--ink-3);border-radius:6px;padding:4px 7px}
 .price.off{font:700 14px var(--ui);letter-spacing:0;color:var(--ink-3);border-bottom-color:transparent}
@@ -220,11 +229,12 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 /* history: H turns the group's side into this card's days */
 .hist{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding-top:4px}
 .hist .sheet{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:14px;background:var(--paper);box-shadow:var(--sheet);padding:12px 16px 8px}
-.daybox{flex:1;min-height:0;overflow:hidden;padding-top:8px}
+.daybox{flex:1;min-height:0;overflow:hidden;padding-top:4px}
+.under.tight .facts{display:none}
 .days{width:100%;border-collapse:collapse}
 .days th{font:600 13px var(--ui);color:var(--ink-3);text-align:right;padding:0 0 4px;border-bottom:1px solid var(--line-2)}
 .days th:first-child,.days td:first-child{text-align:left}
-.days td{font:600 18px var(--mono);letter-spacing:-.05em;text-align:right;height:34px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.days td{font:600 18px var(--mono);letter-spacing:-.04em;text-align:right;height:26px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 .days td:first-child{font:600 14px var(--ui);letter-spacing:0}
 .days td .track{display:inline-block;width:150px;height:8px;border-radius:4px;background:var(--sink);margin-right:12px;vertical-align:middle;overflow:hidden}
 .days td .track i{display:block;height:100%;background:var(--ink-2);border-radius:4px}
@@ -247,7 +257,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .cols .r,.lr .r{text-align:right}
 .cols .sort{color:var(--accent);font-weight:600;text-align:right;white-space:nowrap}
 .cols .sort.on{color:var(--ink);font-weight:700}
-.scroller{flex:1;min-height:0;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:thin}
+.scroller{flex:1;min-height:0;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:thin;scrollbar-color:var(--line-2) transparent}
 .lr{height:var(--rh,62px);border-bottom:1px solid var(--line);scroll-snap-align:start}
 .lr:hover{background:var(--hover)}
 .lr .th{width:40px;height:56px;border-radius:4px;box-shadow:var(--rest);display:block}
@@ -265,7 +275,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .pf{display:flex;align-items:center;gap:3px;height:36px;padding:0 9px;border-radius:8px;background:var(--paper);border:1px solid var(--line-2);min-width:0}
 .pf.prop{border:2px dashed var(--ink-3)}
 .pf i{font:400 13px var(--mono);font-style:normal;color:var(--ink-3)}
-.pf input{width:100%;min-width:0;font:700 17px var(--mono);letter-spacing:-.05em;text-align:right;color:var(--ink)}
+.pf input{width:100%;min-width:0;font:700 17px var(--mono);letter-spacing:-.04em;text-align:right;color:var(--ink)}
 .pf.prop input{font-weight:400}
 .pf input:focus{outline:0}
 .pf:focus-within{box-shadow:0 0 0 3px var(--accent)}
@@ -277,7 +287,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .six button:last-child{border-bottom:0}
 .six button span{font:600 19px var(--display);margin-right:auto}
 .six button span small{display:block;font:400 13px var(--ui);color:var(--ink-3)}
-.six button b{font:700 46px/1 var(--mono);letter-spacing:-.075em;font-variant-numeric:tabular-nums}
+.six button b{font:700 46px/1 var(--mono);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .six button em{font-style:normal;color:var(--accent);font-size:17px;width:14px;text-align:right}
 .six button:hover span{color:var(--accent)}
 .largest{display:flex;flex-direction:column;align-items:center;min-height:0;min-width:0;text-align:center}
@@ -293,13 +303,13 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .send .big-post{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:22px 22px 18px;border-radius:18px;background:var(--accent);color:var(--on-accent);min-height:230px;justify-content:flex-end;box-shadow:var(--sheet)}
 .send .big-post:hover{background:var(--accent-h)}
 .send .big-post kbd{align-self:flex-end}
-.send .big-post b{font:800 62px/1 var(--mono);letter-spacing:-.085em}
+.send .big-post b{font:800 62px/1 var(--mono);letter-spacing:-.04em}
 .send .big-post span{font:800 22px var(--display)}
 
 /* sent */
 .sent{flex:1;min-height:0;display:flex;flex-direction:column;padding-top:4px}
 .sent-h{display:flex;align-items:flex-end;gap:28px;flex:none}
-.sent-h .huge{font:800 168px/.86 var(--display);letter-spacing:-.065em;font-variant-numeric:tabular-nums}
+.sent-h .huge{font:800 168px/.86 var(--display);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .sent-h .words{padding-bottom:2px}
 .sent-h .words strong{display:block;font:800 34px/1.05 var(--display);letter-spacing:-.025em}
 .sent-h .words span{display:block;font-size:18px;color:var(--ink-2);margin-top:5px}
@@ -378,6 +388,9 @@ const P = window.PRICES;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const RATIO = 330/461;
+const ico = d => `<svg class="ico" viewBox="0 0 12 12" aria-hidden="true"><path d="${d}"/></svg>`;
+const PREV = ico('M7.5 2L3.5 6l4 4'), NEXT = ico('M4.5 2l4 4-4 4');
+const DOWN = ico('M6 2v8M2.5 6.5L6 10l3.5-3.5'), UP = ico('M6 10V2M2.5 5.5L6 2l3.5 3.5'), BOTH = ico('M3 4.5L6 1.5l3 3M3 7.5l3 3 3-3');
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const PHOTO = r => 'real-cards/photos/' + r.photo + '.jpg';
 const AGE = String(P.age).replace(/^read /,'').replace(/ ago$/,'');
@@ -552,7 +565,7 @@ function groupSub(k){
 function groupHead(k){
   const rs=order(k), N=rs.length, pages=slices(N), [a,b]=pages[page];
   const b0=BY[k], next=unseenPageAfter(k), [lead,alt]=pressWords(k);
-  const pager = pages.length>1 ? `<span class="pager"><button data-act="page" data-v="-1" ${page?'':'disabled'} aria-label="Earlier cards">‹</button>${a+1}–${b} of ${N}<button data-act="page" data-v="1" ${page<pages.length-1?'':'disabled'} aria-label="Later cards">›</button></span>` : '';
+  const pager = pages.length>1 ? `<span class="pager"><button data-act="page" data-v="-1" ${page?'':'disabled'} aria-label="Earlier cards">${PREV}</button>${a+1}–${b} of ${N}<button data-act="page" data-v="1" ${page<pages.length-1?'':'disabled'} aria-label="Later cards">${NEXT}</button></span>` : '';
   const press = next>=0
     ? `<button class="act go" data-act="group" title="${esc(lead)} comes after the last card">Next ${pages[next][1]-pages[next][0]} Cards <kbd>⇧⏎</kbd></button>`
     : `<button class="act bare" data-act="alt">${alt}</button><button class="act go" data-act="group">${lead} <kbd>⇧⏎</kbd></button>`;
@@ -607,7 +620,7 @@ function choices(r){
   }
   add('low','Match Lowest',r.low,'L');
   if(!isOff(r)) add('off','Keep Off',null,'O');
-  return list.slice(0,4).join('');
+  return list;
 }
 function says(r){
   if(nag===r.id && priceOf(r)==null) return '<b>Type a price first,</b><br>or press O to keep it off.';
@@ -633,9 +646,9 @@ function hand(){
         <div class="verdict"><strong>${v}</strong><span>${fig}</span></div>
         <label class="field${solid&&p!=null&&asking!==r.id?' set':''}${asking===r.id?' asking':''}"><i>$</i><input data-hand inputmode="decimal" autocomplete="off" value="${value}" placeholder="${off?'Kept Off':'Type a price'}" aria-label="Price of ${esc(r.name)}"></label>
         <div class="says">${says(r)}</div>
-        <div class="copies"><span class="lbl">To Add</span><button data-act="step" data-v="-1" ${r.addSel?'':'disabled'} aria-label="One less copy" title="Key -">−</button><b>${r.addSel}</b><button data-act="step" data-v="1" ${r.addSel+r.live<r.onHand?'':'disabled'} aria-label="One more copy" title="Key =">+</button><span class="keys">- =</span></div>
+        <div class="copies"><span class="lbl">To Add <span class="keys">- or =</span></span><button data-act="step" data-v="-1" ${r.addSel?'':'disabled'} aria-label="One less copy" title="Key -">−</button><b>${r.addSel}</b><button data-act="step" data-v="1" ${r.addSel+r.live<r.onHand?'':'disabled'} aria-label="One more copy" title="Key =">+</button></div>
         <div class="copies-note">${note}</div>
-        <div class="choices">${choices(r)}</div>
+        ${(c=>`<div class="choices${c.length>4?' five':''}">${c.join('')}</div>`)(choices(r))}
       </div>
     </div>
     <div class="under">${under(r)}</div>
@@ -643,7 +656,7 @@ function hand(){
 }
 function reached(r){
   const p=priceOf(r), t=r.trend;
-  if(!t.length || p==null || isOff(r)) return '';
+  if(!t.length || p==null || isOff(r) || (r.why==='far' && p===r.next0)) return '';
   const d=t.filter(v=>v>=p).length;
   return d ? `Market reached ${$m(p)} on ${d} of ${t.length} days` : `Market never reached ${$m(p)}`;
 }
@@ -655,7 +668,7 @@ function factsHtml(r){
     <div><span>On Hand</span><b>${r.onHand}</b></div>`;
 }
 function under(r){
-  if(hist) return `<div class="ct"><strong>${r.trend.length} Days</strong><span>how often the market got there</span></div>
+  if(hist && r.trend.length) return `<div class="ct"><strong>${r.trend.length} Days</strong><span>how often the market got there</span></div>
     <div class="daybox">${daysTable(r)}</div><div class="facts">${factsHtml(r)}</div>`;
   return `<div class="ct"><strong>60 Days</strong><span>${reached(r)}</span><button class="link" data-act="hist">History <kbd>H</kbd></button></div>
     <div class="plot" data-plot="hand"></div><div class="facts">${factsHtml(r)}</div>`;
@@ -701,11 +714,12 @@ function chartSvg(r,w,h,big){
 
 /* ---------- history: the group's side becomes this card's days ---------- */
 function history(){
-  const r=byId(cur), rs=order(r.why), i=rs.findIndex(x=>x.id===r.id), from=Math.max(0,Math.min(i-3,rs.length-9));
+  const r=byId(cur), rs=order(r.why), i=rs.findIndex(x=>x.id===r.id);
+  const room=Math.max(3,Math.floor((innerWidth-(innerWidth>1100?64+48+568+28:64+32)-14)/74)), from=Math.max(0,Math.min(i-3,rs.length-room));
   return `<div class="gh"><div class="t"><h2>${BY[r.why].title}</h2><div class="sub"><span>Card ${i+1} of ${rs.length}, market read ${AGE} ago</span></div></div>
       <button class="act" data-act="hist">Back to the Cards <kbd>H</kbd></button></div>
     <div class="hist"><div class="sheet"><div class="plot" data-plot="big"></div></div>
-      <div class="around">${rs.slice(from,from+10).map(x=>`<button class="${x.id===cur?'cur':''}" data-act="hold" data-id="${x.id}" aria-label="${esc(x.name)}" title="${esc(x.name)}"><img src="${PHOTO(x)}" alt=""></button>`).join('')}</div>
+      <div class="around">${rs.slice(from,from+room).map(x=>`<button class="${x.id===cur?'cur':''}" data-act="hold" data-id="${x.id}" aria-label="${esc(x.name)}" title="${esc(x.name)}"><img src="${PHOTO(x)}" alt=""></button>`).join('')}</div>
     </div>`;
 }
 /* how often the market stood at or above each price he could ask */
@@ -784,7 +798,7 @@ function lrow(r){
     <label class="pf${isSet(r)?'':' prop'}"><i>$</i><input data-price="${r.id}" inputmode="decimal" autocomplete="off" value="${isOff(r)?'':m(priceOf(r))}" placeholder="${isOff(r)?'Off':'Price'}" aria-label="Price of ${esc(r.name)}"></label>
   </div>`;
 }
-const sortHead=(k,label,cls)=>`<button class="sort ${cls||''}${sortBy&&sortBy.k===k?' on':''}" data-act="sort" data-s="${k}" title="Sort by ${label}">${label} ${sortBy&&sortBy.k===k?(sortBy.d<0?'↓':'↑'):'↕'}</button>`;
+const sortHead=(k,label,cls)=>`<button class="sort ${cls||''}${sortBy&&sortBy.k===k?' on':''}" data-act="sort" data-s="${k}" title="Sort by ${label}">${label} ${sortBy&&sortBy.k===k?(sortBy.d<0?DOWN:UP):BOTH}</button>`;
 function list(){
   const rs=listRows();
   const title=filter?NAMES[filter]||'Copies to Add':find.trim()?'Found':'Every Other Card';
@@ -805,7 +819,7 @@ function ready(){
   const go=r=>!waiting(r);
   const c=f=>ROWS.filter(r=>go(r)&&MATCH[f](r)).length;
   const L=largest(), add=postCopies(), back=sum(ROWS,r=>r.off), wait=ROWS.filter(waiting).length;
-  const line=(label,sub,fig,f,cls)=>`<button data-act="${f==='big'?'seebig':'filter'}" data-f="${f}"><span>${label}<small>${sub}</small></span><b class="${cls||''}">${fig}</b><em>›</em></button>`;
+  const line=(label,sub,fig,f,cls)=>`<button data-act="${f==='big'?'seebig':'filter'}" data-f="${f}"><span>${label}<small>${sub}</small></span><b class="${cls||''}">${fig}</b><em>${NEXT}</em></button>`;
   return `<div class="ready">
     <div class="six">
       ${line('Copies That Go Up',`on ${Cards(c('add')).toLowerCase()}`,n(add),'add')}
@@ -924,6 +938,8 @@ function size(){
   }
   const lg=$('.largest');
   if(lg){ const big=lg.querySelector('.big'); if(big){ const ch=Math.min(461,lg.clientHeight-100); big.style.height=px(ch); big.style.width=px(ch*RATIO); } }
+  const db=$('.daybox');
+  if(db && db.scrollHeight>db.clientHeight+1) db.parentNode.classList.add('tight');
   $$('[data-plot]').forEach(p=>{ const r=byId(cur); p.innerHTML=chartSvg(r,p.clientWidth,p.clientHeight,p.dataset.plot==='big'); });
   const sc=$('#scroller');
   if(sc && !narrow){ const H=sc.clientHeight, k=Math.max(1,Math.floor(H/62)); sc.style.setProperty('--rh',(H/k)+'px'); }
