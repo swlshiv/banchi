@@ -9919,9 +9919,9 @@ def check_run_match(checks: Checks) -> None:
     checks.note("RUN MATCH — matching runs by itself when the reading finishes (Q4)")
     cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno ex", "161/159", None)]
 
-    def reading_done(hinted):
+    def reading_done(hinted, these=cards):
         """A run whose reading has finished: identified, collected, not yet matched."""
-        run, _ = seam_run(checks, cards, join=False)
+        run, _ = seam_run(checks, these, join=False)
         path = run.directory / pipeline_routes.run_files.IDENTIFICATIONS
         payload = json.loads(path.read_text())
         for at, key in enumerate(sorted(payload["cards"])):
@@ -9958,6 +9958,76 @@ def check_run_match(checks: Checks) -> None:
             (again["ran"], again["reason"], len(exports(portal))),
             (False, "not_waiting", 1),
             "a run that is not waiting for a match is left alone",
+        )
+
+    def matched_together(first, second, fetch_fails: bool):
+        """Both runs' matches at once. The first price-list download stays open until a second one is
+        asked, or for 5 s where the second match waits for it. Returns the answers and the download count."""
+        fetch = pipeline_routes.tcg_export.fetch
+        asked: list = []
+        two = threading.Event()
+        opened = threading.Event()
+
+        def gated(scope):
+            asked.append(scope)
+            if len(asked) > 1:
+                two.set()
+                return fetch(scope)
+            opened.set()
+            two.wait(5)
+            if fetch_fails:
+                raise pipeline_routes.tcg_export.FetchRefusal("tcg_unavailable", "TCGplayer did not answer.")
+            return fetch(scope)
+
+        answers: dict = {}
+
+        def press(run):
+            try:
+                answers[run.name] = pipeline_routes.do_run_match(run.name, {})
+            except Exception as caught:  # noqa: BLE001 — asserted on by the caller
+                answers[run.name] = {"ok": False, "raised": f"{type(caught).__name__}: {caught}"}
+
+        with mock.patch.object(pipeline_routes.tcg_export, "fetch", gated):
+            threads = [threading.Thread(target=press, args=(run,), daemon=True) for run in (first, second)]
+            threads[0].start()
+            opened.wait(30)
+            threads[1].start()
+            for thread in threads:
+                thread.join(120)
+        return [answers.get(run.name) or {} for run in (first, second)], len(asked)
+
+    others = [(4, 1, "Articuno ex", "161/159", None)]
+    with _case(checks, "two runs of one game matched at once"), send_portal(), synced_home():
+        first, second = reading_done(len(cards)), reading_done(len(others), others)
+        answers, downloads = matched_together(first, second, fetch_fails=False)
+        checks.equal(
+            [a.get("ok") for a in answers], [True, True],
+            "TWO RUNS OF ONE GAME MATCHED AT ONCE: both match",
+        )
+        checks.equal(downloads, 1, "and TCGplayer is asked for the game's price list once, not once per run")
+
+    from harness.tests.t7.free_adopt import _portal, _two_game_run
+
+    # A run of two games fetches in a loop, one list for each.
+    with _case(checks, "two runs of the same two games matched at once"), isolated_home(), _portal() as asked:
+        first, second = _two_game_run("riftbound")[0], _two_game_run("riftbound")[0]
+        answers, _ = matched_together(first, second, fetch_fails=False)
+        checks.ok(
+            [a.get("ok") for a in answers] == [True, True],
+            "TWO RUNS OF THE SAME TWO GAMES MATCHED AT ONCE: both match",
+            f"{[a.get('raised') or a.get('problem') for a in answers]}",
+        )
+        checks.equal(
+            sorted(category for category, _sets in asked), [3, 89],
+            "and TCGplayer is asked for each game's price list once, not once per run",
+        )
+
+    with _case(checks, "two runs matched at once, the first download failing"), send_portal(), synced_home():
+        first, second = reading_done(len(cards)), reading_done(len(others), others)
+        answers, downloads = matched_together(first, second, fetch_fails=True)
+        checks.equal(
+            ([a.get("ok") for a in answers], downloads), ([False, True], 2),
+            "a download that fails holds nothing back: the other run downloads for itself and matches",
         )
 
     with _case(checks, "Q4: a problem becomes the next step"), send_portal() as portal, \

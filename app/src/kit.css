@@ -1072,6 +1072,8 @@ span.bn-slot { display: inline-block; }
 .bn-tile-note::before { font-weight: 600; }
 .bn-tile-note::before, .bn-tile-say, .bn-room::before, .bn-room > * { grid-area: 1 / 1; }
 .bn-tile-say { display: block; min-width: 0; }
+/* In a pill or a button, shorter words stand in the middle of the longer words' room. */
+.bn-pill .bn-room, .bn-btn .bn-room { text-align: center; }
 /* THE ACTION IS A `Button` WORN AS A LINK IN THE NOTE'S OWN LINE, so a note that gains or loses it
    keeps its height (D313). */
 .bn-tile .bn-btn.bn-tile-act,
@@ -1760,9 +1762,8 @@ img.bn-crop[data-cropped='true'] {
    newest in front. The second toast stands a step higher than the first, and every later one two steps, so at most two
    older edges show under the newest. Each is as tall as the tallest, so no older one stands out of the cell. A receipt
    that the script marks `data-apart` takes the row under the cell, so its Undo is not behind a newer toast. Not so on
-   Capture below 1280px, nor on the card sheet of Orders under 640px: their own `.bn-toast` rules give an apart receipt
-   the same cell as the others, so a newer toast can cover or hide its Undo there. The class is written twice to win
-   over a screen's own `.bn-toasts`. */
+   the card sheet of Orders under 640px: its own `.bn-toast` rule gives an apart receipt the same cell as the others,
+   so a newer toast hides its Undo there. The class is written twice to win over a screen's own `.bn-toasts`. */
 .bn-toasts.bn-toasts[data-cell] { display: grid; align-items: stretch; gap: 0; }
 .bn-toasts.bn-toasts:is([data-over], [data-beside]):not([data-cell]) { display: flex; flex-direction: column-reverse; }
 .bn-toasts[data-cell] > .bn-toast:not([data-apart]) { grid-area: 1 / 1; outline: 1px solid color-mix(in srgb, currentColor 45%, transparent); outline-offset: -1px; }
@@ -1839,7 +1840,8 @@ img.bn-crop[data-cropped='true'] {
 /* A line inside a toast that changes in place (`ToastLine`): every state in one grid cell, so the
    toast keeps the tallest state's box. A press inside it is the toast's own action button; while
    it runs its words go clear and a ring turns in their place, so it keeps its box. */
-.bn-toast-line { display: grid; margin-top: var(--bn-2); font-size: var(--bn-fs-sm); }
+.bn-toast-line { display: grid; row-gap: var(--bn-2); margin-top: var(--bn-2); font-size: var(--bn-fs-sm); }
+.bn-toast-line > .bn-toast-action { justify-self: start; }
 .bn-toast-line-state { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--bn-2); }
 .bn-toast-line-state[data-off] { visibility: hidden; }
 .bn-toast-line-text { display: flex; align-items: flex-start; gap: var(--bn-1-5); }

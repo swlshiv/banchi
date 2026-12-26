@@ -54,9 +54,9 @@ import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { hubState, setHub, useHub, type PullNote, type Stage } from './OrdersHubStore'
 import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
-import { sayPlace, placeWithoutCardOf } from './position'
+import { sayPlace, placeSaid, placeWithoutCardOf, saysNoSpot, PLACE_UNKNOWN } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, isShortReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -120,7 +120,7 @@ import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
 import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
-import { askedSinceRead, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, shortSharesOf, useWalkShorts, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, rereadWalk, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
+import { aheadOfRead, goneFromStop, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, shortSharesOf, useWalkShorts, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, rereadWalk, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
   ClosedLine,
@@ -997,16 +997,20 @@ const CANCELED_PILL: { label: string; tone: PillTone; icon: IconName } = { label
 
 const NO_BACK: ReadonlySet<string> = new Set()
 
+/** A card the walk plan finds every copy of again (`back`) is short of nothing, though the orders read still says so. */
+const foundAgain = (line: ResolvedLine, back: ReadonlySet<string>): ResolvedLine =>
+  back.has(line.sku) && isShortReason(line.reason) ? { ...line, reason: 'resolved' } : line
+
 /** One order's status pill, for the Manage rows and the opened order. `wantsShort` says the order wants a card its
  *  buyer is short of: every line may be filled alone and not all together (D212), so it is not "Ready". `back` names
- *  the cards the walk plan finds every copy of again, which the orders read still calls short. */
+ *  the cards the walk plan finds every copy of again, which the orders read still calls short. An order whose unfilled
+ *  lines are all short of copies says "short", as the buyer's pill does, and never "Check". */
 function orderPill(order: OrderRow, answer: ResolvedOrder | null, wantsShort = false, back = NO_BACK): { label: string; tone: PillTone; icon: IconName } {
   if (isCanceled(order.status)) return CANCELED_PILL
-  const own = statusOf(order, answer && {
-    ...answer,
-    lines: answer.lines.map((line) => (back.has(line.sku) && (line.reason === 'short' || line.reason === 'no_copies_on_hand') ? { ...line, reason: 'resolved' as const } : line)),
-  })
-  const status = own === 'ready' && wantsShort ? 'short' : own
+  const found = answer && { ...answer, lines: answer.lines.map((line) => foundAgain(line, back)) }
+  const own = statusOf(order, found)
+  const onlyShort = found !== null && liveLinesOf(order, new Map([[order.key, found]])).every((line) => line.reason === 'resolved' || isShortReason(line.reason))
+  const status = (own === 'look' && onlyShort) || (own === 'ready' && wantsShort) ? 'short' : own
   if (!order.open && status !== 'done') return SHIPPED_PILL
   return status === 'short' && soldCopiesOf([order]) === 0 ? SHORT_PILL : STATUS_PILL[status]
 }
@@ -1250,7 +1254,15 @@ function undoFailure(err: unknown, place: string, name: string): Failure {
   if (gotNoAnswer(err)) return noAnswerFailure(err, () => unconfirmedSaleUndo(name, sayPlace(place)))
   const trouble = describeFailure(err)
   if (trouble.code !== SALE_BUILT_ON) return trouble
-  return { ...trouble, message: `${sayPlace(place)} stays sold: its order has moved on.` }
+  return { ...trouble, message: `${saysNoSpot(place) ? 'That copy' : sayPlace(place)} stays sold: its order has moved on.` }
+}
+
+/* What an undo put back, and where. A copy with no box to name is not the subject of the sentence. */
+const undoneSaid = (place: string, name: string): string => (saysNoSpot(place) ? `${name} is back, ${place}.` : `${place} holds ${name} again.`)
+/* With no spot to name, "back, from somewhere else" reads as a place the card came back from, so who undid it leads. */
+const alreadyUndoneSaid = (place: string): string => {
+  if (!saysNoSpot(place)) return `${place} holds it, from somewhere else.`
+  return `Another screen already undid it. ${place === PLACE_UNKNOWN ? 'Its place is unknown' : `It is ${place}`}.`
 }
 
 /** The toast for an undo that failed. A refusal keeps its title. When no answer came back the pair is the whole toast, because
@@ -1361,7 +1373,7 @@ function undoFromToast(target: PullTarget, place: string, name: string): Promise
 async function undoPullNow(target: PullTarget, place: string, name: string): Promise<void> {
   try {
     await afterWrite(() => undoPull([target]))
-    toast({ kind: 'ok', icon: 'undo', title: 'Pull undone', body: `${place} holds ${name} again.` })
+    toast({ kind: 'ok', icon: 'undo', title: 'Pull undone', body: undoneSaid(place, name) })
     forgetPull(target.cid)
   } catch (err) {
     /* FINDING #8 (the Opus review round): `pull_not_recorded` means the ledger no longer
@@ -1369,7 +1381,7 @@ async function undoPullNow(target: PullTarget, place: string, name: string): Pro
      * names #/inventory as one) — never a failure this press could retry its way out of.
      * The old "not put back" refusal was actively wrong here: the card WAS already back. */
     if (describeFailure(err).code === PULL_NOT_RECORDED) {
-      toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${place} holds it, from somewhere else.` })
+      toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: alreadyUndoneSaid(place) })
       forgetPull(target.cid)
     } else {
       sayUndoFailed(err, undoFailure(err, place, name), target, place, name)
@@ -2358,9 +2370,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         if (!live.current) return
         /* `places[0]`, NEVER `sales[0].card.place.label` — see the header. The fallback is the
            pre-press label rather than an invented one. D218: the toast body below carries this
-           as plain text, so the raw label is read through `sayPlace` before it lands there. */
-        const rawPlace = done.places[0]?.label ?? pick.place.label ?? `box ${target.box}, index ${target.index}`
-        const place = sayPlace(rawPlace)
+           as plain text, so the raw label is read through `placeSaid` before it lands there. */
+        const place = placeSaid(done.places[0]?.label != null ? done.places[0] : pick.place, `${target.box}/${target.index}`)
         const name = pick.card_name ?? line.line.name ?? line.sku
         const receipt = toast({
           kind: 'receipt',
@@ -2402,7 +2413,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       /* NO `live` CHECK: the toast and `pulls` are the hub's, not this mount's. The write is made, and the way back to it must be
          recorded even if the screen was left while it was out. */
       /* D218: same read as `onPull` above — the toast body carries this as plain text. */
-      const resolvedPlace = sayPlace(done.places[0]?.label ?? place ?? `box ${target.box}, index ${target.index}`)
+      const answered = done.places[0]
+      const resolvedPlace = answered?.label != null ? sayPlace(answered.label) : (place ?? placeSaid(answered, `${target.box}/${target.index}`))
       /* D196: NO RAW ORDER KEY ON SCREEN. `order.number` is a machine string
          (`A2FFC195-0000F4-006AC`) — `TakeBlock`'s own `for <buyer>` line, five lines away,
          already refuses to say a nameless order's own key, and the receipt owes the same
@@ -2436,13 +2448,13 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       /* The copy goes back in the drawer, so the rows still ahead of it take their old
          numbers back too — the same `refresh` list the pull sent, answered the other way. */
       const done = await afterWrite(() => undoPull([target], refresh))
-      toast({ kind: 'ok', icon: 'undo', title: 'Pull undone', body: `${place} holds ${name} again.` })
+      toast({ kind: 'ok', icon: 'undo', title: 'Pull undone', body: undoneSaid(place, name) })
       forgetPull(target.cid)
       return { ok: true, refreshed: done.refreshed ?? [], owed: done.owed }
     } catch (err) {
       /* FINDING #8: the same "already reversed elsewhere" case `undoFromToast` reads. */
       if (describeFailure(err).code === PULL_NOT_RECORDED) {
-        toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${place} holds it, from somewhere else.` })
+        toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: alreadyUndoneSaid(place) })
         forgetPull(target.cid)
         /* THE LEDGER NO LONGER HELD THE PULL, so this undo moved nothing: the walk's figure stays what the store said. */
         return { ok: true, refreshed: [], moved: false }
@@ -3404,14 +3416,16 @@ function OrderPickPane({
 
   const waived = walk.waived.get(currentRow.takeKey) ?? 0
   const figure = pickFigureOf(currentRow.take, walkOwedOf(owedBySku, walk), shorts.get(currentRow.takeKey), walk.soldKeys, walk.pickedBy.get(currentRow.takeKey), waived)
-  /* NOTHING LEFT TO PICK FOR THIS TAKE: one "Picked" pill, never "Pick 0" and no "short" beside it. */
+  /* NOTHING LEFT TO PICK FOR THIS TAKE: a "Picked" pill, never "Pick 0". The line that says its card's shortage still
+     says it beside that pill, as its row and the head do. */
   const picked = figure.done
   /* The line wants nothing and nothing was picked for it: its order dropped it, or another stop took it on. Where the
      card is short and no line asks a copy of it, the shortage stands alone, never "Pick 0". */
   const asksNone = currentRow.take.wanted === 0
   const notNeeded = asksNone && figure.short === 0
+  const gone = notNeeded && goneFromStop(currentRow.take, walk)
   const elsewhere = !picked && figure.here < figure.of
-  const shortCopies = picked ? 0 : figure.short
+  const shortCopies = figure.short
   /* THE HEAD RESOLVES FROM `take` UNTIL `rawCards` DOES — `currentCard` is null only
    *  transiently, on a fresh plan (`useOrderWalk`'s own comment), and `Orders.tsx`'s own read
    *  is what fills it in. `syntheticCard` fills a `CardHeroHead` with what the wire already
@@ -3424,6 +3438,7 @@ function OrderPickPane({
   /* A sold copy's photograph is named without its card number, which is the next card's now. */
   const label = currentRow.copy.place.label
   const place = label !== null && walk.soldKeys.has(currentRow.copy.key) ? placeWithoutCardOf(label) : label
+  const said = place === null ? placeSaid(currentRow.copy.place, currentRow.copy.key) : sayPlace(place)
   /* THE SAME BAND INVENTORY DRAWS (`CardHero.tsx:CardHeroHead`), fed from the walk's own group.
      `hidden` is 0 because the walk folds nothing (`preserveOrder`), and `cap` is null because a take
      carries no ceiling: a screen that cannot say the ceiling draws no meter. */
@@ -3435,6 +3450,8 @@ function OrderPickPane({
     <>
       <CardPane
         row={row}
+        /* The walk's cards, so the cards of one box with no run ask for their store prices in one read. */
+        boxRows={walk.rows.map((r) => ({ key: r.copy.key, card: walk.rawCards.get(`${r.copy.place.box}/${r.copy.place.index}`) ?? syntheticCard(r) }))}
         game={gameWord(row.card)}
         printing={currentRow.take.printing ?? null}
         /* BOTH CHIPS END THE FACTS ROW (D313): the For chip, then the pick chip LAST. The pick chip ends the
@@ -3448,19 +3465,17 @@ function OrderPickPane({
               <span
                 className="orders-pick-live"
                 role="group"
-                aria-label={
-                  picked
-                    ? 'Picked'
-                    : notNeeded
-                    ? 'Not Needed'
-                    : [
-                        ...(asksNone ? [] : [`Pick ${figure.total}`]),
-                        ...(elsewhere ? [`${figure.here} here`] : []),
-                        ...(shortCopies > 0 ? [`${shortCopies} short`] : []),
-                      ].join(', ')
-                }
+                aria-label={[
+                  ...(picked ? ['Picked'] : notNeeded ? [gone ? 'Gone' : 'Not Needed'] : asksNone ? [] : [`Pick ${figure.total}`]),
+                  ...(elsewhere ? [`${figure.here} here`] : []),
+                  ...(shortCopies > 0 ? [`${shortCopies} short`] : []),
+                ].join(', ')}
               >
-                {picked ? <Pill tone="ok" icon="check">Picked</Pill> : notNeeded ? <Pill>Not Needed</Pill> : asksNone ? null : <Pill tone="accent">Pick {figure.total}</Pill>}
+                {/* "PICKED" BESIDE A SHORTAGE DRAWS NO TICK AND SITS CLOSER (`.orders-pick-snug`): the two pills then take no more
+                    room than "Pick 1" and its shortage, so the set name before the chip is not cut for them. */}
+                {picked ? (
+                  shortCopies > 0 ? <Pill tone="ok" className="orders-pick-snug">Picked</Pill> : <Pill tone="ok" icon="check">Picked</Pill>
+                ) : notNeeded ? <Pill>{gone ? 'Gone' : 'Not Needed'}</Pill> : asksNone ? null : <Pill tone="accent">Pick {figure.total}</Pill>}
                 {elsewhere ? (
                   <>
                     {' '}
@@ -3486,6 +3501,12 @@ function OrderPickPane({
                   <Icon name="check" size={12} />
                 </span>
               </span>
+              {reach.picked ? (
+                <span className="orders-pick-reserve" aria-hidden="true">
+                  <span className="bn-pill orders-pick-snug" data-text="Picked" />
+                  <span className="bn-pill" data-text={`${reach.picked.short} short`} />
+                </span>
+              ) : null}
               {/* A return to the window can turn a line "Not Needed", so that width is held too. */}
               <span className="orders-pick-reserve" aria-hidden="true">
                 <span className="bn-pill" data-text="Not Needed" />
@@ -3549,7 +3570,7 @@ function OrderPickPane({
           </>
         }
         photo={{
-          label: place,
+          label: place ?? said,
           absent: broken,
           onAbsent: () => setBroken(true),
           nonce: null,
@@ -3561,7 +3582,7 @@ function OrderPickPane({
       <PickNav walk={walk} />
       {!zoomed ? null : (
         <Overlay kind="lightbox" label="The photograph, full size" onClose={() => setZoomed(false)}>
-          <img src={photoSrc(row, null) ?? undefined} alt={`The card photographed at ${place === null ? row.key : sayPlace(place)}`} />
+          <img src={photoSrc(row, null) ?? undefined} alt={`The card photographed at ${said}`} />
         </Overlay>
       )}
     </>
@@ -4339,7 +4360,7 @@ function PullStage({
     }
     return [out, copiesBySku(walked, walkAnswers)] as const
   }, [shownKeys, walkOrders, walkAnswers])
-  const { shorts: shortBySku, newer: newerShorts } = useWalkShorts(walk.plan, walkedCounts, walkOrders)
+  const { shorts: shortBySku, newer: newerShorts } = useWalkShorts(walk.plan, walkedCounts, walkOrders, walk.returns)
   const saidCounts = useMemo(() => withShorts(walkedCounts, shortBySku, newerShorts), [walkedCounts, shortBySku, newerShorts])
   const shownWalking = useHeld(walking, walk.pending)
   const shownGroup = walkAllGroups.find((group) => group.key === shownKey) ?? null
@@ -4700,8 +4721,9 @@ function PullStage({
       ? 'done'
       : statusWithUnboxed(worstStatus(shownGroup, walkAnswers), shownGroup, walkAnswers, unboxed, onHandNow, walk.receipts)
   /* The orders read lags the walk's own sales, and a return reads the plan alone. For a card a copy of which is sold or
-     gone, the walk head counts no more than the walk still asks of it. */
-  const behind = [...askedSinceRead(walk)].reduce((sum, [sku, asked]) => sum + Math.max(0, (saidCounts.get(sku)?.toPick ?? 0) - asked), 0)
+     gone, the walk head counts no more than the walk still asks of it, and "sold" takes the walk's own sales that the
+     read does not count yet, so "to pick", "not in boxes" and "sold" add up in every frame. */
+  const { behind, sold: soldBehind } = aheadOfRead(walk, saidCounts, walkOrders)
   const cardsToPull = owedToPick - behind
 
   /* WHERE THE MISSING CARDS STAND: the walk's sections pick it, never the copies left to pick, so a sale
@@ -4740,7 +4762,7 @@ function PullStage({
         </div>
       )
     ) : shownGroup === null ? null : (
-      <OrderPanel group={shownGroup} answers={walkAnswers} status={headStatus} behind={behind} unboxed={unboxed} onManage={() => setManageKey(shownGroup.key)} />
+      <OrderPanel group={shownGroup} answers={walkAnswers} status={headStatus} behind={behind} soldBehind={soldBehind} unboxed={unboxed} onManage={() => setManageKey(shownGroup.key)} />
     )
 
   const anyFolded = foldedSections.size > 0 && walk.sections.some((section) => foldedSections.has(section.key))
@@ -4755,6 +4777,7 @@ function PullStage({
         sold={walk.soldKeys.size > 0}
         sales={walk.receipts.size}
         settled={!walk.pending && walk.closedOrders === 0}
+        done={walkDone}
         scope={[String(shownKey), ...shownTicked, '', ...foldedSections, String(hideSold)].join(' ')}
       />
       <header className="orders-walk-head">{walkHead}</header>
@@ -4963,9 +4986,8 @@ function PullStage({
 
 /** WHAT EACH STAND-DOWN PRESS MEANS, SAID ONCE PER SHEET (UX-240). Each stuck line used to carry
  *  its own 80-word paragraph. Only the presses the buyer's lines actually offer are named. */
-function StandDownLegend({ orders, answers }: { readonly orders: readonly OrderRow[]; readonly answers: ReadonlyMap<string, ResolvedOrder> }) {
-  const reasons = new Set<OrderLineReason>()
-  for (const order of orders) for (const line of answers.get(order.key)?.lines ?? []) reasons.add(line.reason)
+function StandDownLegend({ lines }: { readonly lines: readonly ResolvedLine[] }) {
+  const reasons = new Set(lines.map((line) => line.reason))
   const gone = reasons.has('no_copies_on_hand')
   const byHand = reasons.has('sku_unseen') || reasons.has('not_a_single')
   if (!gone && !byHand) return null
@@ -5051,10 +5073,16 @@ function ManagePanel({
   const order = editing === null ? undefined : group.orders.find((one) => one.key === editing)
   /* THE ORDER AS IT STOOD WHEN A HAND FILL WAS PRESSED. A fill refused because the line was already closed is followed
      by a read that drops the line, or its whole order, from the resolution, and the answer stays where the press was. */
-  const [atPress, setAtPress] = useState<{ readonly answer: ResolvedOrder; readonly recorded: number } | null>(null)
+  const [atPress, setAtPress] = useState<{
+    readonly answer: ResolvedOrder
+    /** The lines the legend read: none that was already stood down. */
+    readonly live: readonly ResolvedLine[]
+    readonly recorded: number
+    readonly back: ReadonlySet<string>
+  } | null>(null)
   const fill: FillHandler = (pressedOrder, line, count, reason) => {
     const answer = answers.get(pressedOrder.key)
-    setAtPress(answer === undefined ? null : { answer, recorded: pressedOrder.recorded })
+    setAtPress(answer === undefined ? null : { answer, live: liveLinesOf(pressedOrder, answers), recorded: pressedOrder.recorded, back: backSkus })
     onFill(pressedOrder, line, count, reason)
   }
 
@@ -5072,6 +5100,9 @@ function ManagePanel({
       was === null || refused === undefined
         ? answerNow
         : { ...was.answer, lines: was.answer.lines.map((line) => answerNow?.lines.find((now) => now.sku === line.sku) ?? line) }
+    /* The legend reads each line as the presses under it do (`foundAgain`), and after a refused one as it was pressed. */
+    const legend =
+      was === null || refused === undefined ? { lines: liveLinesOf(order, answers), back: backSkus } : { lines: was.live, back: was.back }
     /* A whole-order stand-down also closes the lines already filled. Reopened, such a line would still owe nothing, so
        there is nothing to offer. */
     const stoodDown = order.progress.flatMap((row) => {
@@ -5089,7 +5120,8 @@ function ManagePanel({
             onBack()
           }}
         >
-          <StandDownLegend orders={[order]} answers={was === null || refused === undefined ? answers : new Map([[order.key, was.answer]])} />
+          {/* A stood-down line offers no press. */}
+          <StandDownLegend lines={legend.lines.map((line) => foundAgain(line, legend.back))} />
           <OrderDetail
             order={order}
             answer={drawn}
@@ -5342,7 +5374,7 @@ function statusWithUnboxed(
   if (unboxed === 0) return status
   if (unboxed < 0) {
     const other = statusOrdersOf(group).some((order) =>
-      liveLinesOf(order, answers).some((line) => !['resolved', 'short', 'no_copies_on_hand'].includes(lineReason(order, line))),
+      liveLinesOf(order, answers).some((line) => lineReason(order, line) !== 'resolved' && !isShortReason(lineReason(order, line))),
     )
     const back = totalCopies(copiesBySku(group.open, answers)).notInBoxes + unboxed <= 0
     return back && !other && (status === 'short' || status === 'look') ? 'ready' : status
@@ -5365,20 +5397,20 @@ function statusWords(status: Status, group: BuyerGroup, answers: ReadonlyMap<str
   return status === 'look' ? lookWords(group, answers, unboxed) : STATUS_PILL[status].label
 }
 
-/** The one status a buyer shows, as pill props: words, tone and icon, and `roomFor` where the words say a shortage. */
+/** The one status a buyer shows, as pill props: words, tone and icon, and `roomFor`. */
 function statusPill(
   status: Status,
   group: BuyerGroup,
   answers: ReadonlyMap<string, ResolvedOrder>,
   unboxed = 0,
-): { label: string; tone: PillTone; icon: IconName; roomFor?: string } {
-  /* A buyer walked for shipped orders alone is short of nothing (D63): the one word is the feed's. */
-  if (isShippedOnly(group)) return SHIPPED_PILL
-  /* A finished buyer whose orders were all canceled is not "Done" with a tick. */
-  if (status === 'done' && allCanceled(group.orders)) return CANCELED_PILL
-  /* A pill that says how many copies are short holds the width of "Partly picked", whichever state brought the words,
-     so no sale and no Undo changes its box (D313). Only the walk's head draws `roomFor`. */
+): { label: string; tone: PillTone; icon: IconName; roomFor: string } {
+  /* The pill holds the width of "Partly picked" whatever it says, so no return, sale or Undo changes its box and
+     wraps the figures beside it (D313). Only the walk's head draws `roomFor`. */
   const room = { roomFor: STATUS_PILL.short.label }
+  /* A buyer walked for shipped orders alone is short of nothing (D63): the one word is the feed's. */
+  if (isShippedOnly(group)) return { ...SHIPPED_PILL, ...room }
+  /* A finished buyer whose orders were all canceled is not "Done" with a tick. */
+  if (status === 'done' && allCanceled(group.orders)) return { ...CANCELED_PILL, ...room }
   if (status === 'short' && soldCopiesOf(group.orders) === 0) {
     /* Nothing is picked, so the pill says the shortage itself: the "not in boxes" figure beside it. */
     const { short } = figuresOf(group, answers, unboxed)
@@ -5387,7 +5419,7 @@ function statusPill(
   const label = statusWords(status, group, answers, unboxed)
   const flagged = statusOrdersOf(group).flatMap((order) => liveLinesOf(order, answers).filter((line) => line.outstanding > 0).map((line) => lineReason(order, line)))
   const sealedOnly = flagged.some((reason) => reason === 'not_a_single') && !flagged.some((reason) => reason === 'sku_unseen' || reason === 'sku_unknown')
-  return { label, ...(status === 'look' ? lookPill(label, sealedOnly) : STATUS_PILL[status]), ...(label.endsWith(' short') ? room : {}) }
+  return { label, ...(status === 'look' ? lookPill(label, sealedOnly) : STATUS_PILL[status]), ...room }
 }
 
 /** A buyer, in the list: the name and ONE figure (UX-199). NO STATUS CHIP ON A ROW (the owner's
@@ -5456,6 +5488,7 @@ function OrderPanel({
   answers,
   status,
   behind,
+  soldBehind,
   unboxed,
   onManage,
 }: {
@@ -5464,12 +5497,18 @@ function OrderPanel({
   readonly status: Status
   /** The copies the walk no longer asks for that the orders read still counts to pick. */
   readonly behind: number
+  /** Of `behind`, the copies this walk sold, which the orders read does not yet count as sold. */
+  readonly soldBehind: number
   /** The copies the walk plan knows are missing and the orders read still counts to pick. */
   readonly unboxed: number
   readonly onManage: () => void
 }) {
   const figures = figuresOf(group, answers, unboxed)
   const pill = statusPill(status, group, answers, unboxed)
+  const toPick = Math.max(0, figures.owed - figures.short - behind)
+  /* The walk's own sales never take the three figures past what these orders want. */
+  const wanted = group.orders.reduce((sum, order) => sum + order.wanted, 0)
+  const sold = Math.max(figures.sold, Math.min(figures.sold + soldBehind, wanted - toPick - figures.short))
   const single = group.orders.length === 1 ? group.orders[0]!.number : null
   /* The name on the parcel, only where one order makes it unambiguous. A buyer with several orders
      can ship to several people, so each order's own name is drawn on that order (`OrderDetail`). */
@@ -5504,14 +5543,14 @@ function OrderPanel({
               same two words the headline uses. Then what was already sold to this buyer. */}
           {isShippedOnly(group) ? null : (
             <>
-              <Stat size="sm" value={Math.max(0, figures.owed - figures.short - behind)} label="to pick" valueClassName="bn-live-count bn-live-count-start" />
+              <Stat size="sm" value={toPick} label="to pick" valueClassName="bn-live-count bn-live-count-start" />
               <Stat size="sm" value={figures.short} label="not in boxes" valueClassName="bn-live-count bn-live-count-start" />
               {figures.shipped === null ? null : (
                 <Stat size="sm" value={figures.shipped} label="on shipped orders" valueClassName="bn-live-count bn-live-count-start" />
               )}
             </>
           )}
-          <Stat size="sm" value={figures.sold} label="sold" valueClassName="bn-live-count bn-live-count-start" />
+          <Stat size="sm" value={sold} label="sold" valueClassName="bn-live-count bn-live-count-start" />
         </div>
       </div>
     </div>
@@ -5636,6 +5675,7 @@ function OrderDetail({
               claims={claims}
               busy={busy}
               hidePicks={hidePicks}
+              backSkus={backSkus ?? NO_BACK}
               onPull={onPull}
               onFill={onFill}
               onDeclareKind={onDeclareKind}
@@ -5948,9 +5988,12 @@ function OrderLineRow({
   onCloseLine,
   hidePicks,
   refused,
+  backSkus,
 }: {
   readonly order: OrderRow
   readonly line: ResolvedLine
+  /** The cards the walk plan finds every copy of again: a line of one says no shortage (`foundAgain`). */
+  readonly backSkus: ReadonlySet<string>
   /** A hand fill on this line was refused because it was already closed. */
   readonly refused?: RefusedLine
   readonly store: StoreCopies | null
@@ -5964,11 +6007,17 @@ function OrderLineRow({
    *  reason banner, the remedy and the stand-down controls still render. */
   readonly hidePicks?: boolean
 }) {
+  /* A STOOD-DOWN LINE (`closed_at`) OWES NOTHING, though the server still resolves it with its outstanding count: it
+     says it is stood down, and draws no reason and no press. */
+  const closed = order.progress.some((row) => row.sku === line.sku && row.closed_at != null)
   /* A REFUSED FILL ON A CLOSED LINE IS SAID IN THE LINE'S OWN BOX. The banner of the press stays laid out under it,
      unseen and out of reach, so the line keeps its height. Where the newest read still owes copies, the ordinary banner
      stands with the new count. */
-  const covered = refused !== undefined && (line === refused.was || line.outstanding <= 0)
-  const asked = covered ? refused.was : line
+  const covered = refused !== undefined && (closed || line === refused.was || line.outstanding <= 0)
+  /* A CARD THE PLAN FINDS AGAIN SAYS NO SHORTAGE AND OFFERS NO STAND-DOWN (`foundAgain`), as the pill over it says:
+     a press there could close a line whose copy is back in its box. A covered banner is unseen and out of reach, and
+     keeps its reason, so the line keeps its height. */
+  const asked = covered ? refused.was : foundAgain(line, backSkus)
   const remedy = orderReasonRemedy(asked.reason)
   const said = useRef<HTMLDivElement>(null)
   const answered = refused !== undefined
@@ -6032,7 +6081,7 @@ function OrderLineRow({
             ))}
           </span>
         </div>
-        <LineFigureView figure={figure} open={order.open} />
+        <LineFigureView figure={figure} open={order.open} stood={closed} />
         <code className="orders-tag orders-line-sku" title={head.raw === null ? 'SKU' : `SKU: ${head.raw}`}>
           {line.sku}
         </code>
@@ -6041,7 +6090,7 @@ function OrderLineRow({
       {/* A resolved line shows no reason row — the map and the pick rows ARE the answer. Every
           other reason gets a banner: the human label, the remedy, the breakdown, and the machine
           string as a tag at the trailing edge, still greppable and no longer a headline. */}
-      {asked.reason === 'resolved' && refused === undefined ? null : (
+      {(asked.reason === 'resolved' || closed) && refused === undefined ? null : (
         <div className="orders-line-answer" data-covered={covered || undefined}>
           {asked.reason === 'resolved' ? null : (
             <div className={`orders-reason orders-reason-${REASON_TONE[asked.reason]}`} inert={covered || undefined}>
@@ -6171,7 +6220,7 @@ function OrderLineRow({
 /** `2 remaining`, with `1 already pulled` kept quiet beside it. Never `1 of 3 found`, and the
  *  buyer's quantity is never a denominator here. A shipped order
  *  says `2 not marked sold`, the order head's own words. */
-function LineFigureView({ figure, open }: { readonly figure: LineFigure; readonly open: boolean }) {
+function LineFigureView({ figure, open, stood }: { readonly figure: LineFigure; readonly open: boolean; readonly stood: boolean }) {
   if (figure.remaining === 0) {
     return (
       <span className="orders-line-figure orders-line-figure-done">
@@ -6183,9 +6232,14 @@ function LineFigureView({ figure, open }: { readonly figure: LineFigure; readonl
   }
   return (
     <span className="orders-line-figure">
-      <span className="orders-line-remaining">
-        <b>{figure.remaining}</b> {open ? 'remaining' : 'not marked sold'}
-      </span>
+      {/* A stood-down line owes nothing, so it says no remaining figure. */}
+      {stood ? (
+        <span className="orders-line-remaining">Stood down</span>
+      ) : (
+        <span className="orders-line-remaining">
+          <b>{figure.remaining}</b> {open ? 'remaining' : 'not marked sold'}
+        </span>
+      )}
       {figure.pulled === 0 ? null : <span className="orders-line-pulled">{figure.pulled} already sold</span>}
     </span>
   )
@@ -6435,7 +6489,7 @@ function PickLine({
         <IconButton
           icon="sold"
           label="Mark Sold"
-          name={`Mark Sold: ${pick.place.label === null ? `box ${pick.box}` : sayPlace(pick.place.label)}`}
+          name={`Mark Sold: ${placeSaid(pick.place, `${pick.box}/${pick.index}`)}`}
           className="orders-pull"
           data-capture-id={pick.capture_id ?? undefined}
           onClick={() => onPull(order, line, pick, target)}

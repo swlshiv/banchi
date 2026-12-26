@@ -2703,27 +2703,45 @@ export function SendCard({
           <PricesRefreshed send={blocking} />
         </>
       )}
-      {(live.status?.unreadable ?? []).map((row) => (
-        <Notice
-          key={row.key}
-          tone="warn"
-          compact
-          className="send-standing send-unreadable"
-          title="Sending stopped"
-          action={
-            <Button size="sm" busy={releasing} disabled={releasing} onClick={() => void release(row.key)}>
-              {armed === row.key ? 'Release it anyway' : 'Release this record'}
-            </Button>
-          }
-        >
-          {`A send saved at ${clockTime(row.started_at)} cannot be read, so Banchi cannot tell which copies it holds. `}
-          {armed === row.key
-            ? row.kind === 'markdown'
-              ? "These cards' price change is not confirmed yet, and a send could run over it once this record is released."
-              : 'If that send is still going, or its file waits in TCGplayer, releasing could list copies twice.'
-            : 'Release it once you know that send is over.'}
-        </Notice>
-      ))}
+      {(live.status?.unreadable ?? []).map((row) => {
+        const what = `A send saved ${atClockTime(row.started_at)} cannot be read, so Banchi cannot tell which copies it holds. `
+        const warning =
+          row.kind === 'markdown'
+            ? "These cards' price change is not confirmed yet, and a send could run over it once this record is released."
+            : 'If that send is still going, or its file waits in TCGplayer, releasing could list copies twice.'
+        return (
+          <Notice
+            key={row.key}
+            tone="warn"
+            compact
+            className="send-standing send-unreadable"
+            title="Sending stopped"
+            action={
+              <Button
+                size="sm"
+                busy={releasing}
+                disabled={releasing}
+                onClick={(event) => {
+                  /* The second press of a double click is not an answer to the warning the first one drew. */
+                  if (event.detail > 1) return
+                  void release(row.key)
+                }}
+              >
+                {/* Both labels stand in the room of the longer one, so arming moves no edge. */}
+                <span className="bn-room" data-room="Release This Record">
+                  <span>{armed === row.key ? 'Release It Anyway' : 'Release This Record'}</span>
+                </span>
+              </Button>
+            }
+          >
+            {/* Arming swaps the last sentence for the longer warning. The room of the warning is held from the start,
+                so the notice keeps its height and the pressed button stays where it was. */}
+            <span className="bn-room" data-room={what + warning}>
+              <span>{what + (armed === row.key ? warning : 'Release it once you know that send is over.')}</span>
+            </span>
+          </Notice>
+        )
+      })}
       {freed === null ? null : (
         <Notice
           tone="ok"

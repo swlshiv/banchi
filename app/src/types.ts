@@ -241,6 +241,11 @@ export type CardSummary = {
    *  reads this field instead so that one shape answers the question. */
   created: boolean
 
+  /** On a claim correction alone: where it took a listing off, every card that waits for Join Again in those runs. */
+  join_again?: number
+  /** The runs that hold those cards, made last first. */
+  join_again_runs?: JoinAgainRun[]
+
   /** A FILESYSTEM PATH ON THE MAC, not a URL. A browser cannot load it. Use
    *  `server.photoUrl(box, index, cid)` to display the photo — that is D6's route and the
    *  reason it exists. */
@@ -859,6 +864,18 @@ export type BoxClaimResult = {
   skipped_terminal: number
   skipped: { index: number; state: string }[]
   sidecars_rewritten: number
+  /** Where the correction took a listing off: every card that waits for Join Again in those runs. */
+  join_again?: number
+  /** The runs that hold those cards, made last first. */
+  join_again_runs?: JoinAgainRun[]
+}
+
+/** One run of a claim correction's answer: its name, when it was made, and how many of the corrected cards
+ *  wait for Join Again in it. `created_at` is null where the run records none. */
+export type JoinAgainRun = {
+  run: string
+  created_at: string | null
+  cards: number
 }
 
 /** What `POST /inventory/<box>/<index>/remove` answers — D10 ruling 1's mid-box delete with
@@ -2973,6 +2990,8 @@ export type RunSummary = {
   nothing_to_join?: boolean
   /** How many cards' send got no usable reply: the service may have taken them, and they stay held. */
   unconfirmed?: number
+  /** Cards of this run that a press of Join Again would take up. */
+  join_again?: number
   /** Whether a claim of this run still holds cards: it can be released. Said of a send with no usable reply,
    *  of expired answers and of a run with no card list; absent or false elsewhere. */
   claim_held?: boolean
@@ -5196,6 +5215,10 @@ export type PriceFacts = {
   market_now_at: number | null
   market_now_source: 'archive' | 'live' | null
   shelf: { on_hand: number | null; can_be_sent: number | null; listed_now: string | null; asking: string | null } | null
+  /** The card's price in the newest export of live listings that was fetched. Null where none was fetched,
+   *  the card is not listed in it, or it was read before a publish could show in it. Absent on an older
+   *  server and on a published page. */
+  live_price?: string | null
   days: [string, number, number, string | null, string | null, string | null][]
   /** The card's sales history was read, so no day with a sale means none sold. Absent on an older server. */
   sales_read?: boolean
