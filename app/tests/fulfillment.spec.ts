@@ -6923,7 +6923,8 @@ for (const back of RETURNS) {
     const below = await copy.locator('[data-cell]').evaluate((cell) => cell.getBoundingClientRect().top - window.innerHeight)
     expect(below, 'the fixture no longer puts the whole cell below the fold').toBeGreaterThanOrEqual(0)
     expect(wire, 'coming back sent a write').toHaveLength(0)
-    const kept = await tab.evaluate(() => JSON.stringify(window.localStorage))
+    const kept = JSON.stringify((await tab.context().storageState()).origins)
+    expect(kept, 'the hand is not in the store that was read for the name').toContain('banchi.fulfiller.hand')
     expect(kept, "the buyer's name is in the device's lasting store").not.toContain(ORDER_BUYER)
     await expectSoldThroughOrder(copy, wire)
     await doneWith(tab)
@@ -7028,6 +7029,80 @@ for (const back of RETURNS) {
     await doneWith(tab)
   })
 }
+
+/* The way back can draw no cell for the card in hand. Its own page opens then, or nothing says he holds it and the
+ * next Pull takes its place unseen. */
+const UNDRAWN: readonly { readonly why: string; readonly change: (tab: Page, mood: Mood) => Promise<void> }[] = [
+  {
+    why: 'no open order asks for it now',
+    change: async (_tab, mood) => {
+      mood.orders = NO_ORDERS
+      mood.plan = EMPTY_PLAN
+    },
+  },
+  {
+    why: 'it is past the cards first shown',
+    change: async (_tab, mood) => {
+      const long = longListPlan() as typeof ONE_OPEN_ORDER_PLAN
+      const stop = long.stops[0]!
+      // The list is drawn in the order of the boxes: the other twelve now stand in an earlier box.
+      const earlier = stop.takes.map((take) =>
+        take.sku === ORDER_SKU
+          ? take
+          : { ...take, copies: take.copies.map((c) => ({ ...c, place: { ...c.place, box: 1 } })) },
+      )
+      mood.plan = { ...long, stops: [{ ...stop, takes: earlier }] }
+    },
+  },
+  {
+    why: 'the search is for another card',
+    change: async (tab) => {
+      await searchBox(tab).fill('Pidgeot')
+      await expect(view(tab).locator('.card-locations-copy').first()).toContainText('Box 3, Section 2')
+    },
+  },
+]
+
+for (const { why, change } of UNDRAWN) {
+  test(`a card in hand opens on its own page when ${why}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const mood: Mood = { ...OWING }
+    const first = await newTab(page)
+    const states = await openList(first, wire, mood)
+    await copyCard(first, ASKED_FOR).getByRole('button', { name: 'Pull' }).click()
+    await expect(copyCard(first, ASKED_FOR)).toContainText('Pulled.')
+    await change(first, mood)
+
+    const tab = await returnTo(first, 'the tab was closed', wire, mood, states)
+    await expect(view(tab).getByRole('button', { name: 'Mark it sold' }), 'nothing says he holds the card').toBeVisible()
+    await expect(view(tab).getByRole('heading', { name: 'Charizard ex' })).toBeVisible()
+    await expect(view(tab)).toContainText('Pulled.')
+    expect(wire, 'coming back sent a write').toHaveLength(0)
+    await doneWith(tab)
+  })
+}
+
+test('a card in hand opens on its own page though he scrolled before the orders were read', async ({ page }) => {
+  const wire: Wire[] = []
+  const mood: Mood = { ...OWING }
+  const first = await newTab(page)
+  // Short enough that the list scrolls.
+  await setViewport(first, { width: 820, height: 320 })
+  const states = await openList(first, wire, mood)
+  await copyCard(first, ASKED_FOR).getByRole('button', { name: 'Pull' }).click()
+  await expect(copyCard(first, ASKED_FOR)).toContainText('Pulled.')
+  const held = gate()
+  Object.assign(mood, { orders: NO_ORDERS, plan: EMPTY_PLAN, ordersHeld: held.promise })
+
+  const tab = await returnTo(first, 'the tab was closed', wire, mood, states)
+  await tab.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await expect.poll(() => tab.evaluate(() => window.scrollY), 'the list does not scroll').toBeGreaterThan(0)
+  held.release()
+  await expect(view(tab).getByRole('button', { name: 'Mark it sold' }), 'nothing says he holds the card').toBeVisible()
+  await expect(view(tab).getByRole('heading', { name: 'Charizard ex' })).toBeVisible()
+  expect(wire, 'coming back sent a write').toHaveLength(0)
+  await doneWith(tab)
+})
 
 /* A card that left the store while it was in his hand leaves the hand, and he is told which card: it is in his hand,
  * and somebody has to put it somewhere. */
