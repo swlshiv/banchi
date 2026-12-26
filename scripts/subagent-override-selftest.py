@@ -70,7 +70,7 @@ def ok(message: str) -> None:
 def bad(message: str, detail: str = "") -> None:
     global fail_count
     fail_count += 1
-    say("FAIL", message)
+    print(f"FAIL   {message}")
     if detail:
         print(f"         {detail}")
 
