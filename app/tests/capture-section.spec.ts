@@ -2172,7 +2172,7 @@ test('S pressed while a card is still being captured writes the divider after th
 })
 
 /* A SAVE ANSWER IS ABOUT ITS OWN BOX. A card of box 5 landing late says nothing about box 6's dropped pick. */
-test('a card of one box landing late leaves the other box\'s dropped-pick warning on screen', async ({ page }) => {
+for (let n = 0; n < 100; n++) test(n + ' rep a card of one box landing late leaves the other box\'s dropped-pick warning on screen', async ({ page }) => {
   const six = {
     ...sixRow('empty-last'),
     cards: 5,
