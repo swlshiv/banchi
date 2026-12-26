@@ -5098,6 +5098,11 @@ _MODEL_ROWS = (
         "a hand sale while a line was filled by mistake is not its card once the fill is undone", 2,
         ("send", "read", "order", "fill by mistake", "mark", "undo fill", "ship", "check"),
     ),
+    # Nothing is listed at the mark and nothing records whose card it was, so the copy is held.
+    (
+        "the offer holds the order's copy once a mistaken fill is undone", 2,
+        ("list outside", "order", "read", "fill by mistake", "mark", "undo fill", "ship"),
+    ),
     (
         "Take Back counts no copy of a hand mark that was undone", 3,
         (
@@ -5166,13 +5171,15 @@ class _ModelShelf:
         """The copies bought whose card is still in the box. A SHIPPED order's package holds no card
         captured after the order was placed."""
         captured = [clock.parse(self.inventory.cards[key].captured_at) for key in self.boxed()]
-        total = sum(order.owed for order in self.orders if order.status == _MODEL_OPEN)
+        # While a mistaken fill stands the store was told the copy went, so no code can hold it.
+        owed = {order.number: max(0, order.owed - order.mistaken) for order in self.orders}
+        total = sum(owed[order.number] for order in self.orders if order.status == _MODEL_OPEN)
         gone = 0
         for order in sorted(self.orders, key=lambda each: each.placed_at or ""):
             if order.status != _MODEL_OPEN:
                 placed = clock.parse(order.placed_at)
                 there = sum(1 for at in captured if placed is None or at <= placed)
-                gone += max(0, min(order.owed, there - gone))
+                gone += max(0, min(owed[order.number], there - gone))
         return total + gone
 
     def free(self) -> int:
