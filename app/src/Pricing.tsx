@@ -1652,8 +1652,8 @@ export function Pricing() {
     setTypedOverSaved(new Set())
     setTicks({})
     setListedTicks({})
-    reload()
-  }, [spendAsked, reload, forgetTyped])
+    reloadLatest.current()
+  }, [spendAsked, forgetTyped])
 
   /** A send said these cards have no tick to go on. This tab's press on each is dropped: its box reads unticked until
    *  the next load brings what the store holds. The entry holds no figure, so it matches no later read, and it keeps
@@ -2046,9 +2046,9 @@ export function Pricing() {
     (row: PricingSku): number | undefined => (waitsForTick(row) || (row.bucket === 'listable' && owesPrice(row)) ? 0 : askedByHand(row.sku)),
     [askedByHand, waitsForTick, owesPrice],
   )
-  /* WHAT THE PRESS SENDS BY HAND: every drawn row with a figure. A box is carried only when its own number goes: not on a
-     row with no copy here (a live listing of a batch that was not picked), on one that waits for a tick or a price and so
-     goes at 0, or on one kept off TCGplayer. */
+  /* WHAT THE PRESS SENDS BY HAND: every drawn row with a figure. A box is carried only when copies can go at its number:
+     not on a row with no copy here (a live listing of a batch that was not picked), on one that waits for a tick or a
+     price, or on one kept off TCGplayer. */
   const quantitiesAsked = useCallback((): AskedByHand => {
     const sent: Record<string, number> = {}
     const typed: Record<string, string> = {}
@@ -2059,12 +2059,12 @@ export function Pricing() {
       if (asked === undefined) continue
       sent[row.sku] = asked
       const text = sendQty[row.sku]
-      if (text === undefined || row.copies === 0 || askedByHand(row.sku) !== asked || isWithheld(answerFor(row))) continue
+      if (text === undefined || waitsForTick(row) || owesPrice(row) || isWithheld(answerFor(row))) continue
       typed[row.sku] = text
       if (asked === 0 && liveOf(row).copies > 0) holdsLive.push(row.sku)
     }
     return { sent, typed, holdsLive }
-  }, [askedFor, askedByHand, sendQty, answerFor])
+  }, [askedFor, waitsForTick, owesPrice, sendQty, answerFor])
 
   /** THE OWNER'S VALUE LINE, off the store's price settings (`policy.value_line`), or null where the server sends none. */
   const valueLine = useMemo((): string | null => {

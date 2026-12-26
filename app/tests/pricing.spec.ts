@@ -14570,7 +14570,7 @@ async function holdTheSend(page: Page): Promise<{ readonly out: () => number; re
 }
 const pricingRead = (page: Page) => page.waitForResponse(/\/pipeline\/pricing(\?|$)/)
 
-/** TWO BATCHES, THE SECOND PICKED ALONE, with a 0 typed on a live card of the first and a 2 on another card of it. */
+/** TWO BATCHES, THE SECOND PICKED ALONE, with a 0 and a 2 typed on two live cards of the first and a 2 on a new card of it. */
 async function secondBatchAlone(page: Page): Promise<{ readonly wire: Wire[]; readonly second: string; readonly showBoth: () => Promise<void> }> {
   const [first, second] = ['2026-08-31-box3-01', '2026-09-01-box4-01'] as const
   const row = (run: string, id: string, name: string, over: Partial<PricingSku> = {}) => ({
@@ -14580,13 +14580,19 @@ async function secondBatchAlone(page: Page): Promise<{ readonly wire: Wire[]; re
     over_cap: false,
   })
   const [zero, two, other] = [row(first, '8608459', 'Dunsparce', liveAt('12.41', 2)), row(first, '8608458', 'Paras'), row(second, '8608859', 'Articuno')]
+  const live = row(first, '8608460', 'Porygon', liveAt('12.41', 2))
   const both = [
-    { run: first, box: 3, box_name: 'RB Epics', skus: 2 },
+    { run: first, box: 3, box_name: 'RB Epics', skus: 3 },
     { run: second, box: 4, box_name: 'WB1 R2', skus: 1 },
   ]
-  const worklist = { runs: both, skus: [zero, two, other] }
-  const wire = await open(page, { noRun: true, worklist, live: [listing('8608459', 'Dunsparce', 'at_rule', '12.41', '12.41')] })
+  const worklist = { runs: both, skus: [zero, live, two, other] }
+  const wire = await open(page, {
+    noRun: true,
+    worklist,
+    live: [listing('8608459', 'Dunsparce', 'at_rule', '12.41', '12.41'), listing('8608460', 'Porygon', 'at_rule', '12.41', '12.41')],
+  })
   await page.getByLabel(ZERO_QTY('Dunsparce')).fill('0')
+  await page.getByLabel(ZERO_QTY('Porygon')).fill('2')
   await page.getByLabel(ZERO_QTY('Paras')).fill('2')
 
   /* The second batch alone: the server answers it, its rows, and every live listing. */
@@ -14598,7 +14604,7 @@ async function secondBatchAlone(page: Page): Promise<{ readonly wire: Wire[]; re
   await page.keyboard.press('Escape')
   await expect(page.getByLabel(ZERO_QTY('Paras')), 'precondition: the first batch is not on the list').toHaveCount(0)
   const showBoth = async () => {
-    Object.assign(worklist, { runs: both, skus: [zero, two, other] })
+    Object.assign(worklist, { runs: both, skus: [zero, live, two, other] })
     const read = pricingRead(page)
     await page.locator('.pricing-tools').getByRole('button', { name: '1 picked', exact: true }).click()
     await page.getByRole('button', { name: 'Show everything unsent' }).click()
@@ -14609,6 +14615,7 @@ async function secondBatchAlone(page: Page): Promise<{ readonly wire: Wire[]; re
 }
 const numbersOfTheFirstStand = async (page: Page) => {
   await expect.soft(page.getByLabel(ZERO_QTY('Dunsparce')), 'the 0 on the live card stays').toHaveValue('0')
+  await expect.soft(page.getByLabel(ZERO_QTY('Porygon')), 'the 2 on the other live card stays').toHaveValue('2')
   await expect.soft(page.getByLabel(ZERO_QTY('Paras')), 'the 2 no press carried stays').toHaveValue('2')
 }
 
@@ -14636,28 +14643,56 @@ test('a press of one batch keeps the numbers of another that is shown again whil
   const read = pricingRead(page)
   send.answer()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
-  await (await read).finished()
+  const after = await read
+  await after.finished()
   await twoFrames(page)
   expect((sendPosts(wire)[0]?.body as { runs?: string[] }).runs, 'control: the press names the picked batch alone').toEqual([second])
+  expect.soft(new URL(after.url()).search, 'the list read after the answer is of the batch at the press, not of all that the picker shows').toBe('')
   await numbersOfTheFirstStand(page)
 })
 
 /* THE SCREEN HOLDS A CARD THAT WAITS FOR A TICK AT 0, whatever is typed on it, so no send has used the typed number. */
 test('a 2 typed on a card that waits for a tick stays through a press that goes without it', async ({ page }) => {
   const wire = await open(page, {
-    skus: [inGroup(sku({ sku: '8608859', name: 'Articuno' }), 'at_rule'), inGroup(sku({ sku: '8608459', name: 'Dunsparce' }), 'needs_you')],
+    skus: [
+      inGroup(sku({ sku: '8608859', name: 'Articuno' }), 'at_rule'),
+      inGroup(sku({ sku: '8608459', name: 'Dunsparce' }), 'needs_you'),
+      inGroup(sku({ sku: '8608458', name: 'Paras' }), 'needs_you'),
+    ],
   })
-  const [goes, waits] = [page.getByLabel(ZERO_QTY('Articuno')), page.getByLabel(ZERO_QTY('Dunsparce'))]
+  const [goes, waits, none] = [page.getByLabel(ZERO_QTY('Articuno')), page.getByLabel(ZERO_QTY('Dunsparce')), page.getByLabel(ZERO_QTY('Paras'))]
   await goes.fill('1')
   await waits.fill('2')
+  await none.fill('0')
   const read = page.waitForResponse(/\/pipeline\/pricing(\?|$)/)
   await page.locator('.send-press').click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   await (await read).finished()
   await twoFrames(page)
-  expect(sentBody(wire).quantities, 'precondition: the waiting card goes at 0').toEqual({ '8608859': 1, '8608459': 0 })
+  expect(sentBody(wire).quantities, 'precondition: the waiting cards go at 0').toEqual({ '8608859': 1, '8608459': 0, '8608458': 0 })
   await expect(goes, 'control: the number that went is spent').toHaveValue('')
-  await expect(waits, 'the number that did not go stays').toHaveValue('2')
+  await expect.soft(waits, 'the number that did not go stays').toHaveValue('2')
+  await expect.soft(none, 'the 0 typed on a waiting card is lost, so its next tick sends every copy').toHaveValue('0')
+})
+
+/* A CARD WITH NO PRICE GOES IN NO SEND, though the press names its number, so that number is for the send after its price. */
+test('a 2 typed on a card with no price stays through a press that goes without it', async ({ page }) => {
+  const wire = await open(page, {
+    skus: [
+      sku({ sku: '8608859', name: 'Articuno' }),
+      sku({ sku: '8608459', name: 'Dunsparce', bucket: 'no_market_data', snap: { market: null, direct_low: null, low: null, low_with_shipping: null, now: null } }),
+    ],
+  })
+  const [goes, owes] = [page.getByLabel(ZERO_QTY('Articuno')), page.getByLabel(ZERO_QTY('Dunsparce'))]
+  await goes.fill('1')
+  await owes.fill('2')
+  const read = pricingRead(page)
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  await twoFrames(page)
+  await expect(goes, 'control: the number that went is spent').toHaveValue('')
+  await expect(owes, 'the number is gone though no copy went, so the send after its price takes every copy').toHaveValue('2')
 })
 
 /* THE SAME CARD, TICKED WHILE THE SEND IS OUT: it went at 0, so its 2 is for the next press. */
