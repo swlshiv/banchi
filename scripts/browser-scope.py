@@ -82,10 +82,11 @@ regardless — D136's pass record is the only thing that skips the matrix on mai
         no spec is added or changed. Whole files only, packed by the same times as `shard`: `try.yml`
         takes spec paths and no `--shard` flag. A diff it cannot read exits 1, never `[]`.
     scripts/browser-scope.py shard-refresh FILE ... [--write]
-        Re-time from `.serve/design-check.json` files (`fileSeconds`); a spec's time is the median
-        over the files that list it, so pass several runs' files for a median. A cut file is listed
-        once per half, so its time is the sum of its halves per run. Every full-suite run uploads
-        each shard's as `design-check-times-N`; download them and run this. Previews. Never feed it a long-sitting run's artifact: the
+        Re-time from `.serve/design-check.json` files (`fileSeconds`). Every full-suite run uploads
+        each shard's as `design-check-times-N`; download each run into its own folder
+        (`gh run download <id> -D <folder>`) and pass the files. A spec's time in a run is the sum
+        of its shards' values (a cut file has two), and the table takes the median over runs. What
+        a run lacks is printed, and a spec with no whole time keeps its old one. Previews. Never feed it a long-sitting run's artifact: the
         300-capture case skews the freeze file's time.
     scripts/browser-scope.py list
     scripts/browser-scope.py selftest
@@ -1336,17 +1337,84 @@ def _refresh_total(seen: Dict[str, List[float]]) -> Dict[str, float]:
     return total
 
 
-def shard_refresh(files: Sequence[str], write: bool) -> int:
+#: The folder `gh run download` makes for one shard's upload. The JSON names no shard, so this does.
+_SHARD_FOLDER = re.compile(r"design-check-times-(\d+)$")
+
+
+def matrix_shards() -> int:
+    """The shard count of `checks.yml`'s `design-check` matrix, its longest literal list. 0 when unread."""
+    try:
+        text = (ROOT / ".github" / "workflows" / "checks.yml").read_text(encoding="utf-8")
+    except OSError:
+        return 0
+    return max((len(found.split(",")) for found in re.findall(r"\[(\d+(?:,\d+)*)\]", text)), default=0)
+
+
+def _run_times(runs: Dict[str, Dict[int, Dict[str, float]]], specs: Sequence[str]) -> Dict[str, float]:
+    """The median over runs of each spec's time in a run, which is the sum of its shards' values.
+
+    In a run with a shard absent, a cuttable spec that one file lists alone may be one half of a cut
+    file (`--shard` puts a half alone on its shard), so that run gives it no time. Prints what each
+    such run lacks."""
+    paths = {Path(s).name: s for s in specs}
+    total = matrix_shards() or max((n for shards in runs.values() for n in shards), default=0)
     seen: Dict[str, List[float]] = {}
+    for run, shards in sorted(runs.items()):
+        summed: Dict[str, float] = {}
+        listed: Dict[str, int] = {}
+        for secs in shards.values():
+            for name, value in secs.items():
+                summed[name] = summed.get(name, 0.0) + value
+                listed[name] = listed.get(name, 0) + 1
+        lost = [n for n in range(1, total + 1) if not shards.get(n)]
+        if lost:
+            print(f"{run}: missing shard(s) {', '.join(map(str, lost))} of {total}")
+            halves = sorted({name for secs in shards.values() if len(secs) == 1 for name in secs
+                             if listed[name] == 1 and name in paths and can_cut(paths[name])})
+            for name in halves:
+                print(f"  missing half: {name} is alone in one file, so it may be half a time; not taken")
+                del summed[name]
+            absent = sorted(set(paths) - set(listed))
+            if absent:
+                print(f"  missing: no time from this run for {', '.join(absent)}")
+        for name, value in summed.items():
+            seen.setdefault(name, []).append(value)
+    return {name: statistics.median(values) for name, values in seen.items()}
+
+
+def shard_refresh(files: Sequence[str], write: bool) -> int:
+    runs: Dict[str, Dict[int, Dict[str, float]]] = {}
+    loose: List[Dict[str, float]] = []
     for f in files:
-        for name, secs in json.loads(Path(f).read_text(encoding="utf-8")).get(
-                "fileSeconds", {}).items():
-            seen.setdefault(name, []).append(secs)
-    total = _refresh_total(seen)
+        secs = json.loads(Path(f).read_text(encoding="utf-8")).get("fileSeconds", {})
+        folder = Path(f).resolve().parent
+        shard = _SHARD_FOLDER.match(folder.name)
+        if shard:
+            runs.setdefault(str(folder.parent), {})[int(shard.group(1))] = secs
+        else:
+            loose.append(secs)
+    if runs and loose:
+        print("some files are in `design-check-times-N/` folders and some are not; give one layout")
+        return 1
+    specs = all_specs()
+    if runs:
+        total = _run_times(runs, specs)
+    else:
+        print("no `design-check-times-N/` folder, so a lost shard or half cannot be told")
+        seen: Dict[str, List[float]] = {}
+        for secs in loose:
+            for name, value in secs.items():
+                seen.setdefault(name, []).append(value)
+        total = _refresh_total(seen)
     if not total:
         print("no `fileSeconds` in those files; refusing to write an empty table")
         return 1
-    table = {k: round(v, 1) for k, v in sorted(total.items())}
+    names = {Path(s).name for s in specs}
+    old = load_spec_times() if SPEC_TIMES.exists() else {}
+    kept = {name: secs for name, secs in old.items() if name in names and name not in total}
+    table = {k: round(v, 1) for k, v in sorted({**total, **kept}.items())}
+    if kept:
+        print(f"not measured, old time kept: {', '.join(sorted(kept))}")
     if write:
         SPEC_TIMES.write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
     print(f"{len(table)} specs, {sum(table.values()):.0f}s total; "

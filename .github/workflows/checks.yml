@@ -952,7 +952,8 @@ jobs:
       # Every full-suite run keeps each shard's per-file seconds, for `browser-scope.py shard-refresh` (a narrowed run times only some specs, so it keeps none).
       - name: Keep the shard's timings
         if: ${{ always() && steps.gate.outputs.run == 'true' && (github.event_name == 'merge_group' || needs.browser-scope.outputs.specs == 'all') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        continue-on-error: true # a lost measurement must not turn a green shard red
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: design-check-times-${{ matrix.shard }}
           path: .serve/design-check.json
@@ -968,7 +969,8 @@ jobs:
       # it has never reproduced on the rig. Open one with `npx playwright show-trace <zip>`.
       - name: Keep the failing cases' traces
         if: ${{ failure() && steps.gate.outputs.run == 'true' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # Per shard, or the second red shard's upload collides with the first's.
           name: design-check-failures-${{ matrix.shard }}
@@ -1031,10 +1033,10 @@ jobs:
             "${tree}" "${GITHUB_SERVER_URL}" "${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}" "${GITHUB_EVENT_NAME}" \
             > design-check-pass.txt
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.gate.outputs.record == 'true'
         with:
-          # overwrite: v4 refuses a same-name upload, so "Re-run all jobs" on a green run would turn this job, and the rollup, red.
+          # overwrite: the action refuses a same-name upload, so "Re-run all jobs" on a green run would turn this job, and the rollup, red.
           overwrite: true
           name: design-check-pass-${{ steps.tree.outputs.tree }}
           path: design-check-pass.txt
