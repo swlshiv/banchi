@@ -997,8 +997,8 @@ export function ReviewQueue() {
       setRows((prev) => (prev === null || prev.length > 0 ? prev : rowsOf(moved.queues)))
     },
     liveMs: 3_000,
-    idleMs: 20_000,
-    isLive: (moved) => (moved?.next ?? split).held.length > 0,
+    idleMs: 900_000_000,
+    isLive: () => false,
     enabled: rows !== null && rows.length === 0 && ask && counted && pendingFailure === null,
     restartKey: handoffKey,
   })
