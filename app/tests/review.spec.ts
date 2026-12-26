@@ -243,6 +243,8 @@ async function open(
   holdAnswers: AnswerHold = () => null,
   /* `true` is a server fault; an object is the refusal the route answers with. */
   catalogFails: () => boolean | { status: number; code: string; message: string } = () => false,
+  /* What says the screen has drawn. A case with empty queues names what it draws in place of a card. */
+  shows = '.review-card',
 ): Promise<Sent[]> {
   const sent: Sent[] = []
 
@@ -329,7 +331,7 @@ async function open(
   /* Wait for the CARD, not for a photograph: a pooled entry has none by construction and the
      absent panel is the correct render for it. Waiting on `.review-photo` here would make the
      pooled test fail in the helper, several assertions before the thing it is about. */
-  await expect(page.locator('.review-card')).toBeVisible()
+  await expect(page.locator(shows)).toBeVisible()
   return sent
 }
 
@@ -2723,6 +2725,44 @@ test('the band shows no press while no card waits for a paid look', async ({ pag
   /* A count that was answered as none is not a failed read. */
   await expect(page.getByRole('button', { name: /try again/i }), 'an answered store of nothing offers a retry').toHaveCount(0)
 })
+
+/* EMPTY QUEUES ARE NOT THE END OF THE WORK while cards wait for a paid look, or while the count of them was not read. */
+for (const [what, cards, countFails] of [
+  ['3 cards wait for a paid look', 3, false],
+  ['the count of the waiting cards was not read', 3, true],
+  ['nothing waits', 0, false],
+] as const) {
+  test(`with both queues empty, Review says it is done only when no card waits: ${what}`, async ({ page }) => {
+    await waiting(page, cards)
+    await runsReads(page, [], keysOf(cards))
+    await paidWait(page, keysOf(cards))
+    const spends = await spendRoute(page)
+    if (countFails) {
+      await page.route(/\/pipeline\/waiting$/, (route) =>
+        route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }),
+      )
+    }
+    const drawn = countFails ? '.review-identify-refusal' : cards > 0 ? '.review-band-read' : '.review-done'
+    await open(page, [], [], CATALOG_ROWS, () => null, () => false, drawn)
+
+    const screen = page.locator('main.review')
+    const price = screen.locator('.bn-btn-primary', { hasText: 'Price the Answers' })
+    if (cards === 0) {
+      await expect(screen).toContainText('All caught up.')
+      await expect(screen.locator('.review-progress-text')).toContainText('Nothing is waiting.')
+      await expect(price).toBeVisible()
+      return
+    }
+    if (!countFails) {
+      await expect(screen.locator('.review-progress-text'), 'the header does not say how many cards wait, and what for').toContainText(/\b3\b.*(paid|to be read|to read)/i)
+      await expect(screen.locator('.review-done'), 'the empty state does not say how many cards wait, and what for').toContainText(/\b3\b.*(paid|to be read|to read)/i)
+    }
+    await expect(screen, 'the screen says the work is done').not.toContainText(/all caught up/i)
+    await expect(screen, 'the screen says that nothing waits').not.toContainText(/nothing is waiting/i)
+    await expect(price, 'pricing is the primary press while cards are not read').toHaveCount(0)
+    expect(spends, 'cards were sent to a paid look with no press').toHaveLength(0)
+  })
+}
 
 test('a status read that failed is not drawn as nothing waiting, and Try Again draws the count', async ({ page }) => {
   let down = true
