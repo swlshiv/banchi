@@ -1,0 +1,1 @@
+- ci-queue-browser-failures: Six browser jobs failed in the merge queue on different cases: `app/tests/order-walk.spec.ts` (3), `app/tests/orders.spec.ts`, `app/tests/capture-section.spec.ts` and `app/tests/fulfillment.spec.ts` (runs 51830301396, 51821192507, 51816969851, 51813836450, 51808336666). Cause not read. Seen: 2026-12-26 x1

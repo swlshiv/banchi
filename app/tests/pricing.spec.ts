@@ -4104,13 +4104,33 @@ for (const [what, receipt, card, says] of askingTakes) {
 test('an unreadable send record alone keeps the send bar, before and after its release', async ({ page }) => {
   const claim = { key: 'claim-1', kind: 'download', started_at: '2026-09-24T12:00:00+00:00' }
   let released = false
+  /* The day after the record's own, which was saved at 7:00 AM Central. */
+  await page.clock.setFixedTime(new Date('2026-09-25T12:00:00-05:00'))
+  /* At 820 the longer warning wraps onto more lines than the sentence that it replaces. */
+  await setViewport(page, { width: 820, height: 1180 })
   await open(page, { ...NOTHING_LOADED, sends: () => (released ? SENDS_NONE : { ...SENDS_NONE, unreadable_claims: 1, unreadable: [claim] }) })
   await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => {
     released = true
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ released: claim, status: SENDS_NONE }) })
   })
-  await page.getByRole('button', { name: 'Release this record' }).click()
-  await page.getByRole('button', { name: 'Release it anyway' }).click()
+  await expect(page.locator('.send-unreadable'), 'the record names the time and the day of the send').toContainText(/A send saved at 7:00\s+AM yesterday/)
+  const press = page.getByRole('button', { name: 'Release This Record', exact: true })
+  const armed = page.getByRole('button', { name: 'Release It Anyway', exact: true })
+  /* Arming the button moves it neither across nor down. */
+  await press.scrollIntoViewIfNeeded()
+  const before = (await press.boundingBox())!
+  await press.click()
+  await expect.soft(armed).toBeVisible()
+  const after = await armed.boundingBox()
+  expect.soft({ x: after?.x, y: after?.y }, 'arming moved the button').toEqual({ x: before.x, y: before.y })
+  /* A double click arms it and releases nothing: the second press is no answer to the warning. */
+  await page.reload()
+  const sent = recordSent(page)
+  await press.dblclick()
+  await afterPaint(page)
+  expect.soft(sent.filter((request) => request.method === 'POST'), 'a double click released the record').toEqual([])
+  await expect(armed, 'a double click did not leave the button armed').toBeVisible()
+  await armed.click()
   await expect(page.locator('.send-released').getByRole('button', { name: /put the record back|undo/i }), 'the Undo stays on the bar').toBeVisible()
 })
 
@@ -12654,8 +12674,8 @@ for (const failure of [
     await expect(page.locator('.send-unreadable .bn-notice-title'), 'the unreadable record is titled Sending stopped, not paused').toHaveText('Sending stopped')
     await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => route.fulfill({ status: failure.status, contentType: 'application/json', body: JSON.stringify(failure.body) }))
     const sent = recordSent(page)
-    await page.getByRole('button', { name: 'Release this record' }).click()
-    await page.getByRole('button', { name: 'Release it anyway' }).click()
+    await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
+    await page.getByRole('button', { name: 'Release It Anyway', exact: true }).click()
     await expect.poll(() => readAfterWrite(sent, 'POST', `/pipeline/sends/unreadable/${STUCK_CLAIM.key}/release`, '/pipeline/sends'), {
       message: `the Release that failed with ${failure.label} is followed by a read of the send status: no GET /pipeline/sends reached the server after it`,
     }).toBe(true)
@@ -12665,8 +12685,8 @@ for (const failure of [
     await open(page, { sends: () => ({ ...SENDS_NONE, unreadable_claims: 1, unreadable: [STUCK_CLAIM] }) })
     await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ released: STUCK_CLAIM, status: SENDS_NONE }) }))
     await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/restore$/, (route) => route.fulfill({ status: failure.status, contentType: 'application/json', body: JSON.stringify(failure.body) }))
-    await page.getByRole('button', { name: 'Release this record' }).click()
-    await page.getByRole('button', { name: 'Release it anyway' }).click()
+    await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
+    await page.getByRole('button', { name: 'Release It Anyway', exact: true }).click()
     const undo = page.locator('.send-released').getByRole('button', { name: /put the record back|undo/i })
     await expect(undo, 'precondition: the released record offers Undo').toBeVisible()
     await expect(page.locator('.send-released'), 'the released notice says Undo puts the record back and stops sending').toContainText('Undo puts the record back and stops sending.')

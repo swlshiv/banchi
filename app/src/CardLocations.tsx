@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ImgHTMLAttributes, t
 
 import type { BoxRecord, Place, SearchCopy, SearchGroup, SectionDetail } from './types'
 import { isDeparted, placeSentence, previewUrl, storeFaultSentence, type Failure, type PhotoWidth } from './server'
-import { usePhotoWidth } from './cardCrop'
+import { useKeptPhoto, usePhotoWidth } from './cardCrop'
 import { PlaceNeighbors } from './PlaceNeighbors'
 import { PullConfirm } from './PullConfirm'
 import { PositionBar } from './PositionBar'
@@ -449,9 +449,9 @@ function noteRestoreFor(saleKey: string | undefined, as: FocusNote['to'], button
  *  write is out, so the note that hands focus to the Mark sold which replaces it is made now, while it still holds it. */
 export function noteUndoPressedBy(saleKey: string): void {
   const held = document.activeElement
-  if (!(held instanceof HTMLElement) || !held.matches('.card-locations-undo, .card-locations-bar-undo')) return
+  if (!(held instanceof HTMLElement) || !held.matches('.card-locations-undo')) return
   if (held.closest(`[data-copy-key="${CSS.escape(saleKey)}"]`) === null) return
-  askFocusBack(saleKey, 'undo', held, held.matches('.card-locations-bar-undo'))
+  askFocusBack(saleKey, 'undo', held, false)
   noteFocusFor(saleKey, 'sell')
 }
 /** The ask has no button left to return to: put focus on the copy's row, from the body only, and end the ask. */
@@ -738,7 +738,6 @@ export function UndoSaleButton({
       size="xl"
       className={bar ? 'card-locations-bar-undo' : 'card-locations-undo'}
       style={bar ? undefined : SALE_FACE}
-      data-copy-key={bar ? saleKey : undefined}
       ref={button}
       busy={busy}
       disabled={disabled}
@@ -1071,10 +1070,15 @@ function PlaceWords({ label }: { label: string }) {
 }
 
 /* A copy's picture is as wide as the list's column, so each one reads its own width. */
-function CopyPhoto({ srcAt, ...img }: ImgHTMLAttributes<HTMLImageElement> & { srcAt: (width: PhotoWidth | undefined) => string | null }) {
+function CopyPhoto({
+  srcAt,
+  onLost,
+  ...img
+}: ImgHTMLAttributes<HTMLImageElement> & { srcAt: (width: PhotoWidth | undefined) => string | null; onLost: () => void }) {
   const [node, setNode] = useState<HTMLImageElement | null>(null)
   const width = usePhotoWidth(node)
-  return <img {...img} ref={setNode} src={width === null ? undefined : (srcAt(width) ?? undefined)} />
+  const photo = useKeptPhoto(srcAt(undefined), width === null ? null : srcAt(width), onLost)
+  return <img {...img} {...photo} ref={setNode} />
 }
 
 /* Every copy is its own card: a photo to confirm against, a position label he can read at
@@ -1193,7 +1197,7 @@ function FulfillerCard({
                     loading={photoSrc === undefined ? 'lazy' : undefined}
                     srcAt={(width) => (photoSrc === undefined ? previewUrl(copy.place.box, copy.place.index, copy, null, width) : src)}
                     alt={whereSpoken === null ? 'The card' : `The card in ${whereSpoken}`}
-                    onError={() =>
+                    onLost={() =>
                       setMissing((held) => (held.includes(copy.key) ? held : [...held, copy.key]))
                     }
                   />
@@ -1207,7 +1211,12 @@ function FulfillerCard({
                     <PlaceWords label={where} />
                   </p>
                 )}
-                {unplaced ? <p className="card-locations-say">The place of this card cannot be shown. Ask for help finding it.</p> : null}
+                {/* It stands where the place line would, so the layout gives it that line's row. */}
+                {unplaced ? (
+                  <p className="card-locations-say card-locations-unplaced">
+                    The place of this card cannot be shown. Ask for help finding it.
+                  </p>
+                ) : null}
                 {between === null ? null : <p className="card-locations-say">{between}</p>}
 
                 {hasNoBar(copy.place) ? null : (
