@@ -8237,9 +8237,15 @@ test('the Undo of a sale whose write is in flight is disabled, and a recorded on
   await expect(rows.nth(0).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
 })
 
-test('U on a sale still in flight undoes that newest press once its write lands, never the older one', async ({ page }) => {
+for (const [v, times] of [['asis', 30], ['late', 8], ['follow', 8]] as const) for (let n = 0; n < times; n++) test(`PRB1 ${v} ${n}`, async ({ page }) => {
   await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan() })
   const seen = await gatedPulls(page)
+  if (v === 'follow') await page.route(/\/orders\/walk-plan$/, async (route) => {
+    const sold = seen.asked.slice(0, seen.answered).filter((cid) => !seen.undoneIds.includes(cid))
+    const copies = threeCopyPlan().stops[0]!.takes[0]!.copies.filter((copy) => !sold.includes(copy.cid!))
+    const plan = walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ wanted: copies.length, copies })] })])
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(plan) })
+  })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
   await expect(page.locator(`${CURRENT_PICK} .card-locations-sell[aria-keyshortcuts]`)).toHaveCount(3)
   await walkTakesKeys(page)
@@ -8257,6 +8263,7 @@ test('U on a sale still in flight undoes that newest press once its write lands,
   await expect.poll(() => seen.answered).toBe(3)
   await afterPaint(page)
   expect(seen.undoneIds, 'U reversed the newest press only').toEqual(['cap-b'])
+  if (v !== 'asis') await page.waitForTimeout(1500)
   await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
   await expect(rows.nth(0).getByRole('button', { name: /^Undo/ })).toBeVisible()
 })
