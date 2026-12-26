@@ -70,6 +70,9 @@
 .runs-stagebar-done > span[data-state='done'] { background: var(--bn-ok); }
 .runs-stagebar-warn > span[data-state='done'] { background: var(--bn-warn); }
 .runs-pill-live .bn-dot { width: 6px; height: 6px; }
+/* The words shown and the wider words share one cell, so a change of label keeps the pill's width. */
+.runs-pill-words { display: inline-grid; justify-items: center; }
+.runs-pill-words::after { content: attr(data-holds); visibility: hidden; height: 0; grid-column: 1; grid-row: 2; }
 
 /* ---- log well ------------------------------------------------------------- */
 .runslog {

@@ -46,6 +46,8 @@ export type Stage = {
   readonly step: 0 | 1 | 2 | 3 | 4
   /** The bar's whole sentence, for a run whose full bar does not mean that the stages ran. */
   readonly says?: string
+  /** Wider words this run's pill can also show. The pill holds their room, so a change of label moves nothing. */
+  readonly holds?: string
 }
 
 /** The counts `identify` writes on a run it leaves open: cards read and saved, cards sent with no answer
@@ -122,16 +124,22 @@ export function stageOf(row: RunSummary): Stage {
       }
       return { label: 'Matching…', tone: 'accent', filled: 1, live: false, step: 1 }
     case 'emit': {
-      const review = row.in_review ?? row.counts.queued_main ?? 0
+      /* `in_review` IS WHAT WAITS NOW. A row of the list carries no such count, so it says what its last match
+         did, which stays true. Opening the row swaps the words, and the pill holds the wider ones. */
+      const sent = row.counts.queued_main ?? 0
+      const told = `${sent} sent to Review`
+      const review = row.in_review ?? sent
+      const holds = sent > 0 ? told : 'Next: Pricing'
       if (review > 0) {
-        return { label: `${review} to review`, tone: 'warn', filled: 2, live: false, step: 2 }
+        const label = row.in_review === undefined ? told : `${review} to review`
+        return { label, holds, tone: 'warn', filled: 2, live: false, step: 2 }
       }
       /* THE REAL NEXT STEP, NOT A GUESS ABOUT PRICES (UX-006). This row cannot see whether a
          price is owed — that is Pricing's worklist, too heavy for the polled list — so it names
          the screen the step is on, which is one screen and one press whatever the prices say.
          Two words, the same as the label it replaced: Inventory draws this pill too, and its
          word ceiling holds (D284). Home's line reads the worklist and says which. */
-      return { label: 'Next: Pricing', tone: 'accent', filled: 3, live: false, step: 2 }
+      return { label: 'Next: Pricing', holds, tone: 'accent', filled: 3, live: false, step: 2 }
     }
     case 'reconcile':
       return { label: 'Written', tone: 'ok', filled: 5, live: false, step: 3 }
@@ -210,7 +218,13 @@ export function StagePill({ stage }: { readonly stage: Stage }) {
   return (
     <Pill tone={stage.tone} className={stage.live ? 'runs-pill-live' : ''}>
       {stage.live ? <span className="bn-dot bn-dot-live" /> : stage.tone === 'ok' ? <Icon name="check" size={12} /> : null}
-      {stage.label}
+      {stage.holds === undefined ? (
+        stage.label
+      ) : (
+        <span className="runs-pill-words" data-holds={stage.holds}>
+          {stage.label}
+        </span>
+      )}
     </Pill>
   )
 }
