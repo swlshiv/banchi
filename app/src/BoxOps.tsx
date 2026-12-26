@@ -56,6 +56,7 @@ import {
 import { boxTitle, UNNAMED_BOX } from './kit/data'
 import { clearToastAction, dismissToast, toast } from './kit/toast'
 import { Dialog as Overlay, Popover } from './kit/overlay'
+import { useHoldUnsavedWork } from './useLeaveWarning'
 import './BoxOps.css'
 
 /* The box operations — D20's object, made visible and editable.
@@ -523,6 +524,15 @@ export function BoxOps({
   /* Every ticked card goes, gone or changed ones too: the server refuses the whole write for a card that is gone or
    * changed. A sold card keeps its `cid`, so Claims takes the write, skips that card and says so. */
   const picked = () => selection.map((index) => cardAim({ box: record.box, index, cid: ticks?.get(index) }))
+  /* The game shared by the cards a Claims write reaches, whose vocabulary its editor offers. Null where they differ,
+   * or name none, which leaves the registry's default. */
+  const reachedGames = new Set(
+    cards
+      .flatMap((section) => section.cards)
+      .filter((card) => (selection.length > 0 ? ticks?.has(card.index) === true : card.departed !== true))
+      .map((card) => card.game ?? null),
+  )
+  const sharedGame = reachedGames.size === 1 ? ([...reachedGames][0] ?? null) : null
   const picker =
     pool.length === 0 ? null : <CardPicker
         whole="Whole Box"
@@ -691,12 +701,24 @@ export function BoxOps({
   }, [sectionStillThere])
 
 
-  /* The drafts are keyed by section number, and a newer read may number the dividers anew. */
+  /* What the open editor was filled with: a field that differs from it is typed and not saved, and the page
+   * asks before it unloads. Read against this and not against the box, which may be another one by now. */
+  const [filled, setFilled] = useState<{ draft: string; names: Record<number, string> }>({ draft: '', names: {} })
+  useHoldUnsavedWork(
+    editing === 'section-names'
+      ? Object.entries(sectionNames).some(([section, name]) => name !== filled.names[Number(section)])
+      : (editing === 'name' || editing === 'sections') && draft !== filled.draft,
+  )
+
+  /* The drafts are keyed by section number, and a newer read may number the dividers anew. A field he did not type takes that
+   * read's name, so it is what the editor was filled with from then on. */
   const keyedTo = useRef(record)
   useEffect(() => {
     const was = keyedTo.current
     keyedTo.current = record
-    if (was !== record && editing === 'section-names') setSectionNames((held) => rekeyNames(was, record, held))
+    if (was === record || editing !== 'section-names') return
+    setSectionNames((held) => rekeyNames(was, record, held))
+    setFilled((held) => ({ ...held, names: Object.fromEntries(record.sections_detail.map((detail) => [detail.section, detail.name ?? ''])) }))
   }, [record, editing])
 
   const startEdit = (which: Exclude<Editing, null>) => {
@@ -711,10 +733,13 @@ export function BoxOps({
     setMoveTo(held?.moveTo ?? '')
     setSectionDiv(held?.sectionDiv ?? null)
     setEditing(which)
-    setDraft(which === 'name' ? (record.name ?? '') : writeIndices(record))
-    setSectionNames(
-      Object.fromEntries(record.sections_detail.map((detail) => [detail.section, detail.name ?? ''])),
-    )
+    const next = {
+      draft: which === 'name' ? (record.name ?? '') : writeIndices(record),
+      names: Object.fromEntries(record.sections_detail.map((detail) => [detail.section, detail.name ?? ''])),
+    }
+    setFilled(next)
+    setDraft(next.draft)
+    setSectionNames(next.names)
   }
 
   /* Every section's name goes in one PUT, blanks included — a blank CLEARS, which is how a
@@ -924,7 +949,7 @@ export function BoxOps({
                   </>
                 )
               }
-              game={null}
+              game={sharedGame}
               busy={busy}
               onApply={(patch) => void applyClaims(patch)}
               onCancel={closeEdit}
@@ -1270,13 +1295,16 @@ export function ClaimEditor({
   const [productList, setProductList] = useState<readonly ProductEntry[]>([])
   const [productGame, setProductGame] = useState<string | null>(null)
   const [armed, setArmed] = useState<readonly ClaimField[]>([])
-  const [pickedGame, setPickedGame] = useState<string | null>(game)
+  /* The person's own pick, else the game of the cards in scope, which moves as the scope does. */
+  const [chosenGame, setPickedGame] = useState<string | null>(null)
+  const pickedGame = chosenGame ?? game
   const [setHint, setSetHint] = useState('')
   const [variant, setVariant] = useState<readonly string[]>([])
   const [rarity, setRarity] = useState<readonly string[]>([])
   const [product, setProduct] = useState('')
   const [note, setNote] = useState('')
   const [refused, setRefused] = useState<string | null>(null)
+  useHoldUnsavedWork(setHint.trim() !== '' || note.trim() !== '')
 
   /* The registry, once per ask. A failed read says so with Try Again. Meanwhile the two chip rows say they have no
      vocabulary, and the product row is not drawn at all — `productGame` stays null, so nothing equals it. */

@@ -13,6 +13,7 @@ import type {
   SectionMoveBatchResult,
   SectionMoveBatchStep,
 } from './types'
+import { useHoldUnsavedWork } from './useLeaveWarning'
 import './BoxShelf.css'
 
 /* THE SHELF: every box, sections running back to front, left to right (D264, the owner's
@@ -279,6 +280,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const [entering, setEntering] = useState(false)
   const [digests, setDigests] = useState<Record<string, string> | null>(null)
   const [moves, setMoves] = useState<readonly QueuedMove[]>([])
+  /* A queued move is not saved until Confirm, so the draft holds the page. */
+  useHoldUnsavedWork(moves.length > 0)
   /* BOXES THE DRAFT HAS ALREADY TOUCHED, as a source or a destination: a card range cannot be
      picked up from — or dropped into — one of these, because its real card list (fetched
      live) would disagree with what an earlier queued move in this same draft already did. */
@@ -703,7 +706,7 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const mapUnread =
     readFailure === null ? null : (
       <Retry
-        title="Could not read your boxes again, so this map may be out of date."
+        title="This map may be out of date."
         code={readFailure.code}
         detail={readFailure.message}
         retryLabel="Try Again"
@@ -769,9 +772,9 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
           </Button>
         )}
         {failure === null && (mapUnread === null || unreadInReceipt) ? null : (
-          <Answer>
-            {/* A refused Confirm leaves the layout open, so a failure outside it is the press that opens it. It stands
-                over the first box row, which it may tell the person to read, so it closes. */}
+          <Answer oneLine={failure === null}>
+            {/* A refused Confirm leaves the layout open, so a failure outside it is the press that opens it. It takes
+                a row above the first box, so it closes. */}
             {failure === null ? null : (
               <Answered
                 failure={failure}
@@ -1294,11 +1297,12 @@ function BoxRow({
   )
 }
 
-/** A REFUSAL ANSWERS THE PRESS WHERE IT WAS MADE, OVER THE PAGE, MOVING NOTHING (D313). It
- *  is positioned against the controls that were pressed, so it never takes a row of its own, and
- *  it scrolls itself into view so it cannot land off screen. `onRoom` hears its height, for a
- *  caller that keeps room under it inside the page. */
-function Answer({ children, onRoom }: { readonly children: ReactNode; readonly onRoom?: (height: number) => void }) {
+/** A REFUSAL ANSWERS THE PRESS WHERE IT WAS MADE (D313). Under a receipt's presses it lies over the
+ *  page and moves nothing; in the toolbar it stands beside the presses, so it covers no box. It
+ *  scrolls itself into view so it cannot land off screen. `onRoom` hears its height, for a caller
+ *  that keeps room under it inside the page. `oneLine`: the notice of a failed re-read alone, which
+ *  the toolbar holds the height of, so it moves nothing there. */
+function Answer({ children, onRoom, oneLine = false }: { readonly children: ReactNode; readonly onRoom?: (height: number) => void; readonly oneLine?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.scrollIntoView({ block: 'nearest' })
@@ -1314,7 +1318,7 @@ function Answer({ children, onRoom }: { readonly children: ReactNode; readonly o
     }
   }, [onRoom])
   return (
-    <div className="shelf-answer" ref={ref} role="alert">
+    <div className={oneLine ? 'shelf-answer shelf-answer-line' : 'shelf-answer'} ref={ref} role="alert">
       {children}
     </div>
   )
@@ -1361,7 +1365,8 @@ function MoveReceipt({
       style={{ '--shelf-answer-room': `${room}px` } as CSSProperties}
     >
       <h2 className="shelf-receipt-head">
-        {undone === null ? result.receipt.heading : `${undone === 'already' ? 'Already undone' : 'Put back'}. Nothing needs to move.`}
+        {/* The person may have carried the steps out before the Undo, and the steps are gone from the screen. */}
+        {undone === null ? result.receipt.heading : `${undone === 'already' ? 'Already undone' : 'Undone'}. If you moved any cards, put them back.`}
       </h2>
       {undone !== null ? null : (
         <>

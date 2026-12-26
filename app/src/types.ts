@@ -613,7 +613,7 @@ export type InventoryCard = {
    *  Optional, `types.ts`'s own standing rule for a server decoration: a server that
    *  predates this, or a route that omits it (`GET /inventory`, unscoped), sends no such
    *  key — read as `null`/`false`, never a third state. */
-  listing?: { name: string; number: string | null; printed_total: string | null; printing?: string | null } | null
+  listing?: { name: string; number: string | null; printed_total: string | null; finish?: string | null } | null
   listing_differs?: boolean
   reading_differs?: boolean
 
@@ -4108,8 +4108,8 @@ export type WalkPlanTake = {
   set: string | null
   rarity: string | null
   condition: string | null
-  /** The printing `condition` names (`store/skus.py:split_condition`), or null for a plain one. */
-  printing?: string | null
+  /** The finish `condition` names (`store/skus.py:split_condition`), or null for a plain one. */
+  finish?: string | null
   wanted: number
   for: WalkPlanRef[]
   copies: WalkPlanCopy[]
@@ -5084,6 +5084,8 @@ export type SendSummary = {
   take_back_after: string | null
   files: string[]
   taken_back_at: string | null
+  /** The copies Take Back returned to the list. Null where the receipt holds no count per card. */
+  taken_back_copies?: number | null
   /** What a TAKEN-BACK receipt still warns about, until the owner dismisses it: `staged`, an
    *  upload that may still wait in TCGplayer's Staged list; `old_file`, a downloaded file still
    *  on the Mac. Either, published or uploaded now, would list the copies twice. A `download` that

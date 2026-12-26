@@ -437,6 +437,11 @@ STARTED_AT = time.time()
 # or it is present on the wire and unreadable from JavaScript — see `_cors_headers`.
 BOOT_HEADER = "X-Banchi-Boot"
 
+# WHICH BUILD OF THE APP IS SERVED NOW, beside the boot header on every response. An open tab compares it
+# with the name its own page carries: the supervisor rebuilds under a running server, and a restart alone
+# says nothing about the bundle. See `build_name`.
+BUILD_HEADER = "X-Banchi-Build"
+
 # DERIVED PER CHECKOUT, NOT A CONSTANT (D77). It was `8000` here while `store/files.py:home()`
 # already defaulted to the checkout the code runs from — so every worktree served a DIFFERENT
 # store on the SAME port, and whichever process won the bind answered everyone. The main tree
@@ -1716,7 +1721,7 @@ def _require_image(payload: dict) -> bytes:
         raise BadRequest(
             HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
             "image_not_jpeg",
-            "Send JPEG bytes. The server stores what it is given and never converts.",
+            "That file is not a JPEG photo, so nothing was saved. Pick a JPEG photo and try again.",
         )
     return blob
 
@@ -3614,6 +3619,18 @@ def app_dist() -> Path:
     return APP_DIST
 
 
+def build_name() -> Optional[str]:
+    """The name of the build in `app_dist()` now, or None where it has none (D138).
+
+    The stamp `scripts/serve.py` writes into a build it swaps in, which is also what that build wrote into
+    its own page. READ ON EVERY ASK, NEVER KEPT: the swap happens under this process. A build that failed
+    swaps nothing, so it keeps its name."""
+    try:
+        return (app_dist() / ".built").read_text("ascii").strip() or None
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 def app_claims(path: str) -> bool:
     """Is this a path the built app answers? The root, or a file of the build.
 
@@ -4031,7 +4048,8 @@ def do_inventory_recent(limit: int) -> dict:
         card = inventory.cards.get(key)
         if card is None or card.photo is None:
             continue
-        cards[key] = _decorate_card(asdict(card), places)  # no listing facts: read budget
+        # The listing facts carry the SKU's finish, which the deck draws: at most `limit` SKU rows are read.
+        cards[key] = _decorate_card(asdict(card), places, snapshot.skus)
     return {"cards": cards}
 
 
@@ -4702,6 +4720,13 @@ def _listing_hold(snapshot, card: master.Card) -> List[Tuple[str, int]]:
     return _would_go_short(snapshot, [card]).get(card.sku, [])
 
 
+def _order_sold_at(ledger, holder: Optional[Tuple[str, str]]) -> Optional[str]:
+    """When a copy an order holds was sold: when that order was placed. `holder` is `Ledger.holder_of`'s answer for
+    the copy. None for a copy no order holds, whose sale reads the time the card was marked."""
+    order = ledger.get(holder[0]) if holder is not None else None
+    return order.placed_at if order is not None else None
+
+
 def _held_once_undone(snapshot, card: master.Card, undone: Sequence[master.Card]) -> bool:
     """Whether the listing hold will still refuse `card` once each sale and retirement in `undone`
     is taken back: `_listing_hold`'s rule, over detached copies of the listing and of its SKU's
@@ -4712,13 +4737,15 @@ def _held_once_undone(snapshot, card: master.Card, undone: Sequence[master.Card]
         return False
     trial = replace(entry)
     back = set()
+    holders = _holder_map(snapshot.ledger)
     for other in undone:
         if other.sku != card.sku:
             continue
         back.add(other.key)
-        # Undoing a sale can put a sent copy back on the listing's count.
+        # Undoing a sale can put a sent copy back on the listing's count. The trial reads the sale time the undo reads.
         if other.state == master.SOLD:
-            trial.sale(undone=True, at=other.state_at)
+            holder = holders.get(str(other.capture_id).strip()) if other.capture_id else None
+            trial.sale(undone=True, at=_order_sold_at(snapshot.ledger, holder) or other.state_at)
     rows = {
         card.sku: [
             row._replace(state=master.IDENTIFIED) if row.key in back else row
@@ -5583,13 +5610,16 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                 data=data,
             )
         if card.state == master.MOVED:
+            # The press at the card's new place is offered only where it works: on hand, with no listing hold.
+            then = "Its place stays reserved."
+            end = _moved_card_stands_at(inventory, box, index)
+            there = None if end is None else inventory.cards[end]
+            if there is not None and master.is_on_hand(there) and not _listing_hold(snapshot, there):
+                then += f" {words.verb.capitalize()} the card at {{at}} instead."
             raise BadRequest(
                 HTTPStatus.CONFLICT,
                 "card_moved",
-                _moved_marker_words(
-                    inventory, box, index, card,
-                    f"Its place stays reserved. {words.verb.capitalize()} the card at {{at}} instead.",
-                ),
+                _moved_marker_words(inventory, box, index, card, then),
             )
         held = _listing_hold(snapshot, card)
         if held:
@@ -9166,7 +9196,7 @@ def _listing_decoration(card, skus: "Skus") -> Dict[str, object]:  # noqa: F821 
         "name": listing_name, "number": listing_number, "printed_total": listing_printed_total,
     }
     if row.printing:  # omitted for a plain SKU: the screen draws no finish for one
-        listing["printing"] = row.printing
+        listing["finish"] = row.printing
 
     shown_key = _read_number_key(strategy, card.number, card.printed_total)
     listing_key = _read_number_key(strategy, listing_number, listing_printed_total)
@@ -12041,8 +12071,7 @@ def do_mark_sold(box: int, index: int, payload: dict, *, wire: bool = False) -> 
             raise BadRequest(HTTPStatus.CONFLICT, "sale_built_on", built_on)
 
         # A COPY AN ORDER HOLDS SOLD WHEN THE ORDER WAS PLACED, so its undo names that time.
-        order = snapshot.ledger.get(holder[0]) if holder is not None else None
-        body = _sell(snapshot, box, index, undo, still_here, order.placed_at if order is not None else None)
+        body = _sell(snapshot, box, index, undo, still_here, _order_sold_at(snapshot.ledger, holder))
 
         released = None
         # THE OPUS REVIEW ROUND, FINDING #4: `order_released` alone answers `null` for TWO
@@ -15441,8 +15470,8 @@ def _walk_plan_take(
         "set": _agreed(record.set_name for record in positions),
         "rarity": _agreed(record.rarity for record in positions),
         "condition": condition,
-        # The walk's copies come from a route with no listing facts, so the take says the printing its head draws.
-        "printing": split_condition(condition or "")[1],
+        # The walk's copies come from a route with no listing facts, so the take says the finish its head draws.
+        "finish": split_condition(condition or "")[1],
         "wanted": take.wanted,
         "for": _walk_plan_refs(ledger, take.orders, take.sku),
         "copies": rows,
@@ -17615,7 +17644,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # its own, so every request it makes is cross-origin — the header would have been
             # there and unreadable, which is the worst way for this to fail: nothing errors and
             # the notice silently never fires.
-            ("Access-Control-Expose-Headers", BOOT_HEADER),
+            ("Access-Control-Expose-Headers", f"{BOOT_HEADER}, {BUILD_HEADER}"),
             ("Vary", "Origin"),
         )
 
@@ -17684,6 +17713,9 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # a stale server harms nothing until the next request, and the next request is exactly
         # what carries this.
         self.send_header(BOOT_HEADER, BOOT_ID)
+        served = build_name()
+        if served is not None:
+            self.send_header(BUILD_HEADER, served)
         # `Connection: close` IS NOT SENT HERE. It rides `end_headers`, which every response
         # path reaches and `_send` is only one of — see that override for why.
         for header, value in self._cors_headers():
