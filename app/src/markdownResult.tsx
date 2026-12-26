@@ -159,7 +159,7 @@ export function PressResultLine({
   const goesAt = (row: PriceRow): string | undefined => {
     if (result.moved !== true || row.why !== 'priced_after' || !known(row.kept)) return undefined
     const price = next.find((edit) => edit.sku === row.sku)?.price
-    return Number(price) === Number(row.kept) ? price : undefined
+    return row.kept ?? undefined
   }
   const words = (row: PriceRow): ReactNode => {
     const at = goesAt(row)
