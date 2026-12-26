@@ -11765,6 +11765,36 @@ for (const [what, code, data, title] of [
   })
 }
 
+/* THE READ AFTER A REFUSED TICK OR SUGGESTION KEEPS A PRICE THAT COULD NOT BE SAVED. Only the refusal for a moved price file
+ * drops it, and that one says so above its press. */
+for (const code of ['suggestion_unticked', 'suggestion_changed'] as const) {
+  test(`send suggestions: after ${code}, Read Prices Again keeps a typed price whose save failed`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    const wire = await open(page, { live: ONE_LIST_LIVE, send: () => ({ status: 409, code, data: { changed: ['9000002'], no_tick: [] } }) })
+    await oneListSend(page).click()
+    await expect.poll(() => sendPosts(wire).length).toBe(1)
+    let saves = 0
+    await page.route(/\/pricing$/, async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      saves += 1
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store is busy.' } }),
+      })
+    })
+    const price = page.getByLabel('Price for Iono')
+    await price.fill('13.37')
+    await price.press('Tab')
+    await expect.poll(() => saves, { message: 'control: the save was tried, and it failed' }).toBeGreaterThan(0)
+    const read = page.waitForResponse(/\/pipeline\/pricing/)
+    await page.locator('.send-failure').getByRole('button', { name: 'Read Prices Again', exact: true }).click()
+    await (await read).finished()
+    await twoFrames(page)
+    await expect(price, 'the price that he typed is still in its box').toHaveValue('13.37')
+  })
+}
+
 /* A REFUSAL THAT NAMES A CARD FOR ITS TICK drops this tab's own press on it, so its box shows what the store holds, also
  * when it was ticked in this visit. A card left out for a moved price (no `why`) keeps its tick. Under a refusal whose cause
  * still stands (`CAUSE_STANDS`) the note says who stayed out and why, and nothing about sending again. */
