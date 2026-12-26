@@ -49,7 +49,7 @@ The ranks are stable ids. They are not renumbered, so citing a rank keeps resolv
 | 36 | Never lower a Fulfillment floor. | Shelved |
 | 37 | Never narrow the rarity-to-finish matrix to what one export proves. | Shelved |
 | 38 | Never add a generation seam without amending D18's named list. | Shelved |
-| 39 | Every server route is reachable from `app/src/server.ts`. | Shelved |
+| 39 | Every server route is reachable from `app/src/server.ts`. | Partly built: (b) is `app/tests/unit/route-reach.unit.ts` |
 | 40 | Register a window keydown listener in `useLayoutEffect` when its dependencies name state the handler reads. | Shelved |
 
 "Shelved" means that the mechanism's named artifact is not in the tree. Each was checked by name and by the
@@ -471,6 +471,10 @@ with reindex and the retroactive box-level claims shipped with full T7 coverage 
 builders, `reviewCatalog` (which composes its path into a local `at`), and the code-card track's
 functions (excluded by banner, D14, with the skipped count printed) all stay green. So the extractor
 reads all path literals.
+
+**Built, (b) only.** `app/tests/unit/route-reach.unit.ts`, in `make unit`, reads the routes through
+`harness/tests/t7/server_routes.py` and compares the verb too. A route with no client call needs a row and a reason in
+its list. (a) is still shelved: a client function that no screen calls counts as reaching its route.
 
 **Mutation arm.** Export a new write with no caller: (a) goes red. Rename `path` in one dispatcher so
 the extractor finds nothing: (b) goes red on the floor. The self-test's last case (`no write sites, no
