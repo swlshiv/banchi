@@ -15,7 +15,9 @@
   --line:rgba(15,18,23,.09); --line-2:rgba(15,18,23,.17);
   --accent:#3d5af1; --accent-hover:#2f4bd9; --on-accent:#ffffff; --accent-tint:rgba(61,90,241,.09);
   --up:#11733a; --down:#b91c1c;
-  --hist:#9aa1ab; --met:rgba(15,18,23,.09);
+  --hist:#454c58; --met:rgba(15,18,23,.11); --hand:#ffffff; --lit:#f9fafc;
+  --hand-shadow:0 22px 44px -24px rgba(15,18,23,.55);
+  --line-glow:none;
   --sheet:0 1px 2px rgba(15,18,23,.05), 0 14px 34px -18px rgba(15,18,23,.34), 0 0 0 1px rgba(15,18,23,.06);
   --card:0 1px 2px rgba(15,18,23,.22), 0 12px 22px -12px rgba(15,18,23,.55);
   --quiet-img:saturate(.6) opacity(.72);
@@ -29,7 +31,9 @@
   --line:rgba(150,205,255,.11); --line-2:rgba(150,205,255,.22);
   --accent:#35e4ff; --accent-hover:#7aeeff; --on-accent:#031017; --accent-tint:rgba(53,228,255,.11);
   --up:#3dffa0; --down:#ff4d88;
-  --hist:#5f7894; --met:rgba(170,215,255,.14);
+  --hist:#a9c2de; --met:rgba(170,215,255,.19); --hand:#0d2134; --lit:#07101b;
+  --hand-shadow:0 0 54px -12px rgba(53,228,255,.45);
+  --line-glow:drop-shadow(0 0 7px rgba(214,236,255,.5));
   --sheet:0 0 0 1px rgba(53,228,255,.24), 0 0 46px -18px rgba(53,228,255,.34);
   --card:0 0 0 1px rgba(150,205,255,.18), 0 16px 28px -14px rgba(0,0,0,.95);
   --quiet-img:brightness(.55) saturate(.65);
@@ -318,7 +322,7 @@ body.review #list,body.review .heads{display:none}
 .failc .txt{display:flex;flex-direction:column;min-width:0}
 .failc .why{font-size:20px;font-weight:700;line-height:1.3;margin-top:14px}
 .failc .why::before{content:"✕ ";}
-.failc .still{font-size:18px;color:var(--ink-2);margin-top:10px}
+.failc .still{font-size:18px;color:var(--ink-2);margin-top:10px;margin-bottom:8px}
 .failc .still b{font-family:var(--mono)}
 .failc .btn{height:52px;margin-top:auto;font-size:16px;width:100%}
 .failc .went{font-size:20px;font-weight:700;color:var(--up);margin-top:auto;height:52px;display:flex;align-items:center}
@@ -369,6 +373,75 @@ body.review #list,body.review .heads{display:none}
   .stay{height:auto}.stay .wall{grid-template-columns:repeat(6,1fr)}
   .lost .pair,.held .five{grid-template-columns:1fr 1fr}
 }
+
+/* ---- the days carry the first view: a heavy market line, and the row in hand in full light ---- */
+.hl{stroke-width:2.2}
+.wait .hl.met{stroke-width:2.8}
+.row.lit{background:var(--lit)}
+.row.cur,.row.cur.lit{background:var(--hand);box-shadow:inset 0 0 0 2px var(--accent),var(--hand-shadow);z-index:2}
+.row.open.cur{background:var(--hand)}
+.row.tall.cur .hl{stroke:var(--ink);stroke-width:3.2;filter:var(--line-glow);stroke-linecap:round}
+.row.tall.cur .hl.met{stroke-width:3.6}
+.row.tall.cur .today{fill:var(--ink)}
+.row.dim .hl{stroke:var(--ink-4);stroke-width:1.6}
+.row.dim .hl.met{stroke:var(--ink-3);stroke-width:1.8}
+.row.quiet .hl{stroke:var(--ink-4);stroke-width:1.5}
+.row.quiet .hl.met{stroke:var(--ink-3);stroke-width:1.7}
+.row.quiet.cur .hl{stroke:var(--ink-3)}
+.row.tall.cur .line.prop{stroke-width:1.7;stroke:var(--ink-2)}
+.big .hl{stroke-width:2.4}
+.big .hl.met{stroke-width:3.2}
+.mid .cap{font-size:18px;line-height:24px;margin-top:4px}
+.tie{stroke:var(--ink-3);stroke-width:1;fill:none}
+/* a fact he reads at the box is 18px */
+.row.tall .cap{font-size:18px;bottom:-6px;letter-spacing:-.01em}
+.row.tall.cur .price{height:76px}
+.row.tall.cur .field{height:76px}
+.row.tall.cur .field input,.row.tall.cur .field>b{font-size:35px;letter-spacing:-.055em}
+.row.tall.cur .changes{top:83px}
+.sighead{margin-top:7px}
+.sighead h3{font-family:var(--display);font-weight:800;font-size:31px;letter-spacing:-.035em;line-height:.96}
+.sighead p{font-weight:700;font-size:13px;margin-top:5px;white-space:nowrap}
+.sighead.rose{color:var(--up)} .sighead.done{color:var(--down)}
+.row.cur .ident .note{margin-top:6px}
+.row.cur .ident .print{margin-top:3px;line-height:1.35}
+.row.cur .hbtn{margin-top:8px}
+.cut{display:block;font-size:13px;line-height:1.35;color:var(--ink-3);margin-top:8px}
+.quiet .cut{display:none}
+.ph,.open .bigph{position:relative}
+.ph>.cut,.bigph>.cut{position:absolute;left:0;right:0;bottom:0;margin:0;padding:6px 8px;background:var(--paper);color:var(--ink);font-weight:600;border-top:1px solid var(--line-2);text-align:center}
+
+/* the receipt: large cards, the largest changes first */
+/* the receipt passes over an earlier group's line, under the column heads */
+.heads{z-index:22}
+.receipt{grid-template-columns:300px minmax(0,1fr);position:relative;z-index:21}
+.receipt.all{height:auto;min-height:254px;align-items:start;padding-top:16px;padding-bottom:16px}
+.rtext h2{text-wrap:balance}
+.receipt .rtext p{margin-top:8px}
+.receipt .rtext p.apart{font-size:14px;line-height:1.35;border-top:1px solid var(--line-2);padding-top:6px;color:var(--ink)}
+.receipt .rtext p.apart b{font-family:var(--ui)}
+.receipt .btn{margin-top:12px;height:42px}
+.thumbs{display:flex;flex-wrap:wrap;gap:12px 14px;align-content:center;align-items:flex-start}
+.receipt .thumb{width:112px;display:flex;flex-direction:column;align-items:center;cursor:zoom-in}
+.receipt .thumb img{width:104px;max-width:104px;height:145px;border-radius:6px}
+.receipt .thumb span{font-size:13px;color:var(--ink-3);max-width:112px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:5px}
+.receipt .thumb b{font-size:18px;margin-top:0}
+.receipt .thumb em{font-style:normal;font-size:13px;color:var(--down);font-weight:600}
+.receipt .thumb.more{height:145px;justify-content:center;border:1px solid var(--line-2);border-radius:8px;font-family:var(--display);font-weight:800;font-size:20px;cursor:pointer}
+.receipt .thumb.more:hover{border-color:var(--accent);background:var(--accent-tint)}
+
+/* prices of cards that stay back are proposed: thin, dashed */
+.stay .thumb b{display:inline-block;font-weight:400;color:var(--ink-2);border:1.5px dashed var(--ink-4);border-radius:6px;padding:0 6px;margin-top:5px}
+
+.lhead{display:flex;align-items:center;justify-content:space-between}
+.count-live li{height:39px}
+.sentboard.bare{min-height:0;grid-template-rows:504px}
+.count-live h2{margin-top:14px}
+
+.pop{height:30px;padding:0 8px;gap:12px;align-items:center;border-radius:8px}
+.pop label{flex-direction:row;align-items:center;white-space:nowrap}
+.pop input{width:64px;height:26px;font-size:14px}
+.pop .btn{height:26px}
 </style>
 </head>
 <body>
@@ -389,6 +462,11 @@ const P = window.PRICES;
 /* the only card the data holds day-by-day sales and his own sales for */
 const STK = window.STOCK;
 const PHOTO = p => `real-cards/photos/${p}.jpg`;
+/* a copy the camera cut: draw another copy of the same print where one is whole, else say it is cut (seen by eye) */
+const PRINT = {'1/703':'3/3'};
+const CUT = new Set(['1/707','3/139']);
+const pic = r => PHOTO(PRINT[r.photo] || r.photo);
+const cutNote = r => CUT.has(r.photo) ? '<span class="cut">Photo Cut by the Camera</span>' : '';
 const money = v => v == null ? '' : '$' + v.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
 const n0 = v => v.toLocaleString('en-US');
 const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
@@ -437,9 +515,9 @@ function fresh(){
     const val = r.next == null || r.next === '' ? null : r.next;
     return {...r, i, val, val0:val, src:r.how, kept:r.keptOff || 0, add0:r.add, held:r.add,
       ans:null, off:false, ask:false, res:null, fail:null,
-      sig: r.onHand || r.live ? signal(r) : null};
+      sig: r.onHand || r.live ? signal(r) : null, mine:null};
   });
-  S = {filter:null, q:'', cur:null, open:false, undo:[], folded:new Set(), receipt:null, sent:false, review:false,
+  S = {filter:null, q:'', cur:null, open:false, undo:[], tucked:new Set(), receipt:null, allThumbs:false, sent:false, review:false,
        lost:[], heldIds:[], seen:new Set(), soldOpen:false, sort:null, notice:''};
 }
 const waiting = r => !!r.why && !r.ans && !r.off;
@@ -462,6 +540,8 @@ const filterCount = k => k === 'new' ? sum(ROWS.filter(TESTS.new), r=>r.add)
   : k === 'off' ? sum(ROWS, backOf) : ROWS.filter(TESTS[k]).length;
 const postCopies = () => sum(ROWS.filter(goes), r => r.add);
 const waitN = () => ROWS.filter(waiting).length;
+/* what a group press may touch: never a price that still asks */
+const pressable = k => ROWS.filter(r => r.why === k && waiting(r) && !r.ask);
 
 /* ---------- sections ---------- */
 function sorted(rows){
@@ -477,8 +557,7 @@ function sections(){
   if (S.filter) return [{k:'f', rows: sorted(ROWS.filter(TESTS[S.filter]))}];
   const out = [];
   if (!S.sent) for (const k of WHY){
-    if (S.folded.has(k)) continue;
-    const rows = ROWS.filter(r => r.why === k);
+    const rows = ROWS.filter(r => r.why === k && !S.tucked.has(r.i));
     if (rows.length) out.push({k, rows: sorted(rows), tall:true});
   }
   const taken = new Set(out.flatMap(s => s.rows.map(r => r.i)));
@@ -534,8 +613,8 @@ let colW = 430;
 const GUT = 166;
 function chartHTML(r, tall, hand){
   const W = colW, H = tall ? 230 : 103, pw = Math.max(120, W - GUT), t = r.trend, CY = H/2;
-  const top = tall ? 14 : 9, bot = tall ? 194 : 94;
-  const {y, pin, broken} = scaleOf(r, t, top, bot, tall ? 62 : 26);
+  const top = tall ? 14 : 9, bot = tall ? 187 : 94;
+  const {y, pin, broken} = scaleOf(r, t, top, bot, tall ? 46 : 26);
   const x = i => (60 - t.length + i) / 59 * pw;
   const price = r.off || r.val == null ? null : pin(r.val);
   const yv = price && price.y;
@@ -561,7 +640,7 @@ function chartHTML(r, tall, hand){
         <polygon class="metfill" clip-path="url(#${id})" points="${x(0).toFixed(1)},${H} ${pts} ${pw},${H}"/>
         <polyline class="hl met" clip-path="url(#${id})" points="${pts}"/>`;
     }
-    svg += `<circle class="today" cx="${pw}" cy="${y(t[t.length-1]).toFixed(1)}" r="3.5"/>`;
+    svg += `<circle class="today" cx="${pw}" cy="${y(t[t.length-1]).toFixed(1)}" r="${hand && tall ? 5.5 : 3.5}"/>`;
   }
   /* his price: across the card's days, then on into the field */
   const tx = pw + 12;
@@ -606,9 +685,11 @@ function moved(from, to){
   return `<b class="${d>0?'up':'dn'}">${d>0?'▲':'▼'} ${money(Math.abs(d))}</b> from <b>${money(from)}</b>`;
 }
 function changesHTML(r){
-  if (r.ask) return `<span class="ask">${(r.val/r.market).toFixed(1)}× Market</span><br><kbd>↵</kbd> Again to Keep`;
   if (r.val == null) return r.price != null ? `Live at <b>${money(r.price)}</b>` : 'Waits for Your Figure';
-  const earlier = r.val0 != null && Math.abs(r.val - r.val0) > .001 ? `<br><span class="earlier">Earlier <b>${money(r.val0)}</b></span>` : '';
+  /* the old figure: what he typed last, where a press has since moved off it, else the price he came with */
+  const old = r.mine != null && Math.abs(r.val - r.mine) > .001 ? r.mine : r.val0;
+  const earlier = old != null && Math.abs(r.val - old) > .001 ? `<br><span class="earlier">Earlier <b>${money(old)}</b></span>` : '';
+  if (r.ask) return `<span class="ask">${(r.val/r.market).toFixed(1)}× Market</span><br><kbd>↵</kbd> Again to Keep${earlier}`;
   if (r.onHand === 0 && r.live === 0) return 'No Copy to List';
   return moved(r.price, r.val) + earlier;
 }
@@ -631,7 +712,8 @@ function addHTML(r){
   const top = S.sent ? `<span class="fig zero">${n0(r.res ? r.res.added : r.add)}</span>`
     : r.off || !capOf(r) ? '<span class="fig zero">0</span>' : stepper(r);
   const back = Math.max(0, r.add0 - r.add);
-  const word = r.off ? '' : r.kept ? `<span>${r.kept} Kept Off</span>` : back ? `<span>${back} Stays Back</span>` : '';
+  const word = r.off ? '' : back ? `<span>${back} Stays Back</span>` : r.live && S.cur === r.i && !S.sent ? `<span>Off Takes ${r.live} Down</span>`
+    : r.kept ? `<span>${r.kept} Kept Off</span>` : '';
   const press = S.sent ? '' : `<button class="koff" data-act="off" tabindex="-1">${r.off?'Put Back':'Keep Off'}<kbd class="kb">O</kbd></button>`;
   return `<div class="addc">${top}<div class="below">${press}${word}</div></div>`;
 }
@@ -642,13 +724,14 @@ function noteOf(r){
   return '';
 }
 function identHTML(r, hand){
-  const sg = !r.sig ? '' : r.sig.k === 'rose' ? `<div class="sig rose">▲ Still Climbing<br>${r.sig.pct}% in 14 Days</div>`
-    : `<div class="sig done">▼ Looks Finished<br>${r.sig.pct}% Off Its High</div>`;
+  const rose = r.sig && r.sig.k === 'rose';
+  const sg = !r.sig ? '' : hand ? `<div class="sighead ${rose?'rose':'done'}"><h3>${rose?'Still<br>Climbing':'Looks<br>Finished'}</h3><p>${rose?'▲':'▼'} ${r.sig.pct}% ${rose?'in 14 Days':'Off Its High'}</p></div>`
+    : `<div class="sig ${rose?'rose':'done'}">${rose?'▲ Still Climbing':'▼ Looks Finished'}<br>${r.sig.pct}% ${rose?'in 14 Days':'Off Its High'}</div>`;
   const fail = r.fail ? `<div class="note">✕ ${r.fail.why}</div>` : '';
   const [, base, art] = r.name.match(/^(.*?)(?: \(([^)]*)\))?$/);
   return `<div class="name" title="${esc(r.name)}">${esc(base)}</div>
     <div class="print">${esc(r.set)} ${r.number}<br>${r.rarity}${r.foil?' Foil':''}${r.game==='Pokemon'?', Pokemon':''}${art ? `<br><b>${esc(art)}</b>` : ''}</div>
-    ${fail}${noteOf(r)}${sg}${hand ? '<button class="btn hbtn" data-act="open">History <kbd>H</kbd></button>' : ''}`;
+    ${fail}${noteOf(r)}${sg}${cutNote(r)}${hand ? '<button class="btn hbtn" data-act="open">History <kbd>H</kbd></button>' : ''}`;
 }
 
 /* ---------- a row ---------- */
@@ -662,7 +745,7 @@ function rowClass(r, s){
 function rowInner(r, s){
   if (S.open && S.cur === r.i) return openHTML(r);
   const tall = isTall(r, s), hand = S.cur === r.i;
-  return `<button class="ph" data-act="zoom" tabindex="-1" aria-label="Enlarge ${esc(r.name)}"><img loading="${EAGER.has(r.i)?'eager':'lazy'}" src="${PHOTO(r.photo)}" alt="${esc(r.name)}"></button>
+  return `<button class="ph" data-act="zoom" tabindex="-1" aria-label="Enlarge ${esc(r.name)}"><img loading="${EAGER.has(r.i)?'eager':'lazy'}" src="${pic(r)}" alt="${esc(r.name)}"></button>
     <div class="ident">${identHTML(r, hand && tall)}</div>
     <div class="fig${r.onHand?'':' zero'}">${n0(r.onHand)}</div>
     <div class="fig${r.live?'':' zero'}">${n0(r.live)}</div>
@@ -683,7 +766,7 @@ function openHTML(r){
     + `<button class="pick" data-act="off"><kbd>O</kbd><span class="w">${r.off?'Put It Back':'Keep Off'}<small>${r.off?'Kept off now':r.live?`Takes ${many(r.live,'live copy','live copies')} down`:'Nothing goes up'}</small></span><span class="v"></span></button>`;
   const fact = (k, val) => `<div>${k}<b>${val}</b></div>`;
   const copies = S.sent ? '' : `<div class="copies"><span>Add</span>${capOf(r) && !r.off ? stepper(r) : '<span class="fig zero">0</span>'}<button class="koff" data-act="open">Close <kbd>H</kbd></button></div>`;
-  return `<button class="bigph" data-act="zoom" aria-label="Enlarge ${esc(r.name)}"><img src="${PHOTO(r.photo)}" alt="${esc(r.name)}"></button>
+  return `<button class="bigph" data-act="zoom" aria-label="Enlarge ${esc(r.name)}"><img src="${pic(r)}" alt="${esc(r.name)}">${cutNote(r)}</button>
     <div class="mid">
       <div class="who"><span class="name">${esc(r.name)}</span><span class="print">${esc(r.set)} ${r.number}, ${r.rarity}${r.foil?' Foil':''}</span></div>
       <div class="verdict"><h3>${v.h}</h3><p>${v.s}</p></div>
@@ -729,15 +812,37 @@ function drawBig(r){
     if (mi < n-3) s += `<circle cx="${x(mi)}" cy="${y(max)}" r="3.5" class="today"/><text class="strong" x="${Math.min(Math.max(x(mi),44), pw-44)}" y="${y(max)-9}" text-anchor="middle">High ${money(max)}</text>`;
     s += `<circle class="today" cx="${pw}" cy="${y(t[n-1])}" r="4.5"/>`;
   }
-  const placed = [];
-  for (const m of [...sales].sort((a,b) => a.i - b.i)){
-    const mx = x(m.i), my = y(m.price), lx = Math.min(Math.max(mx,52), pw-60);
-    const under = m.price < t[m.i];
-    let ly = under ? my + 23 : my - 13;
-    while (placed.some(p => Math.abs(p.x - lx) < 112 && Math.abs(p.y - ly) < 16)) ly += under ? 16 : -16;
-    placed.push({x:lx, y:ly});
-    s += `<path class="mine" d="M${mx},${my-7} l7,7 -7,7 -7,-7z"/><text class="strong halo" x="${lx}" y="${ly}" text-anchor="middle">You Sold ${money(m.price)}</text>`;
+  const marks = sales.map(m => ({...m, x:x(m.i), y:y(m.price)}));
+  const lines = tags.map(g => g.y);
+  const taken = marks.map(m => ({x:m.x-8, y:m.y-8, w:16, h:16}));
+  if (n){ const max = Math.max(...t), mi = t.lastIndexOf(max); if (mi < n-3) taken.push({x:Math.min(Math.max(x(mi),44), pw-44)-44, y:y(max)-22, w:88, h:16}); }
+  const path = [];
+  for (let i = 1; i < n; i++) for (let k = 0; k < 6; k++){ const f = k/6; path.push([x(i-1) + (x(i)-x(i-1))*f, y(t[i-1]) + (y(t[i])-y(t[i-1]))*f]); }
+  const inside = (b, px, py) => px > b.x-3 && px < b.x+b.w+3 && py > b.y-3 && py < b.y+b.h+3;
+  const meet = (a, b) => a.x < b.x+b.w+4 && b.x < a.x+a.w+4 && a.y < b.y+b.h+2 && b.y < a.y+a.h+2;
+  const ctx = document.createElement('canvas').getContext('2d'); ctx.font = '700 13px Inter';
+  for (const m of marks){
+    const text = `You Sold ${money(m.price)}`, w = ctx.measureText(text).width + 2, h = 14;
+    let best = null;
+    for (const d of [10, 16, 24, 34, 46, 60]) for (const [ax, ay] of [[0,-1],[0,1],[1,0],[-1,0],[1,-1],[-1,-1],[1,1],[-1,1],[.5,-1],[-.5,-1],[.5,1],[-.5,1]]){
+      const b = {w, h, x: m.x + ax*d - w*(1 - ax)/2, y: m.y + ay*d - h*(1 - ay)/2};
+      if (b.x < 0 || b.x + w > pw || b.y < 2 || b.y + h > ph) continue;
+      const cx = b.x + w/2, cy = b.y + h/2;
+      /* distance from the label's edge to a mark: a label must stand nearest its own */
+      const gap = q => Math.hypot(Math.max(b.x-q.x, 0, q.x-b.x-w), Math.max(b.y-q.y, 0, q.y-b.y-h));
+      let score = d*1.4 + (ax && ay ? 6 : ax ? 3 : 0);
+      score += taken.filter(o => meet(b, o)).length * 400;
+      score += Math.min(path.filter(p => inside(b, p[0], p[1])).length, 14) * 14;
+      score += lines.filter(ly => ly > b.y-3 && ly < b.y+h+3).length * 60;
+      if (marks.some(q => q !== m && gap(q) < gap(m) + 14)) score += 220;
+      if (!best || score < best.score) best = {score, b, d, cx, cy, slant: !!(ax && ay)};
+    }
+    if (!best) continue;
+    taken.push(best.b);
+    if (best.d > 16 || best.slant) s += `<path class="tie" d="M${m.x},${m.y} L${Math.min(Math.max(m.x, best.b.x), best.b.x+w)},${best.cy < m.y ? best.b.y+h+1 : best.b.y-1}"/>`;
+    s += `<text class="strong halo" x="${best.cx.toFixed(1)}" y="${(best.b.y+12).toFixed(1)}" text-anchor="middle">${text}</text>`;
   }
+  for (const m of marks) s += `<path class="mine" d="M${m.x},${m.y-7} l7,7 -7,7 -7,-7z"/>`;
   if (has){
     const vmax = Math.max(...days.map(d => d.sold)), base = ph + volH + 8, bw = pw/n;
     days.forEach((d,i) => { const h = d.sold / vmax * (volH - 14); s += `<rect class="vol" x="${(x(i)-bw*.33).toFixed(1)}" y="${(base-h).toFixed(1)}" width="${(bw*.66).toFixed(1)}" height="${h.toFixed(1)}"/>`; });
@@ -776,7 +881,7 @@ function barHTML(){
 }
 function headsHTML(){
   const so = (k, w) => { const on = S.sort && S.sort.k === k;
-    return `<button class="sort" data-sort="${k}" aria-pressed="${!!on}">${w}<i>${on ? (S.sort.d < 0 ? '▼' : '▲') : '↕'}</i></button>`; };
+    return `<button class="sort" data-sort="${k}" aria-pressed="${!!on}">${w}<i>${on ? (S.sort.d < 0 ? '▼' : '▲') : k === 'market' && !S.sort ? '▼' : '↕'}</i></button>`; };
   return `<div>Card</div><div></div><div class="c">On Hand</div><div class="c">Live</div><div class="add">Add</div>
     <div class="r">${so('market','Market')}</div><div class="r lowc">${so('low','Lowest')}</div>
     <div class="chead"><span>Market, 60 days, ${P.age}</span><button class="ruleb" data-act="rule-edit">Rule +${Math.round(P.rule.over*100)}%, floor ${money(P.rule.floor)} <kbd>E</kbd></button></div>
@@ -784,9 +889,11 @@ function headsHTML(){
 }
 
 /* ---------- the group line ---------- */
-const GROUPPRESS = {far:n=>[`Keep My ${n} Prices`,`Rule for All ${n}`], up:n=>[`Raise All ${n} to Rule`,'Keep Live Prices'], down:n=>[`Lower All ${n} to Rule`,'Keep Live Prices'],
-  slow:n=>[`Lower All ${n} to Rule`,'Keep Live Prices'], thin:n=>[`Set All ${n} to Rule`,'Keep Live Prices'], none:n=>['Type a Price',`Keep All ${n} Off`]};
-const unseen = s => s.rows.filter(r => waiting(r) && !S.seen.has(r.i));
+const GROUPPRESS = {far:n=>n === 1 ? ['Keep My Price','Use the Rule'] : [`Keep My ${n} Prices`,`Rule for All ${n}`], up:n=>[`Raise All ${n} to Rule`,'Keep Live Prices'], down:n=>[`Lower All ${n} to Rule`,'Keep Live Prices'],
+  slow:n=>[`Lower All ${n} to Rule`,'Keep Live Prices'], thin:n=>[`Set All ${n} to Rule`,'Keep Live Prices'],
+  /* keeping a card off takes its live copies down, so the press says how many */
+  none:(n, live)=>['Type a Price', `Keep All ${n} Off${live ? `, ${live} Live Come Down` : ''}`]};
+const unseen = s => s.rows.filter(r => waiting(r) && !r.ask && !S.seen.has(r.i));
 const undoBtn = () => S.undo.length && !S.sent ? '<button class="btn" data-act="undo">Undo <kbd>U</kbd></button>' : '';
 const HINTS = '<div class="hints"><span><kbd>↑</kbd><kbd>↓</kbd> Card</span><span><kbd>↵</kbd> Settle</span><span><kbd>0</kbd>–<kbd>9</kbd> Price</span><span><kbd>−</kbd><kbd>=</kbd> Copies</span></div>';
 function gheadHTML(s){
@@ -797,19 +904,22 @@ function gheadHTML(s){
   else if (s.k === 'f'){ h = `${FTITLE[S.filter]}<b>${n0(filterCount(S.filter))}</b>`; acts = `<kbd>F</kbd>` + undoBtn() + showAll; }
   else if (s.k === 'rest'){ h = S.sent ? 'Every Card, Dearest First' : `${waitN() ? 'Cards That Need Nothing' : 'Every Card'}, Dearest First`; if (lit) acts = undoBtn(); }
   else {
-    const n = s.rows.filter(waiting).length, k = WHY.indexOf(s.k) + 1;
-    h = `${TITLE[s.k]}<b>${n || s.rows.length}</b>`;
+    const left = s.rows.filter(waiting), asks = left.filter(r => r.ask).length, n = left.length - asks, k = WHY.indexOf(s.k) + 1;
+    h = `${TITLE[s.k]}<b>${left.length || s.rows.length}</b>`;
     if (!lit) acts = `<span class="hints"><span><kbd>⇧${k}</kbd></span></span>`;
     else if (n){
-      const [main, alt] = GROUPPRESS[s.k](n), more = unseen(s).length;
+      const [main, alt] = GROUPPRESS[s.k](n, sum(left.filter(r => !r.ask), r => r.live)), more = unseen(s).length;
       const lead = s.k === 'none' ? `<button class="btn pri" data-act="type">Type a Price</button>`
         : more ? `<button class="btn lead" data-act="group">See ${more} More First <kbd>⇧↵</kbd></button>`
                : `<button class="btn pri" data-act="group">${main} <kbd>⇧↵</kbd></button>`;
-      acts = `${undoBtn()}${s.k === 'none' || !more ? `<button class="btn" data-act="group-alt">${alt}</button>` : ''}${lead}`;
-    } else acts = `<span class="said">All ${s.rows.length} Settled</span>${undoBtn()}`;
+      const said = asks ? `<span class="said">${asks === 1 ? '1 Price Still Asks' : `${asks} Prices Still Ask`}, Held Out</span>` : '';
+      acts = `${said}${undoBtn()}${s.k === 'none' || !more ? `<button class="btn" data-act="group-alt">${alt}</button>` : ''}${lead}`;
+    } else if (asks) acts = `<span class="said">${asks === 1 ? 'Its Price Still Asks' : `${asks} Prices Still Ask`}: <kbd>↵</kbd> Again to Keep</span>${undoBtn()}`;
+    else acts = `<span class="said">${s.rows.length === 1 ? 'Settled' : `All ${s.rows.length} Settled`}</span>${undoBtn()}`;
   }
   const note = S.notice && lit ? `<span class="said" role="status">${esc(S.notice)}</span>` : '';
-  return `<h2>${h}</h2>${lit ? HINTS : ''}<div class="acts">${note}${acts}</div>`;
+  /* the group line holds one row: the key hints give way when the press says more */
+  return `<h2>${h}</h2>${lit && !acts.includes('class="said"') ? HINTS : ''}<div class="acts">${note}${acts}</div>`;
 }
 
 /* ---------- the boards above the list ---------- */
@@ -819,33 +929,42 @@ function ledgerHTML(){
   const delta = a => sum(a, r => Math.abs(r.val - r.price));
   const line = (w, n, extra, k, cls='') => `<button class="line6" data-filter="${k}"><span>${w}</span><b>${n}</b><em class="${cls}">${extra}</em></button>`;
   const typed = g.filter(r => r.src === 'typed');
+  const takes = sum(ROWS.filter(r => r.off), r => r.live);
   const w = waitN(), d = change ? change.val - change.price : 0;
   return `<section class="ledger" aria-label="What the post will change">
-    <div><h2>${w ? 'Before You Post' : 'Nothing Waits'}</h2>
+    <div><div class="lhead"><h2>${w ? 'Before You Post' : 'Nothing Waits'}</h2>${!w ? undoBtn() : ''}</div>
       ${line('Copies That Go Up', n0(postCopies()), 'at '+money(cents(sum(g, r => r.add * r.val))), 'new')}
       ${line('Prices That Rise', n0(ups.length), ups.length ? '+'+money(cents(delta(ups))) : '', 'rise', 'up')}
       ${line('Prices That Fall', n0(downs.length), downs.length ? '−'+money(cents(delta(downs))) : '', 'fall', 'dn')}
       ${line('Prices You Typed', n0(typed.length), '', 'typed')}
-      ${line('Copies You Keep Back', n0(sum(ROWS, backOf)), '', 'off')}
+      ${line('Copies You Keep Back', n0(sum(ROWS, backOf)), takes ? `${n0(takes)} live come down` : '', 'off', 'dn')}
       ${change ? `<button class="line6" data-act="find-card" data-i="${change.i}"><span>Largest Single Change</span><b class="${d>0?'up':'dn'}">${d>0?'+':'−'}${money(Math.abs(d))}</b><em class="who2">${esc(change.name)}</em></button>` : ''}
     </div>
     ${change ? `<div class="biggest"><div class="what"><span class="name">${esc(change.name)}</span><p>${esc(change.set)} ${change.number}, the largest change</p>
         <span class="was">${money(change.price)}</span><span class="to">${money(change.val)}</span><span class="d ${d>0?'up':'dn'}">${d>0?'▲':'▼'} ${money(Math.abs(d))}</span></div>
-      <button class="ph" data-act="zoom-i" data-i="${change.i}" aria-label="Enlarge"><img src="${PHOTO(change.photo)}" alt="${esc(change.name)}"></button></div>` : ''}
+      <button class="ph" data-act="zoom-i" data-i="${change.i}" aria-label="Enlarge"><img src="${pic(change)}" alt="${esc(change.name)}">${cutNote(change)}</button></div>` : ''}
   </section>`;
 }
 function receiptHTML(){
   const c = S.receipt, rows = c.ids.map(i => ROWS[i]);
+  const was = r => r.price != null ? r.price : r.val0;
   const moves = rows.filter(r => r.price != null && !r.off && r.val != null && Math.abs(r.val - r.price) > .001);
-  const d = sum(moves, r => r.val - r.price);
-  const sub = moves.length ? `<b class="${d>0?'up':'dn'}">${d>0?'+':'−'}${money(Math.abs(cents(d)))}</b> across ${many(moves.length,'live price','live prices')}`
-    : rows.every(r => r.off) ? 'Nothing of these goes up' : `${many(sum(rows, r=>r.add),'copy goes','copies go')} up at these prices`;
-  const show = rows.slice(0, rows.length > 30 ? 29 : 30);
-  return `<section class="receipt" aria-label="Settled">
-    <div><h2>${c.text}</h2><p>${sub}</p><button class="btn" data-act="undo">Undo <kbd>U</kbd></button></div>
-    <div class="thumbs">${show.map(r => { const was = r.price != null ? r.price : r.val0;
-      return `<div class="thumb" title="${esc(r.name)}"><img src="${PHOTO(r.photo)}" alt="${esc(r.name)}"><b>${r.off ? 'Off' : money(r.val)}</b>${was != null && !r.off && Math.abs(was - r.val) > .001 ? `<s>${money(was)}</s>` : ''}</div>`; }).join('')}
-      ${rows.length > show.length ? `<div class="thumb"><b>+${rows.length-show.length}</b></div>` : ''}</div>
+  const d = sum(moves, r => r.val - r.price), takes = sum(rows.filter(r => r.off), r => r.live);
+  const sub = rows.every(r => r.off) ? (takes ? `<b class="dn">${n0(takes)}</b> live ${takes === 1 ? 'copy comes' : 'copies come'} down` : 'Nothing of these goes up')
+    : moves.length ? `<b class="${d>0?'up':'dn'}">${d>0?'+':'−'}${money(Math.abs(cents(d)))}</b> across ${many(moves.length,'live price','live prices')}`
+    : `${many(sum(rows, r=>r.add),'copy goes','copies go')} up at these prices`;
+  /* apart from the count: the price that still asks, and the price he had set on a card here */
+  const asks = c.held.map(i => ROWS[i]).filter(waiting).map(r => `<p class="apart"><b>${esc(r.name)}</b> still asks <b>${money(r.val)}</b></p>`).join('');
+  const yours = c.yours.map(i => ROWS[i]).map(r => `<p class="apart">${esc(r.name)} keeps your <b>${money(r.val)}</b></p>`).join('');
+  /* the largest changes first, each large enough to know */
+  const size = r => r.off || r.val == null || was(r) == null ? 0 : Math.abs(r.val - was(r));
+  const ranked = [...rows].sort((a,b) => size(b) - size(a));
+  const show = S.allThumbs || ranked.length <= 8 ? ranked : ranked.slice(0, 7);
+  return `<section class="receipt${S.allThumbs?' all':''}" aria-label="Settled">
+    <div class="rtext"><h2>${c.text}</h2><p>${sub}</p>${asks}${yours}<button class="btn" data-act="undo">Undo <kbd>U</kbd></button></div>
+    <div class="thumbs">${show.map(r => { const w = was(r);
+      return `<button class="thumb" data-act="zoom-i" data-i="${r.i}" title="${esc(r.name)}"><img src="${pic(r)}" alt="${esc(r.name)}"><span>${esc(r.name.replace(/ \(.*\)$/,''))}</span><b>${r.off ? 'Off' : money(r.val)}</b>${r.off ? (r.live ? `<em>${r.live} Come Down</em>` : '') : w != null && Math.abs(w - r.val) > .001 ? `<s>${money(w)}</s>` : ''}</button>`; }).join('')}
+      ${ranked.length > show.length ? `<button class="thumb more" data-act="thumbs">+${ranked.length-show.length} More</button>` : ''}</div>
   </section>`;
 }
 function sentTotals(){
@@ -862,37 +981,36 @@ function sentBoardHTML(fresh){
   const t = sentTotals(), lost = S.lost.map(i => ROWS[i]), held = S.heldIds.map(i => ROWS[i]);
   const out = lost.filter(r => r.fail).length;
   const fail = r => `<div class="failc">
-      <button class="ph" data-act="zoom-i" data-i="${r.i}" aria-label="Enlarge"><img src="${PHOTO(r.photo)}" alt="${esc(r.name)}"></button>
+      <button class="ph" data-act="zoom-i" data-i="${r.i}" aria-label="Enlarge"><img src="${pic(r)}" alt="${esc(r.name)}"></button>
       <div class="txt"><div class="name">${esc(r.name)}</div><div class="print">${esc(r.set)} ${r.number}</div>
         ${r.fail ? `<div class="why">${r.fail.why}</div>
-          <div class="still">${r.live && r.price != null ? `Still <b>${money(r.price)}</b> live, not <b>${money(r.val)}</b>` : `<b>${many(r.add,'copy','copies')}</b> at <b>${money(r.val)}</b> not listed`}</div>
+          <div class="still">${r.live && r.price != null ? `Still <b>${money(r.price)}</b> live, not <b>${money(r.val)}</b>${r.add ? `<br><b>${many(r.add,'new copy','new copies')}</b> not listed` : ''}` : `<b>${many(r.add,'copy','copies')}</b> at <b>${money(r.val)}</b> not listed`}</div>
           <button class="btn pri" data-act="${r.fail.act}" data-i="${r.i}">${r.fail.btn}</button>`
         : `<div class="still">${r.off ? 'Kept off. It stays out of the next post.' : `Now <b>${money(r.val)}</b>`}</div><div class="went">${r.off ? 'Kept Off' : 'Live Now'}</div>`}
       </div></div>`;
   const li = (w, n, cls='') => `<li><span>${w}</span><b class="${cls}">${n}</b></li>`;
-  return `<div class="sentboard">
+  return `<div class="sentboard${held.length ? '' : ' bare'}">
     <section class="arrive">
       <div class="count-live"><div class="huge${fresh?' fresh':''}">${n0(sum(ROWS, r => r.live))}</div><h2>Copies Live on TCGplayer Now</h2>
-        <ul>${li('Copies Added', n0(t.copies))}${li('Prices Rose', n0(t.rise), 'up')}${li('Prices Fell', n0(t.fall), 'dn')}${li('Cards That Did Not Arrive', out)}</ul></div>
+        <ul>${li('Copies Added', n0(t.copies))}${t.down ? li('Copies Taken Down', n0(t.down), 'dn') : ''}${li('Prices Rose', n0(t.rise), 'up')}${li('Prices Fell', n0(t.fall), 'dn')}${li('Cards That Did Not Arrive', out)}${li('Cards Held, Not Sent', held.length)}</ul></div>
       <div class="lost"><h2>${out ? `${many(out,'Card Did','Cards Did')} Not Arrive` : 'Everything Arrived'}</h2><div class="pair">${lost.map(fail).join('')}</div></div>
     </section>
     ${held.length ? `<section class="held"><h2>${many(held.length,'Card','Cards')} Held, Not Sent${held.length > 5 ? ', the 5 Dearest Here' : ''}</h2><div class="five">${held.slice(0,5).map(r => `<div class="heldc h">
-        <button class="ph" data-act="zoom-i" data-i="${r.i}" aria-label="Enlarge"><img src="${PHOTO(r.photo)}" alt="${esc(r.name)}"></button>
+        <button class="ph" data-act="zoom-i" data-i="${r.i}" aria-label="Enlarge"><img src="${pic(r)}" alt="${esc(r.name)}"></button>
         <div class="txt"><div class="name">${esc(r.name)}</div><div class="l">${TITLE[r.why]}${r.price != null && r.live ? `<b>${money(r.price)}</b>Still Live` : '<b>Not Listed</b>'}</div>
-        <button class="btn" data-act="answer" data-i="${r.i}">Type a Price</button></div></div>`).join('')}</div></section>` : '<section class="held"><h2>Nothing Was Held</h2></section>'}
+        <button class="btn" data-act="answer" data-i="${r.i}">Type a Price</button></div></div>`).join('')}</div></section>` : ''}
   </div>`;
 }
 function stayHTML(){
   const w = ROWS.filter(waiting), show = w.length > 24 ? 23 : w.length;
   return `<section class="stay"><div class="h"><h2>${many(w.length,'Card Stays','Cards Stay')} Back</h2><button class="btn" data-act="clear">Back to Them <kbd>Esc</kbd></button></div>
-    <div class="wall">${w.slice(0, show).map(r => `<button class="thumb" data-act="answer" data-i="${r.i}" title="${esc(r.name)}"><img src="${PHOTO(r.photo)}" alt="${esc(r.name)}"><b>${r.val == null ? 'No Price' : money(r.val)}</b></button>`).join('')}${w.length > show ? `<div class="thumb more"><b>+${w.length-show}</b></div>` : ''}</div></section>`;
+    <div class="wall">${w.slice(0, show).map(r => `<button class="thumb" data-act="answer" data-i="${r.i}" title="${esc(r.name)}"><img src="${pic(r)}" alt="${esc(r.name)}"><b>${r.val == null ? 'No Price' : money(r.val)}</b></button>`).join('')}${w.length > show ? `<div class="thumb more"><b>+${w.length-show}</b></div>` : ''}</div></section>`;
 }
 function boardHTML(){
   if (S.q || S.filter) return '';
   if (S.sent) return sentBoardHTML(S.fresh);
   if (S.review) return ledgerHTML() + stayHTML();
   if (!waitN()) return ledgerHTML();
-  if (S.receipt) return receiptHTML();
   return '';
 }
 
@@ -903,6 +1021,7 @@ function build(){
   SECS = sections();
   ITEMS = [];
   for (const s of SECS){
+    if (S.receipt && S.receipt.at === s.k && waitN() && !S.sent && !S.review) ITEMS.push({receipt:true});
     ITEMS.push({head:s});
     for (const r of s.rows) ITEMS.push({r, s});
     if (s.k === 'rest'){
@@ -912,7 +1031,7 @@ function build(){
     }
   }
 }
-const itemHTML = it => it.head ? `<div class="ghead" data-g="${it.head.k}"></div>`
+const itemHTML = it => it.receipt ? receiptHTML() : it.head ? `<div class="ghead" data-g="${it.head.k}"></div>`
   : it.fold != null ? `<div class="fold"><b>${it.fold} Cards Sold Out</b>No copy to list.<button class="btn" data-act="sold">${S.soldOpen?'Hide':'Show'} Them</button></div>`
   : rowHTML(it.r, it.s);
 function more(n = 14){
@@ -934,6 +1053,9 @@ function paintTop(){
   document.getElementById('board').innerHTML = boardHTML();
   document.body.classList.toggle('review', !!S.review);
   SECS.forEach(paintHead);
+  /* the receipt names a price only while it still asks */
+  const rc = document.querySelector('.receipt'), said = () => [...rc.querySelectorAll('.apart')].length;
+  if (rc && S.receipt && said() !== S.receipt.held.filter(i => waiting(ROWS[i])).length + S.receipt.yours.length) rc.outerHTML = receiptHTML();
   if (q){ const i = document.getElementById('q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
 }
 function measure(){ const h = document.querySelector('.heads .chead'); if (h && h.clientWidth) colW = h.clientWidth; }
@@ -944,7 +1066,7 @@ function render(){
   EAGER.clear(); order().slice(0, 6).forEach(i => EAGER.add(i));
   if (S.cur != null){ const o = order(), at = o.indexOf(S.cur); o.slice(Math.max(0, at), at + 6).forEach(i => EAGER.add(i)); EAGER.add(S.cur); }
   document.getElementById('heads').innerHTML = headsHTML(); measure();
-  const at = ITEMS.findIndex(x => x.r && x.r.i === S.cur);
+  const at = Math.max(ITEMS.findIndex(x => x.r && x.r.i === S.cur), ITEMS.findIndex(x => x.receipt));
   if (!S.sent || S.q) more(Math.max(14, at + 10)); else more(Math.max(10, at + 10));
   if (!order().length) list.insertAdjacentHTML('beforeend', `<div class="empty">No card matches.</div>`);
   paintTop();
@@ -975,6 +1097,11 @@ function see(){
 }
 
 /* ---------- moving: a page always ends where a row ends ---------- */
+/* after a group press: the receipt under the heads, the group in hand under the receipt */
+function showReceipt(){
+  const el = document.querySelector('.receipt');
+  window.scrollTo(0, el ? Math.max(0, el.getBoundingClientRect().top + window.scrollY - 94) : 0);
+}
 function ensure(i){ while (!document.querySelector(`.row[data-i="${i}"]`) && shown < ITEMS.length) more(); }
 function scrollToRow(i){
   ensure(i);
@@ -1017,15 +1144,16 @@ function nextWaiting(i){
 
 /* ---------- acts ---------- */
 const snap = ids => ids.map(i => ({...ROWS[i]}));
-function remember(ids, extra){ S.undo.push({rows:snap(ids), folded:new Set(S.folded), receipt:S.receipt, cur:S.cur, ...extra}); }
+function remember(ids, extra){ S.undo.push({rows:snap(ids), tucked:new Set(S.tucked), receipt:S.receipt, cur:S.cur, ...extra}); }
 function undo(){
   if (S.sent) return;
   const s = S.undo.pop(); if (!s) return;
   s.rows.forEach(o => ROWS[o.i] = o);
   if (s.rule) Object.assign(P.rule, s.rule);
-  S.folded = s.folded; S.receipt = s.receipt; S.notice = '';
+  S.tucked = s.tucked; S.receipt = s.receipt; S.notice = ''; S.allThumbs = false;
   if (s.cur != null) S.cur = s.cur;
   render(); if (S.cur != null) scrollToRow(S.cur); if (order().indexOf(S.cur) < 3) window.scrollTo(0,0);
+  if (S.receipt && secOf(S.cur) && secOf(S.cur).k === S.receipt.at && secOf(S.cur).rows.findIndex(r => r.i === S.cur) < 2) showReceipt();
 }
 function applyRule(over, floor){
   const rows = ROWS.filter(r => r.how === 'rule' && r.market != null);
@@ -1051,7 +1179,7 @@ function take(r, a){
 }
 function act(i, a){
   if (S.sent) return;
-  const before = {rows:snap([i]), folded:new Set(S.folded), receipt:S.receipt, cur:i};
+  const before = {rows:snap([i]), tucked:new Set(S.tucked), receipt:S.receipt, cur:i};
   const r = ROWS[i];
   if (!take(r, a)) return;
   S.undo.push(before); S.review = false;
@@ -1068,23 +1196,28 @@ function settle(i){
   hand(nextWaiting(i));
 }
 function group(k, alt){
-  const rows = ROWS.filter(r => r.why === k && waiting(r)); if (!rows.length) return;
-  const ids = rows.map(r => r.i), at = WHY.indexOf(k);
-  remember(ids);
+  const rows = pressable(k); if (!rows.length) return;
+  const at = WHY.indexOf(k);
+  const inGroup = ROWS.filter(r => r.why === k && !S.tucked.has(r.i));
+  const held = inGroup.filter(r => waiting(r) && r.ask);
+  const yours = inGroup.filter(r => !waiting(r) && r.mine != null && Math.abs(r.val - r.mine) < .001);
+  remember(rows.map(r => r.i));
   for (const r of rows){
     if (k === 'far'){ if (alt) take(r, 'rule'); else take(r, 'keep'); }
     else if (k === 'none') take(r, 'off');
     else if (alt) take(r, 'keep'); else take(r, 'rule');
   }
-  const n = ids.length;
-  const text = k === 'far' ? (alt ? `${n} Prices Set to the Rule` : `${n} of Your Prices Kept`)
-    : k === 'none' ? `${n} Cards Kept Off` : alt ? `${n} Live Prices Kept`
-    : {up:`${n} Prices Raised to the Rule`, down:`${n} Prices Lowered to the Rule`, slow:`${n} Prices Lowered to the Rule`, thin:`${n} Prices Set to the Rule`}[k];
-  S.folded.add(k); S.receipt = {k, ids:ROWS.filter(r => r.why === k).map(r => r.i), text};
-  S.open = false;
-  const left = [...WHY.slice(at+1), ...WHY.slice(0,at)].find(w => ROWS.some(r => r.why === w && waiting(r)));
-  S.cur = left ? sorted(ROWS.filter(r => r.why === left && waiting(r)))[0].i : null;
-  render(); window.scrollTo(0,0); see();
+  const n = rows.length, P1 = n === 1 ? 'Price' : 'Prices';
+  const text = k === 'far' ? (alt ? `${n} ${P1} Set to the Rule` : `${n} of Your Prices Kept`)
+    : k === 'none' ? `${n} ${n === 1 ? 'Card' : 'Cards'} Kept Off` : alt ? `${n} Live ${P1} Kept`
+    : `${n} ${P1} ${{up:'Raised', down:'Lowered', slow:'Lowered', thin:'Set'}[k]} to the Rule`;
+  inGroup.filter(r => !held.includes(r)).forEach(r => S.tucked.add(r.i));
+  S.open = false; S.allThumbs = false;
+  /* a price that still asks keeps its group in hand; else the next group that waits */
+  const next = held.length ? k : [...WHY.slice(at+1), ...WHY.slice(0,at)].find(w => ROWS.some(r => r.why === w && waiting(r)));
+  S.receipt = {k, ids:rows.map(r => r.i), held:held.map(r => r.i), yours:yours.map(r => r.i), text, at:next};
+  S.cur = !next ? null : held.length ? held[0].i : sorted(ROWS.filter(r => r.why === next && waiting(r)))[0].i;
+  render(); showReceipt(); see();
 }
 function pressGroup(alt){
   const s = S.cur != null && secOf(S.cur); if (!s || !s.tall) return;
@@ -1103,10 +1236,10 @@ function deliver(r){
   r.live += r.add; r.price = r.val; r.add = 0; r.add0 = 0;
 }
 /* the two refusals are invented for this drawing */
-const FAILS = [['Vilemaw','TCGplayer did not answer.','Post Again','again'],
+const FAILS = [['Vi, Peacekeeper','TCGplayer did not answer.','Post Again','again'],
   ['Moonfall','TCGplayer lists no such printing.','Keep It Off','dropfail']];
 function post(){
-  S.sent = true; S.fresh = true; S.filter = null; S.q = ''; S.open = false; S.cur = null; S.review = false; S.receipt = null;
+  S.sent = true; S.fresh = true; S.allThumbs = false; S.filter = null; S.q = ''; S.open = false; S.cur = null; S.review = false; S.receipt = null;
   S.undo = []; S.notice = '';
   S.heldIds = ROWS.filter(waiting).map(r => r.i);
   for (const [name, why, btn, a] of FAILS){ const r = ROWS.find(r => r.name === name && sends(r)); if (r) r.fail = {why, btn, act:a}; }
@@ -1139,10 +1272,13 @@ function clearFilter(){ S.filter = null; S.q = ''; S.open = false; S.review = fa
 function jump(k){
   if (S.sent) backToList();
   S.filter = null; S.q = ''; S.open = false; S.review = false;
-  if (S.folded.has(k)){ return; }
-  const rows = sorted(ROWS.filter(r => r.why === k)); if (!rows.length) return;
+  const all = ROWS.filter(r => r.why === k); if (!all.length) return;
+  /* a settled group opens again where it stood, so a jump always lands */
+  if (all.every(r => S.tucked.has(r.i))){ all.forEach(r => S.tucked.delete(r.i)); if (S.receipt && S.receipt.k === k) S.receipt = null; }
+  const rows = sorted(all.filter(r => !S.tucked.has(r.i)));
   S.cur = (rows.find(waiting) || rows[0]).i; render(); ensure(S.cur);
-  if (WHY.filter(w => !S.folded.has(w))[0] === k && !S.receipt) window.scrollTo(0,0); else scrollToRow(S.cur);
+  if (S.receipt && S.receipt.at === k) showReceipt();
+  else if (SECS[0].k === k) window.scrollTo(0,0); else scrollToRow(S.cur);
   see();
 }
 function toggleOpen(i){
@@ -1162,6 +1298,7 @@ function commit(input, byEnter){
   remember([r.i]); if (changed) S.undo[S.undo.length-1].rows[0].val = was;
   r.val = nv; input.dataset.was = nv;
   if (changed) r.src = 'typed';
+  if (changed) r.mine = nv;
   /* a price far from the market asks once, here at the field */
   if (changed && isFar(r, nv)){ r.ask = true; r.ans = null; }
   else { r.ask = false; r.ans = changed || confirming ? 'typed' : PICKOF[r.src]; }
@@ -1177,14 +1314,19 @@ function preview(input){
 }
 function enlarge(r){
   const z = document.getElementById('zoom');
-  z.innerHTML = `<img src="${PHOTO(r.photo)}" alt="${esc(r.name)}">`; z.classList.add('show');
+  z.innerHTML = `<img src="${pic(r)}" alt="${esc(r.name)}">`; z.classList.add('show');
 }
 
 /* ---------- events ---------- */
 const pop = document.getElementById('pop');
 function ruleEdit(){
   pop.over.value = Math.round(P.rule.over*100); pop.floor.value = P.rule.floor.toFixed(2);
-  pop.classList.toggle('show'); if (pop.classList.contains('show')) pop.over.select();
+  pop.classList.toggle('show');
+  if (pop.classList.contains('show')){
+    const h = document.querySelector('.heads').getBoundingClientRect(), c = document.querySelector('.heads .chead').getBoundingClientRect();
+    pop.style.top = h.top + 'px'; pop.style.left = c.left + 'px';
+    pop.over.select();
+  }
 }
 pop.addEventListener('submit', e => {
   e.preventDefault(); const over = parseFloat(pop.over.value), floor = parseFloat(pop.floor.value);
@@ -1200,7 +1342,12 @@ document.addEventListener('click', e => {
   const so = e.target.closest('[data-sort]');
   if (so){
     const k = so.dataset.sort, c = S.sort;
-    S.sort = !c || c.k !== k ? {k, d:-1} : c.d < 0 ? {k, d:1} : null;
+    if (c && c.k === k) S.sort = c.d < 0 ? {k, d:1} : null;
+    else if (c || k !== 'market'){
+      /* start from the end that moves something he can see */
+      const view = () => { build(); return order().slice(0, 3).join(); };
+      const before = view(); S.sort = {k, d:-1}; if (view() === before) S.sort = {k, d:1};
+    } else S.sort = {k, d:1};
     S.open = false; firstInHand(); return;
   }
   const a = e.target.closest('[data-act]');
@@ -1223,6 +1370,7 @@ document.addEventListener('click', e => {
   else if (k === 'type') pressGroup(false);
   else if (k === 'clear') clearFilter();
   else if (k === 'undo') undo();
+  else if (k === 'thumbs'){ const y = window.scrollY; S.allThumbs = true; render(); window.scrollTo(0,y); }
   else if (k === 'sold'){ S.soldOpen = !S.soldOpen; const y = window.scrollY; render(); window.scrollTo(0,y); }
   else if (k === 'find-card'){ S.q = ROWS[i].name; S.cur = i; S.open = true; render(); window.scrollTo(0,0); }
   else if (i != null){ if (S.cur !== i) hand(i, false, true); act(i, k); }
@@ -1258,7 +1406,7 @@ document.addEventListener('keydown', e => {
   const t = e.target, inField = t.matches && t.matches('.price input'), inFind = t.id === 'q';
   const zoom = document.getElementById('zoom');
   if (zoom.classList.contains('show')){ if (e.key === 'Escape' || e.key === ' '){ e.preventDefault(); zoom.classList.remove('show'); } return; }
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)){ e.preventDefault(); if (inField) t.blur(); postPress(); return; }
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)){ e.preventDefault(); if (e.repeat) return; if (inField) t.blur(); postPress(); return; }
   if (e.key === 'Escape'){
     if (inField){ t.value = t.dataset.was === '' ? '' : (+t.dataset.was).toFixed(2); t.blur(); }
     else if (S.open) toggleOpen(S.cur);
@@ -1267,6 +1415,8 @@ document.addEventListener('keydown', e => {
     else if (S.review){ S.review = false; S.cur = ROWS.find(waiting)?.i ?? null; render(); window.scrollTo(0,0); }
     return;
   }
+  /* before the post the list is hidden: no key may touch a card there, and Enter alone posts nothing */
+  if (S.review && !inFind && e.key !== '/'){ if (e.key.toLowerCase() === 'u') undo(); return; }
   if (inFind){ if (e.key === 'ArrowDown' || e.key === 'Enter'){ e.preventDefault(); t.blur(); step(0); } return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.shiftKey && /^Digit[1-6]$/.test(e.code)){ e.preventDefault(); if (inField) t.blur(); jump(WHY[+e.code.slice(5)-1]); return; }
@@ -1292,7 +1442,7 @@ document.addEventListener('keydown', e => {
   if (k === 'u'){ undo(); return; }
   if (k === 'e' && !S.sent){ e.preventDefault(); ruleEdit(); return; }
   if (k === 'f'){ const ks = [null, ...FILTERS.map(x => x[0])]; const n = ks[(ks.indexOf(S.filter)+1) % ks.length]; if (n) setFilter(n); else clearFilter(); return; }
-  if (S.cur == null){ if (k === 'enter' && S.review) postPress(); return; }
+  if (S.cur == null) return;
   if (k === 'enter' && !S.sent){ e.preventDefault(); settle(S.cur); }
   else if (/^[0-9.]$/.test(k) && !S.sent){
     e.preventDefault(); hand(S.cur, true);
@@ -1341,7 +1491,7 @@ function answerAll(skip){
       else if (k === 'none'){ if (r.price != null) take(r, 'keep'); else take(r, 'off'); }
       else take(r, 'rule');
     }
-    S.folded.add(k);
+    ROWS.filter(r => r.why === k).forEach(r => S.tucked.add(r.i));
   }
 }
 function route(){
@@ -1360,13 +1510,16 @@ function route(){
   }
   if (s === 'history'){ const r = byName('Moonfall'); S.cur = r.i; S.open = true; render(); scrollToRow(r.i); return; }
   if (s === 'typed'){
-    const r = byName('Vilemaw'); S.cur = r.i; render(); scrollToRow(r.i);
+    const r = byName("Kha'Zix, Mutating Horror (Alternate Art)"); S.cur = r.i; render(); scrollToRow(r.i);
     act(r.i, 'less');
     hand(r.i, true, true);
     const inp = document.querySelector(`.row[data-i="${r.i}"] .price input`);
     window.keepCaret = true;
-    inp.value = '12.50'; preview(inp); inp.setSelectionRange(5,5);
-    return;
+    inp.value = '6.50'; preview(inp); inp.setSelectionRange(4,4);
+    /* the card in hand first in view */
+    ensure(order()[order().indexOf(r.i) + 3]);
+    window.scrollTo(0, document.querySelector(`.row[data-i="${r.i}"]`).getBoundingClientRect().top + window.scrollY - 138);
+    see(); return;
   }
   S.cur = sorted(ROWS.filter(r => r.why === 'far'))[0].i;
   S.open = s === 'one';
