@@ -14362,11 +14362,11 @@ test('a saved price erased with the keyboard is cleared, offers Undo, and the bo
 // ------------------------------------------------------- take back: the points left after it moved what it says
 
 /* One short receipt whose Take Back moves `moved` copies; the status reads it taken back from then on. */
-const openTakeBack = async (page: Page, moved: number): Promise<void> => {
+const openTakeBack = async (page: Page, moved: number, since: () => ReturnType<typeof sendSummary>[] = () => []): Promise<void> => {
   const short = shortReceipt()
   const taken = sendSummary({ ...short, state: 'taken_back', takeable: 0, taken_back_at: '2026-09-24T12:20:00+00:00' })
   let pressed = false
-  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [pressed ? taken : short] }) })
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [...since(), pressed ? taken : short] }) })
   await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, async (route) => {
     pressed = true
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ send: taken, moved }) })
@@ -14646,6 +14646,57 @@ test('send card: a box of names takes a keyboard stop and draws its edge only wh
   expect(await long.evaluate((el) => el.scrollHeight > el.clientHeight), 'control: the long box scrolls').toBe(true)
   await expect(long, 'control: it takes a keyboard stop').toHaveAttribute('tabindex', '0')
   expect(await edge(long), 'control: it draws its edge').not.toBe('rgba(0, 0, 0, 0)')
+  await long.focus()
+  await page.keyboard.press('End')
+  await expect
+    .poll(() => long.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)), { message: 'the End key reaches the last name' })
+    .toBeLessThanOrEqual(1)
+})
+
+/* THE ANSWER STANDS UNTIL IT IS CLOSED, and another device may send the copies meanwhile: its words follow the store in the same room. */
+test('send card: after a later send the answer of a Take Back promises nothing of the next one, and nothing moves', async ({ page }) => {
+  let sentSince = false
+  await openTakeBack(page, 2, () => (sentSince ? [checkedReceipt({ stamp: '20260924-180000' })] : []))
+  const answer = page.locator('.send-took-back')
+  const reread = async () => {
+    const read = page.waitForResponse(/\/pipeline\/sends(\?.*)?$/)
+    await page.locator('.send-act').getByRole('button', { name: 'Refresh', exact: true }).click()
+    await (await read).finished()
+  }
+  await page.getByRole('button', { name: /^Take 1 copy back$/i }).click()
+  await expect(answer).toContainText('The next send offers them')
+  await reread()
+  await twoFrames(page)
+  await expect(answer, 'control: a read that lists no later send keeps the words').toContainText('The next send offers them')
+  const before = (await settledBox(answer))!
+
+  sentSince = true
+  await reread()
+  await expect(answer).toContainText('2 copies went back on the list.')
+  await expect(answer).toContainText('A later send may have taken them.')
+  await expect(answer, 'it still promises the copies to the next send').not.toContainText('The next send offers')
+  expect((await settledBox(answer))!.height, 'the answer changed its height').toBe(before.height)
+})
+
+/* A TALL BAR DOES NOT STICK, so it covers no row and no room is kept for it: a step to a field in view leaves the page where it is. */
+test('send card: with a tall bar, a step between two price fields in view scrolls nothing', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const names = ['Dunsparce', 'Articuno', 'Pikachu', 'Eevee', 'Wattrel', 'Ditto', 'Thievul']
+  const sends = ['150000', '140000', '130000'].map((time) => shortReceipt({ stamp: `20260924-${time}`, check: shortRows(names) }))
+  const skus = Array.from({ length: 100 }, (_, i) => sku({ sku: String(9100000 + i), name: `Card ${i}` }))
+  await open(page, { skus, sends: () => ({ ...SENDS_NONE, sends }) })
+  await expect(page.locator('.pricing-bar'), 'precondition: the bar is tall').toHaveAttribute('data-tall')
+  const price = (n: number) => page.getByRole('textbox', { name: `Price for Card ${n}`, exact: true })
+  for (const [key, to] of [['ArrowDown', 46], ['Enter', 46], ['ArrowUp', 44]] as const) {
+    await price(45).evaluate((el: HTMLElement) => {
+      window.scrollBy(0, el.getBoundingClientRect().top - 300)
+      el.focus({ preventScroll: true })
+    })
+    expect((await settledBox(price(45)))!.y, 'precondition: the field stands in view').toBeCloseTo(300, 0)
+    await page.keyboard.press(key)
+    await expect(price(to), `${key} goes to the next field`).toBeFocused()
+    expect((await settledBox(price(45)))!.y, `${key} threw the page`).toBeCloseTo(300, 0)
+  }
 })
 
 /* A SHORTER WINDOW MAKES THE BAR TALL, so it stops sticking. The page follows it only when the person's last press,
