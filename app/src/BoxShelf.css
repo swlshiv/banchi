@@ -30,14 +30,19 @@
   color: var(--bn-ink-3);
 }
 
+/* THE BAR HOLDS THE HEIGHT OF ONE LINE OF NOTICE (`.shelf-answer-line`), so a re-read that fails moves neither the
+   presses nor the map (D313). The presses stand in that line's middle, whatever the height of an answer beside them. */
 .shelf-mode-bar {
+  --shelf-line: calc(var(--bn-control-h-sm) + 2 * var(--bn-1));
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--bn-2);
   flex-wrap: wrap;
+  min-height: var(--shelf-line);
   margin-bottom: var(--bn-3);
 }
+.shelf-mode-bar > .bn-btn { margin-block: calc((var(--shelf-line) - var(--btn-h)) / 2); }
 
 .shelf-box {
   display: flex;
@@ -304,9 +309,20 @@
 
 /* A refusal under a receipt's presses opens over the page (the kit's "what the server said" does the
    same), so it takes no row, moves nothing (D313) and covers none of the work list. In the toolbar it
-   stands beside the presses and takes its room there: lying over the page, it covered the first box. */
+   stands beside the presses, or under them where they leave it no room, and the map makes room for it:
+   lying over the page, it covered the first box. */
 .shelf-receipt-actions { position: relative; }
 .shelf-mode-bar .shelf-answer { position: static; flex-basis: 100%; max-inline-size: 36rem; }
+/* THE NOTICE OF A FAILED RE-READ ALONE is one line beside the presses, as high as the bar: the sentence, "What the
+   server said" and Try Again share a row at every width but a phone's. What to do about a full disk or a damaged
+   store comes with it, and may wrap. */
+@container bn-page (min-width: 560px) {
+  .shelf-mode-bar .shelf-answer-line { flex: 1 1 0; inline-size: auto; min-inline-size: 0; max-inline-size: max-content; box-shadow: none; }
+  .shelf-answer-line .bn-notice-compact { grid-template-columns: auto minmax(0, 1fr) auto auto; min-height: var(--shelf-line); padding-block: var(--bn-1); }
+  .shelf-answer-line .bn-notice-compact .bn-notice-text { grid-column: 2; min-height: 0; padding-block: 0; }
+  .shelf-answer-line .bn-notice-compact .bn-notice-said { grid-column: 3; grid-row: 1; }
+  .shelf-answer-line .bn-notice-compact .bn-notice-action { grid-column: 4; grid-row: 1; }
+}
 .shelf-answer {
   position: absolute;
   z-index: 30;
