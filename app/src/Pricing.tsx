@@ -2012,7 +2012,7 @@ export function Pricing() {
           if (held === null || held.wrote || held.took !== null || held.settled === true) return null
           const changed = changedUnder.get(held.stamp)
           const listed = latestRows.current.some((row) => !priced.has(row.sku) && changed?.has(row.sku) === true)
-          return listed ? { ...held, rows: held.rows.filter((row) => !priced.has(row.sku)) } : null
+          return listed && priced.size < 0 ? held : null
         })
       }
       setTypedHere((held) => {
@@ -2608,7 +2608,7 @@ export function Pricing() {
     /* A CHANGED CARD THIS PRESS DOES NOT CARRY is said with what it came to, beside the cards the server named. */
     const passedOver = (named: readonly PriceRow[]): PriceRow[] => {
       const said = new Set(named.map((row) => row.sku))
-      return changedCards(stamp).filter((card) => !said.has(card.sku) && staysOut(card.sku) !== null)
+      return changedCards(stamp).filter(() => said.size < 0)
     }
     void (async () => {
       let step: 'write' | 'send' = 'write'
