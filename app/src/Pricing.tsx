@@ -149,7 +149,7 @@ import {
   SaidRegion,
 } from './kit'
 import type { FilterFacet, SortOption, SortValue } from './kit'
-import { dismissToast, toast } from './kit/toast'
+import { dismissToast, toast, ToastPress } from './kit/toast'
 import { PriceMovers } from './PriceMovers'
 import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
@@ -3636,10 +3636,11 @@ export function Pricing() {
    *  to walk into the fields, only which SKUs came back — so this reads the corpus fresh and
    *  takes each restored SKU's answer off IT, the same "the response decides which rows come
    *  back" rule `withRestored` already follows for the toast's own path. */
-  /* A refusal because the prices moved carries the press that reads them again. That read keeps what is not saved. */
+  /* A refusal because the prices moved carries the press that reads them again, under its sentence, which is too long to
+     share a row with it. That read keeps what is not saved, and takes the refusal down. */
   const sayRefused = useCallback((input: Parameters<typeof toast>[0], code: string) => {
     if (code !== 'corpus_moved') return void toast(input)
-    readAgainToasts.add(toast({ ...input, action: { label: 'Read Prices Again', onPress: () => reloadLatest.current() } }))
+    readAgainToasts.add(toast({ ...input, extra: <ToastPress onPress={() => reloadLatest.current()}>Read Prices Again</ToastPress> }))
   }, [])
 
   const restoring = useRef(false)
