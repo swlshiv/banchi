@@ -579,9 +579,10 @@ button asks for that, and for everything else.
 - **States.** Resting: "Prices as of 5:18 AM" and a line of counts. In progress: the same line
   stays, the button is busy, one line shows the steps (Listings, Catalog prices, Sales history
   118 of 366), and a thin bar fills. Done: "Prices as of 6:11 PM". Failed: a sentence, the last good
-  time, and "Try again". A refusal of the listings read draws its own sentence. A failed step draws
-  the screen's sentence for that step, with the server's text behind "What the server said". A step's
-  text names no run. A failed step never blanks a figure. Resting after
+  time, and "Try again". A failed step draws the screen's sentence for that step, with the server's
+  text behind "What the server said". A listings read stopped at the saved TCGplayer sign-in draws
+  why, and the press that fixes it. The line under the price moves keeps the server's text behind the
+  same fold. A step's text names no run. A failed step never blanks a figure. Resting after
   the job skipped a start off main: the job's sentence, under the time.
 - **Time is a sentence.** "Prices as of" is the catalog step's finish time. Sales history has its
   own "through" date and never claims the page's time.

@@ -213,6 +213,18 @@ export function fetchStoppedSays(code: string): string | null {
     : sellerKeySays(code, 'fetch')
 }
 
+/** Why a listings read stopped at the saved TCGplayer sign-in, and the press that fixes it. Null for every
+ *  other refusal. The server's sentence can name the settings file, so a screen keeps it behind "What the server said". */
+export function listingsStoppedSays(code: string | undefined): string | null {
+  const why =
+    code === 'tcg_session_expired'
+      ? 'The TCGplayer sign-in has expired.'
+      : code === 'tcg_cookie_missing' || code === 'tcg_cookie_malformed'
+        ? 'No usable TCGplayer sign-in is saved.'
+        : null
+  return why === null ? null : `${why} Press ${ACT} under Add Orders on Orders.`
+}
+
 /* A confirmed save says where it came from. An unconfirmed one says what to fix: the seller key, where
  * that is what the order service refused or lacked, since a new sign-in does not fix it. */
 function savedSays(answer: SessionSaved, from: string): string {

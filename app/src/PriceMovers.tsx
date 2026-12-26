@@ -12,7 +12,7 @@
 
 import { count } from './kit/dataRules'
 import { useEffect, useState } from 'react'
-import { Button, Icon, Money, ProductLink } from './kit'
+import { Button, Icon, Money, ProductLink, ServerSaid } from './kit'
 import { getPriceMovers } from './server'
 import { relativeDate } from './dates'
 import type { PriceMover, PriceMoversPayload, TrendsPreloadNote } from './types'
@@ -37,9 +37,9 @@ function summary(read: PriceMoversPayload | null | 'failed'): string {
   return `${count(gone, 'live item')} moved more than ${cut}% since ${gone === 1 ? 'it was' : 'they were'} first seen.`
 }
 
-/** ONE LINE, always: the unchecked count comes before the free-form message so a clamp never
- *  cuts it, and the full text is on the title. */
-function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; failed: boolean } {
+/** ONE LINE, always, with the full text on the title. A failed read's own message is the server's text, so it
+ *  waits behind "What the server said". */
+function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; failed: boolean; said?: string } {
   if (read === null || read === 'failed') return { text: '\u00a0', failed: false }
   const unchecked =
     read.unmeasured === 0 ? '' : ` ${read.unmeasured} could not be checked for want of an earlier price.`
@@ -47,7 +47,7 @@ function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; f
   if (note === null) return { text: `No daily price read has run yet.${unchecked}`, failed: false }
   const when = relativeDate(note.at * 1000)
   if (!note.ok) {
-    return { text: `The daily price read failed ${when}, so these prices are older.${unchecked} ${note.message}`, failed: true }
+    return { text: `The daily price read failed ${when}, so these prices are older.${unchecked}`, failed: true, said: note.message }
   }
   return { text: `Prices were read ${when}.${unchecked}`, failed: false }
 }
@@ -143,10 +143,11 @@ export function PriceMovers({
           </Button>
         )}
       </div>
-      <p className="pricemovers-read" data-failed={line.failed ? 'true' : undefined} title={line.text.trim() === '' ? undefined : line.text}>
+      <div className="pricemovers-read" data-failed={line.failed ? 'true' : undefined} title={line.text.trim() === '' ? undefined : line.text}>
         {line.failed ? <Icon name="alert" size={14} /> : null}
         <span className="pricemovers-read-text">{line.text}</span>
-      </p>
+        <ServerSaid className="bn-said-alone" detail={line.said} />
+      </div>
       <p className="pricemovers-read" data-failed={trends.failed ? 'true' : undefined} title={trends.text.trim() === '' ? undefined : trends.text}>
         {trends.failed ? <Icon name="alert" size={14} /> : null}
         <span className="pricemovers-read-text">{trends.text}</span>

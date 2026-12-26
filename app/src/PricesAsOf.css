@@ -35,7 +35,8 @@
 }
 .pricesasof-read[data-failed='true'] { color: var(--bn-warn); }
 /* The server's own text is closed at the line's end, and takes no more than half the line when open. */
-.pricesasof-read .bn-said { max-width: 50%; margin-left: auto; overflow-wrap: anywhere; }
+.pricesasof-read .bn-said,
+.pricemovers-read .bn-said { max-width: 50%; margin-left: auto; overflow-wrap: anywhere; }
 .pricesasof-read svg { flex: none; margin-top: 0.15em; }
 /* CLAMPED FROM FIRST PAINT: a long refusal sentence never grows the panel. */
 .pricesasof-read-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
