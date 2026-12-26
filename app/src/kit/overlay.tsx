@@ -179,6 +179,7 @@ export type ScreenKeyRules = {
 export function listenScreenKeys(onKey: (event: KeyboardEvent) => void, rules: ScreenKeyRules = {}): () => void {
   const { repeats, inFields, withModifiers, underLayers, ownLayer, capture = false } = rules
   const listener = (event: KeyboardEvent) => {
+    if (event.key === 'c') console.log('PRB key', `r${+event.repeat} edit${+isEditableTarget(event.target)} layer${+overlayOpen(ownLayer)}`)
     if (!repeats && event.repeat) return
     if (!withModifiers && (event.metaKey || event.ctrlKey || event.altKey)) return
     if (!inFields && isEditableTarget(event.target)) return
