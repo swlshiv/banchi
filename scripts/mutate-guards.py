@@ -136,6 +136,7 @@ def _sh_suite_runner(guard_filename: str, selftest_filename: str):
 
     def run(work: Path, mutated_source: str) -> SuiteResult:
         copy_dir = _copy_scripts_dir(work)
+        shutil.copy2(ROOT / "Makefile", work / "Makefile")  # guard-shell's suite reads its recipes
         _write_mutated(copy_dir / guard_filename, mutated_source)
         return _run(["bash", str(copy_dir / selftest_filename)], cwd=copy_dir, timeout=600.0)
 
