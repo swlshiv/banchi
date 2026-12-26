@@ -6907,6 +6907,57 @@ const refusedMove = (status: number, code: string, message: string): MoveAnswer 
 const BUSY_UNDO = refusedMove(423, 'store_busy', 'The store was busy with another write. Nothing was moved.')
 
 /** Holds the named write until `release`, then passes it on. `sent` holds the body of every write on the route. */
+for (const probe of [
+  { name: "A late reads and no wait", late: "handler", wait: "none", pause: 0 },
+  { name: "B proposed wait on reads that are out", late: "upstream", wait: "out", pause: 3000 },
+  { name: "C wait on three failed reads", late: "upstream", wait: "failed", pause: 3000 },
+]) {
+  test("zz-probe " + probe.name, async ({ page }) => {
+    const { cards } = await openAimed(page)
+    const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
+    await builtOnMoves(page, cards, { token: "tok-2-a", section: "6", back })
+    const late = () => new Promise<void>((done) => setTimeout(done, 1500))
+    let down = false
+    let slow = false
+    let out = 0
+    let failed = 0
+    await page.route(/\/inventory\/2$/, async (route) => {
+      out += 1
+      if (slow && probe.late === "handler") await late()
+      if (!down || route.request().method() !== "GET") await route.fallback()
+      else {
+        await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "store_unavailable", message: "The store did not answer." } }) })
+        failed += 1
+      }
+      out -= 1
+    })
+    if (probe.late === "upstream")
+      await page.route(/\/inventory\/2$/, async (route) => {
+        if (slow) await late()
+        await route.fallback()
+      })
+    await answerMoves(page, (path) => {
+      if (path === "/inventory/2/6/move") down = true
+      return null
+    })
+    const moved = await moveFromSectionTwo(page)
+    const outage = page.locator(".browse > .bn-notice")
+    await expect(outage).toBeVisible()
+    slow = true
+    await moved.getByRole("button", { name: "Undo" }).click()
+    await expect(toastSaying(page, "Move undone")).toBeVisible()
+    if (probe.wait === "out") {
+      await afterPaint(page)
+      await expect.poll(() => out).toBe(0)
+    }
+    if (probe.wait === "failed") await expect.poll(() => failed).toBe(3)
+    down = false
+    await page.waitForTimeout(probe.pause)
+    await outage.getByRole("button", { name: "Try again" }).click()
+    await expect(currentIdentity(page)).toHaveAttribute("aria-label", "Box 2, Section 2, Card 3")
+  })
+}
+
 async function holdWrite(page: Page, url: RegExp, holds: (body: { undo?: boolean }) => boolean) {
   const sent: { undo?: boolean }[] = []
   let release = () => {}
