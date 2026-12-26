@@ -131,6 +131,7 @@ import type {
   SessionSaved,
   SessionStatus,
 } from './types'
+import { holdUnload } from './useLeaveWarning'
 
 /* The only module in this app that talks to the capture server.
  *
@@ -975,6 +976,33 @@ export function onServerBoot(listener: BootListener): () => void {
   }
 }
 
+/* WHICH BUILD IS SERVED, beside the boot header (D138). A built page carries the name it was made from
+ * (`scripts/serve.py` `name_page`), and the server names the one it serves now. They differ once the app was
+ * rebuilt under an open tab, with or without a restart. A dev page, the public demo and an older server
+ * name nothing, and then nothing is said. Nothing here reloads. */
+type BuildListener = (served: string) => void
+const buildListeners = new Set<BuildListener>()
+/** The newest served name that is not this page's own. */
+let newerBuild: string | null = null
+
+/** Hears each newer build once, and at once the one already seen. */
+export function onNewerBuild(listener: BuildListener): () => void {
+  buildListeners.add(listener)
+  if (newerBuild !== null) listener(newerBuild)
+  return () => {
+    buildListeners.delete(listener)
+  }
+}
+
+function noteBuild(response: Response): void {
+  const served = response.headers.get('X-Banchi-Build')
+  if (served === null || served === '' || served === newerBuild || typeof document === 'undefined') return
+  const own = document.querySelector<HTMLMetaElement>('meta[name="banchi-build"]')?.content
+  if (own === undefined || own === '' || own === served) return
+  newerBuild = served
+  for (const listener of buildListeners) listener(served)
+}
+
 function noteBoot(response: Response): void {
   const seen = response.headers.get('X-Banchi-Boot')
   /* A server that does not send it says nothing. Absent means either a server predating the header
@@ -1099,8 +1127,8 @@ export function writeMark(): number | null {
   return writesOut > 0 ? null : writeGen
 }
 
-/** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, and it
- *  is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
+/** `reads`: a POST that changes nothing in the store (it carries a body a GET cannot). It ends no kept read, holds
+ *  no unload, and is never shared, since two of them to one path may carry two bodies. `asFile`: a GET whose answer is a file. */
 function request(path: string, init?: RequestInit, reads = false, asFile = false): Promise<unknown> {
   if (DEMO) return send(path, init)
   const method = init?.method?.toUpperCase() ?? 'GET'
@@ -1117,7 +1145,10 @@ function request(path: string, init?: RequestInit, reads = false, asFile = false
     }
     ended()
     writesOut += 1
+    /* The page asks before it unloads while a write is out: a reload would drop the request. */
+    const release = holdUnload()
     return send(path, init).finally(() => {
+      release()
       writesOut -= 1
       ended()
     })
@@ -1166,6 +1197,7 @@ async function send(path: string, init?: RequestInit, asFile = false): Promise<u
   try {
     response = await fetch(url, init)
     noteBoot(response)
+    noteBuild(response)
     noteReachable(true)
   } catch {
     /* A READ THE APP ITSELF ABORTED (the screen was left) IS NOT A SERVER FAULT: no probe, no
@@ -1358,11 +1390,15 @@ export async function getInventoryCopies(
   skus: readonly string[],
   captures: readonly string[] = [],
 ): Promise<Pick<Inventory, 'cards' | 'listings'>> {
-  return (await request('/inventory/copies', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(captures.length === 0 ? { skus } : { skus, captures }),
-  })) as Pick<Inventory, 'cards' | 'listings'>
+  return (await request(
+    '/inventory/copies',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(captures.length === 0 ? { skus } : { skus, captures }),
+    },
+    true,
+  )) as Pick<Inventory, 'cards' | 'listings'>
 }
 
 /**
@@ -2731,22 +2767,22 @@ export async function releaseBoxListings(box: number): Promise<ListingReleaseRes
  * screen and the figure in the run's log are the same string produced by the same code.
  */
 export async function preflightRun(send: RunSend): Promise<RunPreflight> {
-  return (await request('/pipeline/preflight', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(onTheWire(send)),
-  })) as RunPreflight
+  return (await request(
+    '/pipeline/preflight',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(onTheWire(send)) },
+    true,
+  )) as RunPreflight
 }
 
 /** The cards a spend over this selection would buy (`keys`): photographed, and held by no live claim.
  *  `held` names the ones a claim holds, and is there only when one does. FREE: it decodes nothing and
  *  writes nothing. Review's band asks about both lists and its press sends none of the held ones (D291). */
 export async function waitingCards(selection: RunSelection): Promise<{ keys: string[]; claimed: number; held?: string[] }> {
-  return (await request('/pipeline/waiting', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(onTheWire({ selection })),
-  })) as { keys: string[]; claimed: number; held?: string[] }
+  return (await request(
+    '/pipeline/waiting',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(onTheWire({ selection })) },
+    true,
+  )) as { keys: string[]; claimed: number; held?: string[] }
 }
 
 /** ONE PRESS IN THE SHAPE THE ROUTE READS, and the selection is the payload rather than a field
@@ -4411,11 +4447,11 @@ export async function getStockMix(): Promise<StockMixPayload> {
  * number may legally carry a colon, `fetchOrders`'s own reason for its shape.
  */
 export async function fetchOrderPicks(keys: readonly string[]): Promise<OrderPicksPayload> {
-  return (await request('/orders/picks', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ keys }),
-  })) as OrderPicksPayload
+  return (await request(
+    '/orders/picks',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys }) },
+    true,
+  )) as OrderPicksPayload
 }
 
 /**
@@ -4430,11 +4466,15 @@ export async function fetchOrderPicks(keys: readonly string[]): Promise<OrderPic
  * WRITE-SHAPED BUT WRITES NOTHING, no lock, one snapshot — `fetchOrderPicks`'s own reason.
  */
 export async function walkPlan(keys: readonly string[], cost?: string): Promise<WalkPlan> {
-  const plan = (await request('/orders/walk-plan', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cost === undefined ? { keys } : { keys, cost }),
-  })) as WalkPlan
+  const plan = (await request(
+    '/orders/walk-plan',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cost === undefined ? { keys } : { keys, cost }),
+    },
+    true,
+  )) as WalkPlan
   /* A take lists every copy on hand, so one may stand in a box whose place will not render (`unreadPlace`). */
   for (const stop of plan.stops ?? []) for (const take of stop.takes) for (const copy of take.copies) copy.place ??= unreadPlace(copy.key)
   return plan
@@ -4579,11 +4619,15 @@ export async function nameOrders(names: readonly OrderName[]): Promise<NamesResu
  * `fetchOrders` takes is drawn from this and from nothing in this file.
  */
 export async function previewOrders(range?: string): Promise<OrdersPreview> {
-  return (await request('/orders/fetch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(range === undefined ? { preview: true } : { preview: true, range }),
-  })) as OrdersPreview
+  return (await request(
+    '/orders/fetch',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(range === undefined ? { preview: true } : { preview: true, range }),
+    },
+    true,
+  )) as OrdersPreview
 }
 
 /* One route in both directions — `POST /orders/pull`, with `{"undo": true}` to reverse — and

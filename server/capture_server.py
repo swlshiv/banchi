@@ -439,6 +439,11 @@ STARTED_AT = time.time()
 # or it is present on the wire and unreadable from JavaScript — see `_cors_headers`.
 BOOT_HEADER = "X-Banchi-Boot"
 
+# WHICH BUILD OF THE APP IS SERVED NOW, beside the boot header on every response. An open tab compares it
+# with the name its own page carries: the supervisor rebuilds under a running server, and a restart alone
+# says nothing about the bundle. See `build_name`.
+BUILD_HEADER = "X-Banchi-Build"
+
 # DERIVED PER CHECKOUT, NOT A CONSTANT (D77). It was `8000` here while `store/files.py:home()`
 # already defaulted to the checkout the code runs from — so every worktree served a DIFFERENT
 # store on the SAME port, and whichever process won the bind answered everyone. The main tree
@@ -3578,6 +3583,18 @@ def do_games() -> dict:
 def app_dist() -> Path:
     """The built app's directory, read at call time. See `APP_DIST` for why not a constant."""
     return APP_DIST
+
+
+def build_name() -> Optional[str]:
+    """The name of the build in `app_dist()` now, or None where it has none (D138).
+
+    The stamp `scripts/serve.py` writes into a build it swaps in, which is also what that build wrote into
+    its own page. READ ON EVERY ASK, NEVER KEPT: the swap happens under this process. A build that failed
+    swaps nothing, so it keeps its name."""
+    try:
+        return (app_dist() / ".built").read_text("ascii").strip() or None
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 def app_claims(path: str) -> bool:
@@ -17532,7 +17549,7 @@ class CaptureHandler(BaseHTTPRequestHandler):
             # its own, so every request it makes is cross-origin — the header would have been
             # there and unreadable, which is the worst way for this to fail: nothing errors and
             # the notice silently never fires.
-            ("Access-Control-Expose-Headers", BOOT_HEADER),
+            ("Access-Control-Expose-Headers", f"{BOOT_HEADER}, {BUILD_HEADER}"),
             ("Vary", "Origin"),
         )
 
@@ -17601,6 +17618,9 @@ class CaptureHandler(BaseHTTPRequestHandler):
         # a stale server harms nothing until the next request, and the next request is exactly
         # what carries this.
         self.send_header(BOOT_HEADER, BOOT_ID)
+        served = build_name()
+        if served is not None:
+            self.send_header(BUILD_HEADER, served)
         # `Connection: close` IS NOT SENT HERE. It rides `end_headers`, which every response
         # path reaches and `_send` is only one of — see that override for why.
         for header, value in self._cors_headers():

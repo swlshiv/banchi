@@ -516,17 +516,6 @@ function setLineBusy(copyKey: string | null): void {
   emitLine({ type: 'busy', copyKey })
 }
 
-/* CLOSING OR RELOADING THE TAB WITH A WRITE STILL IN THE WALK'S LINE LOSES IT, though the screen drew the sale as sold,
-   so the page asks first. One listener for the page, never per walk, because the line outlives the screen
-   (leaving by the hash router does not stop it, and the router never fires this event). */
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', (event) => {
-    if (writesInLine(WALK_LINE) <= 0) return
-    event.preventDefault()
-    event.returnValue = ''
-  })
-}
-
 /** What the row shows for a sale. A reversal is `undoQueued` from the press until its own write goes out, behind its
  *  sale or behind any other write in the line, and `undoing` while that write is out. */
 const phaseOf = (sale: LineSale): Receipt['phase'] => (sale.undoAfter && sale.phase === 'sending' ? 'undoQueued' : sale.phase)
