@@ -3934,10 +3934,14 @@ test('a Mark sold refused as already sold leaves the row Sold with no Mark sold,
   await expect(rows.nth(0), 'focus lands on the copy’s own row, the button it began from being gone').toBeFocused()
 })
 
-test('an Undo refused as built on takes the row’s Undo away and leaves focus on the row, not the body', async ({ page }) => {
-  /* undo.md §3: a sale built on has no Undo on any row, so the row's button is gone and focus lands on the row. */
+/* undo.md §3: a sale whose Undo is refused for good has no Undo on any row, so the row's button is gone and focus lands on the
+ * row. A second press could not say which sale it means, because the refusal drops the pull. */
+for (const [why, code, message] of [
+  ['as built on', 'sale_built_on', BUILT_ON],
+  ['for a card that has changed', 'pull_entry_refused', '1 of 1 positions were refused, so the whole pull was refused and nothing was written.'],
+] as const) test(`an Undo refused ${why} takes the row’s Undo away and leaves focus on the row, not the body`, async ({ page }) => {
   const wire = await open(page, {
-    refuse: (body) => (body.undo === true ? { status: 409, code: 'sale_built_on', message: BUILT_ON } : null),
+    refuse: (body) => (body.undo === true ? { status: 409, code, message } : null),
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
 
@@ -3950,7 +3954,7 @@ test('an Undo refused as built on takes the row’s Undo away and leaves focus o
   await undo.click()
   await expect.poll(() => pullsOf(wire).length, 'the refused undo reaches the server').toBe(2)
   await expect(page.locator('.bn-toast', { hasText: 'The card was not put back' }), 'the refusal says the undo did not stand').toBeVisible()
-  await expect(undo, 'the row’s Undo is gone once the refusal lands: the sale is built on, so no control here can undo it').toHaveCount(0)
+  await expect(undo, 'the row’s Undo is gone once the refusal lands: no control here can undo the sale').toHaveCount(0)
 
   await expect(rows.nth(0), 'focus lands on the copy’s own row, the Undo it began from being gone').toBeFocused()
 })
