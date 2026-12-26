@@ -267,14 +267,14 @@ if "POST" in args:
     sys.exit(0)
 if "/pulls?" in url:
     answer = state["pulls"]
-elif "/check-runs?" in url:
+elif f"/commits/{{state['sha']}}/check-runs?check_name=all-jobs-passed" in url:
     answer = {{"check_runs": state["check_runs"]}}
-elif "/actions/" in url and "/runs?" in url:
+elif f"/actions/workflows/checks.yml/runs?head_sha={{state['sha']}}" in url:
     answer = {{"workflow_runs": state["runs"]}}
 elif "/comments" in url:
     answer = state["comments"]
 else:
-    sys.exit("the stub knows no " + url)
+    sys.exit("the stand-in knows no " + url)
 query = args[args.index("--jq") + 1]
 sys.exit(subprocess.run(["jq", "-r", query], input=json.dumps(answer), text=True).returncode)
 """
@@ -317,7 +317,7 @@ def check_dropped_start_alarm_waits_for_an_open_run(checks: Checks) -> None:
             (tools / name).chmod(0o755)
         for label, given, want in cases:
             state, posted = Path(temp) / "state.json", Path(temp) / "posted"
-            state.write_text(json.dumps({"pulls": [pull], "check_runs": [], "runs": [], "comments": [], **given}), "utf-8")
+            state.write_text(json.dumps({"sha": sha, "pulls": [pull], "check_runs": [], "runs": [], "comments": [], **given}), "utf-8")
             posted.write_text("", encoding="utf-8")
             env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "REPO": "o/r",
                    "ALARM_STATE": str(state), "ALARM_POSTED": str(posted)}
