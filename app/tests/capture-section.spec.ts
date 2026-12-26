@@ -4034,6 +4034,55 @@ for (const passed of ['before', 'after'] as const) {
   })
 }
 
+/* TWO S, THE SECOND ONE EMPTY. The box change takes its section out, and the step of the first S stands again: the box was
+ * left since, so that step names its sections by number too. */
+test('a box change that takes the newest of two new sections out leaves the step of the older S by number', async ({ page }) => {
+  const wire = await open(page, { spans: sectionsHolding([5, 5]), six: 'undeclared' })
+  const posts = capturePosts(page) as Posted[]
+  await motionOn(page)
+  await stallOne(page)
+  await page.keyboard.press('s')
+  await expect(sectionRow(page), 'control: the first S made a third section').toContainText('Section 3 of 3')
+  await feed(page, CARD)
+  await expect.poll(() => posts.length, 'control: a card is in it').toBe(1)
+  await page.keyboard.press('s')
+  await expect(sectionRow(page), 'control: the second S made a fourth one').toContainText('Section 4 of 4')
+  await pickBox(page, 6)
+  await expect.poll(() => wire.closes, 'control: the box change takes the empty section out').toEqual([{ box: '5', div: '12', leaving: '1' }])
+  await expect(sectionNoteLine(page)).toContainText('Removed empty')
+  await pickBox(page, 5)
+  await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
+  await expect.soft(stageWarn(page).locator('.capture-refused'), 'the box opens on Section 3, so the section he was in is not that of the card').toHaveText(
+    '1 card never settled at the lens and was not photographed. ' +
+      'Set it aside. It passed before S. Pick Section 2 and feed it. Then pick Section 3.',
+  )
+  await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+  await expect(sectionNoteLine(page), 'the kept step names them by number too').toContainText(
+    'Pick Section 2 and feed the card from before S if you have not. Then pick Section 3.',
+  )
+})
+
+/* Two boxes can hold a divider under one key. */
+test('a step kept on this box stands when the box left before it drops a section of the same key', async ({ page }) => {
+  const wire = await open(page, { spans: sectionsHolding([3]), six: 'undeclared' })
+  await motionOn(page)
+  await page.keyboard.press('s')
+  await expect(sectionRow(page), 'control: box 5 has an empty second section').toContainText('Section 2 of 2')
+  const release = await holdRoute(page, /\/boxes\/5\/sections/, 'DELETE')
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  await stallOne(page)
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page)).toContainText('from card')
+  await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+  const step = 'feed the card from before S if you have not'
+  await expect(sectionNoteLine(page), 'control: the note keeps the step').toContainText(step)
+  release()
+  await expect.poll(() => wire.closes, 'control: box 5 drops its section of the same key').toEqual([{ box: '5', div: '4', leaving: '1' }])
+  await afterPaint(page)
+  await expect(sectionNoteLine(page), 'the section of box 5 took the step of box 6 with it').toContainText(step)
+})
+
 test('Clear keeps the step of a card from before an S for when its box is picked again', async ({ page }) => {
   await open(page, { six: 'undeclared' })
   await pickRares(page)
