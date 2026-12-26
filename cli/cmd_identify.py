@@ -1340,7 +1340,7 @@ def _give_back_unspent(claim, run_dir, store, say, may_be_bought: Sequence[str] 
             f"claim           {len(claim.keys)} card(s) STAY held under {claim.receipt}: "
             f"{len(out)} batch(es) were submitted and are not collected. "
             f"Resume first with --run-dir {run_dir.directory}: it saves what was bought. "
-            f"A release on #/runs before that lets a press pay for those cards again."
+            f"Unlocking them on #/runs before that lets a press pay for those cards again."
         )
         return False
     held = set(may_be_bought) & set(claim.keys)
@@ -1588,7 +1588,7 @@ def _nothing_to_collect(args, prior: dict) -> Optional[str]:
     if not runs.out_ids(prior.get("batch_ids") or [], prior):
         if prior.get("unconfirmed") or flying:
             return ("send not confirmed: this run's send got no usable reply, so there is nothing to collect. "
-                    "Check the Anthropic console for the batch, then release the claim on #/runs.")
+                    "Check the Anthropic console for the batch, then unlock the cards on #/runs.")
         return "this run sent no batch, so there is nothing to collect. Nothing was sent."
     if not runs.names_cards(prior):
         return "refused: this run records no card list. Name its cards with --run-dir to resume it."
@@ -2254,7 +2254,7 @@ def _run(args, say) -> int:
     to_send = [item for item in to_send if id(item) not in unsure]
     if unsure_items:
         say(f"send not confirmed: {len(unsure_items)} card(s) from an earlier send stay held and are not "
-            f"sent again. When this run has ended, check the Anthropic console, release the claim on #/runs "
+            f"sent again. When this run has ended, check the Anthropic console, unlock the cards on #/runs "
             f"and resume once more to send them.")
     candidates = {item.key: item.photo_sha256 for item in to_send + unsure_items}
     # A RESUME WITH NOTHING LEFT TO CLAIM still comes through here: its own old claim is let go, and a
@@ -2310,7 +2310,7 @@ def _run(args, say) -> int:
                 say("")
                 say(
                     "Two live batches over one card is two invoices for one answer. Watch that "
-                    "run, or release its claim on #/runs if its holder is gone."
+                    "run, or unlock its cards on #/runs if its holder is gone."
                 )
                 return 1
         if claim is None and to_send:
@@ -2432,8 +2432,11 @@ def _run(args, say) -> int:
             sending=False,
             resent=[],  # places in `may_be_billed` that a batch of this send has taken since
             left_waiting=[],  # places a collect gave back with no answer
+            uncounted=[],  # places no open count holds: a failed read, a card gone before its save, a free match
             second_read_due={},
             written=[],
+            # A matched run's read stays open: without it the earlier match reads as finishing this send.
+            read_open=bool(run_dir.manifest.get("joined") and run_dir.manifest.get("read_open")),
         )
         _set_open_counts(run_dir, failed=0)
     else:
@@ -2514,9 +2517,20 @@ def _run(args, say) -> int:
     def not_sent_places() -> set:
         return set(run_dir.manifest.get("not_sent") or [])
 
-    def note_sent(sent) -> None:
+    def note_sent(sent, unsaved: Sequence[Item] = ()) -> None:
+        """Record the cards a paid create is about to name, and `unsaved`, the free reader's matches
+        beside them. From here an open count holds each card of `sent`, so none of them is given back
+        any more. None holds an `unsaved` one, and `uncounted` says so: a later press that reads it
+        takes nothing off the cards still out (`server/pipeline_routes.py` `_read_since`)."""
+        places = {i.key for i in sent}
         sent_games.update({i.key: i.game for i in sent})
-        run_dir.set(sent_games=sent_games, not_sent=sorted(not_sent_places() - {i.key for i in sent}))
+        held = run_dir.manifest
+        run_dir.set(
+            sent_games=sent_games,
+            not_sent=sorted(not_sent_places() - places),
+            left_waiting=sorted(set(held.get("left_waiting") or []) - places),
+            uncounted=sorted(set(held.get("uncounted") or []) - places | {i.key for i in unsaved}),
+        )
 
     def note_not_sent(cards, custom_ids) -> List[Item]:
         """Record the cards of `cards` that no create was taken for. A definite outcome only."""
@@ -2561,8 +2575,6 @@ def _run(args, say) -> int:
             billed_again = places & set(run_dir.manifest.get("may_be_billed") or [])
             if billed_again:
                 counted["resent"] = sorted(billed_again | set(run_dir.manifest.get("resent") or []))
-            if run_dir.manifest.get("left_waiting"):
-                counted["left_waiting"] = sorted(set(run_dir.manifest["left_waiting"]) - places)
             on_submit(batch_id, **counted)
             # A card sent for a second read is counted as out until that read is in.
             read, out, unsent = open_counts()
@@ -2654,7 +2666,7 @@ def _run(args, say) -> int:
         resume with answers in hand: nothing is given back here, as its save lets go of what it
         writes and holds the rest."""
         nonlocal usage_in, usage_out
-        note_sent(cards)
+        note_sent(cards, read_free)
         rounds = len(run_dir.batch_ids)
         read_before = (run_dir.manifest.get("counts") or {}).get("cards_read", 0)
         # True from here until the outcome is recorded: a process killed during the create leaves it.
@@ -2691,11 +2703,11 @@ def _run(args, say) -> int:
             if waiting:
                 say(f"                  {waiting} more card(s) under that claim were sent and are not saved yet. "
                     f"Resume first with --run-dir {run_dir.directory}: it saves them and lets them go. "
-                    f"Releasing the claim before that lets a press pay for them again.")
+                    f"Unlocking them before that lets a press pay for them again.")
             if never:
                 say(f"                  {len(never)} card(s) were never sent. A resume that names the cards sends "
                     f"them: {_resume_naming(run_dir, [i.key for i in never])}")
-            say("                  Check the Anthropic console for the batch, then release the claim on #/runs "
+            say("                  Check the Anthropic console for the batch, then unlock the cards on #/runs "
                 "to send again those that may have been taken.")
             return False
         except batch.BatchError as exc:
@@ -2792,7 +2804,7 @@ def _run(args, say) -> int:
         unsent = [i for i in to_send if _custom_id(i.key) not in answered_ids and id(i) not in unsure]
         if not existing and not unsent and unsure:
             say("send not confirmed: this run's send got no usable reply, so there is nothing to collect. "
-                "Check the Anthropic console for the batch, then release the claim on #/runs.")
+                "Check the Anthropic console for the batch, then unlock the cards on #/runs.")
             return 1
         read_free = []
         for item in unsent:
@@ -3206,6 +3218,9 @@ def _run(args, say) -> int:
     if left_open:
         out_left = sum(1 for i in [*still_out, *waiting_on] if i.key in keep)
         _set_open_counts(run_dir, len(read_places), out_left, len(unsent_left), len(failed_places))
+        # A later press that reads one of these takes nothing off the cards still out
+        # (`server/pipeline_routes.py` `_read_since`).
+        run_dir.set(uncounted=sorted(failed_places | set(lost)))
         run_dir.set(read_open=True, paid_read_out=paid_read_out)  # the join's receipt does not call these settled
     else:
         _set_open_counts(run_dir, failed=0)
@@ -3363,7 +3378,7 @@ def _run(args, say) -> int:
             f"{', '.join(sorted((i.key for i in held_unsure.values()), key=submissions.by_position))}. "
             f"They stay held and this run stays open.")
         say(f"                  {'Resume first. Then check' if still_out else 'Check'} the Anthropic console, "
-            f"release the claim on #/runs, and resume, naming the cards, with "
+            f"unlock the cards on #/runs, and resume, naming the cards, with "
             f"{_resume_naming(run_dir, [i.key for i in held_unsure.values()])} to send them.")
     if left_open:
         if tried and not_joined is None:

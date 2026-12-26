@@ -315,6 +315,7 @@ import base64
 import binascii
 import contextlib
 import errno
+import functools
 import hashlib
 import json
 import os
@@ -341,7 +342,9 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Container, Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import (
+    Callable, Container, Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple,
+)
 from urllib.parse import parse_qs, unquote, urlparse
 
 # `make server` runs this by path, so sys.path[0] is server/ and the project packages are
@@ -350,13 +353,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from codes import products  # noqa: E402
 from pipeline import games, join, setnames, stockimages, stockmix, tcgcsv  # noqa: E402
-from pipeline.identity_binding import _read_number_key  # noqa: E402
+from pipeline.identity_binding import CHOICES_AND_TAKE_BACKS, _read_number_key, newest_human_sku  # noqa: E402
 from pipeline import orders as order_engine  # noqa: E402
 from pipeline import routing  # noqa: E402
 from pipeline import skus as sku_fill  # noqa: E402
 from pipeline import walkplan  # noqa: E402
 from cli import cmd_prices  # noqa: E402
 from cli import resolve as run_resolve  # noqa: E402
+from cli import runs as run_files  # noqa: E402
 from server import match  # noqa: E402
 from store import Store, clock, db, files, master, numbers, photos, queues  # noqa: E402
 from store.photos import SIDECAR_SUFFIX  # noqa: E402
@@ -4137,15 +4141,29 @@ def do_inventory_copies(
 JOIN_CLAIM_FIELDS = ("set_hint", "metadata_finish", "game", "rarity_claim")
 
 
-def _unbind_join_match(snapshot, key: str, changed) -> bool:
+def _box_lines(snapshot) -> Callable[[str], Sequence[dict]]:
+    """`(position) -> the history lines of that position's box`, each box read once."""
+    read = functools.cache(lambda box: snapshot.events_at(f"{box}/1"))
+    return lambda place: read(str(place).split("/", 1)[0])
+
+
+def _unbind_join_match(snapshot, key: str, changed, lines_of: Callable[[str], Sequence[dict]]) -> bool:
     """A claim a join reads was corrected on a card a join bound: the binding goes, so the next join
-    reads the card again. A SKU a person chose stays. So does the SKU of a copy that may be out at
-    TCGplayer, which Correct Answer moves and releases. Copies of one SKU are interchangeable (D7), so
-    the SKU goes while the other copies on hand cover every one that is out. True where it went."""
+    reads the card again. A SKU a person chose stays. The mark `join` does not say that nobody chose
+    it, since a join has written over the mark of an answer, so the history is asked too, through
+    `lines_of` (`_box_lines`), wherever the card has stood. So does the SKU of a copy that may
+    be out at TCGplayer, which Correct Answer moves and releases. Copies of one SKU are
+    interchangeable (D7), so the SKU goes while the other copies on hand cover every one that is out.
+
+    A closed question goes with the product, unless the card is stood down (D37): the answer was
+    about the claim that has just changed. True where the product went."""
     card = snapshot.inventory.cards.get(key)
     if card is None or card.bound_by != "join" or not card.sku or not master.is_on_hand(card):
         return False
     if not set(changed) & set(JOIN_CLAIM_FIELDS):
+        return False
+    chosen = newest_human_sku(lines_of(key), key, card.captured_at, CHOICES_AND_TAKE_BACKS, events_at=lines_of)
+    if chosen == str(card.sku):
         return False
     listing = snapshot.inventory.listings.get(card.sku)
     out = run_resolve._out_for(
@@ -4162,7 +4180,37 @@ def _unbind_join_match(snapshot, key: str, changed) -> bool:
         return False
     snapshot.inventory.keep_identity_as_read(key)
     snapshot.inventory.unbind_sku(key, skus=snapshot.skus, sku=None, bound_by=None)
+    if snapshot.review.closed(key) and key not in snapshot.stood_down():
+        gone = [queue.name for queue in (snapshot.review, snapshot.parked) if queue.withdraw(key)]
+        # The answer is taken back: the reversal readers stop at this line.
+        _history(snapshot.inventory, UNANSWERED, key, queues=", ".join(gone))
     return True
+
+
+def _join_again_said(snapshot, unbound: Sequence[str]) -> Dict[str, str]:
+    """`{position: run}` of the cards a claim correction's receipt counts: every card that waits for Join
+    Again in a run this correction took one from, so the receipt says the number that run's row says."""
+    cards, columns = snapshot.inventory.cards, pipeline_routes.JOIN_AGAIN_COLUMNS
+    added = pipeline_routes.join_again_waits(snapshot, cards.select_in(columns, "key", unbound))
+    if not added:
+        return {}
+    return pipeline_routes.join_again_waits(snapshot, cards.select_in(columns, "run", set(added.values())))
+
+
+def _join_again_runs(waiting: Mapping[str, int]) -> List[dict]:
+    """The runs that hold cards waiting for a join, made last first, as the list of runs orders them.
+    `created_at` is None where a run's manifest will not read: the correction has landed, so nothing here
+    may refuse it."""
+    rows: List[dict] = []
+    for run, cards in waiting.items():
+        try:
+            manifest = files.read_json(files.runs_dir() / run / run_files.MANIFEST)
+        except (files.StoreError, OSError, ValueError):
+            manifest = None
+        made = manifest.get("created_at") if isinstance(manifest, dict) else None
+        rows.append({"run": run, "created_at": made, "cards": cards})
+    rows.sort(key=lambda row: run_files.made_order(row["run"], row["created_at"]), reverse=True)
+    return rows
 
 
 def do_put_card(box: int, index: int, payload: dict) -> dict:
@@ -4324,15 +4372,18 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         unbound = False
         if changed:
             _history(snapshot.inventory, CORRECTED, key, changed=changed)
-            unbound = _unbind_join_match(snapshot, key, changed)
+            unbound = _unbind_join_match(snapshot, key, changed, _box_lines(snapshot))
 
         body = _card_summary(snapshot.inventory, card, created=False)
+        waits = _join_again_said(snapshot, [key] if unbound else [])
+        body["join_again"] = len(waits)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
         body["unbound"] = int(unbound)
         filed = [key] if card.sku else []
 
     if changed:
         _requeue_free_read([key], filed)
+    body["join_again_runs"] = _join_again_runs(Counter(waits.values()))
     return body
 
 
@@ -4557,10 +4608,13 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
                 )
                 sidecars += 1
 
-        unbound = 0
+        unbound: List[str] = []
+        lines_of = _box_lines(snapshot)
         for _at, key, changed in applied:
             _history(inventory, CORRECTED, key, changed=changed, bulk=len(applied))
-            unbound += _unbind_join_match(snapshot, key, changed)
+            if _unbind_join_match(snapshot, key, changed, lines_of):
+                unbound.append(key)
+        waits = _join_again_said(snapshot, unbound)
         filed = [key for _at, key, _changed in applied if inventory.cards[key].sku]
 
     _requeue_free_read([key for _at, key, _changed in applied], filed)
@@ -4578,8 +4632,9 @@ def do_put_box_claims(box: int, payload: dict) -> dict:
             {"index": at, "state": state} for at, state in skipped[:8]
         ],
         "sidecars_rewritten": sidecars,
-        # How many cards the claim took off their listing.
-        "unbound": unbound,
+        # Cards that wait for Join Again in the runs this correction took a card from, and those runs.
+        "join_again": len(waits),
+        "join_again_runs": _join_again_runs(Counter(waits.values())),
     }
 
 
@@ -5736,20 +5791,20 @@ def _refuse_being_read(snapshot, keys: Sequence[str], subject: str, then: str, n
     held = snapshot.submissions.overlap(keys)
     if not held:
         return
-    # Runs draws no Release control while a claim's process is alive, so the way out names it only after.
+    # Runs draws no Unlock control while a claim's process is alive, so the way out names it only after.
     live = [sub for sub, _ in held if submission_store.holder_alive(sub)]
     runs_named = ", ".join(sub.run or sub.receipt for sub in live or [sub for sub, _ in held])
     if live:
         why = f"{subject} is being read by a paid run ({runs_named}). {then} after that reading lands."
     else:
-        claim = "claim" if len(held) == 1 else "claims"
-        # A release opens the card to another paid read, so the console is looked at first where
+        them = "it" if sum(len(shared) for _, shared in held) == 1 else "them"
+        # An unlock opens the card to another paid read, so the console is looked at first where
         # this one may be billed.
         billed = any(not pipeline_routes._nothing_bought(sub) for sub, _ in held)
         console = "That read may be billed, so look in the Anthropic console first. " if billed else ""
         why = (
-            f"{subject} is held by a paid run ({runs_named}) whose read stopped before it finished. "
-            f"{console}To go on, release the {claim} on Runs, then {then[0].lower()}{then[1:]}."
+            f"{subject} is locked by a paid run ({runs_named}) whose read stopped before it finished. "
+            f"{console}To go on, unlock {them} on Runs, then {then[0].lower()}{then[1:]}."
         )
     raise BadRequest(HTTPStatus.CONFLICT, "card_being_read", f"{why} Nothing was {nothing}.")
 
@@ -8944,23 +8999,40 @@ def _game_lookup(card) -> Tuple[str, dict]:
     return catalog_game, games.get(catalog_game)
 
 
+def _run_day_said(run: Optional[str]) -> Optional[str]:
+    """`Dec 14`: the US Central day of the run's own stamp, the day Past Runs says of it
+    (`app/src/RunsStage.tsx` `runDay`). None where no stamp reads: Past Runs then says the day in the name."""
+    made = clock.parse(pipeline_routes._manifest(files.runs_dir() / run).get("created_at")) if run else None
+    if made is None:
+        return None
+    day = clock.central_day(made)
+    return f"{day:%b} {day.day}"
+
+
 #: A SKU the `skus` table does not hold, in words a person can act on. No number: the code line names the card.
 #: The remedy names Review, because Inventory says this sentence too and has no Past Runs of its own. It names the
-#: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's date and not
-#: its name, so the date is what to pick by. It names the Match step, because the button is inside it and a matched
+#: card's own run, because a run's fetch may ask only for the sets of its cards. Past Runs shows a run's day and not
+#: its name, so the day is what to pick by. It names the Match step, because the button is inside it and a matched
 #: run keeps it shut.
-def _sku_unknown_remedy(cards: int = 1) -> str:
+def _sku_unknown_remedy(cards: int = 1, runs: Sequence[Optional[str]] = ()) -> str:
     whose, holder = ("the card's", "The card's") if cards == 1 else ("each card's", "Each card's")
-    return (
-        f"On Review, open Past Runs, pick the run with the date in {whose} run name, open Match, press Fetch from "
-        f"TCGplayer, then try again. {holder} Details on Inventory name its run."
-    )
+    days = [_run_day_said(run) for run in runs]
+    if days and all(days):
+        *first, last = dict.fromkeys(days)
+        pick = f"pick {whose} run of {', '.join(first) + ' or ' if first else ''}{last}"
+        where = ""
+    else:
+        pick = f"pick the run with the date in {whose} run name"
+        # The name is said only here: an older run's name can hold another day than Past Runs does.
+        where = f" {holder} Details on Inventory name its run."
+    return f"On Review, open Past Runs, {pick}, open Match, press Fetch from TCGplayer, then try again.{where}"
 
 
-SKU_UNKNOWN_SENTENCE = f"That listing is in no export on this Mac. Nothing was written. {_sku_unknown_remedy()}"
+def _sku_unknown_sentence(run: Optional[str] = None) -> str:
+    return f"That listing is in no export on this Mac. Nothing was written. {_sku_unknown_remedy(1, (run,))}"
 
 
-def _row_for_bind(snapshot, sku: str) -> "SkuRow":  # noqa: F821 - store.skus.SkuRow, duck-typed
+def _row_for_bind(snapshot, sku: str, run: Optional[str]) -> "SkuRow":  # noqa: F821 - store.skus.SkuRow, duck-typed
     """The `skus` table's own row for `sku`, or the refusal identity-follows-sku.md §3.2's
     review round names for a SKU the table does not (yet) hold.
 
@@ -8981,7 +9053,7 @@ def _row_for_bind(snapshot, sku: str) -> "SkuRow":  # noqa: F821 - store.skus.Sk
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "sku_unknown",
-            SKU_UNKNOWN_SENTENCE,
+            _sku_unknown_sentence(run),
         )
     return row
 
@@ -9131,10 +9203,11 @@ def _bind_identity(
             read_disputes=read_disputes, event=event,
         )
     except master.SkuUnknown as exc:
+        held = snapshot.inventory.cards.get(key)
         raise BadRequest(
             HTTPStatus.CONFLICT,
             "sku_unknown",
-            SKU_UNKNOWN_SENTENCE,
+            _sku_unknown_sentence(None if held is None else held.run),
         ) from exc
     except master.GameMismatch as exc:
         raise BadRequest(HTTPStatus.CONFLICT, "game_mismatch", str(exc)) from exc
@@ -9660,7 +9733,7 @@ def do_review_answer(box: int, index: int, payload: dict) -> dict:
         catalog_game, game_entry = _game_lookup(card)
         number_strategy = game_entry["join_key"]
         expected_product_line = game_entry.get("product_line")
-        row = _row_for_bind(snapshot, sku)
+        row = _row_for_bind(snapshot, sku, card.run)
         disputes = _disputes_for_row(card, row)
 
         # §8.1: A `listing_disputed` ENTRY IS NOT AN ORDINARY D4 ANSWER. The card already
@@ -10830,7 +10903,7 @@ def do_confirm_identity(box: int, index: int, payload: dict) -> dict:
         catalog_game, game_entry = _game_lookup(card)
         number_strategy = game_entry["join_key"]
         expected_product_line = game_entry.get("product_line")
-        row = _row_for_bind(snapshot, sku)
+        row = _row_for_bind(snapshot, sku, card.run)
         disputes = _disputes_for_row(card, row)
 
         # D28, review round: the FULL snapshot, read before the bind touches anything, so
@@ -11188,7 +11261,7 @@ def do_review_group_answer(payload: dict) -> dict:
                 # THE `skus` TABLE — checked here, in PHASE ONE, so a missing one is one
                 # more per-position failure `group_entry_refused` reports by name, and
                 # never a partial write PHASE TWO would otherwise have to roll back.
-                row = _row_for_bind(snapshot, sku)
+                row = _row_for_bind(snapshot, sku, card.run)
                 # A sent copy still live refuses here, before any member is written. A
                 # `listing_disputed` member is refused below, by name.
                 if governing.reason != routing.LISTING_DISPUTED:
@@ -11239,6 +11312,7 @@ def do_review_group_answer(payload: dict) -> dict:
             absent: Dict[int, int] = {}
             # A listing in no export is said once for all its cards: a reload does not bring it.
             unlisted: List[str] = []
+            unlisted_runs: List[Optional[str]] = []
             for key, exc in refused:
                 box, index = positions[key]
                 if box not in views:
@@ -11250,6 +11324,7 @@ def do_review_group_answer(payload: dict) -> dict:
                 if exc.code == "sku_unknown":
                     # With its box: a group can span boxes, and this sentence stands apart from the others.
                     unlisted.append(join.said_place(snapshot.inventory, box, index))
+                    unlisted_runs.append(snapshot.inventory.cards[key].run)
                     continue
                 # A refusal that already names the card's place is said once, as it stands.
                 placed = join.said_place(snapshot.inventory, box, index) in str(exc)
@@ -11269,7 +11344,7 @@ def do_review_group_answer(payload: dict) -> dict:
                 noun = "The listing" if len(unlisted) == 1 else "The listings"
                 verb = "is" if len(unlisted) == 1 else "are"
                 said.append(
-                    f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {_sku_unknown_remedy(len(unlisted))}"
+                    f"{noun} for {'; '.join(unlisted)} {verb} in no export on this Mac. {_sku_unknown_remedy(len(unlisted), unlisted_runs)}"
                 )
             raise BadRequest(HTTPStatus.CONFLICT, "group_entry_refused", " ".join(said), data={"stale": bool(named_parts)})
 

@@ -18,7 +18,7 @@ from unittest import mock
 from harness.tests import Checks
 from cli import resolve
 from pipeline import join, setnames
-from server import capture_server
+from server import capture_server, pipeline_routes
 from store import db, files, master
 from store.session import Store
 from harness.tests.t7.common import (
@@ -28,6 +28,7 @@ from harness.tests.t7.common import (
     answers,
     back_of,
     cid_at,
+    entry as queued_entry,
     QuietHandler,
     _spawn_server,
     capture_payload,
@@ -1637,6 +1638,103 @@ def check_box_claims(checks: Checks) -> None:
             after.cards["6/2"].state == master.IDENTIFIED
             and after.cards["6/4"].state == master.SOLD,
             "no card moved state — this route corrects claims and nothing else",
+        )
+
+    # A CLAIM A JOIN READS TAKES THE LISTING OFF A JOINED CARD, and the answer counts those cards.
+    with isolated_home():
+        for _ in range(3):
+            capture_server.do_capture(capture_payload(7, game="pokemon"))
+        with Store().write() as snapshot:
+            for key, sku in (("7/1", "900001"), ("7/2", "900002")):
+                snapshot.inventory.cards[key].sku = sku
+                snapshot.inventory.cards[key].bound_by = "join"
+            # Card 3 loses no listing, so its run is not one that waits.
+            for key, run in (("7/1", "run-one"), ("7/2", "run-two"), ("7/3", "run-three")):
+                snapshot.inventory.cards[key].run = run
+                snapshot.inventory.cards[key].state = master.IDENTIFIED
+                snapshot.inventory.cards[key].identity_source = master.IDENTITY_READ
+        # Join Again is the next press of a run that was matched once.
+        for run in ("run-one", "run-two", "run-three"):
+            folder = files.runs_dir() / run
+            folder.mkdir(parents=True)
+            (folder / "manifest.json").write_text(json.dumps({"joined": True}))
+        body = capture_server.do_put_box_claims(
+            7, {"indices": [1, 3], "set_hint": "sv9", "cid": [cid_at(7, 1), cid_at(7, 3)]}
+        )
+        checks.equal(Store().read().inventory.cards["7/1"].sku, None, "a box claim takes the joined listing off (control)")
+        checks.equal(body.get("join_again"), 1, "and the box receipt counts the one card that waits for Join Again")
+        checks.equal(
+            body.get("join_again_runs"),
+            [{"run": "run-one", "created_at": None, "cards": 1}],
+            "and names the run that holds it, and no other",
+        )
+        body = capture_server.do_put_card(7, 2, {"set_hint": "sv9", "cid": cid_at(7, 2)})
+        checks.equal(Store().read().inventory.cards["7/2"].sku, None, "a card correction takes it off too (control)")
+        checks.equal(body.get("join_again"), 1, "and the card's own answer counts it")
+        checks.equal(body.get("join_again_runs"), [{"run": "run-two", "created_at": None, "cards": 1}], "and names its run")
+
+        # Two runs made on one day: listed made last first, by stamp and not by name, each with its waiting cards.
+        early, late = "2026-09-12-box7-02", "2026-09-12-box7-01"
+        stamps = {early: "2026-09-12T09:00:00+00:00", late: "2026-09-12T15:00:00+00:00"}
+        for run, stamp in stamps.items():
+            folder = files.runs_dir() / run
+            folder.mkdir(parents=True)
+            (folder / "manifest.json").write_text(json.dumps({"created_at": stamp, "joined": True}))
+        with Store().write() as snapshot:
+            for key, sku, run in (("7/1", "900001", late), ("7/2", "900002", early), ("7/3", "900003", late)):
+                snapshot.inventory.cards[key].sku = sku
+                snapshot.inventory.cards[key].bound_by = "join"
+                snapshot.inventory.cards[key].run = run
+                snapshot.inventory.cards[key].state = master.IDENTIFIED
+                snapshot.inventory.cards[key].identity_source = master.IDENTITY_READ
+
+        def rows_wait() -> list:
+            names = pipeline_routes._box_names()
+            return [pipeline_routes._summary(files.runs_dir() / run, names).get("join_again") for run in (late, early)]
+
+        checks.equal(rows_wait(), [0, 0], "a card that still has its product does not wait on its run's row (control)")
+        body = capture_server.do_put_box_claims(
+            7, {"indices": [1, 2, 3], "set_hint": "sv8", "cid": [cid_at(7, 1), cid_at(7, 2), cid_at(7, 3)]}
+        )
+        checks.equal(
+            body.get("join_again_runs"),
+            [{"run": late, "created_at": stamps[late], "cards": 2}, {"run": early, "created_at": stamps[early], "cards": 1}],
+            "two runs are listed made last first, each with its waiting cards",
+        )
+        checks.equal(rows_wait(), [2, 1], "each run's row counts its own cards that wait for Join Again")
+        with Store().write() as snapshot:
+            snapshot.review.upsert(queued_entry(7, 1, photo="one.jpg"))
+            snapshot.parked.upsert(queued_entry(7, 2, photo="two.jpg"))
+            snapshot.review.upsert(queued_entry(7, 3, photo="three.jpg", cleared_by_human=True))
+        checks.equal(rows_wait(), [1, 0], "a card with an open question in either queue is not counted, an answered one is")
+
+        # A CARD THAT JOIN AGAIN WOULD NOT TAKE UP IS NOT COUNTED, on the receipt as on the row: a stood-down card,
+        # and a card of a run that was never matched.
+        with Store().write() as snapshot:
+            for queue in (snapshot.review, snapshot.parked):
+                queue.entries.clear()
+            for key, sku in (("7/1", "900001"), ("7/2", "900002"), ("7/3", "900003")):
+                snapshot.inventory.cards[key].sku = sku
+                snapshot.inventory.cards[key].bound_by = "join"
+            snapshot.review.upsert(queued_entry(7, 1, photo="one.jpg"))
+        (files.runs_dir() / early / "manifest.json").write_text(json.dumps({"created_at": stamps[early]}))
+        capture_server.do_review_stand_down(7, 1, {"reason": "not_listing", "cid": cid_at(7, 1)})
+        body = capture_server.do_put_box_claims(
+            7, {"indices": [1, 2, 3], "set_hint": "sv7", "cid": [cid_at(7, 1), cid_at(7, 2), cid_at(7, 3)]}
+        )
+        checks.equal(
+            [Store().read().inventory.cards[f"7/{i}"].sku for i in (1, 2, 3)], [None, None, None],
+            "all three cards lose their listing (control)",
+        )
+        checks.equal(
+            (rows_wait(), body.get("join_again"), body.get("join_again_runs")),
+            ([1, 0], 1, [{"run": late, "created_at": stamps[late], "cards": 1}]),
+            "a stood-down card and a card of a run never matched count 0, and the receipt says each row's number",
+        )
+        capture_server.do_review_stand_down(7, 1, {"undo": True, "cid": cid_at(7, 1)})
+        checks.equal(
+            (Store().read().review.entries["7/1"].cleared_by_human, rows_wait()), (False, [1, 0]),
+            "brought back, its question is open again, so it waits for an answer and not for Join Again",
         )
 
     # --- `indices`: the owner's mass-select, 2026-08-23 ------------------------------------
