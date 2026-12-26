@@ -4553,7 +4553,7 @@ export function Pricing() {
   const result = pressResult !== null && pressResult.stamp === stamp ? pressResult : null
   /* A PRESS THAT WROTE AND SENT NOTHING names every card of this read that another writer changed, not only the cards it
      carried, and no card the next press now carries is still called refused. */
-  const drawn = ((): PressResult | null => {
+  const drawnResult = ((): PressResult | null => {
     if (result === null || result.wrote || result.took !== null || result.settled === true) return result
     const changed = changedCards(result.stamp)
     const listed = new Set(changed.map((card) => card.sku))
@@ -4561,7 +4561,7 @@ export function Pricing() {
     const stands = result.rows.filter((row) => !listed.has(row.sku) && !(LASTING_REASONS.has(row.why) && carried.has(row.sku)))
     return { ...result, rows: [...stands, ...changed] }
   })()
-  const moved = drawn?.rows.some((row) => row.why === 'live_moved') === true
+  const moved = drawnResult?.rows.some((row) => row.why === 'live_moved') === true
   /* A SENT PRESS GIVES WAY to this read's check once the check has news: it names the rest the press promised, a price
      that did not change, or an upload that may still wait. A check that found every price live leaves the press's result. */
   const checkNews =
@@ -4614,8 +4614,8 @@ export function Pricing() {
         busy={push !== 'idle'}
         disabled={tableLanding}
       />
-    ) : drawn !== null && !checkNews ? (
-      <PressResultLine result={drawn} floor={cut} next={going} busy={liveBusy} onReadAgain={readAgain} />
+    ) : drawnResult !== null && !checkNews ? (
+      <PressResultLine result={drawnResult} floor={cut} next={going} busy={liveBusy} onReadAgain={readAgain} />
     ) : pressTrouble !== null ? (
       <Notice
         tone="warn"
