@@ -3645,8 +3645,8 @@ function CardOps({
           result.shifted === 0
             ? 'It was the last card in its box, so no number changed.'
             : oneSection
-              ? `${result.shifted} ${result.shifted === 1 ? 'card behind it takes' : 'cards behind it take'} the number before.`
-              : 'Any card behind it in its section takes the number before. Other sections keep their card numbers.',
+              ? `${result.shifted} ${result.shifted === 1 ? 'card behind it moves' : 'cards behind it move'} down one place.`
+              : 'Any card behind it in its section moves down one place. Other sections keep their card numbers.',
         ttlMs: 12000,
       })
       setOpen(null)
