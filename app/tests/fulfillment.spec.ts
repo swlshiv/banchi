@@ -1,7 +1,7 @@
 // Protects: Every row of the Fulfillment constraints table in DESIGN.md holds on the Fulfiller's screen, measured from the rendered page.
 // Governs: D5, D10, D13, D93, D115, D136, D212, D218
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { sealEveryTest, settleAnimations, expectSizedPhoto, expectWholePhoto, expectWidePhoto } from './shell'
+import { sealEveryTest, sealPage, expectSealed, settleAnimations,expectSizedPhoto, expectWholePhoto, expectWidePhoto } from './shell'
 import { settleFonts } from './fontsReady'
 import { settleMotion } from './motionSettled'
 import { setViewport } from './phoneSwitch'
@@ -856,13 +856,13 @@ const MULTI_PLAN = {
   counts: { stops: 1, boxes: 1, copies: 2, sections_considered: 1, sections_candidate: 1, exact: true, solve_ms: 1 },
 }
 
-async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<Store> {
-  const states: Store = {}
+/** `states` is a store another tab of the case already reads, and is kept as it stands. */
+async function stubServer(page: Page, wire: Wire[], mood: Mood = {}, states: Store = {}): Promise<Store> {
   for (const [key, card] of Object.entries(CARDS)) {
     // `sold` is what empties the list, not `captured`. Under D7 as amended a captured card is
     // sellable — it is a real card at a real position — so the old spelling of "empty" now
     // fills the screen instead of clearing it.
-    states[key] = mood.empty === true ? 'sold' : card.state
+    states[key] ??= mood.empty === true ? 'sold' : card.state
   }
 
   // The sold route first: nothing else may answer it, and a stub that quietly 404s would make
@@ -6838,41 +6838,97 @@ test('control: a sale undone before a reload does not come back', async ({ page 
   await expect(view(page).getByRole('button', { name: /^Undo/ })).toHaveCount(0)
 })
 
-test('a card taken in hand from its own page is still in hand after a reload', async ({ page }) => {
-  const wire: Wire[] = []
-  await openList(page, wire, OWING)
-  await openCard(page, 'Charizard ex')
-  await page.getByRole('button', { name: 'Pull' }).click()
-  await expect(view(page)).toContainText('Pulled.')
+/* ------------------------------------------------- a card in hand is not lost, however the screen comes back */
 
-  await reloadScreen(page)
-  await expect(view(page), 'the reload lost the card in hand').toContainText('Pulled.')
-  await expect(view(page).getByRole('heading', { name: 'Charizard ex' })).toBeVisible()
-  expect(wire, 'a reload sent a write').toHaveLength(0)
-  await expectSoldThroughOrder(view(page), wire)
-})
+/* He reloads the page, or closes the tab (or the browser, or the iPad) and opens the screen again. A closed tab takes
+ * the tab's own storage with it. */
+const RETURNS = ['a reload', 'the tab was closed'] as const
+type Return = (typeof RETURNS)[number]
 
-test('a copy taken in hand on Cards to Pull is still in hand after a reload', async ({ page }) => {
-  // Short enough that the whole sale cell starts below the fold.
-  await setViewport(page, { width: 820, height: 320 })
-  const wire: Wire[] = []
-  await openList(page, wire, OWING)
-  const copy = copyCard(page, ASKED_FOR)
-  await copy.getByRole('button', { name: 'Pull' }).click()
-  await expect(copy).toContainText('Pulled.')
+/** A tab of the same device, sealed and sized like `from`, with nothing loaded yet. */
+async function newTab(from: Page): Promise<Page> {
+  const tab = await from.context().newPage()
+  await sealPage(tab)
+  const size = from.viewportSize()
+  if (size !== null) await setViewport(tab, size)
+  return tab
+}
 
-  // Leave from the top, so the browser's own scroll restore has nothing to bring back.
-  await page.evaluate(() => window.scrollTo(0, 0))
-  await reloadScreen(page)
-  await expect(copy, 'the reload lost the copy in hand').toContainText('Pulled.')
-  const sell = copy.getByRole('button', { name: 'Mark it sold' })
-  await expect(sell, 'the copy in hand is not brought into view').toBeInViewport()
-  await page.evaluate(() => window.scrollTo(0, 0))
-  const below = await copy.locator('[data-cell]').evaluate((cell) => cell.getBoundingClientRect().top - window.innerHeight)
-  expect(below, 'the fixture no longer puts the whole cell below the fold').toBeGreaterThanOrEqual(0)
-  expect(wire, 'a reload sent a write').toHaveLength(0)
-  await expectSoldThroughOrder(copy, wire)
-})
+/** The screen in a further tab, on the store the first tab reads. */
+async function openTab(from: Page, wire: Wire[], mood: Mood, states: Store): Promise<Page> {
+  const tab = await newTab(from)
+  await stubServer(tab, wire, mood, states)
+  await tab.goto(VIEW_ROUTE)
+  await settleFonts(tab)
+  await expect(view(tab).locator('.ff-box-head, .ff-card, .card-locations-copy').first()).toBeVisible()
+  await settleLayout(tab)
+  return tab
+}
+
+/** The seal read on a further tab, then the app torn down while the seal still stands, as `sealEveryTest` does. */
+async function doneWith(tab: Page): Promise<void> {
+  await expectSealed(tab)
+  await tab.goto('about:blank')
+}
+
+/** The screen again. The case's own `page` is never the tab that closes, because the seal reads it after the case. */
+async function returnTo(tab: Page, back: Return, wire: Wire[], mood: Mood, states: Store): Promise<Page> {
+  if (back === 'a reload') {
+    await reloadScreen(tab)
+    return tab
+  }
+  await expectSealed(tab)
+  const context = tab.context()
+  const size = tab.viewportSize()
+  await tab.close()
+  const blank = context.pages()[0]!
+  if (size !== null) await setViewport(blank, size)
+  return openTab(blank, wire, mood, states)
+}
+
+for (const back of RETURNS) {
+  test(`a card taken in hand from its own page is still in hand after ${back}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const first = await newTab(page)
+    const states = await openList(first, wire, OWING)
+    await openCard(first, 'Charizard ex')
+    await first.getByRole('button', { name: 'Pull' }).click()
+    await expect(view(first)).toContainText('Pulled.')
+
+    const tab = await returnTo(first, back, wire, OWING, states)
+    await expect(view(tab), 'the card in hand was lost').toContainText('Pulled.')
+    await expect(view(tab).getByRole('heading', { name: 'Charizard ex' })).toBeVisible()
+    expect(wire, 'coming back sent a write').toHaveLength(0)
+    await expectSoldThroughOrder(view(tab), wire)
+    await doneWith(tab)
+  })
+
+  test(`a copy taken in hand on Cards to Pull is still in hand after ${back}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const first = await newTab(page)
+    // Short enough that the whole sale cell starts below the fold.
+    await setViewport(first, { width: 820, height: 320 })
+    const states = await openList(first, wire, OWING)
+    await copyCard(first, ASKED_FOR).getByRole('button', { name: 'Pull' }).click()
+    await expect(copyCard(first, ASKED_FOR)).toContainText('Pulled.')
+
+    // Leave from the top, so the browser's own scroll restore has nothing to bring back.
+    await first.evaluate(() => window.scrollTo(0, 0))
+    const tab = await returnTo(first, back, wire, OWING, states)
+    const copy = copyCard(tab, ASKED_FOR)
+    await expect(copy, 'the copy in hand was lost').toContainText('Pulled.')
+    const sell = copy.getByRole('button', { name: 'Mark it sold' })
+    await expect(sell, 'the copy in hand is not brought into view').toBeInViewport()
+    await tab.evaluate(() => window.scrollTo(0, 0))
+    const below = await copy.locator('[data-cell]').evaluate((cell) => cell.getBoundingClientRect().top - window.innerHeight)
+    expect(below, 'the fixture no longer puts the whole cell below the fold').toBeGreaterThanOrEqual(0)
+    expect(wire, 'coming back sent a write').toHaveLength(0)
+    const kept = await tab.evaluate(() => JSON.stringify(window.localStorage))
+    expect(kept, "the buyer's name is in the device's lasting store").not.toContain(ORDER_BUYER)
+    await expectSoldThroughOrder(copy, wire)
+    await doneWith(tab)
+  })
+}
 
 test('after a reload, the Mark it sold of the copy in hand does not stay under the receipt sheet', async ({ page }) => {
   await setViewport(page, { width: 820, height: 2000 })
@@ -6940,42 +6996,117 @@ test('a wider photo that fails leaves the picture of a searched copy on screen',
   await expectPictureKept(page, mood, photo)
 })
 
-test('a copy taken in hand from a search result is still in hand after a reload', async ({ page }) => {
-  const wire: Wire[] = []
-  // No order asks for Pidgeot, so nothing but the reload's own memory can bring it back.
-  await openSearch(page, 'Pidgeot', 1, wire, OWING)
-  const copy = copyCard(page, 'Box 3, Section 2, Card 1')
-  await copy.getByRole('button', { name: 'Pull' }).click()
-  await expect(copy).toContainText('Pulled.')
+for (const back of RETURNS) {
+  test(`a copy taken in hand from a search result is still in hand after ${back}`, async ({ page }) => {
+    const wire: Wire[] = []
+    const first = await newTab(page)
+    // No order asks for Pidgeot, so nothing but the screen's own memory can bring it back.
+    const states = await openSearch(first, 'Pidgeot', 1, wire, OWING)
+    const copy = copyCard(first, 'Box 3, Section 2, Card 1')
+    await copy.getByRole('button', { name: 'Pull' }).click()
+    await expect(copy).toContainText('Pulled.')
 
-  await reloadScreen(page)
-  await expect(view(page), 'the reload lost the copy in hand').toContainText('Pulled.')
-  await expect(view(page)).toContainText('Pidgeot ex')
-  expect(wire, 'a reload sent a write').toHaveLength(0)
-  await view(page).getByRole('button', { name: 'Mark it sold' }).click()
-  await expect.poll(() => wire.length, 'the sale reaches the server').toBe(1)
-  expect(wire[0]!.url).toContain('/inventory/3/26/sold')
-})
+    const tab = await returnTo(first, back, wire, OWING, states)
+    await expect(view(tab), 'the copy in hand was lost').toContainText('Pulled.')
+    await expect(view(tab)).toContainText('Pidgeot ex')
+    expect(wire, 'coming back sent a write').toHaveLength(0)
+    await view(tab).getByRole('button', { name: 'Mark it sold' }).click()
+    await expect.poll(() => wire.length, 'the sale reaches the server').toBe(1)
+    expect(wire[0]!.url).toContain('/inventory/3/26/sold')
+    await doneWith(tab)
+  })
 
-test('control: a card he backed out of is not in hand after a reload', async ({ page }) => {
-  await openList(page)
-  await openCard(page, 'Iono')
-  await page.getByRole('button', { name: 'Pull' }).click()
-  await page.getByRole('button', { name: 'Back to the cards' }).click()
-  await reloadScreen(page)
-  await expect(view(page)).not.toContainText('Pulled.')
-  await expect(view(page).getByRole('button', { name: 'Mark it sold' })).toHaveCount(0)
-})
+  test(`control: a card he backed out of is not in hand after ${back}`, async ({ page }) => {
+    const first = await newTab(page)
+    const states = await openList(first)
+    await openCard(first, 'Iono')
+    await first.getByRole('button', { name: 'Pull' }).click()
+    await first.getByRole('button', { name: 'Back to the cards' }).click()
+    const tab = await returnTo(first, back, [], {}, states)
+    await expect(view(tab)).not.toContainText('Pulled.')
+    await expect(view(tab).getByRole('button', { name: 'Mark it sold' })).toHaveCount(0)
+    await doneWith(tab)
+  })
+}
 
-test('control: a card in hand that was sold elsewhere before the reload offers no sale', async ({ page }) => {
-  const states = await openList(page)
-  await openCard(page, 'Iono')
-  await page.getByRole('button', { name: 'Pull' }).click()
-  await expect(view(page)).toContainText('Pulled.')
-  states['1/3'] = 'sold'
-  await reloadScreen(page)
-  await expect(view(page).getByRole('button', { name: 'Mark it sold' })).toHaveCount(0)
-})
+/* A card that left the store while it was in his hand leaves the hand, and he is told which card: it is in his hand,
+ * and somebody has to put it somewhere. */
+for (const { gone, back } of [
+  { gone: 'sold', back: 'a reload' },
+  { gone: 'sold', back: 'the tab was closed' },
+  { gone: 'moved', back: 'the tab was closed' },
+  { gone: 'retired', back: 'the tab was closed' },
+] as const) {
+  test(`a card in hand that was ${gone} elsewhere before ${back} offers no sale, and says so`, async ({ page }) => {
+    const wire: Wire[] = []
+    const first = await newTab(page)
+    const states = await openList(first, wire)
+    await openCard(first, 'Iono')
+    await first.getByRole('button', { name: 'Pull' }).click()
+    await expect(view(first)).toContainText('Pulled.')
+    states['1/3'] = gone
+
+    const tab = await returnTo(first, back, wire, {}, states)
+    await expect(view(tab).getByRole('button', { name: 'Mark it sold' })).toHaveCount(0)
+    await expect(view(tab), 'the card that left his hand is not named').toContainText('Iono')
+    await expect(view(tab), 'nothing says why the card left his hand').toContainText(/\b(sold|moved|retired|no longer)\b/i)
+    await expect(view(tab), 'the words say he sold it').not.toContainText('Marked sold.')
+    await expect(view(tab).getByRole('button', { name: /^Undo/ }), 'an Undo for a sale that was not his').toHaveCount(0)
+    expect(wire, 'coming back sent a write').toHaveLength(0)
+    await doneWith(tab)
+  })
+}
+
+/* A hand from an earlier day says when the card was pulled, so that he can put it back. */
+for (const back of RETURNS) {
+  test(`a card in hand since yesterday says when it was pulled, after ${back}`, async ({ page }) => {
+    const wire: Wire[] = []
+    await page.clock.setFixedTime(new Date('2026-12-25T14:03:00-06:00'))
+    const first = await newTab(page)
+    const states = await openList(first, wire)
+    await openCard(first, 'Iono')
+    await first.getByRole('button', { name: 'Pull' }).click()
+    await expect(view(first)).toContainText('Pulled.')
+
+    await page.clock.setFixedTime(new Date('2026-12-26T09:00:00-06:00'))
+    const tab = await returnTo(first, back, wire, {}, states)
+    await expect(view(tab).getByRole('button', { name: 'Mark it sold' }), 'the card in hand was lost').toBeVisible()
+    await expect(view(tab), 'the day of the pull is not said').toContainText('Dec 25')
+    await expect(view(tab), 'the time of the pull is not said').toContainText(/\b(14|2):03\b/)
+    await doneWith(tab)
+  })
+}
+
+/* Two tabs of one device share the one hand. */
+for (const second of ['opened after the pull', 'already open'] as const) {
+  test(`a second tab ${second} shows the card in hand, and its sale in one tab clears it in the other`, async ({ page }) => {
+    const wire: Wire[] = []
+    const mood: Mood = { ...OWING }
+    // The sale closes the order, so the plan read after it wants no copy.
+    mood.pull = () => {
+      mood.orders = NO_ORDERS
+      mood.plan = EMPTY_PLAN
+      return null
+    }
+    const states = await openList(page, wire, mood)
+    const early = second === 'already open' ? await openTab(page, wire, mood, states) : null
+    await copyCard(page, ASKED_FOR).getByRole('button', { name: 'Pull' }).click()
+    await expect(copyCard(page, ASKED_FOR)).toContainText('Pulled.')
+    const other = early ?? (await openTab(page, wire, mood, states))
+
+    const there = copyCard(other, ASKED_FOR)
+    await expect(there, 'the second tab does not show the card in hand').toContainText('Pulled.')
+    await expect(there.getByRole('button', { name: 'Mark it sold' })).toBeVisible()
+    await expect(there.getByRole('button', { name: 'Pull' }), 'the second tab offers a second pull').toHaveCount(0)
+
+    await copyCard(page, ASKED_FOR).getByRole('button', { name: 'Mark it sold' }).click()
+    await expect.poll(() => wire.length, 'the sale reaches the server').toBe(1)
+    await expect(view(other).getByRole('button', { name: 'Mark it sold' }), 'the sold card is still in hand in the other tab').toHaveCount(0)
+    await expect(there.getByRole('button', { name: 'Pull' }), 'the other tab offers to pull the sold card again').toHaveCount(0)
+    expect(wire, 'one card was sold twice').toHaveLength(1)
+    await doneWith(other)
+  })
+}
 
 /* ------------------------------------------------------------- a failed sale is said, wherever he has gone */
 
