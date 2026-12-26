@@ -115,6 +115,8 @@ class Snapshot:
     # TCGCSV's current Riftbound prices, one row per source update (`store/dailyprices.py`). Bound like
     # `archive`, so a pass commits a group's rows and its mark in one `Store.write()` transaction.
     daily_prices: DailyPrices
+    # ONE BOX'S CARDS WITH THE REVIEW QUESTION EACH HOLDS OPEN (`db.box_cards`), on this snapshot's own connection.
+    box_cards: Callable[[int], List[tuple]]
 
     def __post_init__(self) -> None:
         queues.pair(self.review, self.parked)
@@ -239,6 +241,7 @@ class Store:
             buried=lambda: db.events_named(conn, BURIED),
             stand_down_lines=lambda: db.events_named(conn, queues.STOOD_DOWN),
             events_at=lambda key: db.events_at(conn, key),
+            box_cards=lambda box: db.box_cards(conn, box, MAIN),
         )
 
     def read(self) -> Snapshot:

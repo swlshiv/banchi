@@ -935,6 +935,8 @@ class BoxFacts:
     retired: FrozenSet[str] = frozenset()
     #: `(card, place)` of those still photographed and not read, which a press can read.
     captured: FrozenSet[Tuple[str, str]] = frozenset()
+    #: Those Review holds off a send now (`_review_holds`).
+    held: FrozenSet[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -1032,7 +1034,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
     for a box that has since been deleted (D10 ruling 3): the run remembers a box the store
     no longer has, and a missing name is the honest rendering of that.
 
-    IT READS THE CARDS AND NOTHING ELSE. This used to parse `inventory.json` directly rather
+    IT READS THE CARDS, AND THE REVIEW QUESTION EACH HOLDS OPEN IN THE SAME STATEMENT. This used to parse `inventory.json` directly rather
     than take `Store().read()`, because that read also parsed the identification cache and
     both queue files — measured at 7.3ms against 4.5ms over a 268KB cache nothing here
     reads. Since D88 a snapshot loads only the tables a caller touches, so the ordinary read
@@ -1049,24 +1051,29 @@ def _box_names() -> Dict[int, "BoxFacts"]:
     relies on, so this walks `O(boxes) x O(cards per box)` rather than `O(all cards)`.
     """
     try:
-        inventory = Store().read().inventory
+        snapshot = Store().read()
+        inventory = snapshot.inventory
         present: Dict[int, set] = {}
         cids: Dict[int, set] = {}
         retired: Dict[int, set] = {}
         captured: Dict[int, set] = {}
+        held: Dict[int, set] = {}
         for key in inventory.boxes:
             try:
                 box = int(key)
             except (TypeError, ValueError):
                 continue
-            rows = list(inventory.cards.select(("run", "cid", "state"), box=box))
-            stamps = [values for _key, values in rows]
-            runs_here = {run for run, _cid, _state in stamps if isinstance(run, str) and run.strip()}
+            rows = snapshot.box_cards(box)  # (place, run, cid, state, sku, open question)
+            runs_here = {run for _place, run, *_rest in rows if isinstance(run, str) and run.strip()}
             if runs_here:
                 present[box] = runs_here
-            cids[box] = {cid for _run, cid, _state in stamps if cid}
-            retired[box] = {cid for _run, cid, state in stamps if cid and state == master.RETIRED}
-            captured[box] = {(cid, place) for place, (_run, cid, state) in rows if cid and state == master.CAPTURED}
+            cids[box] = {cid for _place, _run, cid, *_rest in rows if cid}
+            retired[box] = {cid for _place, _run, cid, state, *_rest in rows if cid and state == master.RETIRED}
+            captured[box] = {(cid, place) for place, _run, cid, state, *_rest in rows if cid and state == master.CAPTURED}
+            held[box] = {
+                cid for _place, _run, cid, state, sku, reason in rows
+                if cid and state not in master.TERMINAL_STATES and reason is not None and _review_holds(sku, reason)
+            }
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
         return {}
     names: Dict[int, BoxFacts] = {}
@@ -1093,6 +1100,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             cids=frozenset(cids.get(box, ())),
             retired=frozenset(retired.get(box, ())),
             captured=frozenset(captured.get(box, ())),
+            held=frozenset(held.get(box, ())),
         )
     return names
 
@@ -3274,23 +3282,20 @@ def do_pipeline_run(name: str) -> dict:
     polling it sees a run started by a terminal exactly as it sees one started by itself.
     """
     directory = _open_run(name)
-    body = _summary(directory)
+    # ONE STORE READ, for the run and for its Review count: this is the polled route.
+    names = _box_names()
+    body = _summary(directory, names)
     body["console"] = _console_tail(directory)
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
     body["already_answered"] = _already_answered(directory, body["manifest"])
     saved = _saved_keys(directory)
     body["no_answer"] = [] if saved is None else sorted(saved[1], key=claims.by_position)
-    if body["joined"]:
-        # PRICING'S COUNT OF THIS RUN'S CARDS THAT REVIEW HOLDS NOW (`do_pipeline_worklist`), so the two
-        # screens say one number. Absent where the store cannot be read: the page draws the last join's.
-        try:
-            snapshot = Store().read()
-            waiting = _held_by_review(snapshot.inventory, snapshot.review.owed_entries(snapshot.inventory.cards))
-        except Exception as exc:  # noqa: BLE001 — a count is never worth an unanswered run page
-            files.log_cause("run review count", exc)
-        else:
-            body["in_review"] = len(waiting & _run_card_ids(directory, body["manifest"]))
+    # PRICING'S COUNT OF THIS RUN'S CARDS THAT REVIEW HOLDS NOW (`do_pipeline_worklist`), so the two screens say
+    # one number. Absent where the store cannot be read: the page draws the last join's.
+    if body["joined"] and names:
+        waiting = frozenset().union(*(facts.held for facts in names.values()))
+        body["in_review"] = len(waiting & _run_card_ids(directory, body["manifest"]))
     return body
 
 
@@ -4292,9 +4297,14 @@ def _on_hand_by_run(inventory: master.Inventory, runs: Iterable[str]) -> Dict[st
     return counts
 
 
+def _review_holds(sku: Optional[str], reason: str) -> bool:
+    """Whether an open Review question holds its card off a send: the card has no listing, or a send withholds it
+    by its name (a warning on a listed card does not stop its send)."""
+    return not sku or reason == routing.NAME_DISPUTED
+
+
 def _held_by_review(inventory: master.Inventory, owed: list) -> Set[str]:
-    """The names of the cards among Review's `owed` entries that Review holds off a send: a card with no
-    listing, or one a send withholds by its name (a warning on a listed card does not stop its send).
+    """The names of the cards among Review's `owed` entries that Review holds off a send (`_review_holds`).
 
     It takes the columns `_on_hand_by_run` took, so on the worklist it costs no read of its own."""
     asked = {str(entry.position): entry.reason for entry in owed}
@@ -4303,7 +4313,7 @@ def _held_by_review(inventory: master.Inventory, owed: list) -> Set[str]:
         if state in master.TERMINAL_STATES:
             continue
         for key, (sku, cid) in inventory.cards.select(("sku", "cid"), state=state):
-            if key in asked and cid and (not sku or asked[key] == routing.NAME_DISPUTED):
+            if key in asked and cid and _review_holds(sku, asked[key]):
                 held.add(cid)
     return held
 

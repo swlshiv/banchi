@@ -2423,6 +2423,17 @@ def newest_event(conn: sqlite3.Connection, matches: Callable[[dict], bool]) -> O
     return None
 
 
+def box_cards(conn: sqlite3.Connection, box: int, queue: str) -> List[tuple]:
+    """`(key, run, cid, state, sku, reason)` of one box's cards, in one statement. `reason` is the question
+    `queue` still holds open for the card, or None."""
+    return conn.execute(
+        "SELECT cards.key, cards.run, cards.cid, cards.state, cards.sku, queues.reason FROM cards "
+        "LEFT JOIN queues ON queues.queue = ? AND queues.key = cards.key AND queues.cleared_by_human = 0 "
+        "WHERE cards.box = ? ORDER BY cards.key",
+        (queue, box),
+    ).fetchall()
+
+
 def events_at(conn: sqlite3.Connection, key: str, exact: bool = False) -> List[dict]:
     """Every event that could bear on one position, oldest first. `history()`'s scoped
     sibling for the reversal readers (`_answer_before`, `_clearing_event`,
