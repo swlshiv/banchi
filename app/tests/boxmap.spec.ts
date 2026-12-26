@@ -1313,6 +1313,54 @@ test('the notice of a failed re-read covers neither a box name nor its sections'
   expect(await covered(page, '.shelf-mode-bar .shelf-answer', '.shelf-box-name, .shelf-block'), 'the notice lies over the map').toBe(0)
 })
 
+/** Where the bar's press and the first box stand under the page's head, so a scroll is not read as a move. */
+async function barAndMap(page: Page, press: string): Promise<{ press: number; map: number }> {
+  return page.evaluate((name) => {
+    const top = (el: Element) => el.getBoundingClientRect().top
+    const head = top(document.querySelector('.bn-page-head')!)
+    const button = [...document.querySelectorAll('.shelf-mode-bar .bn-btn')].find((el) => el.textContent?.trim() === name)!
+    return { press: Math.round(top(button) - head), map: Math.round(top(document.querySelector('.shelf-box')!) - head) }
+  }, press)
+}
+
+for (const [width, touch] of [[1440, false], [820, true]] as const) {
+  test.describe(`the bar over the map at ${width}${touch ? ', touch' : ''}`, () => {
+    test.use({ hasTouch: touch })
+
+    test('the notice of a failed re-read moves neither Layout nor the map, coming or going', async ({ page }) => {
+      await setViewport(page, { width, height: 900 })
+      await openShelf(page)
+      let down = false
+      await page.route(/\/boxes(\?.*)?$/, (route) => (down ? route.fulfill(failed) : route.fallback()))
+      const rest = await barAndMap(page, 'Layout')
+      await draftOneMove(page)
+      down = true
+      await page.getByRole('button', { name: 'Confirm' }).click()
+      const notice = page.locator('.shelf-mode-bar .bn-notice')
+      await expect(notice).toContainText('This map may be out of date.')
+      await settleMotion(page)
+      expect(await barAndMap(page, 'Layout'), 'the notice pushed the bar or the map').toEqual(rest)
+
+      down = false
+      await notice.getByRole('button', { name: /^try again$/i }).click()
+      await expect(notice).toHaveCount(0)
+      expect(await barAndMap(page, 'Layout'), 'the page moved when the notice went').toEqual(rest)
+    })
+  })
+}
+
+test('a refused Confirm answers beside its presses, and they stay where they were', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await openShelf(page)
+  await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.fulfill({ status: 503, json: { error: { code: 'store_busy', message: BUSY } } }))
+  await draftOneMove(page)
+  const before = await barAndMap(page, 'Confirm')
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.locator('.shelf-mode-bar .bn-notice')).toBeVisible()
+  await settleMotion(page)
+  expect((await barAndMap(page, 'Confirm')).press, 'Confirm moved under the pointer').toBe(before.press)
+})
+
 test('an empty section’s name and card count each keep to one line', async ({ page }) => {
   await openShelf(page, RESULT, [box(1, 'RB Origins', [section(1, null, 20), section(10, null, 0)])])
   const empty = page.locator('.shelf-block[data-empty="true"]')
