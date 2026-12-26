@@ -52,9 +52,9 @@ function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; f
   return { text: `Prices were read ${when}.${unchecked}`, failed: false }
 }
 
-/** How the overnight Trends read ended, in one clamped line. A partial read says how many of how
- *  many, a failed one carries its sentence, and the date is relative. Empty while loading and on
- *  the live lens, so the line holds its height in every state. */
+/** How the overnight Trends read ended, clamped to one line, or two below the wide desk. A partial
+ *  read says how many of how many, a failed one carries its sentence, and the date is relative. Empty
+ *  while loading and on the live lens, so the line holds its height in every state. */
 function trendsLine(note: TrendsPreloadNote | null, loading: boolean, failed: boolean, narrow: boolean): { text: string; failed: boolean } {
   if (failed) return { text: 'Could not read the saved trend strips. Reload the page to try again.', failed: true }
   if (loading) return { text: '\u00a0', failed: false }
@@ -147,7 +147,7 @@ export function PriceMovers({
         {line.failed ? <Icon name="alert" size={14} /> : null}
         <span className="pricemovers-read-text">{line.text}</span>
       </p>
-      <p className="pricemovers-read" data-failed={trends.failed ? 'true' : undefined} title={trends.text.trim() === '' ? undefined : trends.text}>
+      <p className="pricemovers-read pricemovers-read-trends" data-failed={trends.failed ? 'true' : undefined} title={trends.text.trim() === '' ? undefined : trends.text}>
         {trends.failed ? <Icon name="alert" size={14} /> : null}
         <span className="pricemovers-read-text">{trends.text}</span>
       </p>

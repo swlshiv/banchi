@@ -400,15 +400,21 @@ def _price_unused(say, refusal) -> None:
     _screen_says(say, refusal.sentence, refusal.detail)
 
 
-def _prices_unreadable(say, exc) -> None:
-    """A saved price file no send can use, as the console and the screen both say it."""
-    say(f"{corpus.FILENAME} is unusable: {exc}")
-    _screen_says(
-        say,
+def prices_unreadable(exc) -> Tuple[str, str]:
+    """`(sentence, detail)` for a saved price file no send can use: what the screen says, and the fault behind
+    "What the server said"."""
+    return (
         "Your saved prices cannot be read, so nothing was sent. Put a good copy of the price file back, then try "
         "again. What the server said names the fault.",
-        detail=f"{corpus.FILENAME} is unusable: {exc}",
+        f"{corpus.FILENAME} is unusable: {exc}",
     )
+
+
+def _prices_unreadable(say, exc) -> None:
+    """A saved price file no send can use, as the console and the screen both say it."""
+    sentence, detail = prices_unreadable(exc)
+    say(detail)
+    _screen_says(say, sentence, detail=detail)
 
 
 _UNMATCHED_SENTENCE = (

@@ -8907,7 +8907,7 @@ TREND_HOST_WAITS = "The price host asked for a long wait, so this card's history
 
 #: What the note says in place of all being well where the live export is there and cannot be read.
 TREND_LIVE_UNREADABLE = (
-    "Banchi could not read the saved copy of your live listings, so their sales history was not read. Try again."
+    "Banchi could not read your saved live listings, so their sales history was not read. Try again."
 )
 
 
