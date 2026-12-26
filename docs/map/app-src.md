@@ -226,7 +226,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/demoShared.ts` — What the demo's runtime and its build step agree on: the canonical key spelling, the two derived Home reads (`recentCards`, `historyCards`) and the folder the split recording lives in.
   - Decisions: `D172`
 - `app/src/devGrab.ts` — Dev-only React Grab start: telemetry off, and the paste carries each component's repo path and source line (React Grab alone gives a bare file name and no line outside Next.js). It also lets the two toolbars share clicks: while React Grab's select mode is on, page clicks never reach Agentation, and Agentation ignores React Grab's pill. Decisions: D43.
-- `app/src/deviceMemory.ts` — Every `localStorage` key the shell owns — the theme, the rail, which order statuses this device bothers fetching (D91), whether the inventory walk folds sold rows away, when this browser last reached for each box (D132.
+- `app/src/deviceMemory.ts` — Every `localStorage` key the shell owns — the theme, the rail, the card in the Fulfiller's hand, which order statuses this device bothers fetching (D91), whether the inventory walk folds sold rows away, when this browser last reached for each box (D132.
   - Decisions: `D27`, `D13`, `D91`, `D193`, `D132`, `D142`, `D145`, `D153`, `D164`, `D258`, `D94`, `D95`, `D277`
 - `app/src/encode-worker.ts` — The capture JPEG encode, on a worker thread the main thread's idle scheduler cannot starve; one reused OffscreenCanvas, fed transferred ImageBitmaps by useCamera's grabFrameJpeg.
   - Decisions: `D13`

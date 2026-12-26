@@ -2,9 +2,10 @@
  * WHAT THIS BROWSER REMEMBERS ABOUT ITSELF — the whole of it, in one file.
  *
  * D27 permits `localStorage` for facts about THIS MACHINE and nothing else, and CLAUDE.md's
- * ban is about the other thing entirely: nothing about a card, a position or the inventory
- * goes in browser storage, because D13 puts that one truth on the Mac so two devices cannot
- * disagree about where a card is. Neither rule has moved. What moved is that Banchi's shell
+ * ban is about the other thing entirely: no position and no inventory goes in browser
+ * storage, because D13 puts that one truth on the Mac so two devices cannot disagree about
+ * where a card is. The one card named here is the card in the Fulfiller's hand (the foot of
+ * this file), which is read against that truth and never stands for it. Banchi's shell also
  * has preferences of its own, and they are the same KIND of fact `useCamera.ts` already
  * stores — meaningless on the Fulfiller's laptop, wrong if shared, and about no card.
  *
@@ -620,4 +621,41 @@ export function rememberSavedOrders(orders: readonly string[], now: number = Dat
   } catch {
     /* storage unavailable: the warning still holds for this tab */
   }
+}
+
+/* ---------------------------------------------------------- the card in the Fulfiller's hand */
+
+/**
+ * THE CARD HE PULLED AND HAS NOT YET MARKED SOLD, kept on the device so that a closed tab, a closed browser and a
+ * second tab all still have it. It says what this person holds, never where a card is: the screen reads the card
+ * again before it offers a sale, so the store still decides (D13). `app/src/Fulfillment.tsx` owns the shape and
+ * checks it on the way out. It holds no buyer name.
+ */
+const HAND_KEY = 'banchi.fulfiller.hand'
+
+export function storedHand(): unknown {
+  try {
+    const raw = localStorage.getItem(HAND_KEY)
+    return raw === null ? null : (JSON.parse(raw) as unknown)
+  } catch {
+    return null
+  }
+}
+
+export function rememberHand(hand: object | null): void {
+  try {
+    if (hand === null) localStorage.removeItem(HAND_KEY)
+    else localStorage.setItem(HAND_KEY, JSON.stringify(hand))
+  } catch {
+    /* storage unavailable: the hand stays on this screen */
+  }
+}
+
+/** Calls `changed` when another tab of this browser writes the hand. */
+export function watchHand(changed: () => void): () => void {
+  const heard = (event: StorageEvent) => {
+    if (event.key === HAND_KEY || event.key === null) changed()
+  }
+  window.addEventListener('storage', heard)
+  return () => window.removeEventListener('storage', heard)
 }
