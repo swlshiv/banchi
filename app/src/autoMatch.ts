@@ -65,7 +65,7 @@ const stoppedBeforeSave = (row: RunSummary): boolean => {
 export const standingProblem = (row: Pick<RunSummary, 'match_problem'>) =>
   row.match_problem?.signed_in_at === undefined ? (row.match_problem ?? null) : null
 
-const CUT_OFF ={ code: 'cut_off', message: 'The match stopped before it finished.' }
+const CUT_OFF = { code: 'cut_off', message: 'The match stopped before it finished.' }
 
 /* THE MATCHES THIS SITTING HAS OUT, whichever screen asked, so a screen that mounts meanwhile still waits for them. */
 let out = 0
@@ -112,13 +112,15 @@ export function matchAgain(run: string) {
   })
 }
 
-/** The runs in `runs` that wait for their match and have not been asked this sitting, or since the server restarted. */
+/** The runs in `runs` that wait for their match and have not been asked this sitting, or since the server restarted, and
+ *  those whose stop a later sign-in answers. Such a stop can stand on a run whose read is still open: its saved cards
+ *  wait for their match too. */
 export function waitingForMatch(runs: readonly RunSummary[]): readonly RunSummary[] {
   return runs.filter(
     (row) =>
-      row.phase === 'join' &&
       !row.live &&
-      (stoppedBeforeSave(row) || (row.match_problem == null && !asked.has(row.run) && (asks.get(row.run) ?? 0) < MAX_ASKS)),
+      (stoppedBeforeSave(row) ||
+        (row.phase === 'join' && row.match_problem == null && !asked.has(row.run) && (asks.get(row.run) ?? 0) < MAX_ASKS)),
   )
 }
 

@@ -383,7 +383,7 @@ export function pressRefusedSays(phase: Phase): string | null {
 /**
  * One refusal that a sign-in fixes and every state of the press that answers it. `stopped` is what the refusal
  * stopped, and the title is made from it and `code`. `sheet` is the Add Orders sheet, where the row is the
- * press: nothing draws until a press answers, or `stopped` says a fetch there was refused.
+ * press: nothing draws until a press answers, `stopped` says a fetch there was refused, or this is not the Mac.
  */
 export function SignInNotice({
   signIn,
@@ -431,13 +431,15 @@ export function SignInNotice({
   }
 
   if (off) {
+    /* In the sheet nothing may have been refused yet: the notice is then about the row's press alone. */
+    const idle = sheet && title === undefined
     return (
       <Notice
         {...shared}
-        tone={sheet ? 'info' : 'warn'}
-        title={sheet ? 'This works on the Mac only.' : title}
-        code={sheet ? undefined : code}
-        detail={sheet ? undefined : detail}
+        tone={idle ? 'info' : 'warn'}
+        title={idle ? 'This works on the Mac only.' : title}
+        code={idle ? undefined : code}
+        detail={idle ? undefined : detail}
         action={
           sheet ? undefined : (
             <>
