@@ -1170,7 +1170,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   /* Per-run state belongs to the run it was produced against. */
   useEffect(() => {
-    setStepOut(null)
+    setStepOut(null); setScopeGame(null); setScopeChoice("rule"); setScopeTicked([]); setReviewBelow("low")
     setFetched(null)
     setFetchRefusal(null)
     setOptionsOpen(false)

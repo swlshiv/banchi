@@ -1135,7 +1135,7 @@ export function CardDetailsSection({
         ))}
       </div>
       {correctable && card.stood_down === true ? <StoodDown key={standDownId(card)} card={card} standDown={standDown} /> : null}
-      {correctable ? <ListingCorrection card={card} /> : null}
+      {correctable ? <ListingCorrection key={standDownId(card)} card={card} /> : null}
     </details>
   )
 }

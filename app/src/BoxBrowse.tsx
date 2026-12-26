@@ -3490,7 +3490,7 @@ export function BoxBrowse({
 
       {managedBox === null ? null : (
         <BoxOps
-          record={managedBox}
+          key={`${managedBox.box}/${manage}`} record={managedBox}
           cards={heldManage?.cards ?? manageCards}
           boxes={boxRecords}
           listings={listings}
