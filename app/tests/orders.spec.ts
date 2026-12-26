@@ -632,6 +632,7 @@ async function open(
    * history) hung 15s on a `Mark sold` button that a stubbed-after plan never populated.
    * `stubWalkPlan` stays correct for a case that changes the SET after landing (ticking a
    * second buyer, replacing the selection) — it is only the FIRST fetch this cannot reach. */
+  openedPlans.set(page, options.walkPlan)
   await page.route(/\/orders\/walk-plan$/, async (route) => {
     await route.fulfill({
       status: 200,
@@ -8073,6 +8074,8 @@ function twoPickPlan(): WalkPlan {
   ])
 }
 
+const openedPlans = new WeakMap<Page, WalkPlan | (() => WalkPlan) | undefined>()
+
 async function gatedPulls(page: Page, options: { refuse?: string; malformed?: string } = {}) {
   const seen = {
     asked: [] as string[],
@@ -8086,6 +8089,17 @@ async function gatedPulls(page: Page, options: { refuse?: string; malformed?: st
     answered: 0,
     held: [] as (() => void)[],
   }
+  const sold = new Set<string>()
+  await page.route(/\/orders\/walk-plan$/, async (route) => {
+    const opened = openedPlans.get(page)
+    const plan = typeof opened === 'function' ? opened() : opened
+    if (sold.size === 0 || plan === undefined) return route.fallback()
+    const stops = plan.stops.map((stop) => ({ ...stop, takes: stop.takes.map((take) => {
+      const copies = take.copies.filter((copy) => !sold.has(copy.cid!))
+      return { ...take, copies, wanted: take.wanted - (take.copies.length - copies.length) }
+    }).filter((take) => take.wanted > 0 && take.copies.length > 0) })).filter((stop) => stop.takes.length > 0)
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...plan, stops }) })
+  })
   await page.route(/\/orders\/pull$/, async (route) => {
     const body = route.request().postDataJSON() as { undo?: boolean; targets: { cid: string }[] }
     seen.active += 1
@@ -8112,6 +8126,8 @@ async function gatedPulls(page: Page, options: { refuse?: string; malformed?: st
       })
       return
     }
+    if (body.undo === true) sold.delete(body.targets[0]!.cid)
+    else sold.add(body.targets[0]!.cid)
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SPARE_PULL, undone: body.undo === true }) })
   })
   return seen
@@ -8123,6 +8139,7 @@ type GatedPulls = Awaited<ReturnType<typeof gatedPulls>>
 async function letNextWrite(seen: GatedPulls): Promise<void> {
   await expect.poll(() => seen.held.length).toBeGreaterThan(0)
   seen.held.shift()!()
+  await new Promise((done) => setTimeout(done, 1200))
 }
 
 /* The walk takes keys once its first pick is current. `current` is set in an effect after the plan
