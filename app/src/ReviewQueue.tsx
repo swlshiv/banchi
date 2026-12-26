@@ -82,6 +82,8 @@ import {
 import { toast } from './kit/toast'
 import { isQueued, queueWrite, sayQueued, writeOut, type LineJob } from './writeLine'
 import { LogWell } from './RunsLog'
+import { useRereadOnWrite } from './afterWrite'
+import { usePoll } from './usePoll'
 import { RunsContent, boxInHash, perCardRate, runInHash, stateInHash } from './Runs'
 import { openingSelection, sendOfKeys } from './RunsComposer'
 import { carriedScope, type CarriedScope } from './runHandoff'
@@ -906,9 +908,12 @@ export function ReviewQueue() {
   const [runsCompose, setRunsCompose] = useState(false)
   /** The run "Identify now" just started, opened in the sheet so its progress shows. */
   const [runsRun, setRunsRun] = useState<string | null>(null)
-  const openRuns = useCallback((compose: boolean, run: string | null = null) => {
+  /** The only cards the composer opens over, where a read holds some of the waiting ones. */
+  const [runsKeys, setRunsKeys] = useState<readonly string[] | null>(null)
+  const openRuns = useCallback((compose: boolean, run: string | null = null, keys: readonly string[] | null = null) => {
     setRunsCompose(compose)
     setRunsRun(run)
+    setRunsKeys(keys)
     setRunsOpen(true)
   }, [])
   const closeRuns = useCallback(() => setRunsOpen(false), [])
@@ -927,7 +932,8 @@ export function ReviewQueue() {
   const status = statusRead.data
   /** `/status` has answered, either way: a failed read must not hold the strip's frame forever. */
   const statusDone = !statusRead.loading
-  const [pending, setPending] = useState<readonly string[]>([])
+  const [split, setSplit] = useState<WaitingSplit>(NO_WAITING)
+  const pending = useMemo(() => [...split.keys, ...split.held].sort(), [split])
   /* A REFUSAL TO COUNT IS SAID IN THE STRIP'S OWN PLACE, never a silent empty list. */
   const [pendingFailure, setPendingFailure] = useState<Failure | null>(null)
   /** The list above was asked for and answered. An empty `pending` before that is no count. */
@@ -947,7 +953,7 @@ export function ReviewQueue() {
   const ask = carried !== null || (status?.states.captured ?? 0) > 0
   useEffect(() => {
     if (!ask) {
-      setPending([])
+      setSplit(NO_WAITING)
       setPendingFailure(null)
       setCounted(false)
       return
@@ -956,14 +962,13 @@ export function ReviewQueue() {
     void waitingCards(openingSelection(carried))
       .then((answer) => {
         if (!live) return
-        /* Sorted as one list, so a card moving between held and free asks the band nothing new. */
-        setPending([...answer.keys, ...(answer.held ?? [])].sort())
+        setSplit({ keys: answer.keys, held: answer.held ?? [] })
         setPendingFailure(null)
         setCounted(true)
       })
       .catch((err: unknown) => {
         if (!live) return
-        setPending([])
+        setSplit(NO_WAITING)
         setPendingFailure(describeFailure(err))
         setCounted(true)
       })
@@ -972,6 +977,32 @@ export function ReviewQueue() {
     }
   }, [ask, carried, reloads, statusDone, countTry])
   const captured = pending.length
+
+  /* A READ STARTS AND ENDS WITH NO PRESS ON THIS SCREEN, so the list is asked again while the empty screen draws its count.
+     A moved list brings the queues and the status with it, as one change, since a read that ends can leave a card in doubt.
+     A write made elsewhere in the app asks at once. */
+  const recount = usePoll({
+    fn: async () => {
+      const answer = await waitingCards(openingSelection(carried))
+      const next: WaitingSplit = { keys: answer.keys, held: answer.held ?? [] }
+      if (JSON.stringify(next) === JSON.stringify(split)) return null
+      const queues = await getQueues()
+      return { next, queues, status: await getStatus() }
+    },
+    onData: (moved) => {
+      /* A write or a reload that is out reads for itself. This answer may be older than it. */
+      if (moved === null || busyRef.current || loadingRef.current) return
+      setSplit(moved.next)
+      statusRead.put(moved.status)
+      setRows((prev) => (prev === null || prev.length > 0 ? prev : rowsOf(moved.queues)))
+    },
+    liveMs: 3_000,
+    idleMs: 20_000,
+    isLive: (moved) => (moved?.next ?? split).held.length > 0,
+    enabled: rows !== null && rows.length === 0 && ask && counted && pendingFailure === null,
+    restartKey: handoffKey,
+  })
+  useRereadOnWrite(async () => recount.refresh())
 
   /* "IDENTIFY NOW" (the owner's ruling, 2026-09-25): the paid run at once, with no pre-check and
    * no confirm screen, over EXACTLY the keys the band names, sent as a `keys` selection (`sendOfKeys`,
@@ -1947,7 +1978,17 @@ export function ReviewQueue() {
 
       {rows !== null && worklist.length === 0 ? (
         everyone.length === 0 ? (
-          <Done toRead={toRead} tally={tally} startedAt={startedAt.current} receipts={receipts} onUndo={undo} disabled={disabled} onOpenRuns={openRuns} />
+          <Done
+            toRead={toRead}
+            waiting={split}
+            tally={tally}
+            startedAt={startedAt.current}
+            receipts={receipts}
+            onUndo={undo}
+            disabled={disabled}
+            onRead={(keys) => openRuns(true, null, keys)}
+            onOpenRuns={() => openRuns(false)}
+          />
         ) : (
           <EmptyFrame as="section" className="review-lone bn-panel">
             <EmptyState
@@ -2021,7 +2062,7 @@ export function ReviewQueue() {
           while open (`Sheet`'s own `useLeave`), so its GET /boxes and GET /pipeline/runs
           reads happen only when the operator is looking at it. */}
       <Sheet open={runsOpen} onClose={closeRuns} title="Runs" icon="history" className="review-runs-sheet">
-        <RunsContent compose={runsCompose} run={runsRun} onLeave={closeRuns} />
+        <RunsContent compose={runsCompose} run={runsRun} keys={runsKeys} onLeave={closeRuns} />
       </Sheet>
     </Page>
   )
@@ -2175,29 +2216,39 @@ function SessionList({ receipts, onUndo, disabled, limit }: { receipts: readonly
 /** The cards still to be read: a count, `unread` where it was not read, null while it is on its way. */
 type ToRead = number | 'unread' | null
 
+/** The waiting cards as the server splits them: `keys` are free to read, and a read holds `held`. */
+type WaitingSplit = { readonly keys: readonly string[]; readonly held: readonly string[] }
+const NO_WAITING: WaitingSplit = { keys: [], held: [] }
+
 function stillToRead(cards: number): string {
   return `${nounCount(cards, 'card')} ${cards === 1 ? 'is' : 'are'} still to be read.`
 }
 
 /* EMPTY QUEUES ARE NOT THE END OF THE WORK. "All caught up." stands only when no card is still to be read. While some
- * are, the primary press opens the place that quotes the read, and buys nothing itself (D291). */
+ * are, the primary press opens the place that quotes the read, and buys nothing itself (D291). A card a read holds is
+ * not quoted, since the start refuses it: the quote is over the free ones, and with none free the press opens the runs. */
 function Done({
   toRead,
+  waiting,
   tally,
   startedAt,
   receipts,
   onUndo,
   disabled,
+  onRead,
   onOpenRuns,
 }: {
   toRead: ToRead
+  waiting: WaitingSplit
   tally: Tally
   startedAt: number
   receipts: readonly Receipt[]
   onUndo: (receipt: Receipt) => void
   disabled: boolean
-  /** Opens the runs sheet, on its composer when `compose` is true. */
-  onOpenRuns: (compose: boolean) => void
+  /** Opens the composer, over `keys` alone, or over its own opening cards when null. */
+  onRead: (keys: readonly string[] | null) => void
+  /** Opens the runs sheet. */
+  onOpenRuns: () => void
 }) {
   const done = tally.answered + tally.closed
   const clear = toRead === 0
@@ -2210,8 +2261,14 @@ function Done({
         {tally.skipped > 0 ? <span className="review-done-tally">{tally.skipped} skipped</span> : null}.
       </>
     )
+  const held = waits ? waiting.held.length : 0
+  const allHeld = held > 0 && waiting.keys.length === 0
+  const holds =
+    held === 0
+      ? ''
+      : `${allHeld ? (held === 1 ? 'It is' : 'They are') : `${held.toLocaleString('en-US')} of them ${held === 1 ? 'is' : 'are'}`} in a read that has not ended. Past Runs shows whether it is still reading or has stopped. `
   const said = waits
-    ? 'A card has no price until it is read. A paid read starts only when you press it.'
+    ? `${holds}${allHeld ? '' : 'A card has no price until it is read. A paid read starts only when you press it.'}`.trim()
     : toRead === 'unread'
       ? 'The cards to be read were not counted, so some may be waiting.'
       : done === 0
@@ -2220,7 +2277,7 @@ function Done({
   return (
     <EmptyFrame as="section" className={['review-done bn-panel', clear ? '' : 'is-waiting', toRead === null ? 'is-counting' : ''].filter(Boolean).join(' ')}>
       <EmptyState
-        icon={clear ? 'check' : waits ? 'zap' : 'info'}
+        icon={clear ? 'check' : allHeld ? 'history' : waits ? 'zap' : 'info'}
         className="review-done-empty"
         title={clear ? 'All caught up.' : waits ? stillToRead(toRead) : toRead === 'unread' ? 'No card needs your answer.' : 'Counting the cards to read…'}
         body={
@@ -2232,16 +2289,20 @@ function Done({
         }
         actions={
           <>
-            {!waits ? null : (
-              <Button variant="primary" size="lg" icon="zap" iconRight="arrowRight" onClick={() => onOpenRuns(true)}>
+            {!waits ? null : allHeld ? (
+              <Button variant="primary" size="lg" icon="history" iconRight="arrowRight" onClick={onOpenRuns}>
+                Past Runs
+              </Button>
+            ) : (
+              <Button variant="primary" size="lg" icon="zap" iconRight="arrowRight" onClick={() => onRead(held > 0 ? waiting.keys : null)}>
                 Check the Cost to Read
               </Button>
             )}
             <Button variant={clear ? 'primary' : 'default'} size="lg" icon="tag" iconRight="arrowRight" onClick={() => (window.location.hash = '#/pricing')}>
               Price the Answers
             </Button>
-            {waits ? null : (
-              <Button size="lg" icon="play" onClick={() => onOpenRuns(false)}>
+            {waits && held === 0 ? null : (
+              <Button size="lg" icon="play" onClick={onOpenRuns}>
                 Run Another Box
               </Button>
             )}
