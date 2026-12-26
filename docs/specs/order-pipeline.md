@@ -264,8 +264,8 @@ listing count, so a replay is a no-op. D63 makes that true by construction, beca
 allowlist (`project_summary`, `project_order`). `POST /orders/names` writes names for orders
 that the ledger already knows, from search summaries alone. `fetch_open_orders` already parses
 `buyerName` off every summary, so a names-only pass costs zero detail calls. `/orders/fetch`
-stores no order and no name. The one thing it may write is the time of a complete sync that
-brought no order.
+stores no order and no name. The one thing it may write is a complete sync that brought no
+order: its time, and the keys of the held orders it could not read (`_note_order_sync`).
 
 **It is two calls, and that is not an optimization failure.** The search result carries no
 per-line SKU. Only the order detail does, as `products[].skuId`. The SKU is the join key

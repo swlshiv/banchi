@@ -1226,6 +1226,18 @@ test('L2 shell: a scrollbar coming or going moves nothing sideways (S7)', async 
 })
 
 
+/* The server answers again and the banner goes, which the seal asks of a case that ends. */
+async function serverBack(page: Page): Promise<void> {
+  await page.unroute(/\/status$/)
+  await page.route(/\/status$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: STATUS_OK }))
+  /* A poll still in flight from the refused answer can land after the first Retry and put the banner back, so the press repeats until the banner stays gone. */
+  await expect(async () => {
+    const retry = page.locator('.bn-banner').getByRole('button', { name: 'Retry' })
+    if ((await retry.count()) > 0) await retry.click()
+    await expect(page.locator('.bn-banner')).toHaveCount(0, { timeout: 1500 })
+  }).toPass({ timeout: 15_000 })
+}
+
 test('L2 shell: the offline banner overlays and moves nothing (S6)', async ({ page }) => {
   await watchShifts(page)
   await setViewport(page, { width: 1440, height: 1000 })
@@ -1243,14 +1255,7 @@ test('L2 shell: the offline banner overlays and moves nothing (S6)', async ({ pa
   expect(await top(), 'the view holds its place under the banner').toBe(before)
   const moved = (await readShifts(page)).shifts.filter((s) => s.at >= mark)
   expect(sumOf(moved), describeShifts(moved)).toBeLessThan(SHELL_BUDGET)
-  await page.unroute(/\/status$/)
-  await page.route(/\/status$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: STATUS_OK }))
-  /* A poll still in flight from the refused answer can land after the first Retry and put the banner back, so the press repeats until the banner stays gone. */
-  await expect(async () => {
-    const retry = page.getByRole('button', { name: 'Retry' })
-    if ((await retry.count()) > 0) await retry.click()
-    await expect(page.locator('.bn-banner')).toHaveCount(0, { timeout: 1500 })
-  }).toPass({ timeout: 15_000 })
+  await serverBack(page)
 })
 
 /* THE SERVER GOING AWAY MOVES NO CONTENT ON HOME (D313). The standing line reads the status, so an
@@ -1271,13 +1276,7 @@ test('L2 shell: Home holds its frame when the server goes offline (S6)', async (
   await page.waitForTimeout(800) // keep: asserts Home holds still for 800ms after the banner
   const moved = (await readShifts(page)).shifts.filter((x) => x.at >= mark)
   expect(sumOf(moved), describeShifts(moved)).toBeLessThan(SHELL_BUDGET)
-  await page.unroute(/\/status$/)
-  await page.route(/\/status$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: STATUS_OK }))
-  await expect(async () => {
-    const retry = page.getByRole('button', { name: 'Retry' })
-    if ((await retry.count()) > 0) await retry.click()
-    await expect(page.locator('.bn-banner')).toHaveCount(0, { timeout: 1500 })
-  }).toPass({ timeout: 15_000 })
+  await serverBack(page)
 })
 
 test('L2 shell: a new toast leaves the older ones where they are (S16)', async ({ page }) => {
@@ -1298,7 +1297,72 @@ test('L2 shell: a new toast leaves the older ones where they are (S16)', async (
   await send(3)
   await page.waitForTimeout(500) // keep: asserts the first toast holds still for 500ms under newer ones
   expect(await first.boundingBox(), 'the first toast holds its place under two newer ones').toEqual(at)
+
+  /* A title-only answer takes the taller box of the receipt it answers, and holds that height under later arrivals. */
+  await page.reload()
+  await settleFonts(page)
+  await page.evaluate(async () => {
+    const { toast } = await import(/* @vite-ignore */ ['/src/kit', 'toast.tsx'].join('/'))
+    const press = () => window.setTimeout(() => toast({ kind: 'ok', title: 'Sale undone', ttlMs: 600_000 }), 400)
+    toast({ kind: 'receipt', title: 'Marked sold', body: 'Charizard ex, box 7, section 1, card 41, is marked sold and left the walk.', action: { label: 'Undo', onPress: press } })
+    toast({ kind: 'refusal', title: 'Nothing was paid for', body: 'An older refusal.' })
+  })
+  const refusal = page.locator('.bn-toast', { hasText: 'An older refusal.' })
+  await expect(refusal).toBeVisible()
+  await settleMotion(page)
+  const [held, box] = [await refusal.boundingBox(), (await page.locator('.bn-toast-receipt').boundingBox())!]
+  await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+  await expect(page.locator('.bn-toast-ok', { hasText: 'Sale undone' })).toBeVisible()
+  await settleMotion(page)
+  await afterPaint(page)
+  expect.soft(await refusal.boundingBox(), 'the answer to the Undo moved the refusal above it').toEqual(held)
+  await page.evaluate(async () => {
+    const { toast } = await import(/* @vite-ignore */ ['/src/kit', 'toast.tsx'].join('/'))
+    toast({ kind: 'ok', title: 'Saved', ttlMs: 600_000 })
+  })
+  const later = page.locator('.bn-toast', { hasText: 'Saved' })
+  await expect(later).toBeVisible()
+  await settleMotion(page)
+  await afterPaint(page)
+  expect(box.height, 'the receipt is no taller than a title-only toast, so no height can be lost').toBeGreaterThan((await later.boundingBox())!.height + 10)
+  expect(await refusal.boundingBox(), 'the next arrival dropped the refusal above the answer').toEqual(held)
 })
+
+/* The box of a pressed toast waits only for the answer to that press. A toast that answers nothing stacks on top. */
+for (const press of [
+  { action: 'Show Card', when: 'after Show Card, which nothing answers', waitMs: 0 },
+  { action: 'Undo', when: '11 s after an Undo that nothing answered', waitMs: 11_000 },
+] as const) {
+  test(`L2 shell: a toast ${press.when} stacks on top`, async ({ page }) => {
+    await page.clock.install()
+    await setViewport(page, { width: 1440, height: 900 })
+    await page.goto('/#/')
+    await settleFonts(page)
+    await page.evaluate(async (label) => {
+      const { toast } = await import(/* @vite-ignore */ ['/src/kit', 'toast.tsx'].join('/'))
+      toast({ kind: 'receipt', title: 'Marked sold', action: { label, onPress: () => {} } })
+      toast({ kind: 'refusal', title: 'Nothing was paid for', body: 'An older refusal.' })
+    }, press.action)
+    const refusal = page.locator('.bn-toast', { hasText: 'An older refusal.' })
+    await expect(refusal).toBeVisible()
+    await settleMotion(page)
+    await page.locator('.bn-toast-receipt button.bn-toast-action').click()
+    await expect(page.locator('.bn-toast[data-leaving]')).toHaveCount(1)
+    await page.clock.runFor(press.waitMs + 500)
+    await settleMotion(page)
+    await expect(page.locator('.bn-toast[data-leaving]'), 'the pressed toast left no box for a later toast to take').toHaveCount(1)
+    await page.evaluate(async () => {
+      const { toast } = await import(/* @vite-ignore */ ['/src/kit', 'toast.tsx'].join('/'))
+      toast({ kind: 'ok', title: 'Saved', ttlMs: 600_000 })
+    })
+    const later = page.locator('.bn-toast', { hasText: 'Saved' })
+    await expect(later).toBeVisible()
+    await settleMotion(page)
+    await afterPaint(page)
+    const [top, under] = [(await later.boundingBox())!, (await refusal.boundingBox())!]
+    expect(top.y + top.height, 'the later toast took the pressed box under the standing refusal').toBeLessThanOrEqual(under.y)
+  })
+}
 
 const sendToast = (page: Page, i: number, ttlMs: number) =>
   page.evaluate(
@@ -1338,6 +1402,84 @@ test('L2 shell: a toast past the fifth leaves the others where they are (S16)', 
   await sendToast(page, 6, 20000)
   await page.waitForTimeout(600) // keep: asserts the second toast holds still for 600ms after a sixth
   expect(await second.boundingBox(), 'the sixth toast does not move the second').toEqual(at)
+})
+
+/* The banner stands over the page, so the page must be able to scroll its last lines out from under it. */
+test('at 820 the offline banner leaves the last lines of a long page reachable', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  await page.goto(screen('gallery'))
+  await settleFonts(page)
+  await page.unroute(/\/status$/)
+  await page.route(/\/status$/, (route) => route.abort())
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator('.bn-banner')).toBeVisible()
+  await settleMotion(page)
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await afterPaint(page)
+  const under = await page.evaluate(() => {
+    const banner = document.querySelector('.bn-banner')!.getBoundingClientRect()
+    const words = document.createTreeWalker(document.querySelector('.bn-view')!, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    const found: string[] = []
+    for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
+      if (node.textContent?.trim() === '' || !node.parentElement!.checkVisibility({ visibilityProperty: true })) continue
+      range.selectNodeContents(node)
+      const hit = [...range.getClientRects()].some((r) => r.width > 0 && r.left < banner.right && r.right > banner.left && r.top < banner.bottom && r.bottom > banner.top)
+      if (hit) found.push(node.textContent!.trim().slice(0, 40))
+    }
+    return found
+  })
+  expect(under, 'at the end of the page the banner still covers these words').toEqual([])
+  /* The server comes back with the window standing in the banner's room: nothing moves, and the room goes once he scrolls clear. */
+  const view = page.locator('.bn-view')
+  const stands = () => view.evaluate((el) => ({ scroll: window.scrollY, top: el.getBoundingClientRect().top }))
+  const before = await stands()
+  await serverBack(page)
+  await afterPaint(page)
+  expect(await stands(), 'the page moved when the banner went').toEqual(before)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(view, 'the room stays after the scroll has cleared it').toHaveCSS('padding-bottom', '0px')
+})
+
+/* Each failed try answers with the same toast after the pressed one has faded. It takes that one's place, so the press
+   does not climb away from the pointer. An older refusal
+   stands under it, so the pressed toast's box is not the last one in the stack to go. */
+test('L2 shell: a Try Again that fails again stands where it stood', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await page.goto('/#/')
+  await settleFonts(page)
+  await page.evaluate(async () => {
+    const { toast } = await import(/* @vite-ignore */ ['/src/kit', 'toast.tsx'].join('/'))
+    let tries = 0
+    const failed = () =>
+      toast({
+        kind: 'refusal',
+        title: 'Could not read your boxes',
+        body: `Try ${tries} failed.`,
+        action: {
+          label: 'Try Again',
+          onPress: () => {
+            tries += 1
+            window.setTimeout(failed, 400)
+          },
+        },
+      })
+    toast({ kind: 'refusal', title: 'Nothing was paid for', body: 'An older refusal.' })
+    failed()
+  })
+  const press = page.locator('.bn-toast:not([data-leaving]) button.bn-toast-action')
+  await expect(press).toBeVisible()
+  await settleMotion(page)
+  const older = page.locator('.bn-toast', { hasText: 'An older refusal.' })
+  const [at, under] = [await press.boundingBox(), await older.boundingBox()]
+  for (const n of [1, 2]) {
+    await press.click()
+    await expect(page.locator('.bn-toast:not([data-leaving])', { hasText: `Try ${n} failed.` })).toBeVisible()
+    await settleMotion(page)
+    await afterPaint(page)
+    expect.soft(await press.boundingBox(), `after failed try ${n} the press has moved`).toEqual(at)
+    expect.soft(await older.boundingBox(), `failed try ${n} moved the older refusal`).toEqual(under)
+  }
 })
 
 /* A FACE THAT ARRIVES LATE MOVES NOTHING. The web faces are `font-display: optional`: a face not ready for

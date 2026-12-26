@@ -4,6 +4,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import { sealEveryTest } from './shell'
 import { pick, runRow } from './routeFixtures'
 import { setViewport } from './phoneSwitch'
+import { afterPaint } from './motionSettled'
 
 import type { OrderRow, OrdersPayload, ResolvedLine, ResolvedOrder } from '../src/types'
 
@@ -363,20 +364,28 @@ for (const asker of ['#/', '#/runs']) {
 }
 
 /* A read run with no match is counted by no queue, so it may never read as Clear. */
-for (const [what, run, want] of [
-  ['with no match', { match_problem: { code: 'export_needs_set_hint', message: 'Every card has to name its set.', step: 'fetch' } }, /1 run could not be matched to TCGplayer\./],
-  ['that is matched', { phase: 'emit', joined: true }, /Clear/],
+const STOPPED = { match_problem: { code: 'export_needs_set_hint', message: 'Every card has to name its set.', step: 'fetch' } }
+for (const [what, runs, want] of [
+  ['with no match', [STOPPED], /1 run could not be matched to TCGplayer\./],
+  ['with no match beside one that is reading', [STOPPED, { run: '2026-09-10-box9-01', live: true, pid: 1, collected: false }], /identifying/],
+  ['that is matched', [{ phase: 'emit', joined: true }], /Clear/],
 ] as const) {
   test(`an empty store with a run ${what} says so on the standing line`, async ({ page }) => {
     await page.route(/\/orders$/, (route) => json(route, emptyOrders))
     await page.route(/\/status$/, (route) => json(route, statusWith(0)))
-    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [runRow(run)] }))
+    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: runs.map((run) => runRow(run)) }))
     await page.goto('/#/')
     const line = page.locator('.home-standing-say')
     await expect(line).toContainText(want)
+    const behind = page.locator('.home-standing-behind')
     if (what === 'with no match') {
       await expect(line).not.toContainText('Clear')
       await expect(page.locator('a.home-standing-row')).toHaveAttribute('href', `#/runs?run=${runRow().run}`)
+      await expect(behind, 'the line does not say where the reason is').toContainText('Open the run to see why.')
+    }
+    if (what === 'with no match beside one that is reading') {
+      await expect(behind, 'the stopped run is not named').toContainText('1 run could not be matched to TCGplayer.')
+      await expect(behind, 'the line says nothing waits beside a run that stopped').not.toContainText('Nothing is waiting on you.')
     }
   })
 }
@@ -625,6 +634,40 @@ test('a typed price on a card whose market went blank counts as ready on Home', 
   await expect(page.locator('main.home')).toBeVisible()
   await expect(page.locator('.home-standing .home-standing-say')).toContainText('send 4 copies to TCGplayer')
   await expect(page.locator('.home-standing')).not.toContainText('needs a price')
+})
+
+/* A ROW THE RULE CANNOT PRICE (a rule on TCG Low, and no Low) has a market price and no `rule_price`, and the server files it under
+ * Needs You (`worklist.new_copy_groups`). It stays behind a send, and no tick changes that. So Home calls its copies neither ready nor
+ * waiting for a tick. */
+test('a card the rule cannot price: Home counts its copies as neither ready nor waiting for a tick', async ({ page }) => {
+  await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
+  await page.route(/\/pipeline\/pricing(\?|$)/, (route) =>
+    json(route, {
+      runs: [],
+      roster: [{ ...runRow({ joined: true, phase: 'emit' }), owes: ['never emitted'], owed: [{ code: 'never_emitted', count: null }], open: true, unsent: 3 }],
+      skus: [
+        { ...mixedSku('7001', 'listable', 1), rule_price: '1.50' },
+        { ...mixedSku('7005', 'listable', 2, 'needs_you'), rule_price: null, snap: { market: '10.00', direct_low: null, low: null, low_with_shipping: null, now: null } },
+      ],
+      written_at: {},
+      skipped: [],
+      asked: [],
+      threshold: '0.49',
+      floor: '0.49',
+    }),
+  )
+  await page.route(
+    (url) => url.pathname.endsWith('/pricing') && !url.pathname.includes('/pipeline/'),
+    (route) =>
+      route.request().method() === 'GET'
+        ? json(route, { corpus: { version: 1, policy: { rule: 'markup:15', basis: 'low', sub_threshold: { flat: '0.49' } }, skus: {} }, path: '/tmp/prices.json', revision: 'rev-1' })
+        : route.fallback(),
+  )
+  await page.goto('/#/')
+  await expect(page.locator('main.home')).toBeVisible()
+  await expect(page.locator('.home-standing .home-standing-say'), 'only the priced copy goes').toContainText('send 1 copy to TCGplayer')
+  await expect(page.locator('.home-standing'), 'no tick would send the other').not.toContainText(/waits? for a tick/i)
+  await expect(page.locator('a.home-stage[href="#/pricing"]')).not.toContainText('3 ready')
 })
 
 /* A HELD ROW OWES NOTHING AND SENDS NOTHING (`standing.ts:rowShare`). A hold sits on the
@@ -1242,6 +1285,31 @@ for (const then of ['is answered', 'gets no answer again'] as const) {
   })
 }
 
+/* A button that turns off while it is busy drops the keyboard's focus to the page, and the next Enter goes nowhere. */
+test('Try Again pressed by keyboard keeps the focus while it reads and after it fails, and sends once', async ({ page }) => {
+  let asked = 0
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/boxes$/, async (route) => {
+    asked += 1
+    if (asked === 2) await held
+    await route.fulfill(REFUSED)
+  })
+  await page.goto('/#/')
+  const retry = panel(page, '.home-boxes').getByRole('button', { name: 'Try Again' })
+  await retry.focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => asked).toBe(2)
+  await expect(retry).toHaveAttribute('aria-busy', 'true')
+  await expect.soft(retry, 'the busy press dropped the focus').toBeFocused()
+  await page.keyboard.press('Enter')
+  await afterPaint(page)
+  release()
+  await expect(retry).not.toHaveAttribute('aria-busy', 'true')
+  expect(asked, 'a second Enter on the busy press read again').toBe(2)
+  await expect(retry, 'the failed read left the focus on the page').toBeFocused()
+})
+
 for (const ended of ['already matched', 'waiting for its match'] as const) {
   test(`a run that finishes while Home is open, ${ended}, is not read as done before its counts are in`, async ({ page }) => {
     await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
@@ -1374,6 +1442,12 @@ for (const [which, lead, prices] of [
     if (lead === 'copies to send') await expect(said).toContainText('send 2 copies')
     await expect(said, 'the failed read of the run list is not said').toContainText(/run list could not be read/i)
     if (prices === 'unread') await expect(said, 'the failed read of the typed prices is not said').toContainText(/typed prices could not be read/i)
+    if (lead === 'copies to send') {
+      /* Each note is drawn as a line of its own, above other sentences. */
+      const notes = said.locator('.home-standing-behind-lab[data-unread="true"]')
+      await expect(notes).toHaveCount(prices === 'unread' ? 2 : 1)
+      for (const note of await notes.allTextContents()) expect(note.trim(), 'a note about a failed read stops with no period').toMatch(/\.$/)
+    }
     for (const width of [820, 1440]) {
       await setViewport(page, { width, height: 1000 })
       await expect.poll(() => cutLines(page), { message: `at ${width} wide a line behind the standing line is cut` }).toEqual([])

@@ -51,6 +51,7 @@ from harness.tests.t7.common import (
     DUNSPARCE_SKU,
     FIXTURE_EXPORT,
     QuietHandler,
+    REPO_ROOT,
     RIFTBOUND_EXPORT,
     SEAM_SKUS,
     _live_export_bytes,
@@ -2102,6 +2103,7 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         run_dir = _settled_live(checks, portal)
         capture_server.do_retire(3, 3, {"cid": cid_at(3, 3), "reason": "master_set"})
         hold(ARTICUNO_SKU, "keeping")
+        second, _ = seam_run(checks, [(9, 1, "Dunsparce", "120", "normal")])
         files.prices_path().write_bytes(b"{")
         portal["rows"].clear()
         def answered(route):
@@ -2111,12 +2113,23 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 return (type(raised).__name__, str(raised))
 
-        for label, names in (("a send", [run_dir.name]), ("a press with no run", [])):
-            code, said = answered(lambda names=names: send_routes.do_send({"runs": names, "confirm": True}))
+        for label, names in (
+            ("a send", [run_dir.name]),
+            ("a send of two runs", [run_dir.name, second.directory.name]),
+            ("a press with no run", []),
+        ):
+            try:
+                send_routes.do_send({"runs": names, "confirm": True})
+                code, said, behind = "answered", "", ""
+            except pipeline_routes.PipelineRefusal as caught:
+                code, said, behind = caught.code, str(caught), str((caught.data or {}).get("detail"))
+            except ValueError as raised:
+                code, said, behind = type(raised).__name__, str(raised), ""
             checks.equal(
-                (code, "prices.json" in said, portal["rows"]),
-                ("write_refused", True, []),
-                f"A DAMAGED PRICES FILE, {label}: refused by name. Said: {said}",
+                (code, "prices.json" in behind, "prices.json" in said, "then try again" in said, portal["rows"]),
+                ("not_sendable", True, False, True, []),
+                f"A DAMAGED PRICES FILE, {label}: the next step is said, and the file is named behind the fold alone. "
+                f"Said: {said}",
             )
         read = {}
         code, said = answered(lambda: read.update(send_routes.do_owed_take_offs()))
@@ -2159,6 +2172,38 @@ def check_send_hold_takes_off(checks: Checks) -> None:
                 f"{label}: A TAKE-OFF THE LIVE READ FINDS NOTHING FOR IS REFUSED AS NOTHING TO TAKE OFF. Said: {said}",
             )
             checks.ok("there is nothing to take off" in said, f"{label}: and the sentence says so. Said: {said}")
+
+    # ------------------------------------------------ kept-off cards whose live rows have no file
+    for label, skus, words in (
+        ("two kept-off cards", (ARTICUNO_SKU, DUNSPARCE_SKU),
+         ("2 cards you keep off TCGplayer", "Articuno", "Dunsparce", "Take their copies off at TCGplayer")),
+        ("one kept-off card", (ARTICUNO_SKU,),
+         ("Articuno", "which you keep off TCGplayer", "Take its copies off at TCGplayer")),
+    ):
+        with _case(checks, f"{label} with other columns"), send_portal() as portal, synced_home():
+            _settled_live(checks, portal)
+            source = tcgcsv.read_export(FIXTURE_EXPORT)
+            header = [column for column in source.header if column != "Photo URL"] + ["Extra Note"]
+            live_rows = [
+                {column: dict(source.by_sku()[sku], **{tcgcsv.LIVE_QUANTITY_COLUMN: "2"}).get(column, "") for column in header}
+                for sku in skus
+            ]
+            path = Path(tempfile.mkdtemp()) / "live.csv"
+            tcgcsv.write_csv(path, header, live_rows)
+            portal["live"] = path.read_bytes()
+            with Store().write() as writable:
+                _seed_sku_table(writable, [{"sku": DUNSPARCE_SKU, "name": "Dunsparce"}])
+                writable.inventory.listing(DUNSPARCE_SKU).live = 2
+            for sku in skus:
+                hold(sku, "keeping")
+            portal["rows"].clear()
+            _code, said = _refusal_text_route(lambda: send_routes.do_send({"runs": [], "confirm": True})) or (None, "")
+            checks.equal(
+                [part for part in words if part not in said],
+                [],
+                f"{label}: ONE PRESS NAMES EVERY CARD IT CANNOT TAKE OFF, as kept off TCGplayer. Said: {said}",
+            )
+            checks.equal(portal["rows"], [], f"{label}: and nothing is sent: a card left behind would stay for sale")
 
     # ------------------------------------------------ a held card of a line Banchi files no list for
     with _case(checks, "a held card of an unfiled line"), send_portal() as portal, synced_home():
@@ -3695,11 +3740,11 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
     shipped = "Shipped - In Transit"
     #        label, status, copies ordered, seconds from the press, stood down, live, takeable, sold unpulled
     rows = (
-        ("three shipped and never pulled here", shipped, 3, 1, False, 1, 0, 3),
-        ("one shipped, two never landed", shipped, 1, 1, False, 1, 2, 1),
-        ("one shipped, every sent copy still live", shipped, 1, 1, False, 4, 0, 1),
-        ("control: a canceled order", "Canceled", 3, 1, False, 1, 3, 0),
-        ("control: a line stood down", shipped, 3, 1, True, 1, 3, 0),
+        ("three shipped and never pulled here", shipped, 3, 0, False, 1, 0, 3),
+        ("one shipped, two never landed", shipped, 1, 0, False, 1, 2, 1),
+        ("one shipped, every sent copy still live", shipped, 1, 0, False, 4, 0, 1),
+        ("control: a canceled order", "Canceled", 3, 0, False, 1, 3, 0),
+        ("control: a line stood down", shipped, 3, 0, True, 1, 3, 0),
         ("control: an order placed before the oldest press", shipped, 3, -86400, False, 1, 3, 0),
     )
     for label, status, ordered, offset, stood_down, live, takeable, sold in rows:
@@ -3731,7 +3776,7 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
 
     with _case(checks, "shipped orders: a pulled copy is taken off once"), send_portal() as portal, synced_home():
         stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
-        _open_order(ARTICUNO_SKU, 1, "O-PULLED", _from_press(stamp, 1), shipped)
+        _open_order(ARTICUNO_SKU, 1, "O-PULLED", _from_press(stamp, 0), shipped)
         with Store().write() as snapshot:  # a pull is recorded against the card's capture id
             snapshot.inventory.cards[master.position_key(3, 1)].capture_id = "pulled-1"
         capture_server.do_order_pull(
@@ -3789,6 +3834,205 @@ def _check_snapshot_shipped_order(checks: Checks) -> None:
     _check_shipped_order_statements(checks)
     _check_shipped_order_old_send(checks, cards)
     _check_shipped_order_taken_back(checks, cards)
+    _check_copy_gone_and_shipped(checks, cards)
+    _check_orders_after_the_reading(checks)
+    _check_shipped_order_filled_by_hand(checks, cards)
+
+
+def _check_copy_gone_and_shipped(checks: Checks, cards) -> None:
+    """A retired card stands for no order's copy, so the shipped copy stays held. Nothing in the store says
+    whether the retired card is the one the order took or another one, damaged, lost or given away."""
+    shipped = "Shipped - In Transit"
+    #        label, how one sent copy left, live, copies offered back
+    rows = (
+        ("control: marked sold", "mark", 2, 1),
+        ("a sent card retired after the order was placed", "retire", 2, 0),
+        ("control: retired, every other copy live", "retire", 3, 0),
+    )
+    for label, how, live, takeable in rows:
+        with _case(checks, f"gone and shipped: {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            _open_order(ARTICUNO_SKU, 1, "O-GONE", _from_press(stamp, 0), shipped)
+            if how == "mark":
+                capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+            else:
+                capture_server.do_retire(3, 1, {"reason": "damaged", "cid": cid_at(3, 1)})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: live})
+            send_routes.do_live_check({})
+            checks.equal(
+                _banner_send(stamp)["takeable"], takeable,
+                f"A RETIRED CARD IS NOT AN ORDER'S COPY ({label}): copies offered back",
+            )
+
+    # A CARD RETIRED LONG BEFORE THE PRESS, and an order that cannot be shown to be older than the press.
+    #        label, the order's date ("day" is the press's own, with no time),
+    #        seconds before the press that one card was retired (0: none), offered back
+    rows = (
+        ("control: no date, no card gone before", None, 0, 0),
+        ("no date", None, 200 * 86400, 0),
+        ("control: a date and no time, no card gone before", "day", 0, 0),
+        ("a date and no time", "day", 3600, 0),
+    )
+    for label, placed, gone, takeable in rows:
+        with _case(checks, f"gone before the send: {label}"), send_portal() as portal, synced_home():
+            if gone:
+                seam_run(checks, [(4, 1, "Articuno", "161", None)])
+                with Store().write() as snapshot:
+                    snapshot.inventory.cards[master.position_key(4, 1)].sku = ARTICUNO_SKU
+                capture_server.do_retire(4, 1, {"reason": "damaged", "cid": cid_at(4, 1)})
+            stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 3)), {ARTICUNO_SKU: 0})
+            if gone:
+                with Store().write() as snapshot:
+                    snapshot.inventory.cards[master.position_key(4, 1)].state_at = _from_press(stamp, -gone)
+            day = clock.central_day(clock.parse(_from_press(stamp, 0))).isoformat()
+            _open_order(ARTICUNO_SKU, 1, "O-UNTIMED", day if placed == "day" else None, shipped)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            send_routes.do_live_check({})
+            checks.equal(
+                _banner_send(stamp)["takeable"], takeable,
+                f"A CARD RETIRED BEFORE THE SEND IS NOT AN ORDER'S COPY ({label}): copies offered back",
+            )
+
+    with _case(checks, "gone and shipped: marked sold, then its box deleted"), send_portal() as portal, synced_home():
+        split = [(3, 1, "Articuno", "161", None)] + [(4, i, "Articuno", "161", None) for i in range(1, 4)]
+        stamp = _press_and_age(checks, portal, split, {ARTICUNO_SKU: 0})
+        _open_order(ARTICUNO_SKU, 1, "O-BURIED", _from_press(stamp, 0), shipped)
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1)})
+        capture_server.do_delete_box(3)
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
+        send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["takeable"], summary.get("sold_unpulled") or 0),
+            (1, 0),
+            "A SALE WHOSE BOX WAS DELETED IS TAKEN OFF ONCE: the missing copy is offered back, "
+            "and no order is named as not pulled",
+        )
+
+
+def _check_orders_after_the_reading(checks: Checks) -> None:
+    """An order placed after TCGplayer was read cannot be why that reading showed a copy short.
+
+    Two copies are sent and one shows live, so one is missing."""
+    cards = _articuno_cards(range(1, 3))
+    #        label, status, pulled here
+    kinds = (
+        ("shipped and not pulled", "Shipped - In Transit", False),
+        ("open", "Pending", False),
+        ("pulled", "Ready to Ship", True),
+    )
+    for label, status, pulled in kinds:
+        #                  when, offered back
+        for when, takeable in (("before the reading", 0), ("after the reading", 1)):
+            name = f"order {label}, placed {when}"
+            with _case(checks, name), send_portal() as portal, synced_home():
+                stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+                portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+                send_routes.do_live_check({})
+                checks.equal(_banner_send(stamp)["takeable"], 1, f"PRECONDITION ({name}): one copy is missing")
+                read = clock.parse(send_routes._read(send_routes.sends_dir() / stamp)["checked_at"])
+                placed = _from_press(stamp, 0) if takeable == 0 else clock.iso(read + timedelta(seconds=60))
+                _open_order(ARTICUNO_SKU, 1, "O-WHEN", placed, status)
+                if pulled:
+                    with Store().write() as snapshot:
+                        snapshot.inventory.cards[master.position_key(3, 1)].capture_id = "pulled-when"
+                    capture_server.do_order_pull(
+                        {
+                            "source": "TCGplayer", "number": "O-WHEN", "sku": ARTICUNO_SKU,
+                            "targets": [{"box": 3, "index": 1, "cid": cid_at(3, 1)}],
+                        }
+                    )
+                summary = _banner_send(stamp)
+                checks.equal(
+                    summary["takeable"], takeable,
+                    f"ONLY AN ORDER PLACED BEFORE THE READING EXPLAINS A SHORTFALL ({name}): copies offered back",
+                )
+                if status.startswith("Shipped"):
+                    checks.equal(summary.get("sold_unpulled") or 0, 1, f"({name}) the copy is still named as not pulled")
+
+    # AN ORDER PLACED WHILE THE EXPORT WAS FETCHED CAN BE IN IT. The clock is the case's own: the fetch ends
+    # 60 s after the press, and the order is placed half a second into that last second.
+    for status in ("Ready to Ship", "Shipped - In Transit"):
+        name = f"order {status}, placed while the export was fetched"
+        with _case(checks, name), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            pressed = clock.now()
+            moment = [pressed]
+
+            def place(status=status, moment=moment) -> None:
+                moment[0] += timedelta(seconds=60)
+                _open_order(ARTICUNO_SKU, 1, "O-FETCH", clock.iso(moment[0] + timedelta(milliseconds=500)), status)
+
+            with _patched(clock, "now", lambda moment=moment: moment[0]), \
+                    _after_call(send_routes, "_fetch_live", place):
+                send_routes.do_live_check({})
+            checks.equal(
+                send_routes._read(send_routes.sends_dir() / stamp)["checked_at"], clock.iso(pressed),
+                f"PRECONDITION ({name}): the order is later than the press",
+            )
+            checks.equal(
+                _banner_send(stamp)["takeable"], 0,
+                f"AN ORDER PLACED DURING THE FETCH EXPLAINS A SHORTFALL ({name}): copies offered back",
+            )
+
+
+    # A DATE WITH NO TIME CAN BE ANY MOMENT OF ITS DAY, so on the day of the reading it can precede it. The
+    # export is read at 10:00 UTC the day after the press, before the noon that such a date is stored as.
+    for days, takeable in ((0, 0), (1, 1)):
+        name = f"order with a date and no time, {days} days after the day of the reading"
+        with _case(checks, name), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            day = clock.central_day(clock.parse(_from_press(stamp, 86400)))
+            read = datetime(day.year, day.month, day.day, 10, tzinfo=timezone.utc)
+            with _patched(clock, "now", lambda read=read: read):
+                send_routes.do_live_check({})
+            checks.equal(
+                send_routes._read(send_routes.sends_dir() / stamp).get("checked_at"), clock.iso(read),
+                f"PRECONDITION ({name}): the export is read at 10:00 UTC",
+            )
+            _open_order(ARTICUNO_SKU, 1, "O-DATE", clock.utc_stamp((day + timedelta(days=days)).isoformat()))
+            checks.equal(
+                _banner_send(stamp)["takeable"], takeable,
+                f"A DATE ON THE DAY OF THE READING EXPLAINS A SHORTFALL ({name}): copies offered back",
+            )
+
+
+def _check_shipped_order_filled_by_hand(checks: Checks, cards) -> None:
+    """A line closed by hand, with no card marked sold, does not put its copy back on offer.
+
+    Four copies are sent and one shows live. One is in an order, so two are missing. A shipped order stood
+    down as already shipped has been answered too: its copy stays counted as sold, and is no longer named."""
+    #        label, status, the reason the press sends
+    rows = (
+        ("shipped, stood down as Already Shipped", "Shipped - In Transit", order_store.CLOSE_SHIPPED_ELSEWHERE),
+        ("shipped, Already Sent","Shipped - In Transit", "sold_separately"),
+        ("shipped, Shipped by Hand", "Shipped - In Transit", "off_system"),
+        ("open, Already Sent", "Pending", "sold_separately"),
+    )
+    for label, status, reason in rows:
+        with _case(checks, f"filled by hand: {label}"), send_portal() as portal, synced_home():
+            stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
+            _open_order(ARTICUNO_SKU, 1, "O-HAND", _from_press(stamp, 0), status)
+            portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+            send_routes.do_live_check({})
+            checks.equal(_banner_send(stamp)["takeable"], 2, f"PRECONDITION ({label}): two copies are missing")
+            stood_down = reason == order_store.CLOSE_SHIPPED_ELSEWHERE
+            if stood_down:
+                checks.equal(_banner_send(stamp).get("sold_unpulled"), 1, f"PRECONDITION ({label}): the copy is named")
+                capture_server.do_order_close({"orders": [{"source": "TCGplayer", "number": "O-HAND"}], "reason": reason})
+            else:
+                capture_server.do_order_fill(
+                    {"source": "TCGplayer", "number": "O-HAND", "sku": ARTICUNO_SKU, "count": 1, "reason": reason}
+                )
+            summary = _banner_send(stamp)
+            checks.equal(
+                summary["takeable"], 2,
+                f"A LINE ANSWERED BY HAND OFFERS NO SOLD COPY BACK ({label}): copies offered back",
+            )
+            if stood_down:
+                checks.equal(summary.get("sold_unpulled") or 0, 0, f"({label}) the answered copy is no longer named")
 
 
 def _check_shipped_order_taken_back(checks: Checks, cards) -> None:
@@ -3808,7 +4052,7 @@ def _check_shipped_order_taken_back(checks: Checks, cards) -> None:
             stamp = _press_and_age(checks, portal, cards, {ARTICUNO_SKU: 0})
 
             def order(stamp=stamp, ordered=ordered) -> None:
-                _open_order(ARTICUNO_SKU, ordered, "O-KEPT", _from_press(stamp, 1), "Shipped - In Transit")
+                _open_order(ARTICUNO_SKU, ordered, "O-KEPT", _from_press(stamp, 0), "Shipped - In Transit")
 
             if not late:
                 order()
@@ -3869,7 +4113,7 @@ def _check_shipped_order_dates(checks: Checks) -> None:
     with _case(checks, "shipped orders: a date and no time"), isolated_home():
         for number, placed_at, _ in rows:
             _open_order(ARTICUNO_SKU, 1, number, placed_at, "Shipped - In Transit")
-        counted = {order.number for order, _ in Store().read().ledger.shipped_unpulled(ARTICUNO_SKU, since)}
+        counted = {order.number for order, _ in send_routes._reading().shipped_unpulled(ARTICUNO_SKU, since)}
         for number, placed_at, wanted in rows:
             checks.equal(number in counted, wanted, f"A DATE WITH NO TIME ({number}, {placed_at}): counted since the press")
 
@@ -3884,7 +4128,7 @@ def _check_shipped_order_statements(checks: Checks) -> None:
                 _open_order(ARTICUNO_SKU, 1, f"O-COST-{index}", "2026-12-19T12:00:00+00:00", "Shipped - In Transit")
                 _open_order(ARTICUNO_SKU, 1, f"O-OPEN-{index}", "2026-12-19T12:00:00+00:00")
             with _Meter() as shipped:
-                named = Store().read().ledger.shipped_unpulled(ARTICUNO_SKU, since)
+                named = send_routes._reading().shipped_unpulled(ARTICUNO_SKU, since)
             with _Meter() as still_open:
                 owed = Store().read().ledger.open_quantity(ARTICUNO_SKU)
             checks.equal((len(named), owed), (orders, orders), f"control: each walk reads all {orders} orders")
@@ -3893,7 +4137,7 @@ def _check_shipped_order_statements(checks: Checks) -> None:
     with _case(checks, "shipped orders: statement count"):
         few, many = cost(2), cost(40)
         checks.ok(min(few) > 0, "control: the meter sees each walk's statements")
-        checks.equal(many[0], few[0], "SHIPPED_UNPULLED costs the same statements with 2 orders and with 40")
+        checks.equal(many[0], few[0], "THE SHIPPED WALK costs the same statements with 2 orders and with 40")
         checks.equal(many[1], few[1], "OPEN_QUANTITY costs the same statements with 2 orders and with 40")
 
 
@@ -4199,6 +4443,30 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
                 capture_server.do_order_ingest({"orders": found["orders"]})
         checks.equal(_banner_send(stamp)["takeable"], 1, "control: once every order is read, the copy is offered back")
 
+    _check_unreadable_held_order(checks)
+
+    checks.note("SEND SNAPSHOT 6 — an order sync that ends while the export is fetched")
+    with _case(checks, "a sync that ends during the fetch"), send_portal() as portal, isolated_home():
+        stamp = _press_and_age(checks, portal, [(3, 1, "Articuno", "161", None)], {ARTICUNO_SKU: 0})
+        moment = [clock.now()]
+
+        # THE SYNC ENDS AFTER THE PRESS AND 30 s BEFORE THE FETCH DOES, on the case's own clock.
+        def sync_then_end() -> None:
+            moment[0] += timedelta(seconds=60)
+            with _patched(order_store, "now", lambda: clock.iso(moment[0] - timedelta(seconds=30))):
+                _complete_sync()
+
+        with _patched(clock, "now", lambda: moment[0]), _after_call(send_routes, "_fetch_live", sync_then_end):
+            send_routes.do_live_check({})
+        summary = _banner_send(stamp)
+        checks.equal(
+            (summary["takeable"], summary.get("awaiting_order_read")),
+            (0, True),
+            "A SYNC THAT ENDED DURING THE FETCH IS OLDER THAN THE READING: takeable, and waits on orders",
+        )
+        with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
+            _complete_sync()
+        checks.equal(_banner_send(stamp)["takeable"], 1, "control: a sync after the fetch releases the hold")
 
     checks.note("SEND SNAPSHOT 6 — Take Back while one card of the send still waits on the orders")
     with _case(checks, "take back with one card held"), send_portal() as portal, isolated_home():
@@ -4308,6 +4576,99 @@ def check_send_snapshot_order_sync_older(checks: Checks) -> None:
         )
 
 
+def _check_unreadable_held_order(checks: Checks) -> None:
+    """An order the store already holds, which can no longer be read, holds only the cards it lists.
+
+    Three Articuno are sent and none shows live. The held order's status moves, so the next fetch
+    reads it again and fails on it. A fetch that also brings a new order records the sync only when
+    that order is stored."""
+    checks.note("SEND SNAPSHOT 6 — a held order that cannot be read again")
+    #        label, the SKU the held order lists, whether the Articuno copies are held, new orders
+    rows = (
+        ("control: it lists this card", ARTICUNO_SKU, True, 0),
+        ("it lists another card", DUNSPARCE_SKU, False, 0),
+        ("it lists this card, and the fetch brings a new order", ARTICUNO_SKU, True, 1),
+    )
+    for label, sku, held, new in rows:
+        both = portal_window(["Ready to Ship"] * 2)
+        window, arriving = both[:1], both[1 : 1 + new]
+        number = window[0]["orderNumber"]
+        lines = {"products": [{"skuId": int(sku), "quantity": 1, "name": "A card", "unitPrice": 1.0}]}
+        with _case(checks, f"unreadable held order: {label}"), send_portal() as portal, isolated_home():
+            # THE ORDER PORTAL AND THE SEND PORTAL both answer `urlopen`, so it is open for the fetches alone.
+            with order_portal(window) as canned:
+                canned.faults = {number: lines}
+                found = capture_server.do_order_fetch({"all_statuses": True, "skip_known": True})
+                capture_server.do_order_ingest({"orders": found["orders"]})
+            stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 4)), {ARTICUNO_SKU: 0})
+            with _patched(order_store, "now", lambda: "2000-01-01T00:00:00.000+00:00"):
+                _complete_sync()
+            send_routes.do_live_check({})
+            checks.equal(_banner_send(stamp)["takeable"], 0, f"PRECONDITION ({label}): the old sync holds the copies")
+            window[0]["orderStatus"] = "Shipped - In Transit"
+            with _patched(order_store, "now", lambda: "2099-01-01T00:00:00.000+00:00"):
+                with order_portal(window + arriving) as canned:
+                    canned.faults = {number: {"products": []}}
+                    again = capture_server.do_order_fetch({"all_statuses": True, "skip_known": True})
+                checks.equal(
+                    ([row["number"] for row in again["unread"]], len(again["orders"])), ([number], new),
+                    f"PRECONDITION ({label}): the held order is unread, beside the new orders",
+                )
+                if new:
+                    capture_server.do_order_ingest({"orders": again["orders"]})
+                    checks.equal(
+                        clock.parse(Store().read().ledger.last_sync()), clock.parse("2099-01-01T00:00:00+00:00"),
+                        f"PRECONDITION ({label}): storing the new order records the sync",
+                    )
+            takeable = _banner_send(stamp)["takeable"]
+            if held:
+                checks.equal(takeable, 0, f"AN UNREADABLE ORDER HOLDS ITS OWN CARD ({label}): copies offered back")
+                _, refused = attempt(lambda stamp=stamp: send_routes.do_take_back(stamp, {"confirm": True}))
+                checks.equal(getattr(refused, "code", None), "take_back_held", f"control: ({label}) the press says held")
+                checks.ok(
+                    "an order could not be read" in str(refused),
+                    f"THE HELD PRESS NAMES THE UNREAD ORDER ({label}): {refused}",
+                )
+            else:
+                checks.ok(takeable > 0, f"AN UNREADABLE ORDER HOLDS NO OTHER CARD ({label}): copies offered back")
+
+
+def _check_checked_release_fails(checks: Checks) -> None:
+    """A check whose release of the send claim fails once leaves no live claim after the next check."""
+    with _case(checks, "the release after a check fails"), send_portal() as portal, synced_home():
+        # ONLY A SEND NOT CONFIRMED STILL HOLDS ITS CLAIM at the check: a confirmed one released it.
+        portal["published_then_5xx"] = True
+        run_dir, _ = seam_run(checks, [(3, 1, "Articuno", "161", None)])
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0})
+        attempt(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+        stamp = send_routes.do_sends()["sends"][0]["stamp"]
+        _age_receipt(stamp)
+        checks.equal(
+            getattr(Store().read().send_claims.get(stamp), "state", None) == "released", False,
+            "PRECONDITION: the unconfirmed send holds its claim",
+        )
+        portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+        claims = type(Store().read().send_claims)
+        real = claims.release
+        failed: List[str] = []
+
+        def release(self, key, by, *args, **kwargs):
+            if by == "checked" and not failed:
+                failed.append(key)
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(self, key, by, *args, **kwargs)
+
+        with _patched(claims, "release", release), contextlib.suppress(OSError):  # the disk error is the stop itself
+            send_routes.do_live_check({})
+        checks.equal(failed, [stamp], "PRECONDITION: the first check's release failed")
+        send_routes.do_live_check({})
+        checks.equal(
+            getattr(Store().read().send_claims.get(stamp), "state", None),
+            "released",
+            "A RELEASE THAT FAILED IS MADE BY THE NEXT CHECK: the send keeps no live claim",
+        )
+
+
 def check_send_snapshot_short_rechecked(checks: Checks) -> None:
     """Snapshot case 7 (R-S3): a short send is re-checked after the next wait, with no press.
 
@@ -4332,6 +4693,7 @@ def check_send_snapshot_short_rechecked(checks: Checks) -> None:
                 "checked",
                 "A SHORT SEND IS RE-CHECKED: the copy that landed late is found",
             )
+    _check_checked_release_fails(checks)
 
 
 def check_send_one_rise(checks: Checks) -> None:
@@ -4976,7 +5338,9 @@ def check_send_auto_hold_open_order_covers(checks: Checks) -> None:
         stamp = _press_and_age(checks, portal, _articuno_cards(range(1, 6)), {ARTICUNO_SKU: 0})
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 5})
         send_routes.do_live_check({})
-        _open_order(ARTICUNO_SKU, 3, "O-AUTOHOLD-F-SHIPPED", _from_press(stamp, 1), "Shipped - Delivered")
+        # PLACED AT THE PRESS: a later second can fall after the next export is written, and an order
+        # placed after the reading does not lower the gap.
+        _open_order(ARTICUNO_SKU, 3, "O-AUTOHOLD-F-SHIPPED", _from_press(stamp, 0), "Shipped - Delivered")
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
         send_routes.do_live_check({"force": True})
         summary = _banner_send(stamp)
@@ -8753,6 +9117,27 @@ def check_send_store_backed_follows_cards(checks: Checks) -> None:
         checks.ok("cards" not in runs.open_run(run.directory).manifest, "(e) and writes no `cards` map back into the manifest")
 
 
+def _screen_not_sent(esbuild: Path, lists: List[List[str]]) -> List[str]:
+    """The sentence the receipt draws for each list of gone cards, off `goneSentence` in `app/src/goneCards.ts`."""
+    source = REPO_ROOT / "app" / "src" / "goneCards.ts"
+    with tempfile.TemporaryDirectory() as tmp:
+        bundle = Path(tmp) / "gone-cards.cjs"
+        subprocess.run(
+            [str(esbuild), str(source), "--bundle", "--format=cjs", "--platform=node", "--log-level=error",
+             f"--outfile={bundle}"],
+            check=True,
+        )
+        script = (
+            f"const s = require({json.dumps(str(bundle))});"
+            f"const lists = {json.dumps(lists)};"
+            "process.stdout.write(JSON.stringify(lists.map((gone) => s.goneSentence(gone))));"
+        )
+        done = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            raise RuntimeError(f"node could not read the receipt: {done.stderr.strip()[:900]}")
+        return json.loads(done.stdout)
+
+
 def check_send_skips_gone_card(checks: Checks) -> None:
     """SEND THE REST over the wire (owner's ruling on #751). A sweep run holds a card since
     removed: POST /pipeline/send answers 200, TCGplayer receives the card still in the store,
@@ -8819,6 +9204,50 @@ def check_send_skips_gone_card(checks: Checks) -> None:
         f'...\n{merge.ONLY_UNPRICED}\n{json.dumps({"send_gone": {"names": ["Articuno"]}})}\n', [], "sent"
     )
     checks.ok("Articuno" in str(answer), f"the route's nothing-to-send refusal names the gone card: {str(answer)!r}")
+
+    # EACH NAME ONCE, with its copies past one, set apart by semicolons: a name may hold a comma.
+    names = ["Neeko, Bleeding In", "Spinning Axe", "Spinning Axe"]
+    several = "Not sent: Neeko, Bleeding In; Spinning Axe, 2 copies. They are no longer in the store."
+    alone = "Not sent: Neeko, Bleeding In. It is no longer in the store."
+    checks.equal(resolve.gone_sentence(names), several, "gone cards: each name once, a repeated name with its copies")
+    checks.equal(resolve.gone_sentence(names[:1]), alone, "one gone card alone: 'It is'")
+    # THE RECEIPT SAYS THE SAME SENTENCE, which the screen words by itself.
+    lists = [names, names[:1]]
+    esbuild = REPO_ROOT / "app" / "node_modules" / ".bin" / "esbuild"
+    if not esbuild.exists() or shutil.which("node") is None:
+        checks.skip("t7-gone-sentence-no-node-modules", "app/node_modules missing, run make worktree-setup")
+    else:
+        checks.equal(
+            _screen_not_sent(esbuild, lists), [resolve.gone_sentence(said) for said in lists],
+            "the receipt's sentence for gone cards is the one the pipeline says",
+        )
+    gone_line = json.dumps({"send_gone": {"names": names, "cids": ["a", "b", "c"]}})
+    # A REFUSAL THAT STANDS IN THE OPEN says its own cause and step; the gone cards go behind the fold, on their own line.
+    for label, detail, folded in (
+        ("with its own detail", "Run 2026-09-01-box3", f"Run 2026-09-01-box3\n{several}"),
+        ("with no detail of its own", None, several),
+    ):
+        said = {"sentence": "One send takes one floor, so nothing was sent.", **({"detail": detail} if detail else {})}
+        answer = send_routes._empty_send_refusal(f'{json.dumps({"send_refused": said})}\n{gone_line}\n', [], "sent")
+        checks.equal(
+            (answer.code, str(answer), (answer.data or {}).get("detail")),
+            ("not_sendable", said["sentence"], folded),
+            f"a refusal beside gone cards, {label}: the open words are its own, the gone cards are in the fold",
+        )
+
+    # A RUN WHOSE EVERY CARD IS GONE, two of them with one name.
+    with send_portal(), synced_home() as home:
+        run = _store_backed_run(checks, home, [(6, 1, "Articuno", "161", None), (6, 2, "Articuno", "161", None)])
+        for index in (2, 1):
+            card = Store().read().inventory.cards[master.position_key(6, index)]
+            capture_server.do_remove_card(6, index, {"cid": card.cid})
+        try:
+            resolve.store_backed_payload(run, Store().read().inventory)
+            refusal = ""
+        except runs.RunError as caught:
+            refusal = str(caught)
+        checks.ok("in the store: Articuno, 2 copies. Nothing was sent." in refusal,
+                  f"a run whose every card is gone names a repeated card once, with its copies: {refusal!r}")
 
     def gone_of(specs_per_run, removals):
         """POST one merged send over `runs_over` runs; return the summary's `gone`."""
@@ -9363,6 +9792,9 @@ def check_send_review_r8(checks: Checks) -> None:
             for n in ((getattr(refused, "data", None) or {}).get("refused") or [])
         ]
 
+    def opened(refused):
+        return str((getattr(refused, "data", None) or {}).get("sentence"))
+
     def two_live(portal, run_dir, price):
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
         send_routes.do_send(
@@ -9386,6 +9818,11 @@ def check_send_review_r8(checks: Checks) -> None:
             "R7-1: A NAMED MOVE THAT WOULD TAKE TWO LIVE COPIES UNDER THE FLOOR IS REFUSED "
             "`below_floor`, as data",
         )
+        checks.equal(
+            [part in opened(refused) for part in ("Articuno", "is under your floor of", "Then try again.")],
+            [True, True, True],
+            f"R7-1: the card, the cause and the next step are in the open. Said: {opened(refused)}",
+        )
         checks.equal(portal["rows"], [], "R7-1: and TCGplayer receives no row")
 
     # ------------- R7-3: the button's count of live copies must be TCGplayer's
@@ -9402,6 +9839,11 @@ def check_send_review_r8(checks: Checks) -> None:
             ("price_refused", [(ARTICUNO_SKU, "move_count", "22.03", "19.99", 2)]),
             "R7-3: A MOVE NAMED AT ONE LIVE COPY WHERE TCGPLAYER HOLDS TWO IS REFUSED, with "
             "TCGplayer's count as data",
+        )
+        checks.equal(
+            [part in opened(refused) for part in ("Articuno", "another number of live copies", "Then try again.")],
+            [True, True, True],
+            f"R7-3: the card, the cause and the next step are in the open. Said: {opened(refused)}",
         )
         sent = send_routes.do_send(
             {"runs": [run_dir.name], "quantities": {DUNSPARCE_SKU: 0}, "confirm": True,
@@ -9426,6 +9868,11 @@ def check_send_review_r8(checks: Checks) -> None:
             ("price_refused", [(ARTICUNO_SKU, "move_unnamed", None, "19.99", 2)]),
             "R7-4: TWO LIVE COPIES WITH NO PRICE ARE A MOVE THE BUTTON MUST NAME, the safe side",
         )
+        checks.equal(
+            [part in opened(refused) for part in ("Articuno", "live copies would move to $19.99", "Then try again.")],
+            [True, True, True],
+            f"R7-4: the card, the cause and the next step are in the open. Said: {opened(refused)}",
+        )
         checks.equal(portal["rows"], [], "R7-4: and TCGplayer receives no row")
 
 
@@ -9443,9 +9890,9 @@ def check_run_match(checks: Checks) -> None:
     checks.note("RUN MATCH — matching runs by itself when the reading finishes (Q4)")
     cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno ex", "161/159", None)]
 
-    def reading_done(hinted):
+    def reading_done(hinted, these=cards):
         """A run whose reading has finished: identified, collected, not yet matched."""
-        run, _ = seam_run(checks, cards, join=False)
+        run, _ = seam_run(checks, these, join=False)
         path = run.directory / pipeline_routes.run_files.IDENTIFICATIONS
         payload = json.loads(path.read_text())
         for at, key in enumerate(sorted(payload["cards"])):
@@ -9482,6 +9929,76 @@ def check_run_match(checks: Checks) -> None:
             (again["ran"], again["reason"], len(exports(portal))),
             (False, "not_waiting", 1),
             "a run that is not waiting for a match is left alone",
+        )
+
+    def matched_together(first, second, fetch_fails: bool):
+        """Both runs' matches at once. The first price-list download stays open until a second one is
+        asked, or for 5 s where the second match waits for it. Returns the answers and the download count."""
+        fetch = pipeline_routes.tcg_export.fetch
+        asked: list = []
+        two = threading.Event()
+        opened = threading.Event()
+
+        def gated(scope):
+            asked.append(scope)
+            if len(asked) > 1:
+                two.set()
+                return fetch(scope)
+            opened.set()
+            two.wait(5)
+            if fetch_fails:
+                raise pipeline_routes.tcg_export.FetchRefusal("tcg_unavailable", "TCGplayer did not answer.")
+            return fetch(scope)
+
+        answers: dict = {}
+
+        def press(run):
+            try:
+                answers[run.name] = pipeline_routes.do_run_match(run.name, {})
+            except Exception as caught:  # noqa: BLE001 — asserted on by the caller
+                answers[run.name] = {"ok": False, "raised": f"{type(caught).__name__}: {caught}"}
+
+        with mock.patch.object(pipeline_routes.tcg_export, "fetch", gated):
+            threads = [threading.Thread(target=press, args=(run,), daemon=True) for run in (first, second)]
+            threads[0].start()
+            opened.wait(30)
+            threads[1].start()
+            for thread in threads:
+                thread.join(120)
+        return [answers.get(run.name) or {} for run in (first, second)], len(asked)
+
+    others = [(4, 1, "Articuno ex", "161/159", None)]
+    with _case(checks, "two runs of one game matched at once"), send_portal(), synced_home():
+        first, second = reading_done(len(cards)), reading_done(len(others), others)
+        answers, downloads = matched_together(first, second, fetch_fails=False)
+        checks.equal(
+            [a.get("ok") for a in answers], [True, True],
+            "TWO RUNS OF ONE GAME MATCHED AT ONCE: both match",
+        )
+        checks.equal(downloads, 1, "and TCGplayer is asked for the game's price list once, not once per run")
+
+    from harness.tests.t7.free_adopt import _portal, _two_game_run
+
+    # A run of two games fetches in a loop, one list for each.
+    with _case(checks, "two runs of the same two games matched at once"), isolated_home(), _portal() as asked:
+        first, second = _two_game_run("riftbound")[0], _two_game_run("riftbound")[0]
+        answers, _ = matched_together(first, second, fetch_fails=False)
+        checks.ok(
+            [a.get("ok") for a in answers] == [True, True],
+            "TWO RUNS OF THE SAME TWO GAMES MATCHED AT ONCE: both match",
+            f"{[a.get('raised') or a.get('problem') for a in answers]}",
+        )
+        checks.equal(
+            sorted(category for category, _sets in asked), [3, 89],
+            "and TCGplayer is asked for each game's price list once, not once per run",
+        )
+
+    with _case(checks, "two runs matched at once, the first download failing"), send_portal(), synced_home():
+        first, second = reading_done(len(cards)), reading_done(len(others), others)
+        answers, downloads = matched_together(first, second, fetch_fails=True)
+        checks.equal(
+            ([a.get("ok") for a in answers], downloads), ([False, True], 2),
+            "a download that fails holds nothing back: the other run downloads for itself and matches",
         )
 
     with _case(checks, "Q4: a problem becomes the next step"), send_portal() as portal, \

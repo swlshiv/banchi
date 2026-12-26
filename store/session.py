@@ -122,9 +122,9 @@ class Snapshot:
     def queue(self, name: str) -> Queue:
         return self.review if name == MAIN else self.parked
 
-    def stood_down(self) -> Set[str]:
+    def stood_down(self, among: Optional[Set[str]] = None) -> Set[str]:
         """The positions of the cards a person stood down (`store/queues.py` `stood_down`)."""
-        return queues.stood_down(self.review, self.parked, self.stand_down_lines, self.events_at)
+        return queues.stood_down(self.review, self.parked, self.stand_down_lines, self.events_at, among)
 
     def keep_stand_down(self, key: str) -> None:
         """Run before the card at `key` takes a new position (`store/queues.py` `keep_stand_down`)."""
@@ -207,6 +207,7 @@ class Store:
                 fulfilment=bound(Ledger.FULFILMENT, "fulfilment"),
                 labels=bound(Ledger.LABELS, "labels"),
                 read_synced_at=lambda: db.orders_synced_at(conn),
+                read_sync_unread=lambda: db.orders_sync_unread(conn),
             ),
             submissions=Submissions(entries=bound(Submissions.ENTRIES, "submissions")),
             send_claims=SendClaims(entries=bound(SendClaims.ENTRIES, "send_claims")),
@@ -274,6 +275,7 @@ class Store:
                 # together or not at all. `set_box_ids_issued` never lowers the stored figure.
                 db.set_box_ids_issued(conn, snapshot.inventory.box_ids_issued)
                 db.set_orders_synced_at(conn, snapshot.ledger.synced_at)
+                db.set_orders_sync_unread(conn, snapshot.ledger.sync_unread)
                 conn.execute("COMMIT")
                 snapshot.inventory.events = []
                 snapshot.postings.entries = []
