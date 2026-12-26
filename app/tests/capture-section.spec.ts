@@ -2726,7 +2726,7 @@ for (const [name, code, way, when] of [
 
 /* A held photo that only a reload clears drops the line, so the other box's card is put by first. */
 for (const [name, code, apart, when] of [
-  ['is kept apart before the reload', 'variant_invalid', 'Keep the card for Sub-box test apart before you reload. ', 'after you reload'],
+  ['is kept apart before the reload', 'variant_invalid', 'Keep the card for Section 2 of Sub-box test apart before you reload. ', 'after you reload'],
   [
     'gets no word to keep it apart where no reload is due',
     'origin_not_allowed',
@@ -2746,7 +2746,7 @@ for (const [name, code, apart, when] of [
     await expect(page.locator('.capture-unsaved')).toBeVisible()
     await expect(stageWarn(page).locator('.capture-refused')).toHaveText(
       '1 card never settled at the lens and was not photographed. ' +
-        `${apart}It passed in Sub-box test, so pick that box before you feed it. Set it aside and feed it again ${when}.`,
+        `${apart}It passed in Section 2 of Sub-box test, so pick that box and section before you feed it. Set it aside and feed it again ${when}.`,
     )
   })
 }
@@ -3388,7 +3388,7 @@ test('a card behind a refused S is told to wait for S, and lands in the new sect
   expect(posts[0]?.section, 'the card went in front of the divider').toBe('14')
   await pickBox(page, 6)
   await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
-  await expect.soft(stageWarn(page), 'the warning names no box').toContainText('passed in Sub-box test')
+  await expect.soft(stageWarn(page), 'the warning names no box').toContainText('passed in Section 4 of Sub-box test')
   await expect.soft(stageWarn(page), 'the box sentence took the place of the steps, so a saved card is fed twice').toContainText(
     'Feed it again if you have not, then press Set aside.',
   )
@@ -3822,7 +3822,9 @@ test('a card counted in one box is not asked for in another without naming its b
   await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
   await expect(passedLine(page)).toContainText('2 cards')
   await expect(passedLine(page), 'the banner does not name the box of the counted cards').toContainText(
-    'They passed in Sub-box test, so pick that box before you feed them.',
+    // The stop's own card was refused before a section was known, so its box alone is named.
+    '1 of them passed in Section 2 of Sub-box test, so pick that box and section before you feed that one. ' +
+      '1 of them passed in Sub-box test, so pick that box before you feed that one.',
   )
   // An S under that stop, on box 6, is owed by no card of box 5.
   await page.keyboard.press('s')
@@ -3833,7 +3835,7 @@ test('a card counted in one box is not asked for in another without naming its b
 const NEW_AFTER = 'Then pick the new section if it is there, or press S if it is not'
 
 /** The words that a line which leads to a reload opens with, for one counted card of box 5. */
-const APART_SUB_BOX = 'Keep the card for Sub-box test apart before you reload. '
+const APART_SUB_BOX = 'Keep the card for Section 2 of Sub-box test apart before you reload. '
 
 /* A box change drops the S owed on the box left, so an S pressed on the box on screen is about its own cards. */
 for (const how of ['gets no answer', 'lands'] as const) {
@@ -3860,7 +3862,7 @@ for (const how of ['gets no answer', 'lands'] as const) {
     await expect(stageWarn(page).locator('.capture-refused'), 'the card of box 5 is given the steps of this S').toHaveText(
       '1 card never settled at the lens and was not photographed. ' +
         (how === 'lands' ? '' : APART_SUB_BOX) +
-        'It passed in Sub-box test, so pick that box before you feed it. Set it aside and feed it again.',
+        'It passed in Section 2 of Sub-box test, so pick that box and section before you feed it. Set it aside and feed it again.',
     )
     await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
     await expect(stageWarn(page)).toHaveCount(0)
@@ -3887,7 +3889,7 @@ for (const how of ['gets no answer', 'lands'] as const) {
         (how === 'lands'
           ? 'Set them aside. 1 of them passed before S. Pick the section you were in and feed that one first. Then pick the new section.'
           : `Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}.`) +
-        ' 1 of them passed in Sub-box test, so pick that box before you feed that one.',
+        ' 1 of them passed in Section 2 of Sub-box test, so pick that box and section before you feed that one.',
     )
     // One more card of box 6 passes behind that S. The words to feed after it name box 6's cards alone.
     await stallOne(page, 3, 1)
@@ -3899,7 +3901,7 @@ for (const how of ['gets no answer', 'lands'] as const) {
             'Then pick the new section and feed the rest that passed in Second drawer.'
           : 'Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ' +
             'Then pick the new section if it is there, or press S in Second drawer if it is not, and feed the rest that passed there.') +
-        ' 1 of them passed in Sub-box test, so pick that box before you feed that one.',
+        ' 1 of them passed in Section 2 of Sub-box test, so pick that box and section before you feed that one.',
     )
   })
 }
@@ -3930,7 +3932,7 @@ for (const before of [0, 1] as const) {
         (before === 0
           ? 'Set them aside. Press S again in Second drawer first, then feed the card that passed in Second drawer again.'
           : 'Set them aside. 1 of them passed before S. Feed that one first, then press S again in Second drawer and feed the rest that passed there.') +
-        ' 1 of them passed in Sub-box test, so pick that box before you feed that one.',
+        ' 1 of them passed in Section 2 of Sub-box test, so pick that box and section before you feed that one.',
     )
     // A stop's banner covers that warning and counts the same cards.
     await failGrab(true)
@@ -3940,6 +3942,67 @@ for (const before of [0, 1] as const) {
       before === 0
         ? /then feed the cards? that passed in Second drawer again\./
         : 'press S again in Second drawer and feed the rest that passed there.',
+    )
+  })
+}
+
+/* An S still out is about the box it was pressed in alone. */
+test('a card counted on another box while an S is out is not filed under the box of that S', async ({ page }) => {
+  const wire = await open(page, { six: 'undeclared' })
+  await pickRares(page)
+  await motionOn(page)
+  const release = await holdRoute(page, /\/boxes\/5\/sections/)
+  await page.keyboard.press('s')
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  await stallOne(page)
+  const line = stageWarn(page).locator('.capture-refused')
+  const own = '1 card never settled at the lens and was not photographed. Set it aside and feed it again.'
+  await expect(line, 'control: before the S lands the card is one of the box on screen').toHaveText(own)
+  release()
+  await expect.poll(() => wire.opens.length).toBe(1)
+  await afterPaint(page)
+  await expect(line, 'the S on box 5 took the card of box 6').toHaveText(own)
+})
+
+/* A box opens on its newest pick, which is the new section once an S has landed there. */
+for (const lands of ['before the box changes', 'after the box changes'] as const) {
+  test(`a card from before an S that lands ${lands} is sent back to its own section of that box`, async ({ page }) => {
+    const wire = await open(page, { six: 'undeclared' })
+    const posts = capturePosts(page) as Posted[]
+    await pickRares(page)
+    await motionOn(page)
+    await stallOne(page)
+    const release = await holdRoute(page, /\/boxes\/5\/sections/)
+    await page.keyboard.press('s')
+    if (lands === 'before the box changes') {
+      release()
+      await expect(sectionNoteLine(page)).toContainText('from card')
+    }
+    await pickBox(page, 6)
+    await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+    release()
+    await expect.poll(() => wire.opens.length).toBe(1)
+    const line = stageWarn(page).locator('.capture-refused')
+    await expect.soft(line, 'the line sends him to a box that opens on another section').toHaveText(
+      '1 card never settled at the lens and was not photographed. ' +
+        'It passed in Section 2 of Sub-box test, so pick that box and section before you feed it. Set it aside and feed it again.',
+    )
+    await pickBox(page, 5)
+    await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
+    await expect.soft(line, 'back on its box, the card is fed into the new section').toHaveText(
+      '1 card never settled at the lens and was not photographed. ' +
+        'Set it aside. It passed before S. Pick Section 2 and feed it. Then pick Section 3.',
+    )
+    // The steps as worded. The store receives the card in the section they name.
+    await sectionRow(page).click()
+    await page.locator('.capture-opt').filter({ hasText: /Section 2 of 4/ }).click()
+    await feed(page, CARD)
+    await expect.poll(() => posts.length).toBe(1)
+    expect(posts[0]?.section, 'the card did not go to the section it passed in').toBe('6')
+    await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
+    await expect(sectionNoteLine(page), 'the kept step names a section that he was not in last').toContainText(
+      'Pick Section 2 and feed the card from before S if you have not. Then pick Section 3.',
     )
   })
 }
@@ -3959,7 +4022,7 @@ test('with no S, a line that counts cards of two boxes names this box\'s card to
   await expect.poll(() => posts.length).toBe(1)
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   await stallOne(page, 2, 1)
-  const other = ' 1 of them passed in Sub-box test, so pick that box before you feed that one.'
+  const other = ' 1 of them passed in Section 2 of Sub-box test, so pick that box and section before you feed that one.'
   await expect.soft(stageWarn(page).locator('.capture-refused'), 'the warning reads the box change ahead of this box\'s card').toHaveText(
     '2 cards never settled at the lens and were not photographed. ' +
       `Set them aside and feed the card that passed in Second drawer again.${other}`,
@@ -3995,7 +4058,7 @@ test('a line that ends in Set aside names the other box\'s card before that pres
   await expect(stageWarn(page).locator('.capture-refused'), 'the press that ends the line is read before the card of the other box').toHaveText(
     '2 cards passed and were not saved. ' +
       'Feed the card that passed in Second drawer again if you have not. ' +
-      '1 of them passed in Sub-box test, so pick that box before you feed that one. Then press Set aside.',
+      '1 of them passed in Section 2 of Sub-box test, so pick that box and section before you feed that one. Then press Set aside.',
   )
   // While a photo is held no card can be fed yet, and the press that ends the line still comes last.
   await page.route(/\/capture$/, (route) =>
@@ -4011,7 +4074,7 @@ test('a line that ends in Set aside names the other box\'s card before that pres
   await expect(stageWarn(page).locator('.capture-refused'), 'with a photo held, the press that ends the line comes first').toHaveText(
     '2 cards passed and were not saved. ' +
       'If you have not fed the card that passed in Second drawer again, feed it after the held photo is saved. ' +
-      '1 of them passed in Sub-box test, so pick that box before you feed that one. Then press Set aside.',
+      '1 of them passed in Section 2 of Sub-box test, so pick that box and section before you feed that one. Then press Set aside.',
   )
 })
 

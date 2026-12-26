@@ -236,10 +236,13 @@ A card that passes is recorded, or the screen says why not:
 - A card that stalled behind such an `S` stays counted behind it after `Set aside`. A card
   refused at a section stop in key mode is asked for in front of an `S` pressed under that stop.
 - With another box on screen, the viewfinder warning and a stop banner name the box that the
-  counted cards passed in, and say to pick it before those cards are fed. A card that a section
-  stop refused passed in the box of that stop. Where the line also counts a card of the box on
-  screen, its steps come first and the other box comes last: a person acts in reading order, and
-  a box change drops an `S` owed on the box left.
+  counted cards passed in, and say to pick it before those cards are fed. In a box of several
+  sections they name the card's section too, because a box opens on its newest pick. Back on that
+  box, a card from before an `S` that landed keeps its step, with each section by its number. A
+  card that a section stop refused passed in the box of that stop, and no section of it is named.
+- Where such a line also counts a card of the box on screen, that card's steps come first and the
+  other box comes last: a person acts in reading order, and a box change drops an `S` owed on the
+  box left.
 - While an `S` is still to be pressed with no card behind it, a line that names another box first
   says to press `S` again, or to do what the note says, before another box is picked.
 - Where the line leads to a reload, it opens by saying to keep the cards of the other box apart,
