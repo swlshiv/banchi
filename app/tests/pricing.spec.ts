@@ -1628,22 +1628,29 @@ for (const [waiting, offered] of [
 
 /* The join answers which named card got a listing, so the notice says it for each. */
 const OWED_KEYS = ['7/2', '7/5', '7/8', '7/9', '7/11']
+/* `waits` is where Open Review leads: the first card the notice says waits there, or null where none does. */
 for (const [label, next, said, waits] of [
-  ['some cards got a listing', { matched: ['7/2'] }, 'Box 7, section 1, card 2 has a listing now and goes in the next send. Box 7, section 1, card 5; and 3 more wait in Review, and a send leaves them out.', true],
-  ['every card got a listing', { matched: OWED_KEYS }, `${OWED_CARDS} have a listing now and go in the next send.`, false],
-  ['no card got a listing', { matched: [] }, `${OWED_CARDS} wait in Review, and a send leaves them out.`, true],
+  ['some cards got a listing', { matched: ['7/2'] }, 'Box 7, section 1, card 2 has a listing now and goes in the next send. Box 7, section 1, card 5; and 3 more wait in Review, and a send leaves them out.', '7%2F5'],
+  ['every card got a listing', { matched: OWED_KEYS }, `${OWED_CARDS} have a listing now and go in the next send.`, null],
+  ['no card got a listing', { matched: [] }, `${OWED_CARDS} wait in Review, and a send leaves them out.`, '7%2F2'],
+  [
+    'a listed card is held for its read',
+    { matched: [], held: ['7/2'] },
+    'Box 7, section 1, card 2 has a listing, but the name read from its photo does not match it, so a send leaves it out and puts it in Review. Box 7, section 1, card 5; and 3 more wait in Review, and a send leaves them out.',
+    '7%2F5',
+  ],
   [
     'a listing is kept off or has no price yet',
     { matched: [], kept_off: ['7/2'], unpriced: ['7/5'], listed: ['7/8', '7/9', '7/11'] },
     'Box 7, section 1, card 2 has a listing, and you keep it off TCGplayer. Box 7, section 1, card 5 has a listing now and waits for a price. 3 other cards have a listing now.',
-    false,
+    null,
   ],
   /* The server names the first five cards only, so a group past them is a count: "other" needs a named card before it. */
   [
     'the first group is past the named cards',
     { matched: [], listed: ['7/8', '7/9', '7/11'] },
     '3 cards have a listing now. Box 7, section 1, card 2; Box 7, section 1, card 5 wait in Review, and a send leaves them out.',
-    true,
+    '7%2F2',
   ],
 ] as const) {
   test(`after Join Again, where ${label}, the notice says which card goes and which waits`, async ({ page }) => {
@@ -1652,7 +1659,9 @@ for (const [label, next, said, waits] of [
     await refusal.getByRole('button', { name: 'Join Again', exact: true }).click()
     await expect(refusal.getByText(`Joined the batch from Aug 30, 2026 again. ${said} Press Send.`, { exact: true })).toBeVisible()
     expect(named, 'the press names the cards it asks about').toEqual([OWED_KEYS])
-    await expect(refusal.getByRole('link', { name: 'Open Review', exact: true }), 'the way to Review is drawn only where a card waits there').toHaveCount(waits ? 1 : 0)
+    const link = refusal.getByRole('link', { name: 'Open Review', exact: true })
+    await expect(link, 'the way to Review is drawn only where a card waits there').toHaveCount(waits === null ? 0 : 1)
+    if (waits !== null) await expect(link, 'and it opens on the first card said to wait').toHaveAttribute('href', `#/review?position=${waits}`)
   })
 }
 
@@ -1695,6 +1704,31 @@ test('a send of two batches names the batch of a card it left out, promises no s
     'the press says what became of the card',
   ).toBeVisible()
   expect(posted, "the press joins that card's own batch and names the card").toEqual([{ path: `/pipeline/runs/${second}/join`, cards: ['7/2'] }])
+})
+
+/* The page's zone is America/Chicago (playwright.config.ts). */
+test('two batches of one date are told apart by their time, and a lone date has none', async ({ page }) => {
+  const batch = (run: string, card: number, created_at: string) => ({ run, places: [`Box 7, section 1, card ${card}`], keys: [`7/${card}`], more: 0, created_at })
+  const batches = [
+    batch(RUN, 2, '2026-08-30T18:00:00Z'),
+    batch('2026-08-30-box12-01', 5, '2026-08-30T21:30:00Z'),
+    batch('2026-08-29-box7-01', 8, '2026-08-29T18:00:00Z'),
+  ]
+  const unjoined = batches.flatMap((one) => one.places)
+  await open(page, {
+    sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sendSummary({ unjoined, unjoined_batches: batches })] } : SENDS_NONE),
+  })
+  await sendPress(page).click()
+  for (const [card, when] of [
+    [2, 'Aug 30, 2026 at 1:00 PM'],
+    [5, 'Aug 30, 2026 at 4:30 PM'],
+    [8, 'Aug 29, 2026'],
+  ] as const) {
+    await expect.soft(
+      page.locator('.send-not-sent').getByText(`Not sent: Box 7, section 1, card ${card} of the batch from ${when}. Join the batch again; what then waits in Review needs your answer first.`, { exact: true }),
+      `the notice for card ${card} names its batch`,
+    ).toBeVisible()
+  }
 })
 
 /* The notice counts the batch's cards in Review and says nothing of what a send does with them. */
