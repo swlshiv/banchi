@@ -718,7 +718,7 @@ export function BoxOps({
     keyedTo.current = record
     if (was === record || editing !== 'section-names') return
     setSectionNames((held) => rekeyNames(was, record, held))
-    setFilled((held) => ({ ...held, names: Object.fromEntries(record.sections_detail.map((detail) => [detail.section, detail.name ?? ''])) }))
+
   }, [record, editing])
 
   const startEdit = (which: Exclude<Editing, null>) => {
