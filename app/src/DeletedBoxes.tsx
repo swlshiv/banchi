@@ -6,7 +6,7 @@ import type { DepartedCard, InventoryCard } from './types'
 import { Icon } from './kit'
 import { CardPane, gameWord, type Row } from './CardHero'
 import { SectionTitle } from './SectionTitle'
-import { absoluteDate, clockTime, relativeDate } from './dates'
+import { absoluteDate, clockTime, monthDay, relativeDate } from './dates'
 import { reasonWord, stateLabel } from './cardState'
 
 /* THE DELETED BOXES SHELF (D134 point 5, as the owner's ruling "delete the tab" amended it).
@@ -98,20 +98,26 @@ function rowsOf(buried: readonly DepartedCard[]): { box: string; name: string; r
 }
 
 /** Each group's head: its box's name, and the day of the delete where two groups share one name,
- *  with the time too where they share the day. */
+ *  with the time too where they share the day. The date carries no year and no words, so the head
+ *  holds one line of the walk. Two heads that still read alike are numbered in delete order. */
 function headsOf(rows: ReturnType<typeof rowsOf>): Map<string, string> {
   const groups = [
     ...new Map(
       rows.map((entry) => [entry.box, { name: entry.name === '' ? 'A box with no name' : entry.name, at: entry.record.buried_at }]),
     ),
   ]
+  const said = groups.map(([box, { name, at }]) => {
+    const shared = groups.filter(([, other]) => other.name === name)
+    if (shared.length < 2) return { box, at, head: name }
+    const day = absoluteDate(at)
+    const sameDay = shared.filter(([, other]) => absoluteDate(other.at) === day).length > 1
+    return { box, at, head: `${name}, ${monthDay(at)}${sameDay ? `, ${clockTime(at)}` : ''}` }
+  })
+  const inOrder = [...said].sort((a, b) => (Date.parse(a.at ?? '') || 0) - (Date.parse(b.at ?? '') || 0))
   return new Map(
-    groups.map(([box, { name, at }]) => {
-      const shared = groups.filter(([, other]) => other.name === name)
-      if (shared.length < 2) return [box, name]
-      const day = absoluteDate(at)
-      const sameDay = shared.filter(([, other]) => absoluteDate(other.at) === day).length > 1
-      return [box, `${name}, Deleted ${day}${sameDay ? ` at ${clockTime(at)}` : ''}`]
+    said.map(({ box, head }) => {
+      const alike = inOrder.filter((other) => other.head === head)
+      return [box, alike.length < 2 ? head : `${head} (${alike.findIndex((other) => other.box === box) + 1})`]
     }),
   )
 }

@@ -4086,16 +4086,24 @@ export function Pricing() {
 
   /* THE SLIM BAR (D277, Q4): where pricing stands and the one press. Its height is published so
      the list clears it where it is pinned to the bottom, on a phone. */
-  const barObserver = useRef<ResizeObserver | null>(null)
+  const barUnwatch = useRef<(() => void) | null>(null)
   const measureBar = useCallback((node: HTMLElement | null) => {
-    barObserver.current?.disconnect()
-    barObserver.current = null
+    barUnwatch.current?.()
+    barUnwatch.current = null
     if (node === null) {
       document.body.style.removeProperty('--pricing-bar-h')
       return
     }
     const host = node.closest<HTMLElement>('.pricing')
     if (host === null) return
+    /* WAS HIS LAST PRESS, KEY, WHEEL TURN OR FOCUS ON THE BAR? A timer or a resize can grow the bar while a price is typed
+       lower in the list, and the page must not leave that field. */
+    let atBar = false
+    const acted = (event: Event) => {
+      atBar = event.target instanceof Node && node.contains(event.target)
+    }
+    const acts = ['pointerdown', 'keydown', 'wheel', 'focusin'] as const
+    for (const act of acts) document.addEventListener(act, acted, { capture: true, passive: true })
     /* ALSO ON `document.body` (finding #9, the delta review round): the toast stack
        (`kit/toast.tsx`'s `Toaster`) mounts as a sibling of `.pricing`, not a descendant of it,
        so a variable set only on `host` never reaches it — a CSS custom property inherits
@@ -4104,11 +4112,25 @@ export function Pricing() {
     const publish = () => {
       host.style.setProperty('--pricing-bar-h', `${node.offsetHeight}px`)
       document.body.style.setProperty('--pricing-bar-h', `${node.offsetHeight}px`)
+      /* A BAR TALLER THAN THE WINDOW LESS 8rem DOES NOT STICK (`Pricing.css`): stuck, it covers the list, and its
+         foot and the lists it opens are past the window. */
+      const tall = node.offsetHeight > window.innerHeight - 8 * parseFloat(getComputedStyle(document.documentElement).fontSize)
+      if (tall === node.hasAttribute('data-tall')) return
+      const top = node.getBoundingClientRect().top
+      node.toggleAttribute('data-tall', tall)
+      /* A STUCK BAR THAT GROWS UNDER HIS OWN PRESS STAYS IN VIEW (D313): the page goes to it, so the answer is seen.
+         Otherwise the page stays put, and the bar scrolls away with no row moved. */
+      if (tall && atBar && node.getBoundingClientRect().top < top) node.scrollIntoView({ block: 'start' })
     }
     publish()
     const observer = new ResizeObserver(publish)
     observer.observe(node)
-    barObserver.current = observer
+    window.addEventListener('resize', publish)
+    barUnwatch.current = () => {
+      observer.disconnect()
+      window.removeEventListener('resize', publish)
+      for (const act of acts) document.removeEventListener(act, acted, { capture: true })
+    }
   }, [])
 
   const cards = useMemo(() => new Map(rows.map((row) => [row.sku, { name: row.name, set: row.set_name }])), [rows])
