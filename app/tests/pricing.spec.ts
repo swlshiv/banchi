@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, expectSizedPhoto, stubSignIn, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
+import { sealEveryTest, expectSizedPhoto, stubSignIn, stubStore, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -12403,7 +12403,17 @@ test('the Prices As Of block is not said as expired after a save at the send car
 for (const shadowed of [true, false]) {
   test(`Home ${shadowed ? 'still names' : 'no longer names'} the sign-in after a save that is ${shadowed ? 'not used' : 'used'}`, async ({ page }) => {
     const { message, refresh } = EXPIRED_REFRESH()
+    /* Home reads more than this screen: the store's reads first, so this case's own answers stand over them. */
+    await stubStore(page)
     await open(page, { refresh, liveCheckRefusal: { code: 'tcg_session_expired', message } })
+    /* A store with no cards says only that, so Home needs some to speak of anything. */
+    await page.route(/\/status$/, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ captures_root: 'captures', store: 'inventory/store.sqlite', store_exists: true, cards: 4, states: { identified: 4 }, queues: { review: 0, parked: 0 }, next_index: {} }),
+      }),
+    )
     await stubSignIn(page)
     await page.route(/\/session\/save$/, (route) => {
       const body = { state: 'saved', source: 'chrome', profile: 'Shop', checks: [], shadowed, saved_at: '2026-09-24T12:00:00+00:00', saved_days_ago: 0 }
