@@ -930,6 +930,8 @@ export function ReviewQueue() {
   const [pending, setPending] = useState<readonly string[]>([])
   /* A REFUSAL TO COUNT IS SAID IN THE STRIP'S OWN PLACE, never a silent empty list. */
   const [pendingFailure, setPendingFailure] = useState<Failure | null>(null)
+  /** The list above was asked for and answered. An empty `pending` before that is no count. */
+  const [counted, setCounted] = useState(false)
   /** Try Again presses on the waiting list. */
   const [countTry, setCountTry] = useState(0)
   /* THE HANDOFF IS READ AGAIN EVERY TIME THE STRIP COULD HAVE GONE STALE, not only on a reload:
@@ -947,6 +949,7 @@ export function ReviewQueue() {
     if (!ask) {
       setPending([])
       setPendingFailure(null)
+      setCounted(false)
       return
     }
     let live = true
@@ -956,11 +959,13 @@ export function ReviewQueue() {
         /* Sorted as one list, so a card moving between held and free asks the band nothing new. */
         setPending([...answer.keys, ...(answer.held ?? [])].sort())
         setPendingFailure(null)
+        setCounted(true)
       })
       .catch((err: unknown) => {
         if (!live) return
         setPending([])
         setPendingFailure(describeFailure(err))
+        setCounted(true)
       })
     return () => {
       live = false
@@ -1020,6 +1025,15 @@ export function ReviewQueue() {
      pays for no second read. A count that failed does not say that nothing waits, since a sitting
      or a handoff names its own cards. */
   const statusUnread = statusRead.failure !== null && status === null
+  /* HOW MANY CARDS ARE STILL TO BE READ, for the header and the empty state: null while the count is on its way. Empty
+     queues are not the end of the work while this is not zero. A handoff's list names its own cards only, so the store's
+     own figure stands beside it. */
+  const toRead: ToRead =
+    statusUnread || pendingFailure !== null
+      ? 'unread'
+      : status === null || (ask && !counted)
+        ? null
+        : Math.max(captured, carried === null ? 0 : (status.states.captured ?? 0))
   const priced = captured > 0 || statusUnread || pendingFailure !== null
   const runsRead = useRead(getRuns, '', priced)
   const rate = useMemo(() => (runsRead.data === null ? null : perCardRate(runsRead.data)), [runsRead.data])
@@ -1757,7 +1771,10 @@ export function ReviewQueue() {
     for (const row of everyone) tallies.set(row.entry.reason, (tallies.get(row.entry.reason) ?? 0) + 1)
     return [...tallies].sort((a, b) => reasonLabel(a[0]).localeCompare(reasonLabel(b[0])) || a[0].localeCompare(b[0]))
   }, [everyone])
-  const lens = shape.length > 1 || reasonFilter !== null
+  /* THE LENS KEEPS ITS ROOM (D313): once two reasons drew it, an answer that leaves one reason moves no row up. */
+  const [lensStood, setLensStood] = useState(false)
+  if (shape.length > 1 && !lensStood) setLensStood(true)
+  const lens = shape.length > 1 || reasonFilter !== null || (lensStood && everyone.length > 0)
   /* The reason lens is the kit's one filter control (filters-are-one-kit-control): one facet, one pick. */
   const reasonFacets = useMemo<FilterFacet[]>(
     () => [{ key: 'reason', label: 'Reason', multiple: false, options: shape.map(([reason, n]) => ({ value: reason, label: reasonLabel(reason), text: reasonLabel(reason), count: n })) }],
@@ -1819,7 +1836,15 @@ export function ReviewQueue() {
                 'The queues did not load.'
               )
             ) : total === 0 ? (
-              'Nothing is waiting.'
+              toRead === null ? (
+                'Counting the cards to read…'
+              ) : toRead === 'unread' ? (
+                'The cards to be read were not counted.'
+              ) : toRead > 0 ? (
+                stillToRead(toRead)
+              ) : (
+                'Nothing is waiting.'
+              )
             ) : (
               /* UX-256: one count, not two that can differ by one. "to go" is
                  `everyone.length`, the same number the Queue button's own badge shows
@@ -1829,6 +1854,9 @@ export function ReviewQueue() {
               </>
             )}
             {counts !== null && counts.parked > 0 ? <span className="review-progress-parked">{counts.parked} parked</span> : null}
+            {total > 0 && rows !== null && everyone.length === 0 && typeof toRead === 'number' && toRead > 0 ? (
+              <span className="review-progress-parked">{toRead.toLocaleString('en-US')} to be read</span>
+            ) : null}
           </span>
           {total === 0 ? null : (
             <span className="bn-progress review-progress-bar" aria-hidden="true">
@@ -1919,7 +1947,7 @@ export function ReviewQueue() {
 
       {rows !== null && worklist.length === 0 ? (
         everyone.length === 0 ? (
-          <Done tally={tally} startedAt={startedAt.current} receipts={receipts} onUndo={undo} disabled={disabled} onOpenRuns={() => openRuns(false)} />
+          <Done toRead={toRead} tally={tally} startedAt={startedAt.current} receipts={receipts} onUndo={undo} disabled={disabled} onOpenRuns={openRuns} />
         ) : (
           <EmptyFrame as="section" className="review-lone bn-panel">
             <EmptyState
@@ -2144,7 +2172,17 @@ function SessionList({ receipts, onUndo, disabled, limit }: { receipts: readonly
 
 // ------------------------------------------------------------------------- the empty state
 
+/** The cards still to be read: a count, `unread` where it was not read, null while it is on its way. */
+type ToRead = number | 'unread' | null
+
+function stillToRead(cards: number): string {
+  return `${nounCount(cards, 'card')} ${cards === 1 ? 'is' : 'are'} still to be read.`
+}
+
+/* EMPTY QUEUES ARE NOT THE END OF THE WORK. "All caught up." stands only when no card is still to be read. While some
+ * are, the primary press opens the place that quotes the read, and buys nothing itself (D291). */
 function Done({
+  toRead,
   tally,
   startedAt,
   receipts,
@@ -2152,39 +2190,61 @@ function Done({
   disabled,
   onOpenRuns,
 }: {
+  toRead: ToRead
   tally: Tally
   startedAt: number
   receipts: readonly Receipt[]
   onUndo: (receipt: Receipt) => void
   disabled: boolean
-  onOpenRuns: () => void
+  /** Opens the runs sheet, on its composer when `compose` is true. */
+  onOpenRuns: (compose: boolean) => void
 }) {
   const done = tally.answered + tally.closed
-  const body =
-    done === 0 ? (
-      'When a run leaves a card in doubt, it lands here for one answer.'
-    ) : (
+  const clear = toRead === 0
+  const waits = typeof toRead === 'number' && toRead > 0
+  const tallied =
+    done === 0 ? null : (
       <>
         {`You answered ${tally.answered} ${tally.answered === 1 ? 'card' : 'cards'} in ${durationText(Date.now() - startedAt)}`}
         {tally.closed > 0 ? <span className="review-done-tally">{tally.closed} closed</span> : null}
         {tally.skipped > 0 ? <span className="review-done-tally">{tally.skipped} skipped</span> : null}.
       </>
     )
+  const said = waits
+    ? 'A card has no price until it is read. A paid read starts only when you press it.'
+    : toRead === 'unread'
+      ? 'The cards to be read were not counted, so some may be waiting.'
+      : done === 0
+        ? 'When a run leaves a card in doubt, it lands here for one answer.'
+        : null
   return (
-    <EmptyFrame as="section" className="review-done bn-panel">
+    <EmptyFrame as="section" className={['review-done bn-panel', clear ? '' : 'is-waiting', toRead === null ? 'is-counting' : ''].filter(Boolean).join(' ')}>
       <EmptyState
-        icon="check"
+        icon={clear ? 'check' : waits ? 'zap' : 'info'}
         className="review-done-empty"
-        title="All caught up."
-        body={body}
+        title={clear ? 'All caught up.' : waits ? stillToRead(toRead) : toRead === 'unread' ? 'No card needs your answer.' : 'Counting the cards to read…'}
+        body={
+          <>
+            {tallied}
+            {tallied === null || said === null ? null : ' '}
+            {said}
+          </>
+        }
         actions={
           <>
-            <Button variant="primary" size="lg" icon="tag" iconRight="arrowRight" onClick={() => (window.location.hash = '#/pricing')}>
+            {!waits ? null : (
+              <Button variant="primary" size="lg" icon="zap" iconRight="arrowRight" onClick={() => onOpenRuns(true)}>
+                Check the Cost to Read
+              </Button>
+            )}
+            <Button variant={clear ? 'primary' : 'default'} size="lg" icon="tag" iconRight="arrowRight" onClick={() => (window.location.hash = '#/pricing')}>
               Price the Answers
             </Button>
-            <Button size="lg" icon="play" onClick={onOpenRuns}>
-              Run Another Box
-            </Button>
+            {waits ? null : (
+              <Button size="lg" icon="play" onClick={() => onOpenRuns(false)}>
+                Run Another Box
+              </Button>
+            )}
           </>
         }
       />
