@@ -15,7 +15,6 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
-from datetime import datetime, timezone
 from typing import Optional
 from unittest import mock
 from harness.tests import Checks
