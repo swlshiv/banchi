@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, expectSizedPhoto } from './shell'
+import { covered, sealEveryTest, expectSizedPhoto, offerKeptUp, offerReload, openScreen, pageBuiltFrom, raiseRefusal, unloadPrevented } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -4368,11 +4368,19 @@ test('a hold writes a reason and a watch, and never a price', async ({ page }) =
      the digits on this screen are price entry, so a digit inside a panel raised from a
      focused price field is unresolvable. */
   await page.getByRole('button', { name: /Bullish/ }).click()
+  expect(await unloadPrevented(page), 'a panel opened and not typed in asks nothing').toBe(false)
+  /* Each of the two fields holds the page alone. */
   await page.getByLabel(/Alert when market is above/).fill('30.00')
+  await expect.poll(() => unloadPrevented(page), 'a typed watch price does not hold the page').toBe(true)
+  await page.getByLabel(/Alert when market is above/).fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared watch price still holds the page').toBe(false)
   await page.getByLabel('Note').fill('waiting on rotation')
+  await expect.poll(() => unloadPrevented(page), 'a typed hold note does not hold the page').toBe(true)
+  await page.getByLabel(/Alert when market is above/).fill('30.00')
   await page.getByRole('button', { name: 'Keep it off' }).click()
 
   await expect.poll(() => wire.filter((row) => row.method === 'PUT').length).toBeGreaterThan(0)
+  await expect.poll(() => unloadPrevented(page), 'the stored hold still holds the page').toBe(false)
   expect(sentAnswers(wire)).toEqual({
     '8608859': { withheld: 'bullish', watch_above: '30.00', note: 'waiting on rotation' },
   })
@@ -9768,7 +9776,13 @@ test('send tiles: a copy count typed on a row alone is not counted as a typed pr
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { skus: [pricedRow(1)], decisions: NO_PRICE_DECISIONS })
   const qty = page.getByLabel('How many of the 3 copies of Priced 1 go in this file')
+  await expect(qty).toBeVisible()
+  expect(await unloadPrevented(page), 'no copy count is typed, so nothing asks').toBe(false)
 
+  await qty.fill('2')
+  await expect.poll(() => unloadPrevented(page), 'a typed copy count does not hold the page').toBe(true)
+  await qty.fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared copy count still holds the page').toBe(false)
   await qty.fill('2')
 
   /* THE DECK FOLLOWS THE COPY COUNT, so the figure is applied before the caption is read. The
@@ -13949,6 +13963,101 @@ test('a second press on Restore while the first is in flight sends no second res
   release()
   await expect.poll(() => wire.filter((r) => r.path === '/pricing/restore').length).toBe(1)
   expect(posts, 'one restore, not two').toBe(1)
+})
+
+/* ---- a message and the offer of a newer build over the hold panel ------------------------- */
+
+/** The screen with its first row's hold panel open. */
+async function openHoldPanel(page: Page, width: number, height: number): Promise<Locator> {
+  await setViewport(page, { width, height })
+  await open(page)
+  await page.locator('.pricing-hold').first().click()
+  const panel = page.locator('.pricing-holdpanel')
+  await expect(panel).toBeVisible()
+  return panel
+}
+
+for (const [width, height] of [
+  [1440, 800],
+  [820, 700],
+] as const) {
+  test(`at ${width}x${height}, refusals without a timer leave Cancel and Keep it off their press in the open hold panel`, async ({ page }) => {
+    const panel = await openHoldPanel(page, width, height)
+    /* Two that stay: the stack is then tall enough to reach the panel's presses at either size. */
+    await raiseRefusal(page)
+    await raiseRefusal(page)
+    await settleMotion(page)
+    const actions = panel.locator('.pricing-holdpanel-actions')
+    const presses = ['Cancel', 'Keep it off'].map((name) => [name, actions.getByRole('button', { name, exact: true })] as const)
+    expect(await covered(page, presses), 'the refusals cover these presses of the hold panel').toEqual([])
+    for (const [, press] of presses) await press.click({ trial: true, timeout: 2000 })
+  })
+}
+
+test('a press on a message’s X, and a second press where it stood, keep the hold panel and its typed note', async ({ page }) => {
+  await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
+  const panel = await openHoldPanel(page, 1440, 800)
+  const note = panel.getByLabel('Note')
+  await note.fill('waiting on rotation')
+  await settleMotion(page)
+  await page.clock.pauseAt(new Date('2030-01-01T10:05:00'))
+  await raiseRefusal(page)
+
+  const close = (await page.locator('.bn-toasts .bn-toast-close').boundingBox())!
+  const x = close.x + close.width / 2
+  const y = close.y + close.height / 2
+  const under = await panel.evaluate((el, at) => el.contains(document.elementFromPoint(at.x, at.y)), { x, y })
+  expect(under, 'the X stands on the hold panel, so a press there proves nothing').toBe(false)
+
+  await page.mouse.click(x, y)
+  await expect(panel, 'the press on the X closed the hold panel').toBeVisible()
+  await page.clock.runFor(300)
+  await expect(page.locator('.bn-toasts .bn-toast'), 'the closed message has not left').toHaveCount(0)
+  await page.mouse.click(x, y)
+  await page.clock.runFor(50)
+  await expect(panel, 'a second press where the X stood closed the hold panel').toBeVisible()
+  await expect(note, 'the second press dropped the typed note').toHaveValue('waiting on rotation')
+
+  /* The same place closes the panel once nothing of the message is left there. */
+  await page.clock.runFor(700)
+  await page.mouse.click(x, y)
+  await page.clock.runFor(300)
+  await expect(panel, 'a press outside the panel no longer closes it').toBeHidden()
+})
+
+test("with the cursor in a typed price box, the first press on Reload reaches the browser's question", async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page)
+  await offerKeptUp(page)
+  await openScreen(page, VIEW_ROUTE.slice(1))
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(/\/pricing(\?|$)/, async (route) => {
+    if (route.request().method() === 'PUT') await held
+    await route.fallback()
+  })
+  await field(page).fill('21.00')
+  const toasts = page.locator('.bn-toasts')
+  await expect(toasts.getByText('This page still runs the old one.'), 'the price is not stored before the box is left').toBeVisible()
+  await expect(field(page)).toBeFocused()
+
+  /* A press lasts: the box is left as the button goes down, so the offer's line changes before it comes up. */
+  let asked = 0
+  page.on('dialog', (dialog) => {
+    asked += 1
+    void dialog.dismiss()
+  })
+  await settleMotion(page)
+  const press = (await offerReload(page).boundingBox())!
+  await page.mouse.move(press.x + press.width / 2, press.y + press.height / 2)
+  await page.mouse.down()
+  await expect(toasts.getByText('Not saved yet. Reload asks first.'), 'the line did not change under the pointer').toBeVisible()
+  await page.mouse.up()
+  await expect.poll(() => asked, { message: 'the first press on Reload was lost' }).toBe(1)
+  release()
 })
 
 /* The send card's notice is compact, and a choice of profiles under a long sentence is not one line. */

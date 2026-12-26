@@ -157,7 +157,7 @@ import './Pricing.css'
 import { count } from './kit/dataRules'
 import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, type PricesRead } from './SendCard'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
-import { useLeaveWarning } from './useLeaveWarning'
+import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
 import { useRead } from './useRead'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
@@ -1548,6 +1548,8 @@ export function Pricing() {
   }, [dirty, book, saving, takeRevision, dismissSaveToast])
 
   useLeaveWarning(dirty || saving)
+  /* A typed number of copies lives on this screen alone until the send spends it. */
+  useHoldUnsavedWork(Object.keys(sendQty).length > 0)
 
   const queued = runs.find((row) => row.run === run)?.counts?.queued_main ?? 0
   /* The failed batch list stands for the Review warning alone, which is drawn only with one batch loaded. */
@@ -5844,6 +5846,7 @@ function HoldPanel({
   const [reason, setReason] = useState<WithholdReason>('bullish')
   const [watch, setWatch] = useState('')
   const [text, setText] = useState('')
+  useHoldUnsavedWork(watch.trim() !== '' || text.trim() !== '')
   const [badWatch, setBadWatch] = useState(false)
   /* AN ALERT PRICE IS A NUMBER OR NOTHING: a send refuses the card that holds any other text. */
   const keep = () => {

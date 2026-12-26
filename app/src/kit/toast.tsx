@@ -274,8 +274,9 @@ export type ToastLineState = {
 
 /** A line inside a toast that changes in place. Every state sits in one grid cell and only
  *  `current` shows, so the toast has its tallest state's box from the first paint and nothing
- *  under it moves when the words change (D313). */
-export function ToastLine({ current, states }: { readonly current: string; readonly states: Readonly<Record<string, ToastLineState>> }) {
+ *  under it moves when the words change (D313). `press` is one press under every state: the same
+ *  element throughout, so a press begun while one state shows still lands when another does. */
+export function ToastLine({ current, states, press }: { readonly current: string; readonly states: Readonly<Record<string, ToastLineState>>; readonly press?: ReactNode }) {
   return (
     <div className="bn-toast-line">
       {Object.entries(states).map(([key, state]) => (
@@ -287,17 +288,19 @@ export function ToastLine({ current, states }: { readonly current: string; reado
           {state.press}
         </div>
       ))}
+      {press}
     </div>
   )
 }
 
 /* ---- the stack keeps off a dialog -------------------------------------------------------------
-   A refusal stays until dismissed, so it must not stand on a title or a control of the dialog or sheet on
-   top. The stack is never moved in the tree (that restarts each drain bar and reads each alert again) and
+   A refusal stays until dismissed, so it must not stand on a title or a control of the dialog, sheet or popover
+   on top. The stack is never moved in the tree (that restarts each drain bar and reads each alert again) and
    takes no room in the dialog (that moves its buttons). It stands where it hides least: in its corner, in the
    window beside the panel, or above the panel's foot, as a column, as one cell, or as one cell with a receipt's
    Undo apart under it. The title and the presses outside the body weigh most, then a receipt's Undo behind a
-   newer toast, then the body's presses, then pictures and words. */
+   newer toast, then the body's presses, then pictures and words. A popover has no body and no foot: all its
+   presses weigh most, and the place over it is above it. */
 
 const BODY = '.bn-overlay-body, .inv-dialog-body, .inv-sheet-body, .runs-composer-body'
 const FOOT = '.bn-overlay-foot, .inv-dialog-foot, .runs-composer-foot'
@@ -327,7 +330,7 @@ const PLACES = [
   { at: 'over', as: 'cell' },
 ] as const
 
-/** The dialog or sheet on top, as the overlay stack tells it (`kit/overlay.tsx`). */
+/** The dialog, sheet or popover on top, as the overlay stack tells it (`kit/overlay.tsx`). */
 let panelOnTop: HTMLElement | null = null
 const panelWatchers = new Set<(panel: HTMLElement | null) => void>()
 
@@ -434,8 +437,10 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
     return
   }
   const bounds = panel.getBoundingClientRect()
-  const floor = Math.min(panel.querySelector(FOOT)?.getBoundingClientRect().top ?? bounds.bottom, bounds.bottom)
-  const ceiling = body?.getBoundingClientRect().top ?? bounds.top
+  /* A popover may be far narrower than a toast, so over one the stack keeps its own column at the window's right. */
+  const popover = panel.matches('.bn-popover')
+  const floor = popover ? bounds.top : Math.min(panel.querySelector(FOOT)?.getBoundingClientRect().top ?? bounds.bottom, bounds.bottom)
+  const ceiling = popover ? GAP : (body?.getBoundingClientRect().top ?? bounds.top)
   const boxesOf = (selector: string) =>
     [...(body?.querySelectorAll(selector) ?? [])]
       .filter(painted)
@@ -468,8 +473,8 @@ function standClear(stack: HTMLElement | null, panel: HTMLElement | null): void 
       stack.style.bottom = `${SIDE}px`
       return stack.getBoundingClientRect().top < GAP ? null : 0
     }
-    stack.style.right = `${edge.right - bounds.right + SIDE}px`
-    stack.style.width = `${Math.min(WIDEST, bounds.width - 2 * SIDE)}px`
+    stack.style.right = `${popover ? SIDE : edge.right - bounds.right + SIDE}px`
+    stack.style.width = `${Math.min(WIDEST, (popover ? edge.right : bounds.width) - 2 * SIDE)}px`
     const stand = (above: number) => {
       stack.style.bottom = `${edge.bottom - above + GAP}px`
       return stack.getBoundingClientRect()
@@ -510,8 +515,9 @@ function showFocus(stack: HTMLElement | null, panel: HTMLElement): void {
 }
 
 /** Chooses the stack's place anew when a toast arrives, when the panel on top changes, when the window, the panel
- *  or what it holds changes size or ends an animation, and when the panel gains or loses an element. A dismissal by
- *  itself leaves the stack where it is, so the next toast is uncovered in the same place. Never on a scroll. */
+ *  or what it holds changes size or ends an animation, when the panel gains or loses an element, and when a popover
+ *  moves with its anchor. A dismissal by itself leaves the stack where it is, so the next toast is uncovered in the
+ *  same place. A scroll of a panel's body never moves it. */
 function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly Toast[]): void {
   const [panel, setPanel] = useState(panelOnTop)
   const newest = useRef(0)
@@ -548,6 +554,9 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
       place()
     })
     content.observe(panel, { childList: true, subtree: true })
+    /* A popover follows its anchor, and only its style says that it moved. */
+    const moved = new MutationObserver(place)
+    if (panel.matches('.bn-popover')) moved.observe(panel, { attributes: true, attributeFilter: ['style'] })
     /* Only a focus the browser draws: a press with the pointer must not scroll the body under the finger. The
        frame runs again after the browser's own scroll to the focus, before the paint. */
     const focused = (event: FocusEvent) => {
@@ -562,6 +571,7 @@ function useStandClear(stack: RefObject<HTMLDivElement | null>, list: readonly T
     return () => {
       sizes.disconnect()
       content.disconnect()
+      moved.disconnect()
       panel.removeEventListener('animationend', place)
       panel.removeEventListener('focusin', focused)
       window.removeEventListener('resize', place)

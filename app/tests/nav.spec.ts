@@ -1,8 +1,9 @@
-// Protects: The shell keyboard (comma-then-letter jump, Cmd-arrow ring step, help sheet) does what it says and leaves typing alone.
+// Protects: The shell keyboard does what it says and leaves typing alone, and the shell says only what it knows about the build it runs.
 // Governs: D20, D43, D51, D70, D86, D105, D134, D192
 import { test, expect, type Page, type Route } from '@playwright/test'
-import { sealEveryTest } from './shell'
-import { stubSlabs } from './routeFixtures'
+import { SERVER_STATUS as STATUS, offered, offerReload, openScreen, pageBuiltFrom, pageLoads, sealEveryTest, serverNames, unloadPrevented } from './shell'
+import { seedPopulatedCodes, stubSlabs } from './routeFixtures'
+import { afterPaint, settleMotion } from './motionSettled'
 import { CAPTURE_PORT } from '../devPort'
 import { setViewport } from './phoneSwitch'
 
@@ -1326,4 +1327,332 @@ test('"Go home" on a crashed Home opens Home again', async ({ page }) => {
   })
   await door.click()
   await expect(page.locator('main.home'), '"Go home" did nothing').toBeVisible()
+})
+
+/* ---- which build the page is ---------------------------------------------------------------
+ * A merge rebuilds the app, and most merges restart the server, while a tab stays open on the old
+ * bundle. The page may say only what it knows, offers Reload on the next screen opened when the server
+ * serves another build, and leaves the press to the person. */
+
+const RUNS_LATEST = /latest code|running your latest|up to date|newest/i
+const NEWER = /newer Banchi/i
+/** Opens a screen and waits until it is drawn, so that an offer which was due on it is up. */
+async function show(page: Page, hash: (typeof RING)[number]) {
+  await openScreen(page, hash)
+  await expect(page.locator(VIEW[hash])).toBeVisible()
+  await afterPaint(page)
+}
+/** A page built from `build-1`, open on `hash`, under a server that serves `served`. */
+async function openBuilt(page: Page, hash: (typeof RING)[number] = '#/', served = 'build-1') {
+  const says = { boot: 'boot-1', build: served }
+  await stub(page)
+  await pageBuiltFrom(page, () => 'build-1')
+  const poll = await serverNames(page, says, STATUS)
+  const loads = pageLoads(page)
+  await page.goto(`/${hash}`)
+  await expect(page.locator(VIEW[hash])).toBeVisible()
+  await poll()
+  return { says, poll, loads }
+}
+
+test('after a restart the toast says the server restarted, and claims nothing about the code the tab runs', async ({ page }) => {
+  await stub(page)
+  const says = { boot: 'boot-1' }
+  const poll = await serverNames(page, says, STATUS)
+  await page.goto('/#/')
+  await expect(page.locator(VIEW['#/'])).toBeVisible()
+  await poll()
+
+  says.boot = 'boot-2'
+  const restarted = page.locator('.bn-toast').filter({ hasText: 'Server restarted' })
+  await expect(async () => {
+    await poll()
+    await expect(restarted).toBeVisible({ timeout: 500 })
+  }).toPass({ timeout: 10_000 })
+  await expect(restarted, 'the toast claims the tab runs new code, and nothing reloaded it').not.toContainText(RUNS_LATEST)
+  await expect(offerReload(page), 'no build was named, so nothing is offered').toHaveCount(0)
+})
+
+test('a server that serves another build than the page offers Reload, with no restart, and only then', async ({ page }) => {
+  const { says, poll } = await openBuilt(page)
+  await poll()
+  await show(page, '#/inventory')
+  await show(page, '#/')
+  await expect(offerReload(page), 'the server serves the build this page is: nothing to offer').toHaveCount(0)
+  await expect(page.getByText(NEWER)).toHaveCount(0)
+
+  says.build = 'build-2'
+  await offered(page, poll, 'the server serves a newer build and the page never says so')
+  await expect(page.getByText(NEWER).first()).toBeVisible()
+  await expect(page.getByText('Server restarted'), 'nothing restarted').toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText(RUNS_LATEST)
+})
+
+test('a server that names no build, or a page with no name of its own, is offered nothing', async ({ page }) => {
+  await stub(page)
+  let built: string | null = null
+  await pageBuiltFrom(page, () => built)
+  const says: { boot: string; build?: string } = { boot: 'boot-1', build: 'build-2' }
+  const poll = await serverNames(page, says, STATUS)
+  await page.goto('/#/')
+  await expect(page.locator(VIEW['#/'])).toBeVisible()
+  await poll()
+  await show(page, '#/inventory')
+  await expect(offerReload(page), 'a dev page has no build of its own to differ').toHaveCount(0)
+
+  built = 'build-1'
+  delete says.build
+  await page.reload()
+  await expect(page.locator(VIEW['#/inventory'])).toBeVisible()
+  await poll()
+  await show(page, '#/')
+  await expect(offerReload(page), 'an old server names no build').toHaveCount(0)
+
+  says.build = 'build-2'
+  await offered(page, poll, 'the same page is offered the newer build once the server names it', '#/inventory')
+})
+
+test('the offer of a newer build comes on the next screen only, lasts 20 seconds, comes once for a build, and never reloads by itself', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-09-10T12:00:00Z') })
+  const { says, poll, loads } = await openBuilt(page)
+  says.build = 'build-2'
+  await poll()
+  await afterPaint(page)
+  await expect(offerReload(page), 'the offer came on the screen that was already open').toHaveCount(0)
+
+  await show(page, '#/inventory')
+  await expect(offerReload(page), 'the next screen has no offer of the newer build').toBeVisible()
+  await expect(page.locator('.bn-toasts').getByText(NEWER)).toBeVisible()
+  await page.clock.runFor(10_000)
+  await expect(offerReload(page), 'the offer went before its 20 seconds').toBeVisible()
+  await page.clock.runFor(15_000)
+  await expect(offerReload(page), 'the offer still stands after its 20 seconds').toHaveCount(0)
+
+  for (const hash of ['#/pricing', '#/'] as const) {
+    await poll()
+    await show(page, hash)
+    await expect(offerReload(page), `the same build was offered again on ${hash}`).toHaveCount(0)
+  }
+
+  says.build = 'build-3'
+  await poll()
+  await show(page, '#/inventory')
+  await expect(offerReload(page), 'a later build is not offered').toBeVisible()
+  expect(loads.count, 'the page reloaded without a press').toBe(1)
+})
+
+test('a page whose build is old at its first load is offered nothing until a screen is opened', async ({ page }) => {
+  const { poll } = await openBuilt(page, '#/', 'build-2')
+  await poll()
+  await afterPaint(page)
+  await expect(offerReload(page), 'the offer came at the first load').toHaveCount(0)
+  await show(page, '#/inventory')
+  await expect(offerReload(page), 'the first screen opened has no offer').toBeVisible()
+})
+
+test('Capture takes no offer of a newer build, and the next plain screen does', async ({ page }) => {
+  const { says, poll } = await openBuilt(page)
+  says.build = 'build-2'
+  await poll()
+  await show(page, '#/capture')
+  await expect(offerReload(page), 'the offer was posted on Capture').toHaveCount(0)
+  await show(page, '#/inventory')
+  await expect(offerReload(page), 'the screen after Capture has no offer').toBeVisible()
+})
+
+test('the offer of a newer build moves nothing on screen', async ({ page }) => {
+  /* Home draws no Reload of its own, so the one on screen is the offer. */
+  const { says, poll } = await openBuilt(page)
+  const view = page.locator(VIEW['#/'])
+  for (const width of [1440, 820]) {
+    says.build = 'build-1'
+    await setViewport(page, { width, height: 900 })
+    await page.reload()
+    await expect(view.locator('h1')).toBeVisible()
+    await expect(view.locator('[aria-busy="true"]')).toHaveCount(0)
+    await page.evaluate(() => document.fonts.ready)
+    await poll()
+    await expect(offerReload(page)).toHaveCount(0)
+    /* The page enters with a short slide, so both reads wait for it to end. */
+    const boxes = async () => {
+      await settleMotion(page)
+      return [await view.boundingBox(), await view.locator('h1').boundingBox()]
+    }
+    const before = await boxes()
+    says.build = 'build-2'
+    await offered(page, poll, `no offer at ${width}`)
+    expect(await boxes(), `the offer moved the screen at ${width}`).toEqual(before)
+  }
+})
+
+test('Reload of a newer build, pressed with nothing out, loads the page again', async ({ page }) => {
+  const { says, poll, loads } = await openBuilt(page)
+  says.build = 'build-2'
+  await offered(page, poll, 'no offer of the newer build')
+  await offerReload(page).click()
+  await expect.poll(() => loads.count, { message: 'the press did not reload the page' }).toBe(2)
+})
+
+test('Reload of a newer build, pressed with a typed paste not yet read, keeps the paste', async ({ page }) => {
+  const { says, poll, loads } = await openBuilt(page, '#/orders')
+  const paste = page.locator('textarea.orders-paste-box')
+  await paste.fill('{"orders": []}')
+  says.build = 'build-2'
+  await poll()
+
+  /* Leave Orders first: the paste outlives that screen, and the screen's own guard does not. */
+  page.once('dialog', (dialog) => void dialog.accept())
+  await page.evaluate(() => {
+    window.location.hash = '#/'
+  })
+  await expect(page.locator(VIEW['#/'])).toBeVisible()
+  await expect(paste).toHaveCount(0)
+
+  let asked = 0
+  page.on('dialog', (dialog) => {
+    asked += 1
+    void dialog.dismiss()
+  })
+  await offerReload(page).click()
+  await poll() // an answered read after the press: a reload would have asked for the document by now
+  expect(asked, 'the press did not ask before it threw the paste away').toBe(1)
+  expect(loads.count, 'Reload threw away what was typed').toBe(1)
+  await page.evaluate(() => {
+    window.location.hash = '#/orders'
+  })
+  await expect(paste).toHaveValue('{"orders": []}')
+  await paste.fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared paste still holds the page').toBe(false)
+})
+
+/* The Codes names are typed for a press that reserves codes, and each outlives its sheet. */
+test('a typed order name for a reserve holds the page until the press stores it', async ({ page }) => {
+  await stub(page)
+  await seedPopulatedCodes(page)
+  await page.route(/\/codes\/export$/, (route) => {
+    const asked = route.request().postDataJSON() as { confirm?: boolean; orderId?: string; order_id?: string }
+    const body = asked.confirm
+      ? { count: 1, codes: [], order_id: 'order-a', note: 'Reserved.' }
+      : { available: 1, lane: 'bulk', sample: [], note: 'PREVIEW. Nothing is reserved.' }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await page.goto('/#/codes')
+  await page.getByRole('button', { name: /Hand Codes to a Buyer/ }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'Hand Codes to a Buyer' })
+  await sheet.getByRole('button', { name: /^Preview the/ }).click()
+  const name = sheet.getByRole('textbox', { name: /Order name/ })
+  await expect(name).toBeVisible()
+  expect(await unloadPrevented(page), 'no name is typed, so nothing asks').toBe(false)
+  await name.fill('order-a')
+  await expect.poll(() => unloadPrevented(page), 'a typed order name does not hold the page').toBe(true)
+  await sheet.getByRole('button', { name: /^Reserve/ }).click()
+  await expect.poll(() => unloadPrevented(page), 'the reserved name still holds the page').toBe(false)
+})
+
+test('a typed lot name holds the page until the press stores it', async ({ page }) => {
+  await stub(page)
+  await seedPopulatedCodes(page)
+  await page.route(/\/codes\/lots$/, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const asked = route.request().postDataJSON() as { confirm?: boolean }
+    const plan = { count: 3, box: null, scope: 'count', delivery: 'digital', by_product: [], sets: [], premium_in_lot: 0, venue: 'ebay', sample: [] }
+    const body = asked.confirm
+      ? { ...plan, built: true, lot_id: 'lot-a', note: 'Reserved.' }
+      : { ...plan, built: false, note: 'PREVIEW. Nothing is reserved.' }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+  await page.goto('/#/codes')
+  await page.getByRole('button', { name: /Build a Lot/ }).first().click()
+  const sheet = page.getByRole('dialog', { name: 'Build a Lot' })
+  await sheet.getByRole('button', { name: 'Digital' }).click()
+  await sheet.getByPlaceholder('1000').fill('3')
+  await sheet.getByRole('button', { name: 'Plan the lot' }).click()
+  const name = sheet.getByRole('textbox', { name: /Lot name/ })
+  await expect(name).toBeVisible()
+  expect(await unloadPrevented(page), 'no name is typed, so nothing asks').toBe(false)
+  await name.fill('lot-a')
+  await expect.poll(() => unloadPrevented(page), 'a typed lot name does not hold the page').toBe(true)
+  await sheet.getByRole('button', { name: /^Reserve/ }).click()
+  await expect.poll(() => unloadPrevented(page), 'the built lot name still holds the page').toBe(false)
+})
+
+/* Safari on iPhone and iPad fires no `beforeunload`, so the press asks with a question of the app's own. */
+test('Reload of a newer build, pressed while a write is still out, asks by itself, once, and does not cut it off', async ({ page }) => {
+  const { says, poll, loads } = await openBuilt(page, '#/orders')
+  let asked = 0
+  /* Never answered: the write stays out for the whole case. */
+  await page.route(/\/orders\/fetch$/, () => {
+    asked += 1
+  })
+  await page.locator('.orders-stage').getByRole('button', { name: 'Fetch from TCGplayer', exact: true }).click()
+  await expect.poll(() => asked, { message: 'the fetch reached the server' }).toBe(1)
+  says.build = 'build-2'
+  await offered(page, poll, 'no offer of the newer build')
+
+  const questions: string[] = []
+  let leave = false
+  page.on('dialog', (dialog) => {
+    questions.push(dialog.type())
+    void (leave ? dialog.accept() : dialog.dismiss())
+  })
+  await offerReload(page).click()
+  await poll()
+  expect(loads.count, 'Reload cut off a write that had no answer yet').toBe(1)
+  expect(questions, 'the press left the question to `beforeunload`').toEqual(['confirm'])
+
+  leave = true
+  await offerReload(page).click()
+  await expect.poll(() => loads.count, { message: 'an accepted question did not reload the page' }).toBe(2)
+  expect(questions, 'an accepted Reload was asked about a second time').toEqual(['confirm', 'confirm'])
+})
+
+/* These POSTs carry a body and change nothing, so leaving the page loses nothing while one is out. */
+test('a POST that only reads holds no unload while it is out, and a write does', async ({ page }) => {
+  await stub(page)
+  await page.goto('/#/')
+  await expect(page.locator(VIEW['#/'])).toBeVisible()
+
+  /** Calls one client function and leaves its answer out until the returned function runs. */
+  const callAndHold = async (name: string, path: RegExp, arg: unknown) => {
+    let asked = 0
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(path, async (route) => {
+      asked += 1
+      await held
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
+    })
+    await page.evaluate(
+      async ([call, value]) => {
+        const client = (await import('/src/server.ts' as string)) as Record<string, (value: unknown) => Promise<unknown>>
+        ;(window as unknown as { __out: Promise<unknown> }).__out = client[call as string]!(value).catch(() => {})
+      },
+      [name, arg] as const,
+    )
+    await expect.poll(() => asked, { message: `${name} reached the server` }).toBe(1)
+    return async () => {
+      release()
+      await page.evaluate(() => (window as unknown as { __out: Promise<unknown> }).__out)
+    }
+  }
+
+  const reads: [string, RegExp, unknown][] = [
+    ['walkPlan', /\/orders\/walk-plan$/, ['a']],
+    ['fetchOrderPicks', /\/orders\/picks$/, ['a']],
+    ['getInventoryCopies', /\/inventory\/copies$/, ['1']],
+    ['preflightRun', /\/pipeline\/preflight$/, { selection: { state: 'captured' } }],
+    ['waitingCards', /\/pipeline\/waiting$/, { state: 'captured' }],
+    ['previewOrders', /\/orders\/fetch$/, undefined],
+  ]
+  for (const [name, path, arg] of reads) {
+    const answer = await callAndHold(name, path, arg)
+    expect.soft(await unloadPrevented(page), `${name} only reads, is still out, and holds the page`).toBe(false)
+    await answer()
+  }
+
+  const answer = await callAndHold('releaseBoxListings', /\/boxes\/1\/listings\/release$/, 1)
+  expect(await unloadPrevented(page), 'a write that is still out does not hold the page').toBe(true)
+  await answer()
 })

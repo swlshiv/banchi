@@ -1,7 +1,7 @@
 // Protects: Orders groups by buyer, walks each order, sends a pull with the pressed row's capture id, and shows all six unfillable reasons.
 // Governs: D91, D97, D113, D313, D132, D193, D203
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
-import { sealEveryTest, covered, raiseRefusal, settleAnimations, stubStore } from './shell'
+import { sealEveryTest, covered, raiseRefusal, settleAnimations, stubStore, unloadPrevented } from './shell'
 import { line, order, payloadOf, pick, place, progressOf, severalOrders } from './routeFixtures'
 import { afterPaint, settleMotion } from './motionSettled'
 import { closeFilters, openFilters, pickFacet, showDoneOnly } from './ordersFilterSheet'
@@ -8400,15 +8400,7 @@ test('a digit pressed in the gap of a remounted walk, whose first pick is alread
 })
 
 /* THE TAB CLOSES WITH A SALE IN THE LINE. A sale the line holds is drawn as sold but is not yet on the
-   server, so closing the page would lose it: `beforeunload` is prevented while one is queued or in flight.
-   The test dispatches the event itself and reads `defaultPrevented`, so no browser dialog opens. */
-function unloadPrevented(page: Page): Promise<boolean> {
-  return page.evaluate(() => {
-    const event = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(event)
-    return event.defaultPrevented
-  })
-}
+   server, so closing the page would lose it: `beforeunload` is prevented while one is queued or in flight. */
 
 /* THE DIGIT IN THE GAP. The plan's rows draw in one commit, and the walk's `current` is set by an effect after
    it, so a key pressed between the two finds no current pick. A key from Playwright arrives after that effect,
