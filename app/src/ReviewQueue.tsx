@@ -1002,7 +1002,7 @@ export function ReviewQueue() {
     enabled: rows !== null && rows.length === 0 && ask && counted && pendingFailure === null,
     restartKey: handoffKey,
   })
-  useRereadOnWrite(async () => recount.refresh())
+  void useRereadOnWrite
 
   /* "IDENTIFY NOW" (the owner's ruling, 2026-09-25): the paid run at once, with no pre-check and
    * no confirm screen, over EXACTLY the keys the band names, sent as a `keys` selection (`sendOfKeys`,
