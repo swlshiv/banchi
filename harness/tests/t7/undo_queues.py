@@ -1020,6 +1020,52 @@ def _check_old_place_names_only_a_press_that_works(checks: Checks) -> None:
                 f"{how}: the press at the new place is offered only where it works",
             )
 
+    # A card that left and stands behind the moved card refuses the delete at its new place too.
+    for how in ("sold", "retired"):
+        with isolated_home():
+            for box in (3, 3, 4):
+                capture_server.do_capture(capture_payload(box))
+            _move(3, 2, 4)
+            stands = int(resolve.follow_moved(Store().read().inventory, "3/2")[0].split("/")[1])
+            capture_server.do_capture(capture_payload(4))
+            behind = stands + 1
+            if how == "sold":
+                capture_server.do_mark_sold(4, behind, {"cid": cid_at(4, behind)})
+            else:
+                capture_server.do_retire(4, behind, {"cid": cid_at(4, behind), "reason": "damaged"})
+            said = _said(
+                checks, lambda: capture_server.do_remove_card(3, 2, {"cid": Store().read().inventory.cards["3/2"].cid}),
+                f"delete at the old place of a card with a {how} card behind it",
+            )
+            there = _refusal_text(lambda: capture_server.do_remove_card(4, stands, {"cid": cid_at(4, stands)}))
+            checks.equal(there and there[0], "renumber_blocked", f"scope: a {how} card behind it: the delete at the new place refuses")
+            checks.ok("Delete the card at" not in said, f"a {how} card behind the moved card: the delete at the new place is not offered", said)
+
+    # The sale, the retirement and the re-shoot at the old place offer the card at its new place only while it is on hand.
+    presses = (
+        ("Mark the card at", lambda cid: capture_server.do_mark_sold(3, 2, {"cid": cid})),
+        ("Retire the card at", lambda cid: capture_server.do_retire(3, 2, {"cid": cid, "reason": "damaged"})),
+        ("Re-shoot the card at", lambda cid: capture_server.do_reshoot(3, 2, {"image": capture_payload(3)["image"], "capture_id": "new-shot", "cid": cid})),
+    )
+    for how in ("on hand", "sold", "retired"):
+        with isolated_home():
+            for box in (3, 3, 4):
+                capture_server.do_capture(capture_payload(box))
+            _move(3, 2, 4)
+            stands = int(resolve.follow_moved(Store().read().inventory, "3/2")[0].split("/")[1])
+            if how == "sold":
+                capture_server.do_mark_sold(4, stands, {"cid": cid_at(4, stands)})
+            elif how == "retired":
+                capture_server.do_retire(4, stands, {"cid": cid_at(4, stands), "reason": "damaged"})
+            for offer, press in presses:
+                cid = Store().read().inventory.cards["3/2"].cid
+                said = _said(checks, lambda act=press, aim=cid: act(aim), f"{offer} X, at the old place of a card {how}")
+                checks.ok("was moved" in said, f"scope: {how}: {offer} X: refused as moved", said)
+                checks.equal(
+                    offer in said, how == "on hand",
+                    f"{how}: the old place says '{offer} X instead' only where that press works",
+                )
+
 
 def _check_the_first_act_that_works(checks: Checks) -> None:
     """The Capture undo never sends the person to a press that will refuse him."""
