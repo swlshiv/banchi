@@ -1,9 +1,10 @@
 // Protects: Every Inventory capability (walk, search, copies, box operations, claims, sold) is reachable from a screen and sends the right request.
 // Governs: D10
+import { wear } from './themeAttrs'
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, unloadPrevented, type Control } from './shell'
+import { sealEveryTest, canBeScrolledClear, contrastOf, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, unloadPrevented, type Control } from './shell'
 import { runRow } from './routeFixtures'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
@@ -2605,13 +2606,20 @@ test('the card panel holds one height for the whole walk', async ({ page }) => {
     .toHaveLength(1)
 })
 
+const SOLD_AT = '2026-09-20T10:00:01.000+00:00'
+
 test('the row that sold the copy becomes the way to take it back', async ({ page }) => {
   const { store, sell, unsell } = sellableStore()
   /* BOTH DIRECTIONS MOVE INSIDE THE SALE (see `movesOnSale`), and the REVERSAL is the half that
      measurably needed it: the undo's own re-read, answered by a stub still holding the card
      sold, leaves the row offering `Undo` forever and `Mark sold` never comes back. */
+  /* The sale's answer carries the card as it was written, with the time of this sale (`state_at`). */
+  const answered: SaleStub = (box, index, undo) => {
+    const plain = SALE(box, index, undo)
+    return { ...plain, body: { ...(plain.body as object), card: { ...store.cards['2/1'], state: undo ? 'identified' : 'sold', state_at: SOLD_AT } } }
+  }
   const wire = await open(page, BOXES, store, () => PRICING,
-    movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1'))))
+    movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1')), answered))
 
   const row = copyRow(page, CARD_1)
   await row.getByRole('button', { name: /^Mark Sold/ }).click()
@@ -2636,7 +2644,7 @@ test('the row that sold the copy becomes the way to take it back', async ({ page
 
   await rowUndo.click()
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
-  expect(sales.map((call) => call.body)).toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true }])
+  expect(sales.map((call) => call.body), 'the Undo names the sale it takes back').toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true, state_at: SOLD_AT }])
 
   // And the copy is sellable again, which is what a reversal means on this screen.
   await expect(row.getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
@@ -5370,6 +5378,20 @@ test('the whole-box delete takes two presses, and both of them name the box', as
   await expect(page.locator('.bn-toast')).toContainText('There is no undo')
 })
 
+for (const theme of ['light', 'dark'] as const) {
+  test(`the whole-box delete keeps its label readable under the pointer in ${theme}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await open(page)
+    await openBoxOps(page)
+    await wear(page, theme)
+    await page.getByRole('button', { name: /^Delete$/ }).click()
+    const fire = page.getByRole('button', { name: 'Delete this box permanently' })
+    await fire.hover()
+    expect(await fire.evaluate((node) => node.matches(':hover')), 'control: the pointer is on the press').toBe(true)
+    expect(await contrastOf(page, '.boxops-confirm .bn-btn-danger-solid'), 'the label against its fill').toBeGreaterThanOrEqual(4.5)
+  })
+}
+
 // -------------------------------------------------------------- the listing release (D34)
 
 /** The same box, holding a listing. `listed` is what draws the release control, and no other
@@ -6295,7 +6317,8 @@ test('S1 — bringing a card back names the box, never its number', async ({ pag
   /* `BoxBrowse.tsx:CardOps`'s resurrect toast used to say `B2 #4 is back in its box` off
    * `storeKeyText` — the server's own machine spelling of the store key, a raw box number,
    * on the owner's screen. The box's own name, off `place.box_name`, is what the fix reads. */
-  const wire = await open(page)
+  const cards: Cards = { ...CARDS, '2/4': { ...CARDS['2/4']!, state_at: SOLD_AT } }
+  const wire = await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
   await expandAll(page)
   await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
   await page.getByRole('button', { name: 'Actions' }).click()
@@ -6310,7 +6333,7 @@ test('S1 — bringing a card back names the box, never its number', async ({ pag
   await expect(toast).not.toContainText('B2 #4')
 
   const sent = wire.find((entry) => entry.path === '/inventory/2/4/sold')
-  expect(sent?.body).toEqual({ cid: NO_CID, undo: true })
+  expect(sent?.body, 'the Undo names the sale the screen shows').toEqual({ cid: NO_CID, undo: true, state_at: SOLD_AT })
 })
 
 test('the card Actions menu takes focus, moves by arrow keys, and Escape returns it', async ({ page }) => {
@@ -6392,8 +6415,9 @@ test('UN-7 — a sale built on is refused, and "This card is still here" is a di
 
   const calls = wire.filter((entry) => entry.path === '/inventory/2/4/sold')
   expect(calls).toHaveLength(2)
-  expect(calls[0]?.body).toEqual({ cid: NO_CID, undo: true })
-  expect(calls[1]?.body).toEqual({ cid: NO_CID, still_here: true })
+  const state_at = CARDS['2/4']!.state_at
+  expect(calls[0]?.body).toEqual({ cid: NO_CID, undo: true, state_at })
+  expect(calls[1]?.body).toEqual({ cid: NO_CID, still_here: true, state_at })
 })
 
 test('UN-7 finding #4 — "still here" reads the server\'s own order_effect, never one guessed sentence for all three facts', async ({
@@ -7236,6 +7260,16 @@ for (const gone of [
     await expect(currentIdentity(page), 'Show Card did not land on the card').toHaveAttribute('aria-label', gone.leads)
     await expect(page.locator('.boxops-sheet'), 'the sheet stays over the card').toHaveCount(0)
 
+    /* A LOOK AT ANOTHER BOX'S MOVE draws none of these choices, and does not use them up. */
+    await goToBox(page, 'ME01 spares')
+    await page.getByRole('button', { name: 'Manage' }).click()
+    const other = page.locator('.boxops-sheet')
+    await other.getByRole('button', { name: /^Move,/ }).click()
+    await expect(other.locator('.bn-section-pick-item'), 'another box starts with a destination picked').toHaveCount(0)
+    await expect(other, 'another box starts with a hand pick').toContainText('Moves all')
+    await other.getByRole('button', { name: 'Close' }).click()
+    await expect(other).toHaveCount(0)
+
     /* THE CHOICES ARE STILL THERE: back on the box, its Move holds the hand pick, the destination and the section. */
     await page.locator('.browse-boxcell[aria-label^="ME01 commons"]').click()
     await page.getByRole('button', { name: 'Manage' }).click()
@@ -7255,6 +7289,164 @@ for (const gone of [
     await expect(sheet, 'the pick is not the one card that stayed').toContainText('Moves the 1 selected card.')
   })
 }
+
+/* ONE MANAGE SHEET SERVES EVERY BOX, so what it holds for one box or one opening is never drawn for the next. */
+async function goToBox(page: Page, name: 'ME01 commons' | 'ME01 spares') {
+  const cell = page.locator(`.browse-boxcell[aria-label^="${name}"]`)
+  await cell.click()
+  await expect(cell).toHaveAttribute('aria-current', 'true')
+}
+
+/** A hand pick of one card of box 2, with box 7 and a section of it chosen: Move stands ready. */
+async function readyAMove(page: Page) {
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Move,/ }).click()
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.locator('.bn-set-picker').getByRole('button', { name: 'Some cards' }).click()
+  await sheet.locator('.bn-set-picker').getByRole('button', { name: 'None' }).click()
+  await sheet.locator('.bn-set-picker-card input').first().check()
+  await sheet.locator('.bn-field .bn-pick').click()
+  await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
+  await sheet.locator('.bn-section-pick-item').first().click()
+  await expect(sheet.getByRole('button', { name: 'Move', exact: true })).toBeEnabled()
+}
+
+/** Opens Manage on the box the walk stands on, and reads that it shows its front. */
+async function manageAtTheFront(page: Page, box: string) {
+  await page.getByRole('button', { name: 'Manage' }).click()
+  const sheet = page.locator('.boxops-sheet')
+  await expect(sheet.locator('.inv-sheet-title')).toHaveText(box)
+  await expect(sheet.getByRole('button', { name: /^Move,/ }), 'the sheet did not open at its front').toBeVisible()
+  return sheet
+}
+
+for (const next of [
+  { what: 'another box', box: 'ME01 spares' },
+  { what: 'the same box', box: 'ME01 commons' },
+] as const) {
+  test(`the box sheet closed in the middle of a Move opens at its front for ${next.what}, with nothing picked`, async ({ page }) => {
+    await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    await readyAMove(page)
+    const sheet = page.locator('.boxops-sheet')
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    await goToBox(page, next.box)
+    await manageAtTheFront(page, next.box)
+
+    await sheet.getByRole('button', { name: /^Move,/ }).click()
+    await expect(sheet.getByRole('button', { name: 'Move', exact: true }), 'Move is ready with nothing picked here').toBeDisabled()
+    await expect(sheet.locator('.bn-section-pick-item'), 'a destination stands picked').toHaveCount(0)
+    await expect(sheet, 'the hand pick is still standing').toContainText('Moves all')
+  })
+}
+
+test('a name typed for one box and not saved is not in the Rename field of the next box', async ({ page }) => {
+  await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  await openBoxOps(page)
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.getByRole('button', { name: 'Rename' }).click()
+  await sheet.getByLabel('Name').fill('Holo rares')
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toHaveCount(0)
+
+  await goToBox(page, 'ME01 spares')
+  await manageAtTheFront(page, 'ME01 spares')
+
+  await sheet.getByRole('button', { name: 'Rename' }).click()
+  await expect(sheet.getByLabel('Name'), 'Save would give this box the name typed for another').toHaveValue('ME01 spares')
+})
+
+for (const said of [
+  {
+    what: 'the receipt of a Move',
+    make: async (page: Page) => {
+      await page.route(/\/inventory\/2\/move$/, (route) =>
+        route.fulfill({ json: { box: 2, to_box: 7, moved: 1, cards: [{ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41 }] } }),
+      )
+      await readyAMove(page)
+      await page.locator('.boxops-sheet').getByRole('button', { name: 'Move', exact: true }).click()
+    },
+    words: /Moved \d+ card/,
+  },
+  {
+    what: 'a refused Rename',
+    make: async (page: Page) => {
+      await page.route(/\/boxes\/2$/, (route) =>
+        route.fulfill({ status: 409, json: { error: { code: 'name_taken', message: 'Another box already has that name.' } } }),
+      )
+      await openBoxOps(page)
+      const sheet = page.locator('.boxops-sheet')
+      await sheet.getByRole('button', { name: 'Rename' }).click()
+      await sheet.getByLabel('Name').fill('ME01 spares')
+      await sheet.getByRole('button', { name: 'Save name' }).click()
+    },
+    words: /Another box already has that name/,
+  },
+]) {
+  test(`${said.what} on one box is not drawn on the sheet of the next`, async ({ page }) => {
+    await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    await said.make(page)
+    const sheet = page.locator('.boxops-sheet')
+    await expect(sheet).toContainText(said.words)
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    await goToBox(page, 'ME01 spares')
+    await page.getByRole('button', { name: 'Manage' }).click()
+    await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 spares')
+
+    await expect(sheet, 'this box is told what happened on another').not.toContainText(said.words)
+  })
+}
+
+/* THE DETAILS PANE STANDS WHILE THE WALK MOVES, so what its correction control holds for one card is never drawn for the next. */
+async function openCorrectionOnThievul(page: Page) {
+  await open(page)
+  await expandAll(page)
+  await page.route(/\/review\/2\/1\/catalog\?/, (route) =>
+    route.fulfill({
+      json: { box: 2, index: 1, game: 'pokemon', query: '', rows: [{ sku: '8925897', name: 'Adaptatron', set: 'Origins', number: '056/298', condition: 'Near Mint', market: '0.12' }], found: 1, truncated: false },
+    }),
+  )
+  await page.route(/\/inventory\/2\/1\/correct$/, (route) =>
+    route.fulfill({
+      json: {
+        position: '2/1', box: 2, index: 1, undone: false, sku: '8925897', condition: 'Near Mint', previous_sku: '8937370', released: {},
+        restores_to: { sku: '8937370', condition: 'Near Mint', set_name: null, rarity: null, name: 'Thievul' },
+        card: { ...CARDS['2/1'], sku: '8925897', name: 'Adaptatron' },
+      },
+    }),
+  )
+  await page.locator('.browse-row', { hasText: 'Thievul' }).first().click()
+  await page.getByRole('button', { name: 'Wrong card?' }).click()
+  await expect(page.locator('.card-correction').getByRole('button', { name: /Adaptatron/ })).toBeVisible()
+}
+
+async function walkToInteleon(page: Page) {
+  await page.locator('.browse-row', { hasText: 'Inteleon' }).click()
+  await expect(page.locator('.browse-hero-name')).toHaveText('Inteleon')
+}
+
+test('a search for the right card opened on one card is not left open on the next, where a pick would rewrite it', async ({ page }) => {
+  await openCorrectionOnThievul(page)
+
+  await walkToInteleon(page)
+
+  await expect(page.locator('.card-correction').getByRole('button', { name: /Adaptatron/ }), 'the rows found for the first card are offered on this one').toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Wrong card?' })).toBeVisible()
+})
+
+test('a corrected card does not lend its new name and SKU to the next card', async ({ page }) => {
+  await openCorrectionOnThievul(page)
+  await page.locator('.card-correction').getByRole('button', { name: /Adaptatron/ }).click()
+  await expect(page.locator('.card-correction-note')).toContainText('SKU 8925897')
+
+  await walkToInteleon(page)
+
+  await expect(page.locator('.card-correction'), 'this card is said to be the one just corrected').not.toContainText(/Adaptatron|8925897/)
+  await expect(page.getByRole('button', { name: 'Wrong card?' })).toBeVisible()
+})
 
 test('UN-14 back — Try Again pressed while another Undo is out waits for it, then undoes its own move', async ({ page }) => {
   const { cards } = await openAimed(page)
@@ -13744,6 +13936,35 @@ for (const [door, row, path, code, message] of [
     await expect(page.locator('.browse-menu-note', { hasText: /by hand/i }), 'the menu names a remedy the app has no control for').toHaveCount(0)
   })
 }
+
+test('a menu item that a refusal has disabled is muted and takes no hover fill', async ({ page }) => {
+  await open(page)
+  await page.route(/\/inventory\/2\/4\/sold$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'sale_changed', message: 'The card was sold again.' } }) }),
+  )
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
+  await page.getByRole('button', { name: 'Actions' }).click()
+  const bring = page.getByRole('menuitem', { name: 'Bring this card back' })
+  await bring.click()
+  await expect(bring, 'control: the refusal disables the press').toBeDisabled()
+
+  const fillOf = async (item: typeof bring) => {
+    await settleAnimations(page)
+    return item.evaluate((node) => getComputedStyle(node).backgroundColor)
+  }
+  /* The press left the pointer on the item, so the resting fill is read with the pointer elsewhere. */
+  await page.mouse.move(0, 0)
+  const reread = page.getByRole('menuitem', { name: 'Reread' })
+  const rereadAtRest = await fillOf(reread)
+  await reread.hover()
+  expect(await fillOf(reread), 'control: an enabled item takes a fill under the pointer').not.toBe(rereadAtRest)
+  await page.mouse.move(0, 0)
+  const atRest = await fillOf(bring)
+  await bring.hover()
+  expect.soft(await fillOf(bring), 'a disabled item takes no fill under the pointer').toBe(atRest)
+  expect(Number(await bring.evaluate((node) => getComputedStyle(node).opacity)), 'a disabled item is muted').toBeLessThan(1)
+})
 
 test('a failed game list read in Claims says so with Try Again, and the press reads it again', async ({ page }) => {
   await open(page)
