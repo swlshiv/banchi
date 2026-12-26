@@ -4378,7 +4378,6 @@ def do_put_card(box: int, index: int, payload: dict) -> dict:
         waits = _join_again_said(snapshot, [key] if unbound else [])
         body["join_again"] = len(waits)
         body["sidecar"] = str(sidecar_path(photo)) if wrote_sidecar else None
-        body["unbound"] = int(unbound)
         filed = [key] if card.sku else []
 
     if changed:

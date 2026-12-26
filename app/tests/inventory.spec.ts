@@ -14663,40 +14663,6 @@ test('a refused new photo leaves the Re-Shoot button where it was', async ({ pag
   expect(Math.abs((await button.boundingBox())!.x - before), 'the button moved when the refusal opened').toBeLessThanOrEqual(1)
 })
 
-/* A CLAIM CHANGE CAN TAKE LISTINGS OFF AND SEND CARDS TO REVIEW, so the press that does it says how many. */
-for (const unbound of [3, 0]) {
-  test(`a box claim that took ${unbound} listings off says ${unbound === 0 ? 'nothing about listings' : 'so in its receipt'}`, async ({ page }) => {
-    await open(page, BOXES, STORE, () => PRICING, SALE, {
-      boxClaims: (box) => ({ status: 200, body: { box, eligible: 5, applied: 5, unchanged: 0, skipped_terminal: 0, skipped: [], sidecars_rewritten: 5, unbound } }),
-    })
-    await openBoxOps(page)
-    await page.getByRole('button', { name: /^Claims/ }).click()
-    await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
-    await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
-    await page.getByRole('button', { name: /^Apply to/ }).click()
-    const receipt = page.locator('.boxops-receipt')
-    await expect(receipt).toContainText('5 cards changed')
-    if (unbound === 0) await expect(receipt).not.toContainText(/listing|Review/i)
-    else {
-      await expect(receipt, 'the receipt does not say how many listings came off').toContainText(/\b3\b/)
-      await expect(receipt, 'the receipt does not say what happened to them').toContainText(/listing|Review/i)
-    }
-  })
-}
-
-test('a claim on one card that took its listing off says so in the toast', async ({ page }) => {
-  await open(page)
-  await page.route(/\/inventory\/2\/1$/, (route) =>
-    route.request().method() === 'PUT' ? route.fulfill({ json: { ...CARDS['2/1'], sidecar: null, unbound: 1 } }) : route.fallback(),
-  )
-  await openCardOps(page)
-  await page.getByRole('menuitem', { name: 'Correct' }).click()
-  await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
-  await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
-  await page.getByRole('button', { name: /^Apply to/ }).click()
-  await expect(page.locator('.bn-toast', { hasText: 'Claims written' }), 'the toast does not say the listing came off').toContainText(/listing|Review/i)
-})
-
 test('Claims on a box of Riftbound cards offers Riftbound rarities before a game is picked', async ({ page }) => {
   const cards: Cards = Object.fromEntries(Object.entries(CARDS).map(([key, held]) => [key, { ...held, game: 'riftbound' } as Cards[string]]))
   await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })

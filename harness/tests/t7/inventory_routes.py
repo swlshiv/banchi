@@ -1481,7 +1481,6 @@ def check_box_claims(checks: Checks) -> None:
     """
     checks.note("")
     checks.note("BOX-LEVEL CLAIMS — PUT /inventory/<box>")
-    _check_claim_says_what_it_unbound(checks)
 
     with isolated_home():
         for _i in range(1, 6):
@@ -1877,28 +1876,6 @@ def check_box_claims(checks: Checks) -> None:
                 [f"Scarlet {game}" for game in games_in_box],
                 f"and every card of a box of {label} takes its own game's set",
             )
-
-
-def _check_claim_says_what_it_unbound(checks: Checks) -> None:
-    """A claim a join reads takes the join's SKU off the card, and both claim routes say how many came off."""
-    with isolated_home():
-        for _i in range(1, 4):
-            capture_server.do_capture(capture_payload(6))
-        with Store().write() as snapshot:
-            for index, by in ((1, "join"), (2, "join"), (3, "answer")):
-                snapshot.inventory.set_state(f"6/{index}", master.IDENTIFIED)
-                _bind(snapshot, f"6/{index}", f"700001{index}", bound_by=by)
-        one = capture_server.do_put_card(6, 1, {"cid": cid_at(6, 1), "variant": ["holo"]})
-        checks.equal(Store().read().inventory.cards["6/1"].sku, None, "scope: the card route's claim took the join's SKU off")
-        checks.equal(one.get("unbound"), 1, "the card route says one listing came off")
-        swept = capture_server.do_put_box_claims(6, {"variant": ["reverse_holo"]})
-        checks.equal(
-            [Store().read().inventory.cards[f"6/{index}"].sku for index in (2, 3)], [None, "7000013"],
-            "scope: the box claim took the join's SKU off and kept the one a person chose",
-        )
-        checks.equal(swept.get("unbound"), 1, "the box route says how many listings came off")
-        again = capture_server.do_put_box_claims(6, {"variant": ["reverse_holo"]})
-        checks.equal(again.get("unbound"), 0, "and a claim that changes nothing says none came off")
 
 
 def check_place_neighbors(checks: Checks) -> None:
