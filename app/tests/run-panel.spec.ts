@@ -6862,22 +6862,28 @@ test('a run row stops saying Sign in again once a sign-in is saved', async ({ pa
   await expect(pill, 'the row no longer asks for the sign-in that was saved').not.toContainText(/sign in again/i)
 })
 
+const OPEN_READ = { phase: 'identify', collected: false, batch_ids: ['msgbatch_a'], counts: { cards_read: 1, cards_out: 1 }, usage: {} }
+
 /* A SAVE MADE BEFORE A RELOAD, OR OUTSIDE THE PAGE. The server names it on the stopped match (`signed_in_at`), so the run
-   is asked again and its old refusal is not said. The match is held open, so the run still carries the problem. */
-for (const saved of [true, false]) {
+   is asked again and its old refusal is not said. The match is held open, so the run still carries the problem. A run whose
+   read is still open can carry such a stop too, about the cards that it has saved. */
+for (const [saved, over] of [[true, {}], [false, {}], [true, OPEN_READ], [false, OPEN_READ]] as const) {
   const what = saved ? 'a later save answers is asked again and not said as expired' : 'no save answers stays said and is not asked'
-  test(`a match problem that ${what}, on a fresh page`, async ({ page }) => {
+  const openRead = 'phase' in over
+  test(`a match problem that ${what}, on a fresh page${openRead ? ', its read still open' : ''}`, async ({ page }) => {
     const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch', ...(saved ? { signed_in_at: 1790000000 } : {}) }
     const wire = await open(page, {
-      runs: [runRow({ match_problem: problem })],
-      detail: { match_problem: problem },
+      runs: [runRow({ ...over, match_problem: problem })],
+      detail: { ...over, match_problem: problem },
       match: () => new Promise(() => {}),
     })
     const asked = () => wire.filter((one) => one.path.endsWith('/match') && one.method === 'POST')
     const pill = page.locator('.run-row').first()
     await openRun(page)
+    if (openRead) await identifyStep(page)
     if (!saved) {
-      await expect(pill, 'the row does not say the sign-in that stopped it').toContainText('Sign in again')
+      /* An open read's pill counts its cards instead. */
+      if (!openRead) await expect(pill, 'the row does not say the sign-in that stopped it').toContainText('Sign in again')
       await expect(page.locator('.run-match-problem'), 'the panel does not say the problem').toBeVisible()
       expect(asked(), 'a problem that stands was asked again').toHaveLength(0)
       return
@@ -6888,6 +6894,24 @@ for (const saved of [true, false]) {
     await expect(page.locator('.run-match-problem'), 'the panel still says the old refusal').toHaveCount(0)
   })
 }
+
+/* THAT ASK CAN GET NO ANSWER. The stop is hidden then, since a save answers it, so what went wrong is said in its place. */
+test('an open read whose saved cards are asked for again with no answer says they were not matched, with a press', async ({ page }) => {
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch', signed_in_at: 1790000000 }
+  const wire = await open(page, {
+    runs: [runRow({ ...OPEN_READ, match_problem: problem })],
+    detail: { ...OPEN_READ, match_problem: problem },
+    matchFailure: { status: 503, code: 'store_unavailable' },
+  })
+  await expect.poll(() => matchPosts(wire).length, 'control: the match is asked again').toBeGreaterThan(0)
+  await openRun(page)
+  await identifyStep(page)
+  const notice = page.locator('.run-match-problem')
+  await expect(notice, 'nothing says that the saved cards are not matched').toContainText('The cards were not matched yet.')
+  const before = matchPosts(wire).length
+  await notice.getByRole('button', { name: 'Try again' }).click()
+  await expect.poll(() => matchPosts(wire).length, 'the press reached the server').toBeGreaterThan(before)
+})
 
 /* THE SET LIST. `GET /tcg/sets` (`do_tcg_sets`) answers 200 with an empty list and the fetch's own code as `reason`. */
 async function openSetList(page: Page, answer: () => Promise<unknown>): Promise<Locator> {
@@ -6924,6 +6948,35 @@ test('a set list TCGplayer did not answer for does not blame the sign-in', async
   await expect.poll(() => asked, { message: 'control: the list was asked for' }).toBe(1)
   await expect(box, 'the box says why there is no list').toContainText(/\w/)
   await expect(box).not.toContainText(/sign[- ]?in/i)
+})
+
+/* THE MATCH STEP HOLDS ONE SIGN-IN PRESS. A stopped match's notice has it, so a set list that the same sign-in stopped sends
+   him there, and keeps a press to read the list again. */
+test('a set list that the sign-in of a stopped match stopped too offers no second sign-in press', async ({ page }) => {
+  const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch' }
+  let signedIn = false
+  await open(page, { runs: [runRow({ match_problem: problem })], detail: { match_problem: problem }, match: () => new Promise(() => {}) })
+  await page.route(/\/tcg\/sets\?/, async (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        signedIn ? { game: 'riftbound', sets: [{ name: 'Origins', id: '24344' }], reason: null, message: null } : noSets('tcg_session_expired', 'The saved session has expired.'),
+      ),
+    }),
+  )
+  await stubSignIn(page)
+  await openRun(page)
+  await openJoinOptions(page)
+  await page.locator('.run-scope-choices').getByText('Only the sets you tick').click()
+  const box = page.locator('.run-scope-sets')
+  await expect(box, 'control: the box says that there is no list').toContainText('The set list was not read')
+  const panel = page.locator('.runs-detail-panel')
+  await expect(panel.getByRole('button', { name: SIGN_IN_PRESS }), 'the step offers one sign-in twice').toHaveCount(1)
+  await expect(page.locator('.run-match-problem').getByRole('button', { name: SIGN_IN_PRESS }), 'the match keeps its press').toBeVisible()
+  signedIn = true
+  await box.getByRole('button', { name: 'Try Again' }).click()
+  await expect(box, 'the press does not read the list again').toContainText('Origins')
 })
 
 test('a set list an expired sign-in stopped offers the sign-in press, and is read again after the save', async ({ page }) => {
