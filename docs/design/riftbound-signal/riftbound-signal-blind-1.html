@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play signal concepts</title>
+<style>
+/* Tokens. Role names only. House step: 4px. House radius: 8px. Blind designer: values chosen here, from no product. */
+:root {
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --radius: 8px;
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text-xs: 0.75rem; --text-s: 0.8125rem; --text-m: 0.875rem; --text-l: 1rem; --text-xl: 1.25rem;
+
+  --surface: #F3F5F2;
+  --surface-raised: #FFFFFF;
+  --surface-sunk: #E6EAE5;
+  --ink: #18201C;
+  --ink-muted: #545F58;
+  --line: #CDD4CE;
+  --line-strong: #9BA59E;
+  --focus: #2D4F8A;
+  --select: #DCE5F3;
+
+  --sig-hold: #1E6B52;
+  --sig-watch: #87600F;
+  --sig-go: #8B3A62;
+  --sig-cant: #5F6762;
+  --lane-hold: #E3EFE9;
+  --lane-watch: #F4EDDD;
+  --lane-go: #F2E4EB;
+  --lane-cant: #ECEEEC;
+
+  --note-surface: #FBF0D9; --note-ink: #5A400A;
+  --fail-surface: #F6E1E1; --fail-ink: #7A2323;
+  --mark: #2D4F8A;
+  --mock-surface: #DDE2DC;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface: #121815; --surface-raised: #1A221E; --surface-sunk: #0D120F;
+    --ink: #E3E9E4; --ink-muted: #9CA79F; --line: #2D3732; --line-strong: #4C5852;
+    --focus: #8FB1EE; --select: #22324A;
+    --sig-hold: #5CC49A; --sig-watch: #E0B252; --sig-go: #DB8DB5; --sig-cant: #959E98;
+    --lane-hold: #15281F; --lane-watch: #2A2314; --lane-go: #2A1822; --lane-cant: #1B201D;
+    --note-surface: #362A10; --note-ink: #F2D9A0; --fail-surface: #3A1A1A; --fail-ink: #F2B8B8;
+    --mark: #8FB1EE; --mock-surface: #0A0E0C;
+  }
+}
+:root[data-theme="dark"] {
+  --surface: #121815; --surface-raised: #1A221E; --surface-sunk: #0D120F;
+  --ink: #E3E9E4; --ink-muted: #9CA79F; --line: #2D3732; --line-strong: #4C5852;
+  --focus: #8FB1EE; --select: #22324A;
+  --sig-hold: #5CC49A; --sig-watch: #E0B252; --sig-go: #DB8DB5; --sig-cant: #959E98;
+  --lane-hold: #15281F; --lane-watch: #2A2314; --lane-go: #2A1822; --lane-cant: #1B201D;
+  --note-surface: #362A10; --note-ink: #F2D9A0; --fail-surface: #3A1A1A; --fail-ink: #F2B8B8;
+  --mark: #8FB1EE; --mock-surface: #0A0E0C;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font); font-size: var(--text-m); color: var(--ink); background: var(--mock-surface); line-height: 1.4; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-muted); }
+.stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* Mockup chrome: not part of either concept. */
+.mock { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--surface-raised); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
+.sample { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: baseline; }
+.sample strong { background: var(--note-surface); color: var(--note-ink); padding: var(--space-1) var(--space-2); border-radius: var(--radius); }
+.mock .row { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
+.seg { display: inline-flex; gap: var(--space-1); align-items: center; }
+.seg > span { color: var(--ink-muted); font-size: var(--text-s); }
+.seg button { border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); padding: var(--space-1) var(--space-2); cursor: pointer; font-size: var(--text-s); }
+.seg button[aria-pressed="true"] { background: var(--select); border-color: var(--focus); }
+.opt { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.opt button { border: 0; border-radius: 0; }
+.opt .hide { border-left: 1px solid var(--line); color: var(--ink-muted); }
+.opt[hidden] { display: none; }
+
+.stage { padding: var(--space-6) var(--space-4); overflow-x: auto; }
+.frame { margin-inline: auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); overflow: hidden; container-type: inline-size; container-name: frame; }
+.concept-name { font-size: var(--text-s); color: var(--ink-muted); padding: var(--space-2) var(--space-4); border-bottom: 1px dashed var(--line); background: var(--surface-sunk); }
+
+/* App header, both concepts. */
+.app-head { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; justify-content: space-between; padding: var(--space-4) var(--space-6); border-bottom: 1px solid var(--line); }
+.app-head h1 { margin: 0; font-size: var(--text-xl); font-weight: 650; letter-spacing: -0.01em; }
+.app-head .sub { font-size: var(--text-s); }
+.search { border: 1px solid var(--line); background: var(--surface-raised); border-radius: var(--radius); padding: var(--space-2) var(--space-3); min-width: 15rem; }
+.select { border: 1px solid var(--line); background: var(--surface-raised); border-radius: var(--radius); padding: var(--space-2) var(--space-3); }
+.disclaim { font-size: var(--text-s); color: var(--ink-muted); }
+
+/* Signal glyph: fill shows how sure the read is. */
+.glyph { width: 14px; height: 14px; flex: none; display: inline-block; vertical-align: -2px; }
+.g-hold { color: var(--sig-hold); } .g-watch { color: var(--sig-watch); } .g-go { color: var(--sig-go); } .g-cant { color: var(--sig-cant); }
+.arrow { width: 10px; height: 10px; flex: none; }
+.conf { display: inline-flex; gap: 2px; align-items: flex-end; }
+.conf i { width: 4px; background: var(--line-strong); border-radius: 1px; }
+.conf i:nth-child(1) { height: 5px; } .conf i:nth-child(2) { height: 8px; } .conf i:nth-child(3) { height: 11px; }
+.conf[data-c="1"] i:nth-child(-n+1), .conf[data-c="2"] i:nth-child(-n+2), .conf[data-c="3"] i { background: var(--ink); }
+
+/* Card thumb (sample art). */
+.thumb { display: inline-block; width: 30px; height: 42px; border-radius: 4px; border: 1px solid var(--line-strong); flex: none; }
+
+/* Banners. */
+.banner { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-6); font-size: var(--text-m); }
+.banner.note { background: var(--note-surface); color: var(--note-ink); }
+.banner.fail { background: var(--fail-surface); color: var(--fail-ink); }
+.btn { border: 1px solid currentColor; background: transparent; border-radius: var(--radius); padding: var(--space-1) var(--space-3); cursor: pointer; }
+.btn.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.empty { display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; padding: var(--space-10) var(--space-6); min-height: 18rem; }
+.empty p { margin: 0; font-size: var(--text-l); }
+
+/* Reprice slot: present, off, one shared reason. */
+.reprice { width: 32px; height: 32px; border-radius: var(--radius); border: 1px dashed var(--line-strong); background: transparent; color: var(--ink-muted); display: grid; place-items: center; cursor: not-allowed; }
+.reprice svg { width: 16px; height: 16px; }
+#tip { position: fixed; z-index: 40; max-width: 16rem; background: var(--ink); color: var(--surface); padding: var(--space-2) var(--space-3); border-radius: var(--radius); font-size: var(--text-s); pointer-events: none; }
+
+/* Today / New marks. */
+.marks [data-mark] { outline: 1px dashed var(--mark); outline-offset: -1px; position: relative; }
+.marks [data-mark]::before { content: attr(data-mark); position: absolute; top: 0; left: var(--space-1); font-size: 10px; line-height: 1; color: var(--mark); background: var(--surface-raised); padding: 1px 3px; transform: translateY(-50%); white-space: nowrap; font-weight: 500; }
+
+/* Skeleton keeps loaded row size. */
+.skel { background: var(--surface-sunk); border-radius: 4px; height: 12px; }
+
+/* ===== Ledger ===== */
+.ledger { display: flex; flex-wrap: wrap; }
+.ledger-side { flex: 1 1 15rem; max-width: 16rem; border-right: 1px solid var(--line); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); background: var(--surface-raised); }
+.ledger-main { flex: 999 1 0; min-inline-size: 60%; display: flex; flex-direction: column; container-type: inline-size; container-name: list; }
+.views { display: flex; flex-direction: column; gap: var(--space-1); }
+.views button { display: grid; grid-template-columns: 16px 1fr auto; gap: var(--space-2); align-items: center; text-align: left; border: 0; background: transparent; padding: var(--space-2); border-radius: var(--radius); cursor: pointer; }
+.views button[aria-current="true"] { background: var(--select); }
+.views .n { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.views .sub { grid-column: 2 / 4; font-size: var(--text-xs); color: var(--ink-muted); }
+.side-h { font-size: var(--text-s); color: var(--ink-muted); margin: 0; }
+.toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.toolbar .spacer { flex: 1; }
+
+.lrow, .lhead { display: grid; grid-template-columns: 30px minmax(12rem, 1.5fr) 3rem 17rem 5rem 5rem minmax(10rem, 1.3fr) 32px; gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-4); }
+.lhead { font-size: var(--text-s); color: var(--ink-muted); border-bottom: 1px solid var(--line); background: var(--surface-sunk); padding-block: var(--space-3); position: sticky; top: 0; z-index: 2; }
+.lhead > * { padding-block: var(--space-1); }
+.lrow { border-bottom: 1px solid var(--line); min-height: 58px; cursor: pointer; border-left: 3px solid transparent; }
+.lrow[data-v="hold"] { border-left-color: var(--sig-hold); }
+.lrow[data-v="watch"] { border-left-color: var(--sig-watch); }
+.lrow[data-v="go"] { border-left: 3px double var(--sig-go); }
+.lrow[data-v="cant"] { border-left: 3px dashed var(--sig-cant); }
+.lrow:hover { background: var(--surface-raised); }
+.lrow[aria-expanded="true"] { background: var(--surface-raised); }
+.r { text-align: right; }
+.cardname { display: flex; flex-direction: column; min-width: 0; }
+.cardname b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cardname span { font-size: var(--text-xs); color: var(--ink-muted); }
+.sig { display: flex; gap: var(--space-2); align-items: center; min-width: 0; }
+.sig .txt { display: flex; gap: var(--space-1); align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sig .conf { margin-left: auto; }
+.sig.none .txt { color: var(--ink-muted); }
+.pnote { font-size: var(--text-s); color: var(--ink-muted); }
+.ask-hi { color: var(--ink); font-weight: 600; }
+.evidence { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-4) calc(30px + var(--space-6)); border-bottom: 1px solid var(--line); background: var(--surface-raised); }
+.evidence p { margin: 0; max-width: 60ch; }
+.bar { display: grid; grid-template-columns: 6.5rem 1fr 3rem; gap: var(--space-2); align-items: center; font-size: var(--text-s); }
+.bar .track { height: 8px; background: var(--surface-sunk); border-radius: 4px; overflow: hidden; }
+.bar .fill { display: block; height: 100%; background: var(--ink-muted); }
+
+.c-mkt .ask-in { display: none; font-size: var(--text-xs); color: var(--ink-muted); }
+@container list (max-width: 52rem) {
+  .sig .conf { margin-left: var(--space-2); }
+  .lhead { display: none; }
+  .lrow { grid-template-columns: 30px 1fr auto 32px; grid-template-areas: "t n p r" "t s p r" "t note note r"; row-gap: var(--space-1); padding-block: var(--space-3); }
+  .lrow > .c-thumb { grid-area: t; align-self: start; }
+  .lrow > .c-name { grid-area: n; }
+  .lrow > .c-qty { display: none; }
+  .lrow > .c-sig { grid-area: s; }
+  .lrow > .c-mkt { grid-area: p; }
+  .lrow > .c-ask { display: none; }
+  .lrow > .c-note { grid-area: note; }
+  .lrow > .c-rep { grid-area: r; }
+  .c-mkt .both { display: flex; flex-direction: column; align-items: flex-end; }
+  .c-mkt .ask-in { display: block; }
+  .cardname b::after { content: attr(data-qty); font-weight: 400; color: var(--ink-muted); margin-left: var(--space-2); }
+  .evidence { padding-left: var(--space-4); }
+}
+
+@container frame (max-width: 60rem) {
+  .ledger-side { max-width: none; flex-basis: 100%; border-right: 0; border-bottom: 1px solid var(--line); padding: var(--space-3) var(--space-4); }
+  .ledger-side .side-h, .ledger-side .side-extra { display: none; }
+  .views { flex-direction: row; flex-wrap: wrap; }
+  .views button { grid-template-columns: 14px auto auto; }
+  .views .sub { display: none; }
+}
+
+/* ===== Drift lanes ===== */
+.drift { display: flex; flex-direction: column; container-type: inline-size; container-name: drift; }
+.drow, .dhead { display: grid; grid-template-columns: 30px minmax(11rem, 1fr) 3rem repeat(4, 10rem) 5rem 5rem minmax(9rem, 1fr) 32px; column-gap: var(--space-3); align-items: stretch; padding-inline: var(--space-4); }
+.dhead { position: sticky; top: 0; z-index: 2; background: var(--surface-sunk); border-bottom: 1px solid var(--line); font-size: var(--text-s); color: var(--ink-muted); }
+.dhead > div { padding-block: var(--space-3); display: flex; align-items: flex-end; }
+.dhead .lanehead { padding: 0; }
+.lanebtn { width: 100%; border: 0; background: transparent; padding: var(--space-2) var(--space-2) var(--space-3); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; cursor: pointer; text-align: left; border-radius: var(--radius) var(--radius) 0 0; }
+.lanebtn .lt { display: flex; gap: var(--space-1); align-items: center; color: var(--ink); font-weight: 600; font-size: var(--text-s); }
+.lanebtn .lc { font-variant-numeric: tabular-nums; font-size: var(--text-xs); }
+.lanebtn[aria-pressed="true"] { background: var(--select); }
+.lanes-gap { column-gap: 0; }
+.drow { border-bottom: 1px solid var(--line); min-height: 58px; cursor: pointer; }
+.drow > .cell { display: flex; align-items: center; padding-block: var(--space-2); min-width: 0; }
+.drow:hover > .cell:not(.lane) { background: transparent; }
+.lane { justify-content: center; padding-inline: var(--space-2); }
+.lane[data-l="go"] { background: var(--lane-go); }
+.lane[data-l="cant"] { background: var(--lane-cant); }
+.lane[data-l="cant"] .chip:not(.ghost) { border-style: dashed; }
+.lane[data-l="watch"] { background: var(--lane-watch); }
+.lane[data-l="hold"] { background: var(--lane-hold); }
+.lane.lean-up { justify-content: flex-end; } .lane.lean-down { justify-content: flex-start; }
+.chip { display: inline-flex; gap: var(--space-1); align-items: center; padding: 3px var(--space-2); border-radius: var(--radius); background: var(--surface-raised); border: 1px solid var(--line-strong); font-size: var(--text-xs); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.chip.ghost { background: transparent; border-style: dashed; color: var(--ink-muted); width: 2.5rem; height: 1.5rem; }
+.drift-note { margin: 0; padding: var(--space-3) var(--space-6); border-bottom: 1px solid var(--line); font-size: var(--text-s); color: var(--ink-muted); }
+.dexp { grid-column: 1 / -1; }
+
+.c-name .note-in { display: none; font-size: var(--text-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lanebtn .lt .lshort { display: none; }
+@container drift (max-width: 56rem) {
+  .drow, .dhead { grid-template-columns: 30px minmax(9rem, 1fr) repeat(4, 4.5rem) 4.5rem 32px; }
+  .dhead > .hq, .dhead > .ha, .dhead > .hn { display: none; }
+  .drow > .c-qty, .drow > .c-ask { display: none; }
+  .drow > .c-note { display: none; }
+  .c-name .note-in { display: block; }
+  .chip .ctext { display: none; }
+  .chip { padding: 3px var(--space-1); }
+  .lanebtn .lt .lname { display: none; }
+  .lanebtn .lt .lshort { display: inline; white-space: nowrap; }
+  .lanebtn { padding-inline: var(--space-1); }
+  .c-mkt .ask-in { display: block; }
+}
+
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-4); font-size: var(--text-s); color: var(--ink-muted); }
+.legend span { display: inline-flex; gap: var(--space-1); align-items: center; }
+
+@media (forced-colors: active) {
+  .lane { border-left: 1px solid CanvasText; }
+  .reprice, .chip { border-color: CanvasText; }
+}
+</style>
+</head>
+<body>
+<div class="mock" role="region" aria-label="Mockup controls">
+  <div class="sample"><strong>Sample</strong><span>No figure, card or date on this page is real.</span><span class="muted">Designer kind: blind. Designer riftbound-signal-blind-1.</span></div>
+  <div class="row">
+    <div class="seg" id="concepts"><span>Concept</span>
+      <span class="opt" data-opt="ledger"><button data-c="ledger">Ledger</button><button class="hide" data-hide="ledger" aria-label="Hide the Ledger concept">×</button></span>
+      <span class="opt" data-opt="drift"><button data-c="drift">Drift lanes</button><button class="hide" data-hide="drift" aria-label="Hide the Drift lanes concept">×</button></span>
+    </div>
+    <div class="seg" id="states"><span>State</span></div>
+    <div class="seg" id="themes"><span>Theme</span><button data-t="light">Light</button><button data-t="dark">Dark</button></div>
+    <div class="seg" id="widths"><span>Width</span><button data-w="1440">1440</button><button data-w="820">820</button></div>
+  </div>
+  <div class="row">
+    <div class="seg" id="words"><span>Lane words</span>
+      <span class="opt" data-opt="verdict"><button data-words="verdict">Verdict words</button><button class="hide" data-hide-words="verdict" aria-label="Hide the verdict words option">×</button></span>
+      <span class="opt" data-opt="group"><button data-words="group">Group words</button><button class="hide" data-hide-words="group" aria-label="Hide the group words option">×</button></span>
+    </div>
+    <div class="seg"><span>Marks</span><button id="marksBtn">Today and New</button></div>
+  </div>
+</div>
+
+<div class="stage"><div class="frame" id="frame"></div></div>
+<div id="tip" hidden role="tooltip"></div>
+<span id="reprice-why" hidden>Repricing one card is not built yet. Nothing reprices on its own, and nothing is sent.</span>
+
+<script>
+const TOTAL_3M = 12000, TOTAL_7D = 500, STALE_DAYS = 21;
+// Sample rows. Brief cards first, then invented sample cards.
+const CARDS = [
+  { n: "Astral Heron", set: "041/298", r: "Epic", q: 2, m: 48.92, a: 54.99, why: "Market down 12% in 2 weeks", g: "staple", d3: 4732, d7: 94, c: 3, age: 2 },
+  { n: "Stupefy", set: "007/298", r: "Common", q: 24, m: 0.30, a: 0.35, why: "Ask 17% over market", g: "staple", d3: 5957, d7: 345, c: 3, age: 2 },
+  { n: "Gale Runner", set: "112/298", r: "Rare", q: 4, m: 3.15, a: 2.75, why: "Market up 18% since listed", g: "staple", d3: 2410, d7: 131, c: 3, age: 2 },
+  { n: "Iron Bastion", set: "088/298", r: "Rare", q: 3, m: 2.40, a: 2.49, why: "", g: "staple", d3: 3100, d7: 120, c: 3, age: 35 },
+  { n: "Spinning Axe", set: "156/298", r: "Epic", q: 3, m: 0.89, a: 0.99, why: "No sale in 45 days", g: "meta", d3: 227, d7: null, c: 2, age: 2, champ: true },
+  { n: "Ember Courier", set: "019/298", r: "Uncommon", q: 9, m: 0.44, a: 0.40, why: "Market up 9% since listed", g: "meta", d3: 880, d7: 52, c: 2, age: 2 },
+  { n: "Tidecaller's Oath", set: "203/298", r: "Rare", q: 2, m: 6.80, a: 7.25, why: "Market down 6% in a week", g: "meta", d3: 1320, d7: 31, c: 2, age: 2 },
+  { n: "Thornwall Sentry", set: "064/298", r: "Common", q: 31, m: 0.12, a: 0.15, why: "Ask 25% over market", g: "meta", d3: 610, d7: 40, c: 3, age: 2 },
+  { n: "Mirror Step", set: "177/298", r: "Uncommon", q: 7, m: 0.58, a: 0.59, why: "", g: "meta", d3: 455, d7: 12, c: 2, age: 2 },
+  { n: "Sunforged Pike", set: "131/298", r: "Epic", q: 1, m: 12.40, a: 11.00, why: "Ask 11% under market", g: "meta", d3: 1890, d7: 102, c: 3, age: 2 },
+  { n: "Rust Wyvern", set: "220/298", r: "Rare", q: 5, m: 1.05, a: 1.25, why: "Market down 15% since listed", g: "meta", d3: 300, d7: 8, c: 2, age: 2 },
+  { n: "King's Edict", set: "095/298", r: "Rare", q: 6, m: 0.16, a: 0.25, why: "Ask 56% over market", g: "outclassed", better: "Hidden Blade", d3: 140, d7: 2, c: 3, age: 2 },
+  { n: "Primal Strength", set: "148/298", r: "Rare", q: 4, m: 0.29, a: 0.35, why: "No sale in 60 days", g: "outclassed", better: "Punch First", d3: 95, d7: 1, c: 3, age: 2 },
+  { n: "Pendulum Blade", set: "172/298", r: "Uncommon", q: 14, m: 0.07, a: 0.10, why: "Ask 43% over market", g: "outclassed", better: "Long Sword", d3: 60, d7: 0, c: 2, age: 2 },
+  { n: "Copper Familiar", set: "033/298", r: "Common", q: 40, m: 0.05, a: 0.08, why: "No sale in 90 days", g: "outclassed", better: "Brass Familiar", d3: 22, d7: 0, c: 2, age: 2 },
+  { n: "The Dreaming Tree", set: "250/298", r: "Uncommon", q: 3, m: 0.13, a: 0.20, why: "Market down 40% since listed", g: "banned", d3: null, d7: null, c: 3, age: 2 },
+  { n: "Hunker Down", set: "061/298", r: "Uncommon", q: 11, m: 0.21, a: 0.25, why: "Market up 18% since listed", g: "unknown", d3: 405, d7: 98, c: 1, age: 2 },
+  { n: "Lee Sin, Ascetic", set: "009/298", r: "Epic", q: 1, m: 0.73, a: 0.75, why: "", g: "unknown", d3: null, d7: null, c: 1, age: 2 },
+  { n: "Hollow Choir", set: "187/298", r: "Common", q: 18, m: 0.09, a: 0.10, why: "No sale in 30 days", g: "unknown", d3: 12, d7: 1, c: 1, age: 2 },
+  { n: "Lantern Moth", set: "199/298", r: "Common", q: 22, m: 0.06, a: 0.10, why: "Ask 67% over market", g: "unknown", d3: null, d7: null, c: 1, age: 2 },
+  { n: "Salt March", set: "240/298", r: "Uncommon", q: 6, m: 0.18, a: 0.18, why: "", g: "unknown", d3: 30, d7: 4, c: 1, age: 2 },
+];
+const ORDER = { hold: 0, watch: 1, go: 2, cant: 3 };
+const LANES = ["go", "cant", "watch", "hold"];
+const COUNTS = { hold: 52, watch: 380, go: 122, cant: 508 };
+const WORDS = {
+  verdict: { hold: "Worth holding", watch: "Look closer", go: "Let go", cant: "Can't call", hs: "Hold", ws: "Look", gs: "Let go", cs: "Can't" },
+  group: { hold: "Staple", watch: "Meta-dependent", go: "Outclassed or banned", cant: "Unknown or stale", hs: "Staple", ws: "Meta", gs: "Out", cs: "Unknown" },
+};
+function counts() { return S.s === "stale" ? { hold: 0, watch: 0, go: 0, cant: 1062 } : COUNTS; }
+function subs() { return S.s === "stale" ? { hold: "", watch: "", go: "", cant: "Every card, until the next weekly read" } : SUBS; }
+const SUBS = { hold: "Staple, read fresh, medium or high confidence", watch: "Value follows which champion wins", go: "110 outclassed, 12 banned", cant: "500 unknown, 8 stale or low confidence" };
+const STATES = { loaded: "Loaded", loading: "Loading", failed: "Read failed", stale: "Stale read", empty: "Empty list", filtered: "Filter emptied" };
+
+let S = { c: "ledger", s: "loaded", t: null, w: "1440", words: "verdict", marks: "1", hide: "", lv: "", lf: "", open: null };
+
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  for (const k of Object.keys(S)) if (h.has(k)) S[k] = h.get(k);
+}
+function writeHash() {
+  const h = new URLSearchParams();
+  for (const [k, v] of Object.entries(S)) if (v != null && v !== "" && k !== "open") h.set(k, v);
+  history.replaceState(null, "", "#" + h.toString());
+}
+
+const pct = x => (x * 100 >= 10 ? Math.round(x * 100) : (x * 100).toFixed(1)) + "%";
+const money = x => "$" + x.toFixed(2);
+function direction(c) {
+  if (c.d3 == null || c.d7 == null) return null;
+  const s3 = c.d3 / TOTAL_3M, s7 = c.d7 / TOTAL_7D;
+  return { s3, s7, up: s7 > s3 };
+}
+function isStale(c) { return S.s === "stale" || c.age > STALE_DAYS; }
+// Precedence: failed read, stale, unknown, low confidence, then the group.
+function verdict(c) {
+  if (S.s === "failed") return "none";
+  if (isStale(c)) return "cant";
+  if (c.g === "unknown" || c.c === 1) return "cant";
+  if (c.g === "staple") return "hold";
+  if (c.g === "meta") return "watch";
+  return "go";
+}
+function groupLane(c) { return c.g === "staple" ? "hold" : c.g === "meta" ? "watch" : c.g === "unknown" ? "cant" : "go"; }
+
+function glyph(v, extra) {
+  const cls = "glyph g-" + v;
+  if (v === "hold") return `<svg class="${cls}" viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="12" height="12" rx="2" fill="currentColor"/></svg>`;
+  if (v === "watch") return `<svg class="${cls}" viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="1.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M1.5 7h11v3.5a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2z" fill="currentColor"/></svg>`;
+  if (v === "go") return `<svg class="${cls}" viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="1.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>${extra === "banned" ? '<path d="M3 11L11 3" stroke="currentColor" stroke-width="1.5"/>' : ""}</svg>`;
+  if (v === "cant") return `<svg class="${cls}" viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="1.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.5 2"/><circle cx="7" cy="7" r="1.6" fill="currentColor"/></svg>`;
+  return `<svg class="glyph g-cant" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7h8" stroke="currentColor" stroke-width="1.5"/></svg>`;
+}
+function arrow(up) {
+  return up
+    ? `<svg class="arrow" viewBox="0 0 10 10" aria-label="rising"><path d="M5 1l4 6H1z" fill="currentColor"/></svg>`
+    : `<svg class="arrow" viewBox="0 0 10 10" aria-label="falling"><path d="M5 9L1 3h8z" fill="currentColor"/></svg>`;
+}
+function confMeter(c) { return `<span class="conf" data-c="${c}" aria-label="${["", "low", "medium", "high"][c]} confidence"><i></i><i></i><i></i></span>`; }
+function thumb(c) {
+  let h = 0; for (const ch of c.n) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `<span class="thumb" style="background:linear-gradient(160deg,hsl(${h} 35% 62%),hsl(${(h + 40) % 360} 30% 38%))" aria-hidden="true"></span>`;
+}
+// Short signal words for a row: figures and names only, never a price.
+function sigText(c) {
+  const d = direction(c);
+  if (c.g === "outclassed") return `by ${c.better}`;
+  if (c.g === "banned") return "not legal";
+  if (isStale(c) && S.s !== "stale") return `read ${Math.round(c.age / 7)} weeks ago`;
+  if (d) return `<span class="num">${pct(d.s3)} → ${pct(d.s7)}</span>`;
+  if (c.d3 != null) return `<span class="num">${pct(c.d3 / TOTAL_3M)}, no 7-day</span>`;
+  return `<span class="muted" aria-label="No deck count">—</span>`;
+}
+function evidence(c) {
+  const d = direction(c);
+  const bar = (label, k, total, s) => `<div class="bar"><span>${label}</span><span class="track"><span class="fill" style="width:${Math.min(100, s * 100 * 1.5)}%"></span></span><span class="num r">${pct(s)}</span></div><div class="muted" style="font-size:var(--text-xs)">${k.toLocaleString()} of about ${total.toLocaleString()} decks</div>`;
+  let say;
+  if (c.g === "outclassed") say = `${c.better} does the same job better. ${c.n} is unlikely to rise unless ${c.better} is banned or leaves the format.`;
+  else if (c.g === "banned") say = `${c.n} is not legal in the main format. Play data for it stops at the ban.`;
+  else if (c.g === "unknown") say = `Not enough deck data to call ${c.n}. Treat it as unread, not as safe to hold.`;
+  else if (c.g === "meta") say = c.champ ? `${c.n} follows one champion. Its value moves with that champion's event wins.` : `${c.n} is played in a few strong decks. Its value follows which champion wins.`;
+  else say = d && !d.up ? `${c.n} is in many decks, but its share is falling: ${pct(d.s3)} of decks over 3 months, ${pct(d.s7)} in the last 7 days.` : `${c.n} is in many decks, and its share holds or rises.`;
+  if (isStale(c)) say = `The last read of ${c.n} is ${S.s === "stale" ? "25 days" : "5 weeks"} old. It was ${{ staple: "a staple", meta: "meta-dependent", outclassed: "outclassed", banned: "banned", unknown: "unknown" }[c.g]} then. Until a new read, it is not called.`;
+  const bars = c.d3 != null ? bar("3 months", c.d3, TOTAL_3M, c.d3 / TOTAL_3M) + (c.d7 != null ? bar("Last 7 days", c.d7, TOTAL_7D, c.d7 / TOTAL_7D) : "") : `<p class="muted">No deck count in this read.</p>`;
+  return `<div class="stack"><p>${say}</p><p class="muted" style="font-size:var(--text-s)">${["", "Low", "Medium", "High"][c.c]} confidence. Read ${isStale(c) ? (S.s === "stale" ? "25 days" : "5 weeks") : c.age + " days"} ago.</p></div><div class="stack">${bars}</div>`;
+}
+function d0(c) { const d = direction(c); return d && !isStale(c) && c.g !== "outclassed" ? arrow(d.up) : ""; }
+function reprice() {
+  return `<button class="reprice" aria-disabled="true" aria-label="Reprice this card" aria-describedby="reprice-why" data-tip><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 5.5A5.5 5.5 0 0 0 3 5M3 2v3h3M3 10.5A5.5 5.5 0 0 0 13 11M13 14v-3h-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+}
+function visibleCards(filter) {
+  if (S.s === "empty") return [];
+  if (S.s === "filtered") return [];
+  let rows = CARDS.slice();
+  if (filter && filter !== "all") rows = rows.filter(c => verdict(c) === filter);
+  return rows.sort((x, y) => (ORDER[verdict(x)] ?? 9) - (ORDER[verdict(y)] ?? 9) || y.m - x.m);
+}
+function banner() {
+  if (S.s === "failed") return `<div class="banner fail" role="alert"><span>The weekly play read did not load, so no card has a signal now. Prices are current.</span><button class="btn">Read again</button></div>`;
+  if (S.s === "stale") return `<div class="banner note" role="status"><span>The last play read is 25 days old. Every signal is stale until the next weekly read, so no card shows as worth holding.${S.c === "drift" ? " A dashed outline marks where a card sat at that read." : ""}</span></div>`;
+  return "";
+}
+function head(extraRight) {
+  const sub = S.s === "loading" ? "Loading cards" : S.s === "empty" ? "" : S.s === "failed" ? "1,062 cards. The play read did not load." : `1,062 cards. Play read ${S.s === "stale" ? "25 days" : "2 days"} ago.`;
+  const tools = S.s === "empty" || S.s === "loading" ? "" : extraRight;
+  return `<header class="app-head"><div class="stack" style="gap:var(--space-1)"><h1>Riftbound singles</h1><span class="sub muted">${sub}</span></div>${tools}</header>`;
+}
+function emptyBlock() {
+  if (S.s === "empty") return `<div class="empty"><p>Your list has no cards. Add cards to see each one's price and play signal.</p><button class="btn primary">Add cards</button></div>`;
+  return `<div class="empty"><p>No card matches “Vault Dragon”.</p><button class="btn primary">Clear search</button></div>`;
+}
+
+/* ----- Ledger ----- */
+function ledger() {
+  const W = WORDS[S.words];
+  const filter = S.lv || "all";
+  const showCounts = !(S.s === "loading" || S.s === "failed");
+  const view = (k, label, n, sub, always) => `<button aria-current="${filter === k}" data-lv="${k}">${k === "all" ? '<span></span>' : glyph(k)}<span>${label}</span><span class="n">${showCounts || always ? n : "?"}</span>${sub ? `<span class="sub">${sub}</span>` : ""}</button>`;
+  const side = S.s === "empty" ? "" : `<aside class="ledger-side" data-mark="New: views by play signal">
+    <p class="side-h">Views</p>
+    <nav class="views" aria-label="Views">${view("all", "All cards", "1,062", null, true)}${["hold", "watch", "go", "cant"].map(k => view(k, W[k], counts()[k].toLocaleString(), subs()[k])).join("")}</nav>
+    <p class="disclaim side-extra">The play signal is your read of tournament decks. It is not investment advice, and it is never a price.</p>
+  </aside>`;
+  const tools = `<div class="cluster"><input class="search" aria-label="Search cards" placeholder="Search name or set number" value="${S.s === "filtered" ? "Vault Dragon" : ""}"><select class="select" aria-label="Sort"><option>Sort: play signal</option><option>Sort: market price</option><option>Sort: decks, last 7 days</option><option>Sort: name</option></select></div>`;
+  let body;
+  if (S.s === "empty" || S.s === "filtered") body = emptyBlock();
+  else {
+    const hd = `<div class="lhead" role="row"><span></span><span data-mark="Today: card">Card</span><span class="r" data-mark="Today: qty">Qty</span><span data-mark="New: play signal">Play signal, deck share 3 months → 7 days</span><span class="r" data-mark="Today: market">Market</span><span class="r" data-mark="Today: ask">Your ask</span><span data-mark="Today: price note">Why the price may change</span><span data-mark="New: reprice"></span></div>`;
+    const rows = S.s === "loading" ? Array.from({ length: 12 }, () => `<div class="lrow"><span class="thumb" style="background:var(--surface-sunk);border:0"></span><span class="skel" style="width:60%"></span><span class="skel"></span><span class="skel" style="width:70%"></span><span class="skel"></span><span class="skel"></span><span class="skel" style="width:80%"></span><span></span></div>`).join("")
+      : visibleCards(filter).map(c => {
+        const v = verdict(c), open = S.open === c.n;
+        const sig = v === "none" ? `<div class="sig none c-sig">${glyph("none")}<span class="txt" aria-label="No signal"></span></div>`
+          : `<div class="sig c-sig">${glyph(v, c.g)}<span class="txt">${d0(c)}${sigText(c)}</span>${confMeter(c.c)}</div>`;
+        return `<div class="lrow" role="row" tabindex="0" aria-expanded="${open}" data-open="${c.n}" data-v="${v}">
+          <span class="c-thumb">${thumb(c)}</span>
+          <span class="cardname c-name"><b data-qty="×${c.q}">${c.n}</b><span>${c.set} ${c.r}</span></span>
+          <span class="r num c-qty">${c.q}</span>
+          ${sig}
+          <span class="r num c-mkt"><span class="both">${money(c.m)}<span class="ask-in">ask ${money(c.a)}</span></span></span>
+          <span class="r num c-ask">${money(c.a)}</span>
+          <span class="pnote c-note">${c.why || '<span aria-label="No price change suggested">—</span>'}</span>
+          <span class="c-rep">${reprice()}</span>
+        </div>${open && v !== "none" ? `<div class="evidence">${evidence(c)}</div>` : ""}`;
+      }).join("");
+    body = `<div role="table" aria-label="Cards">${hd}${rows}</div>`;
+  }
+  return `<div class="concept-name" id="concept-ledger">Ledger: a list with views by play signal in a side column</div>${head("")}${banner()}
+  <div class="ledger">${side}<main class="ledger-main">${S.s === "empty" ? "" : `<div class="toolbar">${tools}<span class="spacer"></span><span class="legend">${legendHtml()}</span></div>`}${body}</main></div>`;
+}
+function legendHtml() {
+  return `<span>${confMeter(3)} Confidence</span><span>${glyph("go", "banned")} Banned</span>`;
+}
+
+/* ----- Drift lanes ----- */
+function drift() {
+  const W = WORDS[S.words];
+  const filter = S.lf || "all";
+  const showCounts = !(S.s === "loading" || S.s === "failed");
+  const lanebtn = k => `<div class="lanehead"><button class="lanebtn" aria-pressed="${filter === k}" data-lf="${k}">${""}<span class="lt">${glyph(k)}<span class="lname">${W[k]}</span><span class="lshort">${W[k[0] + "s"] || ""}</span></span><span class="lc muted">${showCounts ? counts()[k].toLocaleString() : "?"}</span></button></div>`;
+  const tools = `<div class="cluster"><input class="search" aria-label="Search cards" placeholder="Search name or set number" value="${S.s === "filtered" ? "Vault Dragon" : ""}">${filter !== "all" ? `<button class="btn" data-lf="all">Show all lanes</button>` : ""}</div>`;
+  let body;
+  if (S.s === "empty" || S.s === "filtered") body = emptyBlock();
+  else {
+    const ruler = `<p class="disclaim drift-note">The play signal is your read of tournament decks. It is not investment advice, and it is never a price. Press a lane to show only that lane.</p>`;
+    const hd = `<div class="dhead" role="row"><div></div><div data-mark="Today: card">Card</div><div class="hq" data-mark="Today: qty" style="justify-content:flex-end">Qty</div>${LANES.map(lanebtn).join("").replace('<div class="lanehead">', '<div class="lanehead" data-mark="New: lanes">')}<div data-mark="Today: market" style="justify-content:flex-end">Market</div><div class="ha" data-mark="Today: ask" style="justify-content:flex-end">Your ask</div><div class="hn" data-mark="Today: price note">Why the price may change</div><div data-mark="New: reprice"></div></div>`;
+    const rows = S.s === "loading" ? Array.from({ length: 12 }, () => `<div class="drow"><span class="cell"><span class="thumb" style="background:var(--surface-sunk);border:0"></span></span><span class="cell"><span class="skel" style="width:60%"></span></span><span class="cell c-qty"></span>${LANES.map(l => `<span class="cell lane" data-l="${l}"></span>`).join("")}<span class="cell"><span class="skel" style="width:100%"></span></span><span class="cell c-ask"></span><span class="cell c-note"><span class="skel" style="width:80%"></span></span><span class="cell"></span></div>`).join("")
+      : visibleCards(filter).map(c => {
+        const v = verdict(c), d = direction(c), open = S.open === c.n;
+        const lean = d && v !== "go" && !isStale(c) ? (d.up ? "lean-up" : "lean-down") : "";
+        const chipTxt = `${d0(c)}<span class="ctext">${sigText(c)}</span>`;
+        const lanes = LANES.map(l => {
+          let inner = "";
+          if (v === "none") inner = "";
+          else if (l === v) inner = `<span class="chip">${glyph(v, c.g)}${chipTxt}</span>`;
+          else if (isStale(c) && l === groupLane(c)) inner = `<span class="chip ghost" title="Where it sat at the last read" aria-label="Where it sat at the last read">&#8203;</span>`;
+          return `<span class="cell lane ${l === v ? lean : ""}" data-l="${l}">${inner}</span>`;
+        }).join("");
+        return `<div class="drow" role="row" tabindex="0" aria-expanded="${open}" data-open="${c.n}">
+          <span class="cell">${thumb(c)}</span>
+          <span class="cell c-name"><span class="cardname"><b data-qty="×${c.q}">${c.n}</b><span>${c.set} ${c.r}</span><span class="note-in">${c.g === "outclassed" || c.g === "banned" ? sigText(c) + ". " : ""}${c.why}</span></span></span>
+          <span class="cell num c-qty" style="justify-content:flex-end">${c.q}</span>
+          ${lanes}
+          <span class="cell num c-mkt" style="justify-content:flex-end"><span class="both" style="display:flex;flex-direction:column;align-items:flex-end">${money(c.m)}<span class="ask-in">ask ${money(c.a)}</span></span></span>
+          <span class="cell num c-ask" style="justify-content:flex-end">${money(c.a)}</span>
+          <span class="cell pnote c-note">${c.why || '<span aria-label="No price change suggested">—</span>'}</span>
+          <span class="cell">${reprice()}</span>
+          ${open && v !== "none" ? `<div class="evidence dexp">${evidence(c)}</div>` : ""}
+        </div>`;
+      }).join("");
+    body = `${ruler}<div role="table" aria-label="Cards">${hd}${rows}</div>`;
+  }
+  return `<div class="concept-name" id="concept-drift">Drift lanes: each card sits in the lane its play signal puts it in</div>${head(S.s === "empty" ? "" : tools)}${banner()}<div class="drift">${body}</div>`;
+}
+
+/* ----- Render and controls ----- */
+function render() {
+  const hidden = S.hide ? S.hide.split(",") : [];
+  if (hidden.includes(S.c)) S.c = ["ledger", "drift"].find(c => !hidden.includes(c)) || S.c;
+  document.querySelectorAll("#concepts .opt").forEach(o => o.hidden = hidden.includes(o.dataset.opt));
+  document.querySelectorAll("#words .opt").forEach(o => o.hidden = hidden.includes("w-" + o.dataset.opt));
+  if (S.t) document.documentElement.dataset.theme = S.t; else delete document.documentElement.dataset.theme;
+  const frame = document.getElementById("frame");
+  frame.style.width = S.w + "px";
+  frame.classList.toggle("marks", S.marks === "1");
+  frame.innerHTML = S.c === "drift" ? drift() : ledger();
+  const press = (sel, attr, val) => document.querySelectorAll(sel).forEach(b => b.setAttribute("aria-pressed", String(b.dataset[attr] === val)));
+  press("#concepts [data-c]", "c", S.c);
+  press("#states [data-s]", "s", S.s);
+  const theme = S.t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  press("#themes [data-t]", "t", theme);
+  press("#widths [data-w]", "w", S.w);
+  press("#words [data-words]", "words", S.words);
+  document.getElementById("marksBtn").setAttribute("aria-pressed", String(S.marks === "1"));
+  writeHash();
+}
+document.getElementById("states").insertAdjacentHTML("beforeend", Object.entries(STATES).map(([k, v]) => `<button data-s="${k}">${v}</button>`).join(""));
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button, [data-open]");
+  if (!b) return;
+  const ds = b.dataset;
+  const hide = k => { const h = S.hide ? S.hide.split(",") : []; h.push(k); S.hide = h.join(","); };
+  if (ds.hide) hide(ds.hide);
+  else if (ds.hideWords) { hide("w-" + ds.hideWords); S.words = ds.hideWords === "verdict" ? "group" : "verdict"; }
+  else if (ds.c) S.c = ds.c;
+  else if (ds.s) S.s = ds.s;
+  else if (ds.t) S.t = ds.t;
+  else if (ds.w) S.w = ds.w;
+  else if (ds.words) S.words = ds.words;
+  else if (ds.lv) S.lv = ds.lv;
+  else if (ds.lf) S.lf = ds.lf;
+  else if (b.id === "marksBtn") S.marks = S.marks === "1" ? "0" : "1";
+  else if (b.classList.contains("reprice")) return;
+  else if (ds.open) S.open = S.open === ds.open ? null : ds.open;
+  else return;
+  render();
+});
+document.addEventListener("keydown", e => {
+  const r = e.target.closest && e.target.closest("[data-open]");
+  if (r && (e.key === "Enter" || e.key === " ") && e.target === r) { e.preventDefault(); S.open = S.open === r.dataset.open ? null : r.dataset.open; render(); document.querySelector(`[data-open="${CSS.escape(r.dataset.open)}"]`)?.focus(); }
+});
+// One shared reason for the off reprice slot, on hover and on focus.
+const tip = document.getElementById("tip");
+function showTip(el) { const r = el.getBoundingClientRect(); tip.textContent = document.getElementById("reprice-why").textContent; tip.hidden = false; tip.style.top = (r.bottom + 6) + "px"; tip.style.left = Math.max(8, r.right - 256) + "px"; }
+document.addEventListener("mouseover", e => { const el = e.target.closest(".reprice"); if (el) showTip(el); });
+document.addEventListener("mouseout", e => { if (e.target.closest(".reprice")) tip.hidden = true; });
+document.addEventListener("focusin", e => { if (e.target.classList?.contains("reprice")) showTip(e.target); });
+document.addEventListener("focusout", e => { if (e.target.classList?.contains("reprice")) tip.hidden = true; });
+window.addEventListener("hashchange", () => { readHash(); render(); });
+
+readHash();
+if (S.open == null) S.open = S.c === "drift" ? "King's Edict" : "Astral Heron";
+render();
+</script>
+</body>
+</html>

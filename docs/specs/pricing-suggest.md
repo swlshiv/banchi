@@ -205,7 +205,7 @@ open questions:
 | Net after fees | Nothing. Section 8 leaves out a fee model. | **Ruled: plan it.** Needs the owner's real fee rate. |
 | Price many rows at once | Presets on the rule. | **Ruled: plan it.** Select rows, apply one change, preview, confirm. |
 | Watch list | A hold watch ("alert when market is above"), printed only by the join report. | **Ruled: plan it.** It grows from the hold watch. |
-| Outside signals | Nothing. | **Ruled: plan it.** A reason slot first, for signals like the Riftbound meta research. |
+| Outside signals | Nothing built. | **Ruled: plan it.** A reason slot first, for signals like the Riftbound meta research. Section 9d designs it. |
 | AI-assisted tools | Nothing for pricing. | **Ruled: candidates to plan.** See section 9b. |
 
 ## 9a. Drift alerts: what decision they serve
@@ -274,6 +274,174 @@ panel, and asked that it open by itself when a price field takes focus. Mockup:
   ended more than two weeks ago is headed by its dates.
 - **It says why a part is missing.** A price nobody has read is "not read yet". A failed read of the
   history, the listing prices or your sales is said on the card with Try Again.
+
+## 9d. Riftbound play signal beside the price (DRAFT, owner pick open)
+
+**STATUS: DRAFT. Concept and spec only. No product code, no route, no screen change.** Mockups, five
+options with the set's fixture: `docs/design/riftbound-signal/` (`riftbound-signal-blind-1`, `-blind-2`,
+`-informed-1`, `-directed-1`, `-directed-2`, each with notes; `fixture.json` is the sample data, with
+no store rows). The owner has not picked. The rules below hold for every option. The Option rows say
+where the options differ. This fills the "outside signal" slot of section 4 and the "Outside signals"
+row of section 9.
+
+The job: the owner needs to know at a glance whether holding a card is a reasonable gamble, or
+whether a card is outclassed and unlikely ever to be worth more. It is card-play analysis for the
+owner's own decisions. It is not investment advice and never a price.
+
+### Fences (every option)
+
+- **A signal is never a price.** Banchi never guesses a price (CLAUDE.md). The signal never sets,
+  proposes, ticks, moves a row between groups, or changes the send bar. It is a slot, not a trigger
+  (section 4, last bullet).
+- **Never "cannot".** An outclassed card reads "unlikely to rise unless Hidden Blade is banned or leaves
+  Standard". Rotation of the first five sets may start in 2028 and sources disagree, so no date shows.
+- **No advice words** on screen: no buy, sell, invest, "safe", "good bet". Group names describe a card's
+  play, never an act. This is why "Let go" and "Worth holding" (blind-1's verdict words) are not
+  recommended: they read as advice.
+- **A missing, stale or low-confidence signal never reads as "safe".** No green anywhere. Only outclassed
+  and banned take a warning tone. Unknown, old and none draw dashed and quiet.
+- No send to TCGplayer, no automatic repricing. The signal file lives outside the repo and holds no store
+  row.
+
+### Groups the owner sees (question 1)
+
+| Shown as | Meaning | Source group |
+|---|---|---|
+| Staple | Played in many decks across many legends, steady. | `staple` |
+| Meta-dependent | Value follows which legend wins events. | `meta-dependent` |
+| Outclassed | A named card does the same job better. | `outclassed` |
+| Banned | Not legal in Standard. | `banned` |
+| Unknown | Too few decks to call. | `unknown` |
+| Old read | The card's read is older than the stale age. Shown instead of its group. | any, by age |
+| No read | The file has no row for this card. | none |
+
+Direction (rising, falling) is a mark beside the group, never a group. It shows only for a card with a
+deck count, and never on an old or no-read card. A group and a direction may disagree (an unknown card
+with a deck count can be rising): both show. This settles a contradiction the mockups found; it is a
+pick, reversible.
+
+Old sort sizes (frozen 2 Nov): 59 staple, 112 outclassed, 381 meta-dependent, 503 unknown, 12 banned.
+
+### The reason line (question 2)
+
+Banchi writes the sentence from the fields, so the fence wording lives in one place and a test pins it.
+The file carries no sentence.
+
+- Staple: "In 34% of decks, up from 12% a week ago" (when rising); "In 5,957 of about 12,000 decks in 3 months".
+- Meta-dependent: "Follows Volibear, Relentless Storm: rises when it wins more events".
+- Outclassed: "Outclassed: Hidden Blade does the same job better. Unlikely to rise unless it is banned or leaves Standard".
+- Banned: "Banned in Standard".
+- Unknown: "Too few decks to call" (with the count when there is one).
+- Old read: "Read as a staple 9 weeks ago. Not read since."
+- No read: "No play read for this card".
+- Rarity: for a common or uncommon, the line says what play moves: "affects how fast it sells, not its price".
+  For a rare or epic: "has moved price within weeks". This comes from the file's `moves` field. The
+  frozen finding is that play moved price for rares and epics within weeks, and speed of sale for the
+  rest (the research session's, not a pre-registered test).
+
+### What the row does (question 3, option-independent parts)
+
+- The row keeps its height and gains **no column** by default. One glyph and the line above fill the
+  existing reason slot (`listed.reason`, `fresh.reason`). A card with no price reason gets the line alone.
+- **Shape, not colour, carries the group**: filled disc staple, half disc meta-dependent, ring with bar
+  outclassed, ring with slash banned, ring with question mark unknown, dashed ring old or none.
+- **A filter by play group** with counts, in the existing FilterBar as a facet (D311, filters are one kit
+  control), not a second filter row. Not the default. A sort "by play" waits for a later build: the sort
+  control holds one key (`app/src/kit/data.tsx` `SortValue`), and "inside the current sort" needs a second
+  level. Filter to Outclassed, then sort by price, gives the same view.
+- **A bulk hint, not a bulk act.** Selecting the Outclassed filter shows the count and the dollars held at
+  market ("112 cards, $X at market"). Nothing lowers a price.
+- Opening a row shows the full read: decks in 3 months and 7 days, share, the better card, the legend tie,
+  confidence, read date.
+
+### Beside the suggested price and the market-moved reason (question 5)
+
+The price reason stays first and unchanged (section 2: every row says where its price came from). The
+signal line is second. The signal never changes From, the tick, the group or the send figures. A row that
+the market-moved trigger raises and whose card is outclassed shows both lines, and the owner weighs them.
+
+**Reprice this one card** (lane `one-card-reprice`, separate): attaches in the opened row beside the
+price field, labelled "Reprice this card". It reads the suggestion engine only. The signal appears
+beside it as evidence. Nothing in the signal is an input to it. This section draws only the place.
+
+### Unknown, old and failed reads (question 4)
+
+- **Old** after 21 days since the card's `read_at` (3 missed weekly runs; an owner setting, a pick, unmeasured).
+- The file itself late (its `as_of` over 10 days old) or unreadable: one quiet line on the list, "Play
+  signal not loaded", and every row shows No read. A failed load never leaves old groups looking current.
+- Low confidence shows as Unknown with the group in the open row only.
+
+### Options: two layers, not five rivals
+
+The play signal has two jobs, so the options split into two layers that read one signal file and share
+one set of group words. The owner picks one row option, and separately decides whether the analysis
+layer is wanted. Mockups are in `docs/design/riftbound-signal/`, each with notes.
+
+**Row layer (a fast read while pricing, on `#/pricing`):**
+
+| Option | Mockup | What it is | Cost |
+|---|---|---|---|
+| A. Glyph in the reason line | `riftbound-signal-directed-2` | One glyph and one phrase in the existing reason slot. | A new copy priced by the rule gains one reason line. |
+| B. Play column | `riftbound-signal-informed-1` | A mark column between Trend and Price. | Item column narrows by about 150px at 1440. |
+| C. Counts strip | `riftbound-signal-directed-1` | Group counts above the list; one press filters. | A second filter row against D311 (filters are one kit control). |
+| R1. Lens list | `riftbound-signal-row-blind-1` | The focused card opens wide; other rows shrink to one line. | Rows move as focus moves. |
+| R2. Mark under the price | `riftbound-signal-row-informed-1` | Mark and words sit under the price field. No column, no taller row. | Figures move to the name line. |
+| R3. Keyboard peek | `riftbound-signal-row-directed-1` | The read shows when a price field takes focus, beside the history float. Only outclassed, banned and old reads mark a resting row. | New keys (Alt+Down, Alt+Up, Alt+Enter). Unknown rows look unmarked at rest, which risks reading as safe. |
+
+**Analysis layer (a new screen, `#/play`, for studying the stock between pricing sessions):**
+
+| Option | Mockup | What it is | Cost |
+|---|---|---|---|
+| D. Drift lanes | `riftbound-signal-blind-1` | Four lanes per row. | Verdict words read as advice; a green lane breaks the fences. |
+| E. Field plot | `riftbound-signal-blind-2` | Price against deck share, with a Ledger of four bands. | Plot marks crowd under $1. |
+| N1. Money river | `riftbound-signal-analysis-blind-1` | Dollars held, flowing by group. A Workbench concept beside it. | Hatching for unread cards. |
+| N2. Play workbench | `riftbound-signal-analysis-informed-1` | Money bar and group table, "since last week" tiles, a price-against-play plot, a card read pane, and a hand-off to Pricing. | Two tiles need last week's file kept. |
+| N3. Selection tray | `riftbound-signal-analysis-directed-1` | Few large linked panels; a tray holds the selection; one press sends it to Pricing. | The hand-off sends named cards, not a live filter. |
+
+The analysis layer is a new screen. Banchi's rule is that nothing is built until a screen reaches it, so
+it needs its own nav entry, its own spec and its own build lane. It never changes a price. A selection
+made there reaches Pricing through the one selection grammar (`pipeline/selection.py`, D180: a press
+names the cards).
+
+**Recommendation: A for the row, with C's counts inside the FilterBar facet; N2 for the analysis layer,
+built later, with its own spec.** A adds no column and no row height. N2 answers "where does my money sit"
+and "what changed this week", and its wording stays inside the fences. D is not recommended (verdict
+words, green). R3's unmarked unknown rows are the risk the fences name.
+
+### The signal file (what the research session writes)
+
+- **Home:** `~/.banchi/riftbound-signal/signal.json`, beside the other machine files (`server/ports.machine_dir`),
+  outside the repo. Written to a temp name and renamed, so a read never sees half a file. Banchi reads it,
+  never writes it.
+- **Rhythm:** weekly, after the weekly script. Banchi rereads on file change time. Stale rules above.
+- **Header:** `schema_version` int; `as_of` date; `generated_at` datetime with zone; `decks_total_3m` int;
+  `decks_total_7d` int; `sort_baseline` date (the frozen sort the groups come from).
+- **Per card, keyed by set number** (`OGN-095`; the join key is the catalog Number column, printings of one
+  number share a read):
+  - `group`: staple | meta-dependent | outclassed | banned | unknown.
+  - `direction`: rise | fall | null. Rule today: rise at 7-day share 1.5 times the 3-month share or more with
+    at least 15 decks in 7 days; fall at 0.5 or less; only for cards with 200 or more decks in 3 months.
+  - `decks_3m`, `decks_7d`: int or null. `share_3m_pct`, `share_7d_pct`: float or null.
+  - `beaten_by`: set number or null; `beaten_by_name`: string or null.
+  - `must_change`: string or null (what would lift the card, e.g. a legend winning more).
+  - `legend_tie`: string or null.
+  - `confidence`: low | medium | high.
+  - `read_at`: date of this card's last read.
+  - `moves`: price | speed (from rarity and the research finding).
+  - `ledger_status`: scored | unscored (whether its call sits in the locked forward ledger).
+- The file carries **no sentence and no price**. Banchi composes the words.
+
+### Departs from
+
+- Section 4's "Nothing builds it now": this section designs the slot. Nothing builds yet.
+- D311 (filters are one kit control): option C only. The recommendation keeps one control.
+
+### Owner decisions (question form for the report)
+
+Which option (A to E). Two small picks are taken, reversible, and checked by a refuter: no sort "by play" in
+the first build; a card's read is old after 21 days. The refuter notes that a card read can lag a fresh file
+only if the research session skips cards, so the 21 days matters only then; the file is late after 10 days
+whatever a card says. Rarity wording ("moves price" against "moves speed") ships in the first build.
 
 ## 9b. AI-assisted candidates
 
