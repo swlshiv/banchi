@@ -364,6 +364,8 @@ async function open(
     refresh?: Record<string, unknown>
     /** `refresh` on `GET /pipeline/movers`: how the last daily price read ended. Default: none has run. */
     moversRefresh?: Record<string, unknown>
+    /** `unmeasured` on the same read: the live items with no earlier price. Default: 0. */
+    moversUnmeasured?: number
     /** SPEC 7B. The first N reads of `trends-saved` fail with a 500, as a restarted server would. */
     savedFailures?: number
     /** The master-set take-offs still owed (`GET /pipeline/sends/owed`), one entry per SKU. Default: none owed. */
@@ -584,7 +586,7 @@ async function open(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: 0, movers: [], refresh: options.moversRefresh ?? null }),
+      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: options.moversUnmeasured ?? 0, movers: [], refresh: options.moversRefresh ?? null }),
     }),
   )
   await page.route(/\/pipeline\/trends-saved$/, (route) =>
@@ -14946,6 +14948,9 @@ for (const [which, options, refuse] of [
     await expect(refusal, 'precondition: the refusal is said').toBeVisible()
     const again = refusal.getByRole('button', { name: /read .*again|reload/i })
     await expect(again, 'the toast that asks for a read has the press that does it').toBeVisible()
+    await settleFonts(page)
+    const words = (await refusal.locator('.bn-toast-title').boundingBox())!
+    expect.soft((await again.boundingBox())!.y, 'the press squeezes the sentence into a narrow column').toBeGreaterThanOrEqual(words.y + words.height)
     const sent = recordSent(page)
     await again.click()
     await expect.poll(() => sent.some((r) => r.method === 'GET' && r.path === '/pricing'), { message: 'the saved prices are read again' }).toBe(true)
@@ -15060,11 +15065,40 @@ test('a failed daily price read keeps the server\'s own text behind What the ser
   const raw = 'URLError: [Errno 8] nodename nor servname provided, or not known'
   await open(page, { moversRefresh: { at: CATALOG_AT(), ok: false, message: raw } })
   const panel = page.getByRole('region', { name: 'Price moves since first seen' })
-  await expect(panel.getByText(/The daily price read failed/), 'precondition: the failed read is said').toBeVisible()
+  await expect(panel.getByText(/daily.* read failed/), 'precondition: the failed read is said').toBeVisible()
   await expect(panel.getByText(raw), 'the server\'s own text is not on the line until asked for').toBeHidden()
   await panel.getByText('What the server said', { exact: true }).click()
   await expect(panel.getByText(raw)).toBeVisible()
 })
+
+/* THE SERVER'S WORDS SHARE THE LINE with the screen's own sentence, and the iPad has no hover to read a cut end by. */
+for (const width of [1440, 820]) {
+  test(`a failed price read keeps its own sentences whole beside What the server said at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    const at = CATALOG_AT()
+    const ok = { at, ok: true }
+    const signedOut = { at, ok: false, message: 'TCG_COOKIE is not set in the settings file, so the listings were not read.', code: 'tcg_cookie_missing' }
+    await open(page, {
+      refresh: refreshState('failed', { note: refreshNote(at, { ...signedOut, steps: { listings: signedOut, catalog: ok, join: ok, history: ok } }) }),
+      /* The longest words of a time that has passed, and a count of three figures. */
+      moversRefresh: { at: NOW_S() - 59 * 60 - 20, ok: false, message: 'URLError: [Errno 8] nodename nor servname provided, or not known' },
+      moversUnmeasured: 116,
+    })
+    const daily = page.locator('.pricemovers-read-text', { hasText: /read failed 59 minutes ago/ })
+    const press = page.locator('.pricesasof-read-text', { hasText: 'Press Use Chrome’s Sign-in under Add Orders on Orders.' })
+    await expect(daily, 'precondition: the failed read is said, with the count').toContainText('116')
+    await expect(press, 'precondition: the way out is said').toBeVisible()
+    await settleFonts(page)
+    const cut = async () => Promise.all([daily, press].map((line) => line.evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight))))
+    expect.soft(await cut(), 'pixels cut off while the server\'s words are closed').toEqual([0, 0])
+    const folds = page.getByRole('region', { name: 'Prices as of' }).getByText('What the server said', { exact: true })
+    await expect(folds, 'precondition: each line has its own').toHaveCount(2)
+    await folds.first().click()
+    await folds.last().click()
+    await expect(page.getByText('nodename nor servname'), 'precondition: the server\'s words are open').toBeVisible()
+    expect(await cut(), 'pixels cut off while the server\'s words are open').toEqual([0, 0])
+  })
+}
 
 /* A RULE PRESS CAN LEAVE A CARD WITH NO PRICE, and that card drops out of the send. */
 test('the rule sheet says a card the new rule cannot price is not in the send', async ({ page }) => {
