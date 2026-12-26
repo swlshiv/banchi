@@ -236,15 +236,18 @@ A card that passes is recorded, or the screen says why not:
   refused at a section stop in key mode is asked for in front of an `S` pressed under that stop.
 - With another box on screen, the viewfinder warning and a stop banner name the box that the
   counted cards passed in, and say to pick it before those cards are fed. A card that a section
-  stop refused passed in the box of that stop. Where the line also holds steps of an `S` pressed
-  on the box on screen, those steps come first and the other box comes last, because a box
-  change drops them.
+  stop refused passed in the box of that stop. Where the line also counts a card of the box on
+  screen, its steps come first and the other box comes last: a person acts in reading order, and
+  a box change drops an `S` owed on the box left.
+- While an `S` is still to be pressed with no card behind it, a line that names another box first
+  says to press `S` again, or to do what the note says, before another box is picked.
+- Where the line leads to a reload, it opens by saying to keep the cards of the other box apart,
+  because the reload drops the line.
 - An `S` on the box on screen asks nothing of a card counted in another box. No line, and no
   kept step, counts that card as before or after that `S`. The other steps, such as to set it
   aside, what to feed first and what was fed already, stay.
-- Where a line also counts a card of another box, its words to feed cards after that `S` name
-  the cards of the box on screen alone. Where those words also say to press `S`, they name that
-  box.
+- Where a line counts cards of the box on screen and of another box, its words to feed name the
+  cards of the box on screen alone. Where those words also say to press `S`, they name that box.
 - An `S` with no answer may have written its divider. While a counted card from before it is
   not set aside, the viewfinder, a stop banner and the note say to reload the page, pick the
   old section, feed that card there, and then pick the new section, or press `S` if it is not
@@ -265,6 +268,9 @@ A card that passes is recorded, or the screen says why not:
   it asks for. `Done`, a box change, a reload or `U` on the divider of the first such `S` drops
   that step. `U` on a later divider keeps it, and the cards from before the earlier `S` are still
   asked for.
+- While the kept step stands, a card counted behind an `S` may be the one that step asks for.
+  So the viewfinder and a stop banner send the person to the note, and the note asks for any
+  card that passed after `S`, not for the cards that it counts.
 - While an `S` is still to be pressed, the kept step is read ahead of the note that asks for
   that `S`. After `Done` the note keeps its room until the box changes, so `Review` does not
   move up under the pointer. The `Done` row is under the question's answers.
