@@ -7342,6 +7342,7 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
   let down = false
   await page.route(/\/inventory\/2$/, async (route) => {
+    if (down && route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 1500))
     if (!down || route.request().method() !== 'GET') return route.fallback()
     await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
   })
@@ -7357,6 +7358,7 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   await expect(toastSaying(page, 'Move undone')).toBeVisible()
 
   down = false
+  await page.waitForTimeout(3000)
   await outage.getByRole('button', { name: 'Try again' }).click()
   await expect(currentIdentity(page), 'the walk did not follow the card back after the outage').toHaveAttribute('aria-label', 'Box 2, Section 2, Card 3')
 })
