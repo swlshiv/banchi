@@ -1361,6 +1361,18 @@ export function Pricing() {
     })
   }, [readView, picked])
   useRereadOnWrite(rereadTicks)
+  /** The batch's own record, which counts its cards in Review, read again alone. A read that fails leaves the count. */
+  const detailRun = detail?.run ?? null
+  const rereadDetail = useCallback(() => {
+    if (detailRun === null) return
+    const walk = loadWalk.current
+    getRun(detailRun).then(
+      (one) => {
+        if (walk === loadWalk.current) setDetail(one)
+      },
+      () => undefined,
+    )
+  }, [detailRun])
 
   /* "Refresh now" brings the rows and the saved strips current; when a run ends both are read again.
      A visit only reads where it is, and presses nothing. */
@@ -4116,6 +4128,7 @@ export function Pricing() {
             read={landed}
             onSent={afterSend}
             onReread={reload}
+            onRefused={rereadDetail}
             onPress={notePress}
           />
         )}
