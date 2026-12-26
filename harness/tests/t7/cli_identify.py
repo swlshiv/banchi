@@ -12069,6 +12069,14 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             (sent.get("send") or {}).get("unjoined"), [place],
             "several runs from the screen: the receipt names the card that waits for a join",
         )
+        checks.equal(
+            (sent.get("send") or {}).get("unjoined_batches"),
+            [{
+                "run": second.name, "places": [place], "keys": ["3/1"], "more": 0,
+                "created_at": runs.open_run(second).manifest.get("created_at"),
+            }],
+            "and the batch whose Join Again press the receipt offers: the newest that holds the card",
+        )
 
     # A DISPUTED NAME HOLDS A LISTED CARD OFF A SEND, so the run list counts it.
     with isolated_home():
@@ -12306,6 +12314,128 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         bound, text = join(run_dir)
         checks.equal(bound.get("3/2"), normal, "the card whose game stayed joins, with no export for the old game")
         checks.ok("join again" not in text.lower(), "and the join does not ask to be pressed again for it", text)
+
+
+def check_worklist_join_and_send_agree_card_by_card(checks: Checks) -> None:
+    """One batch with a card of each kind. The worklist's rows and counts, the answer of Join Again and the file of the
+    send say the same of each card: 3/1 goes; 3/2 lost its listing to an emptied claim and the join declined to name it
+    over a newer read; 3/3 is held for a disputed read; 3/4 is kept off TCGplayer; 3/5 needs a price."""
+    from harness.tests.t7 import send_markdown
+
+    goes, kept, unpriced = DUNSPARCE_SKU, DUNSPARCE_REVERSE_SKU, ARTICUNO_SKU
+    keys = [f"3/{index}" for index in range(1, 6)]
+
+    def newer_read(key: str, name: str, number: str, finish: str) -> None:
+        with Store().write() as snapshot:
+            snapshot.inventory.record_identification(
+                key, name=name, number=number, printed_total="159", confidence="high", run="t7-newer",
+                detected_finish=finish,
+            )
+
+    with send_markdown.send_portal() as portal, send_markdown.synced_home():
+        run, _ = seam_run(
+            checks,
+            [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Dunsparce", "120", "normal"),
+             (3, 3, "Dunsparce", "120", "normal"), (3, 4, "Dunsparce", "120", "reverse_holo"),
+             (3, 5, "Articuno", "161", None)],
+            market={unpriced: ""},
+        )
+        name = run.directory.name
+        book = corpus.Corpus.read()
+        book.answers[kept] = corpus.Answer(value={"withheld": "bullish"})
+        book.write()
+        for value in ("SV09", None):
+            capture_server.do_put_card(3, 2, {"set_hint": value, "cid": cid_at(3, 2)})
+        newer_read("3/2", "Dunsparce", "120", "reverse_holo")
+        newer_read("3/3", "Pikachu", "025", "normal")
+        with Store().write() as snapshot:
+            warning = resolve.claim_changed_entry(snapshot.inventory.cards["3/3"])
+            warning.reason = routing.NAME_DISPUTED
+            warning.read = {"name": "Pikachu", "number": "025", "printed_total": "159"}
+            snapshot.review.upsert(warning)
+
+        pressed = pipeline_routes.do_pressed_step(name, "join", {"cards": keys})
+        checks.equal(pressed.get("ok"), True, "Join Again joins the batch (control)")
+        held = Store().read().inventory.cards
+        checks.equal(
+            [held[key].sku for key in keys], [goes, None, goes, kept, unpriced],
+            "only the declined card has no listing after the join (control)",
+        )
+
+        work = pipeline_routes.do_pipeline_worklist([name])
+        rows = {str(row["sku"]): row for row in work["skus"]}
+        checks.equal(
+            {
+                sku: (sorted(f"{at['box']}/{at['index']}" for at in row["positions"]), row["add_to_quantity"])
+                for sku, row in rows.items()
+            },
+            {goes: (["3/1", "3/3"], 1), kept: (["3/4"], 1), unpriced: (["3/5"], 1)},
+            "the worklist's rows: no row holds the declined card, and the disputed card is in no copy to add",
+        )
+        checks.equal(
+            (rows.get(goes, {}).get("held_for_read_copies"), rows.get(unpriced, {}).get("bucket")), (1, "no_market_data"),
+            "the worklist's rows say which copy is held for its read and which row has no market price",
+        )
+        counts = next(row for row in work["roster"] if row["run"] == name)
+        mine = next(row for row in work["runs"] if row["run"] == name)
+        checks.equal(
+            (mine.get("in_review"), counts.get("unsent")), (2, 3),
+            "the worklist's counts: two cards wait in Review, and three copies are not sent",
+        )
+        checks.equal(
+            {word: pressed.get(word) for word in ("matched", "kept_off", "unpriced", "listed")},
+            {"matched": ["3/1"], "kept_off": ["3/4"], "unpriced": ["3/5"], "listed": []},
+            "the join's answer: one card goes, one is kept off, one waits for a price, two are in none",
+        )
+
+        portal["live"] = _live_export_bytes({goes: 0, kept: 0, unpriced: 0}, unpriced=(unpriced,))
+        try:
+            send_routes.do_send({"runs": [name], "confirm": True})
+            refused = None
+        except pipeline_routes.PipelineRefusal as caught:
+            refused = f"{caught.code}: {caught}"
+        checks.equal(
+            (refused, {row["ProductConditionId"]: row["AddToQuantity"] for row in portal["rows"]}), (None, {goes: "1"}),
+            "the send's file: the one copy that goes, and nothing for the other four cards",
+        )
+
+
+def check_a_kept_listing_asks_no_price_list_of_a_new_game(checks: Checks) -> None:
+    """A card keeps its listing through a corrected game where a person chose it, or a copy of it is at TCGplayer. Join
+    Again is not refused for it, and no fetch asks for a price list of the card's new game."""
+    normal = DUNSPARCE_SKU
+    for label, chosen in (("a listing a person chose", True), ("a copy at TCGplayer", False)):
+        with isolated_home(), _stand_in_portal(body=Path(FIXTURE_EXPORT).read_bytes()):
+            _capture_cards(2, variant="normal", set_hint="SV09")
+            with Store().write() as snapshot:
+                for key in ("3/1", "3/2"):
+                    snapshot.inventory.record_identification(
+                        key, name="Dunsparce", number="120", printed_total="159", confidence="high",
+                        run="t7-sweep", detected_finish="normal",
+                    )
+                    snapshot.cache.put(key, dict(DUNSPARCE_PAYLOAD), f"digest-{key}", "t7", game="pokemon")
+            command(checks, "join", "--keys", "3/1,3/2", "--export", str(FIXTURE_EXPORT))
+            run_dir = runs.latest()
+            with Store().write() as snapshot:
+                if chosen:
+                    snapshot.inventory.cards["3/1"].bound_by = "answer"
+                else:
+                    snapshot.inventory.listings[normal] = master.Listing(sku=normal, pushed=2)
+            capture_server.do_put_card(3, 1, {"game": "riftbound", "cid": cid_at(3, 1)})
+            checks.equal(_held_card("3/1").sku, normal, f"{label}: the corrected card keeps its listing (control)")
+            scope = pipeline_routes.do_pipeline_scope(run_dir.name, {})
+            checks.equal(
+                [(game["game"], game["cards"]) for game in scope["games"]], [("pokemon", 2)],
+                f"{label}: the fetch's preview asks for the listing's game alone",
+            )
+            try:
+                pipeline_routes.do_pipeline_export(run_dir.name, {})
+                pressed = pipeline_routes.do_pressed_step(run_dir.name, "join", {"cards": ["3/1", "3/2"]})
+                refused = None if pressed["ok"] else pressed["console"][-600:]
+            except pipeline_routes.PipelineRefusal as caught:
+                refused = f"{caught.code}: {caught}"
+            checks.equal(refused, None, f"{label}: the fetch and Join Again are not refused")
+            checks.equal(_held_card("3/1").sku, normal, f"{label}: and the card still has its listing")
 
 
 def _names_place(value, box: int, index: int) -> bool:
@@ -12973,6 +13103,8 @@ CHECKS = (
     check_free_reader_keeps_the_stored_set_code,
     check_paid_run_already_joined_is_not_told_to_wait,
     check_join_uses_the_claims_the_card_makes_now,
+    check_worklist_join_and_send_agree_card_by_card,
+    check_a_kept_listing_asks_no_price_list_of_a_new_game,
     check_paid_resume_is_not_held_by_an_ended_process,
     check_paid_claim_refusal_names_release_only_when_runs_draws_it,
     check_paid_resume_collects_what_it_can,
