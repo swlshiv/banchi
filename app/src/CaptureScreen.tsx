@@ -829,6 +829,8 @@ const rejoined = (spot: Spot, box: number, div: string, spans: readonly SectionD
  *  stands again when `U` takes this divider out. `left`: another box was picked since the press. */
 type Landed = { ahead: number; from: Spot; to: Spot; earlier: Landed | null; left: boolean }
 const oldestLanded = (landed: Landed): Landed => (landed.earlier === null ? landed : oldestLanded(landed.earlier))
+/** The box was left, so each S that stands, and each that may stand again, names its sections by number from here. */
+const leftLanded = (landed: Landed): Landed => ({ ...landed, left: true, earlier: landed.earlier && leftLanded(landed.earlier) })
 /** The cards from before an S that `Set aside` took off the counts: the note keeps their step. `after` holds the
  *  cards that went with them and passed after that S, null for one behind a divider not yet written. `to` is
  *  the new section of the first S that any of them is from before, null until it lands: only `U` on that
@@ -2004,11 +2006,12 @@ export function CaptureScreen() {
     const gone = (spot: Spot) => rejoined(spot, of, div, spans)
     countedInRef.current = countedInRef.current.map(gone)
     setLanded(of, (prev) => (prev?.to.div === div ? prev.earlier : prev))
-    setKept((prev) =>
-      prev === null || prev.to?.div === div
-        ? null
-        : { ...prev, next: prev.next && gone(prev.next), after: prev.after.map((spot) => spot && gone(spot)) },
-    )
+    // Two boxes can hold one key, and a set-aside card of another box keeps its step.
+    setKept((prev) => {
+      if (prev === null || prev.box !== of) return prev
+      if (prev.to?.div === div) return null
+      return { ...prev, next: prev.next && gone(prev.next), after: prev.after.map((spot) => spot && gone(spot)) }
+    })
   }, [setLanded])
   /* The note cell's height at its `Done` press, held so that nothing under it moves up beneath the pointer. */
   const sectionCellRef = useRef<HTMLDivElement>(null)
@@ -3211,7 +3214,7 @@ export function CaptureScreen() {
         if (sectionInFlightRef.current === null) sectionWaitRef.current = null
         owedSRef.current = null
         // The box opens on the new section again, so the step of a card from before its S stands when he is back.
-        if (box !== null) setLanded(box, (was) => was && { ...was, left: true })
+        if (box !== null) setLanded(box, (was) => was && leftLanded(was))
         setKept(null)
         setDoneHeld(null)
       }
@@ -3415,7 +3418,7 @@ export function CaptureScreen() {
     setBehindS(0)
     if (sectionInFlightRef.current === null) sectionWaitRef.current = null
     owedSRef.current = null
-    if (box !== null) setLanded(box, (was) => was && { ...was, left: true })
+    if (box !== null) setLanded(box, (was) => was && leftLanded(was))
     setKept(null)
     setDoneHeld(null)
     setBox(null)
