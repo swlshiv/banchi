@@ -33,7 +33,7 @@
 /* THE BAR HOLDS THE HEIGHT OF ONE LINE OF NOTICE (`.shelf-answer-line`), so a re-read that fails moves neither the
    presses nor the map (D313). The presses stand in that line's middle, whatever the height of an answer beside them. */
 .shelf-mode-bar {
-  --shelf-line: calc(var(--bn-control-h-sm) + 2 * var(--bn-1));
+  --shelf-line: calc(var(--bn-control-h-sm) + 8 * var(--bn-1));
   position: relative;
   display: flex;
   align-items: flex-start;
