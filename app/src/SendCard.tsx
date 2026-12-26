@@ -2312,9 +2312,10 @@ export function SendCard({
           return
         }
         setFailure({ ...failed, noAnswer: gotNoAnswer(err), press })
-        /* COPIES IN AN EARLIER FILE ARE NOT READY: a tab read before that file still offers them. A take-off alone
-           offered none, and the owed list was read again with the press. */
-        if (failed.code === 'copies_in_file' && press.copies > 0) onReread()
+        /* A REFUSED SEND SAYS THIS LIST MAY BE BEHIND, as another tab changed a card or a file holds its copies. It
+           is read again, and with it the count of cards Review holds. Not where the next read takes the refusal's
+           words off the screen, which its own press does, nor where no answer came and a read may fail too. */
+        if (!gotNoAnswer(err) && !ANSWERED_BY_A_READ.has(failed.code)) onReread()
       } finally {
         setPhase('idle')
         void refreshLive()
