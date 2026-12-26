@@ -3533,10 +3533,12 @@ export type RunStepResult = {
   /** Of the same cards, those whose product is kept off TCGplayer, and those whose product waits for a price. */
   kept_off?: string[]
   unpriced?: string[]
+  /** Those with a price that no send takes until he ticks it or types one. */
+  unticked?: string[]
   /** Those with a product of which nothing more is known. */
   listed?: string[]
   /** Those with a product that their read does not match: a send leaves them out and puts them in Review.
-   *  A card in none of the five waits in Review now. */
+   *  A card in none of the six waits in Review now. */
   held?: string[]
 }
 
