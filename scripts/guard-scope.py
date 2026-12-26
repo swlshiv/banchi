@@ -499,6 +499,7 @@ EXTRA_SUBJECTS = {
     ),
     "tests-for-selftest": (
         ("scripts/browser-scope.py", "tests-for.py loads it for import_closure."),
+        ("harness/tests/t7_store_and_seams.py", "a case holds the printed groups to every check it runs."),
     ),
     "screen-freshness-selftest": (
         ("app/src/server.ts", "`classifyServer` parses it; the deriver finds it only in a header comment."),
