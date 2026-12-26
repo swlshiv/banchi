@@ -26,7 +26,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, Pill, QueuedNote, useScreenKeys } from './kit'
 import { dismissToast, toast, toastOnce } from './kit/toast'
-import { placeSaid, placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
+import { placePartsOf, placeSaid, placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel, withOwed } from './orderView'
 import { ownsAWalkableBody, shippedShareOf, type CopyCounts } from './orderBuyers'
 import { SectionTitle } from './SectionTitle'
@@ -85,7 +85,8 @@ export type WalkUndoFn = (
  *  whose remaining (`owed` minus those sales) is smallest
  *  and still positive — the fewest-remaining-first rule, because the order closest to done is
  *  the one a single short copy is most likely to finish. Ties go to the order placed longest
- *  ago. AN ORDER WITH NOTHING LEFT OWED IS NEVER PICKED — no `for[0]` fallback
+ *  ago. AN OPEN ORDER COMES FIRST: a shipped order that still owes takes a press only when no
+ *  open order of the take owes the card, whatever their figures and ages. AN ORDER WITH NOTHING LEFT OWED IS NEVER PICKED — no `for[0]` fallback
  *  (`docs/specs/order-walk-plan.md` §8): the caller who used to fall through to a
  *  full order now gets `null` and refuses the press before the server has to. */
 function pickOrderFor(
@@ -107,8 +108,9 @@ function pickOrderFor(
     const placedAt = order.placed_at ?? '\uFFFF'
     if (
       best === null ||
-      remaining < best.remaining ||
-      (remaining === best.remaining && placedAt < best.placedAt)
+      (order.open && !best.order.open) ||
+      (order.open === best.order.open &&
+        (remaining < best.remaining || (remaining === best.remaining && placedAt < best.placedAt)))
     ) {
       best = { order, remaining, placedAt }
     }
@@ -1034,11 +1036,22 @@ function namedNow<T extends Named>(held: T, places: readonly (Place | null)[]): 
   return { ...held, box_name: box.box_name, section_name: section }
 }
 
-/** A held copy whose place the read does not give, under the names it gives: its row and the card pane say the box and
- *  section as the walk's title does. */
+/** The server's place label under the box name that `read`, a label of the same box, carries. The section and card stay
+ *  as `held` says them, and a label of no place shape stays whole. */
+function labelNow(held: string | null, read: string | null | undefined): string | null {
+  const was = placePartsOf(held)?.box
+  const is = placePartsOf(read)?.box
+  if (held === null || was === undefined || is === undefined || !held.startsWith(was)) return held
+  return `${is}${held.slice(was.length)}`
+}
+
+/** A held copy whose place the read does not give, under the names it gives: its row, the card pane, its photograph and
+ *  its spoken names say the box and section as the walk's title does. */
 function copyNamedNow(copy: WalkPlanCopy, places: readonly (Place | null)[]): WalkPlanCopy {
   const place = namedNow(copy.place, places)
-  return place === copy.place ? copy : { ...copy, place }
+  if (place === copy.place) return copy
+  const read = places.find((one) => one !== null && one.located !== false && one.box === place.box && one.box_name === place.box_name)
+  return { ...copy, place: { ...place, label: labelNow(place.label, read?.label) } }
 }
 
 /** A NEW PLAN FOR THE SAME WALK KEEPS THE ROWS THIS WALK PRESSED: its answer lists no sold copy. Each goes back to

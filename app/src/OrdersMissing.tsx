@@ -32,8 +32,10 @@ export type MissingCard = {
  *  server knows (`set_name`, or `matched_set` for a title-only line), and at the first ": " where it
  *  knows none. */
 const TITLE_BODY = /^[^:]+? - (.+)$/
+/** The words a condition at the end of a title starts with. */
+export const TITLE_CONDITION = /^(?:Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged|Unopened)\b/
 /* Groups: product, number, condition. */
-const TITLE_TAIL = /^(.+?)(?: - #(.*?))?(?: - ((?:Near Mint|Lightly Played|Moderately Played|Heavily Played|Damaged|Unopened)\b.*))?$/
+const TITLE_TAIL = new RegExp(`^(.+?)(?: - #(.*?))?(?: - (${TITLE_CONDITION.source.slice(1)}.*))?$`)
 
 function readTitle(name: string, set: string | null) {
   const body = TITLE_BODY.exec(name)?.[1]
@@ -206,6 +208,10 @@ type HoldProps = {
   readonly sold: boolean
   /** The presses of this walk that still stand. One more holds the column, and none lets it go. */
   readonly sales: number
+  /** The cards of those presses, by card id. */
+  readonly pressedCards: readonly string[]
+  /** The cards sold on this screen whose sales still stand, by card id. */
+  readonly standing: ReadonlySet<string>
   /** The plan on screen is the one for the walked orders, and no order of the walk stands closed. */
   readonly settled: boolean
   /** Every walked order is finished, so the walk column says so in place of the cards. */
@@ -250,7 +256,8 @@ function floorFirstCard(column: HTMLElement): void {
 /** A SALE MOVES NOTHING (D313). The buyer list stands under the walk, and a sale may change what the column says: a
  *  card it makes missing joins the end of the walk list, a figure or a reason takes a line more or less. So from the
  *  press the walk column keeps the height it had and scrolls in place, through the Done state of a finished walk, until
- *  the person changes what he sees, or undoes every sale. For as long, the card column keeps at least the height it
+ *  the person changes what he sees, or undoes every sale. A finished walk forgets its sales, so the hold remembers
+ *  their cards and reads which still stand. For as long, the card column keeps at least the height it
  *  had at each press: a finished walk empties it, and a page that got shorter would scroll the list down the window.
  *  A FAILED READ MOVES NOTHING EITHER: the walk column and the card column keep at least the height of the plan they
  *  drew, until a read lands (the walk column grows only to show the failure notice and the first missing card whole).
@@ -263,6 +270,12 @@ export class HoldWalkHeight extends Component<HoldProps> {
   private pressed = false
   /** The last standing sale was taken back, and its hold has not yet gone. */
   private undone = false
+  /** The cards this walk's presses named, while they hold the column. */
+  private sold = new Set<string>()
+  /** The walk has finished and so has forgotten its sales: `sold` says which may still stand. */
+  private finished = false
+  /** A sale of the walk stood at the last update. */
+  private stood = false
 
   getSnapshotBeforeUpdate(): Heights {
     const tall = (ref: RefObject<HTMLElement | null>) => ref.current?.getBoundingClientRect().height ?? 0
@@ -286,11 +299,13 @@ export class HoldWalkHeight extends Component<HoldProps> {
       hold(this.props.beside.current, null)
       this.arrived.clear()
       this.pressed = false
+      this.forgetSales()
     }
     if (before.scope !== this.props.scope) {
       this.arrived.clear()
       this.pressed = false
       this.undone = false
+      this.forgetSales()
     } else {
       if (this.props.sales > before.sales) {
         this.pressed = true
@@ -304,15 +319,20 @@ export class HoldWalkHeight extends Component<HoldProps> {
         for (const card of this.props.cards) if (!known.has(card.sku)) this.arrived.add(card.sku)
       }
     }
+    for (const cid of this.props.pressedCards) this.sold.add(cid)
+    if (this.props.done && this.sold.size > 0) this.finished = true
+    const stands = this.props.sales > 0 || (this.finished && [...this.sold].some((cid) => this.props.standing.has(cid)))
     /* Every sale undone lets the hold go, once the orders the sales closed are back: the press's, and that of a card a
        sale made missing, which another screen's sale may keep listed. A finished walk forgets its sales too and is no
        Undo, so it keeps the height (`done`). */
-    if (this.props.sales > 0 || this.props.done) this.undone = false
-    else if (before.sales > 0) this.undone = true
-    if (this.props.sales === 0 && this.props.settled && !this.props.done) {
+    if (stands || this.props.done) this.undone = false
+    else if (this.stood) this.undone = true
+    this.stood = stands
+    if (!stands && this.props.settled && !this.props.done) {
       this.pressed = false
       if (this.undone) this.arrived.clear()
       this.undone = false
+      this.forgetSales()
     }
     const listed = this.props.cards.some((card) => this.arrived.has(card.sku))
     if (!listed) this.arrived.clear()
@@ -323,6 +343,11 @@ export class HoldWalkHeight extends Component<HoldProps> {
       column.style.setProperty('--orders-walk-held', `${heights.column}px`)
       column.dataset.held = ''
     }
+  }
+
+  private forgetSales(): void {
+    this.sold.clear()
+    this.finished = false
   }
 
   render() {

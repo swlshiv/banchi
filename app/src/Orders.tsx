@@ -41,7 +41,7 @@ import {
 } from './kit'
 import { absoluteDate, localDay, relativeDate, stampDay, toDate } from './dates'
 import { count as countOf } from './kit/dataRules'
-import { clearToastAction, toast } from './kit/toast'
+import { clearToastAction, toast, toastOnce } from './kit/toast'
 import { boxTitle } from './kit/data'
 import { CardPane, gameWord, photoSrc, type HeroFigures, type Row } from './CardHero'
 import { CardLocations, layoutsOf } from './CardLocations'
@@ -119,7 +119,7 @@ import type { Failure, Unconfirmed } from './server'
 import { ShipStage } from './OrdersShipStage'
 import { useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, SignInNotice, SignInRow, useSignIn } from './SignIn'
-import { HoldWalkHeight, MissingCards, missingCards, useLatePictures } from './OrdersMissing'
+import { HoldWalkHeight, MissingCards, missingCards, useLatePictures, TITLE_CONDITION } from './OrdersMissing'
 import { aheadOfRead, goneFromStop, walkOwedOf, nextRowOf, usePickedFold, pickFigureOf, reachablePickPeak, shortSharesOf, useWalkShorts, NO_PICK_PEAK, type PickPeak, RowAction, WalkStrip, takeBuyers, useOrderWalk, useWalkKeys, WALK_SHEET, inWalkLine, newestWalkSale, rereadWalk, PickNav, WalkReadFailed, undoWalkRecorded, undoWalkSale, walkReversalHeld, WalkList, type OrderWalk, type WalkPullFn, type WalkRow, type WalkUndoFn } from './OrdersWalkPane'
 import type {
   BoxRecord,
@@ -927,8 +927,9 @@ type FeedName = {
 }
 
 /** `Riftbound League of Legends Trading Card Game - Vendetta: Cataclysmic Duel - #090/166 - Near
- *  Mint Foil` → game, set, name, number, condition. Anything this cannot read comes back whole
- *  as the name; the raw string is kept beside it wherever it is drawn. */
+ *  Mint Foil` → game, set, name, number, condition. A title may carry no number, and its last part is then read as the
+ *  condition only where it says one (`TITLE_CONDITION`). Anything this cannot read comes back whole as the name; the raw
+ *  string is kept beside it wherever it is drawn. */
 function feedName(raw: string): FeedName {
   const parts = raw
     .split(' - ')
@@ -937,9 +938,11 @@ function feedName(raw: string): FeedName {
   if (parts.length < 2) return { game: null, set: null, name: raw, number: null, condition: null }
   const game = parts[0] ?? null
   const numberAt = parts.findIndex((part, at) => at > 0 && part.startsWith('#'))
-  const middle = numberAt === -1 ? parts.slice(1) : parts.slice(1, numberAt)
+  const conditionLast = parts.length > 2 && TITLE_CONDITION.test(parts[parts.length - 1]!)
+  const middleEnd = numberAt !== -1 ? numberAt : conditionLast ? parts.length - 1 : parts.length
+  const middle = parts.slice(1, middleEnd)
   const number = numberAt === -1 ? null : (parts[numberAt] ?? null)
-  const tail = numberAt === -1 ? [] : parts.slice(numberAt + 1)
+  const tail = parts.slice(numberAt === -1 ? middleEnd : numberAt + 1)
   let set: string | null = null
   let name: string
   if (middle.length >= 2) {
@@ -1309,6 +1312,12 @@ const reversalHeld = (cid: string): boolean => reversalsHeld.has(cid) || walkRev
 /** The toasts of failed Undos, by cid. Each may still offer that pull's Undo again. */
 const retryToasts = new Map<string, readonly number[]>()
 
+/** The cards whose Undo was finally refused: their pulls are dropped, and their sales still stand. */
+const refusedUndos = new Set<string>()
+
+/** What a sale's messages are filed under, so the answer to its Undo takes its "Marked sold" message's place. */
+const saleAbout = (cid: string): string => `sale/${cid}`
+
 /** A pull is no longer standing, undone by any route or finally refused: the pull before it takes the rank back, and
  *  neither its receipt nor a failed Undo's toast keeps an Undo. */
 function forgetPull(cid: string): void {
@@ -1319,11 +1328,22 @@ function forgetPull(cid: string): void {
   setHub((current) => ({ pulls: current.pulls.filter((one) => one.target.cid !== cid) }))
 }
 
+/** A sale was undone, by any route: the words that say so take its "Marked sold" message's place, and the pull is no
+ *  longer standing. A refused Undo never comes here, since that sale stands. */
+function sayUndone(cid: string, title: string, body: string): void {
+  toastOnce({ kind: 'ok', icon: 'undo', title, body, about: saleAbout(cid) })
+  refusedUndos.delete(cid)
+  forgetPull(cid)
+}
+
 /** A reversal failed: its toast says so. A final refusal drops the pull, because a second press gets the same answer. */
 function sayUndoFailed(err: unknown, trouble: Failure, target: PullTarget, place: string, name: string): void {
   const said = toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
   retryToasts.set(target.cid, [...(retryToasts.get(target.cid) ?? []), said])
-  if (isFinalUndoRefusal(trouble)) forgetPull(target.cid)
+  if (isFinalUndoRefusal(trouble)) {
+    refusedUndos.add(target.cid)
+    forgetPull(target.cid)
+  }
 }
 
 /** The newest pull that still stands, unless its reversal is already queued or out. While it is held `U` waits, so it
@@ -1373,16 +1393,14 @@ function undoFromToast(target: PullTarget, place: string, name: string): Promise
 async function undoPullNow(target: PullTarget, place: string, name: string): Promise<void> {
   try {
     await afterWrite(() => undoPull([target]))
-    toast({ kind: 'ok', icon: 'undo', title: 'Pull undone', body: undoneSaid(place, name) })
-    forgetPull(target.cid)
+    sayUndone(target.cid, 'Pull undone', undoneSaid(place, name))
   } catch (err) {
     /* FINDING #8 (the Opus review round): `pull_not_recorded` means the ledger no longer
      * holds this pull — it was already reversed some other way (the server's own message
      * names #/inventory as one) — never a failure this press could retry its way out of.
      * The old "not put back" refusal was actively wrong here: the card WAS already back. */
     if (describeFailure(err).code === PULL_NOT_RECORDED) {
-      toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: alreadyUndoneSaid(place) })
-      forgetPull(target.cid)
+      sayUndone(target.cid, 'Already undone', alreadyUndoneSaid(place))
     } else {
       sayUndoFailed(err, undoFailure(err, place, name), target, place, name)
     }
@@ -2376,6 +2394,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const receipt = toast({
           kind: 'receipt',
           icon: 'hand',
+          about: saleAbout(target.cid),
           title: `Marked sold: ${name}`,
           body: `from ${place}, order ${order.number}`,
           ttlMs: UNDO_WINDOW_MS,
@@ -2424,6 +2443,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       const receipt = toast({
         kind: 'receipt',
         icon: 'hand',
+        about: saleAbout(target.cid),
         title: `Marked sold: ${name}`,
         body: buyer ? `from ${resolvedPlace}, for ${buyer}` : `from ${resolvedPlace}`,
         ttlMs: UNDO_WINDOW_MS,
@@ -2448,14 +2468,12 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       /* The copy goes back in the drawer, so the rows still ahead of it take their old
          numbers back too — the same `refresh` list the pull sent, answered the other way. */
       const done = await afterWrite(() => undoPull([target], refresh))
-      toast({ kind: 'ok', icon: 'undo', title: 'Pull undone', body: undoneSaid(place, name) })
-      forgetPull(target.cid)
+      sayUndone(target.cid, 'Pull undone', undoneSaid(place, name))
       return { ok: true, refreshed: done.refreshed ?? [], owed: done.owed }
     } catch (err) {
       /* FINDING #8: the same "already reversed elsewhere" case `undoFromToast` reads. */
       if (describeFailure(err).code === PULL_NOT_RECORDED) {
-        toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: alreadyUndoneSaid(place) })
-        forgetPull(target.cid)
+        sayUndone(target.cid, 'Already undone', alreadyUndoneSaid(place))
         /* THE LEDGER NO LONGER HELD THE PULL, so this undo moved nothing: the walk's figure stays what the store said. */
         return { ok: true, refreshed: [], moved: false }
       }
@@ -2617,14 +2635,17 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       let effect: Parameters<typeof stillHereOrderNote>[0] = 'released'
       if (stillHere) effect = (await afterWrite(() => saleStillHere(cardAim(card)))).order_effect
       else await afterWrite(() => undoPull([cardAim(card)]))
-      /* A sale of this copy made on this screen no longer stands, so its receipt and `U` offer no undo. */
-      if (card.cid != null) forgetPull(card.cid)
-      toast({ kind: 'ok', icon: 'undo', title: 'Card put back', body: `${name} is back in stock.${stillHereOrderNote(effect)}` })
+      /* A sale of this copy made on this screen no longer stands, so its message goes and `U` offers no undo. */
+      const back = `${name} is back in stock.${stillHereOrderNote(effect)}`
+      if (card.cid != null) sayUndone(card.cid, 'Card put back', back)
+      else toast({ kind: 'ok', icon: 'undo', title: 'Card put back', body: back })
     } catch (err) {
       const { code } = describeFailure(err)
       if (!stillHere && code === SALE_BUILT_ON) return true
       if (code === PULL_NOT_RECORDED) {
-        toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: `${name} was put back from somewhere else.` })
+        const elsewhere = `${name} was put back from somewhere else.`
+        if (card.cid != null) sayUndone(card.cid, 'Already undone', elsewhere)
+        else toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: elsewhere })
       } else {
         const label = stillHere ? STILL_HERE_LABEL : PUT_BACK_LABEL
         toast({ ...noAnswerToast(err, () => unconfirmedStillThere(label, name)), icon: 'alert' })
@@ -4776,6 +4797,8 @@ function PullStage({
         cards={missing}
         sold={walk.soldKeys.size > 0}
         sales={walk.receipts.size}
+        pressedCards={[...walk.receipts.values()].map((receipt) => receipt.target.cid)}
+        standing={new Set([...hub.pulls.map((one) => one.target.cid), ...refusedUndos])}
         settled={!walk.pending && walk.closedOrders === 0}
         done={walkDone}
         scope={[String(shownKey), ...shownTicked, '', ...foldedSections, String(hideSold)].join(' ')}

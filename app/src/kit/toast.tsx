@@ -34,7 +34,8 @@ export type Toast = {
   readonly keep?: boolean
   /** Counts the clock's restarts, so the drain bar starts over with it. */
   readonly run?: number
-  /** Names the trouble this toast says, for another place that would say it too (`useSaidByToast`). */
+  /** Names the trouble or the act this toast says, for another place that would say it too (`useSaidByToast`), and for
+   *  the toast that takes its place (`toastOnce`). */
   readonly about?: string
   /** The toast went and nothing follows it. The kit calls it on the X and on the fade past five, after it dismisses the
    *  toast, and not on a press of its action: whoever handles that press calls it when the press sends nothing. A toast
@@ -145,9 +146,12 @@ function emptiedBox(input: ToastInput): { readonly at: number; readonly inPlace:
   return covered ? undefined : { at, inPlace: { height: heightOf(left), apart: left.hasAttribute('data-apart') } }
 }
 
+/** How long a toast of each kind stands where its caller names no time. */
+const ttlOf = (kind: ToastKind): number => (kind === 'receipt' ? 20000 : kind === 'refusal' ? 0 : 5000)
+
 export function toast(input: ToastInput): number {
   const id = nextId++
-  const ttlMs = input.ttlMs ?? (input.kind === 'receipt' ? 20000 : input.kind === 'refusal' ? 0 : 5000)
+  const ttlMs = input.ttlMs ?? ttlOf(input.kind)
   const place = emptiedBox(input)
   const next: Toast = { ...input, id, ttlMs, inPlace: place?.inPlace }
   answered = undefined
@@ -170,15 +174,19 @@ export function toast(input: ToastInput): number {
 }
 
 /** One toast for one trouble: a standing toast about the same thing is taken over where it stands, coming in anew with
- *  its time started over, so a repeated press is answered and no second copy piles up. */
+ *  its time started over, so a repeated press is answered and no second copy piles up. A toast of another kind takes
+ *  that kind's time, and holds the height of the box it took, so no toast above it falls. */
 export function toastOnce(input: ToastInput & { readonly about: string }): number {
   const old = toasts.find((t) => !t.leaving && t.about === input.about)
   if (old === undefined) return toast(input)
   const id = nextId++
-  const ttlMs = input.ttlMs ?? old.ttlMs
+  const anew = input.kind !== old.kind
+  const ttlMs = input.ttlMs ?? (anew ? ttlOf(input.kind) : old.ttlMs)
+  const drawn = anew ? document.querySelector('.bn-toasts')?.children[toasts.indexOf(old)] : undefined
+  const inPlace = drawn === undefined ? old.inPlace : { height: heightOf(drawn), apart: drawn.hasAttribute('data-apart') }
   window.clearTimeout(clocks.get(old.id))
   clocks.delete(old.id)
-  toasts = toasts.map((t) => (t.id === old.id ? { ...input, id, ttlMs } : t))
+  toasts = toasts.map((t) => (t.id === old.id ? { ...input, id, ttlMs, inPlace } : t))
   emit()
   startClock(id, ttlMs)
   return id
