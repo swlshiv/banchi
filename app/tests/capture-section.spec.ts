@@ -2213,6 +2213,38 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
   await expect(warning, "box 5's saved card cleared box 6's warning").toBeVisible()
 })
 
+for (const n of [0, 1, 2]) test(`PRB4 c during u ${n}`, async ({ page }) => {
+  await open(page)
+  const posts = capturePosts(page)
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(1)
+  await expect(page.locator('.capture-shutter')).toBeEnabled()
+  await afterPaint(page)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let undos = 0
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    undos += 1
+    await gate
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ deleted: '5/11', on_hand: 10 }) })
+  })
+  await page.keyboard.press('u')
+  await expect.poll(() => undos).toBe(1)
+  await page.keyboard.press('c')
+  await page.waitForTimeout(1500)
+  const read = () => page.evaluate(() => {
+    const shutter = document.querySelector('.capture-shutter') as HTMLButtonElement | null
+    const said = (document.querySelector('.app-main, main, body') as HTMLElement).innerText.match(/No photo[^\n]*/)
+    return `disabled=${shutter?.disabled} busy=${shutter?.getAttribute('aria-busy')} said=${said ? said[0].slice(0, 90) : 'nothing'}`
+  })
+  const held = await read()
+  release()
+  await page.waitForTimeout(1500)
+  const after = await read()
+  throw new Error(`report\nError A posts=${posts.length} undos=${undos}\nError B while the undo is out: ${held}\nError C after it: ${after}`)
+})
+
 /* A HELD PHOTO IS NAMED BY THE BOX'S NAME AND THE CARD NUMBER THE SCREEN SHOWED. */
 test('a photo that is not saved names the box by name and the picked section\'s next card', async ({ page }) => {
   await open(page, { spans: sectionsHolding([3, 5, 2]) })
