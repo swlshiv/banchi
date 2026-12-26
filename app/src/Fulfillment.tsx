@@ -57,7 +57,7 @@ import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOve
 import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
 import { UNNAMED_BOX } from './kit/data'
 import { useSearch } from './useSearch'
-import { usePhotoWidth } from './cardCrop'
+import { useKeptPhoto, usePhotoWidth } from './cardCrop'
 import './Fulfillment.css'
 
 /* The Fulfiller's screen — D5's second persona: a retired, non-technical relative who fills
@@ -78,7 +78,7 @@ import './Fulfillment.css'
 
 /** `store/master.py:TERMINAL_STATES` — `sold`, `retired`, and `moved` (D83's third door: a
  *  card leaves a box without being sold or retired, and is exactly as gone from it). This set
- *  had only the first two, so a moved card kept reaching his list, labelled `departed` by
+ *  had only the first two, so a moved card kept reaching his list, labeled `departed` by
  *  `pipeline/join.py:departed_label` — the owner's review finding UX-013, "Cards to pull lists
  *  a sold card as 'departed B1 #19'". */
 const GONE = new Set(['sold', 'retired', 'moved'])
@@ -944,8 +944,16 @@ function CheckMark({ size = 24 }: { size?: number }) {
 }
 
 type SaleFace = 'pull' | 'unread' | 'failed' | 'sell' | 'refused'
-/** The step a receipt's copy offers after a changed list: its Pull, its "Mark it sold", or neither. */
-type Offer = 'pull' | 'sell' | 'none'
+/** The step a receipt's copy offers after a changed list: its Pull, its "Mark it sold", its Try Again, the end of the
+ *  search that hides it, or none. */
+type Offer = 'pull' | 'sell' | 'again' | 'search' | 'none'
+/** What follows "Nothing was saved" once the copy no longer offers Pull. */
+const NEXT_STEP: Record<Exclude<Offer, 'pull'>, string> = {
+  sell: ' Mark it sold again.',
+  again: ' Press Try Again.',
+  search: ' Clear the search to find that card.',
+  none: '',
+}
 
 /** What happened, then what to press, for the face the words stand on. With the orders not known the face itself says
  *  what to press. */
@@ -1051,10 +1059,7 @@ function sheetWords(why: Why, who: string, searching = false, offer: Offer = 'pu
   if (why === 'needless') return `${first} is no longer needed for this order. Put that card back where you found it.`
   if (why === 'changed') {
     if (searching) return `${WHAT_HAPPENED.changed} Clear the search to see if ${who} is still needed. If not, ${back}`
-    if (offer !== 'pull') {
-      const nothing = `${WHAT_HAPPENED.changed} Nothing was saved for ${who}.`
-      return offer === 'sell' ? `${nothing} Mark it sold again.` : nothing
-    }
+    if (offer !== 'pull') return `${WHAT_HAPPENED.changed} Nothing was saved for ${who}.${NEXT_STEP[offer]}`
     return `${WHAT_HAPPENED.changed} If ${who} is still on Cards to Pull, press Pull. If not, ${back}`
   }
   const what = why === 'unconfirmed' ? `The store did not confirm the sale of ${who}.` : `Nothing was saved for ${who}.`
@@ -1708,6 +1713,14 @@ export function Fulfillment() {
       refused.get(chosenKey)?.card ?? orderByKey.get(chosenKey) ?? cards?.find((card) => card.key === chosenKey) ?? null
     )
   }, [chosenKey, refused, orderByKey, cards])
+  /* BY NAME WHERE THE ROW HAS ONE (D172) — the inventory and search paths do, an order
+     pick does not; see `Sellable.cid`. He is looking at a photograph to decide whether the
+     card in his hand is the card on the screen, so it had better be this card's. */
+  const chosenPhoto = useKeptPhoto(
+    chosen === null ? null : previewUrl(chosen.box, chosen.index, chosen),
+    chosen === null || photoWidth === null ? null : previewUrl(chosen.box, chosen.index, chosen, null, photoWidth),
+    () => setPhotoMissing(chosen?.key ?? null),
+  )
   const boxes = useMemo(() => (cards === null ? [] : byBox(cards)), [cards])
 
   const found = useMemo(() => {
@@ -2197,7 +2210,10 @@ export function Fulfillment() {
     const cell = document.querySelector(`[data-cell="${key}"]`)
     if (cell === null) return
     toHand.current = null
-    if (!cellSeen(key)) cell.scrollIntoView({ block: 'center' })
+    /* A cell on screen can still hold its button under the receipt sheet or the stale notice. */
+    const button = cell.querySelector('.ff-step2 button, .ff-sale-wait button')
+    const covered = button !== null && !clearToRead(button.getBoundingClientRect())
+    if (covered || !cellSeen(key)) (button ?? cell).scrollIntoView({ block: 'center' })
   })
 
   const leaveCard = () => {
@@ -2263,18 +2279,21 @@ export function Fulfillment() {
       root.style.removeProperty('--ff-sheet-h')
     }
   }, [hasSheet])
-  /* A receipt names "Mark it sold" only while a cell draws that button, which is read off the page after each draw. */
-  const [sellDrawn, setSellDrawn] = useState<string | null>(null)
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs after every render on purpose: any change on screen can remove the button; setting the same key again changes nothing
+  /* A receipt names "Mark it sold" or Try Again only while the cell of the pulled copy draws that button, which is read
+     off the page after each draw. */
+  const [drawnStep, setDrawnStep] = useState<'sell' | 'again' | null>(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs after every render on purpose: any change on screen can remove the button; setting the same step again changes nothing
   useLayoutEffect(() => {
-    const button = pulledKey === null ? null : document.querySelector(`[data-cell="${pulledKey}"] .ff-step2`)
-    setSellDrawn(button === null ? null : pulledKey)
+    const face = pulledKey === null ? null : document.querySelector(`[data-cell="${pulledKey}"] .ff-sale-face`)
+    if (face?.querySelector('.ff-step2')) setDrawnStep('sell')
+    else setDrawnStep(face?.querySelector('.ff-sale-wait button') ? 'again' : null)
   })
   /* A receipt names Pull while its copy draws one, so those words are made where they are drawn. It also keeps them once
      a later read has taken the copy off Cards to Pull: he may still hold that card, and they send it back. */
   const offerOf = (card: Sellable): Offer => {
     if (faceOf(card) === 'pull' || (orders !== null && !orderByKey.has(card.key))) return 'pull'
-    return sellDrawn === card.key ? 'sell' : 'none'
+    if (pulledKey === card.key && drawnStep !== null) return drawnStep
+    return chosenKey === null && query.trim() !== '' ? 'search' : 'none'
   }
   const noteOf = (sale: Sale): string | null =>
     sale.missed?.why === 'changed'
@@ -2308,7 +2327,8 @@ export function Fulfillment() {
                   <span key={at}>{part}</span>
                 ))}
               </span>
-              {newest.card.order === null ? null : (
+              {/* After a changed list the next press is claimed for another order, so this one is not named. */}
+              {newest.card.order === null || newest.missed?.why === 'changed' ? null : (
                 <span className="ff-receipt-order">Order {newest.card.order.number}</span>
               )}
             </p>
@@ -2465,13 +2485,8 @@ export function Fulfillment() {
     const between = placeSentence(chosen.where ?? undefined)
     const showBar = chosen.where !== null && chosen.where.located !== false
     const boxName = chosen.where?.box_name ?? null
-    /* BY NAME WHERE THE ROW HAS ONE (D172) — the inventory and search paths do, an order
-       pick does not; see `Sellable.cid`. He is looking at a photograph to decide whether the
-       card in his hand is the card on the screen, so it had better be this card's. */
-    const src = previewUrl(chosen.box, chosen.index, chosen)
-    const drawn = photoWidth === null ? null : previewUrl(chosen.box, chosen.index, chosen, null, photoWidth)
     const unloaded = photoMissing === chosen.key
-    const missing = src === null || unloaded
+    const missing = previewUrl(chosen.box, chosen.index, chosen) === null || unloaded
     const forOrder = chosen.order
 
     body = (
@@ -2508,10 +2523,13 @@ export function Fulfillment() {
                     key={chosen.key}
                     className="fulfillment-photo"
                     data-ready={photoReady === chosen.key ? 'true' : 'false'}
-                    src={drawn ?? undefined}
+                    src={chosenPhoto.src}
                     alt={`The card in ${sayPlace(chosen.place)}`}
-                    onLoad={() => setPhotoReady(chosen.key)}
-                    onError={() => setPhotoMissing(chosen.key)}
+                    onLoad={() => {
+                      chosenPhoto.onLoad()
+                      setPhotoReady(chosen.key)
+                    }}
+                    onError={chosenPhoto.onError}
                   />
                 </button>
                 <p className="fulfillment-say ff-photo-hint">
