@@ -46,7 +46,7 @@ import { SignInNotice, useSignIn } from './SignIn'
 import { boxOf, isFreeReaderRun, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
-import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'
+import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches, standingProblem } from './autoMatch'
 import { absoluteDate, clockTime, relativeDate } from './dates'
 import './RunPanel.css'
 
@@ -1495,7 +1495,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   /* THE AUTOMATIC MATCH'S PROBLEM IS THE RUN'S NEXT STEP (Q4): one sentence, the server's own words behind the
      disclosure, and one door. */
   const matchProblem = () => {
-    const problem = detail?.match_problem
+    /* A problem that a later save answers is said only by the press that saved. */
+    const problem = detail === null ? null : signIn.phase.kind === 'done' ? detail.match_problem : standingProblem(detail)
     if (problem == null) return null
     const retry = (
       <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
@@ -1853,7 +1854,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 {detail.phase === 'join' ? matchProblem() : null}
 
                 {/* THE AUTOMATIC MATCH THAT ENDED WITH NOTHING RECORDED ON THE RUN (`autoMatch.ts`). */}
-                {detail.phase !== 'join' || detail.match_problem != null || matchFailure(detail.run) === null ? null : (
+                {detail.phase !== 'join' || standingProblem(detail) !== null || matchFailure(detail.run) === null ? null : (
                   <Notice
                     tone="warn"
                     className="run-match-problem"

@@ -115,10 +115,11 @@ export type StandingInput = {
   readonly signIn?: 'expired' | 'missing' | null
 }
 
-/** The sign-in line: its words as the line itself, and as a line behind a rank above it. */
+/** The sign-in line: its words as the line itself, and as a line behind a rank above it. The line itself is short
+ *  enough to be drawn whole in the lines its frame holds (`Home.css` `.home-standing-say`). */
 const SIGN_IN_WORDS = {
-  expired: { say: ' — the TCGplayer sign-in has expired. Sign in again on Pricing.', behind: 'The TCGplayer sign-in has expired' },
-  missing: { say: ' — no TCGplayer sign-in is saved. Sign in on Pricing.', behind: 'No TCGplayer sign-in is saved' },
+  expired: { say: ' — the TCGplayer sign-in expired. See Pricing.', behind: 'The TCGplayer sign-in has expired' },
+  missing: { say: ' — no TCGplayer sign-in is saved. See Pricing.', behind: 'No TCGplayer sign-in is saved' },
 } as const
 
 /** Said behind every line that counts while the run list is unread: no count holds a run that waits for its match. */
@@ -128,6 +129,10 @@ const PRICES_UNREAD = 'Your typed prices could not be read, so these counts may 
 
 /** A line behind that says a read failed. It is drawn in full, and the other lines behind may be cut. */
 export const isUnreadNote = (line: string): boolean => line === RUNS_UNREAD || line === PRICES_UNREAD
+
+/** Where a line behind leads when it is pressed, or null for one that is only read. The sign-in is fixed on Pricing. */
+export const behindWay = (line: string): string | null =>
+  line === SIGN_IN_WORDS.expired.behind || line === SIGN_IN_WORDS.missing.behind ? '#/pricing' : null
 
 /** A held or unlisted answer: the row stays back on purpose. */
 export function isWithheld(value: unknown): value is WithheldRecord | 'unlisted' {

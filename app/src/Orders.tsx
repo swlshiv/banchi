@@ -603,7 +603,7 @@ function StatusPicker({
   readonly preview: OrdersPreview | null
   readonly loading: boolean
   readonly failure: Failure | null
-  /** The sign-in press for a count that a sign-in stopped, or null where the sheet holds the press below. */
+  /** The sign-in press for a count that a sign-in stopped, or null where the sheet says why and holds the press below. */
   readonly signIn: SignIn | null
   readonly filter: OrderFetchFilter
   readonly busy: boolean
@@ -639,7 +639,15 @@ function StatusPicker({
 
   return (
     <div className="orders-statuses bn-well" role="group" aria-label="Which orders to fetch">
-      {failure !== null && signIn !== null && needsSignIn(failure.code) ? (
+      {failure !== null && signIn === null && needsSignIn(failure.code) ? (
+        /* The sheet's one sign-in notice says why, and what a save changes. This says only what did not happen. */
+        <div className="orders-statuses-state">
+          <p className="orders-statuses-note">The orders were not counted.</p>
+          <Button size="sm" icon="refresh" onClick={onRetry}>
+            Count them again
+          </Button>
+        </div>
+      ) : failure !== null && signIn !== null && needsSignIn(failure.code) ? (
         <div className="orders-statuses-state">
           <SignInNotice
             signIn={signIn}
@@ -1793,6 +1801,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      that answers it, on the page and in the sheet. */
   const expired = failure !== null && needsSignIn(failure.code) ? failure : null
   const countStopped = vocabFailure !== null && needsSignIn(vocabFailure.code)
+  /* The count that the sheet's notice answers: the open picker's. */
+  const sheetCount = countStopped && pickerOpen ? vocabFailure : null
   const signIn = useSignIn(failure, expired !== null || countStopped || storeOpen)
   /** The panel, so a press that OPENS it can bring it into view. On a phone the well is taller
    *  than the viewport and the picker lands below the fold, so the ask — which the operator did
@@ -3077,7 +3087,13 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         {sheetTrouble()}
         <div className="orders-signin">
           <SignInRow signIn={signIn} />
-          <SignInNotice signIn={signIn} sheet stopped={expired === null ? undefined : stoppedFetch} code={expired?.code} detail={expired?.message} />
+          <SignInNotice
+            signIn={signIn}
+            sheet
+            stopped={expired !== null ? stoppedFetch : sheetCount !== null ? 'the orders were not counted' : undefined}
+            code={(expired ?? sheetCount)?.code}
+            detail={(expired ?? sheetCount)?.message}
+          />
         </div>
         {receipt === null ? null : (
           <FetchReceipt

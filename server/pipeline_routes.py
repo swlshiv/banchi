@@ -3188,9 +3188,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # and what is saved of it could not be matched. Null when nothing did, and null once the run has
         # moved on: a problem is the run's next step only for as long as it is the thing in the way.
         "match_problem": (
-            (_read_match(directory) or {}).get("problem")
-            if phase == "join" or (manifest.get("read_open") and pid is None)
-            else None
+            _match_problem(directory) if phase == "join" or (manifest.get("read_open") and pid is None) else None
         ),
     }
 
@@ -10826,6 +10824,19 @@ def _read_match(directory: Path) -> Optional[dict]:
         return json.loads(target.read_text(encoding="utf-8"))
     except ValueError:
         return None
+
+
+def _match_problem(directory: Path) -> Optional[dict]:
+    """What stopped the run's last match. A sign-in refusal older than the saved sign-in also carries `signed_in_at`, the
+    time of that save, so a screen asks the match again after a reload or a save it did not press."""
+    record = _read_match(directory) or {}
+    problem = record.get("problem")
+    if not problem or problem.get("code") not in tcg_session.SIGN_IN_CODES:
+        return problem
+    stopped_at, saved_at = clock.parse(record.get("at")), tcg_session.saved_at()
+    if stopped_at is None or saved_at is None or saved_at <= stopped_at.timestamp():
+        return problem
+    return {**problem, "signed_in_at": saved_at}
 
 
 def _write_match(directory: Path, record: dict) -> None:

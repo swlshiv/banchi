@@ -1,6 +1,6 @@
 import { Icon, Pill, type PillTone } from './kit'
 import { relativeDate, toDate } from './dates'
-import { matchFailure } from './autoMatch'
+import { matchFailure, standingProblem } from './autoMatch'
 import { needsSignIn } from './server'
 import type { RunSummary } from './types'
 import './Runs.css'
@@ -107,17 +107,19 @@ export function stageOf(row: RunSummary): Stage {
     }
     case 'identify':
       return openStage(row)
-    case 'join':
+    case 'join': {
       /* THE MATCH RUNS BY ITSELF (flow interview, Q4), so "needs matching" is no longer a job
          for the owner. What the row says is the match in progress, or the problem that stopped
          it — which is then the run's next step, in two words. */
-      if (row.match_problem == null && matchFailure(row.run) !== null) {
+      const problem = standingProblem(row)
+      if (problem === null && matchFailure(row.run) !== null) {
         return { label: 'Not matched', tone: 'warn', filled: 1, live: false, step: 1 }
       }
-      if (row.match_problem != null) {
-        return { label: matchProblemLabel(row.match_problem.code), tone: 'warn', filled: 1, live: false, step: 1 }
+      if (problem !== null) {
+        return { label: matchProblemLabel(problem.code), tone: 'warn', filled: 1, live: false, step: 1 }
       }
       return { label: 'Matching…', tone: 'accent', filled: 1, live: false, step: 1 }
+    }
     case 'emit': {
       const review = row.counts.queued_main ?? 0
       if (review > 0) {

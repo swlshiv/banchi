@@ -86,6 +86,10 @@ a.home-standing-row:hover .home-standing-go { color: var(--bn-accent); translate
 .home-standing-behind { margin: 0; padding-left: var(--bn-5); font-size: var(--bn-fs-md); line-height: var(--standing-lh); color: var(--bn-ink-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .home-standing-behind-lab { color: var(--bn-ink-3); margin-right: var(--bn-4); }
+/* A line behind that leads somewhere is underlined. Its ring is drawn inside, where the cut line cannot clip it. */
+a.home-standing-behind-lab { text-decoration: underline; text-underline-offset: 2px; }
+a.home-standing-behind-lab:hover { color: var(--bn-ink); }
+a.home-standing-behind-lab:focus-visible { outline-offset: -2px; }
 /* A read that failed is said in full, since a thumb cannot reach a title: each such note wraps, on its own lines. */
 .home-standing-behind:has([data-unread]) { white-space: normal; }
 .home-standing-behind-lab[data-unread] { display: block; }

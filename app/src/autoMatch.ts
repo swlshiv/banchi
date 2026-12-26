@@ -10,7 +10,8 @@
  * poll never asks twice. A run whose last match stopped carries `match_problem` and is skipped
  * here: the server records the problem, and only the door's own press ("Try again") asks
  * TCGplayer again over it. The one other ask over a problem follows a saved sign-in: a run that
- * stopped for want of one is asked once more (`askStoppedMatchesAgain`).
+ * stopped for want of one is asked once more, whether this page saved it (`askStoppedMatchesAgain`)
+ * or the server names a later save (`signed_in_at`).
  *
  * A SERVER RESTART CAN CUT A MATCH OFF, and the server records no problem for that. So a restart
  * forgets what was asked, and the next look asks again. Three asks per run per sitting and no
@@ -43,19 +44,28 @@ const failed = new Map<string, { readonly code: string; readonly message: string
 /** What went wrong with `run`'s last ask, or null. */
 export const matchFailure = (run: string) => failed.get(run) ?? null
 
-/* The sign-ins saved this sitting, and the count at which each stopped run was last asked again. */
+/* The sign-ins saved this sitting, and for each stopped run: their count at its last ask, and the save that the
+ * server named then (`signed_in_at`). The server names one made before a reload, or outside this page. */
 let saves = 0
 const askedAtSave = new Map<string, number>()
+const askedOver = new Map<string, number>()
 
 /** A sign-in was saved: the runs it stopped are asked again when a screen next reads them. */
 export function askStoppedMatchesAgain(): void {
   saves += 1
 }
 
-const stoppedBeforeSave = (row: RunSummary): boolean =>
-  row.match_problem != null && needsSignIn(row.match_problem.code) && (askedAtSave.get(row.run) ?? 0) < saves
+const stoppedBeforeSave = (row: RunSummary): boolean => {
+  const problem = row.match_problem
+  if (problem == null || !needsSignIn(problem.code)) return false
+  return (askedAtSave.get(row.run) ?? 0) < saves || (problem.signed_in_at !== undefined && askedOver.get(row.run) !== problem.signed_in_at)
+}
 
-const CUT_OFF = { code: 'cut_off', message: 'The match stopped before it finished.' }
+/** The problem that still stands on a run. One that a later sign-in answers is asked again, so it is not said. */
+export const standingProblem = (row: Pick<RunSummary, 'match_problem'>) =>
+  row.match_problem?.signed_in_at === undefined ? (row.match_problem ?? null) : null
+
+const CUT_OFF ={ code: 'cut_off', message: 'The match stopped before it finished.' }
 
 /* THE MATCHES THIS SITTING HAS OUT, whichever screen asked, so a screen that mounts meanwhile still waits for them. */
 let out = 0
@@ -184,6 +194,7 @@ export async function matchWaiting(runs: readonly RunSummary[], onAnswer?: () =>
   for (const row of waiting) {
     asked.add(row.run)
     askedAtSave.set(row.run, saves)
+    if (row.match_problem?.signed_in_at !== undefined) askedOver.set(row.run, row.match_problem.signed_in_at)
     asks.set(row.run, (asks.get(row.run) ?? 0) + 1)
   }
   await whileMatching(() => ask(waiting, onAnswer))

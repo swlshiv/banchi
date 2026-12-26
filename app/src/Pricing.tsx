@@ -3921,13 +3921,8 @@ export function Pricing() {
         stopped={pressTrouble.step === 'send' ? 'nothing was sent' : 'nothing was written'}
         code={pressTrouble.code}
         detail={pressTrouble.message}
-        beside={
-          pushable.length === 0 ? undefined : (
-            <Button size="sm" icon="refresh" busy={push !== 'idle'} disabled={push !== 'idle' || tableLanding} onClick={() => startPress(pressTrouble.press)}>
-              Try Again
-            </Button>
-          )
-        }
+        /* No Try Again before a save: the send press stands under this, and a second press in the notice would
+           squeeze the sentence past the lines its slot holds (`.pricing-says-slot`), so the send press would move. */
         again={
           pushable.length === 0 ? undefined : (
             <Button size="sm" icon="refresh" busy={push !== 'idle'} disabled={push !== 'idle' || tableLanding} onClick={() => startPress(pressTrouble.press)}>

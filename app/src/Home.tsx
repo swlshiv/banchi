@@ -33,7 +33,7 @@ import { Button, cropStyle, cropZoom, FailureNotice, Icon, Kbd, Loading, Page, S
 import { boxTitle } from './kit/data'
 import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
 import { missingCopies, openCopiesOwed } from './orderBuyers'
-import { isUnreadNote, pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
+import { isUnreadNote, behindWay, pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
 import { photographed, ribbon, sittings, type Ribbon } from './storeHistory'
 import { StagePill, stageOf, whenLabel } from './RunsStage'
 import { placeWordsOf } from './position'
@@ -306,11 +306,18 @@ function StandingLine({ standing: say, busy, onRetry }: { readonly standing: Sta
   const behind =
     say.behind.length === 0 && say.problem === null ? null : (
       <p className="home-standing-behind" ref={(el) => titled(el)}>
-        {say.behind.map((label, i) => (
-          <span key={i} className="home-standing-behind-lab" data-unread={isUnreadNote(label) ? 'true' : undefined}>
-            {label}
-          </span>
-        ))}
+        {say.behind.map((label, i) => {
+          const way = behindWay(label)
+          return way === null ? (
+            <span key={i} className="home-standing-behind-lab" data-unread={isUnreadNote(label) ? 'true' : undefined}>
+              {label}
+            </span>
+          ) : (
+            <a key={i} className="home-standing-behind-lab" href={way}>
+              {label}
+            </a>
+          )
+        })}
       </p>
     )
   /* A row that cannot be pressed is PROSE, not a control: it drops the surface, the ring and

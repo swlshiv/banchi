@@ -183,10 +183,11 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
         try {
           const answer = await saveSession(source, profile?.folder)
           /* WHAT THE MISSING SIGN-IN STOPPED IS TRIED AGAIN ONCE ONE IS SAVED: a stopped match is asked once more,
-             Home stops naming the old check, and the screens read again. */
+             Home stops naming the old check, and the screens read again. A shadowed save changes nothing in use, so
+             the old check still stands. */
           askStoppedMatchesAgain()
           const order = noteSaved(answer)
-          checkAnsweredBySignIn(order)
+          if (!answer.shadowed) checkAnsweredBySignIn(order)
           setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
           setPhase({ kind: 'done', answer })
           savedToast(answer, () => void undo(order))
