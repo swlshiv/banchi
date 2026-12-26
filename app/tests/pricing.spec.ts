@@ -14556,6 +14556,68 @@ test('a card left out of a press keeps the 2 typed on it until a press sends 2',
   }
 })
 
+/* A CARD OUTSIDE THE PRESS KEEPS ITS NUMBER. A press of one batch carries no card of another, and a live card of that other
+   batch is then a row of the live listings alone. */
+test('a press of one batch keeps the numbers typed on the cards of another, a 0 on a live card too', async ({ page }) => {
+  const [first, second] = ['2026-08-31-box3-01', '2026-09-01-box4-01'] as const
+  const row = (run: string, id: string, name: string, over: Partial<PricingSku> = {}) => ({
+    ...sku({ sku: id, name, ...over }),
+    in: [{ run, add_to_quantity: 3 }],
+    claimed_add: 3,
+    over_cap: false,
+  })
+  const [zero, two, other] = [row(first, '8608459', 'Dunsparce', liveAt('12.41', 2)), row(first, '8608458', 'Paras'), row(second, '8608859', 'Articuno')]
+  const both = [
+    { run: first, box: 3, box_name: 'RB Epics', skus: 2 },
+    { run: second, box: 4, box_name: 'WB1 R2', skus: 1 },
+  ]
+  const worklist = { runs: both, skus: [zero, two, other] }
+  const wire = await open(page, { noRun: true, worklist, live: [listing('8608459', 'Dunsparce', 'at_rule', '12.41', '12.41')] })
+  const reread = () => page.waitForResponse(/\/pipeline\/pricing(\?|$)/)
+  await page.getByLabel(ZERO_QTY('Dunsparce')).fill('0')
+  await page.getByLabel(ZERO_QTY('Paras')).fill('2')
+
+  /* The second batch alone: the server answers it, its rows, and every live listing. */
+  Object.assign(worklist, { runs: both.slice(1), skus: [other] })
+  let read = reread()
+  await page.locator('.pricing-tools').getByRole('button', { name: 'All', exact: true }).click()
+  await page.locator('.pricing-run', { hasText: 'WB1 R2' }).click()
+  await (await read).finished()
+  await page.keyboard.press('Escape')
+  await expect(page.getByLabel(ZERO_QTY('Paras')), 'precondition: the first batch is not on the list').toHaveCount(0)
+  read = reread()
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  expect((sendPosts(wire)[0]?.body as { runs?: string[] }).runs, 'control: the press names the picked batch alone').toEqual([second])
+
+  Object.assign(worklist, { runs: both, skus: [zero, two, other] })
+  read = reread()
+  await page.locator('.pricing-tools').getByRole('button', { name: '1 picked', exact: true }).click()
+  await page.getByRole('button', { name: 'Show everything unsent' }).click()
+  await (await read).finished()
+  await expect.soft(page.getByLabel(ZERO_QTY('Dunsparce')), 'the 0 on the live card stays').toHaveValue('0')
+  await expect.soft(page.getByLabel(ZERO_QTY('Paras')), 'the 2 no press carried stays').toHaveValue('2')
+})
+
+/* THE SCREEN HOLDS A CARD THAT WAITS FOR A TICK AT 0, whatever is typed on it, so no send has used the typed number. */
+test('a 2 typed on a card that waits for a tick stays through a press that goes without it', async ({ page }) => {
+  const wire = await open(page, {
+    skus: [inGroup(sku({ sku: '8608859', name: 'Articuno' }), 'at_rule'), inGroup(sku({ sku: '8608459', name: 'Dunsparce' }), 'needs_you')],
+  })
+  const [goes, waits] = [page.getByLabel(ZERO_QTY('Articuno')), page.getByLabel(ZERO_QTY('Dunsparce'))]
+  await goes.fill('1')
+  await waits.fill('2')
+  const read = page.waitForResponse(/\/pipeline\/pricing(\?|$)/)
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  await twoFrames(page)
+  expect(sentBody(wire).quantities, 'precondition: the waiting card goes at 0').toEqual({ '8608859': 1, '8608459': 0 })
+  await expect(goes, 'control: the number that went is spent').toHaveValue('')
+  await expect(waits, 'the number that did not go stays').toHaveValue('2')
+})
+
 /* A PRESS THAT SPENDS A TYPED PRICE DRAWS ITS BOX ANEW. A download writes the file and leaves the listing as it was. */
 test('after a download, a listing price box shows the price the next send would use', async ({ page }) => {
   const wire = await open(page, { live: ONE_LIST_LIVE })
