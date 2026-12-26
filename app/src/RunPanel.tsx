@@ -29,6 +29,7 @@ import { FileButton } from './RunsDrop'
 import { LogWell } from './RunsLog'
 import {
   COMMANDS,
+  cardsRead,
   cardsSent,
   StageBar,
   StagePill,
@@ -368,12 +369,6 @@ function openSaid(detail: RunDetail): string | null {
   /* A batch of an open run can be uncollected with every card answered. */
   if (read > 0 && out === 0 && unsent === 0) return `${counted}, a batch not collected`
   return counted || null
-}
-
-/** The cards this run read: those with an answer in it, whatever the last match did with them, so a card whose
- *  answer a changed game sets aside still counts. The match's own count where the run keeps no answers. */
-function cardsRead(detail: RunDetail): number | undefined {
-  return detail.answered == null ? detail.counts.cards_in : detail.answered - (detail.no_answer?.length ?? 0)
 }
 
 /** The finished Identify step's one line. It stands beside the run's cost, so a card answered before

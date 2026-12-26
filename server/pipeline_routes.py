@@ -1073,7 +1073,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             captured[box] = {(cid, place) for place, _run, cid, state, *_rest in rows if cid and state == master.CAPTURED}
             held[box] = {
                 cid for _place, _run, cid, state, sku, reason in rows
-                if cid and state not in master.TERMINAL_STATES and reason is not None and _review_holds(sku, reason)
+                if cid and master.state_is_on_hand(state) and reason is not None and _review_holds(sku, reason)
             }
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
         return {}
@@ -2757,19 +2757,27 @@ def _read_pricing(table: Path) -> dict:
     return out
 
 
-# HOW MANY CARDS EACH RUN ANSWERED, counted once per version of its `identifications.json`: the file can be
-# megabytes and the run list is polled. Only the number is held.
+def _unanswered(cards: dict) -> FrozenSet[str]:
+    """The places of a run's records that hold no answer."""
+    return frozenset(key for key, record in cards.items() if not record.get("identification"))
+
+
+# HOW MANY CARDS EACH RUN ANSWERED, AND WHICH OF THEM HOLD NO ANSWER, read once per version of its
+# `identifications.json`: the file can be megabytes and the run list is polled.
 _ANSWERED_COUNTS = files.FileMemo()
 
 
-def _answered_count(directory: Path) -> Optional[int]:
-    """How many cards `--run <name>` selects from this run's own answers (`Run.answered_keys`), a card that
-    failed before the join included. None where the run has no answers file it can read."""
+def _answered_count(directory: Path) -> Optional[Tuple[int, Tuple[str, ...]]]:
+    """`(answered, unanswered)`: how many cards `--run <name>` selects from this run's own answers
+    (`Run.answered_keys`), a card that failed before the join included, and the places of those saved with no
+    answer. None where the run has no answers file it can read."""
+
+    def read(path: Path) -> Tuple[int, Tuple[str, ...]]:
+        cards = json.loads(path.read_text("utf-8")).get("cards") or {}
+        return len(cards), tuple(sorted(_unanswered(cards), key=claims.by_position))
+
     try:
-        return _ANSWERED_COUNTS.get(
-            directory / run_files.IDENTIFICATIONS,
-            lambda path: len(json.loads(path.read_text("utf-8")).get("cards") or {}),
-        )
+        return _ANSWERED_COUNTS.get(directory / run_files.IDENTIFICATIONS, read)
     except (OSError, ValueError, AttributeError, TypeError):
         return None
 
@@ -2787,7 +2795,7 @@ def _saved_keys(directory: Path) -> Optional[Tuple[FrozenSet[str], FrozenSet[str
         cards = json.loads(path.read_text("utf-8")).get("cards") or {}
         return (
             frozenset(key for key, record in cards.items() if record.get("cached")),
-            frozenset(key for key, record in cards.items() if not record.get("identification")),
+            _unanswered(cards),
         )
 
     try:
@@ -3115,6 +3123,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
                 key=claims.by_position,
             )
     unsent_press = run_files.unsent_press(directory, manifest)
+    answers = _answered_count(directory)
     return {
         "run": directory.name,
         "path": str(directory),
@@ -3198,7 +3207,9 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         ),
         # THE RUN PICKER'S COUNT: what picking this run selects. `counts.cards_in` leaves out a card that
         # failed before the join, and `photographed` a card answered from the store.
-        "answered": _answered_count(directory),
+        "answered": None if answers is None else answers[0],
+        # The places of those saved with no answer: a screen takes them off `answered` to say what was read.
+        "no_answer": [] if answers is None else list(answers[1]),
         # A RUN WITH NO ANSWERS IS ONE OF TWO, and the picker says which: a run that sent nothing, whose
         # recorded cards are counted here and taken by picking it, or a read whose answers are not in,
         # which picking it refuses.
@@ -11314,26 +11325,32 @@ def do_pressed_step(name: str, step: str, payload: dict) -> dict:
 def _next_send_word(row: dict, answer: Optional["corpus.Answer"], ticked: bool) -> str:
     """What a send does with one worklist row's new copies: `matched` (it takes them), `kept_off`, `unpriced`,
     or `listed` where it has none to add. The same rule as the screen's counts (`app/src/standing.ts`
-    `sendCounts`): an answer on the `unknown` channel counts only on a row with no market price, and a new
-    copy under Needs You waits for a typed price or a tick."""
+    `corpusAnswer`, `rowShare` and `sendCounts`): an answer on the `unknown` channel counts only on a row with no
+    market price, only a typed price is a price (a blank answer is none), a tick prices a row the rule cannot but
+    never one with no market price, and a new copy under Needs You waits for a typed price or a tick."""
     if answer is not None and answer.channel == "unknown" and row.get("bucket") != "no_market_data":
         answer = None
     if answer is not None and answer.is_hold:
         return "kept_off"
     if not row.get("add_to_quantity"):
         return "listed"
-    if answer is None and not ticked:
-        ruleless = row.get("bucket") == "listable" and row.get("rule_price") is None
-        if ruleless or row.get("bucket") == "no_market_data" or row.get("group") == "needs_you":
-            return "unpriced"
+    if answer is not None and isinstance(answer.value, str):
+        return "matched"
+    if row.get("bucket") == "no_market_data":
+        return "unpriced"
+    ruleless = row.get("bucket") == "listable" and row.get("rule_price") is None
+    needs_you = (row.get("group") or "needs_you") == "needs_you"
+    if not ticked and (ruleless or needs_you):
+        return "unpriced"
     return "matched"
 
 
 def _next_send_of(name: str, keys: List[str]) -> Dict[str, List[str]]:
     """Which of these cards, just joined in run `name`, the next send takes (`matched`), which have a product
-    it leaves (`kept_off`, `unpriced`) and which have one that nothing more is known of (`listed`). A card in
-    none of them waits in Review. It reads the worklist the screen's counts are drawn from."""
-    said: Dict[str, List[str]] = {"matched": [], "kept_off": [], "unpriced": [], "listed": []}
+    it leaves (`kept_off`, `unpriced`), which have one that nothing more is known of (`listed`), and which have
+    one whose read does not match it (`held`): a send leaves that one out and only then asks about it in Review.
+    A card in none of them waits in Review now. It reads the worklist the screen's counts are drawn from."""
+    said: Dict[str, List[str]] = {"matched": [], "kept_off": [], "unpriced": [], "listed": [], "held": []}
     snapshot = Store().read()
     rows: Dict[str, dict] = {}
     ticked: Set[str] = set()
@@ -11353,7 +11370,9 @@ def _next_send_of(name: str, keys: List[str]) -> Dict[str, List[str]]:
         row = rows.get(card.sku)
         if row is None:
             said["listed"].append(key)
-        elif not join.read_holds_back(card, True, partial(closed, key), row.get("row") or {}):
+        elif join.read_holds_back(card, True, partial(closed, key), row.get("row") or {}):
+            said["held"].append(key)
+        else:
             said[_next_send_word(row, answers.get(card.sku), card.sku in ticked)].append(key)
     return said
 

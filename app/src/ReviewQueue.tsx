@@ -730,6 +730,12 @@ function rowsOf(snapshot: QueueSnapshot): Row[] {
   return [...open(snapshot.review, 'review'), ...open(snapshot.parked, 'parked')]
 }
 
+/** The card a link asks for, `#/review?position=7/2`: a notice that names a card lands on it. Null where the
+ *  link names none. */
+function placeInHash(): string | null {
+  return new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('position')
+}
+
 /** One row per POSITION, review before parked — the row the answer route validates against. */
 function oneCardPerPosition(rows: Row[]): Row[] {
   const at = new Map<string, number>()
@@ -883,6 +889,7 @@ export function ReviewQueue() {
   const [reloads, setReloads] = useState(0)
   const [deferred, setDeferred] = useState<readonly string[]>([])
   const [reasonFilter, setReasonFilter] = useState<string | null>(null)
+  const [linked] = useState(placeInHash)
   const [grouping, setGrouping] = useState(false)
   const [closing, setClosing] = useState(false)
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
@@ -1112,7 +1119,10 @@ export function ReviewQueue() {
     if (rows === null) return { everyone: [] as Row[], worklist: [] as Row[], allSkipped: false }
     const cards = oneCardPerPosition(rows)
     const skipped = new Set(deferred)
-    const held = cards.filter((row) => !skipped.has(row.key))
+    /* The card a link asked for stands first until it is answered or skipped. */
+    const held = cards
+      .filter((row) => !skipped.has(row.key))
+      .sort((a, b) => Number(b.entry.position === linked) - Number(a.entry.position === linked))
     const byKey = new Map(cards.map((row) => [row.key, row]))
     const pushed = deferred.flatMap((key) => {
       const row = byKey.get(key)
@@ -1123,7 +1133,7 @@ export function ReviewQueue() {
     const heldIn = held.filter(match)
     const pushedIn = pushed.filter(match)
     return { everyone, worklist: [...heldIn, ...pushedIn], allSkipped: heldIn.length === 0 && pushedIn.length > 0 }
-  }, [rows, deferred, reasonFilter])
+  }, [rows, deferred, reasonFilter, linked])
 
   const current = worklist[0] ?? null
 

@@ -33,7 +33,7 @@ import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
 import { missingCopies, openCopiesOwed } from './orderBuyers'
 import { isUnreadNote, pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
 import { photographed, ribbon, sittings, type Ribbon } from './storeHistory'
-import { StagePill, stageOf, whenLabel } from './RunsStage'
+import { cardsRead, StagePill, stageOf, whenLabel } from './RunsStage'
 import { placeWordsOf } from './position'
 import { runPlaceLabel } from './runScope'
 import { hubState } from './OrdersHubStore'
@@ -543,10 +543,11 @@ function Ribbon({ plot, live }: { readonly plot: Ribbon; readonly live: boolean 
   )
 }
 
-/** The cards a run holds, as the wire says: the join's count, else the selection that ran (`scope.cards`, null for a whole box). Null where the
- *  run has neither (a whole box not yet joined), so the row says nothing rather than a guess. */
+/** The cards a run holds, as the wire says: of a joined run the figure its own page says (`cardsRead`), else the
+ *  selection that ran (`scope.cards`, null for a whole box). Null where the run has neither (a whole box not yet
+ *  joined), so the row says nothing rather than a guess. */
 function runCards(run: RunSummary): number | null {
-  const n = run.counts.cards_in ?? run.scope?.cards ?? run.photographed
+  const n = (run.counts.cards_in === undefined ? undefined : cardsRead(run)) ?? run.scope?.cards ?? run.photographed
   return typeof n === 'number' ? n : null
 }
 
@@ -1117,7 +1118,7 @@ export function Home() {
                         ))}
                       </span>
                       {/* DATE, CLOCK TIME AND THE CARDS READ, AND NOTHING ELSE (R3, D196). The number is
-                          the join's `cards_in`; a run not yet joined shows no number. */}
+                          `runCards`: the run page's own count for a joined run. */}
                       <span className="home-run-meta">
                         {/* The spaces keep the three facts apart for a reader that skips the CSS seam. */}
                         <span>{absoluteDate(run.created_at ?? run.updated_at)}</span>{' '}

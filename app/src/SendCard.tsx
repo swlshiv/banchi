@@ -309,7 +309,10 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
  *  down is finished on the batch itself.
  *
  *  A send of several batches goes on without such a card (`sentWithout`), so its receipt offers the same press for
- *  each batch and says only that the cards were not sent. */
+ *  each batch and says only that the cards were not sent. A batch is named by its date, and by its time too
+ *  (`timed`) where another listed batch has the same date.
+ *
+ *  Open Review opens on the first named card that waits there (`app/src/ReviewQueue.tsx` `placeInHash`). */
 function JoinFirst({
   join,
   code,
@@ -317,6 +320,7 @@ function JoinFirst({
   busy,
   onJoined,
   sentWithout = false,
+  timed = false,
 }: {
   readonly join: JoinOwed
   readonly code?: string
@@ -324,12 +328,13 @@ function JoinFirst({
   readonly busy: boolean
   readonly onJoined: () => void
   readonly sentWithout?: boolean
+  readonly timed?: boolean
 }) {
   const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
   /* What the last join said. It takes the send refusal's place behind the disclosure. */
   const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string }>({})
   /* What the next send does with each named card, off the last join's answer. Null where it did not say. */
-  const [next, setNext] = useState<Pick<RunStepResult, 'matched' | 'kept_off' | 'unpriced' | 'listed'> | null>(null)
+  const [next, setNext] = useState<Pick<RunStepResult, 'matched' | 'kept_off' | 'unpriced' | 'listed' | 'held'> | null>(null)
   const press = async () => {
     setState('joining')
     try {
@@ -347,7 +352,10 @@ function JoinFirst({
   }
   const cards = `${join.places.join('; ')}${join.more > 0 ? `; and ${join.more} more` : ''}`
   /* The date, not "2 hours ago": the sentences put "again" after it. */
-  const batch = join.created_at === null ? 'the batch' : `the batch from ${absoluteDate(join.created_at)}`
+  const batch =
+    join.created_at === null
+      ? 'the batch'
+      : `the batch from ${absoluteDate(join.created_at)}${timed ? ` at ${clockTime(join.created_at)}` : ''}`
   const several = join.places.length + join.more > 1
   const them = several ? 'them' : 'it'
   const waits = `${cards} ${several ? 'wait' : 'waits'} in Review. Answer ${them} there, or join ${batch} again`
@@ -356,13 +364,21 @@ function JoinFirst({
   const keys = next === null ? [] : (join.keys ?? [])
   const among = (some: readonly string[] | undefined) => keys.filter((key) => some?.includes(key))
   /* A card in none of the answer's lists waits in Review. */
-  const left = keys.filter((key) => ![next?.matched, next?.kept_off, next?.unpriced, next?.listed].some((some) => some?.includes(key)))
+  const left = keys.filter(
+    (key) => ![next?.matched, next?.kept_off, next?.unpriced, next?.listed, next?.held].some((some) => some?.includes(key)),
+  )
   const groups: readonly (readonly [readonly string[], string, string])[] = (
     [
       [among(next?.matched), 'has a listing now and goes in the next send', 'have a listing now and go in the next send'],
       [among(next?.kept_off), 'has a listing, and you keep it off TCGplayer', 'have a listing, and you keep them off TCGplayer'],
       [among(next?.unpriced), 'has a listing now and waits for a price', 'have a listing now and wait for a price'],
       [among(next?.listed), 'has a listing now', 'have a listing now'],
+      /* A listed card held for its read has no question in Review until a send leaves it out. */
+      [
+        among(next?.held),
+        'has a listing, but the name read from its photo does not match it, so a send leaves it out and puts it in Review',
+        'have listings, but the names read from their photos do not match them, so a send leaves them out and puts them in Review',
+      ],
       [left, 'waits in Review, and a send leaves it out', 'wait in Review, and a send leaves them out'],
     ] as const
   ).filter(([some]) => some.length > 0)
@@ -401,6 +417,8 @@ function JoinFirst({
           ? `Banchi got no answer to the join of ${batch}. Press Join Again for ${cards}.`
           : offer
   const shown = state === 'offer' || state === 'joining' ? { code, detail } : state === 'joined' ? {} : said
+  /* The card the notice says waits in Review. Where the answer named none, the first card asked about. */
+  const asked = keys.length > 0 ? left[0] : join.keys?.[0]
   return (
     <Notice
       tone={state === 'joined' ? 'ok' : 'warn'}
@@ -421,7 +439,7 @@ function JoinFirst({
         state === 'joined' ? (
           /* No press where every named card got a listing: none of them is in Review. */
           keys.length > 0 && left.length === 0 ? undefined : (
-            <a className="bn-btn bn-btn-sm" href="#/review">
+            <a className="bn-btn bn-btn-sm" href={asked === undefined ? '#/review' : `#/review?position=${encodeURIComponent(asked)}`}>
               Open Review
             </a>
           )
@@ -769,11 +787,19 @@ function NotSent({
   readonly busy: boolean
   readonly onJoined: () => void
 }) {
+  const days = batches.map((join) => absoluteDate(join.created_at))
   return (
     <>
       {gone.length === 0 ? null : <Notice tone="info" compact className="send-not-sent" title={goneSentence(gone)} />}
-      {batches.map((join) => (
-        <JoinFirst key={join.run} join={join} busy={busy} onJoined={onJoined} sentWithout />
+      {batches.map((join, at) => (
+        <JoinFirst
+          key={join.run}
+          join={join}
+          busy={busy}
+          onJoined={onJoined}
+          sentWithout
+          timed={days.indexOf(days[at] ?? '') !== days.lastIndexOf(days[at] ?? '')}
+        />
       ))}
       {unjoined.length === 0 || batches.length > 0 ? null : (
         <Notice

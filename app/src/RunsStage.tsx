@@ -61,6 +61,12 @@ export function openCounts(row: RunSummary): { read: number; out: number; unsent
   }
 }
 
+/** The cards a run read: those with an answer in it, whatever the last match did with them, so a card whose
+ *  answer a changed game sets aside still counts. The match's own count where the run keeps no answers. */
+export function cardsRead(row: RunSummary): number | undefined {
+  return row.answered == null ? row.counts.cards_in : row.answered - (row.no_answer?.length ?? 0)
+}
+
 /** How many of a run's cards were really sent to be paid for: the cards its batches hold. Where the run
  *  did not record that, the cards it was over, less the ones never sent and the ones whose send got no
  *  reply. Null where it recorded neither. */
@@ -125,14 +131,15 @@ export function stageOf(row: RunSummary): Stage {
       return { label: 'Matching…', tone: 'accent', filled: 1, live: false, step: 1 }
     case 'emit': {
       /* `in_review` IS WHAT WAITS NOW. A row of the list carries no such count, so it says what its last match
-         did, which stays true. Opening the row swaps the words, and the pill holds the wider ones. */
+         did, which stays true, in the neutral tone: the cards may all be answered since. Opening the row swaps
+         the words, and the pill holds the wider ones. */
       const sent = row.counts.queued_main ?? 0
       const told = `${sent} sent to Review`
       const review = row.in_review ?? sent
       const holds = sent > 0 ? told : 'Next: Pricing'
       if (review > 0) {
         const label = row.in_review === undefined ? told : `${review} to review`
-        return { label, holds, tone: 'warn', filled: 2, live: false, step: 2 }
+        return { label, holds, tone: row.in_review === undefined ? 'default' : 'warn', filled: 2, live: false, step: 2 }
       }
       /* THE REAL NEXT STEP, NOT A GUESS ABOUT PRICES (UX-006). This row cannot see whether a
          price is owed — that is Pricing's worklist, too heavy for the polled list — so it names

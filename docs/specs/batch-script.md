@@ -199,7 +199,10 @@ whatever it found (`cli/cmd_join.py` `apply_join`). A match closes the question,
 it too. Where no listing matches, the card stays in Review, and a send of that run alone is refused until a join
 records its answer for the card. The refusal names the card and the run, and the Send screen offers Join Again
 there (`app/src/SendCard.tsx` `JoinFirst`). A send of several runs is not refused for it: it leaves the card
-out. A SKU a person chose stays. The SKU of a
+out. The worklist's rows and counts leave out each card that a send will queue: an emptied claim, an answer read
+under another game, a corrected claim that agrees with no listing the match gives it, and a declined newer read
+(`cli/resolve.py` `send_leaves`). A card the send would match to another listing stays counted. A SKU a person
+chose stays. The SKU of a
 copy that may be out at TCGplayer stays too: Correct Answer moves it. A run collected after the game was
 corrected records the game each card was sent as, so the card goes to Review. A run with no card record takes
 an answer only onto a photograph whose digest it saved.

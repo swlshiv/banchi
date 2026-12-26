@@ -3056,6 +3056,8 @@ export type RunSummary = {
   /** Cards this run answered, which picking it as a selection takes, a card that failed before the join
    *  included. Null where the run has no answers file. */
   answered?: number | null
+  /** The places of this run's cards that it saved with no answer. */
+  no_answer?: string[]
   /** Cards of a press that ended with nothing sent, which picking the run takes. Null for every other run,
    *  and for one that sent nothing and recorded no cards (`phase` is `failed`). */
   nothing_sent?: number | null
@@ -3140,8 +3142,6 @@ export type RunDetail = RunSummary & {
   /** Cards of this run it did not send, because their answers were saved before it. Null where the run
    *  cannot say. */
   already_answered?: number | null
-  /** The places of this run's cards that it saved with no answer. */
-  no_answer?: string[]
 }
 
 /** What a run WOULD cost. Free, and creates no run directory at all — `identify --dry-run`
@@ -3514,8 +3514,11 @@ export type RunStepResult = {
   /** Of the same cards, those whose product is kept off TCGplayer, and those whose product waits for a price. */
   kept_off?: string[]
   unpriced?: string[]
-  /** Those with a product of which nothing more is known. A card in none of the four waits in Review. */
+  /** Those with a product of which nothing more is known. */
   listed?: string[]
+  /** Those with a product that their read does not match: a send leaves them out and puts them in Review.
+   *  A card in none of the five waits in Review now. */
+  held?: string[]
 }
 
 /** `POST /pipeline/runs/<name>/rescue` (D145) — a stranded run's cards, re-addressed to where
