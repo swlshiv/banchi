@@ -231,7 +231,7 @@ def check_mutation_run_needs_a_green_baseline(checks: Checks) -> None:
     sys.modules[spec.name] = mod  # NamedTuple reads the module's globals by name
     try:
         spec.loader.exec_module(mod)
-        guard_path = root / "scripts/revert-audit.py"
+        guard_path = root / "scripts/mutate-guards.py"  # names no docs path, so a docs-only change still skips the harness
         anchor = "def main("
         source = guard_path.read_text(encoding="utf-8")
         checks.equal(source.count(anchor), 1, "(scope) the fixture's anchor is in the guard once")
