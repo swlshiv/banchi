@@ -334,6 +334,23 @@ function noCopiesLineOrder(beside = false): OrdersPayload {
   )
 }
 
+/* A card with no copy on hand is titled from the feed's product name, which may carry no card number. The control is the
+ * same name with a number. */
+for (const [how, number] of [['no card number', ''], ['a card number', ' - #005/298']] as const) {
+  test(`the order sheet titles a line with no copy by the card's name, from a product name with ${how}`, async ({ page }) => {
+    const payload = noCopiesLineOrder()
+    const answer = payload.resolution.orders[0]!
+    const gone = answer.lines[0]!
+    const named = { ...gone, line: { ...gone.line, number: null, name: `Riftbound League of Legends Trading Card Game - Origins: Cithria of Cloudfield${number} - Near Mint` } }
+    await open(page, { orders: { ...payload, resolution: { ...payload.resolution, orders: [{ ...answer, lines: [named] }] } } })
+
+    await openManage(page)
+    const title = page.locator('.orders-line-name')
+    await expect(title, 'control: the sheet draws the one line').toHaveCount(1)
+    await expect(title, 'the line is titled by the card\'s name').toHaveText('Cithria of Cloudfield')
+  })
+}
+
 /** The walk beside the gone line: copies of the second card alone. */
 const besideGonePlan = () => threeCopyPlan(3, { sku: SIBLING_SKU, name: 'Sunrise', wanted: 1 })
 
