@@ -370,13 +370,20 @@ function openSaid(detail: RunDetail): string | null {
   return counted || null
 }
 
+/** The cards this run read: those with an answer in it, whatever the last match did with them, so a card whose
+ *  answer a changed game sets aside still counts. The match's own count where the run keeps no answers. */
+function cardsRead(detail: RunDetail): number | undefined {
+  return detail.answered == null ? detail.counts.cards_in : detail.answered - (detail.no_answer?.length ?? 0)
+}
+
 /** The finished Identify step's one line. It stands beside the run's cost, so a card answered before
  *  the run is never counted as one it read: where there are any, the line says what was sent, and
  *  what the free reader matched. */
 function readSaid(detail: RunDetail): string {
   const before = detail.already_answered ?? 0
   if (before === 0) {
-    return detail.counts.cards_in === undefined ? 'Collected' : `${count(detail.counts.cards_in)} cards read`
+    const read = cardsRead(detail)
+    return read === undefined ? 'Collected' : `${count(read)} cards read`
   }
   const matched = freeMatched(detail)
   /* Where no batch count was recorded, the count worked out from the run's list holds the matched cards. */
@@ -1673,7 +1680,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
             {loading ? null : <RetiredCards detail={detail} />}
             {!detail.joined ? null : (
               <div className="runs-figures">
-                <Stat value={count(detail.counts.cards_in)} label="Cards in" />
+                <Stat value={count(cardsRead(detail))} label="Cards in" />
                 <Stat value={count(detail.counts.skus)} label="Products" />
                 <Stat
                   value={
