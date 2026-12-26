@@ -5525,18 +5525,17 @@ test('a stand-down receipt puts what it skipped on its own line, under the short
 /** A line of two copies as this screen read it, one of them pulled already. */
 const PULLED_BEFORE = { ...order().progress[0]!, wanted: 2, recorded: 1, outstanding: 1, copies: ['cap-before'] }
 
-/* `It Isn't Shipping` ON ONE LINE. A line this screen already draws as stood down is no news of another window. */
+/* `It Isn't Shipping` ON ONE LINE. A line this screen draws as stood down offers no such press. */
 const KEPT_LINE = { kept: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU, reason: 'not_shipping' }] }
-for (const { what, closedHere, pulledBefore, skip, says, never } of [
-  { what: 'a line this screen already drew as stood down names no other window', closedHere: true, skip: KEPT_LINE, says: /already stood down as/i, never: /another window/i },
-  { what: 'a line this screen showed as open names the other window', closedHere: false, skip: KEPT_LINE, says: /stood down in another window/i, never: /pulled|stays? sold/i },
-  { what: 'a line another screen marked as sent never says it was pulled', closedHere: false, skip: { filled: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }] }, says: /marked as sent/i, never: /pulled|stays? sold/i },
+for (const { what, pulledBefore, skip, says, never } of [
+  { what: 'a line this screen showed as open names the other window', skip: KEPT_LINE, says: /stood down in another window/i, never: /pulled|stays? sold/i },
+  { what: 'a line another screen marked as sent never says it was pulled', skip: { filled: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }] }, says: /marked as sent/i, never: /pulled|stays? sold/i },
   /* The server lists a line with any pulled copy under `pulled`. The counts say the other screen only sent the rest. */
-  { what: 'a line pulled before this screen read it and then marked as sent never says it was pulled', closedHere: false, pulledBefore: true, skip: { pulled: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU, copies: 1, by_hand: 1 }] }, says: /marked as sent/i, never: /pulled|stays? sold/i },
+  { what: 'a line pulled before this screen read it and then marked as sent never says it was pulled', pulledBefore: true, skip: { pulled: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU, copies: 1, by_hand: 1 }] }, says: /marked as sent/i, never: /pulled|stays? sold/i },
+  { what: 'a line with one card pulled here and one elsewhere says the rest was pulled', pulledBefore: true, skip: { pulled: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU, copies: 2, by_hand: 0 }] }, says: 'The rest of this line was pulled in another window, so it stays sold.', never: /this card was pulled|marked as sent/i },
 ]) {
   test(`It Isn't Shipping on ${what}, with no Undo`, async ({ page }) => {
-    const row = pulledBefore ? PULLED_BEFORE : order().progress[0]!
-    const progress = [closedHere ? { ...row, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' as const } : row]
+    const progress = [pulledBefore ? PULLED_BEFORE : order().progress[0]!]
     const gone = line({ reason: 'no_copies_on_hand', fulfilled: 0, outstanding: 1, on_hand: 0, sold: 3, picks: [] })
     await open(page, { orders: payloadOf([order({ progress })], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [gone] }]) })
     await page.route(/\/orders\/close$/, (route) => route.fulfill(closeAnswer(0, skip)))
@@ -5561,6 +5560,45 @@ test('a whole-order stand-down of a part-pulled line marked as sent elsewhere sa
   await expect(page.locator('.bn-toast', { hasText: 'Nothing to stand down' }), 'only the rest of the order was sent since the read').toContainText(
     'The rest of this order was marked as sent in another window.',
   )
+})
+
+/* THE OTHER WINDOW DID ALL OF THE ORDER only where nothing of it had gone, or been stood down, when this screen read it. */
+const FIRST_LINE = { source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }
+const OTHER_LINE = { ...FIRST_LINE, sku: SIBLING_SKU }
+const OPEN_LINE = order().progress[0]!
+const ONE_PULLED = { ...OPEN_LINE, recorded: 1, outstanding: 0, copies: ['cap-here'] }
+const ONE_SENT = { ...OPEN_LINE, recorded: 1, outstanding: 0, by_hand: 1 }
+const ONE_STOOD = { ...OPEN_LINE, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'not_shipping' as const }
+const gone = { copies: 1, by_hand: 0 }
+const REST_PULLED = 'The rest of this order was pulled in another window. Those cards stay sold.'
+for (const { what, first, skip, says } of [
+  { what: 'every line pulled elsewhere says every copy was', first: OPEN_LINE, skip: { pulled: [{ ...FIRST_LINE, ...gone }, { ...OTHER_LINE, ...gone }] }, says: 'Every copy of this order was pulled in another window. Those cards stay sold.' },
+  { what: 'one line pulled here and one elsewhere says the rest was pulled', first: ONE_PULLED, skip: { pulled: [{ ...OTHER_LINE, ...gone }] }, says: REST_PULLED },
+  { what: 'one line sent here and one pulled elsewhere says the rest was pulled', first: ONE_SENT, skip: { pulled: [{ ...OTHER_LINE, ...gone }] }, says: REST_PULLED },
+  { what: 'one line stood down here and one pulled elsewhere says the rest was pulled', first: ONE_STOOD, skip: { pulled: [{ ...OTHER_LINE, ...gone }] }, says: REST_PULLED },
+  { what: 'one line pulled here and one sent elsewhere says the rest was sent', first: ONE_PULLED, skip: { filled: [{ ...OTHER_LINE, copies: 0, by_hand: 1 }] }, says: 'The rest of this order was marked as sent in another window.' },
+  { what: 'one line pulled here and one stood down elsewhere says the rest was stood down', first: ONE_PULLED, skip: { kept: [{ ...OTHER_LINE, reason: 'not_shipping' }] }, says: 'The rest of this order was already stood down in another window as Cancelled or Refunded. That reason stays.' },
+  { what: 'every line stood down elsewhere says the order was', first: OPEN_LINE, skip: { kept: [{ ...FIRST_LINE, reason: 'not_shipping' }, { ...OTHER_LINE, reason: 'not_shipping' }] }, says: 'This order was already stood down in another window as Cancelled or Refunded. That reason stays.' },
+]) {
+  test(`a whole-order stand-down of ${what}`, async ({ page }) => {
+    const sibling = { ...line().line, sku: SIBLING_SKU, name: 'Sunrise', number: '030' }
+    const two = order({ wanted: 2, lines: [order().lines[0]!, sibling], progress: [first, { ...OPEN_LINE, sku: SIBLING_SKU }] })
+    await open(page, { orders: payloadOf([two], []) })
+    await page.route(/\/orders\/close$/, (route) => route.fulfill(closeAnswer(0, skip)))
+    await openManage(page)
+    await page.locator('.orders-manage-sheet').getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+
+    await expect(page.locator('.bn-toast', { hasText: 'Nothing to stand down' }), 'the press says how much of the order the other window did').toContainText(says)
+  })
+}
+
+test('a whole-order stand-down of a line of two, one pulled here and one elsewhere, says the rest was pulled', async ({ page }) => {
+  await open(page, { orders: payloadOf([order({ wanted: 2, recorded: 1, progress: [PULLED_BEFORE] })], []) })
+  await page.route(/\/orders\/close$/, (route) => route.fulfill(closeAnswer(0, { pulled: [{ ...FIRST_LINE, copies: 2, by_hand: 0 }] })))
+  await openManage(page)
+  await page.locator('.orders-manage-sheet').getByRole('button', { name: 'Stand down this order: already shipped' }).click()
+
+  await expect(page.locator('.bn-toast', { hasText: 'Nothing to stand down' }), 'one copy was pulled on this screen').toContainText(REST_PULLED)
 })
 
 test('a backlog stand-down of a part-pulled order marked as sent elsewhere says sent, not only pulled', async ({ page }) => {

@@ -5226,7 +5226,7 @@ function PricingRow({
               inputMode="numeric"
               placeholder={String(sku.add_to_quantity)}
               aria-label={`How many of the ${sku.copies} copies of ${sku.name} go in this file`}
-              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It counts for one send or download.${liveOf(sku).copies > 0 ? " A 0 stays until this card's price is sent." : ''}`}
+              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It counts for one send or download.${liveOf(sku).copies > 0 ? ' A 0 can stay after it. Clear it to send copies again.' : ''}`}
               value={asked}
               onChange={(event) => {
                 const text = event.currentTarget.value
