@@ -105,7 +105,7 @@ Fulfiller's. The shell has these parts:
   **Twelve keys are stored on the device**, each a fact about this machine or about what the person at it holds, never where a card is. `app/src/useCamera.ts`
   holds `banchi.capture.deviceId` and `banchi.capture.rotation`. `app/src/deviceMemory.ts` holds `banchi.theme` (a `THEMES` id: light, dark, abyssal-bloom or carnival-midway),
   `banchi.rail`, `banchi.orders.fetch-filter`, `banchi.inventory.hide-sold`, `banchi.box-recency`,
-  `banchi.capture.setup` (six values as one document, D142, the setup outlives the browser), `banchi.fulfiller.hand` (the card the Fulfiller pulled and has not marked sold, no buyer name, D27), `banchi.capture.sections` (kept until the sitting
+  `banchi.capture.setup` (six values as one document, D142, the setup outlives the browser), `banchi.fulfiller.hand` (the card the Fulfiller pulled and has not marked sold, no buyer name, D27 (session state is device-local)), `banchi.capture.sections` (kept until the sitting
   ends, D164, the undo stack is the sitting) and `banchi.shipping.saved-orders` (the order numbers in the shipping files saved here, each kept 30 days). `app/src/Orders.tsx` holds
   `banchi.orders.last-check`.
   `app/eslint.config.js` bans `localStorage` outside `useCamera.ts` and `deviceMemory.ts`.

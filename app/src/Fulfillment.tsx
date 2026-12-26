@@ -2333,19 +2333,29 @@ export function Fulfillment() {
   })
 
   /* A reload opens the page at the top. The copy in his hand on the list or in a search is brought to him once, unless
-     he has moved first. */
+     he has moved first. Where neither draws it (no order asks for it now, it is past the cards first shown, or the
+     search is for another card), its own page opens, moved or not: otherwise nothing says he holds it, and the next
+     Pull would take its place unseen. */
   const toHand = useRef(onReturn !== null && onReturn.chosen === null ? onReturn.card.key : null)
+  const movedFirst = useRef(false)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs after every render until what a return draws is on screen; the ref then ends it
   useEffect(() => {
     const key = toHand.current
     if (key === null) return
-    if (pulledKey !== key || window.scrollY !== 0) {
+    if (window.scrollY !== 0) movedFirst.current = true
+    if (pulledKey !== key) {
       toHand.current = null
       return
     }
     if ((orders === null && !ordersFailed) || cards === null || loading) return
-    const cell = document.querySelector(`[data-cell="${key}"]`)
-    if (cell === null) return
     toHand.current = null
+    const cell = document.querySelector(`[data-cell="${key}"]`)
+    if (cell === null) {
+      setChosenKey(key)
+      setLateKey(orders === null ? key : null)
+      return
+    }
+    if (movedFirst.current) return
     /* A cell on screen can still hold its button under the receipt sheet or the stale notice. */
     const button = cell.querySelector('.ff-step2 button, .ff-sale-wait button')
     const covered = button !== null && !clearToRead(button.getBoundingClientRect())
