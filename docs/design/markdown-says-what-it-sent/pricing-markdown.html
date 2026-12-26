@@ -4637,7 +4637,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       today: function () { return shell(readBar({ n: 0, says: 'These prices went live at 2:25 PM. Your next price starts a new read.' })) },
       newText: 'The press\u2019s line again, and the reason on the card\u2019s row. The list holds the full words.', newTags: ['result line', 'reason on the row'],
       rest: function () { return shell(readBar({ n: 0, says: 'These prices went live at 2:25 PM. Your next price starts a new read.' })) },
-      now: function () { return shell(readBar({ n: 0, title: 'TCGplayer took 1 price. 2 cards were left out.', fold: KEPT_TWO, mark: 'new' }), { list: { values: { 1: '6.80' }, stayed: { 1: 'priced after this read', 2: 'under the ' + money('$0.49') + ' floor' } } }) } },
+      now: function () { return shell(readBar({ n: 0, title: 'TCGplayer took 1 price. 2 cards were left out.', fold: KEPT_TWO, mark: 'new' }), { list: { values: { 1: '6.80' }, stayed: { 1: 'priced after this read', 2: 'under ' + money('$0.49') + ' floor' } } }) } },
 
     { g: '2 The later check', id: 'check-live', tab: 'All live', head: 'Send card: the later check found every price change live',
       why: 'A price change sent without a clear answer is checked after the wait. The result takes its own row under the presses.',

@@ -39,15 +39,17 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    screen's own fold (`app/src/SendCard.tsx` `SuggestionNotes`, `.send-moves`). The list floats.
    Gain: nothing moves, and the pattern is known. Loss: with several cards the names are one press
    away. A result's list opens under the whole bar, so it covers none of the bar's presses. Pick:
-   closed. A name over 32 characters is cut in the line, and its result folds. A shorter name is
-   never cut.
+   closed. A name over 32 characters may be cut in the line. A result with one card folds only where
+   its name is cut on the screen. A shorter name is never cut.
 4. **Owner words for each reason.** Never `pipeline/reprice.py` `EDIT_SENTENCE` or a server code.
    A card's row holds two lines 112px wide, so a longer reason has row words of its own
    (`app/src/markdownResult.tsx` `why`), with no figure but the floor's: the price field beside it
-   shows one. The list and the line keep the full words. A row draws only what the server keeps after
-   a reload: the prices the file refused (`pipeline/reprice.py`) and the ones the send left out
-   (`pipeline/sendguard.py`). A moved price stops the whole press, and a cleared price is the
-   screen's own word for one press, so neither has row words.
+   shows one. The list and the line keep the full words. A row draws what a send left behind, which
+   the server keeps over a reload: the prices the file refused (`pipeline/reprice.py`) and the ones
+   the send left out (`pipeline/sendguard.py`). On a read not yet sent, a row also says why the next
+   press leaves it out for its price: an old, lower price, under the floor, or not a price
+   (`app/src/Pricing.tsx` `staysOut`). A moved price stops the whole press, and a cleared price
+   leaves no price on the row, so neither has row words.
 
    | Code | Words in the list | Words on the row, where they differ |
    |---|---|---|
@@ -78,6 +80,13 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    next step there is a new read. Where the saved prices changed under the press, a
    card priced after the read that the next press carries says "priced after this read, now goes at
    $6.01" (`file-moved`).
+
+   **The list is every card of the read whose saved answer changed under a press**, a card of that
+   press or not, and it is kept until another read. Each card says that it goes and at what price, or
+   why not: an old, lower price, its price cleared, kept off, under the floor, or already at this
+   price. A price typed on a card takes it off the list. **The Send button counts what the next
+   press carries** (`staysOut`): a price the server refused is left out until the price or the floor
+   changes.
 6. **"Took fewer" names no card yet.** TCGplayer answers with a count and free-text messages
    (`server/tcg_import.py` `push_to_staged`). The line says "TCGplayer took 2 of 3 prices. Banchi
    names the rest after 2:40 PM." The toast counts what TCGplayer took. The messages sit behind
@@ -134,7 +143,7 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
     the first sent at 2:25 PM. Check their prices on TCGplayer."
 18. **A reload says what did not go.** Until the check speaks, the read's line repeats the press:
     "TCGplayer took 8 prices. Iono was left out: under the $0.14 floor." The card's row says "Not
-    sent: under the $0.14 floor" where "Down from" stood, on two lines, in the row words of item 4,
+    sent: under $0.14 floor" where "Down from" stood, on two lines, in the row words of item 4,
     until its price changes, it is erased, or a later send takes it. The mockup draws both (`reload`).
 
 ## One order for each shared line
@@ -162,7 +171,8 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
   leaves at Dismiss, or once every card of it is priced again and no Staged upload or unread send
   remains.
 - **The press result needs its own state.** `setApplied(null)` runs when `pushable` changes. Keep the
-  result until the next typed price or a new read.
+  result until the next typed price or a new read. A stopped press's list of changed cards is kept
+  until a new read.
 - **Apply's refusals must come back as data**, per card with a code. `app/src/types.ts`
   `MarkdownAnswer` carries only console text, and `MarkdownPublish` has no `left` list.
 - **`wrote` is true only when this press wrote the file.** No `import.csv` link and no "The file is

@@ -1,7 +1,7 @@
 /* WHAT A PRICE CHANGE ON LIVE LISTINGS SAYS BACK (`docs/design/markdown-says-what-it-sent/`): what a press sent, refused and left out,
  * and what the check after the wait found. Pricing draws both, and the send card draws the check's result. */
 
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, Icon, IconButton, Money, Notice } from './kit'
 import { toast } from './kit/toast'
@@ -21,6 +21,8 @@ export type PriceRow = {
   readonly name: string
   readonly why: string
   readonly kept?: string | null
+  /** The price that did not go, which the word stands on. */
+  readonly price?: string | null
   readonly live?: string | null
   readonly shown?: string | null
 }
@@ -45,14 +47,13 @@ const known = (value: string | null | undefined): value is string => value !== n
 
 const money = (value: string | null | undefined): ReactNode => (known(value) ? <Money value={Number(value)} /> : null)
 
-/** Why one card's price did not go, in the owner's words. Never the server's sentence or code. `inRow` is the price
+/** Why one card's price did not go, or will not, in the owner's words. Never the server's sentence or code. `inRow` is the price
  *  column of a card's row, which holds two short lines. A reason too long for them is said shorter there, with no
  *  figure but the floor: the price field beside it shows one.
  *
- *  A row draws only what the server keeps (`MarkdownTable.stayed`): the prices the file refused
- *  (`pipeline/reprice.py`) and the ones the send left out (`pipeline/sendguard.py`). `live_moved` stops the whole
- *  press before there is anything to keep, and `price_cleared` is this screen's own word for one press, so neither
- *  has row words. */
+ *  A row draws what a send left behind (the prices the file refused, `pipeline/reprice.py`, and the ones the send left
+ *  out, `pipeline/sendguard.py`) and what the next press leaves out for its price (`app/src/Pricing.tsx` `staysOut`).
+ *  `live_moved` stops the whole press and `price_cleared` leaves no price on the row, so neither has row words. */
 export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floor: string | null, inRow = false): ReactNode {
   switch (row.why) {
     case 'not_live':
@@ -89,14 +90,32 @@ export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floo
   }
 }
 
-/** A name this long is cut in a result line, so its result folds and the list holds it whole. */
+/** A name over this long may be cut in a result line. */
 const LONG_NAME = 32
 const longName = (row: { readonly name: string; readonly sku: string }): boolean => (row.name || row.sku).length > LONG_NAME
 
-/** A card's name in a result line. Only a name whose result folds is cut, so every cut name is whole in a list. */
-function CardName({ row }: { readonly row: { readonly name: string; readonly sku: string } }) {
+/** Whether the name a result line draws is cut on the screen: the result then folds, and its list holds the name whole. */
+function useCutName(): readonly [(node: HTMLElement | null) => void, boolean] {
+  const [node, setNode] = useState<HTMLElement | null>(null)
+  const [cut, setCut] = useState(false)
+  useLayoutEffect(() => {
+    if (node === null) {
+      setCut(false)
+      return
+    }
+    const measure = () => setCut(node.scrollWidth > node.clientWidth)
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(node)
+    return () => watch.disconnect()
+  }, [node])
+  return [setNode, cut]
+}
+
+/** A card's name in a result line. Only a long name can be cut, and a cut one folds its result. */
+function CardName({ row, measure }: { readonly row: { readonly name: string; readonly sku: string }; readonly measure: (node: HTMLElement | null) => void }) {
   return (
-    <span className={longName(row) ? 'send-card-name' : undefined} title={row.name || row.sku} data-typed>
+    <span ref={measure} className={longName(row) ? 'send-card-name' : undefined} title={row.name || row.sku} data-typed>
       {row.name || row.sku}
     </span>
   )
@@ -136,7 +155,8 @@ export function PressResultLine({
   const { rows, took, of, wrote, press } = result
   const cards = useCards(rows.length)
   const one = rows.length === 1 ? rows[0] : undefined
-  const folded = rows.length > 1 || rows.some(longName)
+  const [nameRef, cut] = useCutName()
+  const folded = rows.length > 1 || cut
   const sent = took !== null
   const head = result.settled === true
     ? 'The prices in that send are live.'
@@ -157,7 +177,7 @@ export function PressResultLine({
   /* THE PRICE THE NEXT PRESS SENDS FOR A CARD ANOTHER WRITER PRICED UNDER THIS ONE: the saved price it keeps, and only
      where that press carries it at that figure. */
   const goesAt = (row: PriceRow): string | undefined => {
-    if (result.moved !== true || row.why !== 'priced_after' || !known(row.kept)) return undefined
+    if (sent || result.settled === true || row.why !== 'priced_after' || !known(row.kept)) return undefined
     const price = next.find((edit) => edit.sku === row.sku)?.price
     return Number(price) === Number(row.kept) ? price : undefined
   }
@@ -171,7 +191,7 @@ export function PressResultLine({
     rest = (
       <>
         {' '}
-        <CardName row={one} />
+        <CardName row={one} measure={nameRef} />
         {lead}
         {words(one)}.
       </>
@@ -328,12 +348,13 @@ const listedIn = (outcome: MarkdownOutcome): number => outcome.unchanged.length 
  *  then counts them, and the list holds the rest. */
 const crowded = (outcome: JoinedOutcome): boolean => outcome.unchanged.length > 0 && (outcome.unread === true || outcome.staged)
 
-/** Whether the list folds under its press. One changed price is named in the sentence; why a card was left out is in
- *  the list alone, so even one folds. */
-const folds = (outcome: JoinedOutcome): boolean =>
+/** Whether the list folds under its press. One changed price is named in the sentence, so it folds only where its name
+ *  is cut; why a card was left out is in the list alone, so even one folds. */
+const folds = (outcome: JoinedOutcome, cut: boolean): boolean =>
   (outcome.left_rows?.length ?? 0) > 0 ||
   outcome.unchanged.length > 1 ||
-  outcome.unchanged.some((row) => row.later !== undefined || longName(row)) ||
+  outcome.unchanged.some((row) => row.later !== undefined) ||
+  cut ||
   crowded(outcome)
 
 /** When the first of these price changes was sent, as `at 2:25 PM`, or null where no record says. */
@@ -382,7 +403,7 @@ function unchangedCount(rows: readonly CheckRow[], sentAt: SentTimes): string {
   return many ? `${prices} did not change, the first sent ${at}.` : `${prices} sent ${at} did not change.`
 }
 
-function checkWords(outcome: JoinedOutcome, floor: string): ReactNode {
+function checkWords(outcome: JoinedOutcome, floor: string, measure: (node: HTMLElement | null) => void): ReactNode {
   const rows = outcome.unchanged
   const one = rows.length === 1 ? rows[0] : undefined
   const left = outcome.left ?? 0
@@ -399,7 +420,7 @@ function checkWords(outcome: JoinedOutcome, floor: string): ReactNode {
       ) : one !== undefined ? (
         <>
           {one.later === undefined ? sends : null}
-          <CardName row={one} />
+          <CardName row={one} measure={measure} />
           {one.later !== undefined ? (
             <> was left out: {why(one.later, floor)}.</>
           ) : one.live === null ? (
@@ -458,12 +479,13 @@ function CheckList({ outcome, floor, id, open }: { readonly outcome: JoinedOutco
 export function MarkdownCheckEnd({ check, floor }: { readonly check: ReturnType<typeof useMarkdownCheck>; readonly floor: string }) {
   const outcome = check.outcome
   const cards = useCards(outcome === null ? 0 : listedIn(outcome))
+  const [nameRef, cut] = useCutName()
   if (outcome === null) return null
-  const many = folds(outcome)
+  const many = folds(outcome, cut)
   return (
     <>
       <Icon name={allTook(outcome) ? 'check' : 'alert'} size={16} />
-      <span className="send-why">{checkWords(outcome, floor)}</span>
+      <span className="send-why">{checkWords(outcome, floor, nameRef)}</span>
       {many ? cards.press : null}
       <IconButton icon="x" label="Dismiss" busy={check.dismissing} disabled={check.dismissing} onClick={check.dismiss} />
       {many ? <CheckList outcome={outcome} floor={floor} id={cards.id} open={cards.open} /> : null}
@@ -474,7 +496,8 @@ export function MarkdownCheckEnd({ check, floor }: { readonly check: ReturnType<
 /** The classes a press row's own line takes while it holds the check's result. */
 export function markdownCheckClass(outcome: JoinedOutcome | null): string {
   if (outcome === null) return 'send-unread'
-  const moves = folds(outcome) ? ' send-moves' : ''
+  /* The class only places a list where one is drawn, so a name that may be cut takes it. */
+  const moves = folds(outcome, outcome.unchanged.some(longName)) ? ' send-moves' : ''
   return `send-unread${allTook(outcome) ? ' send-check-ok' : ''}${moves}`
 }
 
@@ -482,14 +505,15 @@ export function markdownCheckClass(outcome: JoinedOutcome | null): string {
 export function MarkdownCheckLine({ check, floor }: { readonly check: ReturnType<typeof useMarkdownCheck>; readonly floor: string }) {
   const outcome = check.outcome
   const cards = useCards(outcome === null ? 0 : listedIn(outcome))
+  const [nameRef, cut] = useCutName()
   if (outcome === null) return null
-  const many = folds(outcome)
+  const many = folds(outcome, cut)
   return (
     <Notice
       tone={allTook(outcome) ? 'ok' : 'warn'}
       compact
       className={many ? 'pricing-send-trouble send-moves' : 'pricing-send-trouble'}
-      title={checkWords(outcome, floor)}
+      title={checkWords(outcome, floor, nameRef)}
       action={
         <>
           {many ? cards.press : null}
