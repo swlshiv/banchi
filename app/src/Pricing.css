@@ -237,7 +237,7 @@
 .pricing-row button { scroll-margin-block: calc(var(--pricing-bar-h, 0px) + var(--bn-4)) var(--bn-10); }
 /* A bar that does not stick covers no row, so no room is left for it. */
 @media (min-width: 640px) {
-  .pricing:has(.pricing-bar[data-tall]) .pricing-row button { scroll-margin-block-start: var(--bn-4); }
+  .pricing:has(.pricing-bar[data-tall]) .pricing-row :is(input, button) { scroll-margin-block-start: var(--bn-4); }
 }
 
 .pricing-thumb {
