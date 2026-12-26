@@ -341,7 +341,7 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Container, Dict, FrozenSet, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 from urllib.parse import parse_qs, unquote, urlparse
 
 # `make server` runs this by path, so sys.path[0] is server/ and the project packages are
@@ -5006,19 +5006,20 @@ def _above_a_capture(
         # Moved within the box: the card the fact names is the one Undo Move takes back.
         way = f"Press Undo Move to undo that move first, then delete {here} on Inventory."
     else:
-        way = (
-            f"{_said_above(inventory, box, moves[0], index)} was moved: press Undo Move to undo that move first, "
-            f"then delete {here} on Inventory."
-        )
+        # The fact has just named a later card, so "after it" would read as after that one.
+        moved = _said_above(inventory, box, moves[0], index, next_one="The card right after this one")
+        way = f"{moved} was moved: press Undo Move to undo that move first, then delete {here} on Inventory."
     return ("past", fact, way), moves
 
 
-def _said_above(inventory: master.Inventory, box: int, card: master.Card, index: int) -> str:
+def _said_above(
+    inventory: master.Inventory, box: int, card: master.Card, index: int, next_one: str = "The card after it"
+) -> str:
     """How a capture undo's refusal names a card above the refused one at `index`: as the one
-    right after it, or as a later one. A moved card that is on hand is named by where it is now,
-    because a card still in the box can hold the number it left. A sold or retired card, or a moved
-    one that is no longer on hand, is named by where it stood, with the refused card counted with
-    them: a place it was sold or retired from can be another card's by now."""
+    right after it (in the words of `next_one`), or as a later one. A moved card that is on hand is
+    named by where it is now, because a card still in the box can hold the number it left. A sold or
+    retired card, or a moved one that is no longer on hand, is named by where it stood, with the
+    refused card counted with them: a place it was sold or retired from can be another card's by now."""
     from_here = [other for at, _key, other in inventory.records_in(box) if at >= int(index)]
     stands = _moved_card_stands_at(inventory, box, int(card.index)) if card.state == master.MOVED else None
     if stands is not None and master.is_on_hand(inventory.cards[stands]):
@@ -5031,7 +5032,7 @@ def _said_above(inventory: master.Inventory, box: int, card: master.Card, index:
             else f"{inventory.box_title(box)}, {stood}"
         ))
     first = int(card.index) == min(int(other.index) for other in from_here if int(other.index) > int(index))
-    return f"The card after it, {place}," if first else f"A later card, {place},"
+    return f"{next_one}, {place}," if first else f"A later card, {place},"
 
 
 def _not_newest(snapshot, store: Store, box: int, index: int, newest: int) -> BadRequest:
@@ -5221,21 +5222,18 @@ def do_delete_card(box: int, index: int, cid: Optional[str] = None) -> dict:
 
         # BUILT ON ONCE ITS SITTING ENDS (UN-2, `docs/specs/undo.md` 11.1). The server
         # decides it, with the same rule `GET /capture/sitting` answers by, so the strip and
-        # this refusal cannot disagree. After it, Inventory deletes the card (D10 ruling 1).
-        if card.moved_from:
-            raise BadRequest(
-                HTTPStatus.CONFLICT,
-                "capture_built_on",
-                f"{join.said_place(inventory, box, index)} was moved here, so it is not a "
-                f"capture to undo. Move it back, or delete it on Inventory.",
-            )
-        if key not in _open_sitting(inventory):
-            raise BadRequest(
-                HTTPStatus.CONFLICT,
-                "capture_built_on",
-                f"The sitting that took {join.said_place(inventory, box, index)} has ended, so "
-                f"the capture can no longer be undone. Delete it on Inventory instead.",
-            )
+        # this refusal cannot disagree. After it, Inventory deletes the card (D10 ruling 1),
+        # unless a later card blocks that delete: then the refusal says what Inventory's would.
+        if card.moved_from or key not in _open_sitting(inventory):
+            blocked, data = _undo_then_delete(snapshot, store, box, index, None, _DELETING)
+            here = join.said_place(inventory, box, index)
+            if card.moved_from:
+                way = f"Move it back instead. {blocked}" if blocked else "Move it back, or delete it on Inventory."
+                said = f"{here} was moved here, so it is not a capture to undo. {way}"
+            else:
+                way = blocked or "Delete it on Inventory instead."
+                said = f"The sitting that took {here} has ended, so the capture can no longer be undone. {way}"
+            raise BadRequest(HTTPStatus.CONFLICT, "capture_built_on", said, data=data)
 
         if int(index) != newest:
             raise _not_newest(snapshot, store, box, index, newest)
@@ -5356,19 +5354,26 @@ def _blocked_remedy(
 
 
 def _undo_then_delete(
-    snapshot, store: Store, box: int, index: int, act: str, words: _ActWords
+    snapshot, store: Store, box: int, index: int, act: Optional[str], words: _ActWords
 ) -> Tuple[str, Optional[dict]]:
     """How the remove refusal of a sold or retired card ends, and its data. Every card after it
     that blocks the delete is named, and only an act that leads to the delete is offered. A move
-    that can still be taken back goes first, because undoing a sale or a retirement would keep it."""
+    that can still be taken back goes first, because undoing a sale or a retirement would keep it.
+
+    `act` is None for a card still in the box, whose capture undo is refused: only the cards after
+    it can block its delete on Inventory, and with none the answer is empty."""
     inventory = snapshot.inventory
+    target = inventory.cards[master.position_key(box, index)]
     above = [card for at, _key, card in inventory.records_in(box) if at > int(index)]
     blockers = [card for card in above if card.state in master.TERMINAL_STATES]
+    if act is None and not blockers:
+        return "", None
     if_so = "If it is back in the box, " if act == "retirement" else "If the sale was a mistake, "
-    undone = [inventory.cards[master.position_key(box, index)]]
+    then = f"{words.verb} the card" + (" on Inventory" if act is None else "")
+    undone = [] if act is None else [target]
     undone += [card for card in blockers if card.state in (master.SOLD, master.RETIRED)]
     # The listing hold refuses the delete even after every undo, so no press leads to it.
-    held = _held_once_undone(snapshot, undone[0], undone)
+    held = _held_once_undone(snapshot, target, undone)
     listed = "because its product is listed on TCGplayer. Retire it if it leaves the box."
     if not blockers:
         if held:
@@ -5376,27 +5381,36 @@ def _undo_then_delete(
         return f"{if_so}undo the {act} first, then {words.verb} the card.", None
     named, stood = _said_blockers(inventory, box, index, blockers)
     moves, stuck = _moves_that_unwind(store, inventory, above)
+    # The capture undo has not named the delete yet, so its answer says which one is blocked.
+    blocked = "its delete on Inventory" if act is None else f"the {words.noun}"
     if stuck:
+        even = "" if act is None else f", even if the {act} is undone"
         return (
-            f"Cards after it block the {words.noun}: {named}. The move of {stood[stuck[0].key]} cannot be undone "
-            f"from here, so this card stays, even if the {act} is undone. Retire it if it leaves the box."
+            f"Cards after it block {blocked}: {named}. The move of {stood[stuck[0].key]} cannot be undone "
+            f"from here, so this card stays{even}. Retire it if it leaves the box."
         ), None
     if held:
-        return f"Cards after it block the {words.noun}: {named}. This card stays even if all of that is undone, {listed}", None
+        return f"Cards after it block {blocked}: {named}. This card stays even if all of that is undone, {listed}", None
     data = _move_undo_aim(moves[0]) if moves else None
     if any(card.state in (master.SOLD, master.RETIRED) for card in blockers):
         way = (
-            f"press Undo Move first. Then undo each sale and retirement, and {words.verb} the card. Undo one "
+            f"press Undo Move first. Then undo each sale and retirement, and {then}. Undo one "
             "of them first and the move can never be undone."
-            if moves else f"undo them all, and {words.verb} the card."
+            if moves else f"undo them all, and {then}."
         )
-        return (
-            f"Cards after it block the {words.noun} too: {named}. If this {act} was a mistake, and so was "
-            f"every sale and retirement among those, {way} If not, this card stays."
-        ), data
+        lead = (
+            f"Cards after it block {blocked}: {named}. If every sale and retirement among those was a mistake"
+            if act is None else
+            f"Cards after it block {blocked} too: {named}. If this {act} was a mistake, and so was "
+            "every sale and retirement among those"
+        )
+        return f"{lead}, {way} If not, this card stays.", data
+    keeps = f"because a card after it keeps its old place: {named}."
+    if act is None:
+        return f"To delete it on Inventory, press Undo Move first, {keeps}", data
     return (
-        f"{if_so}press Undo Move first, because a card after it keeps its old place: {named}. Then undo "
-        f"the {act} and {words.verb} the card. Undo the {act} first and the move can never be undone."
+        f"{if_so}press Undo Move first, {keeps} Then undo the {act} and {then}. "
+        f"Undo the {act} first and the move can never be undone."
     ), data
 
 
@@ -15839,8 +15853,8 @@ def do_order_ingest(payload: dict) -> dict:
             report.changed += one.changed
             report.unchanged += one.unchanged
             stored.append(record.key)
-        if _orders_awaiting_store is not None and _orders_awaiting_store <= set(stored):
-            snapshot.ledger.record_sync()
+        if _orders_awaiting_store is not None and _orders_awaiting_store[0] <= set(stored):
+            snapshot.ledger.record_sync(_orders_awaiting_store[1])
             _orders_awaiting_store = None
 
     return {
@@ -15855,26 +15869,34 @@ def do_order_ingest(payload: dict) -> dict:
     }
 
 
-#: The order keys a complete fetch answered and nothing has stored yet, or None. In the process
-#: and not the store: losing it on a restart only leaves the last sync reading older.
-_orders_awaiting_store: Optional[FrozenSet[str]] = None
+#: The order keys a complete fetch answered and nothing has stored yet, with the held orders it
+#: could not read, or None. In the process and not the store: losing it on a restart only leaves
+#: the last sync reading older.
+_orders_awaiting_store: Optional[Tuple[FrozenSet[str], Tuple[str, ...]]] = None
 
 
-def _note_order_sync(result: "order_transport.FetchResult", every_status: bool) -> None:
+def _note_order_sync(result: "order_transport.FetchResult", every_status: bool, known: Container[str]) -> None:
     """Record a successful order sync (`Ledger.record_sync`), now or once its orders are stored.
 
-    Successful is every status, nothing left past the cap and nothing unread: a sale this press
-    did not bring in must not read as synced. A fetch with no new orders is recorded at once.
+    Successful is every status, nothing left past the cap and nothing unread that the store does
+    not hold (`known`, off `_known_orders`): a sale this press did not bring in must not read as
+    synced. A held order it could not read is recorded with the sync, and holds only the cards on
+    it (`Ledger.unread_skus`). A fetch with no new orders is recorded at once.
     """
     global _orders_awaiting_store
-    complete = every_status and result.remaining == 0 and not result.unread
+    held = tuple(
+        order_store.order_key(ORDER_FETCH_SOURCE, order["orderNumber"])
+        for order in result.unread
+        if str(order["orderNumber"]).strip().casefold() in known
+    )
+    complete = every_status and result.remaining == 0 and len(held) == len(result.unread)
     keys = frozenset(
         order_store.order_key(ORDER_FETCH_SOURCE, order["orderNumber"]) for order in result.orders
     )
-    _orders_awaiting_store = keys if complete and keys else None
+    _orders_awaiting_store = (keys, held) if complete and keys else None
     if complete and not keys:
         with Store().write() as snapshot:
-            snapshot.ledger.record_sync()
+            snapshot.ledger.record_sync(held)
 
 
 def _known_orders(ledger: order_store.Ledger) -> Dict[str, str]:
@@ -15922,7 +15944,8 @@ def do_order_fetch(payload: dict) -> dict:
     a READ against `order-management-api.tcgplayer.com` with the session cookie already in
     `.env` — the same account session `server/tcg_export.py` uses one host over — and it
     writes no card state, no listing count, no run directory and no order. The one thing it
-    may write is the time of a successful sync that brought no order (`_note_order_sync`).
+    may write is the record of a successful sync that brought no order: its time, and the keys
+    of the held orders it could not read (`_note_order_sync`).
 
     TWO PRESSES SINCE D91, BECAUSE ONE PRESS NEVER WORKED HERE. Measured 2026-09-02 on the
     owner's account: `LastThreeMonths` holds 370 orders against a detail cap of 100, and every
@@ -15962,7 +15985,8 @@ def do_order_fetch(payload: dict) -> dict:
     on `orders[]` and an ordinary `POST /orders/ingest` writes it, the same as `status` or
     `placed_at`. The steady-state press — nothing changed, everything already named —
     answers `names: []`, which is what makes looping this body safe to repeat: a press that
-    changed nothing costs one round of search pages and writes at most the time of the sync.
+    changed nothing costs one round of search pages and writes at most the time of the sync and
+    the keys of the held orders it could not read.
 
     `orders` IS STILL EXACTLY WHAT `POST /orders/ingest` ACCEPTS. The client forwards that
     array and nothing else — `ingestOrders(found.orders)` — so the counts beside it reach no
@@ -16063,7 +16087,7 @@ def do_order_fetch(payload: dict) -> dict:
         )
     except order_transport.FetchRefusal as exc:
         raise BadRequest(HTTPStatus.BAD_REQUEST, exc.code, exc.message) from None
-    _note_order_sync(result, every_status=wanted_statuses is None)
+    _note_order_sync(result, every_status=wanted_statuses is None, known=known)
 
     # THE SECOND, NARROWER FILTER (see `_known_buyers`'s docstring). The transport already
     # excludes an order it is about to detail — that one's `buyer` rides on `orders[]`
@@ -16133,8 +16157,9 @@ def do_order_names(payload: dict) -> dict:
     holds. FREE, and it creates nothing (D193).
 
     THIS IS NOT `/orders/ingest` WIDENED, AND THE CHOICE IS NAMED RATHER THAN DEFAULTED TO.
-    `POST /orders/fetch` stores no order and no name (the one thing it may write is the time of
-    a sync), and writing names there would change that. `/orders/ingest` was the other candidate and its
+    `POST /orders/fetch` stores no order and no name (the one thing it may write is the record of
+    a sync: its time and the keys of the held orders it could not read), and writing names there
+    would change that. `/orders/ingest` was the other candidate and its
     `lines_required` refusal is load-bearing — an order with no lines is refused as nothing
     a picker can act on — so a names-only payload would either have to fabricate lines or
     carry a body shape `_ingest_record` was never asked to read. A third, narrow route

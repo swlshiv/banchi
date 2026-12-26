@@ -781,6 +781,8 @@ const OWES_BOTH: readonly OwedOrder[] = [{ number: '90201', lines: [{ sku: '8937
 
 type OpenOptions = {
   route?: string
+  /** Refuses a run's pricing read with this status and code while it answers one. Null answers as usual. */
+  pricingRefusal?: () => { status: number; code: string } | null
   boxesDelayMs?: number
   /** Holds `GET /inventory/<box>` for this one box back `ms` before it answers. That read draws the walk's own rows (`getInventoryBox`
    *  in `BoxBrowse.tsx`), so a case that needs the walk still on its old rows while the search has already moved it sets it. */
@@ -1203,6 +1205,11 @@ async function open(
   await page.route(/\/pipeline\/runs\/[^/]+\/pricing$/, async (route) => {
     const name = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[3] ?? '')
     const answer = name === PRICED_RUN ? priced : options.otherRuns?.[name]
+    const refusal = options.pricingRefusal?.() ?? null
+    if (refusal !== null) {
+      await route.fulfill({ status: refusal.status, contentType: 'application/json', body: JSON.stringify({ error: { code: refusal.code, message: 'Refused by the test.' } }) })
+      return
+    }
     if (answer === undefined) {
       await route.fulfill({
         status: 409,
@@ -10040,7 +10047,8 @@ test('a card with a SKU and no run draws the store\'s held market price in the b
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }),
+      /* The archive is newer here, so the server answers its figure and states the saved reading beside it. */
+      body: JSON.stringify({ prices: { '8937370': { market: '9.99', at: 1, source: 'archive', reading: '7.31' } } }),
     }),
   )
   await open(page, BOXES, { cards: noRun, search: (query) => searchAnswer(query, noRun) })
@@ -10048,6 +10056,138 @@ test('a card with a SKU and no run draws the store\'s held market price in the b
   await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
   await expect(bandMarket(page)).toHaveText('$7.31')
 })
+
+const marketFigure = (page: Page) => page.locator('.browse-hero-fig', { hasText: 'Market' })
+
+/* Where the ink of an element's words starts. */
+const inkLeft = (part: Locator) =>
+  part.evaluate((el) => {
+    const words = document.createRange()
+    words.selectNodeContents(el)
+    return words.getBoundingClientRect().left
+  })
+
+for (const screen of [
+  { width: 1440, touch: false },
+  { width: 820, touch: true },
+]) {
+  test.describe(`at ${screen.width} wide${screen.touch ? ' with a touch pointer' : ''}`, () => {
+    test.use({ hasTouch: screen.touch })
+
+    for (const c of [
+      { whose: 'a card with no run', cards: { ...JOINED, '2/1': { ...JOINED['2/1']!, run: null } }, price: '$7.31' },
+      { whose: "a card on a run", cards: JOINED, price: '$3.47' },
+    ]) {
+      test(`a failed price read for ${c.whose} says Could not be read in the band's Market figure, and Try Again draws the price`, async ({ page }) => {
+        await setViewport(page, { width: screen.width, height: 900 })
+        let failing = true
+        const refusal = { status: 503, code: 'store_unreadable' }
+        await page.route(/\/pipeline\/price-now\?/, (route) =>
+          failing
+            ? route.fulfill({ status: refusal.status, contentType: 'application/json', body: JSON.stringify({ error: { code: refusal.code, message: 'Refused by the test.' } }) })
+            : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }) }),
+        )
+        await open(page, BOXES, { cards: c.cards, search: (query) => searchAnswer(query, c.cards) }, () => ({ ...PRICING, held_market_readings: LATEST }), undefined, {
+          pricingRefusal: () => (failing ? refusal : null),
+        })
+        await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
+        expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches), 'the pointer is not the one this case names').toBe(screen.touch)
+        const figure = marketFigure(page)
+        await expect(figure, 'a failed price read draws no words').toContainText('Could not be read')
+        await expect(figure, 'a failed price read still draws the dash of no price').not.toContainText('\u2014')
+        const again = figure.getByRole('button', { name: 'Try Again' })
+        await expect(again).toBeVisible()
+        await settleMotion(page)
+        await settleFonts(page)
+        /* The words, the press and the label start on one line down the left. */
+        const left = await inkLeft(figure.locator('.bn-label'))
+        expect.soft(Math.abs((await inkLeft(figure.locator('.bn-unread-words'))) - left), 'the words do not start under the label').toBeLessThanOrEqual(1)
+        expect.soft(Math.abs((await inkLeft(again)) - left), 'Try Again does not start under the label').toBeLessThanOrEqual(1)
+        const band = page.locator('.browse-hero-lead')
+        const failedHeight = (await band.boundingBox())!.height
+        const failedWidth = (await figure.boundingBox())!.width
+        /* A card on a run: the Details row draws that run's read too, so it says what the band says. */
+        const details = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
+        const onRun = c.cards === JOINED
+        let runReads = 0
+        page.on('request', (request) => {
+          if (/\/pipeline\/runs\/[^/]+\/pricing$/.test(request.url())) runReads += 1
+        })
+        if (onRun) {
+          await expect(details, 'the Details row does not say the read failed').toContainText('could not be read')
+          /* A second failure leaves both saying so. */
+          await Promise.all([page.waitForResponse(/\/pipeline\/runs\/[^/]+\/pricing$/), again.click()])
+          await expect(again).toBeEnabled()
+          await expect(figure, 'a second failure is not said in the band').toContainText('Could not be read')
+          await expect(details, 'a second failure is not said in the Details row').toContainText('could not be read')
+          expect(runReads, 'one press did not send one read of the run').toBe(1)
+          runReads = 0
+        }
+        failing = false
+        await again.click()
+        await expect(bandMarket(page), 'Try Again did not read the price again').toHaveText(c.price)
+        await expect(again).toHaveCount(0)
+        if (onRun) {
+          await expect(details.locator('.bn-tnum'), 'the Details row still says the old failure after Try Again').toHaveText('$5.47')
+          await afterPaint(page)
+          expect(runReads, 'one press did not send one read of the run').toBe(1)
+        }
+        expect.soft(Math.abs((await band.boundingBox())!.height - failedHeight), 'the failed read changes the height of the band').toBeLessThanOrEqual(1)
+        expect(Math.abs((await figure.boundingBox())!.width - failedWidth), 'the failed read changes the width of the Market box').toBeLessThanOrEqual(1)
+      })
+    }
+  })
+}
+
+test('a run left while its price read is tried again draws the price when he comes back', async ({ page }) => {
+  let failing = true
+  await open(
+    page,
+    BOXES,
+    { cards: TWO_RUNS, search: (query) => searchAnswer(query, TWO_RUNS) },
+    () => ({ ...PRICING, held_market_readings: LATEST }),
+    undefined,
+    { otherRuns: { [OTHER_RUN]: () => ({ ...OTHER_PRICING, held_market_readings: LATEST }) }, pricingRefusal: () => (failing ? { status: 503, code: 'store_unreadable' } : null) },
+  )
+  const details = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
+  const shownRun = page.locator('.browse-fact', { hasText: /^Run/ }).locator('dd')
+  await expandAll(page)
+  await expect(details, 'the first read did not fail').toContainText('could not be read')
+  /* The retried read stays out until he has left the run. */
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/pipeline\/runs\/[^/]+\/pricing$/, async (route) => {
+    if (route.request().url().includes(PRICED_RUN)) await held
+    await route.fallback()
+  })
+  failing = false
+  const asked = page.waitForRequest((request) => request.url().includes(`${PRICED_RUN}/pricing`))
+  await marketFigure(page).getByRole('button', { name: 'Try Again' }).click()
+  await asked
+  await page.locator('.browse-row').nth(2).click()
+  await expect(shownRun).toContainText(OTHER_RUN)
+  const answered = page.waitForResponse((response) => response.url().includes(`${PRICED_RUN}/pricing`))
+  release()
+  await answered
+  await page.locator('.browse-row').nth(0).click()
+  await expect(shownRun).toContainText(PRICED_RUN)
+  await expect(details.locator('.bn-tnum'), 'the Details row still says the old failure on his return').toHaveText('$5.47')
+  await expect(bandMarket(page)).toHaveText('$3.47')
+})
+
+for (const code of ['pricing_not_written', 'demo_not_recorded']) {
+  test(`a price read refused as ${code} is an answer, so the band's Market figure is the dash with no Try Again`, async ({ page }) => {
+    const answered = page.waitForResponse(/\/pipeline\/runs\/[^/]+\/pricing$/)
+    await open(page, BOXES, PRICED_STORE, undefined, undefined, { pricingRefusal: () => ({ status: 409, code }) })
+    await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
+    await answered
+    await settleMotion(page)
+    await afterPaint(page)
+    const figure = marketFigure(page)
+    await expect(figure.locator('.browse-hero-fig-value'), 'an answer with no price is drawn as something other than the dash').toHaveText('\u2014')
+    await expect(figure.getByRole('button'), 'an answer is offered again as a failed read').toHaveCount(0)
+  })
+}
 
 test('walking a box of cards with no run asks for their store prices once, and draws each', async ({ page }) => {
   const prices: Record<string, string> = { '8937370': '7.31', '8937373': '2.25', '8937374': '3.50' }
@@ -13622,6 +13762,19 @@ for (const panel of ['Move', 'Retire'] as const) {
       })
       expect.soft(foot.line, 'the foot has no line between it and the scrolling body').toBe('1px')
       expect.soft(foot.overPresses, 'the foot’s line made the foot taller').toBe(foot.token)
+      /* The same line under the head, so words scrolled out of the body do not read as printed over the title. Its pixel
+         comes out of the body's top padding, so the body's first line stands where it did. */
+      const head = await dialog.evaluate((el) => {
+        const under = getComputedStyle(el.querySelector('.inv-dialog-head')!)
+        const body = getComputedStyle(el.querySelector('.inv-dialog-body')!)
+        return {
+          line: under.borderBottomWidth,
+          overBody: parseFloat(under.borderBottomWidth) + parseFloat(body.paddingTop),
+          token: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bn-4')),
+        }
+      })
+      expect.soft(head.line, 'the head has no line between it and the scrolling body').toBe('1px')
+      expect.soft(head.overBody, 'the head’s line moved what the body holds').toBe(head.token)
       await everyStackHidesNothingItNeedNot(page, dialog)
     })
   }
@@ -13706,8 +13859,13 @@ for (const [panel, width, height, refusals] of [
 for (const [press, raise, target] of [
   ['Undo', (page: Page) => raiseReceipt(page), '.bn-toasts .bn-toast-receipt button.bn-toast-action'],
   ['Dismiss', (page: Page) => raiseRefusal(page), '.bn-toasts .bn-toast-close'],
+  ['timeout', (page: Page) => raiseReceipt(page, 5_000), '.bn-toasts .bn-toast-receipt button.bn-toast-action'],
 ] as const) {
-  test(`a second press where the last toast’s ${press} stood does not reach a Retire reason under it`, async ({ page }) => {
+  const title =
+    press === 'timeout'
+      ? 'a press where a toast has just timed out by itself reaches the Retire reason under it'
+      : `a second press where the last toast’s ${press} stood does not reach a Retire reason under it`
+  test(title, async ({ page }) => {
     await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
     await setViewport(page, { width: 820, height: 640 })
     const dialog = await openCopyDialog(page, 'Retire', 9)
@@ -13746,6 +13904,17 @@ for (const [press, raise, target] of [
       { x, y },
     )
     expect(under, `no Retire reason could be put under the ${press} press, so nothing is tested`).toBe(true)
+    /* Nobody pressed a toast that timed out, so no second press of the same hand is coming. */
+    if (press === 'timeout') {
+      /* In two steps, so the stack draws the toast leaving before its box goes. */
+      await page.clock.runFor(5_050)
+      await expect(page.locator('.bn-toasts .bn-toast[data-leaving]'), 'the toast has not timed out').toHaveCount(1)
+      await page.clock.runFor(250)
+      await expect(page.locator('.bn-toasts .bn-toast'), 'the toast has not timed out').toHaveCount(0)
+      await page.mouse.click(x, y)
+      expect(await reached(), 'the press was lost where the timed-out toast had stood').toBe(1)
+      return
+    }
     await page.mouse.click(x, y)
     await page.clock.runFor(300)
     await expect(page.locator('.bn-toasts .bn-toast'), 'the pressed toast has not left').toHaveCount(0)
@@ -13794,6 +13963,45 @@ test('a receipt that expired over the Retire dialog keeps its row as the dialog 
   await raiseRefusal(page)
   await expect(page.locator('.bn-toasts .bn-toast'), 'a blank box still stands in the stack').toHaveCount(3)
 })
+
+/* The answer to an Undo takes the row its receipt left. Dropping that row from under the refusals would move each of them
+ * down, and put the answer in front of them. A receipt pressed in the one cell takes its answer in the cell: an answer
+ * that stands apart from it would push the cell, and each refusal in it, up. */
+for (const order of [
+  { layout: 'apart', title: '', size: { width: 820, height: 1180 } },
+  { layout: 'cell', title: ', also from the one cell', size: { width: 820, height: 820 } },
+] as const) {
+  test(`the toast that answers an Undo over the Retire dialog moves no standing refusal and covers none${order.title}`, async ({ page }) => {
+    await setViewport(page, order.size)
+    await openCopyDialog(page, 'Retire', 9)
+    await settleAnimations(page)
+    const receipt = page.locator('.bn-toasts .bn-toast-receipt')
+    const raise = () => raiseReceipt(page, 600_000, 'Sale undone')
+    if (order.layout === 'apart') await raise()
+    for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+    if (order.layout === 'cell') await raise()
+    if (order.layout === 'apart') {
+      await expect(receipt, 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
+    } else {
+      await expect(page.locator('.bn-toasts[data-cell]'), 'the stack is not one cell, so no press is made in one').toHaveCount(1)
+      await expect(receipt, 'the receipt stands apart, not in the cell').not.toHaveAttribute('data-apart')
+    }
+    const refusals = page.locator('.bn-toasts .bn-toast-refusal')
+    const standing: Control[] = [0, 1, 2].map((at): Control => [`refusal ${at + 1}`, refusals.nth(at)])
+    const before = await placesOf(standing)
+    await receipt.locator('button.bn-toast-action').click()
+    const answer = page.locator('.bn-toasts .bn-toast-ok', { hasText: 'Sale undone' })
+    await expect(answer).toBeVisible()
+    await settleAnimations(page)
+    await afterPaint(page)
+    expect.soft(await placesOf(standing), 'a refusal moved when the Undo was answered').toEqual(before)
+    /* In the cell the answer is in front, as the receipt was. */
+    if (order.layout === 'cell') return
+    const [said, held] = [(await answer.boundingBox())!, (await refusals.last().boundingBox())!]
+    const overlap = said.y < held.y + held.height && said.y + said.height > held.y && said.x < held.x + held.width && said.x + said.width > held.x
+    expect.soft(overlap, 'the answer to the Undo stands on the newest refusal').toBe(false)
+  })
+}
 
 test('the stack goes back to the free corner when the window grows, and a dismissed toast leaves the next in its place', async ({ page }) => {
   await setViewport(page, { width: 1180, height: 820 })
