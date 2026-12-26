@@ -173,11 +173,12 @@ export function toast(input: ToastInput): number {
   return id
 }
 
-/** One toast for one trouble: a standing toast about the same thing is taken over where it stands, coming in anew with
- *  its time started over, so a repeated press is answered and no second copy piles up. A toast of another kind takes
- *  that kind's time, and holds the height of the box it took, so no toast above it falls. */
+/** One toast for one trouble: the newest standing toast about the same thing is taken over where it stands, coming in
+ *  anew with its time started over, so a repeated press is answered and no second copy piles up. The newest, because
+ *  `toast` may have posted it after an older one about the same thing: a copy sold again after its undo. A toast of
+ *  another kind takes that kind's time, and holds the height of the box it took, so no toast above it falls. */
 export function toastOnce(input: ToastInput & { readonly about: string }): number {
-  const old = toasts.find((t) => !t.leaving && t.about === input.about)
+  const old = [...toasts].reverse().find((t) => !t.leaving && t.about === input.about)
   if (old === undefined) return toast(input)
   const id = nextId++
   const anew = input.kind !== old.kind
