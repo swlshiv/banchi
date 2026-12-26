@@ -59,6 +59,7 @@ import {
   reholdCopies,
 } from './server'
 import type {
+  AskedByHand,
   DecisionsDocument,
   CorpusAnswer,
   MergedSku,
@@ -1043,21 +1044,14 @@ export function Pricing() {
     })
   }, [])
   const latestRows = useRef<readonly PricingSku[]>([])
-  const latestAsked = useRef<() => Record<string, number>>(() => ({}))
-  /* A SEND OR A DOWNLOAD SPENDS THE NUMBERS OF THE CARDS IT CARRIED. A card outside it keeps its number: one of a batch
-     that was not picked, one that waits for a tick or a price, and one that the answer left out. On a card with live
-     copies only a press that took its price spends a 0: cleared by any other, the next one would move those copies. */
-  const spendAsked = useCallback((leftOut: readonly string[], priced: readonly string[]) => {
-    const rows = new Map(latestRows.current.map((row) => [row.sku, row]))
-    const asked = latestAsked.current()
-    const keeps = ([sku, text]: [string, string]) => {
-      const row = rows.get(sku)
-      /* A live listing of a batch that was not picked is a row with no copy of its own. */
-      const carried = row !== undefined && row.copies > 0 && asked[sku] === Number.parseInt(text, 10)
-      if (!carried || leftOut.includes(sku)) return true
-      return Number(text) === 0 && liveOf(row).copies > 0 && !priced.includes(sku)
-    }
-    setSendQty((held) => Object.fromEntries(Object.entries(held).filter(keeps)))
+  /* A SEND OR A DOWNLOAD SPENDS THE NUMBERS IT CARRIED, as they stood at the press (`quantitiesAsked`), whatever the
+     screen shows when its answer lands. A number typed since stays, and so does one on a card that the answer left out.
+     On a card with live copies only a press that took its price spends a 0: cleared by any other, the next one would
+     move those copies. */
+  const spendAsked = useCallback((asked: AskedByHand, leftOut: readonly string[], priced: readonly string[]) => {
+    const spent = ([sku, text]: [string, string]) =>
+      asked.typed[sku] === text && !leftOut.includes(sku) && (!asked.holdsLive.includes(sku) || priced.includes(sku))
+    setSendQty((held) => Object.fromEntries(Object.entries(held).filter((box) => !spent(box))))
   }, [])
 
   const toggleRun = useCallback((name: string) => {
@@ -1649,8 +1643,8 @@ export function Pricing() {
     setListedTyped((held) => ({ ...held, ...Object.fromEntries(Object.entries(taken.listed).filter(([sku]) => restored.includes(sku))) }))
   }, [])
 
-  const afterSend = useCallback((leftOut: readonly string[], priced: readonly string[]) => {
-    spendAsked(leftOut, priced)
+  const afterSend = useCallback((asked: AskedByHand, leftOut: readonly string[], priced: readonly string[]) => {
+    spendAsked(asked, leftOut, priced)
     forgetTyped()
     /* WHAT WAS SENT IS NO LONGER A CHANGE TO MAKE: the prices typed on listings and the ticks leave
        with the send, and the list reads again, so a sent suggestion stops reading as one. */
@@ -2052,19 +2046,25 @@ export function Pricing() {
     (row: PricingSku): number | undefined => (waitsForTick(row) || (row.bucket === 'listable' && owesPrice(row)) ? 0 : askedByHand(row.sku)),
     [askedByHand, waitsForTick, owesPrice],
   )
-  /* WHAT THE PRESS SENDS: every drawn row with a figure typed on it, as SKU -> copies. */
-  const quantitiesAsked = useCallback((): Record<string, number> => {
-    const out: Record<string, number> = {}
+  /* WHAT THE PRESS SENDS BY HAND: every drawn row with a figure. A box is carried only when its own number goes: not on a
+     row with no copy here (a live listing of a batch that was not picked), on one that waits for a tick or a price and so
+     goes at 0, or on one kept off TCGplayer. */
+  const quantitiesAsked = useCallback((): AskedByHand => {
+    const sent: Record<string, number> = {}
+    const typed: Record<string, string> = {}
+    const holdsLive: string[] = []
     for (const row of latestRows.current) {
       if (row.at_cap) continue
       const asked = askedFor(row)
-      if (asked !== undefined) out[row.sku] = asked
+      if (asked === undefined) continue
+      sent[row.sku] = asked
+      const text = sendQty[row.sku]
+      if (text === undefined || row.copies === 0 || askedByHand(row.sku) !== asked || isWithheld(answerFor(row))) continue
+      typed[row.sku] = text
+      if (asked === 0 && liveOf(row).copies > 0) holdsLive.push(row.sku)
     }
-    return out
-  }, [askedFor])
-  useEffect(() => {
-    latestAsked.current = quantitiesAsked
-  }, [quantitiesAsked])
+    return { sent, typed, holdsLive }
+  }, [askedFor, askedByHand, sendQty, answerFor])
 
   /** THE OWNER'S VALUE LINE, off the store's price settings (`policy.value_line`), or null where the server sends none. */
   const valueLine = useMemo((): string | null => {

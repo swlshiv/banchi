@@ -55,10 +55,11 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   copies to add, has live copies and has a saved price other than TCGplayer's has no box on its row: it is named
   `saved_price`, with both prices and no advice to tick. The send card says that sending again adds its new copies and
   moves its live copies to the saved price, and that typing TCGplayer's price keeps it. With a typed quantity of 0 a
-  second send does neither, and the card says only that typing a price sends a new one. The screen keeps the typed
-  quantity of a card that the press did not carry (its run was not picked, or it waits for a tick or a price), that the
-  answer names under `left_out`, or keeps back as `live_moved`. It keeps a typed 0 on a card with live copies until a
-  send takes that card's price. Under a
+  second send does neither, and the card says only that typing a price sends a new one. The screen clears the typed
+  quantities that the press carried, as they stood at the press. It keeps one that the press did not carry (the card's
+  run was not picked, the card waits for a tick or a price or is kept off, or the figure was typed since), one that the
+  answer names under `left_out`, and one that it keeps back as `live_moved`. It keeps a typed 0 on a card with live
+  copies until a send takes that card's price; a press that sends left-out prices alone clears no quantity. Under a
   refusal whose own cause still stands (`app/src/SendCard.tsx` `CAUSE_STANDS`) the card says who was left out, and
   nothing about sending again. Once the send is published, the price that went is saved as the card's price (D273).
 - **A tick on a suggestion is kept** (the owner asked that ticks save, so he never re-ticks). `POST /pricing/ticks`

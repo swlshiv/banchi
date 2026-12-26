@@ -46,7 +46,7 @@ import { fetchOrderBatch } from './orderBatch'
 import { ordersLeftSaid, refuseStandDown, reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
 import { toast } from './kit/toast'
 import type { Failure } from './server'
-import type { ClosedLine, EmptySend, HeldTakeOff, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
+import type { AskedByHand, ClosedLine, EmptySend, HeldTakeOff, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
 import { emptySendTitle } from './standing'
 import { goneSentence } from './goneCards'
@@ -2061,8 +2061,8 @@ export function SendCard({
   readonly saveFailed: () => boolean
   /** True when that save got no answer (`gotNoAnswer`), so it may have committed: the press says so rather than that the prices could not be saved. */
   readonly saveUnconfirmed: () => boolean
-  /** The per-row quantities typed for this press. */
-  readonly quantities: () => Record<string, number>
+  /** The numbers typed on the rows, read once, at the press. */
+  readonly quantities: () => AskedByHand
   /** The master-set take-offs still owed, read by the screen with the worklist: it draws the bar
    *  while one is owed, even when nothing else waits to send. */
   readonly owed: OwedTakeOffs
@@ -2075,9 +2075,9 @@ export function SendCard({
   /** Which read of the list is on screen. It moves when a new one lands, whichever press asked for it. */
   readonly read: number
   /** A send or a download of what was typed landed: what was typed is spent, and the worklist should read again.
-   *  `leftOut` is each card the answer says stayed out, whose typed quantity is not spent. `priced` is each card whose
-   *  price the press sent. */
-  readonly onSent: (leftOut: readonly string[], priced: readonly string[]) => void
+   *  `asked` is what `quantities` answered at the press. `leftOut` is each card the answer says stayed out, whose typed
+   *  quantity is not spent. `priced` is each card whose price the press sent. */
+  readonly onSent: (asked: AskedByHand, leftOut: readonly string[], priced: readonly string[]) => void
   /** A send named cards with no tick to go on: the screen drops its own press on each. */
   readonly onLapsed: (skus: readonly string[]) => void
   /** A press that spent nothing typed (Take Back, the left-out prices again, a list that is behind): read the list again and keep what was typed. */
@@ -2199,6 +2199,8 @@ export function SendCard({
       takeOff: heldCopies,
       download,
     }
+    /* So are the typed numbers: he can show other batches, tick a card or type a new number while the send is out. */
+    const asked = quantities()
     const answeredWith = (answer: SendAnswer) => {
       setSent(answer.send)
       setAnswered(answer)
@@ -2228,7 +2230,7 @@ export function SendCard({
         const answer = await afterWrite(() =>
           !download && runs.length === 0 && moves.length === 0 && prices.length > 0 && prices.every((one) => one.source === 'suggested')
             ? sendSuggestions(prices, revision())
-            : sendCopies(runs, { download, splitThreshold: download && split, quantities: quantities(), prices, moves, revision: revision() }),
+            : sendCopies(runs, { download, splitThreshold: download && split, quantities: asked.sent, prices, moves, revision: revision() }),
           sendKind,
         )
         answeredWith(answer)
@@ -2240,7 +2242,7 @@ export function SendCard({
           ...answer.send.prices_left.filter((note) => note.why === 'live_moved').map((note) => note.sku),
         ]
         const unpriced = new Set([...leftOut, ...(answer.held ?? []), ...answer.send.prices_left.map((note) => note.sku)])
-        onSent(leftOut, prices.map((change) => change.sku).filter((sku) => !unpriced.has(sku)))
+        onSent(asked, leftOut, prices.map((change) => change.sku).filter((sku) => !unpriced.has(sku)))
       } catch (err) {
         const failed = describeFailure(err)
         /* THE ANSWER NEVER ARRIVED. The receipts are read first: a press still running shows as
