@@ -2236,7 +2236,7 @@ export function SendCard({
         setConfirmed({ was: {}, moves: {} })
         /* A LISTING WHOSE PRICE MOVED AT TCGPLAYER KEPT ITS NEW COPIES BACK TOO, and only the receipt names it. */
         const leftOut = [
-          ...(answer.left_out ?? []).map((row) => row.sku),
+
           ...answer.send.prices_left.filter((note) => note.why === 'live_moved').map((note) => note.sku),
         ]
         const unpriced = new Set([...leftOut, ...(answer.held ?? []), ...answer.send.prices_left.map((note) => note.sku)])
