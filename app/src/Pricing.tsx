@@ -1042,13 +1042,15 @@ export function Pricing() {
       return now
     })
   }, [])
-  /* A SEND SPENDS THE NUMBERS OF WHAT IT SENT. A card it left out keeps its number. A 0 adds no copy, so only a send
-     that took the card's price spends it: cleared by any other, the next press would add its copies and move its live ones. */
+  const latestRows = useRef<readonly PricingSku[]>([])
+  /* A SEND SPENDS THE NUMBERS OF WHAT IT SENT. A card it left out keeps its number. On a card with live copies only a
+     send that took its price spends a 0: cleared by any other, the next press would move those copies. */
   const spendAsked = useCallback((leftOut: readonly string[], priced: readonly string[]) => {
-    const keeps = ([sku, text]: [string, string]) => leftOut.includes(sku) || (Number(text) === 0 && !priced.includes(sku))
+    const live = new Set(latestRows.current.filter((row) => liveOf(row).copies > 0).map((row) => row.sku))
+    const keeps = ([sku, text]: [string, string]) =>
+      leftOut.includes(sku) || (Number(text) === 0 && live.has(sku) && !priced.includes(sku))
     setSendQty((held) => Object.fromEntries(Object.entries(held).filter(keeps)))
   }, [])
-  const latestRows = useRef<readonly PricingSku[]>([])
 
   const toggleRun = useCallback((name: string) => {
     setPicked((held) => {
@@ -5189,7 +5191,7 @@ function PricingRow({
               inputMode="numeric"
               placeholder={String(sku.add_to_quantity)}
               aria-label={`How many of the ${sku.copies} copies of ${sku.name} go in this file`}
-              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It clears once the file is written.`}
+              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It counts for your next send.${liveOf(sku).copies > 0 ? " A 0 stays until this card's price is sent." : ''}`}
               value={asked}
               onChange={(event) => {
                 const text = event.currentTarget.value
