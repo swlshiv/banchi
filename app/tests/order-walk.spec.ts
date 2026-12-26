@@ -612,6 +612,7 @@ test('the newest pull stays undoable well past the old twenty-second window', as
 test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold', async ({ page }) => {
   const sales = followSales()
   let undone = false
+  await page.clock.install()
   const wire = await open(page, {
     plan: () => (undone ? renamedBoxes(twoCopyPlan(sales.sold)) : twoCopyPlan(sales.sold)),
     onPull: sales.hooks.onPull,
@@ -632,6 +633,10 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
 
   await rows.nth(1).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(3)
+  const pullUndone = page.locator('.bn-toast', { hasText: 'Pull undone' })
+  await expect(pullUndone, 'control: the Undo says Pull undone').toBeVisible()
+  /* The page's clock stops here, so "Pull undone" still stands at the second Undo below, however slow the run is. */
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000))
   /* The sale that was undone takes its own message down. The sale that stands keeps its message. The wait is shorter
      than the message's own clock. */
   await expect.soft(sold.filter({ hasText: 'Card 18' }), 'the undone sale still says Marked sold').toHaveCount(0, { timeout: 3000 })
@@ -648,6 +653,19 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
      change it. */
   await undoReadDrawn(page)
   await expect(rows.nth(0).getByRole('button', { name: 'Undo' })).toBeVisible()
+
+  /* THE SAME COPY SOLD AND UNDONE AGAIN while the first "Pull undone" stands: the new sale's message is the newest one
+     about this sale, so the answer to its Undo takes its place. */
+  await rows.nth(1).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(4)
+  await expect(sold.filter({ hasText: 'Card 18' }), 'control: the second sale says Marked sold').toHaveCount(1)
+  await expect(rows.nth(1).getByRole('button', { name: 'Undo' }), 'control: the second sale has landed').toBeEnabled()
+  await expect(pullUndone, 'control: the first "Pull undone" still stands').toBeVisible()
+  await page.keyboard.press('u')
+  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/pull')).length).toBe(5)
+  await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ }), 'control: the second Undo is answered').toBeVisible()
+  await expect(sold.filter({ hasText: 'Card 18' }), 'the copy sold again and undone still says Marked sold').toHaveCount(0, { timeout: 3000 })
+  await expect(sold.filter({ hasText: 'Card 17' }), 'the sale that stands keeps its message after the second Undo').toHaveCount(1)
 })
 
 /* -------------------------------------------------------------------------------------- 5 */
