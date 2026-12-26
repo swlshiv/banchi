@@ -4104,6 +4104,11 @@ def check_identify_preflight_stage(checks: Checks) -> None:
                 pipeline_routes.do_pipeline_run(run_dirs[-1].name).get("no_answer"), ["4/3", "4/4"],
                 "NO ANSWER: the run detail names the places it saved with no answer",
             )
+            listed_runs = {row["run"]: row for row in pipeline_routes.do_pipeline_runs()["runs"]}
+            checks.equal(
+                [listed_runs[run_dirs[at].name].get("no_answer") for at in (-1, 0)], [["4/3", "4/4"], []],
+                "NO ANSWER: and so does each row of the run list, which Home counts from",
+            )
             checks.equal(answered_before(run_dirs[0]), 0, "ALREADY ANSWERED: the run that paid for both cards skipped none")
             checks.equal(answered_before(run_dirs[-1]), 2, "ALREADY ANSWERED: the second press sent neither card, so both")
             second_run = runs.open_run(run_dirs[-1])
@@ -12164,6 +12169,11 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
         """The same figure on the batch's own page."""
         return pipeline_routes.do_pipeline_run(run_dir.name).get("in_review")
 
+    def worklisted(run_dir) -> list:
+        """The places the worklist's rows of this batch hold."""
+        work = pipeline_routes.do_pipeline_worklist([run_dir.name])
+        return sorted(f"{at['box']}/{at['index']}" for row in work["skus"] for at in row.get("positions") or [])
+
     def answer() -> None:
         capture_server.do_review_stand_down(3, 1, {"reason": "not_listing", "cid": cid_at(3, 1)})
 
@@ -12197,6 +12207,10 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             checks.equal(
                 (open_question("3/1") or [{}])[0].get("claim_beside_game"), True,
                 f"{label}: and that a claim other than the game changed",
+            )
+            checks.equal(
+                worklisted(run_dir), ["3/2"],
+                f"{label}: the worklist's rows leave out a card whose claim agrees with no listing the match gives it",
             )
             _code, text = send(run_dir)
             checks.equal(_held_card("3/1").sku, None, f"{label}: a send before a join does not give it back")
@@ -12236,6 +12250,10 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             "a changed game: the listing comes off and Review is told of it (control)", repr(asked),
         )
         checks.ok("claim_beside_game" not in asked, "a changed game alone: no other claim is said to have changed")
+        checks.equal(
+            worklisted(run_dir), ["3/2"],
+            "a changed game: the worklist's rows leave out the card whose saved read is for the old game",
+        )
 
     # AN EMPTIED CLAIM TAKES THE LISTING OFF TOO, since the join chose the product under it. The next join matches
     # by the ladder, and a send in between lists nothing for the card.
@@ -12426,6 +12444,10 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
                 join(sent[-1])
             capture_server.do_put_card(3, 1, {"variant": "reverse_holo", "cid": cid_at(3, 1)})
             checks.ok(listed(sent[0]), f"{label}: the corrected card is on a list before it (control)")
+            checks.ok(
+                any("3/1" in worklisted(run_dir) for run_dir in sent),
+                f"{label}: the worklist's rows keep a card the send will match to another listing",
+            )
             with quiet() as said:
                 code = cli_entry.main(["emit", *map(str, sent)])
             checks.equal(
@@ -12852,9 +12874,10 @@ def check_worklist_join_and_send_agree_card_by_card(checks: Checks) -> None:
             "the worklist's counts: the declined card waits in Review, and three copies are not sent",
         )
         checks.equal(
-            {word: pressed.get(word) for word in ("matched", "kept_off", "unpriced", "listed")},
-            {"matched": ["3/1"], "kept_off": ["3/4"], "unpriced": ["3/5"], "listed": []},
-            "the join's answer: one card goes, one is kept off, one waits for a price, two are in none",
+            {word: pressed.get(word) for word in ("matched", "kept_off", "unpriced", "listed", "held")},
+            {"matched": ["3/1"], "kept_off": ["3/4"], "unpriced": ["3/5"], "listed": [], "held": ["3/3"]},
+            "the join's answer: one card goes, one is kept off, one waits for a price, one is held for its read, "
+            "one is in none",
         )
 
         portal["live"] = _live_export_bytes({goes: 0, kept: 0, unpriced: 0}, unpriced=(unpriced,))
