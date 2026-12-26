@@ -7256,6 +7256,57 @@ for (const gone of [
   })
 }
 
+/* ONE MANAGE SHEET SERVES EVERY BOX, so what it holds for one box or one opening is never drawn for the next. */
+async function goToBox(page: Page, name: 'ME01 commons' | 'ME01 spares') {
+  const cell = page.locator(`.browse-boxcell[aria-label^="${name}"]`)
+  await cell.click()
+  await expect(cell).toHaveAttribute('aria-current', 'true')
+}
+
+/** A hand pick of one card of box 2, with box 7 and a section of it chosen: Move stands ready. */
+async function readyAMove(page: Page) {
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Move,/ }).click()
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.locator('.bn-set-picker').getByRole('button', { name: 'Some cards' }).click()
+  await sheet.locator('.bn-set-picker').getByRole('button', { name: 'None' }).click()
+  await sheet.locator('.bn-set-picker-card input').first().check()
+  await sheet.locator('.bn-field .bn-pick').click()
+  await page.locator('.bn-pick-opt', { hasText: 'ME01 spares' }).click()
+  await sheet.locator('.bn-section-pick-item').first().click()
+  await expect(sheet.getByRole('button', { name: 'Move', exact: true })).toBeEnabled()
+}
+
+/** Opens Manage on the box the walk stands on, and reads that it shows its front. */
+async function manageAtTheFront(page: Page, box: string) {
+  await page.getByRole('button', { name: 'Manage' }).click()
+  const sheet = page.locator('.boxops-sheet')
+  await expect(sheet.locator('.inv-sheet-title')).toHaveText(box)
+  await expect(sheet.getByRole('button', { name: /^Move,/ }), 'the sheet did not open at its front').toBeVisible()
+  return sheet
+}
+
+for (const next of [
+  { what: 'another box', box: 'ME01 spares' },
+  { what: 'the same box', box: 'ME01 commons' },
+] as const) {
+  test(`the box sheet closed in the middle of a Move opens at its front for ${next.what}, with nothing picked`, async ({ page }) => {
+    await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    await readyAMove(page)
+    const sheet = page.locator('.boxops-sheet')
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    await goToBox(page, next.box)
+    await manageAtTheFront(page, next.box)
+
+    await sheet.getByRole('button', { name: /^Move,/ }).click()
+    await expect(sheet.getByRole('button', { name: 'Move', exact: true }), 'Move is ready with nothing picked here').toBeDisabled()
+    await expect(sheet.locator('.bn-section-pick-item'), 'a destination stands picked').toHaveCount(0)
+    await expect(sheet, 'the hand pick is still standing').toContainText('Moves all')
+  })
+}
+
 test('UN-14 back — Try Again pressed while another Undo is out waits for it, then undoes its own move', async ({ page }) => {
   const { cards } = await openAimed(page)
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back: inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 }) })
