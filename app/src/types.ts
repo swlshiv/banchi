@@ -613,7 +613,7 @@ export type InventoryCard = {
    *  Optional, `types.ts`'s own standing rule for a server decoration: a server that
    *  predates this, or a route that omits it (`GET /inventory`, unscoped), sends no such
    *  key — read as `null`/`false`, never a third state. */
-  listing?: { name: string; number: string | null; printed_total: string | null; printing?: string | null } | null
+  listing?: { name: string; number: string | null; printed_total: string | null; finish?: string | null } | null
   listing_differs?: boolean
   reading_differs?: boolean
 
@@ -4105,8 +4105,8 @@ export type WalkPlanTake = {
   set: string | null
   rarity: string | null
   condition: string | null
-  /** The printing `condition` names (`store/skus.py:split_condition`), or null for a plain one. */
-  printing?: string | null
+  /** The finish `condition` names (`store/skus.py:split_condition`), or null for a plain one. */
+  finish?: string | null
   wanted: number
   for: WalkPlanRef[]
   copies: WalkPlanCopy[]

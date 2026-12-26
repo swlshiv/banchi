@@ -421,6 +421,15 @@ export function BoxOps({
   /* Every ticked card goes, gone or changed ones too: the server refuses the whole write for a card that is gone or
    * changed. A sold card keeps its `cid`, so Claims takes the write, skips that card and says so. */
   const picked = () => selection.map((index) => cardAim({ box: record.box, index, cid: ticks?.get(index) }))
+  /* The game shared by the cards a Claims write reaches, whose vocabulary its editor offers. Null where they differ,
+   * or name none, which leaves the registry's default. */
+  const reachedGames = new Set(
+    cards
+      .flatMap((section) => section.cards)
+      .filter((card) => (selection.length > 0 ? ticks?.has(card.index) === true : card.departed !== true))
+      .map((card) => card.game ?? null),
+  )
+  const sharedGame = reachedGames.size === 1 ? ([...reachedGames][0] ?? null) : null
   const picker =
     pool.length === 0 ? null : <CardPicker
         whole="Whole Box"
@@ -806,7 +815,7 @@ export function BoxOps({
                   </>
                 )
               }
-              game={null}
+              game={sharedGame}
               busy={busy}
               onApply={(patch) => void applyClaims(patch)}
               onCancel={closeEdit}
@@ -1131,7 +1140,9 @@ export function ClaimEditor({
   const [productList, setProductList] = useState<readonly ProductEntry[]>([])
   const [productGame, setProductGame] = useState<string | null>(null)
   const [armed, setArmed] = useState<readonly ClaimField[]>([])
-  const [pickedGame, setPickedGame] = useState<string | null>(game)
+  /* The person's own pick, else the game of the cards in scope, which moves as the scope does. */
+  const [chosenGame, setPickedGame] = useState<string | null>(null)
+  const pickedGame = chosenGame ?? game
   const [setHint, setSetHint] = useState('')
   const [variant, setVariant] = useState<readonly string[]>([])
   const [rarity, setRarity] = useState<readonly string[]>([])
