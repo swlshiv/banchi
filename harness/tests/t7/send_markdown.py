@@ -2113,13 +2113,15 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 return (type(raised).__name__, str(raised))
 
-        for label, names in (
-            ("a send", [run_dir.name]),
-            ("a send of two runs", [run_dir.name, second.directory.name]),
-            ("a press with no run", []),
+        typed = [{"sku": ARTICUNO_SKU, "price": "30.00", "was": "22.03"}]
+        for label, names, prices in (
+            ("a send", [run_dir.name], []),
+            ("a send of two runs", [run_dir.name, second.directory.name], []),
+            ("a press with no run", [], []),
+            ("a press with no run that names a typed price", [], typed),
         ):
             try:
-                send_routes.do_send({"runs": names, "confirm": True})
+                send_routes.do_send({"runs": names, "confirm": True, "prices": prices})
                 code, said, behind = "answered", "", ""
             except pipeline_routes.PipelineRefusal as caught:
                 code, said, behind = caught.code, str(caught), str((caught.data or {}).get("detail"))

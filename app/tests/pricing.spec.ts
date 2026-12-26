@@ -5473,6 +5473,28 @@ test('D313: the panel holds its three lines whether the saved read has arrived o
   expect(sumOf(shifts.filter((s) => s.moved.some((m) => m.includes('pricemovers'))))).toBeLessThan(0.001)
 })
 
+test('at 820 the unreadable live listings note shows whole after both counts, and the panel keeps its height', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 900 })
+  let release = () => {}
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const message = 'Banchi could not read your saved live listings, so their sales history was not read. Try again.'
+  const saved = savedTrends(NOW_S() - 3600, { asked: 10, read: 6, no_history: 2, unreadable: 2, failed: 1, ok: false, message })
+  await open(page, { skus: SAVED_ROWS(), saved: { ...saved, hold } })
+  const panel = page.locator('.pricemovers')
+  await expect(panel).toBeVisible()
+  const before = await panel.boundingBox()
+  release()
+  const line = page.locator('.pricemovers-read-text').last()
+  await expect(line).toContainText(`2 could not be read. 2 have no history. 1 step failed: ${message}`)
+  const cut = await line.evaluate((el) => ({ down: el.scrollHeight - el.clientHeight, across: el.scrollWidth - el.clientWidth }))
+  expect.soft(cut.down, 'no line of the note is clamped away').toBeLessThanOrEqual(0)
+  expect.soft(cut.across, 'no words of the note run off its line').toBeLessThanOrEqual(0)
+  const after = await panel.boundingBox()
+  expect.soft(Math.round(after!.height), 'the panel is as tall as it was before the note arrived').toBe(Math.round(before!.height))
+})
+
 test('D313: a row keeps its size when Refresh Now runs over a drawn strip', async ({ page }) => {
   const wire = await open(page, { skus: SAVED_ROWS(), saved: savedTrends(NOW_S() - 3600) })
   const row = page.locator('.pricing-row').first()
