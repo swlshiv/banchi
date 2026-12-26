@@ -1025,9 +1025,9 @@ def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, s
 
     Such a card is on hand, read, and has no product. Its game has a catalog: a join holds a `misc`
     card out, so no press gives it a product. No question is open for it in Review or Parked, save
-    one a corrected claim opened that no join has read yet (`_unread_claims`): any other waits for an
-    answer. It is not stood down, which the join skips. Its run was matched once: before that, Join
-    Again is not the run's next press."""
+    `claim_changed` that no join has read yet (`store/queues.py` `QueueEntry`'s `claim_off`): any other
+    waits for an answer, one that took that question's place and kept its mark too. It is not stood down,
+    which the join skips. Its run was matched once: before that, Join Again is not the run's next press."""
     # A game string the registry does not know is not held out here: a join stops on it by name.
     held_out = {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}  # noqa: SIM118 — a module
     waits = {
@@ -1037,35 +1037,23 @@ def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, s
     }
     if not waits:
         return {}
-    held = [
-        (place, cleared)
-        for queue in (snapshot.review, snapshot.parked)
-        for place, cleared in queue.entries.pluck("cleared_by_human", waits).items()
-    ]
-    asked = {place for place, cleared in held if not cleared}
+    asked: Set[str] = set()
+    closed: Set[str] = set()
+    for queue in (snapshot.review, snapshot.parked):
+        held = queue.entries.select_in(("cleared_by_human", "reason"), "key", waits)
+        # The mark is no column, so these entries alone are loaded.
+        claims_open = {place for place, (cleared, reason) in held if not cleared and reason == routing.CLAIM_CHANGED}
+        queue.entries.load(claims_open)
+        read = {place for place in claims_open if (queue.entries[place].claim_off or {}).get("joined")}
+        asked.update(place for place, (cleared, _reason) in held if not cleared and place not in claims_open - read)
+        closed.update(place for place, (cleared, _reason) in held if cleared)
     # A stood-down card holds a closed entry, so only those are asked about.
-    closed = {place for place, cleared in held if cleared} - asked
+    closed -= asked
     if closed:
         asked |= snapshot.stood_down(closed)
-    asked -= _unread_claims(snapshot, {place for place, cleared in held if not cleared})
     waits = {place: run for place, run in waits.items() if place not in asked}
     matched = {run for run in set(waits.values()) if _manifest(files.runs_dir() / run).get("joined")}
     return {place: run for place, run in waits.items() if run in matched}
-
-
-def _unread_claims(snapshot, places: Set[str]) -> Set[str]:
-    """Those of `places` whose open question holds a corrected claim's mark that no join has read
-    (`store/queues.py` `QueueEntry`'s `claim_off`). Only those entries are loaded."""
-    found: Set[str] = set()
-    if not places:
-        return found
-    for queue in (snapshot.review, snapshot.parked):
-        queue.entries.load(places)
-        for place in places:
-            entry = queue.entries.get(place)
-            if entry is not None and not entry.cleared_by_human and entry.claim_off and not entry.claim_off.get("joined"):
-                found.add(place)
-    return found
 
 
 def _box_names() -> Dict[int, "BoxFacts"]:
@@ -1109,8 +1097,8 @@ def _box_names() -> Dict[int, "BoxFacts"]:
 
     THE RUN SET IS NOW ONE INDEXED QUERY PER REGISTRY BOX, NEVER A FILTER-LESS PASS OVER
     `cards`. `inventory.boxes` is the registry — a handful of rows —
-    and `store/db.py` `box_cards` reads one box by its index, as the column select for Join Again
-    does, so this walks `O(boxes) x O(cards per box)` rather than `O(all cards)`.
+    and `store/db.py` `box_cards` reads one box by its index, the columns that Join Again asks about with
+    it, so this walks `O(boxes) x O(cards per box)` rather than `O(all cards)`.
     """
     try:
         snapshot = Store().read()
@@ -1126,7 +1114,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
                 box = int(key)
             except (TypeError, ValueError):
                 continue
-            # (place, run, cid, state, sku, open question)
+            # (place, run, cid, state, sku, open question, identity source, game)
             rows = snapshot.box_cards(box)
             runs_here = {run for _place, run, *_rest in rows if isinstance(run, str) and run.strip()}
             if runs_here:
@@ -1135,10 +1123,13 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             retired[box] = {cid for _place, _run, cid, state, *_rest in rows if cid and state == master.RETIRED}
             captured[box] = {(cid, place) for place, _run, cid, state, *_rest in rows if cid and state == master.CAPTURED}
             held[box] = {
-                cid for _place, _run, cid, state, sku, reason in rows
+                cid for _place, _run, cid, state, sku, reason, *_rest in rows
                 if cid and master.state_is_on_hand(state) and reason is not None and _review_holds(sku, reason)
             }
-            judged[box] = list(inventory.cards.select(JOIN_AGAIN_COLUMNS, box=box))
+            judged[box] = [
+                (place, (run, state, sku, source, game))  # `JOIN_AGAIN_COLUMNS`
+                for place, run, _cid, state, sku, _reason, source, game in rows
+            ]
         waits = join_again_waits(snapshot, [row for rows in judged.values() for row in rows])
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
         return {}
@@ -2848,21 +2839,17 @@ def _answered_count(directory: Path) -> Optional[Tuple[int, Tuple[str, ...]]]:
         return None
 
 
-# WHICH OF A RUN'S CARDS TOOK A SAVED ANSWER, AND WHICH HOLD NONE, read once per version of its
-# `identifications.json`.
+# WHICH OF A RUN'S CARDS TOOK A SAVED ANSWER, read once per version of its `identifications.json`.
 _SAVED_KEYS = files.FileMemo()
 
 
-def _saved_keys(directory: Path) -> Optional[Tuple[FrozenSet[str], FrozenSet[str]]]:
-    """`(cached, unanswered)`: the places of this run's records that took a saved answer, and of those
-    that hold none. None where the run has no answers file it can read."""
+def _saved_keys(directory: Path) -> Optional[FrozenSet[str]]:
+    """The places of this run's records that took a saved answer. None where the run has no answers file it
+    can read."""
 
-    def read(path: Path) -> Tuple[FrozenSet[str], FrozenSet[str]]:
+    def read(path: Path) -> FrozenSet[str]:
         cards = json.loads(path.read_text("utf-8")).get("cards") or {}
-        return (
-            frozenset(key for key, record in cards.items() if record.get("cached")),
-            _unanswered(cards),
-        )
+        return frozenset(key for key, record in cards.items() if record.get("cached"))
 
     try:
         return _SAVED_KEYS.get(directory / run_files.IDENTIFICATIONS, read)
@@ -2879,7 +2866,7 @@ def _already_answered(directory: Path, manifest: dict) -> Optional[int]:
     if not isinstance(sent, list):
         return None
     saved = _saved_keys(directory)
-    return None if saved is None else len(saved[0].difference(sent))
+    return None if saved is None else len(saved.difference(sent))
 
 
 def _own_entry(entry):
@@ -3433,8 +3420,6 @@ def do_pipeline_run(name: str) -> dict:
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
     body["already_answered"] = _already_answered(directory, body["manifest"])
-    saved = _saved_keys(directory)
-    body["no_answer"] = [] if saved is None else sorted(saved[1], key=claims.by_position)
     # PRICING'S COUNT OF THIS RUN'S CARDS THAT REVIEW HOLDS NOW (`do_pipeline_worklist`), so the two screens say
     # one number. Absent where the store cannot be read: the page draws the last join's.
     if body["joined"] and names:
@@ -11456,10 +11441,11 @@ def do_pressed_step(name: str, step: str, payload: dict) -> dict:
 
 def _next_send_word(row: dict, answer: Optional["corpus.Answer"], ticked: bool) -> str:
     """What a send does with one worklist row's new copies: `matched` (it takes them), `kept_off`, `unpriced`,
-    or `listed` where it has none to add. The same rule as the screen's counts (`app/src/standing.ts`
+    `unticked`, or `listed` where it has none to add. The same rule as the screen's counts (`app/src/standing.ts`
     `corpusAnswer`, `rowShare` and `sendCounts`): an answer on the `unknown` channel counts only on a row with no
     market price, only a typed price is a price (a blank answer is none), a tick prices a row the rule cannot but
-    never one with no market price, and a new copy under Needs You waits for a typed price or a tick."""
+    never one with no market price, and a new copy under Needs You waits for a typed price or a tick
+    (`unticked`, where it has a price already)."""
     if answer is not None and answer.channel == "unknown" and row.get("bucket") != "no_market_data":
         answer = None
     if answer is not None and answer.is_hold:
@@ -11472,17 +11458,19 @@ def _next_send_word(row: dict, answer: Optional["corpus.Answer"], ticked: bool) 
         return "unpriced"
     ruleless = row.get("bucket") == "listable" and row.get("rule_price") is None
     needs_you = (row.get("group") or "needs_you") == "needs_you"
-    if not ticked and (ruleless or needs_you):
+    if ticked:
+        return "matched"
+    if ruleless:
         return "unpriced"
-    return "matched"
+    return "unticked" if needs_you else "matched"
 
 
 def _next_send_of(name: str, keys: List[str]) -> Dict[str, List[str]]:
     """Which of these cards, just joined in run `name`, the next send takes (`matched`), which have a product
-    it leaves (`kept_off`, `unpriced`), which have one that nothing more is known of (`listed`), and which have
+    it leaves (`kept_off`, `unpriced`, `unticked`), which have one that nothing more is known of (`listed`), and which have
     one whose read does not match it (`held`): a send leaves that one out and only then asks about it in Review.
     A card in none of them waits in Review now. It reads the worklist the screen's counts are drawn from."""
-    said: Dict[str, List[str]] = {"matched": [], "kept_off": [], "unpriced": [], "listed": [], "held": []}
+    said: Dict[str, List[str]] = {"matched": [], "kept_off": [], "unpriced": [], "unticked": [], "listed": [], "held": []}
     snapshot = Store().read()
     rows: Dict[str, dict] = {}
     ticked: Set[str] = set()

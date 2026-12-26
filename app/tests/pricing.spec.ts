@@ -1645,6 +1645,12 @@ for (const [label, next, said, waits] of [
     'Box 7, section 1, card 2 has a listing, and you keep it off TCGplayer. Box 7, section 1, card 5 has a listing now and waits for a price. 3 other cards have a listing now.',
     null,
   ],
+  [
+    'a listing waits for a tick',
+    { matched: [], unticked: ['7/2'], listed: ['7/5', '7/8', '7/9', '7/11'] },
+    'Box 7, section 1, card 2 has a listing now, and nothing goes out for it until you tick it or type a price. Box 7, section 1, card 5; and 3 more have a listing now.',
+    null,
+  ],
   /* The server names the first five cards only, so a group past them is a count: "other" needs a named card before it. */
   [
     'the first group is past the named cards',

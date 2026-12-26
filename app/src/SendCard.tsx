@@ -334,7 +334,7 @@ function JoinFirst({
   /* What the last join said. It takes the send refusal's place behind the disclosure. */
   const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string }>({})
   /* What the next send does with each named card, off the last join's answer. Null where it did not say. */
-  const [next, setNext] = useState<Pick<RunStepResult, 'matched' | 'kept_off' | 'unpriced' | 'listed' | 'held'> | null>(null)
+  const [next, setNext] = useState<Pick<RunStepResult, 'matched' | 'kept_off' | 'unpriced' | 'unticked' | 'listed' | 'held'> | null>(null)
   const press = async () => {
     setState('joining')
     try {
@@ -365,13 +365,19 @@ function JoinFirst({
   const among = (some: readonly string[] | undefined) => keys.filter((key) => some?.includes(key))
   /* A card in none of the answer's lists waits in Review. */
   const left = keys.filter(
-    (key) => ![next?.matched, next?.kept_off, next?.unpriced, next?.listed, next?.held].some((some) => some?.includes(key)),
+    (key) => ![next?.matched, next?.kept_off, next?.unpriced, next?.unticked, next?.listed, next?.held].some((some) => some?.includes(key)),
   )
   const groups: readonly (readonly [readonly string[], string, string])[] = (
     [
       [among(next?.matched), 'has a listing now and goes in the next send', 'have a listing now and go in the next send'],
       [among(next?.kept_off), 'has a listing, and you keep it off TCGplayer', 'have a listing, and you keep them off TCGplayer'],
       [among(next?.unpriced), 'has a listing now and waits for a price', 'have a listing now and wait for a price'],
+      /* Pricing's own words for such a row. */
+      [
+        among(next?.unticked),
+        'has a listing now, and nothing goes out for it until you tick it or type a price',
+        'have a listing now, and nothing goes out for them until you tick them or type a price',
+      ],
       [among(next?.listed), 'has a listing now', 'have a listing now'],
       /* A listed card held for its read has no question in Review until a send leaves it out. */
       [
