@@ -963,7 +963,7 @@ def _claim_out(
     entry: master.Listing,
     rows: Sequence[_SkuCardRow],
     buried: Sequence[Tuple[Optional[str], Optional[str]]],
-    lines: Sequence[order_store.OrderedLine],
+    bought: order_store.Bought,
     read_at: Optional[str],
     newest: int,
 ) -> Optional[int]:
@@ -978,6 +978,9 @@ def _claim_out(
     `store/orders.py` `stands_for` allows. An order placed before the first reading is inside it, so its
     card takes nothing off. An order with no readable time takes nothing off, a pull of its card
     included.
+
+    A card sold by hand is not a copy that a later order still owes (`Bought.unseen`), and it can be
+    the card of an order with no readable time that was filled by hand (`Bought.undated_fills`).
 
     `newest` is the newest reading's figure and `read_at` when it was taken. WITH NOTHING LIVE, a
     sale counts only if it came before that reading (D150): a later one cannot have been a listed
@@ -1015,7 +1018,7 @@ def _claim_out(
     apart: Set[str] = set()
     # THE ORDERED COPIES WITH NO CARD RECORDED, each as (when placed, the close that bounds its mark).
     waiting: List[Tuple[Optional[str], Optional[str]]] = []
-    for line in lines:
+    for line in bought.lines:
         placed = clock.earliest_moment(line.placed_at)
         cardless = [(line.placed_at, closed) for closed in line.cardless]
         if placed is None:
@@ -1048,6 +1051,9 @@ def _claim_out(
     if seen is not None and seen > start and not nothing_live:
         events.append((seen, _READ, (newest,)))
 
+    # A PULL FOR AN ORDER THE READING CANNOT SHOW STILL HOLDS ITS LISTED COPY until its own sale.
+    unseen = bought.unseen + sum(1 for _at, rank, figures in events if rank == _SOLD and not figures[0])
+    fills = bought.undated_fills
     out = max(0, int(live_then))
     shown = out  # the copies the latest reading showed live that no sale has taken since
     for moment, rank, figures in sorted(events, key=lambda event: (event[0], event[1])):
@@ -1063,14 +1069,18 @@ def _claim_out(
             waiting += cardless
         else:
             by_hand, read_since = figures
+            unseen -= 0 if by_hand else 1
             fits = [n for n, order in enumerate(waiting) if by_hand and order_store.stands_for(moment, *order)]
             # THE LINE THAT CLOSES FIRST TAKES IT, so a later mark still finds a line that can.
             holder = min(fits, key=lambda n: (waiting[n][1] is None, waiting[n][1] or ""), default=None)
             if holder is not None:
                 waiting.pop(holder)
-            elif not by_hand or read_since or shown > 0:
+            elif by_hand and fills:
+                fills -= 1
+            elif not by_hand or read_since or shown > unseen:
                 # A HAND SALE TAKES A COPY OFF ONLY WHERE ONE CAN HAVE BEEN LIVE (D59, D150): the
-                # latest reading left one, or a reading since holds the sale.
+                # latest reading left one that no order it cannot show holds, or a reading since
+                # holds the sale.
                 out, shown = max(0, out - 1), shown - 1
     return out
 
@@ -1115,7 +1125,7 @@ def _out_for(
     read_at = _read_at(entry, reading)
     seen = clock.parse(read_at)
     pending = entry.sales_pending(as_of) if entry is not None else 0
-    pending = max(0, pending - (bought.marked_after(seen) if bought else 0))
+    pending = max(0, pending - (bought.marked_after(seen) + bought.undated_fills if bought else 0))
     # THE ESTIMATE, ARBITRATED BY THE SAME TWO RULES THE STORE WRITES BY (D115).
     # `live_reading` picks which READING to believe and `sales_pending` picks which SALES
     # survive it, so this line and `Listing.observe_live` cannot answer differently about
@@ -1127,7 +1137,9 @@ def _out_for(
     # and the estimate is the ONLY arm of the `max` below that can refill a SKU after a
     # sale. On the reading alone, four live and two sold gives `max(4, -2) = 4`, no room,
     # and D7's refill is silently retired.
-    live = max(0, read - pending)
+    # AN ORDER THE READING CANNOT SHOW TAKES ONE OF THE COPIES IT COUNTS, so a hand sale cannot
+    # take that copy too.
+    live = max(min(read, bought.unseen if bought else 0), read - pending)
     claim = entry.held if entry is not None else 0
     # THE SKIP READS THE READING, SO THIS MAP'S KEY SET DOES NOT MOVE. A SKU whose reading
     # is 1 and whose estimate is 0 must be RECORDED as zero rather than dropped: absent
@@ -1139,7 +1151,7 @@ def _out_for(
     # A CLAIM THAT RECORDED ITS FIRST READING IS COUNTED FORWARD FROM IT (D147). Everything below
     # is for a claim that recorded none, which can only be aged by the sales.
     if entry is not None and entry.first_reading is not None and claim > 0:
-        counted = _claim_out(entry, rows, buried, bought.lines if bought else (), read_at, read)
+        counted = _claim_out(entry, rows, buried, bought or order_store.Bought(), read_at, read)
         if counted is not None:
             return max(live, counted), live
     # THE CEILING IS THE SALES, NOT THE STAMPED COPIES, AND THAT CHANGED UNDER THIS

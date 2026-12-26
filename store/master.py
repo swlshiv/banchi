@@ -1257,6 +1257,9 @@ class Listing:
     # whose `at` IS the settlement time. The two are told apart at the parse and nowhere
     # else: absent is legacy, null is unread.
     live_as_of: Optional[str] = None
+    # WHEN A NEWER READING LAST GAVE THE SAME FIGURE (`observe_live`). `live_as_of` stays the
+    # time the figure was taken. An order placed by this time is inside the figure too.
+    reread_at: Optional[str] = None
     # WHEN A D34 RELEASE LAST LOWERED `live`, kept apart from the reading's time. An export older
     # than the release must not put those copies back (`live_observed_at`), and the release holds
     # no sale, so `sale` never reads it.
@@ -1381,6 +1384,13 @@ class Listing:
             return self.released_at
         return self.live_as_of
 
+    @property
+    def last_read(self) -> Optional[str]:
+        """When TCGplayer was last read to hold `live`: the reading, or a newer one that agreed."""
+        if self.reread_at and (self.live_as_of is None or newer_stamp(self.reread_at, self.live_as_of) is True):
+            return self.reread_at
+        return self.live_as_of
+
     def live_reading(self, quantity: Optional[int], as_of: Optional[str]) -> int:
         """The `live` figure to believe, given an export's reading taken at `as_of`.
 
@@ -1421,21 +1431,26 @@ class Listing:
         `None` and all — and a `None` stamp is one nothing can be shown to predate, which is
         the conservative end of every comparison that reads it.
         """
-        if quantity is None:
-            return self.live_observed_at
-        verdict = newer_stamp(as_of, self.live_observed_at)
-        if verdict is None or verdict:
-            return as_of
-        return self.live_observed_at
+        if quantity is not None:
+            verdict = newer_stamp(as_of, self.live_observed_at)
+            if verdict is None or verdict:
+                return as_of
+        # A NEWER READING THAT AGREED dates the figure only while no claim stands. A claim counts its
+        # own orders forward (`cli/resolve.py` `_claim_out`).
+        observed, seen = self.live_observed_at, self.last_read
+        if seen and (observed is None or newer_stamp(seen, observed) is True):
+            return seen
+        return observed
 
     def observe_live(self, quantity: int, as_of: Optional[str]) -> str:
         """Offer the store a reading of `live` taken at `as_of`. Returns what happened.
 
         FOUR VERDICTS SINCE D115, and the fourth is the reason this method was restructured
         rather than extended. `UNCHANGED`: the reading equals the stored figure and clears no
-        counted sale — nothing to arbitrate, nothing touched, and the second pass stays a
-        no-op. `CLEARED`: the figure agreed but the file postdates sales counted against the
-        older reading, so those leave the counter and `live_as_of` advances. `KEPT`: the file
+        counted sale — nothing to arbitrate, only `reread_at` moves for a newer file, and the
+        second pass stays a no-op. `CLEARED`: the figure agreed but the file postdates sales
+        counted against the older reading, so those leave the counter and `live_as_of`
+        advances. `KEPT`: the file
         is older than the store's observation and is refused untouched, counter included.
         `ADOPTED`: `live` takes the reading, `live_as_of` takes THE FILE'S time, `at` takes
         now, and the counter keeps the sales the file does not hold.
@@ -1446,7 +1461,7 @@ class Listing:
         `newer_stamp` gives ties to the store — the same file read twice would report itself
         outranked. What it may no longer do is return before the COUNTER is arbitrated: an
         equal figure read after a sale is a real correction, and it is the one D115 exists to
-        make. Nothing is written when nothing moved, so the second pass computes from
+        make. A second pass over one file writes nothing, so it computes from
         identical state and answers identically.
 
         ASSIGNED DIRECTLY RATHER THAN THROUGH `set`, which stamps `live_as_of` with `now()`
@@ -1460,6 +1475,9 @@ class Listing:
         survivors = self._sales_after(as_of)
         if quantity == stored:
             if len(survivors) == max(0, int(self.sold_here)):
+                # A NEWER READING OF THE SAME FIGURE is still a later reading.
+                if as_of and (self.last_read is None or newer_stamp(as_of, self.last_read) is True):
+                    self.reread_at = as_of
                 return UNCHANGED
             # THE FILE HOLDS SOME COUNTED SALE, so it is the newer reading of this figure.
             self._keep_sales(survivors)
@@ -1471,6 +1489,7 @@ class Listing:
             return KEPT
         self.live = quantity
         self.live_as_of = as_of
+        self.reread_at = None
         self.released_at = None
         self._keep_sales(survivors)
         self.at = now()
@@ -1558,12 +1577,12 @@ class Listing:
         times = self._sale_times()
         if not undone:
             sold_at = at or now()
-            if _reading_holds(self.live_as_of, sold_at):
+            if _reading_holds(self.last_read, sold_at):
                 return self.sold_here
             times.append(sold_at)
         elif at in times:
             times.remove(at)
-        elif _reading_holds(self.live_as_of, at):
+        elif _reading_holds(self.last_read, at):
             return self.sold_here
         elif times:
             # NO SALE OF THIS TIME IS ON RECORD (a row stored before the times were): the newest goes.
@@ -1737,6 +1756,14 @@ class Listing:
         move. With no claim left to hold them (a take-off emptied it), they start one beside what
         is live."""
         newly = max(0, int(copies) - int(self.held_copies))
+        released = max(0, int(self.held_copies) - int(copies))
+        if released:
+            # A SEND PRESSED WHILE THEY WERE HELD COUNTED THEM IN ITS LIVE FIGURE (`push`). No
+            # longer held, they leave that figure, so it does not put back a copy that left.
+            self.later_sends = [
+                [at, added, send, live - released if newer_stamp(at, self.held_since) is True else live, read]
+                for at, added, send, live, read in self.later_sends
+            ]
         if newly and not self.held_copies:
             self.held_since = now()
         if newly and self.held == 0:

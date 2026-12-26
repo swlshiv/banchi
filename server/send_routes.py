@@ -536,6 +536,21 @@ class Reading:
             functools.partial(_sold_cards, self.store.inventory, sku, since),
         )
 
+    def shipped_held(self, sku: str) -> int:
+        """The copies on the shelf that shipped orders with no pull hold as bought (`Ledger.bought`)."""
+        if sku not in self.shipped_owing:
+            return 0
+        inventory = self.store.inventory
+        bought = self.store.ledger.bought(
+            sku,
+            None,
+            functools.partial(resolve._sold_marks, inventory, sku),
+            self.order_lines[sku],
+            lambda: self.pulled,
+            functools.partial(resolve._captured, inventory, sku, None),
+        )
+        return max(0, bought.copies - self.owed.get(sku, 0))
+
     def shipped_unpulled(self, sku: str, since: datetime) -> List[Tuple[Any, int]]:
         """The shipped orders that nobody has answered for, with the copies of each, walked only for
         a SKU a shipped order owes."""
@@ -608,7 +623,8 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
     figures stand. The shipped copies are still named then (`_shipped_unjudged`).
 
     outstanding = min(sent and still on the shelf - open-order copies placed since the oldest
-    press, shelf unsold - every open-order copy) - copies sold with no pull, and
+    press, shelf unsold - every open-order copy - every copy a shipped order placed before that
+    press holds) - copies sold with no pull, and
     gap = max(0, outstanding - live now), per SKU across every receipt that still counts copies out
     (`_kept`: a failed one counts none, and a taken-back one counts the copies it kept). An open
     order placed before that press never had its copy sent, so it takes from the shelf alone. AN
@@ -710,7 +726,11 @@ def _sku_snapshot(sku: str, reading: Reading) -> Optional[Snapshot]:
         # here, placed since it, can have bought a sent one. A COPY WITH NO PULL STILL READS AS ON THE
         # SHELF, so it comes off both figures.
         sent_left = max(0, carried - sold_of) - sum(sale.owed for sale in counted)
-        return min(sent_left, here - open_of) - sum(sale.unpulled for sale in counted)
+        return min(sent_left, here - open_of - earlier) - sum(sale.unpulled for sale in counted)
+
+    # A SHIPPED ORDER PLACED BEFORE THE PRESS HOLDS ITS COPY ON THE SHELF TOO, as an open one does.
+    # One can come to owe after the press: its stand-down undone, or a late sync.
+    earlier = max(0, reading.shipped_held(sku) - sum(sale.named for sale in sales))
 
     then = outstanding(early, sold - later_sold, on_hand + later_sold, owed - sum(sale.owed for sale in later))
     # EVERY SUCH COPY, SHORT OR NOT: the card says how many were sold and shipped, and that count must

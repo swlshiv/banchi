@@ -442,6 +442,10 @@ class LineProgress:
     # Derived `closed` rather than a second boolean, so a flag and a stamp cannot disagree.
     closed_at: Optional[str] = None
     closed_reason: Optional[str] = None
+    # [FROM, TO] FOR EACH TIME THE LINE OWED NO COPY AND THEN OWED AGAIN: a stand-down undone, or a
+    # pull taken back off a full line. A card marked sold by hand in between left while the line
+    # wanted none (`stands_for`).
+    idle: List[List[str]] = field(default_factory=list)
 
     @property
     def is_empty(self) -> bool:
@@ -461,6 +465,7 @@ class LineProgress:
             and not self.copies
             and self.kind is None
             and self.closed_at is None
+            and not self.idle
         )
 
     @property
@@ -606,6 +611,11 @@ def _parse_order(key: Any, record: Any) -> Optional[OrderRecord]:
         return None
 
 
+def _dump_line(row: LineProgress) -> Dict[str, Any]:
+    """One line's stored row. A line that was never idle stores no `idle`."""
+    return {name: value for name, value in asdict(row).items() if name != "idle" or value}
+
+
 def _parse_fulfilment(key: Any, per_sku: Any) -> Optional[Dict[str, LineProgress]]:
     """One order's per-SKU progress map, or None where nothing constructs."""
     if str(key).startswith("_") or not isinstance(per_sku, dict):
@@ -703,23 +713,40 @@ def _held_by_capture(
     return out
 
 
-def stands_for(sold_at: datetime, placed_at: Optional[str], closed_at: Optional[str] = None) -> bool:
+def stands_for(
+    sold_at: datetime,
+    placed_at: Optional[str],
+    closed_at: Optional[str] = None,
+    idle: Sequence[Sequence[str]] = (),
+) -> bool:
     """THE ONE RULE for whether a card marked sold by hand at `sold_at` can be the card of an order's
     line: the order was placed by then, and a line that was stood down was not closed yet. An order
     with no readable time has no such card, because nothing shows that the mark came after it. A card
     a line holds was pulled (`LineProgress.copies`), so it is that line's and never another's.
 
     `closed_at` is passed only for the copies the stand-down closed. A copy filled by hand left
-    before the close, and its card can be marked at any later time."""
+    before the close, and its card can be marked at any later time.
+
+    `idle` is `LineProgress.idle`: a card marked while the line wanted no copy is not its card, also
+    once the line wants one again."""
     placed, closed = clock.earliest_moment(placed_at), clock.parse(closed_at)
-    return placed is not None and placed <= sold_at and (closed is None or sold_at < closed)
+    if placed is None or sold_at < placed or (closed is not None and sold_at >= closed):
+        return False
+    return not any(
+        (start := clock.parse(first)) is not None and start <= sold_at < (clock.parse(last) or start)
+        for first, last in idle
+    )
 
 
 def _take_marks(
-    marks: List[datetime], wanted: int, placed_at: Optional[str], closed_at: Optional[str] = None
+    marks: List[datetime],
+    wanted: int,
+    placed_at: Optional[str],
+    closed_at: Optional[str] = None,
+    idle: Sequence[Sequence[str]] = (),
 ) -> List[datetime]:
     """Take out of `marks`, oldest first, up to `wanted` that `stands_for` this line, and return them."""
-    used = [at for at in marks if stands_for(at, placed_at, closed_at)][: max(0, wanted)]
+    used = [at for at in marks if stands_for(at, placed_at, closed_at, idle)][: max(0, wanted)]
     for at in used:
         marks.remove(at)
     return used
@@ -757,6 +784,26 @@ class Bought(NamedTuple):
     @property
     def copies(self) -> int:
         return sum(count for _, count in self.orders)
+
+    @property
+    def unseen(self) -> int:
+        """The copies still owed by open lines that the reading cannot show. The reading counts each
+        of them live, so a card sold by hand is not one of them."""
+        return sum(
+            max(0, line.quantity - len(line.pulled) - line.by_hand)
+            for line in self.lines
+            if not line.read and line.closed_at is None
+        )
+
+    @property
+    def undated_fills(self) -> int:
+        """The copies filled by hand on orders with no readable time. `stands_for` gives such an
+        order no card, but a card marked sold can be one of these, so it lowers no count."""
+        return sum(
+            min(line.by_hand, max(0, line.quantity - len(line.pulled)))
+            for line in self.lines
+            if clock.earliest_moment(line.placed_at) is None
+        )
 
     def marked_after(self, read: Optional[datetime], since: Optional[str] = None) -> int:
         """The hand marks made after `read`. With `since`, only those that stand for an order placed
@@ -915,7 +962,7 @@ class Ledger:
     FULFILMENT: ClassVar[TableSpec] = TableSpec(
         "fulfilment",
         parse=lambda key, record: _parse_fulfilment(key, record),
-        dump=lambda rows: {sku: asdict(row) for sku, row in sorted(rows.items())},
+        dump=lambda rows: {sku: _dump_line(row) for sku, row in sorted(rows.items())},
         columns=lambda rows: {},
         column_names=(),
     )
@@ -984,7 +1031,7 @@ class Ledger:
             "version": VERSION,
             "orders": {key: asdict(record) for key, record in sorted(self.orders.items())},
             "fulfilment": {
-                key: {sku: asdict(row) for sku, row in sorted(rows.items())}
+                key: {sku: _dump_line(row) for sku, row in sorted(rows.items())}
                 for key, rows in sorted(self.fulfilment.items())
             },
             "labels": {key: asdict(row) for key, row in sorted(self.labels.items())},
@@ -1385,6 +1432,10 @@ class Ledger:
         going = [copy for copy in row.copies if copy in wanted]
         if not going:
             return 0
+        record = self.orders.get(key)
+        line = None if record is None else record.line_for(sku)
+        if line is not None and row.at and int(row.fulfilled) >= int(line.quantity):
+            row.idle = [*row.idle, [row.at, now()]]  # full since its last write, which filled it
         row.copies = [copy for copy in row.copies if copy not in wanted]
         row.fulfilled = max(0, int(row.fulfilled) - len(going))
         row.at = now()
@@ -1586,11 +1637,10 @@ class Ledger:
     def _drop_if_empty(self, key: str, sku: Any) -> None:
         """Delete a row that has come to record nothing, and the order's map with it.
 
-        CALLED BY EVERY REVERSAL, and it is not tidiness. A stand-down that is undone would
-        otherwise leave one all-default row per line behind — measured at 80 rows from a
-        single bulk close and its undo — and `_parse_fulfilment` faithfully reloads every one
-        of them on the next open. `recorded` already answers for a line with no row, so these
-        carry no information and cost a store lock's worth of writing on every save.
+        CALLED BY EVERY REVERSAL, and it is not tidiness: `_parse_fulfilment` faithfully reloads
+        every row on the next open, and `recorded` already answers for a line with no row, so an
+        all-default one carries no information and costs a store lock's worth of writing on every
+        save. A row with an `idle` span is not all-default, so an undone stand-down keeps its row.
         """
         key = str(key)
         rows = self.fulfilment.get(key)
@@ -1653,6 +1703,7 @@ class Ledger:
         row = self.fulfilment.get(str(key), {}).get(str(sku).strip())
         if row is None or not row.closed:
             return False
+        row.idle = [*row.idle, [str(row.closed_at), now()]]
         row.closed_at = None
         row.closed_reason = None
         self._drop_if_empty(key, sku)
@@ -1836,6 +1887,7 @@ class Ledger:
                     "away": outstanding if row.closed and row.closed_reason == CLOSE_SHIPPED_ELSEWHERE else 0,
                     "closed_at": row.closed_at,
                     "marks": [],
+                    "idle": row.idle,
                     "pulled": tuple(row.copies),
                 }
             )
@@ -1847,7 +1899,7 @@ class Ledger:
             for part in ("hand", "away", "named"):
                 for item in rows:
                     closed = item["closed_at"] if part == "away" else None
-                    used = _take_marks(marks, item[part], item["record"].placed_at, closed)
+                    used = _take_marks(marks, item[part], item["record"].placed_at, closed, item["idle"])
                     item[part] -= len(used)
                     item["marks"] += used
 
