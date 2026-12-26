@@ -2774,8 +2774,9 @@ test('a read that fails says so and why', async ({ page }) => {
   })
   await page.getByRole('button', { name: 'Read Again' }).click()
   await expect.poll(() => reads.length).toBe(1)
-  await expect.poll(() => outsideList(page), { message: 'the screen says the read failed' }).toMatch(/could not (be )?read|did not (work|read)|read failed|was not read/i)
-  expect(await outsideList(page), 'and why').toContain('live export not found')
+  /* The command gave no reason of its own, so the screen blames neither the file nor the read of what is live. */
+  await expect.poll(() => outsideList(page), { message: 'the screen says the read failed' }).toContain('The new prices were not worked out, and nothing was written.')
+  await expect(page.locator('details', { hasText: 'What the server said' }).filter({ visible: true }), 'and why, under the server’s name').toContainText('live export not found')
   await goToRead(page, OTHER)
   expect(await outsideList(page), 'another read does not say it').not.toContain('live export not found')
   await goToRead(page, STAMP)
@@ -2925,7 +2926,8 @@ for (const unread of [
     what: 'one price change, beside two that show prices something else set,',
     second: { unchanged: [stillOld('13.00', '999999', ZAPDOS)] },
     first: { unchanged: [stillOld('13.00', '999998', 'Moltres ex - 201/165')] },
-    says: '2 cards do not show the price sent, the first sent at 2:25 PM.',
+    says: '2 cards do not show the price sent, the first sent at 2:25 PM. Banchi could not read a price change.',
+    listed: 'Banchi could not read the price change sent at 2:25 PM. Check its prices on TCGplayer.',
   },
 ]) {
   test(`a check that could not read what ${unread.what} sent says when, beside a read that took every price`, async ({ page }) => {
@@ -2944,6 +2946,10 @@ for (const unread of [
     })
     await expect.poll(() => outsideList(page)).toContain(unread.says)
     expect(await outsideList(page), 'no price is claimed live').not.toMatch(/(is|are) live/i)
+    if (unread.listed !== undefined) {
+      await page.getByRole('button', { name: 'Show 2 Cards' }).click()
+      await expect(page.locator('.send-names .send-more'), 'the list holds the time and the next step').toHaveText(unread.listed)
+    }
   })
 }
 
@@ -3055,7 +3061,7 @@ test('a price file that moved under the press sends nothing, says so, and takes 
   })
   await pressOnePrice(page)
   await expect(sendCard(page)).toContainText('The saved prices changed, so nothing was sent.')
-  await expect(sendCard(page), 'the card another tab repriced is named').toContainText('Articuno - 161/159 will not go: priced after this read, $25.00 kept.')
+  await expect(sendCard(page), 'the card another tab repriced is named').toContainText('Articuno - 161/159: priced after this read, now goes at $25.00.')
   expect(count(wire, '/send'), 'nothing is sent').toBe(0)
   const pressed = wire.find((row) => row.path.endsWith('/apply'))?.body as { revision?: string } | undefined
   expect(pressed?.revision, 'the press names the digest of the prices this screen read, so the server can refuse it').toBe('rev-1')
@@ -3389,10 +3395,53 @@ test('Read Again after TCGplayer moved a price carries the typed price to the ne
   await typePrice(page, '17.50')
   answers['8608859'] = { value: '17.50' }
   await page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }).click()
-  await expect(sendCard(page)).toContainText('Articuno - 161/159 will not go: TCGplayer shows $30.00 now, not $20.00.')
+  await expect(sendCard(page)).toContainText('Articuno - 161/159: TCGplayer shows $30.00 now, not $20.00.')
   await sendCard(page).getByRole('button', { name: 'Read Again' }).click()
   await expect(page, 'the new read is opened').toHaveURL(new RegExp(NEW_STAMP))
   await expect(page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }), 'the typed price rides on the new read').toBeEnabled()
+})
+
+/* "WILL NOT GO" IS SAID ONLY OF A CARD THE NEXT PRESS LEAVES BEHIND. A card it carries at the saved price goes at a new price. */
+test('a moved price file counts the cards the next press carries apart from the card it leaves', async ({ page }) => {
+  const wire = await open(page, {
+    skus: [...TWO(), live({ sku: '8608000', name: 'Kled' })],
+    apply: () => ({ ok: true, exit_code: 0, wrote: false, moved: true, console: 'REFUSED', stamp: STAMP, revision: 'rev-moved' }),
+    corpusRevisionAfterApply: 'rev-moved',
+    answersAfterApply: { '8608859': { value: '25.00' }, '8608464': { value: '26.00' }, '8608000': { value: 'unlisted' } },
+  })
+  for (const row of [0, 1, 2]) await typePrice(page, '17.50', row)
+  await page.getByRole('button', { name: 'Send 3 Prices to TCGplayer' }).click()
+  await expect(sendCard(page)).toContainText('The saved prices changed, so nothing was sent. Check them and press again. 2 cards go at new prices. 1 other card will not go.')
+  await expect(page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }), 'PRECONDITION: the next press carries two of the three').toBeEnabled()
+  await sendCard(page).getByRole('button', { name: 'Show 3 Cards' }).click()
+  for (const [name, figure] of [
+    ['Articuno - 161/159', 'priced after this read, now goes at $25.00'],
+    ['Dunsparce - 120/159', 'priced after this read, now goes at $26.00'],
+    ['Kled', 'kept off TCGplayer after this read'],
+  ]) {
+    await expect(sendCard(page).locator('.send-names li', { hasText: name! }).locator('.send-figure'), `the reason of ${name}`).toHaveText(figure!)
+  }
+  expect(count(wire, '/send'), 'nothing is sent').toBe(0)
+})
+
+test('a send a moved price stops counts the moved price apart from the other card', async ({ page }) => {
+  await open(page, {
+    skus: TWO(),
+    send: () => ({
+      status: 409,
+      code: 'price_refused',
+      data: {
+        refused: [
+          { sku: '8608859', name: 'Articuno - 161/159', why: 'live_moved', live: '30.00', shown: '20.00' },
+          { sku: '8608464', name: 'Dunsparce - 120/159', why: 'below_floor' },
+        ],
+      },
+    }),
+  })
+  await typePrice(page, '17.50')
+  await typePrice(page, '4.00', 1)
+  await page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }).click()
+  await expect(sendCard(page)).toContainText('Nothing was sent. 1 price moved at TCGplayer. 1 other card was not sent.')
 })
 
 /* A SERVER THAT SENDS NONE OF THE NEWER FIELDS: a status with no check results, a receipt with no take-off count, and a list of
@@ -3443,7 +3492,7 @@ test('after a reload a price that was not sent is said by the bar and by its row
   })
   const row = (name: string) => page.locator('.pricing-row', { hasText: name })
   await expect.soft(sendCard(page), 'the bar counts what went live and what was not sent').toContainText('TCGplayer took 1 price. 2 cards were left out.')
-  await expect.soft(row('Dunsparce').locator('.pricing-stayed'), 'the refused row says why').toHaveText('Not sent: under the $0.49 floor')
+  await expect.soft(row('Dunsparce').locator('.pricing-stayed'), 'the refused row says why').toHaveText('Not sent: under $0.49 floor')
   await expect(row('Dunsparce'), 'PRECONDITION: the refused row has no market price').toContainText('Market —')
   await expect.soft(row('Dunsparce').locator('.pricing-state'), 'a refused row with no market price says one line under its price').toHaveCount(1)
   await expect.soft(row('Articuno'), 'the sent row says nothing of it').not.toContainText('Not sent')
@@ -3461,7 +3510,7 @@ test('after a reload a price that was not sent is said by the bar and by its row
 })
 
 /* A ROW'S PRICE COLUMN HOLDS TWO LINES, so each reason is said short enough to be whole there, at the largest price and
-   floor, with 12px to spare on a Mac, so that a wider font still fits it: elsewhere the reason only has to be whole. Only what the server keeps reaches a row after a reload: the prices the file
+   floor, with 12px to spare, so that a wider font still fits it. Only what the server keeps reaches a row after a reload: the prices the file
    refused (`refused.json`) and the ones the send left out (the push record's `left`). */
 for (const width of [1440, 1280]) {
   test(`after a reload every reason is whole on its row (${width})`, async ({ page }) => {
@@ -3486,7 +3535,6 @@ for (const width of [1440, 1280]) {
       stayed: rows.map((row) => ({ here: true, kept: null, ...row })),
     })
     /* One list of the rows that have less to spare, so one run names every one with its figure. */
-    const need = process.platform === 'darwin' ? 12 : 0
     const short: string[] = []
     const measure = async (name: string) => {
       const line = page.locator('.pricing-row', { hasText: name }).locator('.pricing-stayed')
@@ -3504,12 +3552,12 @@ for (const width of [1440, 1280]) {
         span.style.width = ''
         return { full, spare: full - width, words: span.textContent ?? '' }
       })
-      if (spare < need) short.push(`${name}: ${spare}px spare of ${full}px, "${words}"`)
+      if (spare < 12) short.push(`${name}: ${spare}px spare of ${full}px, "${words}"`)
     }
     for (const row of rows.filter((one) => one.why !== 'held')) await measure(row.name)
     await page.getByRole('button', { name: /^Show Kept Off/ }).click()
     await measure('Pecharunt ex')
-    expect(short, `rows whose reason has less than ${need}px to spare (-1px: cut as it stands)`).toEqual([])
+    expect(short, 'rows whose reason has less than 12px to spare (-1px: cut as it stands)').toEqual([])
   })
 }
 
