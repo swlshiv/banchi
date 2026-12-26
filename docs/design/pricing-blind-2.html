@@ -110,8 +110,8 @@ noscript{display:block;padding:24px}
 .turn b{font:700 40px/1 var(--num)}
 .turn span{font-size:14px;font-weight:700}
 .chips{display:flex;gap:var(--space-1)}
-.chip{height:40px;width:118px;justify-content:flex-start;gap:5px;padding:0 6px;background:color-mix(in srgb,var(--k) 13%,var(--surface));border:1px solid color-mix(in srgb,var(--k) 55%,transparent);box-shadow:0 0 calc(var(--glow)*12px) color-mix(in srgb,var(--k) 30%,transparent)}
-.chip b{font:700 22px var(--num);color:var(--k);min-width:22px;text-align:right}
+.chip{height:40px;width:118px;justify-content:flex-start;gap:4px;padding:0 4px;background:color-mix(in srgb,var(--k) 13%,var(--surface));border:1px solid color-mix(in srgb,var(--k) 55%,transparent);box-shadow:0 0 calc(var(--glow)*12px) color-mix(in srgb,var(--k) 30%,transparent)}
+.chip b{font:700 22px var(--num);color:var(--k);min-width:20px;text-align:right}
 .chip span{font-size:12px;font-weight:600}
 .chip[aria-pressed="true"]{background:var(--k);color:var(--on-kind)}
 .chip[aria-pressed="true"] b,.chip[aria-pressed="true"] .gl{color:var(--on-kind)}
@@ -762,7 +762,7 @@ function copySaying(c){
   if(off) return [true, plural(off,"copy comes","copies come")+" off the marketplace. "+(sale?sale+" stay for sale.":"None stay for sale.")];
   if(!sale) return [true, "None of these will be for sale."];
   const last = keepOf(c)===0 && addOf(c)===freeOf(c);
-  return [false, sale+" for sale after you send."+(last?" That is your last copy.":"")];
+  return [false, sale+" for sale after you send"+(last?", every copy you hold.":".")];
 }
 function copyControls(c){
   const add=addOf(c), keep=keepOf(c), off=offOf(c), held=heldOf(c);
