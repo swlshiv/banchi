@@ -929,6 +929,7 @@ def _summary(
         "trimmed": (record.get("guard") or {}).get("trimmed") or [],
         "gone": record.get("gone") or [],
         "unjoined": record.get("unjoined") or [],
+        "unjoined_batches": record.get("unjoined_batches") or [],
         "disputed": record.get("disputed") or [],
         "disputed_copies": int(record.get("disputed_copies") or 0),
         "trimmed_copies": int((record.get("guard") or {}).get("trimmed_copies") or 0),
@@ -1351,6 +1352,11 @@ def _beside_words(console: str, gone_too: bool = True) -> str:
 def _unjoined_places(console: str) -> List[str]:
     """The cards a send of several batches left out until a join, off emit's `send_unjoined` line."""
     return list((_json_line(console, "send_unjoined") or {}).get("places") or [])
+
+
+def _unjoined_batches(console: str) -> List[dict]:
+    """The same cards by batch, each with what its Join Again press needs."""
+    return list((_json_line(console, "send_unjoined") or {}).get("batches") or [])
 
 
 def _with_beside(refusal: "PipelineRefusal", console: str) -> "PipelineRefusal":
@@ -2386,6 +2392,7 @@ def _write_and_send(
             # name: skipped, and named on the receipt.
             "gone": _gone_names(console),
             "unjoined": _unjoined_places(console),
+            "unjoined_batches": _unjoined_batches(console),
             # THE CARDS LEFT OUT FOR A DISPUTED READ, by their listed name: not sent, and named on the receipt.
             "disputed": _disputed_names(console),
             "disputed_copies": _disputed_copies(console),

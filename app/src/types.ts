@@ -5037,6 +5037,8 @@ export type SendSummary = {
   gone: string[]
   /** Places of the cards a send of several batches left out until their batch is joined again. */
   unjoined?: string[]
+  /** The same cards by batch, each with what its Join Again press needs. */
+  unjoined_batches?: JoinOwed[]
   /** Cards held back because the name read from the photo does not match the listing: not sent. */
   disputed?: string[]
   /** The copies those names stand for. */

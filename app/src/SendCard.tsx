@@ -306,19 +306,24 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
  *  whose listing a claim took off waits in Review before the join, and can be answered there. A join
  *  that works changes what is ready to send, so the plan is read again (`onJoined`), and the notice says what the
  *  next send does with each named card (`server/pipeline_routes.py` `_next_send_of`). A join the server turns
- *  down is finished on the batch itself. */
+ *  down is finished on the batch itself.
+ *
+ *  A send of several batches goes on without such a card (`sentWithout`), so its receipt offers the same press for
+ *  each batch and says only that the cards were not sent. */
 function JoinFirst({
   join,
   code,
   detail,
   busy,
   onJoined,
+  sentWithout = false,
 }: {
   readonly join: JoinOwed
-  readonly code: string
-  readonly detail: string
+  readonly code?: string
+  readonly detail?: string
   readonly busy: boolean
   readonly onJoined: () => void
+  readonly sentWithout?: boolean
 }) {
   const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
   /* What the last join said. It takes the send refusal's place behind the disclosure. */
@@ -364,13 +369,13 @@ function JoinFirst({
   /* `places` names the first few cards, in the order of `keys`: the rest are a count, "other" only after a named one. */
   const placesOf = (some: readonly string[]) => some.flatMap((key) => join.places[keys.indexOf(key)] ?? [])
   const told = groups.map(([some, one, many], at) => {
-    const shown = placesOf(some)
-    const rest = some.length - shown.length
+    const placed = placesOf(some)
+    const rest = some.length - placed.length
     const other = groups.slice(0, at).some(([before]) => placesOf(before).length > 0) ? 'other ' : ''
     const who =
-      shown.length === 0
+      placed.length === 0
         ? `${rest} ${other}${rest === 1 ? 'card' : 'cards'}`
-        : `${shown.join('; ')}${rest > 0 ? `; and ${rest} more` : ''}`
+        : `${placed.join('; ')}${rest > 0 ? `; and ${rest} more` : ''}`
     return ` ${who} ${some.length > 1 ? many : one}.`
   })
   const joined =
@@ -379,15 +384,19 @@ function JoinFirst({
       : rematch
         ? `Joined ${batch} again for ${cards}. Press Send. A card that has no listing yet waits in Review.`
         : `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a send leaves ${them} out. Answer ${them} there, or press Send.`
-  const offer =
-    join.waiting === true
+  const offer = sentWithout
+    ? /* No send is promised: a join can put a card in Review, where a person has to answer first. */
+      `Not sent: ${cards}${join.created_at === null ? '' : ` of ${batch}`}. Join the batch again; what then waits in Review needs your answer first.`
+    : join.waiting === true
       ? `Nothing was sent. ${waits}${rematch ? '' : ` so a send leaves ${them} out`}.`
       : `Nothing was sent. Join ${batch} again for ${cards}.${rematch ? '' : ` The join puts ${them} in Review.`}`
   const title =
     state === 'joined'
       ? joined
       : state === 'refused'
-        ? `Nothing was sent, and Banchi could not join ${batch} for ${cards}.`
+        ? sentWithout
+          ? `Banchi could not join ${batch} for ${cards}, so ${several ? 'they are' : 'it is'} still not sent.`
+          : `Nothing was sent, and Banchi could not join ${batch} for ${cards}.`
         : state === 'unanswered'
           ? `Banchi got no answer to the join of ${batch}. Press Join Again for ${cards}.`
           : offer
@@ -396,7 +405,7 @@ function JoinFirst({
     <Notice
       tone={state === 'joined' ? 'ok' : 'warn'}
       compact
-      className="send-failure"
+      className={sentWithout ? 'send-not-sent' : 'send-failure'}
       code={shown.code}
       detail={
         shown.detail === undefined ? undefined : (
@@ -745,18 +754,33 @@ function OwedTakeOffsLine({
 }
 
 /** SEND THE REST: the cards this send left out, each named: those the store no longer has, by last-known name,
- *  and those whose batch has to be joined again, by place. */
-function NotSent({ gone = [], unjoined = [] }: { readonly gone?: readonly string[]; readonly unjoined?: readonly string[] }) {
-  const one = unjoined.length === 1
+ *  and those whose batch has to be joined again, by place, with the press for each batch. A receipt that names no
+ *  batch says the same with no press. */
+function NotSent({
+  gone = [],
+  unjoined = [],
+  batches = [],
+  busy,
+  onJoined,
+}: {
+  readonly gone?: readonly string[]
+  readonly unjoined?: readonly string[]
+  readonly batches?: readonly JoinOwed[]
+  readonly busy: boolean
+  readonly onJoined: () => void
+}) {
   return (
     <>
       {gone.length === 0 ? null : <Notice tone="info" compact className="send-not-sent" title={goneSentence(gone)} />}
-      {unjoined.length === 0 ? null : (
+      {batches.map((join) => (
+        <JoinFirst key={join.run} join={join} busy={busy} onJoined={onJoined} sentWithout />
+      ))}
+      {unjoined.length === 0 || batches.length > 0 ? null : (
         <Notice
           tone="warn"
           compact
           className="send-not-sent"
-          title={`Not sent: ${unjoined.join('; ')}. Join ${one ? 'its' : 'their'} batch again, then send ${one ? 'it' : 'them'}.`}
+          title={`Not sent: ${unjoined.join('; ')}. Join the batch again; what then waits in Review needs your answer first.`}
         />
       )}
     </>
@@ -2874,7 +2898,9 @@ export function SendCard({
           {/* WHAT THE GUARD HELD BACK, ANSWERED TO THE PRESS THAT MADE IT. It is read once,
               right after this visit's own send; a later visit does not carry it in the bar. */}
           {sent !== null && sent.stamp === standing.stamp && standing.kind === 'send' ? <TrimList trimmed={standing.trimmed} /> : null}
-          {sent !== null && sent.stamp === standing.stamp ? <NotSent gone={standing.gone} unjoined={standing.unjoined} /> : null}
+          {sent !== null && sent.stamp === standing.stamp ? (
+            <NotSent key={standing.stamp} gone={standing.gone} unjoined={standing.unjoined} batches={standing.unjoined_batches} busy={busy} onJoined={onReread} />
+          ) : null}
           {sent !== null && sent.stamp === standing.stamp ? <HeldForRead held={standing.disputed} copies={standing.disputed_copies} /> : null}
           {answered !== null && sent !== null && sent.stamp === standing.stamp ? <SuggestionNotes answer={answered} /> : null}
           {/* "CAME OFF" IS SAID ONLY OF A TAKE-OFF NOTHING DOUBTS: with a row turned away, or one a check found still live, the receipt above says what becomes of it. */}

@@ -467,11 +467,24 @@ def _recorded(snapshot, position: str) -> bool:
     )
 
 
+def _join_press(run_dir, missing, snapshot) -> dict:
+    """What a screen needs to offer Join Again on one run for the cards `missing`."""
+    named = [join.said_place(snapshot.inventory, *key.split("/")) for key in missing[:5]]
+    return {
+        "run": run_dir.name,
+        "places": named,
+        # Every card's key, in the order of `places`: the join press asks what the next send does with each.
+        "keys": list(missing),
+        "more": len(missing) - len(named),
+        "created_at": run_dir.manifest.get("created_at"),
+    }
+
+
 def unjoined_owed(run_dir, missing, snapshot) -> Tuple[str, dict]:
     """`(sentence, join)` for a send that a run's join is owed first: a game or a claim changed since the
     last one. It names each card, the run and the press."""
-    inventory = snapshot.inventory
-    named = [join.said_place(inventory, *key.split("/")) for key in missing[:5]]
+    press = _join_press(run_dir, missing, snapshot)
+    named = press["places"]
     places = "; ".join(named)
     more = f"; and {len(missing) - 5} more" if len(missing) > 5 else ""
     # An entry on a card that `_recorded` turns down is a claim's own question: it waits in Review already.
@@ -491,16 +504,7 @@ def unjoined_owed(run_dir, missing, snapshot) -> Tuple[str, dict]:
         then = "Press Join Again on that run. That puts each card named here in Review, and a send leaves it out."
     return (
         f"Run {run_dir.name} has to be joined again for {places}{more}, so nothing was sent. {then}",
-        {
-            "run": run_dir.name,
-            "places": named,
-            # Every card's key, in the order of `places`: the join press asks which of them got a product.
-            "keys": list(missing),
-            "more": len(missing) - len(named),
-            "created_at": run_dir.manifest.get("created_at"),
-            "waiting": waiting,
-            "rematch": rematch,
-        },
+        {**press, "waiting": waiting, "rematch": rematch},
     )
 
 
@@ -2798,21 +2802,30 @@ def _resolve_one(run_dir, book, say, args):
         return None
 
 
-def _say_unjoined(resolved_runs, snapshot, say) -> None:
+def _say_unjoined(run_dirs, resolved_by_run, snapshot, say) -> None:
     """A send of several batches goes on without a card whose batch has to be joined again, where a send
     of one batch refuses (`unjoined_owed`). Each such card is named. The JSON line is what the send's
-    receipt reads (`server/send_routes.py` `_unjoined_places`)."""
+    receipt reads (`server/send_routes.py` `_unjoined_places`): the places, and each batch with what its
+    Join Again press needs. A card in several batches is asked of the newest."""
     import json
 
-    waiting = sorted({
-        position for resolved in resolved_runs for position in resolved.queued_positions
+    batch_of = {
+        position: run_dir
+        for run_dir in run_dirs
+        for position in resolved_by_run[run_dir.name].queued_positions
         if not _recorded(snapshot, position)
-    })
-    if not waiting:
+    }
+    if not batch_of:
         return
+    waiting = sorted(batch_of)
     places = [join.said_place(snapshot.inventory, *key.split("/")) for key in waiting]
     say(f"not sent         {len(places)} card(s) whose batch has to be joined again: {'; '.join(places)}")
-    say(json.dumps({"send_unjoined": {"places": places}}))
+    batches = [
+        _join_press(run_dir, mine, snapshot)
+        for run_dir in run_dirs
+        if (mine := [key for key in waiting if batch_of[key] is run_dir])
+    ]
+    say(json.dumps({"send_unjoined": {"places": places, "batches": batches}}))
 
 
 def _say_gone(resolved, say) -> None:
@@ -2956,7 +2969,7 @@ def _run_merged(args, say) -> int:
     if disputed_positions:
         with store.write() as writable:
             _queue_withheld(writable, disputed_positions)
-    _say_unjoined(resolved_by_run.values(), store.read(), say)
+    _say_unjoined(dirs, resolved_by_run, store.read(), say)
     # THE DOUBLE-SEND GUARD, OVER THE UNION OF EVERY LEG (`_apply_guard` says why the union).
     # Applied to the legs BEFORE `merge.plan`, which takes the tightest `asked` any leg names.
     legs_by_sku: "OrderedDict[str, list]" = OrderedDict()
