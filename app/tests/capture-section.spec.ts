@@ -3972,6 +3972,48 @@ test('with no S, a line that counts cards of two boxes names this box\'s card to
   )
 })
 
+/* Set aside takes the whole line away, so pressed first it would take the words about the other box's card too. */
+test('a line that ends in Set aside names the other box\'s card before that press', async ({ page }) => {
+  await open(page, { six: 'undeclared' })
+  await pickRares(page)
+  await motionOn(page)
+  await stallOne(page)
+  await pickBox(page, 6)
+  await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
+  // A card saved on box 6 ends the run of empty-stand reads, which would else take the warning's place.
+  const posts = capturePosts(page)
+  await feed(page, CARD)
+  await expect.poll(() => posts.length).toBe(1)
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  const release = await failS(page, 'refused', 6)
+  await release()
+  await expect(sectionNoteLine(page)).toContainText('The store is busy')
+  await stallOne(page, 2, 1)
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page)).toContainText('from card')
+  await expect(stageWarn(page).locator('.capture-refused'), 'the press that ends the line is read before the card of the other box').toHaveText(
+    '2 cards never settled at the lens and were not photographed. ' +
+      'Feed the card that passed in Second drawer again if you have not. ' +
+      '1 of them passed in Sub-box test, so pick that box before you feed that one. Then press Set aside.',
+  )
+  // While a photo is held no card can be fed yet, and the press that ends the line still comes last.
+  await page.route(/\/capture$/, (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }),
+    }),
+  )
+  await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
+  await feed(page, CARD - 40)
+  await expect(page.getByRole('button', { name: 'Retry saving' })).toBeVisible()
+  await expect(stageWarn(page).locator('.capture-refused'), 'with a photo held, the press that ends the line comes first').toHaveText(
+    '2 cards never settled at the lens and were not photographed. ' +
+      'If you have not fed the card that passed in Second drawer again, feed it after the held photo is saved. ' +
+      '1 of them passed in Sub-box test, so pick that box before you feed that one. Then press Set aside.',
+  )
+})
+
 /* A box change drops an S that is owed, and no other words name one with no card behind it. */
 test('an S with no card behind it is pressed, or its note is done, before another box is picked', async ({ page }) => {
   await open(page, { six: 'undeclared' })
@@ -4392,6 +4434,8 @@ for (const { width, height, touch } of [
       await keptDone(page).scrollIntoViewIfNeeded()
       await settleFonts(page)
       await afterPaint(page)
+      const words = await boxOf(sectionCell(page).locator('.capture-section-note'))
+      expect.soft((await boxOf(keptDone(page))).y - (words.y + words.height), 'Done touches the words over it').toBeGreaterThanOrEqual(4)
       const before = await review.boundingBox()
       const done = (await keptDone(page).boundingBox())!
       const at = { x: done.x + done.width / 2, y: done.y + done.height / 2 }
@@ -4416,6 +4460,18 @@ test('the height that Done holds goes when he picks another box', async ({ page 
   await expect(page.locator('.capture-foot-box')).toContainText('Second drawer')
   await expect.poll(() => blankUnderNote(page), { message: 'blank room is left under the note of the other box' }).toBe(0)
   expect(await heightOf(sectionCell(page)), 'the other box keeps the height of the note that was ended').toBeLessThan(tall)
+})
+
+test('the height that Done holds goes when the setup is cleared', async ({ page }) => {
+  await setAsideBothSidesOfRefusedS(page)
+  const tall = await heightOf(sectionCell(page))
+  await keptDone(page).click()
+  await expect(keptDone(page)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
+  await expect(page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })).toBeVisible()
+  await expect.poll(() => blankUnderNote(page), { message: 'blank room is left under the note of no box' }).toBe(0)
+  expect(await heightOf(sectionCell(page)), 'the cleared screen keeps the height of the note that was ended').toBeLessThan(tall)
 })
 
 test('the height that Done holds goes when Set aside makes a new kept step', async ({ page }) => {
