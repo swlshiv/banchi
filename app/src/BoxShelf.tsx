@@ -13,6 +13,7 @@ import type {
   SectionMoveBatchResult,
   SectionMoveBatchStep,
 } from './types'
+import { useHoldUnsavedWork } from './useLeaveWarning'
 import './BoxShelf.css'
 
 /* THE SHELF: every box, sections running back to front, left to right (D264, the owner's
@@ -279,6 +280,8 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
   const [entering, setEntering] = useState(false)
   const [digests, setDigests] = useState<Record<string, string> | null>(null)
   const [moves, setMoves] = useState<readonly QueuedMove[]>([])
+  /* A queued move is not saved until Confirm, so the draft holds the page. */
+  useHoldUnsavedWork(moves.length > 0)
   /* BOXES THE DRAFT HAS ALREADY TOUCHED, as a source or a destination: a card range cannot be
      picked up from — or dropped into — one of these, because its real card list (fetched
      live) would disagree with what an earlier queued move in this same draft already did. */

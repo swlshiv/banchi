@@ -31,6 +31,7 @@ import { Button, EmptyState, FilterBar, Icon, IconButton, Loading, Notice, Page,
 import { didYouMean, matchQuery } from './kit/match'
 import { toast } from './kit/toast'
 import { absoluteDate, localDay } from './dates'
+import { useHoldUnsavedWork } from './useLeaveWarning'
 import './Codes.css'
 
 /* CODES — the code-card track on a route of its own (D14, D70).
@@ -370,6 +371,8 @@ export function Codes() {
   const [lotBuilt, setLotBuilt] = useState<LotResult | null>(null)
   const [lotTab, setLotTab] = useState<LotTab>('listing')
   const [lots, setLots] = useState<LotReceipt[]>([])
+  /* A typed name for a reserve outlives its sheet, so it holds the page until the press stores it. */
+  useHoldUnsavedWork(orderId.trim() !== '' || lotId.trim() !== '')
 
   const load = useCallback(async () => {
     /* THE BOXES TRAVEL WITH THE LEDGER NOW, and until 2026-09-05 they were read once at mount
