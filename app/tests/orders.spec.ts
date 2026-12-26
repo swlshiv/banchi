@@ -9827,6 +9827,23 @@ test('a count by status an expired sign-in stopped in the Add Orders sheet is no
   await expect(sheet.locator('.orders-statuses'), 'Count them again did not count').toContainText('Ready to Ship')
 })
 
+/* ON ANOTHER DEVICE THE PRESS IS NOT HERE, so the sheet says what stopped the count, and where to press. */
+test('a count by status an expired sign-in stopped says so in the Add Orders sheet on a device that is not the Mac', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  await answerWhen(page, wire, /\/orders\/fetch$/, (body) => body?.preview === true, { status: 400, code: 'order_session_expired', message: EXPIRED[0]!.message })
+  await page.route(/\/session$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ on_mac: false, saved_at: null, saved_days_ago: null }) }),
+  )
+  await openStore(page)
+  const sheet = page.locator('.orders-store-sheet')
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  await expect(sheet.locator('.orders-statuses'), 'control: the count was refused').toContainText('The orders were not counted.')
+  await expect(sheet.locator('.orders-signin'), 'the sheet does not say why').toContainText(
+    'The TCGplayer sign-in has expired, so the orders were not counted.',
+  )
+  await expect(sheet.locator('.orders-signin'), 'nor where to press').toContainText('Open Banchi on the Mac')
+})
+
 /* NO SAVED SIGN-IN AT ALL is fixed by the same press. `server/order_transport.py` `_session`. */
 for (const code of ['order_cookie_missing', 'order_cookie_malformed']) {
   test(`a fetch stopped by ${code} on an empty store offers the sign-in press, and fetches again after the save`, async ({ page }) => {

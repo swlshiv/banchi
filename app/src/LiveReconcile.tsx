@@ -213,7 +213,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
               detail={signedOut.message}
               again={
                 <Button size="sm" icon="refresh" disabled={busy || fetching} onClick={fetchLive}>
-                  Try again
+                  Try Again
                 </Button>
               }
             />

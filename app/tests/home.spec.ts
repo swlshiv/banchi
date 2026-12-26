@@ -1541,6 +1541,16 @@ for (const [what, stopped] of HOME_CHECKS) {
     const standing = page.locator('.home-standing')
     await expect(standing.locator('.home-standing-say'), 'control: a higher line leads').toContainText('waiting in Review')
     await expect(standing, 'control: the sign-in is named behind it').toContainText(stopped.says)
-    await expect(standing.locator('.home-standing-behind a[href="#/pricing"]'), 'and it is a link to Pricing').toContainText(stopped.says)
+    const way = standing.locator('.home-standing-behind a[href="#/pricing"]')
+    await expect(way, 'and it is a link to Pricing').toContainText(stopped.says)
+    /* A phone's width stands for a thumb. The room is the link's own: the line takes the height of its lines and no more. */
+    await setViewport(page, { width: 700, height: 1000 })
+    await settleFonts(page)
+    expect.soft((await way.boundingBox())!.height, 'the link is lower than a thumb needs').toBeGreaterThanOrEqual(40)
+    const lines = await page.locator('.home-standing-behind').evaluate((el) => {
+      const style = getComputedStyle(el)
+      return (el.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom)) / parseFloat(style.lineHeight)
+    })
+    expect.soft(Math.abs(lines - Math.round(lines)), 'the room for a thumb takes height from the page').toBeLessThanOrEqual(0.1)
   })
 }
