@@ -7247,14 +7247,16 @@ for (const newer of [
   })
 }
 
-test('UN-14 back — after an outage in the middle of a move back, the walk follows the card to its box', async ({ page }) => {
+for (let n = 0; n < 12; n++) test('R' + n + ' UN-14 after an outage', async ({ page }) => {
   const { cards } = await openAimed(page)
   const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
   let down = false
+  let failed = 0
   await page.route(/\/inventory\/2$/, async (route) => {
     if (!down || route.request().method() !== 'GET') return route.fallback()
     await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+    failed += 1
   })
   await answerMoves(page, (path) => {
     if (path === '/inventory/2/6/move') down = true
@@ -7264,10 +7266,18 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   const outage = page.locator('.browse > .bn-notice')
   await expect(outage, 'the box read did not fail').toBeVisible()
   await expect(page.locator('.browse-row')).toHaveCount(0)
+  await page.route(/\/inventory\/2$/, async (route) => {
+    await new Promise<void>((done) => setTimeout(done, 1500))
+    await route.fallback()
+  })
   await moved.getByRole('button', { name: 'Undo' }).click()
   await expect(toastSaying(page, 'Move undone')).toBeVisible()
+  /* The move, the refused undo and the move back each read the box again. A read still on its way when the store
+     comes back is answered well and takes the notice away, so the press would not be the way back. */
+  await expect.poll(() => failed, { message: 'the move and its undo have not had their three failed box reads' }).toBe(3)
 
   down = false
+  await page.waitForTimeout(3000)
   await outage.getByRole('button', { name: 'Try again' }).click()
   await expect(currentIdentity(page), 'the walk did not follow the card back after the outage').toHaveAttribute('aria-label', 'Box 2, Section 2, Card 3')
 })
