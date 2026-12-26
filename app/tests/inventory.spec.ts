@@ -7247,12 +7247,23 @@ for (const newer of [
   })
 }
 
-test('UN-14 back — after an outage in the middle of a move back, the walk follows the card to its box', async ({ page }) => {
+for (const [v, times] of [['asis', 20], ['slowread', 6], ['waitonly', 6], ['mended', 6]] as const) for (let n = 0; n < times; n++) test(`PRB3 ${v} ${n}`, async ({ page }) => {
   const { cards } = await openAimed(page)
+  let slow = false
+  let out = 0
+  const seen3: string[] = []
+  const t0 = Date.now()
   const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
   let down = false
   await page.route(/\/inventory\/2$/, async (route) => {
+    if (route.request().method() === 'GET') {
+      out += 1
+      const at = Date.now() - t0
+      if (slow && (v === 'slowread' || v === 'mended')) await new Promise((done) => setTimeout(done, 1500))
+      seen3.push(`read@${at}${down ? '=500' : '=200'}`)
+      out -= 1
+    }
     if (!down || route.request().method() !== 'GET') return route.fallback()
     await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
   })
@@ -7264,11 +7275,25 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   const outage = page.locator('.browse > .bn-notice')
   await expect(outage, 'the box read did not fail').toBeVisible()
   await expect(page.locator('.browse-row')).toHaveCount(0)
+  slow = true
+  seen3.push(`undo@${Date.now() - t0}`)
   await moved.getByRole('button', { name: 'Undo' }).click()
   await expect(toastSaying(page, 'Move undone')).toBeVisible()
+  seen3.push(`toast@${Date.now() - t0}`)
 
+  if (v === 'mended') {
+    await afterPaint(page)
+    await expect.poll(() => out).toBe(0)
+  }
   down = false
-  await outage.getByRole('button', { name: 'Try again' }).click()
+  if (v !== 'asis') await page.waitForTimeout(3000)
+  try {
+    await outage.getByRole('button', { name: 'Try again' }).click({ timeout: 8000 })
+  } catch (err) {
+    const notice = await outage.count()
+    const label = await currentIdentity(page).getAttribute('aria-label')
+    throw new Error(`press failed\nError A notices=${notice} current=${label}\nError B ${seen3.join(' ').slice(0, 200)}\nError C ${String(err).split('\n')[0]}`)
+  }
   await expect(currentIdentity(page), 'the walk did not follow the card back after the outage').toHaveAttribute('aria-label', 'Box 2, Section 2, Card 3')
 })
 
