@@ -6112,6 +6112,7 @@ test('a figure typed on a row rides the send keyed by that SKU, the deck counts 
 }) => {
   const wire = await open(page, { worklist: SPAN })
   const field = page.getByLabel(LEBLANC_QTY)
+  const none = page.getByLabel(DUNSPARCE_QTY)
   await expect(field).toHaveAttribute('placeholder', '3')
   const before = (await page.locator('[data-tile="ready"]').innerText()).match(/(\d+) ready/)
   const copiesBefore = Number(before?.[1])
@@ -6123,15 +6124,18 @@ test('a figure typed on a row rides the send keyed by that SKU, the deck counts 
      before deciding to press. */
   await expect(page.locator('[data-tile="ready"]')).toContainText(new RegExp(`\\b${copiesBefore - 1} ready to go`))
   await expect(page.locator('[data-tile="priced"]')).toContainText(/\b1 typed quantity\./)
+  await none.fill('0')
 
   await sendPress(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
-  const body = sendPosts(wire)[0]?.body as Record<string, unknown>
-  expect(body.quantities).toEqual({ '9191210': 2 })
+  const body = sendPosts(wire)[0]?.body as { quantities?: Record<string, number> }
+  expect(body.quantities?.['9191210']).toBe(2)
+  expect(Object.values(body.quantities ?? {}).sort(), 'and the row at 0 sends none').toEqual([0, 2])
 
   /* SPENT BY THE SEND. A figure that survived the press would send the same copies again on
-     the next one, on top of what went. */
+     the next one, on top of what went. A 0 on a card with nothing live is no hold either (D7). */
   await expect(field).toHaveValue('')
+  await expect(none, 'a 0 on a card with no live copy is spent too').toHaveValue('')
 })
 
 test('a blank Qty on every row sends no quantities key at all', async ({ page }) => {
@@ -14506,6 +14510,31 @@ for (const [what, names, named] of [
     for (const field of asked.slice(1)) await expect.soft(field, 'control: a card whose price did not go keeps its 0').toHaveValue('0')
   })
 }
+
+/* A CARD THAT THE ANSWER NAMES AS LEFT OUT KEEPS THE NUMBER TYPED ON IT: cleared, the next press would add its every copy. */
+test('a card left out of a press keeps the 2 typed on it until a press sends 2', async ({ page }) => {
+  const left = [{ sku: '8608459', name: 'Dunsparce', price: '12.41', now: null, why: 'saved_price', saved: '13.00', live: '12.41', adds: true }]
+  let presses = 0
+  const wire = await open(page, {
+    skus: [sku({ sku: '8608859', name: 'Articuno' }), sku({ sku: '8608459', name: 'Dunsparce', ...liveAt('12.41', 2) })],
+    decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608459': '13.00' } },
+    send: () => {
+      presses += 1
+      return { status: 200, body: { send: sendSummary(), console: '', moved: [], left_out: presses === 1 ? left : [] } }
+    },
+  })
+  const asked = page.getByLabel(ZERO_QTY('Dunsparce'))
+  await asked.fill('2')
+  for (const [at, kept] of ['2', ''].entries()) {
+    const read = page.waitForResponse(/\/pipeline\/pricing/)
+    await page.locator('.send-press').click()
+    await expect.poll(() => sendPosts(wire).length).toBe(at + 1)
+    await (await read).finished()
+    await twoFrames(page)
+    expect(sentBody(wire, at).quantities, `press ${at + 1} asks for 2`).toEqual({ '8608459': 2 })
+    await expect(asked, at === 0 ? 'left out: the 2 stays' : 'sent: the 2 is spent').toHaveValue(kept)
+  }
+})
 
 /* A PRESS THAT SPENDS A TYPED PRICE DRAWS ITS BOX ANEW. A download writes the file and leaves the listing as it was. */
 test('after a download, a listing price box shows the price the next send would use', async ({ page }) => {
