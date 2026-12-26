@@ -5359,9 +5359,9 @@ function render() {
     root.dataset.palette = ctx.t
   }
   document.body.toggleAttribute('data-bare', ctx.bare)
+  /* Only values from this page's own lists go into a link, never the text of the address. */
   const link = (key, value, words, cur) => {
-    const q = Q()
-    q.set(key, value)
+    const q = new URLSearchParams({ s: ctx.s.id, p: ctx.p, v: ctx.v, w: ctx.w, t: ctx.t, ...(ctx.bare ? { bare: '1' } : {}), [key]: value })
     return `<a href="#${q.toString()}" aria-current="${cur}">${words}</a>`
   }
   const nav = (id, head, items) => (document.getElementById(id).innerHTML = `<b>${head}</b>${items.join('')}`)
