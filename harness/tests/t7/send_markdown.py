@@ -5103,6 +5103,18 @@ _MODEL_ROWS = (
         "the offer holds the order's copy once a mistaken fill is undone", 2,
         ("list outside", "order", "read", "fill by mistake", "mark", "undo fill", "ship"),
     ),
+    # NAMED LOW HOLDS, each with the events that end it.
+    (
+        "a check and Take Back free the copy of an order that the feed canceled", 1,
+        ("send", "read", "order", "feed cancel", "check", "take back", "read"),
+    ),
+    (
+        "Unhold, a check and Unhold free a removed copy beside a canceled order's held one", 2,
+        (
+            "send", "check", "order two", "close", "check", "send one", "check", "remove", "unhold", "check",
+            "unhold", "read",
+        ),
+    ),
     (
         "Take Back counts no copy of a hand mark that was undone", 3,
         (
@@ -5464,6 +5476,13 @@ class _ModelShelf:
             if order.reason == order_store.CLOSE_NOT_SHIPPING:
                 self.canceled = max(0, self.canceled - order.stood)
             order.owed, order.stood = order.stood, 0
+        elif event == "feed cancel":  # the order feed cancels an open order, so its card is free again
+            live = [order for order in owing if order.status == _MODEL_OPEN]
+            if not live:
+                return False
+            live[0].status = "Canceled"
+            self._ingest(live[0])
+            self.canceled, live[0].owed = self.canceled + live[0].owed, 0
         else:  # "close" (Cancelled or Refunded) and "already shipped": the line is stood down
             if not owing:
                 return False
