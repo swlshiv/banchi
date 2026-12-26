@@ -14556,9 +14556,22 @@ test('a card left out of a press keeps the 2 typed on it until a press sends 2',
   }
 })
 
-/* A CARD OUTSIDE THE PRESS KEEPS ITS NUMBER. A press of one batch carries no card of another, and a live card of that other
-   batch is then a row of the live listings alone. */
-test('a press of one batch keeps the numbers typed on the cards of another, a 0 on a live card too', async ({ page }) => {
+/** A SEND HELD OPEN: the press is out until `answer` is called, so the screen can change under it. */
+async function holdTheSend(page: Page): Promise<{ readonly out: () => number; readonly answer: () => void }> {
+  let out = 0
+  let answer = (): void => {}
+  const held = new Promise<void>((done) => (answer = done))
+  await page.route(/\/pipeline\/send$/, async (route) => {
+    out += 1
+    await held
+    await route.fallback()
+  })
+  return { out: () => out, answer: () => answer() }
+}
+const pricingRead = (page: Page) => page.waitForResponse(/\/pipeline\/pricing(\?|$)/)
+
+/** TWO BATCHES, THE SECOND PICKED ALONE, with a 0 typed on a live card of the first and a 2 on another card of it. */
+async function secondBatchAlone(page: Page): Promise<{ readonly wire: Wire[]; readonly second: string; readonly showBoth: () => Promise<void> }> {
   const [first, second] = ['2026-08-31-box3-01', '2026-09-01-box4-01'] as const
   const row = (run: string, id: string, name: string, over: Partial<PricingSku> = {}) => ({
     ...sku({ sku: id, name, ...over }),
@@ -14573,31 +14586,60 @@ test('a press of one batch keeps the numbers typed on the cards of another, a 0 
   ]
   const worklist = { runs: both, skus: [zero, two, other] }
   const wire = await open(page, { noRun: true, worklist, live: [listing('8608459', 'Dunsparce', 'at_rule', '12.41', '12.41')] })
-  const reread = () => page.waitForResponse(/\/pipeline\/pricing(\?|$)/)
   await page.getByLabel(ZERO_QTY('Dunsparce')).fill('0')
   await page.getByLabel(ZERO_QTY('Paras')).fill('2')
 
   /* The second batch alone: the server answers it, its rows, and every live listing. */
   Object.assign(worklist, { runs: both.slice(1), skus: [other] })
-  let read = reread()
+  const picked = pricingRead(page)
   await page.locator('.pricing-tools').getByRole('button', { name: 'All', exact: true }).click()
   await page.locator('.pricing-run', { hasText: 'WB1 R2' }).click()
-  await (await read).finished()
+  await (await picked).finished()
   await page.keyboard.press('Escape')
   await expect(page.getByLabel(ZERO_QTY('Paras')), 'precondition: the first batch is not on the list').toHaveCount(0)
-  read = reread()
+  const showBoth = async () => {
+    Object.assign(worklist, { runs: both, skus: [zero, two, other] })
+    const read = pricingRead(page)
+    await page.locator('.pricing-tools').getByRole('button', { name: '1 picked', exact: true }).click()
+    await page.getByRole('button', { name: 'Show everything unsent' }).click()
+    await (await read).finished()
+    await expect(page.getByLabel(ZERO_QTY('Paras')), 'the first batch is on the list again').toBeVisible()
+  }
+  return { wire, second, showBoth }
+}
+const numbersOfTheFirstStand = async (page: Page) => {
+  await expect.soft(page.getByLabel(ZERO_QTY('Dunsparce')), 'the 0 on the live card stays').toHaveValue('0')
+  await expect.soft(page.getByLabel(ZERO_QTY('Paras')), 'the 2 no press carried stays').toHaveValue('2')
+}
+
+/* A CARD OUTSIDE THE PRESS KEEPS ITS NUMBER. A press of one batch carries no card of another, and a live card of that other
+   batch is then a row of the live listings alone. */
+test('a press of one batch keeps the numbers typed on the cards of another, a 0 on a live card too', async ({ page }) => {
+  const { wire, second, showBoth } = await secondBatchAlone(page)
+  const read = pricingRead(page)
   await page.locator('.send-press').click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   await (await read).finished()
   expect((sendPosts(wire)[0]?.body as { runs?: string[] }).runs, 'control: the press names the picked batch alone').toEqual([second])
+  await showBoth()
+  await numbersOfTheFirstStand(page)
+})
 
-  Object.assign(worklist, { runs: both, skus: [zero, two, other] })
-  read = reread()
-  await page.locator('.pricing-tools').getByRole('button', { name: '1 picked', exact: true }).click()
-  await page.getByRole('button', { name: 'Show everything unsent' }).click()
+/* WHAT A PRESS CARRIED IS SETTLED AT THE PRESS, not by the list that is on screen when its answer lands. */
+test('a press of one batch keeps the numbers of another that is shown again while the send is out', async ({ page }) => {
+  const { wire, second, showBoth } = await secondBatchAlone(page)
+  const send = await holdTheSend(page)
+  await page.locator('.send-press').click()
+  await expect.poll(send.out, 'precondition: the send is out').toBe(1)
+  await showBoth()
+  await numbersOfTheFirstStand(page)
+  const read = pricingRead(page)
+  send.answer()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
   await (await read).finished()
-  await expect.soft(page.getByLabel(ZERO_QTY('Dunsparce')), 'the 0 on the live card stays').toHaveValue('0')
-  await expect.soft(page.getByLabel(ZERO_QTY('Paras')), 'the 2 no press carried stays').toHaveValue('2')
+  await twoFrames(page)
+  expect((sendPosts(wire)[0]?.body as { runs?: string[] }).runs, 'control: the press names the picked batch alone').toEqual([second])
+  await numbersOfTheFirstStand(page)
 })
 
 /* THE SCREEN HOLDS A CARD THAT WAITS FOR A TICK AT 0, whatever is typed on it, so no send has used the typed number. */
@@ -14616,6 +14658,68 @@ test('a 2 typed on a card that waits for a tick stays through a press that goes 
   expect(sentBody(wire).quantities, 'precondition: the waiting card goes at 0').toEqual({ '8608859': 1, '8608459': 0 })
   await expect(goes, 'control: the number that went is spent').toHaveValue('')
   await expect(waits, 'the number that did not go stays').toHaveValue('2')
+})
+
+/* THE SAME CARD, TICKED WHILE THE SEND IS OUT: it went at 0, so its 2 is for the next press. */
+test('a 2 typed on a card that is ticked while a send is out is kept for the next press', async ({ page }) => {
+  const wire = await open(page, {
+    skus: [inGroup(sku({ sku: '8608859', name: 'Articuno' }), 'at_rule'), inGroup(sku({ sku: '8608459', name: 'Dunsparce' }), 'needs_you')],
+  })
+  const [goes, waits] = [page.getByLabel(ZERO_QTY('Articuno')), page.getByLabel(ZERO_QTY('Dunsparce'))]
+  await goes.fill('1')
+  await waits.fill('2')
+  const send = await holdTheSend(page)
+  await page.locator('.send-press').click()
+  await expect.poll(send.out, 'precondition: the send is out').toBe(1)
+  await page.getByRole('checkbox', { name: 'Send the new price for Dunsparce' }).check()
+  const read = pricingRead(page)
+  send.answer()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  await twoFrames(page)
+  expect(sentBody(wire).quantities, 'precondition: the card went at 0').toEqual({ '8608859': 1, '8608459': 0 })
+  await expect(goes, 'control: the number that went is spent').toHaveValue('')
+  await expect(waits, 'the number that did not go stays').toHaveValue('2')
+})
+
+/* A NUMBER TYPED SINCE THE PRESS WAS NOT CARRIED BY IT, on a card that went as on one that did not. */
+test('a number typed while a send is out stays when its answer lands', async ({ page }) => {
+  const wire = await open(page, { skus: [sku({ sku: '8608859', name: 'Articuno' }), sku({ sku: '8608459', name: 'Dunsparce' }), sku({ sku: '8608458', name: 'Paras' })] })
+  const asked = (name: string) => page.getByLabel(ZERO_QTY(name))
+  await asked('Articuno').fill('1')
+  await asked('Paras').fill('1')
+  const send = await holdTheSend(page)
+  await page.locator('.send-press').click()
+  await expect.poll(send.out, 'precondition: the send is out').toBe(1)
+  await asked('Articuno').fill('2')
+  await asked('Dunsparce').fill('2')
+  const read = pricingRead(page)
+  send.answer()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  await twoFrames(page)
+  expect(sentBody(wire).quantities, 'precondition: what the press carried').toEqual({ '8608859': 1, '8608458': 1 })
+  await expect.soft(asked('Paras'), 'control: the number that went is spent').toHaveValue('')
+  await expect.soft(asked('Articuno'), 'the number typed anew on a card that went stays').toHaveValue('2')
+  await expect.soft(asked('Dunsparce'), 'the number typed on a card that had none stays').toHaveValue('2')
+})
+
+/* A CARD KEPT OFF TCGPLAYER GOES IN NO PRESS, so none spends its number. */
+test('a 2 typed on a card stays through a press that goes while the card is kept off TCGplayer', async ({ page }) => {
+  const wire = await open(page, { skus: [sku({ sku: '8608859', name: 'Articuno' }), sku({ sku: '8608459', name: 'Dunsparce' })] })
+  const [goes, off] = [page.getByLabel(ZERO_QTY('Articuno')), page.getByLabel(ZERO_QTY('Dunsparce'))]
+  await goes.fill('1')
+  await off.fill('2')
+  await keepOff(page, 'Dunsparce')
+  const read = pricingRead(page)
+  await page.locator('.send-press').click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await (await read).finished()
+  await twoFrames(page)
+  await expect(goes, 'control: the number that went is spent').toHaveValue('')
+  await showKeptOff(page, 1)
+  await page.getByRole('button', { name: 'Release Dunsparce', exact: true }).click()
+  await expect(off, 'the number no press carried stays').toHaveValue('2')
 })
 
 /* A PRESS THAT SPENDS A TYPED PRICE DRAWS ITS BOX ANEW. A download writes the file and leaves the listing as it was. */
