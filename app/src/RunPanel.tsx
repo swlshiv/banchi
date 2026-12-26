@@ -1011,6 +1011,9 @@ type RunPanelProps = {
   readonly matchRun?: string | null
 }
 
+/** What a line says beside the match step's one sign-in press. */
+const SIGN_IN_THEN = 'Use the sign-in press on this step, then press Try Again.'
+
 export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, pageFailure, onQueue, matchRun = null }: RunPanelProps) {
   const [runs, setRuns] = useState<readonly RunSummary[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -1092,6 +1095,12 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const [answeredMatch, setAnsweredMatch] = useState<string | null>(null)
   if (signIn.phase.kind === 'done' && matchKey !== null && answeredMatch !== matchKey) setAnsweredMatch(matchKey)
   const matchNotice = fetchExpired === null && (signIn.phase.kind === 'done' || answeredMatch !== matchKey)
+  /* A problem that a later save answers is said only by the press that saved. */
+  const problemSaid = detail === null ? null : ((signIn.phase.kind === 'done' ? detail.match_problem : standingProblem(detail)) ?? null)
+  /* The fetch's or the match's notice holds the match step's sign-in press. What else that sign-in stopped there
+     says so, with a press to read it again, and offers no second one. */
+  const pressStands =
+    fetchExpired !== null || (detail?.phase === 'join' && matchNotice && problemSaid !== null && needsSignIn(problemSaid.code))
 
   const [openStep, setOpenStep] = useState<Command | null>(null)
   /* While the row stands in, the step open is the row's own, never the one the old run had open. */
@@ -1317,6 +1326,20 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         </Notice>
       )
     }
+    if (pressStands) {
+      return (
+        <Retry
+          compact
+          title="The sets for this run could not be checked."
+          code={info.reason}
+          detail={info.message ?? undefined}
+          retryLabel="Try Again"
+          onRetry={() => setScopeTry((n) => n + 1)}
+        >
+          {SIGN_IN_THEN}
+        </Retry>
+      )
+    }
     return (
       <SignInNotice
         signIn={signIn}
@@ -1333,7 +1356,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
               setScopeTry((n) => n + 1)
             }}
           >
-            Try again
+            Try Again
           </Button>
         }
       />
@@ -1679,9 +1702,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   /* THE AUTOMATIC MATCH'S PROBLEM IS THE RUN'S NEXT STEP (Q4): one sentence, the server's own words behind the
      disclosure, and one door. */
   const matchProblem = () => {
-    /* A problem that a later save answers is said only by the press that saved. */
-    const problem = detail === null ? null : signIn.phase.kind === 'done' ? detail.match_problem : standingProblem(detail)
-    if (problem == null) return null
+    const problem = problemSaid
+    if (problem === null) return null
     const retry = (
       <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
         Try again
@@ -1709,6 +1731,27 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         code={problem.code}
         detail={problem.message}
         action={retry}
+      />
+    )
+  }
+
+  /* THE AUTOMATIC MATCH THAT ENDED WITH NOTHING RECORDED ON THE RUN (`autoMatch.ts`). An open read says it only over a
+     stop that still stands on the store: any other failure there may be about a match that has been made since. */
+  const matchLost = () => {
+    if (detail === null || standingProblem(detail) !== null) return null
+    const lost = detail.phase === 'join' || detail.match_problem != null ? matchFailure(detail.run) : null
+    return lost === null ? null : (
+      <Notice
+        tone="warn"
+        className="run-match-problem"
+        title="The cards were not matched yet."
+        code={lost.code}
+        detail={lost.message}
+        action={
+          <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
+            Try again
+          </Button>
+        }
       />
     )
   }
@@ -1919,6 +1962,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 {troubleFor(['collect'])}
                 {/* A read still open has this step as its own, so what stopped the match of its saved cards stands here. */}
                 {detail.phase !== 'join' ? matchProblem() : null}
+                {detail.phase !== 'join' ? matchLost() : null}
                 <div className="runs-kv-row">
                   {detail.usage.input_tokens != null ? (
                     <span className="bn-muted">
@@ -2038,21 +2082,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
                 {detail.phase === 'join' ? matchProblem() : null}
 
-                {/* THE AUTOMATIC MATCH THAT ENDED WITH NOTHING RECORDED ON THE RUN (`autoMatch.ts`). */}
-                {detail.phase !== 'join' || standingProblem(detail) !== null || matchFailure(detail.run) === null ? null : (
-                  <Notice
-                    tone="warn"
-                    className="run-match-problem"
-                    title="The cards were not matched yet."
-                    code={matchFailure(detail.run)?.code}
-                    detail={matchFailure(detail.run)?.message}
-                    action={
-                      <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
-                        Try again
-                      </Button>
-                    }
-                  />
-                )}
+                {detail.phase === 'join' ? matchLost() : null}
 
                 <div className="run-actions" ref={matchActions}>
                   <Button
@@ -2155,7 +2185,19 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                         />
                         {scopeChoice !== 'sets' ? null : (
                           <div className="run-scope-sets">
-                            {setsStopped !== null ? (
+                            {setsStopped !== null && pressStands ? (
+                              <Retry
+                                compact
+                                title="The set list was not read."
+                                code={setsStopped.code}
+                                detail={setsStopped.message}
+                                busy={setsRead.busy}
+                                retryLabel="Try Again"
+                                onRetry={setsRead.retry}
+                              >
+                                {SIGN_IN_THEN}
+                              </Retry>
+                            ) : setsStopped !== null ? (
                               <SignInNotice
                                 signIn={signIn}
                                 compact={false}
@@ -2164,7 +2206,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                                 detail={setsStopped.message}
                                 again={
                                   <Button size="sm" icon="refresh" busy={setsRead.busy} onClick={readSetsAgain}>
-                                    Try again
+                                    Try Again
                                   </Button>
                                 }
                               />
