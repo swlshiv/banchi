@@ -2346,6 +2346,42 @@ test('r7: undo takes a typed price off the button', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Send 1 SKU to TCGplayer' })).toBeVisible()
 })
 
+/* A REFUSED SEND LEAVES A TYPED PRICE ITS UNDO: the count of cards in Review is read again, and not the whole list. */
+test('after a refused send, undo still takes the typed price back', async ({ page }) => {
+  const priced = (price: string) => ({ rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608459': price } })
+  let refused = false
+  const wire = await open(page, {
+    skus: [sku({ sku: '8608859', name: 'Articuno' }),
+      sku({
+        sku: '8608459',
+        name: 'Dunsparce',
+        at_cap: true,
+        add_to_quantity: 0,
+        live_before: 2,
+        nothing_to_add: 'Every copy in this run is already listed or has left the box.',
+        listing: { pushed: 2, staged: 0, live: 2 },
+        live_now: { export: 'live-tcgplayer-20260924-120000.csv', copies: 2, price: '9.99' },
+      }),
+    ],
+    decisions: (seen) => priced(seen.some((call) => call.method === 'PUT') ? '13.00' : '12.50'),
+    send: () => {
+      refused = true
+      return { status: 409, code: 'send_busy' }
+    },
+    queued: () => (refused ? 1 : 0),
+  })
+  const dunsparce = page.getByLabel('Price for Dunsparce')
+  await dunsparce.fill('13.00')
+  await dunsparce.press('Tab')
+  await page.getByRole('button', { name: 'Send 1 SKU and 1 price change' }).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await expect(page.locator('.send-failure'), 'control: the send was refused').toBeVisible()
+  await expect(page.getByText('1 card of this batch waits in Review.', { exact: true }), 'control: the count was read again').toBeVisible()
+  await dunsparce.focus()
+  await page.keyboard.press('u')
+  await expect(dunsparce, 'the refusal took the Undo of the typed price away').toHaveValue('12.50')
+})
+
 /* ROUND 8, R7-2: THE OWNER'S RULING NAMES THE COPIES THAT MOVE AND THEIR PRICE. When a press moves
    live copies to more than one price, the button keeps its short phrase and the card lists each
    card, its live copies, and its old and new price before the press. The press sends each
