@@ -3453,7 +3453,7 @@ function OrderPickPane({
         /* The walk's cards, so the cards of one box with no run ask for their store prices in one read. */
         boxRows={walk.rows.map((r) => ({ key: r.copy.key, card: walk.rawCards.get(`${r.copy.place.box}/${r.copy.place.index}`) ?? syntheticCard(r) }))}
         game={gameWord(row.card)}
-        printing={currentRow.take.printing ?? null}
+        finish={currentRow.take.finish ?? null}
         /* BOTH CHIPS END THE FACTS ROW (D313): the For chip, then the pick chip LAST. The pick chip ends the
            row, and it holds its widest state through the invisible reserve below, so no blank gap opens beside it. */
         postChips={

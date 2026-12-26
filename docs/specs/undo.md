@@ -261,8 +261,10 @@ Actions (`leftSentence`) and carries Try Again, which works once that is pressed
 toast standing. A retired row holds no Undo: only the retirement's 20 s toast, `U`, or Bring this card back takes it
 back. So a retired card gets the same toast, wherever it was retired. A refused Move says the same words with Show Card
 alone, and so do a refused Mark Sold of a retired card and a refused Retire of a sold card. That Mark Sold also says to
-mark the card sold once it is back. The box sheet's refused Move does the same, and its toast names the card
-(`moveRefusedLeft`). The sheet keeps its destination, its section and its hand pick for the next press of Move on that
+mark the card sold once it is back. Each of these refusals opens with the place the pressed copy was drawn at, so
+presses on several copies of one card read apart. The box sheet's refused Move does the same, and its toast names the
+card (`moveRefusedLeft`). After a refused Mark Sold or Retire of a card that left, that row offers neither until the
+store is read again. The sheet keeps its destination, its section and its hand pick for the next press of Move on that
 box, without the card that left. For a card that moved since it was drawn or ticked, and that the move links still lead
 to, both the box sheet's Move and the one-card Move dialog say that it moved, and Show Card goes to where the card is
 now. Mark Sold of a card sold elsewhere

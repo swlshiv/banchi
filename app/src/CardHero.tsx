@@ -140,11 +140,12 @@ export function claimList(claim: string | string[] | null): string[] {
   )
 }
 
-/** The head's finish pill. A card with a SKU is the printing its SKU names, and a plain SKU draws
- *  no pill. A card with no SKU draws the claim made at the shutter. Details' Claims row always says
- *  the claim. `printing` is for a screen whose card route sends no listing facts (the `#/orders` walk). */
-function finishWords(card: InventoryCard, printing: string | null | undefined = card.listing?.printing): string[] {
-  if (card.sku) return printing ? [printing] : []
+/** The head's finish pill, and the finish on Home's deck. A card with a SKU is the finish its SKU
+ *  names, and a plain SKU draws none. A card with no SKU draws the claim made at the shutter. Details'
+ *  Claims row always says the claim. `finish` is for a screen whose card route sends no listing facts
+ *  (the `#/orders` walk). */
+export function finishWords(card: InventoryCard, finish: string | null | undefined = card.listing?.finish): string[] {
+  if (card.sku) return finish ? [finish] : []
   return claimList(card.metadata_finish).map((member) => titleCase(member, true))
 }
 
@@ -603,10 +604,10 @@ export function CardHeroHead({
   market = null,
   marketUnread = null,
   standDown,
-  printing,
+  finish,
 }: {
-  /** The SKU's printing, where the card's own route sends none (`finishWords`). */
-  readonly printing?: string | null
+  /** The SKU's finish, where the card's own route sends none (`finishWords`). */
+  readonly finish?: string | null
   /** What a Bring Back press learned (`useStandDown`). It takes the "Closed on Review" pill down before the next read. */
   readonly standDown?: StandDown
   readonly card: InventoryCard
@@ -662,9 +663,9 @@ export function CardHeroHead({
               ))}
           </span>
           {preChips}
-          {finishWords(card, printing).map((finish) => (
-            <Pill key={`f-${finish}`} icon="sparkles" outline title={finish}>
-              {finish}
+          {finishWords(card, finish).map((word) => (
+            <Pill key={`f-${word}`} icon="sparkles" outline title={word}>
+              {word}
             </Pill>
           ))}
           {/* THE CATALOG'S RARITY, NEVER THE SHUTTER CLAIM (D023).
@@ -758,11 +759,11 @@ export type CardPaneProps = {
   readonly standDown?: StandDown
   /** The band's Try Again was pressed, for a caller that draws the same run's price read beside the pane. */
   readonly onMarketRetry?: () => void
-  /** The `#/orders` walk's own: the SKU's printing, off the walk plan's take. */
-  readonly printing?: string | null
+  /** The `#/orders` walk's own: the SKU's finish, off the walk plan's take. */
+  readonly finish?: string | null
 }
 
-export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, onMarketRetry, printing }: CardPaneProps) {
+export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, postChips, queued, actions, figures, figuresPending, figuresEmpty, figuresNote, photo, detail, standDown, onMarketRetry, finish }: CardPaneProps) {
   /* A PANE THAT DRAWS NO BAND FIGURES READS NO PRICE: its caller passes neither `figures` nor `figuresPending`
      (the deleted boxes). Inventory passes `figures` from the first paint, null until its search lands, so the
      read starts with the card. */
@@ -784,7 +785,7 @@ export function CardPane({ row, boxRows = [], game, dimmed = false, preChips, po
       data-dimmed={dimmed ? 'true' : undefined}
       inert={dimmed}
     >
-      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} marketUnread={marketUnread} standDown={standDown} printing={printing} />
+      <CardHeroHead card={row.card} game={game} preChips={preChips} postChips={postChips} actions={actions} figures={figures} figuresPending={figuresPending} figuresEmpty={figuresEmpty} figuresNote={figuresNote} market={market} marketUnread={marketUnread} standDown={standDown} finish={finish} />
       {queued}
       {/* `detail` IS THE COPIES COLUMN. `#/inventory` and the `#/orders` walk both pass it (the walk
           hands in its copy rows). A caller that omits it gets the head, the band and the photograph
@@ -991,7 +992,7 @@ export function PhotoPanel({ row, label, absent, onAbsent, nonce, stockImage = n
      where there is no CSS to draw the ` · ' with, so `sayPlace` reads it as a sentence
      instead. Shared by `#/inventory` (`BoxBrowse.tsx`) and `#/orders`
      (`OrdersWalkPane.tsx`), so fixing it here fixes both callers at once. */
-  const where = label === null ? `store key ${row.key}` : sayPlace(label)
+  const where = label === null ? 'place unknown' : sayPlace(label)
   /* The card column is 180 px in one layout and past 240 in another, so the frame is read. */
   const [frame, setFrame] = useState<HTMLButtonElement | null>(null)
   const width = usePhotoWidth(frame)
@@ -1370,7 +1371,7 @@ function ListingCorrection({ card }: { readonly card: InventoryCard }) {
           kind: result.restores_to ? 'receipt' : 'status',
           icon: 'wand',
           title: 'Card corrected',
-          body: `${result.card.name ?? row.name} — SKU ${result.previous_sku ?? '?'} → ${result.sku}`,
+          body: withPlace(result.card, `${result.card.name ?? row.name}, SKU ${result.previous_sku ?? '?'} → ${result.sku}`),
           action: result.restores_to ? { label: 'Undo', onPress: () => runUndo(cardAim(card)) } : undefined,
         })
       })
