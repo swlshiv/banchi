@@ -17,7 +17,7 @@ The same values under `../../demo-assets/mirror/photos/` lead to the photos as t
 - `counts`: 105 cards to take (`toPick`) of 65 printings, for 28 buyers, in 27 sections; 138 owed cards are not in the boxes (`notInBoxes`); 243 owed in all.
 - `boxes[]`: `name`, `cards`, `sections[]` with `n` and `cards` (cards on hand in it). Card 1 is at the far back. The back is drawn at the left.
 - `buyers[]`: `name`, `inBoxes`, `notInBoxes`, `worth` (dollars of the cards in the boxes), `ship` (Envelope or Parcel), `ordered`.
-- `cards[]`: one per printing: `id`, `name`, `number`, `set`, `rarity`, `foil`, `condition`, `game`, `photo`, `market`, `take` (cards to take in all), `for[]` (`buyer`, `qty`), `places[]`: every copy on hand, with `box`, `section`, `card` of `of`, its own `photo`, and its neighbors `back` and `front` (`name`, `photo`).
+- `cards[]`: one per printing: `id`, `name`, `number`, `set`, `rarity`, `foil`, `condition`, `game`, `photo`, `market`, `take` (cards to take in all), `for[]` (`buyer`, `qty`), `places[]`: every copy on hand, with `box`, `section`, `card` of `of`, its own `photo`, its neighbors `back` and `front` (`name`, `photo`), and `cut` when the camera lost an edge of this copy: draw the photo of the print for it, and say so.
 - `route[]`: the sections to open, the one that gives the most first: `box`, `section`, `take[]` (`card` id, `n`). 27 stops: 18 cards in the first, one in each of the last seven.
 - `missing[]`: owed and not in the boxes: `name`, `qty`, `for[]`, `sealed` (a pack or a box of cards), else the card with the section where its last copy stood (`last`).
 
