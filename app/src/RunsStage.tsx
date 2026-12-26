@@ -218,7 +218,7 @@ export function StagePill({ stage }: { readonly stage: Stage }) {
   return (
     <Pill tone={stage.tone} className={stage.live ? 'runs-pill-live' : ''}>
       {stage.live ? <span className="bn-dot bn-dot-live" /> : stage.tone === 'ok' ? <Icon name="check" size={12} /> : null}
-      {stage.holds === undefined ? (
+      {true ? (
         stage.label
       ) : (
         <span className="runs-pill-words" data-holds={stage.holds}>

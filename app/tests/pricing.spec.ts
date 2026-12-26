@@ -1533,13 +1533,25 @@ test('a Send the server fails with a 5xx re-reads the owed take-offs', async ({ 
 })
 
 test('a refused Send re-reads the owed take-offs', async ({ page }) => {
-  await open(page, { send: () => ({ status: 409, code: 'send_busy' }) })
+  /* Another tab put a card of the batch in Review before the press. */
+  let refused = false
+  await open(page, {
+    send: () => {
+      refused = true
+      return { status: 409, code: 'send_busy' }
+    },
+    queued: () => (refused ? 1 : 0),
+  })
+  const waits = page.getByText('1 card of this batch waits in Review.', { exact: true })
+  await expect(waits, 'no card waits before the press (control)').toHaveCount(0)
   const sent = recordSent(page)
   await sendPress(page).click()
   await expect.poll(() => sent.some((r) => r.method === 'POST' && r.path === '/pipeline/send'), { message: 'the Send reached the server' }).toBe(true)
   await expect.poll(() => readAfterPost(sent, '/pipeline/send', '/pipeline/sends/owed'), {
     message: 'a refused Send is followed by a read of the owed take-offs: no GET /pipeline/sends/owed reached the server after it',
   }).toBe(true)
+  await expect(waits, 'the list is read again, so the count of cards in Review is the new one').toBeVisible()
+  await expect(page.locator('.send-failure'), 'and the refusal stays on screen').toBeVisible()
 })
 
 /* A SEND STOPPED BECAUSE CARDS CHANGED AFTER THEIR BATCH WAS JOINED (`join_first`): the Send line names the cards and the
@@ -1550,7 +1562,7 @@ const OWED_CARDS = 'Box 7, section 1, card 2; Box 7, section 1, card 5; and 3 mo
 /** Refuses the send with `join_first`, and answers each join press in turn: 'lost' drops the request. A join the
  *  server answers prints three lines: the cause stands above the closing line. A join that works puts the named
  *  card in Review, so the worklist read after it holds one SKU of the two. -> the joins posted. */
-async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, matched?: readonly string[]) {
+async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, next: Record<string, unknown> = {}) {
   let joined = false
   const wire = await open(page, {
     send: () => ({ status: 409, code: 'join_first', data: { join: { ...JOIN_OWED, ...owed } } }),
@@ -1565,7 +1577,7 @@ async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[]
     const answer = joins[posted.length - 1]
     if (answer === 'lost') return route.abort()
     joined = answer === 'joined'
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: joined, console: 'Joining the batch.\nNo export is saved for Pokemon.\nNothing was written.\n', matched }) })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: joined, console: 'Joining the batch.\nNo export is saved for Pokemon.\nNothing was written.\n', ...next }) })
   })
   await sendPress(page).click()
   return { wire, posted, named }
@@ -1616,20 +1628,31 @@ for (const [waiting, offered] of [
 
 /* The join answers which named card got a listing, so the notice says it for each. */
 const OWED_KEYS = ['7/2', '7/5', '7/8', '7/9', '7/11']
-for (const [label, matched, said] of [
-  ['some cards got a listing', ['7/2'], 'Box 7, section 1, card 2 has a listing now and goes in the next send. Box 7, section 1, card 5; and 3 more wait in Review, and a send leaves them out.'],
-  ['every card got a listing', OWED_KEYS, `${OWED_CARDS} have a listing now and go in the next send.`],
-  ['no card got a listing', [], `${OWED_CARDS} wait in Review, and a send leaves them out.`],
+for (const [label, next, said, waits] of [
+  ['some cards got a listing', { matched: ['7/2'] }, 'Box 7, section 1, card 2 has a listing now and goes in the next send. Box 7, section 1, card 5; and 3 more wait in Review, and a send leaves them out.', true],
+  ['every card got a listing', { matched: OWED_KEYS }, `${OWED_CARDS} have a listing now and go in the next send.`, false],
+  ['no card got a listing', { matched: [] }, `${OWED_CARDS} wait in Review, and a send leaves them out.`, true],
+  [
+    'a listing is kept off or has no price yet',
+    { matched: [], kept_off: ['7/2'], unpriced: ['7/5'], listed: ['7/8', '7/9', '7/11'] },
+    'Box 7, section 1, card 2 has a listing, and you keep it off TCGplayer. Box 7, section 1, card 5 has a listing now and waits for a price. 3 other cards have a listing now.',
+    false,
+  ],
+  /* The server names the first five cards only, so a group past them is a count: "other" needs a named card before it. */
+  [
+    'the first group is past the named cards',
+    { matched: [], listed: ['7/8', '7/9', '7/11'] },
+    '3 cards have a listing now. Box 7, section 1, card 2; Box 7, section 1, card 5 wait in Review, and a send leaves them out.',
+    true,
+  ],
 ] as const) {
   test(`after Join Again, where ${label}, the notice says which card goes and which waits`, async ({ page }) => {
-    const { named } = await openJoinOwed(page, ['joined'], { keys: OWED_KEYS, rematch: true }, 0, matched)
+    const { named } = await openJoinOwed(page, ['joined'], { keys: OWED_KEYS, rematch: true }, 0, next)
     const refusal = page.locator('.send-failure')
     await refusal.getByRole('button', { name: 'Join Again', exact: true }).click()
     await expect(refusal.getByText(`Joined the batch from Aug 30, 2026 again. ${said} Press Send.`, { exact: true })).toBeVisible()
     expect(named, 'the press names the cards it asks about').toEqual([OWED_KEYS])
-    await expect(refusal.getByRole('link', { name: 'Open Review', exact: true }), 'the way to Review is drawn only where a card waits there').toHaveCount(
-      matched.length === OWED_KEYS.length ? 0 : 1,
-    )
+    await expect(refusal.getByRole('link', { name: 'Open Review', exact: true }), 'the way to Review is drawn only where a card waits there').toHaveCount(waits ? 1 : 0)
   })
 }
 
@@ -1639,7 +1662,39 @@ test('a send that left cards out until a join names them on its receipt', async 
     sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sendSummary({ unjoined })] } : SENDS_NONE),
   })
   await sendPress(page).click()
-  await expect(page.locator('.send-not-sent')).toContainText(`Not sent: ${unjoined.join('; ')}. Join their batch again, then send them.`)
+  /* This receipt names no batch, so the line names none. */
+  await expect(page.locator('.send-not-sent')).toContainText(`Not sent: ${unjoined.join('; ')}. Join the batch again; what then waits in Review needs your answer first.`)
+})
+
+/* The second batch holds a card whose game was corrected. Its join puts the card in Review, so no send is promised. */
+test('a send of two batches names the batch of a card it left out, promises no send and offers Join Again', async ({ page }) => {
+  const second = '2026-08-30-box12-01'
+  const unjoined = ['Box 7, section 1, card 2']
+  const batch = { run: second, places: unjoined, keys: ['7/2'], more: 0, created_at: '2026-08-30T18:00:00Z' }
+  await open(page, {
+    runs: [
+      { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
+      { run: second, box: 12, box_name: 'codes', skus: 1 },
+    ],
+    sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sendSummary({ unjoined, unjoined_batches: [batch] })] } : SENDS_NONE),
+  })
+  const posted: { path: string; cards: unknown }[] = []
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
+    posted.push({ path: new URL(route.request().url()).pathname.replace(/^\/api/, ''), cards: (route.request().postDataJSON() as { cards?: unknown }).cards })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, console: 'Joined.\n', matched: [] }) })
+  })
+  await sendPress(page).click()
+  const line = page.locator('.send-not-sent')
+  await expect(
+    line.getByText(`Not sent: ${unjoined[0]} of the batch from Aug 30, 2026. Join the batch again; what then waits in Review needs your answer first.`, { exact: true }),
+    'the line names the batch and promises no send',
+  ).toBeVisible()
+  await line.getByRole('button', { name: 'Join Again', exact: true }).click()
+  await expect(
+    line.getByText(`Joined the batch from Aug 30, 2026 again. ${unjoined[0]} waits in Review, and a send leaves it out. Press Send.`, { exact: true }),
+    'the press says what became of the card',
+  ).toBeVisible()
+  expect(posted, "the press joins that card's own batch and names the card").toEqual([{ path: `/pipeline/runs/${second}/join`, cards: ['7/2'] }])
 })
 
 /* The notice counts the batch's cards in Review and says nothing of what a send does with them. */

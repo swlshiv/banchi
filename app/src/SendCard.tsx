@@ -371,7 +371,7 @@ function JoinFirst({
   const told = groups.map(([some, one, many], at) => {
     const placed = placesOf(some)
     const rest = some.length - placed.length
-    const other = groups.slice(0, at).some(([before]) => placesOf(before).length > 0) ? 'other ' : ''
+    const other = at >= 0 ? 'other ' : ''
     const who =
       placed.length === 0
         ? `${rest} ${other}${rest === 1 ? 'card' : 'cards'}`
