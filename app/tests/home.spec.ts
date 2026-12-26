@@ -1526,21 +1526,45 @@ for (const [what, stopped] of HOME_CHECKS) {
 }
 
 /* A HIGHER-RANKED LINE leads elsewhere, so the sign-in named behind it carries its own way to Pricing. */
+type StoppedCheck = Exclude<(typeof HOME_CHECKS)[number][1], null>
+/** Home with cards waiting in Review, over a live check that `stopped` ended. Answers the link to Pricing behind that line. */
+async function signInBehind(page: Page, stopped: StoppedCheck): Promise<Locator> {
+  await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+  await page.route(/\/status$/, (route) => json(route, statusWith(3)))
+  await page.route(/\/pipeline\/sends$/, (route) =>
+    json(route, { sends: [], unconfirmed: { copies: 0, stamps: [] }, due: true, check_at: null, now: '2026-09-24T12:00:00+00:00' }),
+  )
+  await page.route(/\/pipeline\/live-check$/, (route) =>
+    route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: stopped.code, message: 'Nothing was checked.' } }) }),
+  )
+  await page.goto('/#/')
+  const standing = page.locator('.home-standing')
+  await expect(standing.locator('.home-standing-say'), 'control: a higher line leads').toContainText('waiting in Review')
+  await expect(standing, 'control: the sign-in is named behind it').toContainText(stopped.says)
+  const way = standing.locator('.home-standing-behind a[href="#/pricing"]')
+  await expect(way, 'and it is a link to Pricing').toContainText(stopped.says)
+  return way
+}
 for (const [what, stopped] of HOME_CHECKS) {
   if (stopped === null) continue
   test(`a live check ${what}, behind a higher line, leads to Pricing`, async ({ page }) => {
-    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
-    await page.route(/\/status$/, (route) => json(route, statusWith(3)))
-    await page.route(/\/pipeline\/sends$/, (route) =>
-      json(route, { sends: [], unconfirmed: { copies: 0, stamps: [] }, due: true, check_at: null, now: '2026-09-24T12:00:00+00:00' }),
-    )
-    await page.route(/\/pipeline\/live-check$/, (route) =>
-      route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: stopped.code, message: 'Nothing was checked.' } }) }),
-    )
-    await page.goto('/#/')
-    const standing = page.locator('.home-standing')
-    await expect(standing.locator('.home-standing-say'), 'control: a higher line leads').toContainText('waiting in Review')
-    await expect(standing, 'control: the sign-in is named behind it').toContainText(stopped.says)
-    await expect(standing.locator('.home-standing-behind a[href="#/pricing"]'), 'and it is a link to Pricing').toContainText(stopped.says)
+    await signInBehind(page, stopped)
   })
 }
+
+test.describe('under a thumb', () => {
+  test.use({ hasTouch: true, viewport: { width: 820, height: 1180 } })
+
+  /* The room is the link's own: the line takes the height of its words and no more. */
+  test('the sign-in link behind a higher line is tall enough to press, and moves nothing', async ({ page }) => {
+    const way = await signInBehind(page, { code: 'tcg_session_expired', says: /expired/i })
+    expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches), 'control: the pointer is a thumb').toBe(true)
+    await settleFonts(page)
+    expect.soft((await way.boundingBox())!.height, 'the link is lower than a thumb needs').toBeGreaterThanOrEqual(40)
+    const lines = await page.locator('.home-standing-behind').evaluate((el) => {
+      const style = getComputedStyle(el)
+      return (el.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom)) / parseFloat(style.lineHeight)
+    })
+    expect.soft(Math.abs(lines - Math.round(lines)), 'the room for a thumb takes height from the page').toBeLessThanOrEqual(0.1)
+  })
+})
