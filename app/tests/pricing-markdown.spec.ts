@@ -159,6 +159,8 @@ async function open(
     stayed?: Record<string, unknown>[]
     /** The store's floor, as the read's table carries it. Default: $0.49. */
     floor?: string
+    /** The store's floor as the saved prices carry it, which the rows and the Send button judge by. Default: $0.49. */
+    threshold?: string
     /** One batch behind the list, with this many of its cards waiting in Review. Default: no batch. */
     queued?: number
   } = {},
@@ -346,7 +348,7 @@ async function open(
       body: JSON.stringify({
         corpus: {
           version: 1,
-          policy: { rule: 'match', basis: 'market', sub_threshold: { flat: '0.49' }, threshold: '0.49' },
+          policy: { rule: 'match', basis: 'market', sub_threshold: { flat: options.threshold ?? '0.49' }, threshold: options.threshold ?? '0.49' },
           skus: (wire.some((row) => row.path.includes('/apply')) ? options.answersAfterApply : undefined) ?? options.answers ?? {},
         },
         path: '/tmp/prices.json',
@@ -2602,6 +2604,9 @@ for (const theme of ['light', 'dark'] as const) {
  * and a press never ends with nothing on screen. `refused` is `{sku, name, why}` on the apply's answer, and `left` is `sendguard.PriceNote`
  * on the send's, both as the routes answer them. */
 
+/** More letters than a result line cuts by count, all narrow enough to fit it. */
+const NARROW_NAME = 'Lillie illustration lilt - 120/159'
+
 const TWO = () => [live(), live({ sku: '8608464', name: 'Dunsparce - 120/159', asking: '5.0000' })]
 
 /** Everything on the screen but the list's own rows, so a card's name drawn on its row cannot answer for a notice. */
@@ -3424,6 +3429,149 @@ test('a moved price file counts the cards the next press carries apart from the 
   expect(count(wire, '/send'), 'nothing is sent').toBe(0)
 })
 
+/* ANOTHER TAB SAVES A PRICE OF A CARD THE STOPPED PRESS DID NOT CARRY. It is named as the next press takes it: above its live
+   price it goes and is counted, under it it stays, with why. */
+const THREE = () => [...TWO(), live({ sku: '8608000', name: 'Kled' })]
+const movedFile = { ok: true, exit_code: 0, wrote: false, moved: true, console: 'REFUSED', stamp: STAMP, revision: 'rev-moved' }
+const NOTHING_SENT = 'The saved prices changed, so nothing was sent. Check them and press again.'
+const listed = (page: Page, name: string) => sendCard(page).locator('.send-names li', { hasText: name }).locator('.send-figure')
+
+test('a stopped press names the cards it did not carry that another tab priced, until a press sends', async ({ page }) => {
+  let applies = 0
+  const after: Record<string, { value: string }> = { '8608859': { value: '17.50' }, '8608464': { value: '6.01' }, '8608000': { value: '15.00' } }
+  const wire = await open(page, {
+    skus: THREE(),
+    apply: () => (++applies === 1 ? movedFile : { ok: true, exit_code: 0, wrote: true, console: 'wrote import.csv', stamp: STAMP, revision: 'rev-after', refused: [] }),
+    corpusRevisionAfterApply: 'rev-moved',
+    answersAfterApply: after,
+    send: () => ({ status: 200, over: { published: { upload_id: 'u-1', rows: 2, accepted: 2, messages: [], pushed_at: WENT, published_at: WENT } } }),
+  })
+  await pressOnePrice(page)
+  await expect(sendCard(page), 'both cards outside the press are counted').toContainText(`${NOTHING_SENT} 1 card goes at a new price. 1 other card will not go.`)
+  await expect.soft(page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }), 'the button counts the card above its live price only').toBeEnabled()
+  await sendCard(page).getByRole('button', { name: 'Show 2 Cards' }).click()
+  await expect.soft(listed(page, 'Dunsparce'), 'the card above its live price').toHaveText('priced after this read, now goes at $6.01')
+  await expect.soft(listed(page, 'Kled'), 'the card under its live price').toHaveText('a lower price from an earlier visit')
+
+  /* A price typed on another card leaves what the other tab changed on screen. */
+  after['8608859'] = { value: '18.00' }
+  await typePrice(page, '18.00')
+  await expect.soft(sendCard(page), 'the changed cards stay named after a typed price').toContainText(`${NOTHING_SENT} 1 card goes at a new price. 1 other card will not go.`)
+  await page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }).click()
+  await expect.poll(() => count(wire, '/send'), { message: 'PRECONDITION: the second press sends' }).toBe(1)
+  await expect.soft(sendCard(page), 'the sent line names the changed card it left').toContainText(
+    'TCGplayer took 2 prices. Kled was left out: a lower price from an earlier visit.',
+  )
+})
+
+/* ONE CARD SAYS ITS REASON IN THE SENTENCE, and a long name that fits the line has no list to say it again. */
+test('one card another tab priced under its live price is said in the sentence, with no list', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    skus: [live(), live({ sku: '8608464', name: NARROW_NAME, asking: '5.0000' })],
+    apply: () => movedFile,
+    corpusRevisionAfterApply: 'rev-moved',
+    answersAfterApply: { '8608859': { value: '17.50' }, '8608464': { value: '4.00' } },
+  })
+  await pressOnePrice(page)
+  await expect(sendCard(page)).toContainText(`${NOTHING_SENT} ${NARROW_NAME} will not go: a lower price from an earlier visit.`)
+  await expect.soft(page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }), 'the button does not count it').toBeEnabled()
+  await settleFonts(page)
+  const name = sendCard(page).getByTitle(NARROW_NAME)
+  expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth), 'PRECONDITION: the name fits the line').toBeLessThanOrEqual(1)
+  await expect(sendCard(page).getByRole('button', { name: /^Show \d+ Cards?$/ }), 'no list says a whole name again').toHaveCount(0)
+})
+
+/* "NOW GOES AT" IS SAID ONLY OF A CARD THE NEXT PRESS CARRIES AT THAT PRICE. The saved prices cannot be read again here, so
+   the server's word is all the screen has of the card, and the next press does not carry it. */
+test('a card priced under its live price that the next press does not carry is not said to go at that price', async ({ page }) => {
+  await open(page, {
+    skus: TWO(),
+    apply: () => ({ ...movedFile, refused: [{ sku: '8608464', name: 'Dunsparce - 120/159', why: 'priced_after', kept: '4.00' }] }),
+    corpusReadFailsAfterApply: true,
+  })
+  await pressOnePrice(page)
+  await expect(sendCard(page)).toContainText('Dunsparce - 120/159 will not go: priced after this read, $4.00 kept.')
+  await expect(page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }), 'PRECONDITION: the next press carries one card').toBeEnabled()
+})
+
+/* THE BUTTON'S FIGURE IS THE NUMBER OF ROWS THE NEXT PRESS UPLOADS: what the apply is asked, less what it refuses again. */
+for (const reason of ['below_floor', 'not_live', 'sold_out', 'already', 'unchanged', 'earlier_lower', 'unreadable', 'duplicate', 'not_in_worklist', 'held']) {
+  test(`after two cards are refused (${reason}), Send counts the rows the next press uploads`, async ({ page }) => {
+    const refused = [
+      { sku: '8608464', name: 'Dunsparce - 120/159', why: reason },
+      { sku: '8608000', name: 'Kled', why: reason },
+    ]
+    const wire = await open(page, {
+      skus: THREE(),
+      apply: () => ({ ok: true, exit_code: 0, wrote: false, console: 'nothing to upload.', stamp: STAMP, revision: 'rev-after', refused }),
+      /* A held card is one another tab kept off, so the saved prices say so when they are read again. */
+      answersAfterApply: reason === 'held' ? { '8608859': { value: '17.50' }, '8608464': { value: 'unlisted' }, '8608000': { value: 'unlisted' } } : undefined,
+    })
+    await typePrice(page, '17.50')
+    await typePrice(page, '0.10', 1)
+    await typePrice(page, '0.10', 2)
+    const send = page.getByRole('button', { name: /^Send \d+ Prices? to TCGplayer$/ })
+    await send.click()
+    await expect(sendCard(page), 'PRECONDITION: the press is answered').toContainText('2 cards were left out.')
+    await expect(send, 'PRECONDITION: the next press is offered').toBeEnabled()
+    const figure = Number(/Send (\d+) Price/.exec(await send.ariaSnapshot())?.[1])
+    await send.click()
+    await expect.poll(() => count(wire, '/apply'), { message: 'PRECONDITION: the second press is asked' }).toBe(2)
+    const asked = wire.filter((row) => row.path.endsWith('/apply')).at(-1)!.body as { edits: { sku: string }[] }
+    const uploaded = asked.edits.filter((edit) => !refused.some((row) => row.sku === edit.sku)).length
+    expect(uploaded, 'PRECONDITION: one of the three cards goes').toBe(1)
+    expect(figure, 'the figure on Send').toBe(uploaded)
+  })
+}
+
+/* A PRICE SAVED ON AN EARLIER VISIT THAT WILL NOT GO is said on its row and left out of the count, before any press. */
+test('an earlier price that will not go is said on its row and not counted', async ({ page }) => {
+  const cards = [
+    { sku: '8608464', name: 'Dunsparce', asking: '5.0000', saved: '4.00', says: 'Not sent: an old, lower price' },
+    { sku: '8608000', name: 'Kled', asking: '0.2000', saved: '0.30', says: 'Not sent: under $0.49 floor' },
+    { sku: '8608001', name: 'Iono', asking: '5.0000', saved: '0.40', says: 'Not sent: under $0.49 floor' },
+    { sku: '8608002', name: 'Mew ex', asking: '5.0000', saved: 'abc', says: 'Not sent: not a price' },
+  ]
+  await open(page, {
+    skus: [live(), ...cards.map((card) => live({ sku: card.sku, name: card.name, asking: card.asking }))],
+    answers: Object.fromEntries(cards.map((card) => [card.sku, { value: card.saved }])),
+  })
+  await typePrice(page, '17.50')
+  for (const card of cards) {
+    await expect.soft(page.locator('.pricing-row', { hasText: card.name }).locator('.pricing-stayed'), `the row of ${card.name}`).toHaveText(card.says)
+  }
+  await expect(page.getByRole('button', { name: 'Send 1 Price to TCGplayer' }), 'only the typed price is counted').toBeEnabled()
+})
+
+/* ANOTHER TAB CLEARS A SAVED PRICE: its box empties, so leaving the box can never save the old figure again. */
+test('after a stopped press a price another tab cleared is gone from its box and stays gone', async ({ page }) => {
+  const wire = await open(page, {
+    skus: TWO(),
+    answers: { '8608464': { value: '6.00' } },
+    apply: () => movedFile,
+    corpusRevisionAfterApply: 'rev-moved',
+    answersAfterApply: { '8608859': { value: '17.50' } },
+  })
+  const box = page.locator('.pricing-row', { hasText: 'Dunsparce' }).locator('.pricing-input')
+  await expect(box, 'PRECONDITION: the box holds the saved price').toHaveValue('6.00')
+  await typePrice(page, '17.50')
+  await page.getByRole('button', { name: 'Send 2 Prices to TCGplayer' }).click()
+  await expect(sendCard(page), 'PRECONDITION: the press is stopped').toContainText(NOTHING_SENT)
+  await expect.soft(box, 'the box shows what a reload shows').toHaveValue('')
+  /* One character erased and the box left: a box that still held the old price would save it. */
+  await box.focus()
+  await box.press('End')
+  await box.press('Backspace')
+  await box.blur()
+  const puts = () => wire.filter((row) => row.method === 'PUT')
+  const before = puts().length
+  await typePrice(page, '18.00')
+  await expect.poll(() => puts().length, { message: 'PRECONDITION: the other row is saved' }).toBeGreaterThan(before)
+  const stored = (puts().at(-1)!.body as { corpus: { skus: Record<string, unknown> } }).corpus.skus
+  expect(stored['8608464'], 'the cleared price is not stored again').toBeUndefined()
+})
+
 test('a send a moved price stops counts the moved price apart from the other card', async ({ page }) => {
   await open(page, {
     skus: TWO(),
@@ -3529,6 +3677,7 @@ for (const width of [1440, 1280]) {
     ]
     await open(page, {
       floor: most,
+      threshold: most,
       skus: rows.map((row) => live({ sku: row.sku, name: row.name })),
       answers: Object.fromEntries(rows.map((row) => [row.sku, { value: row.why === 'held' ? 'unlisted' : (row.kept ?? row.price) }])),
       pushed: () => ({ upload_id: 'u-1', rows: 1, accepted: 1, messages: [], pushed_at: WENT, published_at: WENT }),
@@ -3554,6 +3703,7 @@ for (const width of [1440, 1280]) {
       })
       if (spare < 12) short.push(`${name}: ${spare}px spare of ${full}px, "${words}"`)
     }
+    await expect(page.locator('.pricing-row', { hasText: 'Zapdos ex' }).locator('.pricing-stayed'), 'PRECONDITION: the row draws the widest floor').toContainText(/9,?999\.99 floor/)
     for (const row of rows.filter((one) => one.why !== 'held')) await measure(row.name)
     await page.getByRole('button', { name: /^Show Kept Off/ }).click()
     await measure('Pecharunt ex')
@@ -3561,27 +3711,31 @@ for (const width of [1440, 1280]) {
   })
 }
 
-/* A NAME IS CUT ONLY WHERE ITS RESULT FOLDS: a shorter one has no list to say it whole, however wide its letters. */
-test('a card name that its result does not fold is whole in the line', async ({ page }) => {
-  await setViewport(page, { width: 1440, height: 900 })
-  const wide = 'WWWWW WWWWW WWWWW WWWWW WWWWW'
-  await open(page, {
-    route: '/#/pricing',
-    sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [{ ...stayedResult(STAMP, []), unchanged: [{ ...notTaken('999999'), name: wide }] }] }),
+/* A NAME IS CUT ONLY WHERE ITS RESULT FOLDS: one that fits the line has no list to say it again, however many letters. */
+for (const fits of [
+  { what: 'of few wide letters', name: 'WWWWW WWWWW WWWWW WWWWW WWWWW' },
+  { what: 'of many narrow letters', name: NARROW_NAME },
+]) {
+  test(`a card name that its result does not fold is whole in the line, ${fits.what}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await open(page, {
+      route: '/#/pricing',
+      sends: () => ({ ...SENDS_CLEAN, markdown_outcomes: [{ ...stayedResult(STAMP, []), unchanged: [{ ...notTaken('999999'), name: fits.name }] }] }),
+    })
+    const name = page.locator('.send-unread').getByTitle(fits.name)
+    await expect(name, 'the line names the card').toHaveText(fits.name)
+    await settleFonts(page)
+    expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth), 'pixels of the name that are cut off').toBeLessThanOrEqual(1)
+    await expect(page.getByRole('button', { name: /^Show \d+ Cards?$/ }), 'no list says a whole name again').toHaveCount(0)
   })
-  const name = page.locator('.send-unread').getByTitle(wide)
-  await expect(name, 'the line names the card').toHaveText(wide)
-  await expect(page.getByRole('button', { name: /^Show \d+ Cards?$/ }), 'PRECONDITION: no list says the name').toHaveCount(0)
-  await settleFonts(page)
-  expect(await name.evaluate((el) => el.scrollWidth - el.clientWidth), 'pixels of the name that are cut off').toBeLessThanOrEqual(1)
-})
+}
 
 /* THE OPEN LIST OF LEFT-OUT CARDS COVERS NO PRESS OF ITS BAR. */
 for (const width of [1440, 820]) {
   test(`with the list of left-out cards open, Send takes its press (${width})`, async ({ page }) => {
     await setViewport(page, { width, height: 900 })
     const wire = await open(page, {
-      skus: TWO(),
+      skus: [...TWO(), live({ sku: '8608000', name: 'Kled' })],
       apply: () => ({
         ok: true,
         exit_code: 0,
@@ -3596,6 +3750,7 @@ for (const width of [1440, 820]) {
       }),
     })
     await typePrice(page, '0.10')
+    await typePrice(page, '17.50', 2)
     const send = page.getByRole('button', { name: /^Send \d+ Prices? to TCGplayer$/ })
     await send.click()
     await page.getByRole('button', { name: 'Show 2 Cards' }).click()
