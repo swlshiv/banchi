@@ -1757,6 +1757,13 @@ def check_send_press(checks: Checks) -> None:
                 bool((pipeline_routes._read_push(directory) or {}).get("published_at")),
                 "and its receipt says it went live",
             )
+            _typed_answer(ARTICUNO_SKU, "19.99")
+            rows = pipeline_routes.do_pipeline_worklist([])["live"]
+            row = next((one for one in rows if one["sku"] == ARTICUNO_SKU), {})
+            checks.equal(
+                row.get("sent_price"), "19.99",
+                "a saved price that a mark-down sent is said to have gone, while the export still asks the old one",
+            )
 
     # ------------------------------------------------ the transport's listing door
     good = {
@@ -7929,8 +7936,26 @@ def check_send_review_r5(checks: Checks) -> None:
             ("waiting", 0, 1, 3),
             "M2: its receipt waits for the check, and no copy was counted",
         )
+
+        def row_says() -> tuple:
+            rows = pipeline_routes.do_pipeline_worklist([])["live"]
+            row = next((one for one in rows if one["sku"] == ARTICUNO_SKU), {})
+            return (row.get("asking"), row.get("sent_price"), row.get("sent_read"))
+
+        checks.equal(
+            row_says(), ("22.03", "25.00", None),
+            "M2: the export still asks the old price, so the row says the saved price went, off the send's receipt",
+        )
+        typed(ARTICUNO_SKU, "26.00")
+        checks.equal(row_says(), ("22.03", "25.00", None), "M2: and the price it names is the one sent, never the one saved since")
+        typed(ARTICUNO_SKU, "25.00")
         portal["live"] = _live_export_priced(live, {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "9.99"})
         _age_receipt(sent["stamp"])
+        checks.equal(
+            row_says(), ("22.03", None, sent["stamp"]),
+            "M2: an export read after the publish wait that still asks the old price no longer says the price went, "
+            "and names the press that read answers",
+        )
         send_routes.do_live_check({})
         after = receipt(sent["stamp"])
         checks.equal(
@@ -7938,6 +7963,10 @@ def check_send_review_r5(checks: Checks) -> None:
             ("short", 0, [ARTICUNO_SKU]),
             "M2: A PRICE TCGPLAYER DOES NOT SHOW IS NAMED, and nothing is offered back: another "
             "price change is the way a live price moves again",
+        )
+        checks.equal(
+            row_says()[:2], ("22.03", None),
+            "M2: a price the check did not find live is no longer said to have gone",
         )
 
     def show(portal, price, copies=3):
@@ -10277,6 +10306,12 @@ def check_run_match(checks: Checks) -> None:
         checks.ok(
             "waits on its own problem" in str(join.get("message") or ""),
             "and the join step's note says it waits on its own problem",
+            json.dumps(join)[:400],
+        )
+        checks.ok(
+            str(join.get("message") or "").startswith("A match waits on its own problem")
+            and run.name not in str(join.get("message")),
+            "the note is drawn on Pricing, so it names no run by its folder",
             json.dumps(join)[:400],
         )
         checks.equal(
