@@ -4173,7 +4173,7 @@ export async function runStep(
     cap?: number | null
     /* THE PER-CARD FIGURES, for the same reason — one card or three runs, one control. */
     quantities?: Record<string, number>
-    /* The cards a join is asked about: its answer names those it left with a product. */
+    /* The cards a join is asked about: its answer says what the next send does with each. */
     cards?: readonly string[]
   } = {},
 ): Promise<RunStepResult> {

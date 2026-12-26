@@ -3941,6 +3941,8 @@ class UnsentLedger(NamedTuple):
     # sku -> the joined runs' own copies a send holds back because their read disputes the listing
     # (`join.read_holds_back`). Every held copy of the SKU is out of `matched` and `stamped`, so never counted as ready.
     disputed: Dict[str, Set[str]]
+    # The table copies a send leaves in Review (`cli/resolve.py` `send_leaves`): in no SKU's pool.
+    left: Set[str]
 
     def own(self, sku: str, runs: Iterable[str]) -> List[str]:
         """These runs' own copies of one SKU that are still on hand, as keys in box order."""
@@ -4060,6 +4062,7 @@ def _unsent_ledger(
     tables: Sequence[Tuple["run_files.Run", dict]],
     down: Set[str],
     closed: Callable[[str], bool],
+    leaves: Callable[[master.Card], bool],
 ) -> UnsentLedger:
     """THE ARITHMETIC `emit` DOES, DONE HERE SO THE SCREEN AGREES WITH THE PRESS
     (D156).
@@ -4201,6 +4204,20 @@ def _unsent_ledger(
             card = carried.get(key) or inventory.cards.get(key)
             if card is not None:
                 known[key] = card
+    # A COPY THE SEND LEAVES IN REVIEW IS IN NO ROW AND NO COUNT (`cli/resolve.py` `send_leaves`). One whose read
+    # disputes the listing stays, so its row says why, below.
+    left: Set[str] = set()
+    for sku, keys in positions.items():
+        for key in list(keys):
+            card = known.get(key)
+            if card is None or card.sku or not leaves(card):
+                continue
+            if sku in listed_as and join.read_holds_back(card, False, partial(closed, key), listed_as[sku]):
+                continue
+            del keys[key]
+            for mine in per_run.values():
+                mine.get(sku, set()).discard(key)
+            left.add(key)
     stamped = {
         sku: {row.key for row in rows if master.is_on_hand(row)} for sku, rows in by_sku.items()
     }
@@ -4247,7 +4264,7 @@ def _unsent_ledger(
             disputed[sku] = held & drawn
     ledger = UnsentLedger(
         stamped=stamped, matched=matched, by_run={}, held_out=held_out, live_out=live_out,
-        on_hand=on_hand, disputed=disputed,
+        on_hand=on_hand, disputed=disputed, left=left,
     )
     for name, mine in matched.items():
         ledger.by_run[name] = sum(ledger.unsent(sku, [name]) for sku in mine)
@@ -4750,7 +4767,10 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     ledger: Optional[UnsentLedger] = None
     if snapshot is not None and tables:
-        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader())
+        ledger = _unsent_ledger(
+            snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader(),
+            run_resolve.send_leaves(snapshot),
+        )
         for row in roster:
             held = ledger.by_run.get(row["run"], 0)
             row["unsent"] = held
@@ -4949,7 +4969,18 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             merged[sku] = built
     # ------------------------------------------------------------------------------------
 
+    emptied: List[str] = []  # the rows whose every copy a send leaves in Review
     for sku, row in merged.items():
+        # A COPY THE SEND LEAVES IN REVIEW LEAVES THE ROW, and the claim its table made with it.
+        removed = 0
+        if ledger is not None and ledger.left:
+            places = row.get("positions") or []
+            row["positions"] = [
+                p for p in places
+                if p.get("box") is None or p.get("index") is None
+                or master.position_key(int(p["box"]), int(p["index"])) not in ledger.left
+            ]
+            removed = len(places) - len(row["positions"])
         # THE CAP, COMPUTED ONCE ACROSS THE RUNS THIS SCREEN IS SHOWING.
         #
         # `pipeline/join.py:add_to_quantity` spends `live_cap - copies_out` per RUN against a
@@ -4963,7 +4994,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         # `claimed_add` IS WHAT THE RUNS' TABLES SAY AND `add_to_quantity` IS WHAT CAN
         # ACTUALLY GO. Drawing the sum would put "7" in the Qty column of a card four of which
         # may be listed, which is the same false-sentence failure D59 named.
-        claimed = sum(leg.get("add_to_quantity") or 0 for leg in row["in"])
+        claimed = max(0, sum(leg.get("add_to_quantity") or 0 for leg in row["in"]) - removed)
         held = len(row.get("positions") or [])
         row["claimed_add"] = claimed
         if ledger is None:
@@ -5039,6 +5070,11 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         if row["add_to_quantity"] > 0:
             row["nothing_to_add"] = None
             row["at_cap"] = False
+        # A ROW WITH NO COPY LEFT IS NOT DRAWN, save one with copies held by hand: it is where Unhold is pressed.
+        if removed and not row["positions"] and not row.get("on_hand") and not (row.get("listing") or {}).get("held_copies"):
+            emptied.append(sku)
+    for sku in emptied:
+        del merged[sku]
 
     owed = [] if snapshot is None else snapshot.review.owed_entries(snapshot.inventory.cards)
     unreachable = (
@@ -9625,7 +9661,10 @@ def do_price_facts(sku: str) -> dict:
             own_row = row
         tables.append((run_files.open_run(directory), {**parsed, "skus": mine}))
     if tables:
-        ledger = _unsent_ledger(snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader())
+        ledger = _unsent_ledger(
+            snapshot.inventory, tables, snapshot.stood_down(), snapshot.review.closed_reader(),
+            run_resolve.send_leaves(snapshot),
+        )
     at = None if reading is None else int(reading.at)
     prices = None if reading is None else {
         "market": reading.market,
@@ -11259,17 +11298,59 @@ def _match_locked(name: str, directory: Path, payload: dict, open_read: bool) ->
 
 def do_pressed_step(name: str, step: str, payload: dict) -> dict:
     """`POST /pipeline/runs/<name>/<join|emit|reconcile>` — `do_pipeline_step`, as a screen's press asks it.
-    A join may name cards: `matched` answers which of them it left with a product, so the screen can say
-    which one goes in the next send and which one waits in Review."""
+    A join may name cards, and the answer says what the next send does with each (`_next_send_of`)."""
     answer = do_pipeline_step(name, step, payload)
     asked = payload.get("cards")
     if step == "join" and answer["ok"] and not answer["dry_run"] and isinstance(asked, list):
-        held = Store().read().inventory.cards
-        answer["matched"] = [
-            key for key in asked
-            if isinstance(key, str) and (card := held.get(key)) is not None and card.sku
-        ]
+        answer.update(_next_send_of(name, [key for key in asked if isinstance(key, str)]))
     return answer
+
+
+def _next_send_word(row: dict, answer: Optional["corpus.Answer"], ticked: bool) -> str:
+    """What a send does with one worklist row's new copies: `matched` (it takes them), `kept_off`, `unpriced`,
+    or `listed` where it has none to add. The same rule as the screen's counts (`app/src/standing.ts`
+    `sendCounts`): an answer on the `unknown` channel counts only on a row with no market price, and a new
+    copy under Needs You waits for a typed price or a tick."""
+    if answer is not None and answer.channel == "unknown" and row.get("bucket") != "no_market_data":
+        answer = None
+    if answer is not None and answer.is_hold:
+        return "kept_off"
+    if not row.get("add_to_quantity"):
+        return "listed"
+    if answer is None and not ticked:
+        ruleless = row.get("bucket") == "listable" and row.get("rule_price") is None
+        if ruleless or row.get("bucket") == "no_market_data" or row.get("group") == "needs_you":
+            return "unpriced"
+    return "matched"
+
+
+def _next_send_of(name: str, keys: List[str]) -> Dict[str, List[str]]:
+    """Which of these cards, just joined in run `name`, the next send takes (`matched`), which have a product
+    it leaves (`kept_off`, `unpriced`) and which have one that nothing more is known of (`listed`). A card in
+    none of them waits in Review. It reads the worklist the screen's counts are drawn from."""
+    said: Dict[str, List[str]] = {"matched": [], "kept_off": [], "unpriced": [], "listed": []}
+    snapshot = Store().read()
+    rows: Dict[str, dict] = {}
+    ticked: Set[str] = set()
+    answers: Dict[str, "corpus.Answer"] = {}
+    try:
+        work = do_pipeline_worklist([name])
+        answers = corpus.Corpus.read().answers
+        rows = {str(row.get("sku")): row for row in work["skus"]}
+        ticked = {one["sku"] for one in work["live"] if one.get("ticked") is True}
+    except Exception as exc:  # noqa: BLE001 — the join is done; what cannot be known is not said
+        files.log_cause("next send", exc)
+    closed = snapshot.review.closed_reader()
+    for key in keys:
+        card = snapshot.inventory.cards.get(key)
+        if card is None or not card.sku:
+            continue
+        row = rows.get(card.sku)
+        if row is None:
+            said["listed"].append(key)
+        elif not join.read_holds_back(card, True, partial(closed, key), row.get("row") or {}):
+            said[_next_send_word(row, answers.get(card.sku), card.sku in ticked)].append(key)
+    return said
 
 
 def do_pipeline_step(name: str, step: str, payload: dict) -> dict:

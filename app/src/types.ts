@@ -3509,8 +3509,13 @@ export type RunStepResult = {
   dry_run: boolean
   files: RunFile[]
   summary: RunSummary
-  /** A join asked about some cards: the keys of those it left with a product. */
+  /** A join asked about some cards: the keys of those the next send takes. */
   matched?: string[]
+  /** Of the same cards, those whose product is kept off TCGplayer, and those whose product waits for a price. */
+  kept_off?: string[]
+  unpriced?: string[]
+  /** Those with a product of which nothing more is known. A card in none of the four waits in Review. */
+  listed?: string[]
 }
 
 /** `POST /pipeline/runs/<name>/rescue` (D145) — a stranded run's cards, re-addressed to where

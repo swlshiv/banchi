@@ -46,7 +46,7 @@ import { fetchOrderBatch } from './orderBatch'
 import { reopenAndSay, sayNothingToStandDown, UNDO_WINDOW_MS, UnreadOrders } from './Orders'
 import { toast } from './kit/toast'
 import type { Failure } from './server'
-import type { ClosedLine, EmptySend, HeldTakeOff, JoinOwed, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
+import type { ClosedLine, EmptySend, HeldTakeOff, JoinOwed, LiveMove, OwedTakeOff, PriceChange, RefusedPrice, RunStepResult, SendAnswer, SendSummary, SendTrim, UnreadOrder } from './types'
 import { pressTakeOff, viewOf, type TakeOffOutcome, type TakeOffView } from './takeOff'
 import { emptySendTitle } from './standing'
 import { goneSentence } from './goneCards'
@@ -304,9 +304,9 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
  *  join, which is free and safe to press twice. The join puts each card named in Review, so a send then leaves it
  *  out, save a card that lost its listing to an emptied claim, which the join matches again (`rematch`). A card
  *  whose listing a claim took off waits in Review before the join, and can be answered there. A join
- *  that works changes what is ready to send, so the plan is read again (`onJoined`), and the notice says which
- *  named card got a listing and which waits (`matched`). A join the server turns down is finished on the batch
- *  itself. */
+ *  that works changes what is ready to send, so the plan is read again (`onJoined`), and the notice says what the
+ *  next send does with each named card (`server/pipeline_routes.py` `_next_send_of`). A join the server turns
+ *  down is finished on the batch itself. */
 function JoinFirst({
   join,
   code,
@@ -323,15 +323,15 @@ function JoinFirst({
   const [state, setState] = useState<'offer' | 'joining' | 'joined' | 'refused' | 'unanswered'>('offer')
   /* What the last join said. It takes the send refusal's place behind the disclosure. */
   const [said, setSaid] = useState<{ readonly code?: string; readonly detail?: string }>({})
-  /* The named cards the last join left with a product. Null where its answer did not say. */
-  const [matched, setMatched] = useState<readonly string[] | null>(null)
+  /* What the next send does with each named card, off the last join's answer. Null where it did not say. */
+  const [next, setNext] = useState<Pick<RunStepResult, 'matched' | 'kept_off' | 'unpriced' | 'listed'> | null>(null)
   const press = async () => {
     setState('joining')
     try {
       const result = await afterWrite(() => runStep(join.run, 'join', { cards: join.keys }))
       /* The whole of what the join printed: a refusal's cause stands above its closing line. */
       setSaid({ detail: result.console?.trim() })
-      setMatched(result.matched ?? null)
+      setNext(result.matched === undefined ? null : result)
       setState(result.ok ? 'joined' : 'refused')
       if (result.ok) onJoined()
     } catch (err) {
@@ -348,22 +348,34 @@ function JoinFirst({
   const waits = `${cards} ${several ? 'wait' : 'waits'} in Review. Answer ${them} there, or join ${batch} again`
   /* A join matches a card that lost its listing to an emptied claim (`rematch`), so it does not say Review holds it. */
   const rematch = join.rematch === true
-  const keys = matched === null ? [] : (join.keys ?? [])
-  const got = keys.filter((key) => matched?.includes(key))
-  const left = keys.filter((key) => !matched?.includes(key))
-  /* `places` names the first few cards, in the order of `keys`: the rest are a count. */
-  const named = (some: readonly string[]) => {
-    const shown = some.flatMap((key) => join.places[keys.indexOf(key)] ?? [])
+  const keys = next === null ? [] : (join.keys ?? [])
+  const among = (some: readonly string[] | undefined) => keys.filter((key) => some?.includes(key))
+  /* A card in none of the answer's lists waits in Review. */
+  const left = keys.filter((key) => ![next?.matched, next?.kept_off, next?.unpriced, next?.listed].some((some) => some?.includes(key)))
+  const groups: readonly (readonly [readonly string[], string, string])[] = (
+    [
+      [among(next?.matched), 'has a listing now and goes in the next send', 'have a listing now and go in the next send'],
+      [among(next?.kept_off), 'has a listing, and you keep it off TCGplayer', 'have a listing, and you keep them off TCGplayer'],
+      [among(next?.unpriced), 'has a listing now and waits for a price', 'have a listing now and wait for a price'],
+      [among(next?.listed), 'has a listing now', 'have a listing now'],
+      [left, 'waits in Review, and a send leaves it out', 'wait in Review, and a send leaves them out'],
+    ] as const
+  ).filter(([some]) => some.length > 0)
+  /* `places` names the first few cards, in the order of `keys`: the rest are a count, "other" only after a named one. */
+  const placesOf = (some: readonly string[]) => some.flatMap((key) => join.places[keys.indexOf(key)] ?? [])
+  const told = groups.map(([some, one, many], at) => {
+    const shown = placesOf(some)
     const rest = some.length - shown.length
-    if (shown.length === 0) return `${rest} other ${rest === 1 ? 'card' : 'cards'}`
-    return `${shown.join('; ')}${rest > 0 ? `; and ${rest} more` : ''}`
-  }
-  const goes = got.length === 0 ? '' : ` ${named(got)} ${got.length > 1 ? 'have a listing now and go' : 'has a listing now and goes'} in the next send.`
-  const stays =
-    left.length === 0 ? '' : ` ${named(left)} ${left.length > 1 ? 'wait in Review, and a send leaves them out' : 'waits in Review, and a send leaves it out'}.`
+    const other = groups.slice(0, at).some(([before]) => placesOf(before).length > 0) ? 'other ' : ''
+    const who =
+      shown.length === 0
+        ? `${rest} ${other}${rest === 1 ? 'card' : 'cards'}`
+        : `${shown.join('; ')}${rest > 0 ? `; and ${rest} more` : ''}`
+    return ` ${who} ${some.length > 1 ? many : one}.`
+  })
   const joined =
     keys.length > 0
-      ? `Joined ${batch} again.${goes}${stays} Press Send.`
+      ? `Joined ${batch} again.${told.join('')} Press Send.`
       : rematch
         ? `Joined ${batch} again for ${cards}. Press Send. A card that has no listing yet waits in Review.`
         : `Joined ${batch} again. ${cards} now ${several ? 'wait' : 'waits'} in Review, and a send leaves ${them} out. Answer ${them} there, or press Send.`

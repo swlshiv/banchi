@@ -110,7 +110,8 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
     """Pull every ON-HAND matched position whose LIVE card's read disputes its matched row out
     of `resolved` — BEFORE the CSV is priced or written, and before anything reaches the
     store — and return what was pulled, one dict per position, for the caller to report and
-    queue.
+    queue. A card with no product that a join would not bind (`cli/resolve.py` `send_leaves`)
+    is pulled too and is not in the answer: its question already stands in Review.
 
     REVIEW FINDING, HIGH, on commit 1b5c90e5. The first pass checked the dispute INSIDE the
     store-write loop, after `set_state`, the CSV row and `Listing.bump(PUSHED)` had already
@@ -174,6 +175,7 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
     # for both, `run_merged`'s `games`/`games_here` fix applied to this lane's own new code
     # before it could repeat the mistake.
     disputed_positions: List[dict] = []
+    leaves = resolve.send_leaves(snapshot)
     for game, game_join in resolved.joins.items():
         for sku in list(game_join.report.matches):
             match = game_join.report.matches[sku]
@@ -229,6 +231,21 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                         )
                     )
                     continue
+                # A COPY A JOIN WOULD NOT BIND stays in Review, where its question already stands: queued, not written.
+                if leaves(card):
+                    entry = snapshot.review.entries.get(key)
+                    reason = routing.CLAIM_CHANGED if entry is None else entry.reason
+                    game_join.report.queued.append(
+                        join.QueuedCard(
+                            card=join.IdentifiedCard(
+                                position=position, name=card.read_name or "", photo=card.photo, game=game,
+                            ),
+                            destination=routing.Destination(queue=routing.MAIN, reason=reason),
+                            lookup="declined",
+                            resolution_reason=reason,
+                        )
+                    )
+                    continue
                 keep.append(position)
             # THE POOL IS EVERY RUN'S (D147), so every copy in it is judged, not this run's positions alone. A copy
             # held in another run, or in a run this press leaves out, backs no new copy here, as the worklist counts it.
@@ -237,7 +254,10 @@ def _withhold_disputed(resolved, snapshot) -> List[dict]:
                     key
                     for key in match.pool_keys
                     if (card := snapshot.inventory.cards.get(key)) is not None
-                    and join.read_holds_back(card, card.sku == sku, partial(snapshot.review.closed, key), match.row)
+                    and (
+                        leaves(card)
+                        or join.read_holds_back(card, card.sku == sku, partial(snapshot.review.closed, key), match.row)
+                    )
                 }
             if keep:
                 match.positions = keep

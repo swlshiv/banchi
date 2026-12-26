@@ -542,6 +542,7 @@ def newer_read_entry(
             "number": reading.number,
             "printed_total": reading.printed_total,
             "detected_finish": finish,
+            DECLINED: True,
         },
         confidence=card.confidence,
         reason=reason,
@@ -3213,6 +3214,32 @@ def claim_refusals(
             return claims_disagree(card, facts, mark.get("fields") or (), set_names(game, facts.product_line))
 
         return refuses
+
+    return of
+
+
+#: The mark on the question a join raised over a read newer than the one it matched (`newer_read_entry`).
+DECLINED = "declined"
+
+
+def send_leaves(snapshot) -> Callable[[Optional[master.Card]], bool]:
+    """`card` -> whether a send takes no copy of it because Review holds it. Only a card with no product is
+    left this way: its claim was emptied, so no join and no person has named one, or a join would not bind it
+    over a newer read and that question stands. The send and the worklist's rows and counts ask it. A
+    product kept off or with no price is a fact of the product, not of the card, and is judged where it is
+    priced."""
+    marks: List[Dict[str, Dict[str, object]]] = []
+
+    def of(card) -> bool:
+        if card is None or card.sku:
+            return False
+        if not marks:
+            marks.append(_claim_marks(snapshot))
+        mark = marks[0].get(card.key)
+        if mark is not None and mark.get("cid") == card.cid and _claim_emptied(card, mark):
+            return True
+        entry = snapshot.review.entries.get(card.key)
+        return entry is not None and not entry.cleared_by_human and bool(entry.read.get(DECLINED))
 
     return of
 
