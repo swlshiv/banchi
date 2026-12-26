@@ -1034,7 +1034,8 @@ def _box_names() -> Dict[int, "BoxFacts"]:
     for a box that has since been deleted (D10 ruling 3): the run remembers a box the store
     no longer has, and a missing name is the honest rendering of that.
 
-    IT READS THE CARDS, AND THE REVIEW QUESTION EACH HOLDS OPEN IN THE SAME STATEMENT. This used to parse `inventory.json` directly rather
+    IT READS THE CARDS, AND THE REVIEW QUESTION EACH HOLDS OPEN IN THE SAME STATEMENT.
+    This used to parse `inventory.json` directly rather
     than take `Store().read()`, because that read also parsed the identification cache and
     both queue files — measured at 7.3ms against 4.5ms over a 268KB cache nothing here
     reads. Since D88 a snapshot loads only the tables a caller touches, so the ordinary read
