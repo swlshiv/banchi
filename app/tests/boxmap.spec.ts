@@ -482,7 +482,7 @@ test('a Confirm with no answer, where the boxes read unchanged, keeps the draft 
     const boxes = BOXES.map((entry) => (asked ? entry : { ...entry, content_digest: undefined }))
     return route.fulfill({ json: { boxes, facets: { games: [], sets: {}, rarities: {} } } })
   })
-  await page.route(/\/boxes\/sections\/move-batch$/, (route) => route.abort('connectionrefused'))
+  await page.route(/\/boxes\/sections\/move-batch$/, (route) => new Promise((done) => setTimeout(done, 400)).then(() => route.abort('connectionrefused')))
   await draftOneMove(page)
   await page.getByRole('button', { name: 'Confirm' }).click()
   const alert = page.getByRole('alert')
