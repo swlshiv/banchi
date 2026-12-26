@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, expectSizedPhoto } from './shell'
+import { covered, sealEveryTest, expectSizedPhoto, offerKeptUp, offerReload, openScreen, pageBuiltFrom, raiseRefusal, unloadPrevented } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -256,6 +256,8 @@ async function open(
       box_name: string | null
       skus: number
       created_at?: string | null
+      /** The batch's cards still waiting in Review, on the run list. Default: none. */
+      queued?: number
     }[]
     /** Land with NO run selected, which is the only state the picker is drawn in. The default
      *  route carries `?run=` and goes straight to the table. */
@@ -379,6 +381,8 @@ async function open(
     ticks?: (body: Record<string, unknown>) => TickAnswer | Promise<TickAnswer>
     /** Fails `GET /pipeline/runs` with a 503 once this settles, so a case can draw the screen before the failure lands. */
     runsFailure?: Promise<unknown>
+    /** `GET /pipeline/runs` answers a 503 while this says true. */
+    runsDown?: () => boolean
     /** `GET /pricing` answers the save's own revision, `rev-2`, once a `PUT /pricing` is in the wire, as the server does.
      *  For a case that reads the revision a later press carries. */
     revisionFollowsSave?: boolean
@@ -920,7 +924,7 @@ async function open(
   })
 
   await page.route(/\/pipeline\/runs$/, async (route) => {
-    if (options.runsFailure !== undefined) {
+    if (options.runsFailure !== undefined || options.runsDown?.() === true) {
       await options.runsFailure
       return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The server said no.' } }) })
     }
@@ -943,7 +947,7 @@ async function open(
              state passes `runs: []`. */
           joined: true,
           collected: true,
-          counts: { skus: row.skus, cards_in: 3, queued_main: 0, queued_parked: 0 },
+          counts: { skus: row.skus, cards_in: 3, queued_main: ('queued' in row ? row.queued : 0) ?? 0, queued_parked: 0 },
           batch_ids: [],
           usage: {},
         })),
@@ -3481,6 +3485,50 @@ test('send card: after Take Back the card says how many copies moved, and names 
   await expect(elsewhere, 'control: the card another send takes first stays').toHaveText([offered.name])
 })
 
+/* ONE PRESS STANDS DOWN EVERY ORDER THE LINE NAMES, as already shipped, and its Undo reopens the lines it closed. */
+test('send card: Stand Down 2 Orders closes both orders as already shipped, and Undo reopens their lines', async ({ page }) => {
+  /* The second number holds the key's own separator. */
+  const orders = [unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 1), unpulledOrder('ORDER:2', 'Cy Dale', ['Eevee'], 1)]
+  const closed = ['ORDER-1', 'ORDER:2'].map((number) => ({ source: 'TCGplayer', number, sku: '8608459' }))
+  const send = checkedReceipt({ sold_unpulled: 2, sold_unpulled_orders: orders })
+  const wire = await open(page, { sends: () => ({ ...SENDS_NONE, sends: [send] }) })
+  await page.route(/\/orders\/close$/, async (route) => {
+    const body = route.request().postDataJSON() as { undo?: boolean }
+    wire.push({ method: 'POST', path: '/orders/close', body })
+    const undone = body.undo === true
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        undone,
+        scope: undone ? 'lines' : 'orders',
+        orders: 2,
+        moved: 2,
+        lines: 2,
+        closed: undone ? [] : closed,
+        not_reopened: [],
+        reason: undone ? null : 'shipped_elsewhere',
+        still_open: 0,
+      }),
+    })
+  })
+  const bodies = () => wire.filter((r) => r.path === '/orders/close').map((r) => r.body)
+  await unpulledLine(page, 2).getByRole('button', { name: 'Stand Down 2 Orders', exact: true }).click()
+  await expect.poll(() => bodies().length, { message: 'the stand-down reached the server' }).toBe(1)
+  expect(bodies()[0], 'one press names both orders, each by its whole number').toEqual({
+    orders: [
+      { source: 'TCGplayer', number: 'ORDER-1' },
+      { source: 'TCGplayer', number: 'ORDER:2' },
+    ],
+    reason: 'shipped_elsewhere',
+  })
+  const toast = page.locator('.bn-toast', { hasText: 'Stood down 2 orders' })
+  await expect(toast, 'the receipt says that nothing was sold').toContainText('Nothing was marked sold.')
+  await toast.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => bodies().length, { message: 'the Undo reached the server' }).toBe(2)
+  expect(bodies()[1], 'the Undo sends back the lines the press closed').toEqual({ lines: closed, undo: true })
+})
+
 /* THE SEND PANEL STAYS COMPACT (D313) however many old receipts still name unpulled copies. */
 for (const [width, height] of [
   [1440, 900],
@@ -3554,6 +3602,43 @@ const heldForOrders = (over: Parameters<typeof sendSummary>[0] = {}) =>
     check: { export: 'live.csv', found: 0, expected: 3, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 3, found: 0 }] },
     ...over,
   })
+
+/* RECEIPTS THAT WAIT ON THE ORDERS DO NOT CROWD OUT one that is written or not confirmed. */
+for (const [state, shown] of [
+  ['written', '.send-unconfirmed'],
+  ['unknown', '.send-unknown'],
+] as const) {
+  for (const place of ['newest', 'oldest'] as const) {
+    test(`send card, a ${state} receipt, the ${place} beside three that wait on the orders: it is drawn`, async ({ page }) => {
+      const waiting = ['150000', '140000', '130000'].map((time) => heldForOrders({ stamp: `20260924-${time}` }))
+      const own = sendSummary({ stamp: place === 'newest' ? '20260924-160000' : '20260924-120000', state })
+      await open(page, { sends: () => ({ ...SENDS_NONE, sends: place === 'newest' ? [own, ...waiting] : [...waiting, own] }) })
+      await expect(page.locator('.send-short-check').first(), 'a waiting receipt is drawn').toBeVisible()
+      await expect(page.locator(shown), `the ${state} receipt is drawn`).toBeVisible()
+    })
+  }
+}
+
+test('send card, two receipts whose Fetch Orders needs a sign-in: one Open Orders link', async ({ page }) => {
+  const sends = ['150000', '140000'].map((time) => heldForOrders({ stamp: `20260924-${time}` }))
+  const wire = await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await page.route(/\/orders\/fetch$/, async (route) => {
+    wire.push({ method: 'POST', path: '/orders/fetch', body: route.request().postDataJSON() })
+    await route.fulfill({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'order_cookie_missing', message: 'The server said no.' } }),
+    })
+  })
+  const cards = page.locator('.send-short-check')
+  const way = page.getByRole('link', { name: 'Open Orders', exact: true })
+  await cards.nth(0).getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+  await expect(way, 'the first failed press gives the way to Orders').toHaveCount(1)
+  await cards.nth(1).getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+  await expect.poll(() => wire.filter((r) => r.path === '/orders/fetch').length, { message: 'both presses fetch' }).toBe(2)
+  await expect(cards.nth(1), 'the second press has its answer').toContainText('sign-in')
+  await expect(way, 'the card gives the way to Orders once').toHaveCount(1)
+})
 
 /* A SHORTFALL HELD UNTIL THE ORDERS ARE READ (`awaiting_order_read`) offers no Take Back, so the
    card says why and offers that step. An older send keeps its card for it, behind a newer one. A later
@@ -4062,13 +4147,33 @@ for (const [what, receipt, card, says] of askingTakes) {
 test('an unreadable send record alone keeps the send bar, before and after its release', async ({ page }) => {
   const claim = { key: 'claim-1', kind: 'download', started_at: '2026-09-24T12:00:00+00:00' }
   let released = false
+  /* The day after the record's own, which was saved at 7:00 AM Central. */
+  await page.clock.setFixedTime(new Date('2026-09-25T12:00:00-05:00'))
+  /* At 820 the longer warning wraps onto more lines than the sentence that it replaces. */
+  await setViewport(page, { width: 820, height: 1180 })
   await open(page, { ...NOTHING_LOADED, sends: () => (released ? SENDS_NONE : { ...SENDS_NONE, unreadable_claims: 1, unreadable: [claim] }) })
   await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => {
     released = true
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ released: claim, status: SENDS_NONE }) })
   })
-  await page.getByRole('button', { name: 'Release this record' }).click()
-  await page.getByRole('button', { name: 'Release it anyway' }).click()
+  await expect(page.locator('.send-unreadable'), 'the record names the time and the day of the send').toContainText(/A send saved at 7:00\s+AM yesterday/)
+  const press = page.getByRole('button', { name: 'Release This Record', exact: true })
+  const armed = page.getByRole('button', { name: 'Release It Anyway', exact: true })
+  /* Arming the button moves it neither across nor down. */
+  await press.scrollIntoViewIfNeeded()
+  const before = (await press.boundingBox())!
+  await press.click()
+  await expect.soft(armed).toBeVisible()
+  const after = await armed.boundingBox()
+  expect.soft({ x: after?.x, y: after?.y }, 'arming moved the button').toEqual({ x: before.x, y: before.y })
+  /* A double click arms it and releases nothing: the second press is no answer to the warning. */
+  await page.reload()
+  const sent = recordSent(page)
+  await press.dblclick()
+  await afterPaint(page)
+  expect.soft(sent.filter((request) => request.method === 'POST'), 'a double click released the record').toEqual([])
+  await expect(armed, 'a double click did not leave the button armed').toBeVisible()
+  await armed.click()
   await expect(page.locator('.send-released').getByRole('button', { name: /put the record back|undo/i }), 'the Undo stays on the bar').toBeVisible()
 })
 
@@ -4392,11 +4497,19 @@ test('a hold writes a reason and a watch, and never a price', async ({ page }) =
      the digits on this screen are price entry, so a digit inside a panel raised from a
      focused price field is unresolvable. */
   await page.getByRole('button', { name: /Bullish/ }).click()
+  expect(await unloadPrevented(page), 'a panel opened and not typed in asks nothing').toBe(false)
+  /* Each of the two fields holds the page alone. */
   await page.getByLabel(/Alert when market is above/).fill('30.00')
+  await expect.poll(() => unloadPrevented(page), 'a typed watch price does not hold the page').toBe(true)
+  await page.getByLabel(/Alert when market is above/).fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared watch price still holds the page').toBe(false)
   await page.getByLabel('Note').fill('waiting on rotation')
+  await expect.poll(() => unloadPrevented(page), 'a typed hold note does not hold the page').toBe(true)
+  await page.getByLabel(/Alert when market is above/).fill('30.00')
   await page.getByRole('button', { name: 'Keep it off' }).click()
 
   await expect.poll(() => wire.filter((row) => row.method === 'PUT').length).toBeGreaterThan(0)
+  await expect.poll(() => unloadPrevented(page), 'the stored hold still holds the page').toBe(false)
   expect(sentAnswers(wire)).toEqual({
     '8608859': { withheld: 'bullish', watch_above: '30.00', note: 'waiting on rotation' },
   })
@@ -9792,7 +9905,13 @@ test('send tiles: a copy count typed on a row alone is not counted as a typed pr
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { skus: [pricedRow(1)], decisions: NO_PRICE_DECISIONS })
   const qty = page.getByLabel('How many of the 3 copies of Priced 1 go in this file')
+  await expect(qty).toBeVisible()
+  expect(await unloadPrevented(page), 'no copy count is typed, so nothing asks').toBe(false)
 
+  await qty.fill('2')
+  await expect.poll(() => unloadPrevented(page), 'a typed copy count does not hold the page').toBe(true)
+  await qty.fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared copy count still holds the page').toBe(false)
   await qty.fill('2')
 
   /* THE DECK FOLLOWS THE COPY COUNT, so the figure is applied before the caption is read. The
@@ -12570,8 +12689,8 @@ for (const failure of [
     await expect(page.locator('.send-unreadable .bn-notice-title'), 'the unreadable record is titled Sending stopped, not paused').toHaveText('Sending stopped')
     await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => route.fulfill({ status: failure.status, contentType: 'application/json', body: JSON.stringify(failure.body) }))
     const sent = recordSent(page)
-    await page.getByRole('button', { name: 'Release this record' }).click()
-    await page.getByRole('button', { name: 'Release it anyway' }).click()
+    await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
+    await page.getByRole('button', { name: 'Release It Anyway', exact: true }).click()
     await expect.poll(() => readAfterWrite(sent, 'POST', `/pipeline/sends/unreadable/${STUCK_CLAIM.key}/release`, '/pipeline/sends'), {
       message: `the Release that failed with ${failure.label} is followed by a read of the send status: no GET /pipeline/sends reached the server after it`,
     }).toBe(true)
@@ -12581,8 +12700,8 @@ for (const failure of [
     await open(page, { sends: () => ({ ...SENDS_NONE, unreadable_claims: 1, unreadable: [STUCK_CLAIM] }) })
     await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/release$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ released: STUCK_CLAIM, status: SENDS_NONE }) }))
     await page.route(/\/pipeline\/sends\/unreadable\/[^/]+\/restore$/, (route) => route.fulfill({ status: failure.status, contentType: 'application/json', body: JSON.stringify(failure.body) }))
-    await page.getByRole('button', { name: 'Release this record' }).click()
-    await page.getByRole('button', { name: 'Release it anyway' }).click()
+    await page.getByRole('button', { name: 'Release This Record', exact: true }).click()
+    await page.getByRole('button', { name: 'Release It Anyway', exact: true }).click()
     const undo = page.locator('.send-released').getByRole('button', { name: /put the record back|undo/i })
     await expect(undo, 'precondition: the released record offers Undo').toBeVisible()
     await expect(page.locator('.send-released'), 'the released notice says Undo puts the record back and stops sending').toContainText('Undo puts the record back and stops sending.')
@@ -13975,6 +14094,101 @@ test('a second press on Restore while the first is in flight sends no second res
   expect(posts, 'one restore, not two').toBe(1)
 })
 
+/* ---- a message and the offer of a newer build over the hold panel ------------------------- */
+
+/** The screen with its first row's hold panel open. */
+async function openHoldPanel(page: Page, width: number, height: number): Promise<Locator> {
+  await setViewport(page, { width, height })
+  await open(page)
+  await page.locator('.pricing-hold').first().click()
+  const panel = page.locator('.pricing-holdpanel')
+  await expect(panel).toBeVisible()
+  return panel
+}
+
+for (const [width, height] of [
+  [1440, 800],
+  [820, 700],
+] as const) {
+  test(`at ${width}x${height}, refusals without a timer leave Cancel and Keep it off their press in the open hold panel`, async ({ page }) => {
+    const panel = await openHoldPanel(page, width, height)
+    /* Two that stay: the stack is then tall enough to reach the panel's presses at either size. */
+    await raiseRefusal(page)
+    await raiseRefusal(page)
+    await settleMotion(page)
+    const actions = panel.locator('.pricing-holdpanel-actions')
+    const presses = ['Cancel', 'Keep it off'].map((name) => [name, actions.getByRole('button', { name, exact: true })] as const)
+    expect(await covered(page, presses), 'the refusals cover these presses of the hold panel').toEqual([])
+    for (const [, press] of presses) await press.click({ trial: true, timeout: 2000 })
+  })
+}
+
+test('a press on a message’s X, and a second press where it stood, keep the hold panel and its typed note', async ({ page }) => {
+  await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
+  const panel = await openHoldPanel(page, 1440, 800)
+  const note = panel.getByLabel('Note')
+  await note.fill('waiting on rotation')
+  await settleMotion(page)
+  await page.clock.pauseAt(new Date('2030-01-01T10:05:00'))
+  await raiseRefusal(page)
+
+  const close = (await page.locator('.bn-toasts .bn-toast-close').boundingBox())!
+  const x = close.x + close.width / 2
+  const y = close.y + close.height / 2
+  const under = await panel.evaluate((el, at) => el.contains(document.elementFromPoint(at.x, at.y)), { x, y })
+  expect(under, 'the X stands on the hold panel, so a press there proves nothing').toBe(false)
+
+  await page.mouse.click(x, y)
+  await expect(panel, 'the press on the X closed the hold panel').toBeVisible()
+  await page.clock.runFor(300)
+  await expect(page.locator('.bn-toasts .bn-toast'), 'the closed message has not left').toHaveCount(0)
+  await page.mouse.click(x, y)
+  await page.clock.runFor(50)
+  await expect(panel, 'a second press where the X stood closed the hold panel').toBeVisible()
+  await expect(note, 'the second press dropped the typed note').toHaveValue('waiting on rotation')
+
+  /* The same place closes the panel once nothing of the message is left there. */
+  await page.clock.runFor(700)
+  await page.mouse.click(x, y)
+  await page.clock.runFor(300)
+  await expect(panel, 'a press outside the panel no longer closes it').toBeHidden()
+})
+
+test("with the cursor in a typed price box, the first press on Reload reaches the browser's question", async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page)
+  await offerKeptUp(page)
+  await openScreen(page, VIEW_ROUTE.slice(1))
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(/\/pricing(\?|$)/, async (route) => {
+    if (route.request().method() === 'PUT') await held
+    await route.fallback()
+  })
+  await field(page).fill('21.00')
+  const toasts = page.locator('.bn-toasts')
+  await expect(toasts.getByText('This page still runs the old one.'), 'the price is not stored before the box is left').toBeVisible()
+  await expect(field(page)).toBeFocused()
+
+  /* A press lasts: the box is left as the button goes down, so the offer's line changes before it comes up. */
+  let asked = 0
+  page.on('dialog', (dialog) => {
+    asked += 1
+    void dialog.dismiss()
+  })
+  await settleMotion(page)
+  const press = (await offerReload(page).boundingBox())!
+  await page.mouse.move(press.x + press.width / 2, press.y + press.height / 2)
+  await page.mouse.down()
+  await expect(toasts.getByText('Not saved yet. Reload asks first.'), 'the line did not change under the pointer').toBeVisible()
+  await page.mouse.up()
+  await expect.poll(() => asked, { message: 'the first press on Reload was lost' }).toBe(1)
+  release()
+})
+
 /* The send card's notice is compact, and a choice of profiles under a long sentence is not one line. */
 test('send card, a profile that signed out before its press: the choice sits under the sentence', async ({ page }) => {
   const stillSignedIn = [
@@ -14098,6 +14312,43 @@ test('a batch list that could not be read stays said after a price saves', async
   await (await saved).finished()
   await twoFrames(page)
   await expect(slot, 'the save did not read the batches again, so the failure still stands').toContainText(said)
+})
+
+/* The warning that cards wait in Review comes off the batch list. A list that fails before the worklist lands must not
+   be wiped by that later good read. */
+const QUEUED_RUNS = [{ run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1, queued: 3 }]
+
+test('a batch list that failed ahead of the worklist is still said, and Try Again draws the Review warning', async ({ page }) => {
+  let down = true
+  const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
+  await open(page, { runs: QUEUED_RUNS, runsDown: () => down, pricingHold: listFailed })
+  await expect(field(page), 'precondition: the worklist landed after the batch list failed').toBeVisible()
+  const retry = page.locator('main.pricing').getByRole('button', { name: /try again/i })
+  await expect(retry, 'the failed batch list is wiped by the worklist, and the Review warning is lost in silence').toBeVisible()
+  down = false
+  await retry.click()
+  await expect(page.locator('main.pricing'), 'Try Again did not draw the Review warning').toContainText('3 cards wait in Review')
+})
+
+/* The Review warning is drawn with one batch loaded, so with two the failed batch list has nothing to stand for. */
+test('a batch list that failed with two batches loaded says nothing about Review, and the list stands', async ({ page }) => {
+  const two = [...QUEUED_RUNS, { run: '2026-08-30-box8-01', box: 8, box_name: 'Riftbound rares', skus: 1, queued: 0 }]
+  const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
+  const worklist = page.waitForResponse((res) => /\/pipeline\/pricing/.test(res.url()))
+  await open(page, { runs: two, noRun: true, runsDown: () => true, pricingHold: listFailed })
+  expect((await (await worklist).json()).runs, 'precondition: two batches are loaded').toHaveLength(2)
+  await expect(field(page), 'the list stands, drawn after the batch list failed').toBeVisible()
+  await twoFrames(page)
+  const main = page.locator('main.pricing')
+  await expect(main, 'the Review warning is not drawn with two batches, so its failed read is not said').not.toContainText('could not read which cards wait in Review')
+  await expect(main.getByRole('button', { name: /try again/i }), 'no Try Again for a warning that is not drawn').toHaveCount(0)
+  await expect(page.locator('.bn-status-slot'), 'no empty band stands above the list').toHaveCount(0)
+})
+
+test('a batch list that answers draws the Review warning with no retry',async ({ page }) => {
+  await open(page, { runs: QUEUED_RUNS })
+  await expect(page.locator('main.pricing')).toContainText('3 cards wait in Review')
+  await expect(page.locator('main.pricing').getByRole('button', { name: /try again/i })).toHaveCount(0)
 })
 
 /* The server refuses a hold whose alert price is not a number only when a send reads it, and then every send of that card is refused. */

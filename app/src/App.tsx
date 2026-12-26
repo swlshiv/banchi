@@ -8,8 +8,9 @@ import { useSearch } from './useSearch'
 import { matchQuery } from './kit/match'
 import { usePoll } from './usePoll'
 import { confirmLeave } from './useLeaveWarning'
+import { useNewerBuildOffer } from './newerBuild'
 import { Button, Icon, IconButton, Kbd, Lockup, Modal, Page, PageRouteContext, Sheet, SheetHost,
-  appliedTheme, applyTheme, syncThemeColor, openSheet, closeSheet, layersFull, useScreenKeys, readTheme, stampTheme, type IconName, type Theme } from './kit'
+  appliedTheme, applyTheme, syncThemeColor, openSheet, closeSheet, layersFull, useScreenKeys, readTheme, stampTheme, PHONE_WIDTH, type IconName, type Theme } from './kit'
 import { BLOCK, PARAMS, ROMAN_TRACK_SOLVED } from './kit/lockupGeometry'
 import { Toaster, toast } from './kit/toast'
 import { SearchField } from './SearchField'
@@ -89,8 +90,7 @@ export type Route = {
    phone, so a toggle would change nothing on screen and still be stored for the wide window. */
 const NO_RAIL_CHOICE = '(max-width: 1023px)'
 
-/** The shell's phone width. A phone has no keyboard, so the sheet offers it no R row. */
-const PHONE_WIDTH = '(max-width: 767px)'
+/** A phone has no keyboard, so the sheet offers it no R row. */
 const hasKeyboard = (): boolean => !window.matchMedia(PHONE_WIDTH).matches
 
 /* ---- each screen's own keys ---------------------------------------------------------------
@@ -515,7 +515,7 @@ function useServerPresence(enabled: boolean): { state: ServerState; retry: () =>
   useEffect(() => {
     if (!enabled) return
     return onServerBoot(() => {
-      toast({ kind: 'status', icon: 'refresh', title: 'Server restarted', body: 'Banchi is running your latest code.' })
+      toast({ kind: 'status', icon: 'refresh', title: 'Server restarted' })
       refresh()
     })
   }, [enabled, refresh])
@@ -537,6 +537,37 @@ function useServerPresence(enabled: boolean): { state: ServerState; retry: () =>
     refresh()
   }, [refresh])
   return { state, retry, retrying }
+}
+
+/** The room at the view's end under the lost-server banner, so its last lines scroll out from under it. When the banner
+ *  goes, the view keeps the room that the window stands in, so nothing moves, and gives it back as he scrolls clear. */
+function useBannerRoom(showing: boolean, path: string) {
+  const view = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = view.current
+    if (el === null) return
+    if (showing) {
+      el.style.setProperty('--bn-banner-room', 'var(--bn-banner-reach)')
+      return
+    }
+    const giveBack = () => {
+      if (el.style.getPropertyValue('--bn-banner-room') === '') return
+      const held = parseFloat(getComputedStyle(el).paddingBottom)
+      const page = document.documentElement
+      /* Only what lies under the window goes, so the scroll never has to move. At the top, nothing can move. */
+      const spare = window.scrollY <= 0 ? held : Math.max(0, Math.floor(page.scrollHeight - page.clientHeight - window.scrollY))
+      if (spare >= held) el.style.removeProperty('--bn-banner-room')
+      else el.style.setProperty('--bn-banner-room', `${held - spare}px`)
+    }
+    giveBack()
+    window.addEventListener('scroll', giveBack, { passive: true })
+    window.addEventListener('resize', giveBack)
+    return () => {
+      window.removeEventListener('scroll', giveBack)
+      window.removeEventListener('resize', giveBack)
+    }
+  }, [showing, path])
+  return view
 }
 
 /* ---- theme ---------------------------------------------------------------------------- */
@@ -1424,6 +1455,8 @@ export function App() {
   const [drawer, setDrawer] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
   const { state: server, retry, retrying } = useServerPresence(chrome)
+  useNewerBuildOffer(chrome, path)
+  const viewRef = useBannerRoom(server === 'offline', path)
 
   useEffect(() => {
     document.title = tabTitle(route)
@@ -1575,7 +1608,7 @@ export function App() {
             </div>
           </div>
         ) : null}
-        <div key={path} className="bn-view">
+        <div key={path} ref={viewRef} className="bn-view">
           {/* THE SCAFFOLD READS ITS ROUTE FROM HERE: a view that returns `<Page>` takes its h1
               from the route's `title ?? label` with no prop (D275). */}
           <PageRouteContext.Provider value={route ?? null}>

@@ -51,6 +51,8 @@ card's photo is taken.
   saved") and offers Retry saving. Saves queued behind a failure never send. Retry saving re-sends the held
   frames in capture order. No card is lost silently. A photo that Retry saving cannot send is offered no
   Retry saving (`docs/specs/capture-app.md`).
+- A photo the store already holds (`photo_already_stored`) is not sent again. The dealer stops and says
+  "Stopped: a card was not photographed."
 - A press that would undo while a save is out says so and does nothing.
 - While any photo is unsaved, every control that adds, moves or re-claims cards (Capture, Start, Resume, Section, undo, box and section pick) waits until Retry saving succeeds. A failed save shows one notice that names the card.
 - No photo within `SAVE_WAIT_MS` (3000, exported) after COMPLETE: stop, send STOP, and say "Stopped: no

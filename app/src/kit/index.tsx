@@ -961,7 +961,8 @@ export function Notice({
 }
 
 /** The press of a notice that reads again. Its word is an element of its own, so a tight notice can draw the mark
- *  alone (`kit.css`). */
+ *  alone (`kit.css`). While busy it stays enabled and takes no press: a button that turns off drops the keyboard's
+ *  focus to the page. */
 export function NoticePress({
   children,
   title,
@@ -979,7 +980,17 @@ export function NoticePress({
   readonly onPress: () => void
 }) {
   return (
-    <Button size="sm" icon="refresh" title={title} tabIndex={tabIndex} busy={busy} disabled={busy || disabled} aria-busy={busy ? 'true' : undefined} onClick={onPress}>
+    <Button
+      size="sm"
+      icon="refresh"
+      title={title}
+      tabIndex={tabIndex}
+      busy={busy}
+      disabled={disabled && !busy}
+      aria-busy={busy ? 'true' : undefined}
+      aria-disabled={busy ? 'true' : undefined}
+      onClick={busy ? undefined : onPress}
+    >
       <span className="bn-notice-word">{children}</span>
     </Button>
   )
@@ -1730,7 +1741,7 @@ export type { OverlayLayerOptions } from './overlay'
    Screens import these from here, never from `./data` or `./sheets` directly. */
 export {
   Money, MONEY_CLASS, Count, FilterCount, PickPanel, Select, FilterChips, ClearAll, SortControl, StatusBadge, STATUS_TONES, CardLine, CardThumb, BoxLabel, Sep,
-  ProductLink, OrderLink, Location, boxesMostRecentFirst, countText,
+  ProductLink, OrderLink, Location, boxesMostRecentFirst, countText, PHONE_WIDTH,
 } from './data'
 export type {
   BoxRecency, StatusKind, StatusTone, CardThumbSize, PickOption, FilterFacet, FilterValue, SortOption, SortValue,

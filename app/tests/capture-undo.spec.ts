@@ -2,7 +2,7 @@
 // Governs: D10, D41, D58, D101, D117, D313, D164, D196
 import { afterPaint } from './motionSettled'
 import { expect, test } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { offerKeptUp, openScreen, pageBuiltFrom, sealEveryTest, unloadPrevented } from './shell'
 import type { Page, Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { setViewport } from './phoneSwitch'
@@ -143,6 +143,8 @@ async function open(
     /** The card a reload's head read answers with (`GET /inventory/<box>`, the blind U's aim). A case
      *  that wants the undo drawn with no capture response behind it names that card here. */
     head?: { box: number; index: number; cid: string; state?: string }
+    /** Runs after the stubs, before this function's own load. */
+    before?: () => Promise<void>
   } = {},
 ): Promise<Wire> {
   const wire: Wire = {
@@ -430,6 +432,7 @@ async function open(
     }),
   )
 
+  await options.before?.()
   await page.goto('/#/capture')
   await expect(page.locator('.capture-row').filter({ hasText: /Finish/ })).toBeVisible()
 
@@ -725,6 +728,17 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
   )
   const wire = await open(page)
 
+  // A photo that decodes, registered after `open()`'s own `/photo` stub so it wins, then read again.
+  const card = '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>'
+  await page.route(/\/photo\//, (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: card }))
+  await page.reload()
+
+  // The last-shot frame is small on screen: it asks for a scaled photo, never the whole file.
+  await expect.soft(page.locator('.capture-frame-last img'), 'the last-shot frame loads the whole photo').toHaveAttribute(
+    'src',
+    /\/photo\/.*[?&]width=(480|960)\b/,
+  )
+
   // Two rows, newest first — never card 3, whatever state it moved to.
   await expect(rows(page)).toHaveCount(2)
   await expect(rows(page).first()).toHaveAttribute('aria-label', /Card 2$/)
@@ -988,7 +1002,7 @@ for (const [width, height] of [[1440, 700], [820, 900]] as const) {
 }
 
 /* A note that is not done and offers no press answers a press too, so its words come into view. */
-for (const answer of ['a refused remove', 'a damaged store after U'] as const) {
+for (const answer of ['a refused remove', 'a damaged store after U', 'a remove that renumbers cards'] as const) {
   test(`with a long stack of recent cards, the note of ${answer} comes into view`, async ({ page }) => {
     await setViewport(page, { width: 1440, height: 1000 })
     await open(page, { blockRemoveOf: 12 })
@@ -996,8 +1010,8 @@ for (const answer of ['a refused remove', 'a damaged store after U'] as const) {
     await page.evaluate(() => window.scrollTo(0, 0))
     const strip = await page.locator('.capture-undo').boundingBox()
     expect(strip!.y + strip!.height, 'scope: the end of the strip, where the note stands, is below the fold').toBeGreaterThan(1000)
-    if (answer === 'a refused remove') {
-      await drops(page).nth(0).click()
+    if (answer !== 'a damaged store after U') {
+      await drops(page).nth(answer === 'a refused remove' ? 0 : 2).click()
       await page.getByRole('button', { name: 'Remove this card' }).click()
     } else {
       const error = { code: 'store_damaged', message: "Banchi's store on the Mac is damaged. Stop the app, then restore the store from a backup." }
@@ -1008,10 +1022,74 @@ for (const answer of ['a refused remove', 'a damaged store after U'] as const) {
       await page.keyboard.press('u')
     }
     const note = page.locator('.capture-undo-note p')
-    await expect(note).toContainText(answer === 'a refused remove' ? 'Card 6 is sold' : 'store on the Mac is damaged')
+    const said = { 'a refused remove': 'Card 6 is sold', 'a damaged store after U': 'store on the Mac is damaged', 'a remove that renumbers cards': '2 cards' }
+    await expect(note).toContainText(said[answer])
     await expect(note, 'the answer to the press is below the fold').toBeInViewport({ ratio: 1 })
+    if (answer !== 'a remove that renumbers cards') return
+    // A plain U's own note renumbers nothing, so it moves nothing on screen.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.keyboard.press('u')
+    await expect(note).not.toContainText('2 cards')
+    await afterPaint(page)
+    expect(await page.evaluate(() => window.scrollY), 'a plain U scrolled the page').toBe(0)
   })
 }
+
+test('under a refusal that says to press Undo Move first, Undo Move stands above Open on Inventory', async ({ page }) => {
+  // The card read back off the store has a cid, so "Open on Inventory" can name it.
+  await open(page, { nextIndex: { '3': 2 }, head: { box: 3, index: 1, cid: 'read-cid-1' } })
+  await expect(rows(page)).toHaveCount(1)
+  await page.route(/\/inventory\/3\/1(\?.*)?$/, (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    const data = { undo_move: { box: 3, index: 3, cid: 'moved:three' } }
+    const message =
+      'Box 3, Section 1, Card 1 is not the newest capture, and a position is never reused once it is passed. ' +
+      'A later card, Box 3, Section 1, Card 4, was moved here after this card, and Undo does not delete a moved card. ' +
+      'The card after it, Card 2, now at Box 4, Section 1, Card 1, was moved: press Undo Move to undo that move first, then delete Box 3, Section 1, Card 1 on Inventory.'
+    return route.fulfill({ status: 409, json: { error: { code: 'capture_built_on', message, data } } })
+  })
+  // The first Undo Move gets no answer, the second undoes the move.
+  let moveUndos = 0
+  await page.route(/\/inventory\/3\/3\/move$/, (route) => (++moveUndos === 1 ? route.abort() : route.fulfill({ json: {} })))
+  await page.route(/\/capture\/sitting$/, (route) => route.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }))
+  await page.keyboard.press('u')
+  const move = page.getByRole('button', { name: 'Undo Move' })
+  const open_ = page.locator('.capture-undo').getByRole('button', { name: 'Open on Inventory' })
+  await expect(move).toBeVisible()
+  await expect(open_).toBeVisible()
+  expect((await move.boundingBox())!.y, 'the press to make first stands below the other one').toBeLessThan(
+    (await open_.boundingBox())!.y,
+  )
+
+  /* The refusal says to delete the card on Inventory after that press, so the way to the card stays through
+   * each answer to it. */
+  await move.click()
+  await expect(page.locator('.capture-undo-note'), 'scope: the press got no answer').toContainText('press Undo Move again')
+  await expect(open_, 'Open on Inventory is gone after Undo Move got no answer').toBeVisible()
+  await move.click()
+  await expect(page.getByText('Move undone')).toBeVisible()
+  await expect(open_, 'Open on Inventory is gone after the move was undone').toBeVisible()
+
+  // Inventory mounts on the press: its own reads are answered here.
+  await page.route(/\/graveyard(\?.*)?$/, (route) => route.fulfill({ json: { departed: [] } }))
+  await page.route(/\/queues$/, (route) => route.fulfill({ json: { review: [], parked: [] } }))
+  await page.route(/\/orders$/, (route) =>
+    route.fulfill({
+      json: {
+        summary: '0 orders',
+        orders: [],
+        resolution: { orders: [], counts: { resolved: 0, short: 0, no_copies_on_hand: 0, sku_unknown: 0, sku_unseen: 0, not_a_single: 0 } },
+      },
+    }),
+  )
+  await page.route(/\/inventory\/\d+(\?.*)?$/, (route) =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { version: 2, cards: {} } }) : route.fallback(),
+  )
+  await open_.click()
+  await expect
+    .poll(() => page.evaluate(() => window.location.hash), { message: 'Inventory does not open at the refused card' })
+    .toBe('#/inventory?box=3&card=read-cid-1')
+})
 
 /* UN-2's fix-after: once the sitting has ended, the ordinary
  * undo route refuses `capture_built_on` (undo.md 11.1's own table row for Capture), and the
@@ -1108,6 +1186,74 @@ test('U undoes the most recent one, and only that one', async ({ page }) => {
   expect(wire.deletes).toEqual(['/inventory/3/4'])
   await expect(rows(page).first()).toHaveAttribute('aria-label', /Card 3$/)
   await expect(page.locator('.capture-undo .capture-quiet').last()).toContainText('Undone')
+})
+
+/** `PUT /inventory/<box>/<index>`, the Save note. Each answer waits on `answer`. */
+async function answerNotes(page: Page, answer: Promise<void> = Promise.resolve()): Promise<void> {
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    await answer
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 3, index: 1 }) })
+  })
+}
+
+async function saveNoteOnNewest(page: Page, text: string): Promise<void> {
+  const note = page.locator('input[name="capture-note"]')
+  await note.fill(text)
+  await note.press('Enter')
+}
+
+test('U back to a card with a saved note, and a re-shot on its place, ask nothing before unload', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  /* Capture takes no offer of its own, so it comes on another screen before the sitting starts. */
+  await open(page, {
+    before: async () => {
+      await page.goto('/#/capture')
+      await offerKeptUp(page, { cards: 1, next_index: {} })
+      await openScreen(page, '#/capture')
+    },
+  })
+  await answerNotes(page)
+  const note = page.locator('input[name="capture-note"]')
+  await shoot(page, 1)
+  await saveNoteOnNewest(page, 'water damage')
+  await expect(page.getByText(/^Note saved on/)).toBeVisible()
+  await expect.poll(() => unloadPrevented(page), 'a saved note still holds the page').toBe(false)
+
+  await shootInto(page, 3, 2, 1)
+  await page.keyboard.press('u')
+  await expect(rows(page)).toHaveCount(1)
+  await expect(note).toHaveValue('')
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'nothing is typed after U, and the page still asks').toBe(false)
+
+  const shown = page.locator('.build-offer .bn-toast-line-state:not([data-off])')
+  await expect(shown, 'the offer says that something is not saved').toContainText('This page still runs the old one.')
+
+  await page.keyboard.press('u')
+  await expect(rows(page)).toHaveCount(0)
+  await shoot(page, 1)
+  await expect(note).toHaveValue('')
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'nothing is typed on the re-shot card, and the page still asks').toBe(false)
+})
+
+test('a note saved after the next card landed leaves the new field holding nothing', async ({ page }) => {
+  await open(page)
+  let release = (): void => {}
+  await answerNotes(page, new Promise<void>((done) => (release = done)))
+  await shoot(page, 1)
+  await saveNoteOnNewest(page, 'water damage')
+  await shootInto(page, 3, 2, 1)
+  release()
+  await expect(page.getByText(/^Note saved on/)).toBeVisible()
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'the late answer made the empty field count as not saved').toBe(false)
+
+  await page.keyboard.press('u')
+  await expect(rows(page)).toHaveCount(1)
+  await afterPaint(page)
+  expect(await unloadPrevented(page), 'nothing is typed after U, and the page still asks').toBe(false)
 })
 
 test('a row undoes that card and everything after it, newest first', async ({ page }) => {
@@ -1332,6 +1478,42 @@ test('the odometer counts the sitting and says which drawers it went to', async 
   await expect(page.locator('.capture-odo-split')).toHaveText(
     'Where this sitting went: S key 3Next drawer 2',
   )
+
+  /* THE DOT STANDS MIDWAY between the left drawer's figure and the right drawer's name, read off the pixels:
+     the blank before its ink and the blank after it are the same, within the glyphs' own bearings. */
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const gap = await page.locator('.capture-odo-drawer').evaluateAll(([left, right]) => {
+    const box = (node: Node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return range.getBoundingClientRect()
+    }
+    const from = box(left!.querySelector('b')!)
+    const to = box(right!.querySelector('[data-typed]')!)
+    return { x: from.right + 1, y: from.top, width: to.left - from.right - 1, height: from.height, sameLine: Math.abs(from.top - to.top) < 4 }
+  })
+  expect(gap.sameLine, 'scope: both drawers are on one line').toBe(true)
+  const shot = await page.screenshot({ clip: gap, scale: 'css' })
+  const blanks = await page.evaluate(async (png) => {
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob())
+    const canvas = new OffscreenCanvas(image.width, image.height)
+    const ink = canvas.getContext('2d')!
+    ink.drawImage(image, 0, 0)
+    const { data } = ink.getImageData(0, 0, image.width, image.height)
+    const inked: number[] = []
+    for (let x = 0; x < image.width; x += 1) {
+      for (let y = 0; y < image.height; y += 1) {
+        const at = (y * image.width + x) * 4
+        if ([0, 1, 2].some((c) => Math.abs(data[at + c]! - data[c]!) > 12)) {
+          inked.push(x)
+          break
+        }
+      }
+    }
+    return inked.length === 0 ? null : { before: inked[0]!, after: image.width - 1 - inked[inked.length - 1]! }
+  }, shot.toString('base64'))
+  expect(blanks, 'scope: the dot is drawn between the two drawers').not.toBeNull()
+  expect(Math.abs(blanks!.before - blanks!.after), `the dot is off center: ${JSON.stringify(blanks)}`).toBeLessThanOrEqual(3)
 
   /* THE "INDEX SPAN" STAT IS GONE (UX-052, density): it duplicated the drawer split line a
      few pixels below it, in "index" language the owner called wasted space (D153), and this

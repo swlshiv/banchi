@@ -157,8 +157,9 @@ import './Pricing.css'
 import { count } from './kit/dataRules'
 import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, type PricesRead } from './SendCard'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
-import { useLeaveWarning } from './useLeaveWarning'
+import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
 import { isSignInExpired, LIVE_EXPIRED, SignInNotice, useSignIn } from './SignIn'
+import { useRead } from './useRead'
 import { ABSENT_SENTENCE, AbsentPhotoNote, gameLabel, noPhotoSentence, titleCase } from './CardHero'
 
 /* #/pricing — THE HAND-PRICING WORKLIST (D86), REBUILT TO THE OWNER'S RE-INTERVIEW (D277).
@@ -1008,7 +1009,9 @@ function markdownCap(asked: Record<string, unknown> | undefined): number | null 
 /* ============================================================================== the screen */
 
 export function Pricing() {
-  const [runs, setRuns] = useState<readonly RunSummary[]>([])
+  /* The batch list keeps its own failure: the worklist's later good read must not wipe it, since the Review warning comes off this list. */
+  const runsRead = useRead(getRuns)
+  const runs = useMemo<readonly RunSummary[]>(() => runsRead.data ?? [], [runsRead.data])
   /** Which runs the worklist is over; EMPTY means "whatever still has work in it" (D86, D156). */
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(runsInHash()))
   const [work, setWork] = useState<PricingWorklist | null>(null)
@@ -1212,21 +1215,6 @@ export function Pricing() {
   /* THE LINK OPENS WHAT ITS LABEL COUNTED (UX-078): no run is picked for the visitor. The old
      demo auto-pick existed because the drawer and the trends were per-run; the product view reads
      by SKU and the trends ask each row's own run, so the whole worklist works. */
-  useEffect(() => {
-    let live = true
-    void (async () => {
-      try {
-        const rows = await getRuns()
-        if (live) setRuns(rows)
-      } catch (err) {
-        if (live) setFailure(describeFailure(err))
-      }
-    })()
-    return () => {
-      live = false
-    }
-  }, [])
-
   /* THE LIST OF READS: a read opened by its stamp asks for it here; the one list takes it with its
      own load, so the newest read arrives with the worklist. */
   const [markdowns, setMarkdowns] = useState<readonly MarkdownSummary[] | null>(null)
@@ -1604,8 +1592,12 @@ export function Pricing() {
   }, [dirty, book, saving, takeRevision, dismissSaveToast])
 
   useLeaveWarning(dirty || saving)
+  /* A typed number of copies lives on this screen alone until the send spends it. */
+  useHoldUnsavedWork(Object.keys(sendQty).length > 0)
 
   const queued = runs.find((row) => row.run === run)?.counts?.queued_main ?? 0
+  /* The failed batch list stands for the Review warning alone, which is drawn only with one batch loaded. */
+  const queuedUnread = run === null ? null : runsRead.failure
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
@@ -3652,7 +3644,9 @@ export function Pricing() {
 
   const [liveSettings, setLiveSettings] = useState(false)
   const [liveBusy, setLiveBusy] = useState(false)
-  const [liveFailure, setLiveFailure] = useState<Failure | null>(null)
+  const [liveFailure, setLiveFailure] = useState<LiveFailure | null>(null)
+  /* A refusal about the file or the command carries its own sentence, which is its title. */
+  const liveOwnWords = liveFailure !== null && LIVE_OWN_WORDS.has(liveFailure.code)
   /* An expired TCGplayer sign-in stops the live read, and one press answers it (`SignIn.tsx`). */
   const liveExpired = liveFailure !== null && isSignInExpired(liveFailure.code) ? liveFailure : null
   const signIn = useSignIn(liveFailure, liveExpired !== null)
@@ -3677,6 +3671,17 @@ export function Pricing() {
         } else {
           const fetched = await fetchLiveExport()
           answer = await markdownListings(null, { ...options, fetched: fetched.fetched })
+        }
+        /* The command refuses inside a 200, and it made no new read: the sheet stays open and says so. The server has
+           already refused an unreadable file by its own code, so this refusal never blames the file. */
+        if (!answer.ok) {
+          setLiveFailure({
+            kind: 'refusal',
+            code: 'reprice_refused',
+            message: 'The new prices were not worked out, and nothing was written.',
+            said: answer.console,
+          })
+          return
         }
         setLiveSettings(false)
         const list = await getMarkdowns()
@@ -4270,15 +4275,26 @@ export function Pricing() {
         /* A sentence no server wrote is read in the open, with no "What the server said" around it. */
         <Retry
           compact
-          title="Banchi could not read what is live."
+          title={liveOwnWords ? liveFailure.message : 'Banchi could not read what is live.'}
           code={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.code}
-          detail={LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
+          detail={liveOwnWords ? liveFailure.said : LIVE_READ_CODES.has(liveFailure.code) ? undefined : liveFailure.message}
           busy={liveBusy}
           retryLabel="Try Again"
           onRetry={() => setLiveSettings(true)}
         >
           {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
         </Retry>
+      )}
+      {queuedUnread === null ? null : (
+        <Retry
+          compact
+          title="Banchi could not read which cards wait in Review."
+          code={queuedUnread.code}
+          detail={queuedUnread.message}
+          busy={runsRead.busy}
+          retryLabel="Try Again"
+          onRetry={runsRead.retry}
+        />
       )}
     </>
   )
@@ -4288,7 +4304,7 @@ export function Pricing() {
      preset's note is said in the sheet that was pressed. So an empty slot would only be a band of
      nothing above the list. */
   const hasStatus =
-    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveFailure !== null
+    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveFailure !== null || queuedUnread !== null
 
   /* ------------------------------------------------------------------------ the empty states */
 
@@ -5640,6 +5656,10 @@ function RuleSheet({
 
 /** What a read is asked for: the Live tab's settings. `cap` is dollars, '' for no cap. */
 type LiveAsk = { days: string; percent: string; match: boolean; cap: string }
+/** Why the live read has nothing new. `said` is the command's own output, for behind "What the server said". */
+type LiveFailure = Failure & { readonly said?: string }
+/** The refusals whose message is a sentence about this read, drawn as its title. */
+const LIVE_OWN_WORDS: ReadonlySet<string> = new Set(['export_unreadable', 'reprice_refused'])
 
 /** THE LIVE TAB'S SETTINGS (D277, Q6): the Mark-down sheet's form, as one short sheet. */
 function LiveSheet({
@@ -5663,7 +5683,7 @@ function LiveSheet({
   onClose: () => void
   asked: Record<string, unknown> | undefined
   busy: boolean
-  failure: Failure | null
+  failure: LiveFailure | null
   cheap: number
   cut: string
   note: string | null
@@ -5761,7 +5781,7 @@ function LiveSheet({
           {note === null ? null : <p className="pricing-sheet-bad">{note}</p>}
         </div>
       )}
-      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code} />)}
+      {signInRefusal ?? (failure === null ? null : <Notice tone={failureTone(failure)} compact title={failure.message} code={LIVE_READ_CODES.has(failure.code) ? undefined : failure.code} detail={failure.said} />)}
     </Sheet>
   )
 }
@@ -5894,6 +5914,7 @@ function HoldPanel({
   const [reason, setReason] = useState<WithholdReason>('bullish')
   const [watch, setWatch] = useState('')
   const [text, setText] = useState('')
+  useHoldUnsavedWork(watch.trim() !== '' || text.trim() !== '')
   const [badWatch, setBadWatch] = useState(false)
   /* AN ALERT PRICE IS A NUMBER OR NOTHING: a send refuses the card that holds any other text. */
   const keep = () => {

@@ -260,7 +260,13 @@ panel, and asked that it open by itself when a price field takes focus. Mockup:
   button, and when focus leaves the list for anything but the card. This close rule is the
   pricing session's pick, reversible, read from the owner's "closes on blur".
 - **It holds its size from its first paint** while the history loads.
-- **Market carries its day.** The saved reading's own figure shows the reading's read day.
+- **Market carries its day.** The saved reading's own figure shows the reading's read day, and an archive figure the
+  last day its bucket covers, never past today.
+- **The asking line is every price he set** (D243), so the legend says "Price you set". Where the live price differs
+  from the last one, the legend names it beside the line. The live price is the newest live export's. The legend names
+  none where the card is not listed in it, or where it was read before a publish could show in it (D273).
+- **No range ends past the history.** A coarse bucket's last day is cut at the newest day the whole history reaches, in
+  the heading and at the chart's right edge. A newer sale or price still moves the edge out.
 - **With no price in the last 90 days** the chart keeps its window, with the asking line, the suggestion and the
   sales in it. Words over them give the day of the last price.
 - **With room on neither side of the row** it takes the larger side's height, and only the chart gives up

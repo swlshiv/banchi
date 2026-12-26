@@ -396,6 +396,20 @@ def get(port: int, path: str, timeout: float = 5.0):
     return status, body
 
 
+def build_name(port: int) -> Optional[str]:
+    """The name the server gives the build it serves, as its `/status` answer's header."""
+    try:
+        with urllib.request.urlopen(
+            urllib.request.Request(
+                f"http://127.0.0.1:{port}/status", headers={"Connection": "close"}
+            ),
+            timeout=5.0,
+        ) as response:
+            return response.headers.get("X-Banchi-Build")
+    except OSError:
+        return None
+
+
 def wait_until(predicate, seconds: float = 30.0, step: float = 0.25) -> bool:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -1705,6 +1719,10 @@ def check_real_build() -> None:
             check(code == 200, f"`GET /` answers 200 (it answered {code})")
             check(body == page, "`GET /` returns app/dist/index.html byte for byte")
             check(DEV_ENTRY not in body, "and it is not the dev page: it names no `src=\"/src/` entry")
+            served = build_name(port)
+            check(bool(served) and f'<meta name="banchi-build" content="{served}"'.encode() in page,
+                  "the built page carries the name the server serves it under, so a tab on it "
+                  f"can tell a later build from its own (the server said {served!r})")
 
             assets = asset_urls(page)
             check(any(url.endswith(".js") for url in assets)
@@ -1799,6 +1817,9 @@ def main() -> int:
                 "and the verdict file says pass",
             )
 
+            first_name = build_name(port)
+            check(bool(first_name), "the server names the build it serves, on its answers")
+
             # ------------------------------------------------------- an edit rebuilds once
             print("\n  a screen edit rebuilds, and restarts nothing")
             capture_pid = state.get("capture_pid")
@@ -1808,6 +1829,11 @@ def main() -> int:
             )
             rebuilt = wait_until(lambda: b"2" in get(port, "/assets/main-aaaa.js")[1])
             check(rebuilt, "the new bundle is being served")
+            check(
+                wait_until(lambda: build_name(port) not in (None, first_name), seconds=30),
+                "and the same server process now gives it a new name, so an open tab can tell",
+            )
+            second_name = build_name(port)
             after = report(tree)
             check(
                 after.get("capture_pid") == capture_pid,
@@ -1846,6 +1872,10 @@ def main() -> int:
                 get(port, "/assets/main-aaaa.js")[1] == before,
                 "AND THE PREVIOUS BUNDLE IS BYTE-IDENTICAL — a build is never made in place, "
                 "so a compile error can never take the app off the air",
+            )
+            check(
+                bool(second_name) and build_name(port) == second_name,
+                "and it keeps its name, so a tab on it is offered nothing",
             )
             check(
                 get(port, "/status")[0] == 200,
