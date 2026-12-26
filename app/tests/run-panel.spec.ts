@@ -1058,6 +1058,9 @@ for (const run of [
   { name: 'cards were answered before it beside an empty slot', sent: 0, before: 5, answered: 6, said: '5 cards already answered', money: 'Nothing spent — 5 cards were already cached' },
   { name: 'a card was answered before it beside one queued unread', sent: 0, before: 1, answered: 1, unread: 1, said: '1 card already answered', money: 'Nothing spent — 1 card was already cached' },
   { name: 'no card was answered before it', sent: 5, before: 0, said: '5 cards read', money: 'Nothing spent' },
+  /* The last match leaves a card whose game was corrected out of `cards_in`. The run still read it. One of the six
+     sent came back with no answer. */
+  { name: 'a game was corrected after the run read the card', sent: 6, before: 0, answered: 6, noAnswer: ['9/6'], cardsIn: 4, said: '5 cards read' },
   /* No batch is on record, but the run submitted cards, so not every card was cached. */
   { name: 'it submitted cards beside answered ones and no batch went out', sent: 2, before: 3, said: '2 cards sent to be read, 3 already answered', money: 'Nothing spent' },
   /* Three cards: one answered before, and one of the two the run was over was never sent. */
@@ -1065,17 +1068,45 @@ for (const run of [
   { name: 'the free reader matched cards and one was answered before it', sent: 4, matched: 4, before: 1, said: '4 cards matched free, 1 already answered' },
 ]) {
   test(`a finished read where ${run.name} counts what it sent`, async ({ page }) => {
-    const done = { phase: 'join', joined: false, counts: { cards_in: 5 }, photographed: run.sent, batched: run.batched }
+    const joined = run.cardsIn !== undefined
+    const done = { phase: 'join', joined, counts: { cards_in: run.cardsIn ?? 5 }, photographed: run.sent, batched: run.batched }
     const free = run.matched === undefined ? {} : { manifest: { flags: { engine: 'marqo-b' }, matched: run.matched } }
     const queued = run.unread === undefined ? {} : { manifest: { held_for_review: run.unread } }
     const unpaid = run.money === undefined ? {} : { batch_ids: [], usage: { cost_usd: 0 } }
-    await open(page, { runs: [runRow(done)], detail: { ...done, ...free, ...queued, ...unpaid, already_answered: run.before, answered: run.answered } })
+    await open(page, { runs: [runRow(done)], detail: { ...done, ...free, ...queued, ...unpaid, already_answered: run.before, answered: run.answered, no_answer: run.noAnswer } })
     await openRun(page)
     const step = await identifyStep(page)
     await expect(step.locator('.runs-step-summary')).toHaveText(run.said)
+    if (joined) await expect(page.locator('.runs-figures > *').filter({ hasText: 'Cards in' }), 'and the figure counts the same cards').toContainText('5')
     if (run.money !== undefined) {
       await expect(step.locator('.runs-kv-row').getByText(/^Nothing spent/)).toHaveText(run.money)
     }
+  })
+}
+
+/* A row of the list carries no count of the cards that wait in Review now, so it says what the last match did. The
+   open run does carry it. The pill holds the room of both, so opening the row moves nothing. */
+for (const [sent, now, closed] of [
+  [12, 3, '12 sent to Review'],
+  [1, 1, '1 sent to Review'],
+] as const) {
+  test(`a closed run row says ${closed}, and opening it says ${now} to review with the pill where it was`, async ({ page }) => {
+    const done = { phase: 'emit', joined: true, counts: { cards_in: 40, skus: 9, queued_main: sent, queued_parked: 0 } }
+    await open(page, { runs: [runRow(done)], detail: { ...done, in_review: now } })
+    const row = page.locator('.run-row').first()
+    const pill = row.locator('.bn-pill')
+    await expect(pill).toHaveText(closed)
+    /* The pill's size and its place in its row. */
+    const place = async () => {
+      await settleMotion(page)
+      const [at, within] = [await pill.boundingBox(), await row.boundingBox()]
+      if (at === null || within === null) throw new Error('the row or its pill is not drawn')
+      return [at.width, at.height, within.x + within.width - (at.x + at.width), at.y - within.y].map(Math.round)
+    }
+    const before = await place()
+    await openRun(page)
+    await expect(pill).toHaveText(`${now} to review`)
+    expect(await place(), 'the width, height, right edge and top of the pill').toEqual(before)
   })
 }
 
