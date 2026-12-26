@@ -727,7 +727,7 @@ export function BoxOps({
     setClaimed(null)
     setMoved(null)
     const held = which === 'move' && kept.current?.box === record.box ? kept.current : null
-    if (which === 'move') kept.current = null
+    if (held !== null) kept.current = null
     setTicks(held?.ticks ?? null)
     setBySection(false)
     setMoveTo(held?.moveTo ?? '')
