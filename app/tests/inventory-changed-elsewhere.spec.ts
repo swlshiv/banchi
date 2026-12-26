@@ -2,7 +2,7 @@
 // Governs: D313
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { card as inventoryCard } from './cardFixtures'
-import { sealEveryTest, settleAnimations } from './shell'
+import { sealEveryTest, settleAnimations, unloadPrevented } from './shell'
 import { afterPaint } from './motionSettled'
 import { markNow, watchShifts } from './layoutShift'
 import { addStatusToast } from './statusToast'
@@ -543,6 +543,42 @@ for (const old of OLD_PRESSES) {
 
     await page.getByRole('button', { name: /show it again|reload|read it again/i }).first().click()
     await expect(page.getByRole('button', { name: 'Box 1, 5 captured', exact: true }), 'the press offered draws the box as it is now').toBeAttached()
+  })
+}
+
+/* A NEWER READ CAN RENUMBER THE SECTIONS under the open names editor. A name that he did not type is no unsaved work. */
+for (const typed of [false, true]) {
+  test(`section names drawn again under new numbers hold the page ${typed ? 'for the name he typed' : 'for nothing where he typed none'}`, async ({ page }) => {
+    const named = (...sections: (readonly [div: string, name: string])[]) => ({
+      ...RENGAR_BOXES.boxes[0]!,
+      sections: sections.map((_, at) => at + 1),
+      sections_detail: sections.map(([div, name], at) => ({ section: at + 1, div, start: at + 1, end: at + 1, count: 1, name })),
+    })
+    const store: InventoryStore = { ...rengarStore(), boxes: { boxes: [named(['div-1', 'Rares'], ['div-2', 'Commons'])] }, digest: 'digest-read' }
+    const writes: BoxWrite[] = []
+    await openInventory(page, store)
+    const hold = gate()
+    await guardedBox(page, store, /\/boxes\/1$/, 'PUT', writes, hold)
+    await page.getByRole('button', { name: 'Box 1, 3 captured', exact: true }).click()
+    await manageOf(page).click()
+    await page.getByRole('button', { name: /^Naming/ }).click()
+    const names = sheetOf(page).getByRole('textbox')
+    await expect(names, 'control: each section has its field').toHaveCount(2)
+    if (typed) await names.nth(1).fill('Bulk')
+
+    // The other device puts a section in front, so both of these take a new number.
+    store.digest = 'digest-now'
+    store.boxes = { boxes: [named(['div-0', 'Holos'], ['div-1', 'Rares'], ['div-2', 'Commons'])] }
+    await page.getByRole('button', { name: 'Save names' }).click()
+    await expect.poll(() => writes.length, 'control: the press sends its write').toBe(1)
+    hold.open()
+    await page.getByRole('button', { name: /show it again/i }).first().click()
+
+    await expect(names, 'control: the editor draws the box as it is now').toHaveCount(3)
+    await expect(names.nth(1)).toHaveValue('Rares')
+    await expect(names.nth(2)).toHaveValue(typed ? 'Bulk' : 'Commons')
+    await afterPaint(page)
+    expect(await unloadPrevented(page), typed ? 'the typed name no longer holds the page' : 'a name he did not type holds the page').toBe(typed)
   })
 }
 
