@@ -2111,8 +2111,9 @@ export function SendCard({
   const [split, setSplit] = useState(false)
   const [takingBack, setTakingBack] = useState(false)
   /* WHAT THE LAST TAKE BACK MOVED, by the server's own count, and the receipt it answered with.
-     `before` is the status read the card held then, which does not know of the press yet. */
-  const [tookBack, setTookBack] = useState<{ readonly moved: number; readonly answer: SendSummary; readonly before: unknown } | null>(null)
+     `before` is the status read the card held then, which does not know of the press yet, and `known` the sends it
+     listed: a send above them is a later press. */
+  const [tookBack, setTookBack] = useState<{ readonly moved: number; readonly answer: SendSummary; readonly before: unknown; readonly known: ReadonlySet<string> } | null>(null)
   /* THE RECEIPTS PAST THE NEWEST THREE, behind one press. */
   const [olderOpen, setOlderOpen] = useState(false)
   const [dismissing, setDismissing] = useState(false)
@@ -2371,7 +2372,8 @@ export function SendCard({
     setUndoFailure(null)
     try {
       const { send, moved } = await takeBackSend(stamp)
-      setTookBack({ moved, answer: send, before: liveState().status })
+      const before = liveState().status
+      setTookBack({ moved, answer: send, before, known: new Set([stamp, ...(before?.sends ?? []).map((one) => one.stamp)]) })
       /* A CARD TAKEN BACK LEAVES THE ROWS A FETCH KEPT DRAWN: kept, it would read as found. */
       setFetches((was) => {
         const one = was[stamp]
@@ -2432,6 +2434,9 @@ export function SendCard({
      later read may offer those cards on a receipt, or find them. The answer stands until then. */
   const readSince = tookBack === null || live.status === tookBack.before ? [] : (live.status?.sends ?? [])
   const short = tookBack === null ? [] : stillShort(readSince.find((send) => send.stamp === tookBack.answer.stamp) ?? tookBack.answer, readSince)
+  /* A SEND PRESSED SINCE, on another device, may hold the copies again. The answer then promises nothing of the next send,
+     and keeps its box, so nothing moves. The list is newest press first. */
+  const sentSince = tookBack !== null && readSince[0] !== undefined && !tookBack.known.has(readSince[0].stamp)
   const receipt = (send: SendSummary) => {
     const older = lastSend !== null && position(send.stamp) > position(lastSend.stamp)
     return (
@@ -2704,10 +2709,16 @@ export function SendCard({
           tone={short.length === 0 ? 'ok' : 'warn'}
           compact
           className="send-standing send-took-back"
-          title={`${count(tookBack.moved, 'copy', 'copies')} back on the list.`}
+          title={`${count(tookBack.moved, 'copy', 'copies')} ${sentSince ? 'went back' : 'back'} on the list.`}
           action={<IconButton icon="x" label="Close" onClick={() => setTookBack(null)} />}
         >
-          {short.length === 0 ? `The next send offers ${tookBack.moved === 1 ? 'it, unless the card is held' : 'them, except a held card'}.` : <NotTakenBack left={short} />}
+          {short.length > 0 ? (
+            <NotTakenBack left={short} />
+          ) : sentSince ? (
+            `A later send may have taken ${tookBack.moved === 1 ? 'it' : 'them'}.`
+          ) : (
+            `The next send offers ${tookBack.moved === 1 ? 'it, unless the card is held' : 'them, except a held card'}.`
+          )}
         </Notice>
       )}
 
