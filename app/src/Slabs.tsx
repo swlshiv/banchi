@@ -8,6 +8,7 @@ import { count } from './kit/dataRules'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { addSlab, describeFailure, failureTone, getSlabDetail, getSlabs, removeSlab, type Failure } from './server'
 import { SLAB_GRADERS } from './slabGraders'
+import { useHoldUnsavedWork } from './useLeaveWarning'
 import { describeReadFailure } from './useRead'
 import type { SlabDetail, SlabReceipt, SlabRow, SlabSnapshot } from './types'
 import './Slabs.css'
@@ -324,6 +325,8 @@ export default function Slabs() {
   const [adding, setAdding] = useState(false)
   const [addFailure, setAddFailure] = useState<Failure | null>(null)
   const addBusy = useRef(false)
+  /* A closed sheet's cert is dropped (`openAdd`), so it holds the page only while the sheet is open. */
+  useHoldUnsavedWork(addOpen && cert.trim() !== '')
 
   const openAdd = () => {
     setCert('')

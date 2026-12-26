@@ -54,7 +54,7 @@ import { PositionBar } from './PositionBar'
 import { localDay } from './dates'
 import { placePartsOf, placeUnread, placeWordsOf, sayPlace } from './position'
 import { Button, DidYouMean, Icon, Logo, Modal, Page, QueuedNote, ShipTo, useOverlayLayer, useScreenKeys, useUndoHotkey } from './kit'
-import { isQueued, queueWrite, sayQueued, writeOut, writesInLine, type LineJob } from './writeLine'
+import { isQueued, queueWrite, sayQueued, writeOut, writesAnswered, writesInLine, type LineJob } from './writeLine'
 import { UNNAMED_BOX } from './kit/data'
 import { useSearch } from './useSearch'
 import { useKeptPhoto, usePhotoWidth } from './cardCrop'
@@ -1490,11 +1490,19 @@ export function Fulfillment() {
    * their own place and capture id (`owedFrom`, above), so this is the ONE call site left on
    * the full walk. DEBT27 is the named debt: the measured cost, why this cannot be
    * box-scoped, and the candidate primitive. */
+  /* A READ OLDER THAN A SALE'S ANSWER IS NEVER LAID OVER IT. It can land after the answer and before the draw that ends
+   * it (`livePage`), with the sold card still on hand in it, and would take the newest receipt and its Undo away. The
+   * cards are read again instead, since a press that sent nothing also counts as answered and may start no read. */
   useEffect(() => {
     let livePage = true
+    const answered = writesAnswered(LINE)
     getInventory()
       .then((inventory) => {
         if (!livePage) return
+        if (writesAnswered(LINE) !== answered) {
+          reread()
+          return
+        }
         const offered = Object.entries(inventory.cards).filter(
           ([, card]) => forSale(card) && !pooled(card),
         )
@@ -1576,7 +1584,7 @@ export function Fulfillment() {
     return () => {
       livePage = false
     }
-  }, [reads, remember, drop])
+  }, [reads, reread, remember, drop])
 
   /* The orders, read beside the cards and from the same trigger, so a sale re-reads both.
    * TWO CALLS, ONE EFFECT: `GET /orders` answers no picks at all any more (2026-09-16, its own
@@ -1589,13 +1597,21 @@ export function Fulfillment() {
    * `keys` list by name (`keys_required`) rather than answering an empty plan. */
   useEffect(() => {
     let livePage = true
+    /* A sale or an Undo answered while either call was out may have changed the plan (`noteOwed`): an older plan is not
+     * laid over it. */
+    const answered = writesAnswered(LINE)
+    const overtaken = () => {
+      if (writesAnswered(LINE) === answered) return false
+      reread()
+      return true
+    }
     void (async () => {
       try {
         const payload = await getOrders()
-        if (!livePage) return
+        if (!livePage || overtaken()) return
         const openKeys = payload.orders.filter((order) => order.open).map((order) => order.key)
         const freshPlan = openKeys.length === 0 ? null : await walkPlan(openKeys)
-        if (!livePage) return
+        if (!livePage || overtaken()) return
         /* One commit: `orders` alone, with no plan yet, drew a "waiting, but 0 copies are not in
            the boxes" sentence for one frame and then the figure tile (the load shake). */
         setOrders(payload.orders)
@@ -1612,7 +1628,7 @@ export function Fulfillment() {
     return () => {
       livePage = false
     }
-  }, [reads])
+  }, [reads, reread])
 
   useEffect(() => {
     if (!zoom) return

@@ -1,5 +1,5 @@
 import { Icon, Pill, type PillTone } from './kit'
-import { relativeDate, toDate } from './dates'
+import { absoluteDate, calendarDays, centralDay, dayDate, daysAgo, monthDay, relativeDate, stampDay, toDate } from './dates'
 import { matchFailure } from './autoMatch'
 import type { RunSummary } from './types'
 import './Runs.css'
@@ -176,6 +176,30 @@ export const STAGE_WORDS = `${STAGE_NAMES.slice(0, -1).join(', ')} and ${STAGE_N
 export function whenLabel(iso: string | null | undefined): string {
   const at = toDate(iso)
   return at === null ? '' : relativeDate(at)
+}
+
+/** The day a person reads for a run, as `YYYY-MM-DD`: the US Central day of its own stamp. The day in its name
+ *  only where no stamp reads, since a name may hold the UTC day. '' where neither does. THE one day of a run;
+ *  a refused answer in Review names the same one. */
+export function runDay(run: string, iso: string | null | undefined): string {
+  const at = toDate(iso)
+  return at === null ? (/^(\d{4}-\d{2}-\d{2})-/.exec(run)?.[1] ?? '') : centralDay(at)
+}
+
+/** A run's age beside its day (`runDay`). Past a week the age is a date already, so the day stands alone. A
+ *  browser in another zone can count another local day than the Central one. The age is then counted from
+ *  the day said, so the two agree. */
+export function runWhen(run: string, iso: string | null | undefined): string {
+  const age = whenLabel(iso)
+  const day = runDay(run, iso)
+  if (day === '') return age
+  const noon = `${day}T12:00:00`
+  const said = monthDay(noon)
+  if (age === '') return said
+  if (stampDay(iso) === day) return age === absoluteDate(iso) ? dayDate(day) : `${said}, ${age}`
+  const days = calendarDays(new Date(noon), new Date())
+  if (days >= 7) return dayDate(day)
+  return days > 0 ? `${said}, ${daysAgo(days)}` : said
 }
 
 /** The six-segment stage bar. */

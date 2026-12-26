@@ -3,7 +3,8 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, type Control } from './shell'
+import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, unloadPrevented, type Control } from './shell'
+import { runRow } from './routeFixtures'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
@@ -4388,9 +4389,14 @@ test('the card picker in the Claims sheet starts whole, narrows by card and by s
   await picker.getByRole('button', { name: 'None' }).click()
 
   await page.locator('.boxops-claim-row', { hasText: 'NOTE' }).getByRole('switch').check()
+  expect(await unloadPrevented(page), 'nothing is typed, so nothing asks').toBe(false)
   await page.getByRole('textbox', { name: 'Note' }).fill('x')
+  await expect.poll(() => unloadPrevented(page), 'a claim note that is not applied does not hold the page').toBe(true)
   await page.getByRole('button', { name: /^Apply to/ }).click()
   await expect(page.locator('.bn-notice', { hasText: 'Pick at least one card' })).toBeVisible()
+  expect(await unloadPrevented(page), 'a refused apply stored nothing, and the note no longer holds the page').toBe(true)
+  await page.getByRole('textbox', { name: 'Note' }).fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared claim note still holds the page').toBe(false)
 })
 
 test('the box claim sends only the switched-on fields, over only the cards picked in the sheet', async ({
@@ -4416,15 +4422,79 @@ test('the box claim sends only the switched-on fields, over only the cards picke
 
   await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
   await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
+  await expect.poll(() => unloadPrevented(page), 'a set hint that is not applied does not hold the page').toBe(true)
   await page.getByRole('button', { name: /^Apply to/ }).click()
 
   await expect(page.locator('.boxops-receipt')).toBeVisible()
+  await expect.poll(() => unloadPrevented(page), 'the applied claim still holds the page').toBe(false)
   const put = wire.find((sent) => sent.method === 'PUT')
   expect(put?.path).toBe('/inventory/2')
   /* Exactly one claim and the two indices. `game`, `variant`, `rarity_claim` and `note` are
      ABSENT rather than null — absent leaves a claim alone and null clears it. */
   expect(put?.body).toEqual({ set_hint: 'SV09', indices: [1, 2], cid: [NO_CID, NO_CID] })
 })
+
+/* A run of the answer to a claim correction: its name, when it was made and the cards that wait in it. */
+const waitingRun = (run: string, at: string, cards: number) => ({ run, created_at: `${run.slice(0, 10)}T${at}:00-05:00`, cards })
+
+/* A claim a join reads takes the listing off a card, so the receipt says how many wait and has one press to them.
+ * It does not name or count several runs: the runs list marks each one that waits and shows them
+ * first. The list's address is matched by a pattern, because typed as a string it reads as a roster of screens. */
+const RUNS_LIST = /^#\/runs$/
+for (const at of [
+  {
+    name: 'one run',
+    runs: [waitingRun('2026-09-12-box2-01', '09:05', 2)],
+    says: 'Open their run on Runs and press Join Again under Match.',
+    press: 'Open Run of Sep 12',
+    href: '#/runs?run=2026-09-12-box2-01&step=join',
+  },
+  {
+    /* Made at 6:16 PM Central on Dec 14: the name holds the next day. */
+    name: 'one run made in the Central evening',
+    runs: [{ run: '2026-12-15-box2-01', created_at: '2026-12-15T00:16:00+00:00', cards: 2 }],
+    says: 'Open their run on Runs and press Join Again under Match.',
+    press: 'Open Run of Dec 14',
+    href: '#/runs?run=2026-12-15-box2-01&step=join',
+  },
+  {
+    name: 'three runs, two of one day',
+    runs: [waitingRun('2026-09-13-box2-01', '10:00', 1), waitingRun('2026-09-12-box2-02', '15:30', 2), waitingRun('2026-09-12-box2-01', '09:05', 1)],
+    says: 'Open Runs shows the waiting runs at the top. Press Join Again under Match in each.',
+    press: 'Open Runs',
+    href: RUNS_LIST,
+  },
+  {
+    name: 'five runs',
+    runs: [15, 14, 13, 12, 11].map((day) => waitingRun(`2026-09-${day}-box2-01`, '09:05', 1)),
+    says: 'Open Runs shows the waiting runs at the top. Press Join Again under Match in each.',
+    press: 'Open Runs',
+    href: RUNS_LIST,
+  },
+]) {
+  test(`a box claim that leaves cards waiting for Join Again says so on its receipt, with one press, over ${at.name}`, async ({ page }) => {
+    await open(page)
+    const waits = at.runs.reduce((sum, row) => sum + row.cards, 0)
+    await page.route(/\/inventory\/\d+$/, async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      const body = { box: 2, eligible: 5, applied: 5, unchanged: 0, skipped_terminal: 0, skipped: [], sidecars_rewritten: 5, join_again: waits, join_again_runs: at.runs }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    })
+    await openBoxOps(page)
+    await page.getByRole('button', { name: /^Claims/ }).click()
+    await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
+    await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
+    await page.getByRole('button', { name: /^Apply to/ }).click()
+    const receipt = page.locator('.boxops-receipt')
+    await expect(receipt).toContainText('5 cards changed')
+    await expect.soft(receipt, 'the receipt does not say that cards wait for a join').toContainText(`${waits} cards wait for Join Again.`)
+    await expect.soft(receipt, 'the receipt does not say where they are matched').toContainText(at.says)
+    const press = receipt.getByRole('link')
+    await expect(press, 'the receipt does not have one press').toHaveCount(1)
+    await expect(press).toHaveText(at.press)
+    await expect(press).toHaveAttribute('href', at.href)
+  })
+}
 
 /* The sentence the server gives when a ticked place holds another card (`server/capture_server.py`'s `_aim_refusal`, with a sample place). */
 const CLAIM_CHANGED_SENTENCE =
@@ -7731,12 +7801,7 @@ for (const records of ['two records', 'one record with a higher number'] as cons
 
 test('UN-14 back — a reload while a move’s Undo is out asks first, or the Undo is offered again', async ({ page }) => {
   const { moved } = await movedWithNamedCard(page)
-  const asks = () =>
-    page.evaluate(() => {
-      const event = new Event('beforeunload', { cancelable: true })
-      window.dispatchEvent(event)
-      return event.defaultPrevented
-    })
+  const asks = () => unloadPrevented(page)
   expect(await asks(), 'the screen asks before a reload with nothing out').toBe(false)
   /* Held before the store sees it, so the card has not moved yet. */
   const held = gate()
@@ -11154,9 +11219,45 @@ test('D132 — a named section is said in the walk header, in the bar\'s sentenc
   await page.getByRole('button', { name: /^Naming/ }).click()
   const field = page.locator('.boxops-section-names input').first()
   await expect(field).toHaveValue('Rares')
+  expect(await unloadPrevented(page), 'an editor opened and not typed in asks nothing').toBe(false)
   await field.fill('Top rares')
+  await expect.poll(() => unloadPrevented(page), 'a typed section name does not hold the page').toBe(true)
   await page.getByRole('button', { name: 'Save names' }).click()
   await expect(page.locator('.bn-set-editor')).toHaveCount(0)
+  await expect.poll(() => unloadPrevented(page), 'the saved names still hold the page').toBe(false)
+})
+
+test('a typed box name holds the page until Save name stores it', async ({ page }) => {
+  await open(page)
+  await page.route(/\/boxes\/2$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...BOXES.boxes[0], name: 'SV commons' }) }),
+  )
+  await openBoxOps(page)
+  await page.getByRole('button', { name: 'Rename' }).click()
+  const name = page.getByRole('textbox', { name: 'Name', exact: true })
+  const was = await name.inputValue()
+  expect(await unloadPrevented(page), 'an editor opened and not typed in asks nothing').toBe(false)
+  await name.fill('SV commons')
+  await expect.poll(() => unloadPrevented(page), 'a typed box name does not hold the page').toBe(true)
+  await name.fill(was)
+  await expect.poll(() => unloadPrevented(page), 'the name put back still holds the page').toBe(false)
+  await name.fill('SV commons')
+  await page.getByRole('button', { name: 'Save name' }).click()
+  await expect(page.locator('.bn-set-editor')).toHaveCount(0)
+  await expect.poll(() => unloadPrevented(page), 'the saved name still holds the page').toBe(false)
+})
+
+test('typed section starts hold the page until the editor is cancelled', async ({ page }) => {
+  await open(page)
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Sections/ }).click()
+  const starts = page.getByRole('textbox', { name: 'Section starts' })
+  await expect(starts).toBeVisible()
+  expect(await unloadPrevented(page), 'an editor opened and not typed in asks nothing').toBe(false)
+  await starts.fill('1, 3')
+  await expect.poll(() => unloadPrevented(page), 'typed section starts do not hold the page').toBe(true)
+  await page.locator('.bn-set-editor').getByRole('button', { name: 'Cancel' }).click()
+  await expect.poll(() => unloadPrevented(page), 'the cancelled starts still hold the page').toBe(false)
 })
 
 // ---------------------------------------------------------------------------------------
@@ -13412,13 +13513,13 @@ test('a sold card loses its review badge and its pane question without a reload'
 /* A REFUSED MOVE IS ANSWERED WHERE IT WAS PRESSED. The messages are `do_move_card`'s own refusals (`_aim_refusal`, `_move_one`,
    `_refuse_being_read`, `_refuse_unmoved_photos`, and the demo's `demo_read_only`). A sold or a retired card closes the dialog: its case stands with
    the Undo of a move. A final one is refused on every further press, so Move goes off. A
-   paid run's hold ends by itself or, once its read has stopped, by a release on Runs, and one sentence is true of both. */
+   paid run's hold ends by itself or, once its read has stopped, by an unlock on Runs, and one sentence is true of both. */
 const PLACE = 'ME01 commons, Section 1, Card 1'
 for (const [code, status, message, said, final] of [
   ['card_changed', 409, `${PLACE} holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.`, /different card/i, true],
   ['card_moved', 409, `${PLACE} was already moved to 7/41. Use the card at 7/41 instead.`, /moved/i, true],
   ['card_not_found', 404, 'No card at that place in ME01 commons. Nothing was changed. Reload the page and pick the card again.', /no card|not found|gone/i, true],
-  ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, release the claim on Runs, then move it. Nothing was moved.`, /^A paid run holds this card\. Press Move once it ends or you release it on Runs\.$/, false],
+  ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, unlock it on Runs, then move it. Nothing was moved.`, /^A paid run (holds|locks) this card\. Press Move once it ends or you unlock it on Runs\.$/, false],
   ['photos_not_moved', 409, 'Some photographs are still filed by box and card number, so removing or moving a card would give cards the wrong photograph. Run ./banchi cards photos --write in Terminal, in the app\'s folder, and follow what it says, then try again. Nothing was changed.', /^No card can move until the photos are moved once on the Mac\. .*Run it in Terminal on the Mac, then press Cancel and try again\.$/, true],
   ['demo_read_only', 409, 'Not in this demo.', /^Not in this demo\.$/, true],
   /* The server's own answer says to try again, so a second press can work. */
@@ -14258,6 +14359,49 @@ test('the claims receipt names the card and its place, in the editor’s own wor
   await expect(said, 'the receipt does not name the place').toContainText('Card 1')
   await expect(said, 'the receipt shows the store key').not.toContainText(/\b2\/1\b/)
   await expect(said, 'the receipt shows a field’s internal name').not.toContainText(/setHint|rarityClaim/)
+})
+
+/* The app leads `#/runs?run=` to Review with the Runs sheet open. The address he ends at opens that run on its
+ * Match step, so Join Again is on screen with no further press. */
+test('the claims receipt of a card that waits for Join Again has a press that opens its run', async ({ page }) => {
+  await open(page)
+  const run = '2026-09-12-box2-01'
+  const waiting = waitingRun(run, '09:05', 1)
+  await page.route(/\/inventory\/2\/1$/, (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 2, index: 1, key: '2/1', join_again: 1, join_again_runs: [waiting] }) })
+      : route.fallback(),
+  )
+  /* The other reads of Review and the runs sheet are not this case's subject: they are refused, so none reaches a
+     server. The run's two reads are registered after, so they win. */
+  await page.route(/\/pipeline\//, (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }),
+  )
+  /* Matched and waiting for its price, so the run's own step is not Match. */
+  const row = runRow({ run, created_at: waiting.created_at, box: 2, box_name: 'Receipt Run', scope: { box: 2, whole_box: true, cards: null }, phase: 'emit', joined: true, counts: { cards_in: 1, skus: 1 } })
+  await page.route(/\/pipeline\/runs$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [row] }) }))
+  await page.route(new RegExp(`/pipeline/runs/${run}$`), (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...row, console: '', files: [], manifest: {} }) }),
+  )
+  /* Review asks for the listings of its queued card as it opens. The answer offers none. */
+  await page.route(/\/review\/2\/1\/catalog/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 2, index: 1, game: 'pokemon', query: '', searched: false, rows: [], found: 0, truncated: false }) }),
+  )
+  await openCorrectClaims(page)
+  await page.locator('.boxops-claim-row', { hasText: 'Set Hint' }).getByRole('switch').check()
+  await page.getByRole('textbox', { name: 'Set Hint' }).fill('ME02')
+  await page.getByRole('button', { name: /^Apply/ }).click()
+
+  const said = page.locator('.bn-toast', { hasText: 'Claims written' })
+  await expect(said).toContainText('1 card waits for Join Again')
+  const press = said.getByRole('button', { name: /^Open Run/ })
+  await expect(press, 'the press does not name the run’s day').toHaveText('Open Run of Sep 12')
+  await press.click()
+  await expect(page, 'the press did not end at Review with the run and its Match step').toHaveURL(new RegExp(`#/review\\?run=${run}&step=join$`))
+  const sheet = page.locator('.review-runs-sheet')
+  await expect(sheet.locator('.runs-detail-h'), 'the Runs sheet does not show that run').toContainText('Receipt Run')
+  await expect(sheet.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head'), 'the Match step is shut').toHaveAttribute('aria-expanded', 'true')
+  await expect(sheet.getByRole('button', { name: 'Join Again', exact: true }), 'Join Again is not on screen').toBeInViewport()
 })
 
 const pickPhoto = (page: Page) =>

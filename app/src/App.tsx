@@ -8,6 +8,7 @@ import { useSearch } from './useSearch'
 import { matchQuery } from './kit/match'
 import { usePoll } from './usePoll'
 import { confirmLeave } from './useLeaveWarning'
+import { useNewerBuildOffer } from './newerBuild'
 import { Button, Icon, IconButton, Kbd, Lockup, Modal, Page, PageRouteContext, Sheet, SheetHost,
   appliedTheme, applyTheme, syncThemeColor, openSheet, closeSheet, layersFull, useScreenKeys, readTheme, stampTheme, PHONE_WIDTH, type IconName, type Theme } from './kit'
 import { BLOCK, PARAMS, ROMAN_TRACK_SOLVED } from './kit/lockupGeometry'
@@ -514,7 +515,7 @@ function useServerPresence(enabled: boolean): { state: ServerState; retry: () =>
   useEffect(() => {
     if (!enabled) return
     return onServerBoot(() => {
-      toast({ kind: 'status', icon: 'refresh', title: 'Server restarted', body: 'Banchi is running your latest code.' })
+      toast({ kind: 'status', icon: 'refresh', title: 'Server restarted' })
       refresh()
     })
   }, [enabled, refresh])
@@ -1454,6 +1455,7 @@ export function App() {
   const [drawer, setDrawer] = useState(false)
   const [keysOpen, setKeysOpen] = useState(false)
   const { state: server, retry, retrying } = useServerPresence(chrome)
+  useNewerBuildOffer(chrome, path)
   const viewRef = useBannerRoom(server === 'offline', path)
 
   useEffect(() => {

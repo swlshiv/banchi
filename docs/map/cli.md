@@ -24,7 +24,7 @@ Argument parsing and sequencing for the four commands.
 - `cli/cmd_identify.py` — Submit, wait, collect, cache.
   - Decisions: `D36`, `D21`, `D23`, `D163`, `D125`, `D180`, `D174`, `D145`, `D172`, `D3`, `D1`, `D2`, `D33`, `D43`, `D63`, `D166`, `D188`
 - `cli/cmd_join.py` — Resolve identifications against the export; --dry-run previews.
-  - Decisions: `D9`, `D99`, `D7`, `D87`, `D8`, `D11`, `D34`, `D115`, `D86`, `D180`, `D36`, `D137`, `D25`, `D59`, `D189`, `D88`, `D170`, `D3`, `D12`, `D16`, `D54`, `D58`, `D188`
+  - Decisions: `D9`, `D99`, `D7`, `D87`, `D8`, `D11`, `D34`, `D115`, `D86`, `D180`, `D36`, `D137`, `D25`, `D59`, `D189`, `D88`, `D170`, `D3`, `D12`, `D16`, `D54`, `D58`, `D188`, `D37`
   - Tested by: `harness/tests/t7/free_adopt.py`, `harness/tests/t7/second_look_counts.py`
 - `cli/cmd_match.py` — `banchi match status | prepare | audit | --sweep-worker` — the free reader's setup and the background reader's worker (D2): it reads the queue and exits, writing only `marqo-b` identifications rows.
   - Decisions: `D2`, `D33`, `D65`, `D88`, `D166`, `D170`, `D301`

@@ -2901,7 +2901,7 @@ test('the press sends only the paid-look keys, never the unread ones', async ({ 
   const spends = await spendRoute(page, { cards: 2 })
   await open(page)
   await expect(press(page)).toContainText(/Read the 2 left/i)
-  await expect(page.locator('.review-band-health'), 'no run holds a card, so the line claims none').not.toContainText(/being read now|held by a stopped run/)
+  await expect(page.locator('.review-band-health'), 'no run holds a card, so the line claims none').not.toContainText(/being read now|locked by a stopped run/)
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(spends[0]?.body.keys, 'only the cards the sweep named as waiting for a paid look').toEqual(['9/4', '9/5'])
@@ -2939,8 +2939,8 @@ test('while a run holds every waiting card, the band offers no press that sends 
   await expect(page.locator('.review-band-health'), 'the line says why there is no press').toContainText('3 being read now')
 })
 
-/* A STOPPED RUN'S CARDS ARE NOT "BEING READ". The sweep names them (`stuck_keys`): the line says they are held, and is the
- * way to the release. The band reads again at the release itself, well inside its 20 s idle poll. */
+/* A STOPPED RUN'S CARDS ARE NOT "BEING READ". The sweep names them (`stuck_keys`): the line says they are locked, and is the
+ * way to the unlock. The band reads again at the release itself, well inside its 20 s idle poll. */
 test('a stopped run’s held cards lead to the release, and the press comes back', async ({ page }) => {
   await waiting(page, 5)
   await runsReads(page, PAST, keysOf(5))
@@ -2959,14 +2959,14 @@ test('a stopped run’s held cards lead to the release, and the press comes back
   const health = page.locator('.review-band-health')
   await expect(health, 'only the cards of a live run are being read').toContainText('2 being read now')
   await expect(press(page)).toContainText(/Read the 2 left/i)
-  await health.getByRole('button', { name: '1 held by a stopped run' }).click()
+  await health.getByRole('button', { name: '1 locked by a stopped run' }).click()
   const panel = page.locator('.claims')
-  await expect(panel, 'the held line opens the sheet where the release is').toBeVisible()
-  await panel.getByRole('button', { name: /^Release 1 card/ }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+  await expect(panel, 'the locked line opens the sheet where the unlock is').toBeVisible()
+  await panel.getByRole('button', { name: /^Unlock 1 Card/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Unlock/ }).click()
 
   await expect(press(page), 'the released card is offered without waiting for the idle poll').toContainText(/Read the 3 left/i, { timeout: 5000 })
-  await expect(health).not.toContainText('held by a stopped run')
+  await expect(health).not.toContainText('locked by a stopped run')
 })
 
 /* THE HEALTH LINE IS ONE LIST IN READING ORDER, joined by one comma. A press stands right behind its own words, so
@@ -2976,13 +2976,13 @@ for (const line of [
     name: 'a stopped reader, a run’s cards, a stopped run’s hold and cards set aside',
     held: ['9/1', '9/2', '9/3'],
     over: { on: true, fault: 'it was busy for too long', aside: 2 },
-    says: 'Stopped, trying again, Why It Stopped, 2 being read now, 1 held by a stopped run, 2 Set Aside',
+    says: 'Stopped, trying again, Why It Stopped, 2 being read now, 1 locked by a stopped run, 2 Set Aside',
   },
   {
     name: 'no health words, a stopped run’s hold and cards set aside',
     held: ['9/3'],
     over: { aside: 2 },
-    says: '1 held by a stopped run, 2 Set Aside',
+    says: '1 locked by a stopped run, 2 Set Aside',
   },
 ]) {
   test(`the health line reads in order with ${line.name}`, async ({ page }) => {

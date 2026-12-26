@@ -282,6 +282,24 @@ def standing_audit(held) -> frozenset:
     )
 
 
+def _ask_again(writable, entries) -> None:
+    """A closed question on a card that holds no product is answered about nothing, so it goes and this
+    join can ask it: left closed, the card waits for Join Again and no join can raise it. A claim
+    correction drops the question as it takes the product (`server/capture_server.py`
+    `_unbind_join_match`); this is for a product that went with its question left closed. A stand-down
+    stays (D37)."""
+    down = writable.stood_down()
+    for queued in entries:
+        key = queued.position
+        card = writable.inventory.cards.get(key)
+        if card is None or card.sku or card.state != master.IDENTIFIED or key in down:
+            continue
+        gone = [queue.name for queue in (writable.review, writable.parked) if queue.withdraw(key)]
+        if gone:
+            # The answer is taken back: the reversal readers stop at this line.
+            writable.inventory._log(queues.UNANSWERED, key, queues=", ".join(gone))
+
+
 def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dict[Path, dict]):
     """THE ONE HOME of what a join writes into the store: the SKU table fold, the queues, each
     matched card's SKU, and the live counters. `run` below and the background reader's adoption (`cli/cmd_match.py`) both call
@@ -301,6 +319,7 @@ def apply_join(writable, resolved, fold_rows: Dict[Path, list], path_source: Dic
     # release calls that used to sit here could not see. Found by a real run: 16
     # positions moved review -> parked and every stale review entry survived.
     disputed = _bind_matched(writable, resolved)  # needs the rows folded above
+    _ask_again(writable, main + disputed + parked)
     added_main, added_parked, released = queues.apply_run(
         writable.review, writable.parked, main + disputed, parked,
         freed - {entry.position for entry in disputed},

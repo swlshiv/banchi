@@ -122,9 +122,9 @@ class Snapshot:
     def queue(self, name: str) -> Queue:
         return self.review if name == MAIN else self.parked
 
-    def stood_down(self) -> Set[str]:
+    def stood_down(self, among: Optional[Set[str]] = None) -> Set[str]:
         """The positions of the cards a person stood down (`store/queues.py` `stood_down`)."""
-        return queues.stood_down(self.review, self.parked, self.stand_down_lines, self.events_at)
+        return queues.stood_down(self.review, self.parked, self.stand_down_lines, self.events_at, among)
 
     def keep_stand_down(self, key: str) -> None:
         """Run before the card at `key` takes a new position (`store/queues.py` `keep_stand_down`)."""

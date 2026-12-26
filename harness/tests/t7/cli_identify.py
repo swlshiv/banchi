@@ -60,6 +60,7 @@ from harness.tests.t7.common import (
     QuietHandler,
     RIFTBOUND_EXPORT,
     _as_http,
+    _STRATEGY_BY_GAME,
     _bind,
     _live_export_bytes,
     _refusal_text,
@@ -2736,6 +2737,11 @@ def check_identity_binding(checks: Checks) -> None:
         with Store().write() as snapshot:
             snapshot.inventory.set_state("60/1", master.IDENTIFIED)
             snapshot.review.upsert(entry(60, 1))  # default candidates: both of CANDIDATES
+            snapshot.inventory.cards["60/1"].run = "2026-12-15-box60-01"
+        # Made at 6:16 PM Central on Dec 14: the run's name holds the next day.
+        made = files.runs_dir() / "2026-12-15-box60-01"
+        made.mkdir(parents=True)
+        (made / "manifest.json").write_text(json.dumps({"created_at": "2026-12-15T00:16:00+00:00"}))
 
         picked = CANDIDATES[0]
 
@@ -2777,6 +2783,28 @@ def check_identity_binding(checks: Checks) -> None:
             "the card's run" in sentence and "open Match" in sentence,
             "and the card's own run and its Match step, where the fetch can ask for this card's set",
             sentence,
+        )
+        checks.ok(
+            "pick the card's run of Dec 14," in sentence,
+            "and the run by the Central day of its own stamp, the day Past Runs says of it",
+            sentence,
+        )
+        checks.ok(
+            "Details" not in sentence,
+            "and, with the day said, it does not point at Details for the run's name",
+            sentence,
+        )
+        with Store().write() as snapshot:
+            snapshot.inventory.cards["60/1"].run = None
+        said = _refusal_text(
+            lambda: capture_server.do_review_answer(
+                60, 1, {"sku": picked["sku"], "condition": picked["condition"], "cid": cid_at(60, 1)}
+            )
+        )
+        checks.ok(
+            "The card's Details on Inventory name its run." in (said[1] if said else ""),
+            "with no day to say, the refusal points at Details for the run's name",
+            said,
         )
         checks.ok(
             Store().read().inventory.cards["60/1"].sku is None,
@@ -10048,8 +10076,8 @@ def check_paid_claim_guards_a_reshoot(checks: Checks) -> None:
         except capture_server.BadRequest as caught:
             words = str(caught)
         checks.ok(
-            "stopped before it finished" in words and "release the claim on Runs, then re-shoot it" in words,
-            "once the send's process has ended, the words say the read stopped and to release the claim first",
+            "stopped before it finished" in words and "unlock" in words.lower() and "release" not in words.lower(),
+            "once the send's process has ended, the words say the read stopped and to unlock the card first",
             words,
         )
         checks.ok("after that reading lands" not in words, "and they do not say to wait for a reading", words)
@@ -10315,6 +10343,31 @@ def check_paid_retry_that_did_not_arrive_keeps_the_run_open(checks: Checks) -> N
             f"{label}: a resume lands the second answer over the first and sends nothing",
         )
         checks.equal(joined_as(), (1, 1), f"{label}: and the match is made again, over the second answer")
+
+    # A FORCED SEND OVER A MATCHED OPEN RUN THAT GETS NO ANSWER leaves a batch to collect.
+    with isolated_home(), _stand_in_portal():
+        _capture_cards(2, set_hint="SV09")
+        client = _StubClient(_one_errored_then("3/2"))  # one answer saved, one card with none
+
+        def unanswered() -> None:
+            raise batch.BatchError("msgbatch_stub_3 still in_progress after 3600s")
+
+        client.messages.batches.during[2] = unanswered
+        client.messages.batches.during[3] = unanswered
+        _press_box(client)
+        run_dir = Path(runs.latest().directory)
+        label = "a forced send with no answer"
+        checks.equal(
+            (runs.latest().manifest.get("read_open"), runs.latest().manifest.get("joined")), (True, True),
+            f"{label}: the run is open and what is saved is matched (control)",
+        )
+        _press_box(client, extra=("--run-dir", str(run_dir), "--force-resubmit"))
+        checks.equal(len(client.messages.batches.sent), 3, f"{label}: the service took the forced batch (control)")
+        summary = pipeline_routes._summary(run_dir)
+        checks.equal(
+            (summary.get("phase"), summary.get("collectable")), ("identify", True),
+            f"{label}: the run stays at the read and offers a collect",
+        )
 
     # A MATCH REFUSED WHILE THE READ IS OPEN is the run's to say, until a match of what is saved works:
     # its door's press, or the person's own Fetch and join. A preview and a refused join leave it said.
@@ -10585,6 +10638,10 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
             (row.get("unsent"), row.get("billed_waiting")), (1, 1),
             "a collect that fails part way counts the released card as maybe billed, not as never sent",
         )
+        checks.equal(
+            (row.get("counts") or {}).get("cards_unsent"), 1,
+            "and the count the screen calls not sent leaves that card out",
+        )
         said = []
         _press_box(client, bare=True, extra=("--run-dir", str(runs.latest().directory)), said=said)
         checks.equal(len(client.messages.batches.sent), 2, "the collect after the release sends nothing (control)")
@@ -10607,6 +10664,143 @@ def check_paid_lost_reply_keeps_the_claim(checks: Checks) -> None:
         checks.equal(
             pipeline_routes._summary(Path(runs.latest().directory)).get("may_be_billed"), 1,
             "and the finished run still counts the card that may be billed",
+        )
+    # A RELEASED CARD THAT A LATER PRESS READ has its answer in the store, so it no longer waits.
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(3)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[2] = lost["a timeout"]
+        _press_box(client)
+        first = Path(runs.latest().directory)
+        _release_claims()
+        checks.equal(
+            pipeline_routes._summary(first).get("billed_waiting"), 1,
+            "a released card with no answer waits as maybe billed (control)",
+        )
+        _press_box(_StubClient(_by_place()))
+        checks.ok(all(_name_at(f"3/{i}") for i in (1, 2, 3)), "a later press read every card (control)")
+        checks.equal(
+            pipeline_routes._summary(first).get("billed_waiting"), 0,
+            "a card whose answer the store holds is not counted as waiting",
+        )
+    # NOR IS A CARD A LATER PRESS READ STILL "NEVER SENT" OR "OUT".
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(3)
+        client = _StubClient(_by_place())
+        client.messages.batches.during[1] = _drop_the_line
+        client.messages.batches.create_raises[2] = refused
+        _press_box(client)
+        first = Path(runs.latest().directory)
+        _release_claims()
+
+        def unread() -> tuple:
+            row = pipeline_routes._summary(first)
+            counts = row.get("counts") or {}
+            return row.get("unsent"), counts.get("cards_unsent", 0), counts.get("cards_out", 0)
+
+        checks.equal(unread(), (2, 2, 1), "two cards never sent and one out, before any later read (control)")
+        _press_box(_StubClient(_by_place()))
+        checks.ok(all(_name_at(f"3/{i}") for i in (1, 2, 3)), "a later press read all three (control)")
+        checks.equal(unread(), (0, 0, 0), "a card a later press read is counted neither as never sent nor as out")
+
+    # A FAILED CARD IS IN NEITHER COUNT, so a later read of it takes nothing off the card that is still out.
+    with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+        _capture_cards(2)
+        client = _StubClient(lambda _cid, _params, round_no: _errored() if round_no == 1 else _named("Pikachu"))
+        client.messages.batches.during[2] = _drop_the_line
+        _press_box(client)
+        first = Path(runs.latest().directory)
+        failed, out = (_places_of(sent)[0] for sent in client.messages.batches.sent)
+        client.messages.batches.during[2] = _drop_the_line
+        _press_box(client, bare=True, extra=("--run-dir", str(first)))
+
+        def still_out() -> tuple:
+            counts = pipeline_routes._summary(first).get("counts") or {}
+            return counts.get("cards_out", 0), counts.get("cards_failed", 0), _claimed_keys()
+
+        checks.equal(still_out(), (1, 1, [out]), "one card failed and one is still out (control)")
+        _press_box(_StubClient(_by_place()), bare=True, extra=("--keys", failed))
+        checks.ok(_name_at(failed), "a later press read the failed card (control)")
+        checks.equal(still_out(), (1, 1, [out]), "a failed card read later leaves the card that is out counted")
+
+    # A CARD A COLLECT GAVE BACK IS IN NO OPEN COUNT, and it still leaves the never-sent figure once read.
+    # A refused send that named it counts it as not sent, and it leaves that count once read too.
+    for label, resent in (("a given-back card", False), ("a given-back card a refused resume named", True)):
+        with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
+            _capture_cards(3)
+            client = _StubClient(lambda *_a: _named("Pikachu"))
+            client.messages.batches.create_raises[2] = lost["a timeout"]
+            _press_box(client)
+            first = Path(runs.latest().directory)
+            _press_box(client, bare=True, extra=("--run-dir", str(first)))
+            given_back = runs.latest().manifest.get("left_waiting") or []
+            checks.equal(len(given_back), 1, f"{label}: the collect gave the never-sent card back (control)")
+
+            def never_sent(first=first) -> tuple:
+                row = pipeline_routes._summary(first)
+                return row.get("unsent"), (row.get("counts") or {}).get("cards_unsent", 0)
+
+            checks.equal(never_sent(), (1, 0), f"{label}: one card was never sent, and no open count holds it (control)")
+            if resent:
+                client.messages.batches.create_raises[3] = refused
+                _press_box(client, bare=True, extra=("--run-dir", str(first), "--keys", given_back[0]))
+                checks.equal(len(client.messages.batches.sent), 3, f"{label}: the resume tried to send it (control)")
+                checks.equal(never_sent(), (1, 1), f"{label}: the refused send counts it as not sent (control)")
+                _release_claims()
+            _press_box(_StubClient(_by_place()), bare=True, extra=("--keys", given_back[0]))
+            checks.ok(_name_at(given_back[0]), f"{label}: a later press read it (control)")
+            checks.equal(never_sent(), (0, 0), f"{label}: once read, it is no longer counted as never sent")
+
+    # A FREE MATCH THAT WAS NEVER SAVED IS IN NO OPEN COUNT, so a later read of it takes nothing off the
+    # cards still out.
+    from cli import cmd_identify
+    from harness.tests.t7.engine_pick import _accepted, _unaccepted
+    from identify import match
+
+    def free_read(requests, *_a, **_k):
+        return [_accepted(r.key) if r.key in ("3/1", "3/2") else _unaccepted(r.key) for r in requests]
+
+    for label, per_batch, out in (("the second send gets no reply", 1, 1), ("the line drops", 100, 2)):
+        label = f"a free match, and {label}"
+        with isolated_home(), _stand_in_portal(), _free_reader({}), mock.patch.object(match, "read", free_read), \
+                mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", per_batch):
+            _capture_cards(4, set_hint="SV09")
+            client = _StubClient(lambda *_a: _named("Pikachu"))
+            if per_batch == 1:
+                client.messages.batches.create_raises[2] = lost["a timeout"]
+            else:
+                client.messages.batches.during[1] = _drop_the_line
+            _press_box(client, extra=("--engine", "marqo-b"))
+            first = Path(runs.latest().directory)
+            if per_batch != 1:
+                _release_claims()
+
+            def cards_out(first=first) -> int:
+                return (pipeline_routes._summary(first).get("counts") or {}).get("cards_out", 0)
+
+            checks.equal(
+                (sorted(r["custom_id"] for sent in client.messages.batches.sent for r in sent), cards_out()),
+                (sorted(map(cmd_identify._custom_id, ("3/3", "3/4"))), out),
+                f"{label}: the free reader took two cards and the paid send of the other two is out (control)",
+            )
+            _press_box(_StubClient(lambda *_a: _named("Pikachu")), bare=True, extra=("--keys", "3/1,3/2"))
+            checks.ok(_name_at("3/1") and _name_at("3/2"), f"{label}: a later press read the matched cards (control)")
+            checks.equal(cards_out(), out, f"{label}: reading a free match leaves the cards that are out counted")
+
+    # A FORCED OR RESUMED SEND THAT IS REFUSED does not make a card with a lost first send "never sent".
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(_by_place())
+        client.messages.batches.create_raises[1] = lost["a timeout"]
+        _press_box(client)
+        _release_claims()
+        client.messages.batches.create_raises[2] = refused
+        _resume(client)
+        row = pipeline_routes._summary(Path(runs.latest().directory))
+        checks.equal(row.get("may_be_billed"), 2, "both cards of the lost send may be billed (control)")
+        checks.equal(
+            (row.get("counts") or {}).get("cards_unsent", 0), 0,
+            "a card that may be billed is not counted as not sent after a refused resume",
         )
     with isolated_home(), mock.patch.object(batch, "MAX_REQUESTS_PER_BATCH", 1):
         _capture_cards(3)
@@ -10861,8 +11055,8 @@ def check_paid_killed_during_a_send_asks_first(checks: Checks) -> None:
             words = _reshoot_refusal(int(unsure[0][-1]))
             lower = words.lower()
             checks.ok(
-                "console" in lower and lower.find("console") < lower.find("release"),
-                f"{label}: a re-shoot's refusal names the console before the release",
+                "console" in lower and lower.find("console") < lower.find("unlock"),
+                f"{label}: a re-shoot's refusal names the console before the unlock",
                 words,
             )
             said: list = []
@@ -11220,6 +11414,15 @@ def check_paid_run_is_collected_from_the_server(checks: Checks) -> None:
         checks.equal(row()["answers_expired"], False, "a batch just sent in an old run is not expired")
         run.set(sent_at=long_ago)
         checks.equal(row()["answers_expired"], True, "a batch sent long ago is expired (control)")
+        sent = list(run.batch_ids)
+        run.set(sent_at=None)
+        checks.equal(row()["answers_expired"], True, "with no batch time, an old run of one send is expired (control)")
+        run.set(batch_ids=[*sent, "msgbatch_later"], batches_before=len(sent))
+        checks.equal(
+            row()["answers_expired"], False,
+            "with no batch time, the day the run was made does not date a later send",
+        )
+        run.set(batch_ids=sent, batches_before=0, sent_at=long_ago)
         checks.equal(refusal_of_collect(run.directory.name), ("answers_expired", 0), "and its collect is refused")
         checks.equal(row().get("claim_held"), True, "an expired run says that a claim still holds its cards")
         _release_claims()
@@ -11251,6 +11454,23 @@ def check_paid_run_is_collected_from_the_server(checks: Checks) -> None:
             (_name_at("3/1"), _name_at("3/2"), _claimed_keys()), ("Pikachu", None, ["3/1", "3/2"]),
             f"{label}: one first answer is saved and both cards are held (control)",
         )
+        checks.equal(
+            (bool(run.manifest.get("read_open")), run.path(runs.IDENTIFICATIONS).is_file()), (True, True),
+            f"{label}: the read is open and partly saved (control)",
+        )
+        # A RESTARTED SERVER holds no child handle: the marker and the command line say the collect runs.
+        marker = run.directory / pipeline_routes.PID_FILE
+        run.set(collect_started=long_ago)
+        with _other_process(Path(run.directory)) as child:
+            marker.write_text(f"{child.pid}\n")
+            _hold_as(child.pid)
+            seen = row()
+            checks.equal(
+                (seen.get("live"), seen.get("read_elsewhere")), (True, False),
+                "after a restart, a collect over a partly saved run is this run's own, not a read started on the Mac",
+            )
+        marker.unlink()
+        run.set(collect_started=None)
         used = run.manifest.get("usage")
         run.set(sent_at=long_ago)
         checks.equal((row()["answers_expired"], row()["collectable"]), (True, True), f"{label}: a collect is offered")
@@ -11280,6 +11500,24 @@ def check_paid_run_is_collected_from_the_server(checks: Checks) -> None:
         )
         checks.ok("nothing new: no answer was fetched" in text, f"{label}: it says that nothing new was bought", text)
         checks.ok("no answer that is still kept" in text, f"{label}: and why the other card waits again", text)
+
+    # A FORCED SEND THAT IS REFUSED TAKES NO BATCH, so an open run has none out after it.
+    with isolated_home():
+        _capture_cards(2)
+        client = _StubClient(first_round)
+        client.messages.batches.during[2] = no_answer
+        crops = lambda _item, _say: [batch.Attachment(media_type="image/jpeg", data_b64="QUJD")]  # noqa: E731
+        _press_box(client, crops=crops)
+        run_dir = Path(runs.latest().directory)
+        checks.equal(row()["phase"], "identify", "an open run with a batch out is at the read (control)")
+        client.messages.batches.create_raises[3] = _create_errors()[1]
+        _press_box(client, crops=crops, extra=("--run-dir", str(run_dir), "--force-resubmit"))
+        checks.equal(len(client.messages.batches.sent), 3, "the forced send was tried (control)")
+        checks.ok(
+            row()["phase"] != "identify",
+            "after a forced send that took no batch, the run does not read as a send still out",
+            repr((row()["phase"], row().get("unconfirmed"), row().get("counts"))),
+        )
 
     with isolated_home():
         _cut_off_run()
@@ -11462,7 +11700,7 @@ def check_paid_second_press_is_refused_while_the_first_starts(checks: Checks) ->
                 child.returncode = 1
             _claim("3/1")
             held, _ = _press(box=3)
-            checks.ok("release its claim" in str(held), "a claim that holds cards is named with its release (control)",
+            checks.ok("unlock" in str(held) and "release" not in str(held), "a claim that holds cards is named with its unlock",
                       str(held))
 
 
@@ -11621,9 +11859,9 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
 
     normal, reverse = "8608459", "8608464"
 
-    def waiting_run() -> Path:
+    def waiting_run(payload=DUNSPARCE_PAYLOAD) -> Path:
         _capture_cards(2, variant="normal", set_hint="SV09")
-        client = _StubClient(lambda _cid, _params, _round: _succeeded(_message(text=json.dumps(DUNSPARCE_PAYLOAD))))
+        client = _StubClient(lambda _cid, _params, _round: _succeeded(_message(text=json.dumps(payload))))
         with mock.patch.dict(os.environ, {"BANCHI_HARNESS": "1"}):
             checks.equal(_press_box(client), 0, "the paid run is read and waits at join (control)")
         return runs.latest().directory
@@ -11692,6 +11930,236 @@ def check_join_uses_the_claims_the_card_makes_now(checks: Checks) -> None:
             "a live copy that was sold here is no longer out",
         )
 
+    # THE MARK `join` DOES NOT SAY THAT NOBODY CHOSE THE LISTING: a later join writes over the mark of an answer,
+    # so the history is asked. By the card route and by the box route, on the box's second card.
+    both = ["normal", "reverse_holo"]
+
+    def claim_corrected(route: str, variant, key: str = "3/2") -> int:
+        """Correct the finish claim of the card at `key` by `route`. -> the cards that wait for Join Again."""
+        box, index = (int(part) for part in key.split("/"))
+        if route == "card":
+            return capture_server.do_put_card(box, index, {"variant": variant, "cid": cid_at(box, index)})["join_again"]
+        body = {"indices": [index], "variant": variant, "cid": [cid_at(box, index)]}
+        return capture_server.do_put_box_claims(box, body)["join_again"]
+
+    def asked_about(index: int = 2) -> None:
+        """An open question on a card of box 3 that offers both listings of the card."""
+        skus = Store().read().skus.entries
+        rows = [{**CANDIDATES[0], "sku": sku, "condition": skus[sku].condition} for sku in (normal, reverse)]
+        with Store().write() as snapshot:
+            snapshot.review.upsert(entry(3, index, candidates=rows))
+
+    def answered_with(sku: str, index: int = 2) -> None:
+        asked_about(index)
+        condition = Store().read().skus.entries[sku].condition
+        capture_server.do_review_answer(3, index, {"sku": sku, "condition": condition, "cid": cid_at(3, index)})
+
+    def a_join_marks_it(sku: str) -> None:
+        with Store().write() as snapshot:
+            snapshot.inventory.bind_sku(
+                "3/2", sku, bound_by="join", skus=snapshot.skus, number_strategy=_STRATEGY_BY_GAME["pokemon"]
+            )
+
+    def correct_answer(payload: dict) -> None:
+        capture_server.do_correct_answer(3, 2, {**payload, "cid": cid_at(3, 2)})
+
+    def correction_taken_back() -> None:
+        answered_with(normal)
+        correct_answer({"sku": reverse})
+        correct_answer({"undo": True})
+
+    def answer_taken_back() -> None:
+        answered_with(normal)
+        capture_server.do_review_answer(3, 2, {"undo": True, "cid": cid_at(3, 2)})
+
+    def move_to_box_5(key: str) -> str:
+        """Move the card at `key` to the back of a box 5 that holds one card. -> where it stands."""
+        box, index = (int(part) for part in key.split("/"))
+        cid = cid_at(box, index)
+        capture_server.do_capture(capture_payload(5, image=_jpeg_b64(99), game="pokemon"))
+        capture_server.do_move_card(box, index, {"cid": cid, "to_box": 5, **back_of(5)})
+        return _key_of(cid)
+
+    def card_ahead_removed() -> str:
+        """3/1 is removed, so the card at 3/2 slides to 3/1. -> where it stands."""
+        cid = cid_at(3, 2)
+        capture_server.do_remove_card(3, 1, {"cid": cid_at(3, 1)})
+        return _key_of(cid)
+
+    def moved_then_undone() -> str:
+        cid = cid_at(3, 2)
+        move_to_box_5("3/2")
+        capture_server.do_move_card(3, 2, {"cid": cid, "undo": True})
+        return _key_of(cid)
+
+    for route in ("card", "box"):
+        # Nothing waits for Join Again in any of these: where the listing goes, the card's question is open again.
+        for label, act, chosen, after_sku in (
+            ("he answered with the same listing: it stays", lambda: answered_with(normal), normal, normal),
+            ("he corrected the listing: it stays", lambda: correct_answer({"sku": reverse}), reverse, reverse),
+            ("he took a correction of his answer back: it stays", correction_taken_back, normal, normal),
+            ("he took his answer back: it goes", answer_taken_back, normal, None),
+        ):
+            with isolated_home():
+                run_dir = waiting_run()
+                join(run_dir)
+                act()
+                a_join_marks_it(chosen)
+                waits = claim_corrected(route, "reverse_holo")
+                checks.equal(
+                    (_held_card("3/2").sku, waits), (after_sku, 0),
+                    f"by the {route} route, the listing he chose, after {label}, and nothing waits for Join Again",
+                )
+
+        # THE CHOICE GOES WITH THE CARD: its history lines stay under the positions that it has left.
+        for label, move, lands in (
+            ("a card ahead of it was removed", card_ahead_removed, "3/1"),
+            ("it was moved to another box", lambda: move_to_box_5("3/2"), "5/2"),
+            ("its move was undone", moved_then_undone, "3/2"),
+            ("it slid and was then moved", lambda: move_to_box_5(card_ahead_removed()), "5/2"),
+        ):
+            with isolated_home():
+                run_dir = waiting_run()
+                join(run_dir)
+                answered_with(normal)
+                a_join_marks_it(normal)
+                key = move()
+                checks.equal(key, lands, f"by the {route} route, {label}, so it stands at {lands} (control)")
+                waits = claim_corrected(route, "reverse_holo", key)
+                checks.equal(
+                    (_held_card(key).sku, waits), (normal, 0),
+                    f"by the {route} route, the listing he chose stays after {label}",
+                )
+
+        with isolated_home():
+            run_dir = waiting_run()
+            join(run_dir)
+            answered_with(normal, index=1)
+            card_ahead_removed()
+            waits = claim_corrected(route, "reverse_holo", "3/1")
+            checks.equal(
+                (_held_card("3/1").sku, waits), (None, 1),
+                f"by the {route} route, a card that slid into a place takes no choice of the card removed from it",
+            )
+
+        # A GAME WITH NO CATALOG: a join holds the card out, so no press gives it a product and no count holds it.
+        with isolated_home():
+            run_dir = waiting_run()
+            join(run_dir)
+            checks.equal(_held_card("3/1").sku, normal, f"by the {route} route, the join bound the card (control)")
+            if route == "card":
+                said = capture_server.do_put_card(3, 1, {"game": "misc", "cid": cid_at(3, 1)})
+            else:
+                said = capture_server.do_put_box_claims(3, {"indices": [1], "game": "misc", "cid": [cid_at(3, 1)]})
+            moved = _held_card("3/1")
+            checks.equal((moved.game, moved.sku), ("misc", None), f"by the {route} route, it is now misc with no product (control)")
+
+            def row_count(run_dir=run_dir) -> int:
+                return pipeline_routes._summary(run_dir, pipeline_routes._box_names()).get("join_again")
+
+            checks.equal(
+                (said["join_again"], row_count()), (0, 0),
+                f"by the {route} route, a card corrected to a game with no catalog is in no Join Again count",
+            )
+            checks.equal(
+                (claim_corrected(route, "reverse_holo"), row_count()), (1, 1),
+                f"by the {route} route, a card of a catalogued game beside it still counts",
+            )
+
+        # THE RECEIPT SAYS THE NUMBER OF THE RUN'S ROW, a card left waiting by an earlier correction too.
+        with isolated_home():
+            run_dir = waiting_run()
+            join(run_dir)
+            first = claim_corrected(route, "reverse_holo", "3/1")
+            checks.equal(first, 1, f"by the {route} route, one corrected card waits (control)")
+            checks.equal(
+                claim_corrected(route, "reverse_holo"), 2,
+                f"by the {route} route, the next receipt counts the card already waiting too",
+            )
+            checks.equal(
+                claim_corrected(route, "normal", "3/1"), 0,
+                f"by the {route} route, a correction that leaves no further card waiting says nothing",
+            )
+
+        with isolated_home():
+            # A product that went with its question left closed: no correction can drop that question now.
+            run_dir = waiting_run({**DUNSPARCE_PAYLOAD, "finish": "unknown"})
+            claim_corrected(route, both)
+            join(run_dir)
+            condition = Store().read().skus.entries[reverse].condition
+            capture_server.do_review_answer(3, 2, {"sku": reverse, "condition": condition, "cid": cid_at(3, 2)})
+            with Store().write() as snapshot:
+                snapshot.inventory.keep_identity_as_read("3/2")
+                snapshot.inventory.unbind_sku("3/2", skus=snapshot.skus, sku=None, bound_by=None)
+
+            def row_waits(run_dir=run_dir) -> int:
+                return pipeline_routes._summary(run_dir, pipeline_routes._box_names()).get("join_again")
+
+            closed = Store().read().review.entries.get("3/2")
+            checks.equal(
+                (_held_card("3/2").sku, closed is not None and closed.cleared_by_human, row_waits()),
+                (None, True, 1),
+                f"by the {route} route, a card with no product and a closed question waits for Join Again (control)",
+            )
+            join(run_dir)
+            back = Store().read().review.entries.get("3/2")
+            checks.equal(
+                None if back is None else (back.cleared_by_human, sorted(row["sku"] for row in back.candidates)),
+                (False, sorted([normal, reverse])),
+                f"by the {route} route, the join asks about that card again",
+            )
+            checks.equal(row_waits(), 0, f"by the {route} route, and the Join Again count clears")
+            checks.ok(
+                any(e.get("event") == "unanswered" and e.get("position") == "3/2" for e in Store().history()),
+                f"by the {route} route, and the history takes the old answer back",
+            )
+
+        with isolated_home():
+            # A read with no finish: two claimed finishes then leave the join two listings to pick from.
+            run_dir = waiting_run({**DUNSPARCE_PAYLOAD, "finish": "unknown"})
+            join(run_dir)
+            answered_with(reverse)
+            a_join_marks_it(normal)
+            waits = claim_corrected(route, both)
+            after = Store().read()
+            checks.equal(
+                (_held_card("3/2").sku, waits), (None, 1),
+                f"by the {route} route, he answered with one listing and a join bound another: the listing goes",
+            )
+            checks.equal(
+                ("3/2" in after.review.entries, "3/2" in after.parked.entries), (False, False),
+                f"by the {route} route, and the closed question goes with it",
+            )
+            checks.equal(
+                last_event("3/2").get("event"), "unanswered",
+                f"by the {route} route, and the history says that the answer is taken back",
+            )
+            join(run_dir)
+            back = Store().read().review.entries.get("3/2")
+            checks.equal(
+                None if back is None else (back.cleared_by_human, sorted(row["sku"] for row in back.candidates)),
+                (False, sorted([normal, reverse])),
+                f"by the {route} route, and a join with two candidates puts the card into Review again",
+            )
+
+        with isolated_home():
+            run_dir = waiting_run()
+            join(run_dir)
+            asked_about()
+            capture_server.do_review_stand_down(3, 2, {"reason": "not_listing", "cid": cid_at(3, 2)})
+            waits = claim_corrected(route, "reverse_holo")
+            join(run_dir)
+            after = Store().read()
+            kept = after.review.entries.get("3/2")
+            checks.equal(
+                (
+                    None if kept is None else (kept.cleared_by_human, kept.stood_down),
+                    "3/2" in after.stood_down(), _held_card("3/2").sku, waits,
+                ),
+                ((True, "not_listing"), True, None, 0),
+                f"by the {route} route, a stood-down card keeps its stand-down, waits for nothing and no join binds it",
+            )
+
     # The other way round: the card was read as Riftbound, so the run alone needs a Riftbound export.
     with isolated_home():
         _capture_cards(1, game="riftbound")
@@ -11733,7 +12201,14 @@ def check_paid_claim_refusal_names_release_only_when_runs_draws_it(checks: Check
         checks.ok("release" not in words.lower(), "and the words name no release while the send runs", words)
         _end_uncollected(other)
         words = refusal_words()
-        checks.ok("release the claim on Runs" in words, "once the send has ended, they name the release", words)
+        checks.ok("unlock" in words.lower() and "release" not in words.lower(), "once the send has ended, they name the unlock", words)
+        with _other_process() as gone:
+            _hold_as(gone.pid)
+            _end_uncollected(gone)
+            claim = Store().read().submissions.live()[0]
+            said_of = submissions.conflict_sentence([(claim, ["3/1"])])
+            checks.ok("holder is gone" in said_of, "a claim whose holder ended says so (control)", said_of)
+            checks.ok("unlock" in said_of and "release" not in said_of, "and names the unlock as its way out", said_of)
 
     for label, lose in (("nothing was sent", False), ("the send got no reply", True)):
         with isolated_home(), _other_process() as other:
@@ -11747,10 +12222,10 @@ def check_paid_claim_refusal_names_release_only_when_runs_draws_it(checks: Check
             _hold_as(other.pid)
             _end_uncollected(other)
             words = _reshoot_refusal(1)
-            checks.ok("release the claim" in words, f"{label}: a re-shoot names the release (control)", words)
+            checks.ok("unlock" in words.lower() and "release" not in words.lower(), f"{label}: a re-shoot names the unlock", words)
             lower = words.lower()
             checks.equal(
-                "console" in lower and lower.find("console") < lower.find("release the claim"), lose,
+                "console" in lower and lower.find("console") < lower.find("unlock"), lose,
                 f"{label}: the refusal names the console, before the release, only where a send may be billed: {words}",
             )
 
@@ -11880,8 +12355,8 @@ def check_paid_claim_says_whether_a_release_buys_again(checks: Checks) -> None:
         words = _reshoot_refusal(int(unsure[-1]))
         lower = words.lower()
         checks.ok(
-            "console" in lower and lower.find("console") < lower.find("release"),
-            "and a re-shoot's refusal names the console before the release",
+            "console" in lower and lower.find("console") < lower.find("unlock"),
+            "and a re-shoot's refusal names the console before the unlock",
             words,
         )
 
