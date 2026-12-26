@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
@@ -769,6 +769,10 @@ class _SkuCardRow(NamedTuple):
     captured_at: Optional[str]
     state_at: Optional[str]
     run: Optional[str]
+    # The card's read and the act that bound its SKU, for the disputed-read hold on the worklist.
+    # None from `_rows_for`, whose callers count copies only.
+    read_name: Optional[str] = None
+    bound_by: Optional[str] = None
 
 
 def _cards_by_sku(inventory: master.Inventory) -> Dict[str, List[_SkuCardRow]]:
@@ -793,13 +797,13 @@ def _cards_by_sku(inventory: master.Inventory) -> Dict[str, List[_SkuCardRow]]:
     the returned dict's keys exactly the set of real, non-empty SKUs the store holds.
     """
     grouped: Dict[str, List[_SkuCardRow]] = {}
-    for key, (sku, state, box, index, captured_at, state_at, run) in inventory.cards.select(
-        ("sku", "state", "box", "idx", "captured_at", "state_at", "run")
+    for key, (sku, state, box, index, captured_at, state_at, run, read_name, bound_by) in inventory.cards.select(
+        ("sku", "state", "box", "idx", "captured_at", "state_at", "run", "read_name", "bound_by")
     ):
         if not sku:
             continue
         grouped.setdefault(str(sku), []).append(
-            _SkuCardRow(key, state, box, index, captured_at, state_at, run)
+            _SkuCardRow(key, state, box, index, captured_at, state_at, run, read_name, bound_by)
         )
     return grouped
 
@@ -2137,7 +2141,7 @@ def refuse_reallocated(payload: dict, inventory: master.Inventory, run: runs.Run
         f"if that is what you want joined; this run's directory is a record of the old "
         f"drawer and is left as it is.\n"
         f"Nothing was joined, nothing was written, and no queue was touched.",
-        f"Run {run.name} was over box {box}, which has been deleted or replaced since, "
+        f"A batch on this list was over box {box}, which has been deleted or replaced since, "
         f"so nothing was sent. Rebind it on Runs, or send without it.",
     )
 
@@ -2426,9 +2430,15 @@ def record_cards(run: runs.Run, keys: Sequence[str], inventory: master.Inventory
     run.manifest["cards"] = cards
 
 
+def card_names_said(names: Sequence[str]) -> str:
+    """One name per card in, each name out once, with its number of copies past one. Semicolons set the names apart,
+    since a card's name may hold a comma."""
+    return "; ".join(name if copies == 1 else f"{name}, {copies} copies" for name, copies in Counter(names).items())
+
+
 def gone_sentence(names: Sequence[str]) -> str:
     """The one sentence for cards a store-backed run held that the store no longer has."""
-    return (f"Not sent: {', '.join(names)}. "
+    return (f"Not sent: {card_names_said(names)}. "
             + ("It is" if len(names) == 1 else "They are") + " no longer in the store.")
 
 
@@ -2457,7 +2467,7 @@ def store_backed_payload(run: runs.Run, inventory: master.Inventory) -> Dict[str
     if gone and not held:
         raise runs.RunError(
             f"Run {run.name} held no card that is still in the store: "
-            f"{', '.join(g['name'] for g in gone)}. "
+            f"{card_names_said([g['name'] for g in gone])}. "
             "Nothing was sent."
         )
     held.sort(key=lambda c: (c.box, c.index))

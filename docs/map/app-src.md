@@ -52,8 +52,8 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D24`, `D58`, `D68`, `D41`, `D93`, `D119`, `D102`, `D300`, `D5`, `D6`, `D50`, `D67`, `D94`, `D95`, `D117`, `D313`
 - `app/src/HistoryFloat.css` — The card at `--bn-*` tokens only: fixed, fixed-height chart box, `560px` wide at `1440` and `384px` below.
   - Decisions: `D313`, `D278`, `D227`
-- `app/src/HistoryFloat.tsx` — The floating price-history card (spec pricing-suggest `9c`): opens above a row when a price field takes focus or its history door is pressed, draws `ProductHistory.tsx:ProductChart` with the owner's asking step line and the suggestion dot, holds its size while history loads, names the range it draws, says a failed read with a retry, takes focus only in door mode.
-  - Decisions: `D313`, `D278`, `D227`
+- `app/src/HistoryFloat.tsx` — The floating price-history card (spec pricing-suggest `9c`): opens above a row when a price field takes focus or its history door is pressed, draws `ProductHistory.tsx:ProductChart` with the owner's asking step line (naming the live price where it differs) and the suggestion dot, holds its size while history loads, names the range it draws, says a failed read with a retry, takes focus only in door mode.
+  - Decisions: `D313`, `D278`, `D227`, `D243`
 - `app/src/Home.css` — The home screen's look: the hero and its deck, the stage spine, the box and run cards.
   - Decisions: `D275`, `D313`, `D110`, `D50`, `D218`, `D117`, `D5`, `D32`, `D94`, `D121`
 - `app/src/Home.tsx` — The Home screen: the product drawn as a picture.
@@ -177,7 +177,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/SendCard.css` — The send card's own rows: the press and its two quiet doors on one line that wraps as a unit, the download door, and the card lists under a notice.
   - Decisions: `D277`, `D313`, `D117`, `D273`
 - `app/src/SendCard.tsx` — THE SEND CARD on Pricing's send bar: one press from priced to live (D273).
-  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`, `D100`
+  - Decisions: `D273`, `D196`, `D269`, `D313`, `D277`, `D86`, `D99`, `D105`, `D73`, `D221`, `D100`
 - `app/src/Shipping.css` — The lane table and its chips, at owner density.
   - Decisions: `D197`, `D218`, `D117`, `D61`, `D38`, `D50`, `D69`
 - `app/src/Shipping.tsx` — The shipping route: points the route at the orders hub on its ship stage.
@@ -237,6 +237,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/fonts/OFL-manrope.txt` — The SIL Open Font License text for the Manrope font.
 - `app/src/frozenRank.ts` — THE ORDER IS TAKEN ONCE AND HELD UNTIL SOMEBODY ASKS FOR A NEW ONE — the copies that have left since the ranking on screen was computed, as a set of store keys, plus the three predicates every ranking under a search asks of it (`ranksAsLive`, `ranksAsShown`, `stalenessSentence`).
   - Decisions: `D132`, `D28`, `D26`, `D31`, `D68`, `D97`, `D313`
+- `app/src/goneCards.ts` — The one sentence that names the cards a send left behind because the store no longer has them, for the send receipt.
 - `app/src/holds.ts` — The withhold vocabulary on this side of the wire — the three reasons, their human labels and their panel keys.
   - Decisions: `D86`, `D16`, `D22`, `D26`, `D37`
 - `app/src/keys.ts` — The one question every keyboard handler asks first: is the event target an editable field.
@@ -254,7 +255,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
 - `app/src/kit/data.specimens.tsx` — Every data primitive in every state a screen can put it in, on invented data.
   - Decisions: `D218`, `D5`
 - `app/src/kit/data.tsx` — THE KIT'S DATA PRIMITIVES, one drawing each for every screen.
-  - Decisions: `D221`, `D218`, `D212`, `D313`, `D271`, `D259`, `D50`, `D5`, `D132`
+  - Decisions: `D221`, `D218`, `D212`, `D313`, `D271`, `D259`, `D50`, `D5`, `D132`, `D123`
 - `app/src/kit/dataRules.ts` — The pure half of `data.tsx`: STATUS_TONES (amber is only 'needs the owner', blue only 'moving now') and `boxesMostRecentFirst` (this browser's hand, then the newest box by `bid`, then the number).
   - Decisions: `D259`, `D145`, `D132`, `D142`
 - `app/src/kit/dialog.css` — `Dialog`'s own inner rhythm — the sheet's width, the head padding, the lightbox's `44px` circular Close and its backdrop blur.

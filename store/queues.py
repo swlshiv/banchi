@@ -35,6 +35,11 @@ human reversing himself while the tap is still warm, which is a different caller
 two rules coexist because they are about different callers, and every refusal above is
 unchanged: `upsert` still will not re-queue a cleared entry, and `release` still will not drop
 one. See `Queue.reopen` for how narrow the door is, and D28 for why it exists at all.
+
+`withdraw` DROPS A CLOSED QUESTION WHOSE SUBJECT HAS CHANGED. A claim correction takes the card's
+product, so the answer was about the claim that he has just changed, and the next join must be
+able to ask again. A join drops one too, where it has a question to raise about a card with no
+product (`cli/cmd_join.py` `_ask_again`). A stand-down is not withdrawn (D37).
 """
 
 from __future__ import annotations
@@ -42,7 +47,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from decimal import Decimal
-from typing import Dict, List, Optional, Tuple, Set
+from typing import Callable, Dict, List, Optional, Tuple, Set
 
 from store import clock
 from store.master import departed_among
@@ -273,6 +278,19 @@ class Queue:
                 return True
         return False
 
+    def closed_reader(self) -> Callable[[str], bool]:
+        """`closed`, for a walk over many cards: both queues' closed positions are read once, at the first ask, so
+        the walk makes a statement per queue and never one per card."""
+        found: List[Set[str]] = []
+
+        def closed(position: str) -> bool:
+            if not found:
+                queues = [queue for queue in (self, self.peer) if queue is not None]
+                found.append({key for queue in queues for key, _ in queue.entries.select(("idx",), cleared_by_human=1)})
+            return position in found[0]
+
+        return closed
+
     def upsert(self, entry: QueueEntry) -> bool:
         """Add or refresh an entry. Returns True if this position is newly queued.
 
@@ -335,6 +353,15 @@ class Queue:
         self.entries[position] = entry
         return True
 
+    def withdraw(self, position: str) -> bool:
+        """Drop the closed question at this position, so a later join can ask again. False where
+        none is closed. The caller says that the card is not stood down."""
+        entry = self.entries.get(position)
+        if entry is None or not entry.cleared_by_human:
+            return False
+        del self.entries[position]
+        return True
+
     def release(self, positions) -> List[str]:
         """Drop entries that no longer belong here — a card that resolved on a later run.
 
@@ -383,24 +410,23 @@ def answered(review: Queue, parked: Queue, position: str) -> None:
             queue.entries[position] = entry
 
 
-def closing_event(events, key: str, names) -> Optional[dict]:
-    """The newest history line at `key` whose event is one of `names`, or None.
-
-    A `renumbered` LINE THIS POSITION SITS ABOVE IS A HARD STOP (D10, ruling 1): a mid-box delete
-    slides another card into every index above the deleted one, so an older line is about that
-    slot's previous card."""
+def slid_into(event, key: str) -> bool:
+    """Whether this line is a mid-box delete that slid another card into `key` (D10, ruling 1): an
+    older line at `key` is about that slot's previous card."""
+    if event.get("event") != RENUMBERED:
+        return False
     try:
-        at_box, at_index = (int(part) for part in str(key).split("/"))
+        box, index = (int(part) for part in str(key).split("/"))
     except (TypeError, ValueError):
-        at_box = at_index = None
+        return False
+    return event.get("box") == box and isinstance(event.get("from"), int) and index >= event["from"]
+
+
+def closing_event(events, key: str, names) -> Optional[dict]:
+    """The newest history line at `key` whose event is one of `names`, or None. A line older than
+    a mid-box delete that slid another card into `key` is not read (`slid_into`)."""
     for event in reversed(list(events)):
-        if (
-            at_box is not None
-            and event.get("event") == RENUMBERED
-            and event.get("box") == at_box
-            and isinstance(event.get("from"), int)
-            and at_index >= event["from"]
-        ):
+        if slid_into(event, key):
             return None
         if event.get("position") == key and event.get("event") in names:
             return event
@@ -469,18 +495,29 @@ def put_stand_down(review: Queue, parked: Queue, position: str, reason: str, nam
             queue.entries[position] = entry
 
 
-def stood_down(review: Queue, parked: Queue, stand_down_lines, events_at) -> Set[str]:
+def stood_down(
+    review: Queue, parked: Queue, stand_down_lines, events_at, among: Optional[Set[str]] = None
+) -> Set[str]:
     """The positions of the cards a person stood down and has not brought back (D37). No join
     binds one and no send carries one.
 
     `stand_down_lines()` is every `stood_down` history line and `events_at(key)` one position's
     lines. Both are read only for a closed entry that carries no mark: a stand-down written
-    before the entry held it."""
+    before the entry held it.
+
+    `among` asks about those positions alone, and reads their entries and no other: a polled list
+    must not load every closed entry."""
     down: Set[str] = set()
     unmarked: Set[str] = set()
     for queue in (review, parked):
-        for entry in queue.entries.where(cleared_by_human=1):
-            (down if entry.stood_down else unmarked).add(entry.position)
+        if among is None:
+            entries = queue.entries.where(cleared_by_human=1)
+        else:
+            queue.entries.load(among)
+            entries = [queue.entries.get(position) for position in among]
+        for entry in entries:
+            if entry is not None and entry.cleared_by_human:
+                (down if entry.stood_down else unmarked).add(entry.position)
     unmarked -= down
     if unmarked:
         unmarked &= {str(line.get("position")) for line in stand_down_lines()}

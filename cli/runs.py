@@ -267,8 +267,10 @@ ANSWERS_KEPT_DAYS = 29
 
 
 def answers_expired(manifest: Dict[str, Any]) -> bool:
-    """Counted from the latest batch. A run that recorded no batch time counts from when it was made."""
-    sent = clock.parse(manifest.get("sent_at") or manifest.get("created_at"))
+    """Counted from the latest batch. A run that recorded no batch time counts from when it was made, and
+    that day dates its first send alone: the time of a later send with no batch time is unknown."""
+    made = None if int(manifest.get("batches_before") or 0) else manifest.get("created_at")
+    sent = clock.parse(manifest.get("sent_at") or made)
     if sent is None:
         return False  # no time on record: unknown is not expired
     return datetime.now(timezone.utc) - sent > timedelta(days=ANSWERS_KEPT_DAYS)

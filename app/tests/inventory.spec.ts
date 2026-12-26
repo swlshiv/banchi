@@ -4,6 +4,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, stubSignIn, SIGN_IN_PRESS, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, type Control } from './shell'
+import { runRow } from './routeFixtures'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
 import { iconTip } from './iconTooltip'
@@ -781,6 +782,8 @@ const OWES_BOTH: readonly OwedOrder[] = [{ number: '90201', lines: [{ sku: '8937
 
 type OpenOptions = {
   route?: string
+  /** Refuses a run's pricing read with this status and code while it answers one. Null answers as usual. */
+  pricingRefusal?: () => { status: number; code: string } | null
   boxesDelayMs?: number
   /** Holds `GET /inventory/<box>` for this one box back `ms` before it answers. That read draws the walk's own rows (`getInventoryBox`
    *  in `BoxBrowse.tsx`), so a case that needs the walk still on its old rows while the search has already moved it sets it. */
@@ -1203,6 +1206,11 @@ async function open(
   await page.route(/\/pipeline\/runs\/[^/]+\/pricing$/, async (route) => {
     const name = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[3] ?? '')
     const answer = name === PRICED_RUN ? priced : options.otherRuns?.[name]
+    const refusal = options.pricingRefusal?.() ?? null
+    if (refusal !== null) {
+      await route.fulfill({ status: refusal.status, contentType: 'application/json', body: JSON.stringify({ error: { code: refusal.code, message: 'Refused by the test.' } }) })
+      return
+    }
     if (answer === undefined) {
       await route.fulfill({
         status: 409,
@@ -4443,6 +4451,68 @@ test('the box claim sends only the switched-on fields, over only the cards picke
      ABSENT rather than null — absent leaves a claim alone and null clears it. */
   expect(put?.body).toEqual({ set_hint: 'SV09', indices: [1, 2], cid: [NO_CID, NO_CID] })
 })
+
+/* A run of the answer to a claim correction: its name, when it was made and the cards that wait in it. */
+const waitingRun = (run: string, at: string, cards: number) => ({ run, created_at: `${run.slice(0, 10)}T${at}:00-05:00`, cards })
+
+/* A claim a join reads takes the listing off a card, so the receipt says how many wait and has one press to them.
+ * It does not name or count several runs: the runs list marks each one that waits and shows them
+ * first. The list's address is matched by a pattern, because typed as a string it reads as a roster of screens. */
+const RUNS_LIST = /^#\/runs$/
+for (const at of [
+  {
+    name: 'one run',
+    runs: [waitingRun('2026-09-12-box2-01', '09:05', 2)],
+    says: 'Open their run on Runs and press Join Again under Match.',
+    press: 'Open Run of Sep 12',
+    href: '#/runs?run=2026-09-12-box2-01&step=join',
+  },
+  {
+    /* Made at 6:16 PM Central on Dec 14: the name holds the next day. */
+    name: 'one run made in the Central evening',
+    runs: [{ run: '2026-12-15-box2-01', created_at: '2026-12-15T00:16:00+00:00', cards: 2 }],
+    says: 'Open their run on Runs and press Join Again under Match.',
+    press: 'Open Run of Dec 14',
+    href: '#/runs?run=2026-12-15-box2-01&step=join',
+  },
+  {
+    name: 'three runs, two of one day',
+    runs: [waitingRun('2026-09-13-box2-01', '10:00', 1), waitingRun('2026-09-12-box2-02', '15:30', 2), waitingRun('2026-09-12-box2-01', '09:05', 1)],
+    says: 'Open Runs shows the waiting runs at the top. Press Join Again under Match in each.',
+    press: 'Open Runs',
+    href: RUNS_LIST,
+  },
+  {
+    name: 'five runs',
+    runs: [15, 14, 13, 12, 11].map((day) => waitingRun(`2026-09-${day}-box2-01`, '09:05', 1)),
+    says: 'Open Runs shows the waiting runs at the top. Press Join Again under Match in each.',
+    press: 'Open Runs',
+    href: RUNS_LIST,
+  },
+]) {
+  test(`a box claim that leaves cards waiting for Join Again says so on its receipt, with one press, over ${at.name}`, async ({ page }) => {
+    await open(page)
+    const waits = at.runs.reduce((sum, row) => sum + row.cards, 0)
+    await page.route(/\/inventory\/\d+$/, async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      const body = { box: 2, eligible: 5, applied: 5, unchanged: 0, skipped_terminal: 0, skipped: [], sidecars_rewritten: 5, join_again: waits, join_again_runs: at.runs }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    })
+    await openBoxOps(page)
+    await page.getByRole('button', { name: /^Claims/ }).click()
+    await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
+    await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
+    await page.getByRole('button', { name: /^Apply to/ }).click()
+    const receipt = page.locator('.boxops-receipt')
+    await expect(receipt).toContainText('5 cards changed')
+    await expect.soft(receipt, 'the receipt does not say that cards wait for a join').toContainText(`${waits} cards wait for Join Again.`)
+    await expect.soft(receipt, 'the receipt does not say where they are matched').toContainText(at.says)
+    const press = receipt.getByRole('link')
+    await expect(press, 'the receipt does not have one press').toHaveCount(1)
+    await expect(press).toHaveText(at.press)
+    await expect(press).toHaveAttribute('href', at.href)
+  })
+}
 
 /* The sentence the server gives when a ticked place holds another card (`server/capture_server.py`'s `_aim_refusal`, with a sample place). */
 const CLAIM_CHANGED_SENTENCE =
@@ -9260,6 +9330,8 @@ test('a photo the store has lost gets a sentence, never a card-shaped hole', asy
   const panel = page.locator('.browse-absent')
   await expect(panel).toBeVisible()
   await expect(page.locator('.browse-photo')).toHaveCount(0)
+  await expect(panel, 'the panel does not say the photo did not load').toContainText(/did not load/i)
+  await expect(panel, 'a photo that did not load is called missing').not.toContainText(/missing/i)
 
   /* The sentence gets a measure to be read at, and no card-shaped box is reserved anywhere for a
      photograph that is not coming. A card box would be 1.4x taller than it is wide (63:88); this
@@ -10063,7 +10135,8 @@ test('a card with a SKU and no run draws the store\'s held market price in the b
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }),
+      /* The archive is newer here, so the server answers its figure and states the saved reading beside it. */
+      body: JSON.stringify({ prices: { '8937370': { market: '9.99', at: 1, source: 'archive', reading: '7.31' } } }),
     }),
   )
   await open(page, BOXES, { cards: noRun, search: (query) => searchAnswer(query, noRun) })
@@ -10071,6 +10144,138 @@ test('a card with a SKU and no run draws the store\'s held market price in the b
   await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
   await expect(bandMarket(page)).toHaveText('$7.31')
 })
+
+const marketFigure = (page: Page) => page.locator('.browse-hero-fig', { hasText: 'Market' })
+
+/* Where the ink of an element's words starts. */
+const inkLeft = (part: Locator) =>
+  part.evaluate((el) => {
+    const words = document.createRange()
+    words.selectNodeContents(el)
+    return words.getBoundingClientRect().left
+  })
+
+for (const screen of [
+  { width: 1440, touch: false },
+  { width: 820, touch: true },
+]) {
+  test.describe(`at ${screen.width} wide${screen.touch ? ' with a touch pointer' : ''}`, () => {
+    test.use({ hasTouch: screen.touch })
+
+    for (const c of [
+      { whose: 'a card with no run', cards: { ...JOINED, '2/1': { ...JOINED['2/1']!, run: null } }, price: '$7.31' },
+      { whose: "a card on a run", cards: JOINED, price: '$3.47' },
+    ]) {
+      test(`a failed price read for ${c.whose} says Could not be read in the band's Market figure, and Try Again draws the price`, async ({ page }) => {
+        await setViewport(page, { width: screen.width, height: 900 })
+        let failing = true
+        const refusal = { status: 503, code: 'store_unreadable' }
+        await page.route(/\/pipeline\/price-now\?/, (route) =>
+          failing
+            ? route.fulfill({ status: refusal.status, contentType: 'application/json', body: JSON.stringify({ error: { code: refusal.code, message: 'Refused by the test.' } }) })
+            : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }) }),
+        )
+        await open(page, BOXES, { cards: c.cards, search: (query) => searchAnswer(query, c.cards) }, () => ({ ...PRICING, held_market_readings: LATEST }), undefined, {
+          pricingRefusal: () => (failing ? refusal : null),
+        })
+        await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
+        expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches), 'the pointer is not the one this case names').toBe(screen.touch)
+        const figure = marketFigure(page)
+        await expect(figure, 'a failed price read draws no words').toContainText('Could not be read')
+        await expect(figure, 'a failed price read still draws the dash of no price').not.toContainText('\u2014')
+        const again = figure.getByRole('button', { name: 'Try Again' })
+        await expect(again).toBeVisible()
+        await settleMotion(page)
+        await settleFonts(page)
+        /* The words, the press and the label start on one line down the left. */
+        const left = await inkLeft(figure.locator('.bn-label'))
+        expect.soft(Math.abs((await inkLeft(figure.locator('.bn-unread-words'))) - left), 'the words do not start under the label').toBeLessThanOrEqual(1)
+        expect.soft(Math.abs((await inkLeft(again)) - left), 'Try Again does not start under the label').toBeLessThanOrEqual(1)
+        const band = page.locator('.browse-hero-lead')
+        const failedHeight = (await band.boundingBox())!.height
+        const failedWidth = (await figure.boundingBox())!.width
+        /* A card on a run: the Details row draws that run's read too, so it says what the band says. */
+        const details = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
+        const onRun = c.cards === JOINED
+        let runReads = 0
+        page.on('request', (request) => {
+          if (/\/pipeline\/runs\/[^/]+\/pricing$/.test(request.url())) runReads += 1
+        })
+        if (onRun) {
+          await expect(details, 'the Details row does not say the read failed').toContainText('could not be read')
+          /* A second failure leaves both saying so. */
+          await Promise.all([page.waitForResponse(/\/pipeline\/runs\/[^/]+\/pricing$/), again.click()])
+          await expect(again).toBeEnabled()
+          await expect(figure, 'a second failure is not said in the band').toContainText('Could not be read')
+          await expect(details, 'a second failure is not said in the Details row').toContainText('could not be read')
+          expect(runReads, 'one press did not send one read of the run').toBe(1)
+          runReads = 0
+        }
+        failing = false
+        await again.click()
+        await expect(bandMarket(page), 'Try Again did not read the price again').toHaveText(c.price)
+        await expect(again).toHaveCount(0)
+        if (onRun) {
+          await expect(details.locator('.bn-tnum'), 'the Details row still says the old failure after Try Again').toHaveText('$5.47')
+          await afterPaint(page)
+          expect(runReads, 'one press did not send one read of the run').toBe(1)
+        }
+        expect.soft(Math.abs((await band.boundingBox())!.height - failedHeight), 'the failed read changes the height of the band').toBeLessThanOrEqual(1)
+        expect(Math.abs((await figure.boundingBox())!.width - failedWidth), 'the failed read changes the width of the Market box').toBeLessThanOrEqual(1)
+      })
+    }
+  })
+}
+
+test('a run left while its price read is tried again draws the price when he comes back', async ({ page }) => {
+  let failing = true
+  await open(
+    page,
+    BOXES,
+    { cards: TWO_RUNS, search: (query) => searchAnswer(query, TWO_RUNS) },
+    () => ({ ...PRICING, held_market_readings: LATEST }),
+    undefined,
+    { otherRuns: { [OTHER_RUN]: () => ({ ...OTHER_PRICING, held_market_readings: LATEST }) }, pricingRefusal: () => (failing ? { status: 503, code: 'store_unreadable' } : null) },
+  )
+  const details = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
+  const shownRun = page.locator('.browse-fact', { hasText: /^Run/ }).locator('dd')
+  await expandAll(page)
+  await expect(details, 'the first read did not fail').toContainText('could not be read')
+  /* The retried read stays out until he has left the run. */
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/pipeline\/runs\/[^/]+\/pricing$/, async (route) => {
+    if (route.request().url().includes(PRICED_RUN)) await held
+    await route.fallback()
+  })
+  failing = false
+  const asked = page.waitForRequest((request) => request.url().includes(`${PRICED_RUN}/pricing`))
+  await marketFigure(page).getByRole('button', { name: 'Try Again' }).click()
+  await asked
+  await page.locator('.browse-row').nth(2).click()
+  await expect(shownRun).toContainText(OTHER_RUN)
+  const answered = page.waitForResponse((response) => response.url().includes(`${PRICED_RUN}/pricing`))
+  release()
+  await answered
+  await page.locator('.browse-row').nth(0).click()
+  await expect(shownRun).toContainText(PRICED_RUN)
+  await expect(details.locator('.bn-tnum'), 'the Details row still says the old failure on his return').toHaveText('$5.47')
+  await expect(bandMarket(page)).toHaveText('$3.47')
+})
+
+for (const code of ['pricing_not_written', 'demo_not_recorded']) {
+  test(`a price read refused as ${code} is an answer, so the band's Market figure is the dash with no Try Again`, async ({ page }) => {
+    const answered = page.waitForResponse(/\/pipeline\/runs\/[^/]+\/pricing$/)
+    await open(page, BOXES, PRICED_STORE, undefined, undefined, { pricingRefusal: () => ({ status: 409, code }) })
+    await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
+    await answered
+    await settleMotion(page)
+    await afterPaint(page)
+    const figure = marketFigure(page)
+    await expect(figure.locator('.browse-hero-fig-value'), 'an answer with no price is drawn as something other than the dash').toHaveText('\u2014')
+    await expect(figure.getByRole('button'), 'an answer is offered again as a failed read').toHaveCount(0)
+  })
+}
 
 test('walking a box of cards with no run asks for their store prices once, and draws each', async ({ page }) => {
   const prices: Record<string, string> = { '8937370': '7.31', '8937373': '2.25', '8937374': '3.50' }
@@ -13290,13 +13495,13 @@ test('a sold card loses its review badge and its pane question without a reload'
 /* A REFUSED MOVE IS ANSWERED WHERE IT WAS PRESSED. The messages are `do_move_card`'s own refusals (`_aim_refusal`, `_move_one`,
    `_refuse_being_read`, `_refuse_unmoved_photos`, and the demo's `demo_read_only`). A sold or a retired card closes the dialog: its case stands with
    the Undo of a move. A final one is refused on every further press, so Move goes off. A
-   paid run's hold ends by itself or, once its read has stopped, by a release on Runs, and one sentence is true of both. */
+   paid run's hold ends by itself or, once its read has stopped, by an unlock on Runs, and one sentence is true of both. */
 const PLACE = 'ME01 commons, Section 1, Card 1'
 for (const [code, status, message, said, final] of [
   ['card_changed', 409, `${PLACE} holds a different card than the one on your screen. Nothing was changed. Reload the page and pick the card again.`, /different card/i, true],
   ['card_moved', 409, `${PLACE} was already moved to 7/41. Use the card at 7/41 instead.`, /moved/i, true],
   ['card_not_found', 404, 'No card at that place in ME01 commons. Nothing was changed. Reload the page and pick the card again.', /no card|not found|gone/i, true],
-  ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, release the claim on Runs, then move it. Nothing was moved.`, /^A paid run holds this card\. Press Move once it ends or you release it on Runs\.$/, false],
+  ['card_being_read', 409, `${PLACE} is held by a paid run (2026-08-29-box2-01) whose read stopped before it finished. To go on, unlock it on Runs, then move it. Nothing was moved.`, /^A paid run (holds|locks) this card\. Press Move once it ends or you unlock it on Runs\.$/, false],
   ['photos_not_moved', 409, 'Some photographs are still filed by box and card number, so removing or moving a card would give cards the wrong photograph. Run ./banchi cards photos --write in Terminal, in the app\'s folder, and follow what it says, then try again. Nothing was changed.', /^No card can move until the photos are moved once on the Mac\. .*Run it in Terminal on the Mac, then press Cancel and try again\.$/, true],
   ['demo_read_only', 409, 'Not in this demo.', /^Not in this demo\.$/, true],
   /* The server's own answer says to try again, so a second press can work. */
@@ -13645,6 +13850,19 @@ for (const panel of ['Move', 'Retire'] as const) {
       })
       expect.soft(foot.line, 'the foot has no line between it and the scrolling body').toBe('1px')
       expect.soft(foot.overPresses, 'the foot’s line made the foot taller').toBe(foot.token)
+      /* The same line under the head, so words scrolled out of the body do not read as printed over the title. Its pixel
+         comes out of the body's top padding, so the body's first line stands where it did. */
+      const head = await dialog.evaluate((el) => {
+        const under = getComputedStyle(el.querySelector('.inv-dialog-head')!)
+        const body = getComputedStyle(el.querySelector('.inv-dialog-body')!)
+        return {
+          line: under.borderBottomWidth,
+          overBody: parseFloat(under.borderBottomWidth) + parseFloat(body.paddingTop),
+          token: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bn-4')),
+        }
+      })
+      expect.soft(head.line, 'the head has no line between it and the scrolling body').toBe('1px')
+      expect.soft(head.overBody, 'the head’s line moved what the body holds').toBe(head.token)
       await everyStackHidesNothingItNeedNot(page, dialog)
     })
   }
@@ -13729,8 +13947,13 @@ for (const [panel, width, height, refusals] of [
 for (const [press, raise, target] of [
   ['Undo', (page: Page) => raiseReceipt(page), '.bn-toasts .bn-toast-receipt button.bn-toast-action'],
   ['Dismiss', (page: Page) => raiseRefusal(page), '.bn-toasts .bn-toast-close'],
+  ['timeout', (page: Page) => raiseReceipt(page, 5_000), '.bn-toasts .bn-toast-receipt button.bn-toast-action'],
 ] as const) {
-  test(`a second press where the last toast’s ${press} stood does not reach a Retire reason under it`, async ({ page }) => {
+  const title =
+    press === 'timeout'
+      ? 'a press where a toast has just timed out by itself reaches the Retire reason under it'
+      : `a second press where the last toast’s ${press} stood does not reach a Retire reason under it`
+  test(title, async ({ page }) => {
     await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
     await setViewport(page, { width: 820, height: 640 })
     const dialog = await openCopyDialog(page, 'Retire', 9)
@@ -13769,6 +13992,17 @@ for (const [press, raise, target] of [
       { x, y },
     )
     expect(under, `no Retire reason could be put under the ${press} press, so nothing is tested`).toBe(true)
+    /* Nobody pressed a toast that timed out, so no second press of the same hand is coming. */
+    if (press === 'timeout') {
+      /* In two steps, so the stack draws the toast leaving before its box goes. */
+      await page.clock.runFor(5_050)
+      await expect(page.locator('.bn-toasts .bn-toast[data-leaving]'), 'the toast has not timed out').toHaveCount(1)
+      await page.clock.runFor(250)
+      await expect(page.locator('.bn-toasts .bn-toast'), 'the toast has not timed out').toHaveCount(0)
+      await page.mouse.click(x, y)
+      expect(await reached(), 'the press was lost where the timed-out toast had stood').toBe(1)
+      return
+    }
     await page.mouse.click(x, y)
     await page.clock.runFor(300)
     await expect(page.locator('.bn-toasts .bn-toast'), 'the pressed toast has not left').toHaveCount(0)
@@ -13817,6 +14051,45 @@ test('a receipt that expired over the Retire dialog keeps its row as the dialog 
   await raiseRefusal(page)
   await expect(page.locator('.bn-toasts .bn-toast'), 'a blank box still stands in the stack').toHaveCount(3)
 })
+
+/* The answer to an Undo takes the row its receipt left. Dropping that row from under the refusals would move each of them
+ * down, and put the answer in front of them. A receipt pressed in the one cell takes its answer in the cell: an answer
+ * that stands apart from it would push the cell, and each refusal in it, up. */
+for (const order of [
+  { layout: 'apart', title: '', size: { width: 820, height: 1180 } },
+  { layout: 'cell', title: ', also from the one cell', size: { width: 820, height: 820 } },
+] as const) {
+  test(`the toast that answers an Undo over the Retire dialog moves no standing refusal and covers none${order.title}`, async ({ page }) => {
+    await setViewport(page, order.size)
+    await openCopyDialog(page, 'Retire', 9)
+    await settleAnimations(page)
+    const receipt = page.locator('.bn-toasts .bn-toast-receipt')
+    const raise = () => raiseReceipt(page, 600_000, 'Sale undone')
+    if (order.layout === 'apart') await raise()
+    for (let n = 0; n < 3; n += 1) await raiseRefusal(page)
+    if (order.layout === 'cell') await raise()
+    if (order.layout === 'apart') {
+      await expect(receipt, 'the receipt does not stand apart, so no row can be lost').toHaveAttribute('data-apart')
+    } else {
+      await expect(page.locator('.bn-toasts[data-cell]'), 'the stack is not one cell, so no press is made in one').toHaveCount(1)
+      await expect(receipt, 'the receipt stands apart, not in the cell').not.toHaveAttribute('data-apart')
+    }
+    const refusals = page.locator('.bn-toasts .bn-toast-refusal')
+    const standing: Control[] = [0, 1, 2].map((at): Control => [`refusal ${at + 1}`, refusals.nth(at)])
+    const before = await placesOf(standing)
+    await receipt.locator('button.bn-toast-action').click()
+    const answer = page.locator('.bn-toasts .bn-toast-ok', { hasText: 'Sale undone' })
+    await expect(answer).toBeVisible()
+    await settleAnimations(page)
+    await afterPaint(page)
+    expect.soft(await placesOf(standing), 'a refusal moved when the Undo was answered').toEqual(before)
+    /* In the cell the answer is in front, as the receipt was. */
+    if (order.layout === 'cell') return
+    const [said, held] = [(await answer.boundingBox())!, (await refusals.last().boundingBox())!]
+    const overlap = said.y < held.y + held.height && said.y + said.height > held.y && said.x < held.x + held.width && said.x + said.width > held.x
+    expect.soft(overlap, 'the answer to the Undo stands on the newest refusal').toBe(false)
+  })
+}
 
 test('the stack goes back to the free corner when the window grows, and a dismissed toast leaves the next in its place', async ({ page }) => {
   await setViewport(page, { width: 1180, height: 820 })
@@ -14068,6 +14341,49 @@ test('the claims receipt names the card and its place, in the editor’s own wor
   await expect(said, 'the receipt does not name the place').toContainText('Card 1')
   await expect(said, 'the receipt shows the store key').not.toContainText(/\b2\/1\b/)
   await expect(said, 'the receipt shows a field’s internal name').not.toContainText(/setHint|rarityClaim/)
+})
+
+/* The app leads `#/runs?run=` to Review with the Runs sheet open. The address he ends at opens that run on its
+ * Match step, so Join Again is on screen with no further press. */
+test('the claims receipt of a card that waits for Join Again has a press that opens its run', async ({ page }) => {
+  await open(page)
+  const run = '2026-09-12-box2-01'
+  const waiting = waitingRun(run, '09:05', 1)
+  await page.route(/\/inventory\/2\/1$/, (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 2, index: 1, key: '2/1', join_again: 1, join_again_runs: [waiting] }) })
+      : route.fallback(),
+  )
+  /* The other reads of Review and the runs sheet are not this case's subject: they are refused, so none reaches a
+     server. The run's two reads are registered after, so they win. */
+  await page.route(/\/pipeline\//, (route) =>
+    route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }),
+  )
+  /* Matched and waiting for its price, so the run's own step is not Match. */
+  const row = runRow({ run, created_at: waiting.created_at, box: 2, box_name: 'Receipt Run', scope: { box: 2, whole_box: true, cards: null }, phase: 'emit', joined: true, counts: { cards_in: 1, skus: 1 } })
+  await page.route(/\/pipeline\/runs$/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ runs: [row] }) }))
+  await page.route(new RegExp(`/pipeline/runs/${run}$`), (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...row, console: '', files: [], manifest: {} }) }),
+  )
+  /* Review asks for the listings of its queued card as it opens. The answer offers none. */
+  await page.route(/\/review\/2\/1\/catalog/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ box: 2, index: 1, game: 'pokemon', query: '', searched: false, rows: [], found: 0, truncated: false }) }),
+  )
+  await openCorrectClaims(page)
+  await page.locator('.boxops-claim-row', { hasText: 'Set Hint' }).getByRole('switch').check()
+  await page.getByRole('textbox', { name: 'Set Hint' }).fill('ME02')
+  await page.getByRole('button', { name: /^Apply/ }).click()
+
+  const said = page.locator('.bn-toast', { hasText: 'Claims written' })
+  await expect(said).toContainText('1 card waits for Join Again')
+  const press = said.getByRole('button', { name: /^Open Run/ })
+  await expect(press, 'the press does not name the run’s day').toHaveText('Open Run of Sep 12')
+  await press.click()
+  await expect(page, 'the press did not end at Review with the run and its Match step').toHaveURL(new RegExp(`#/review\\?run=${run}&step=join$`))
+  const sheet = page.locator('.review-runs-sheet')
+  await expect(sheet.locator('.runs-detail-h'), 'the Runs sheet does not show that run').toContainText('Receipt Run')
+  await expect(sheet.locator('.runs-step', { hasText: 'Match' }).locator('.runs-step-head'), 'the Match step is shut').toHaveAttribute('aria-expanded', 'true')
+  await expect(sheet.getByRole('button', { name: 'Join Again', exact: true }), 'Join Again is not on screen').toBeInViewport()
 })
 
 const pickPhoto = (page: Page) =>

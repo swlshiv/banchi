@@ -51,6 +51,7 @@ from harness.tests.t7.common import (
     DUNSPARCE_SKU,
     FIXTURE_EXPORT,
     QuietHandler,
+    REPO_ROOT,
     RIFTBOUND_EXPORT,
     SEAM_SKUS,
     _live_export_bytes,
@@ -2130,6 +2131,7 @@ def check_send_hold_takes_off(checks: Checks) -> None:
         run_dir = _settled_live(checks, portal)
         capture_server.do_retire(3, 3, {"cid": cid_at(3, 3), "reason": "master_set"})
         hold(ARTICUNO_SKU, "keeping")
+        second, _ = seam_run(checks, [(9, 1, "Dunsparce", "120", "normal")])
         files.prices_path().write_bytes(b"{")
         portal["rows"].clear()
         def answered(route):
@@ -2139,12 +2141,23 @@ def check_send_hold_takes_off(checks: Checks) -> None:
             except ValueError as raised:
                 return (type(raised).__name__, str(raised))
 
-        for label, names in (("a send", [run_dir.name]), ("a press with no run", [])):
-            code, said = answered(lambda names=names: send_routes.do_send({"runs": names, "confirm": True}))
+        for label, names in (
+            ("a send", [run_dir.name]),
+            ("a send of two runs", [run_dir.name, second.directory.name]),
+            ("a press with no run", []),
+        ):
+            try:
+                send_routes.do_send({"runs": names, "confirm": True})
+                code, said, behind = "answered", "", ""
+            except pipeline_routes.PipelineRefusal as caught:
+                code, said, behind = caught.code, str(caught), str((caught.data or {}).get("detail"))
+            except ValueError as raised:
+                code, said, behind = type(raised).__name__, str(raised), ""
             checks.equal(
-                (code, "prices.json" in said, portal["rows"]),
-                ("write_refused", True, []),
-                f"A DAMAGED PRICES FILE, {label}: refused by name. Said: {said}",
+                (code, "prices.json" in behind, "prices.json" in said, "then try again" in said, portal["rows"]),
+                ("not_sendable", True, False, True, []),
+                f"A DAMAGED PRICES FILE, {label}: the next step is said, and the file is named behind the fold alone. "
+                f"Said: {said}",
             )
         read = {}
         code, said = answered(lambda: read.update(send_routes.do_owed_take_offs()))
@@ -2187,6 +2200,38 @@ def check_send_hold_takes_off(checks: Checks) -> None:
                 f"{label}: A TAKE-OFF THE LIVE READ FINDS NOTHING FOR IS REFUSED AS NOTHING TO TAKE OFF. Said: {said}",
             )
             checks.ok("there is nothing to take off" in said, f"{label}: and the sentence says so. Said: {said}")
+
+    # ------------------------------------------------ kept-off cards whose live rows have no file
+    for label, skus, words in (
+        ("two kept-off cards", (ARTICUNO_SKU, DUNSPARCE_SKU),
+         ("2 cards you keep off TCGplayer", "Articuno", "Dunsparce", "Take their copies off at TCGplayer")),
+        ("one kept-off card", (ARTICUNO_SKU,),
+         ("Articuno", "which you keep off TCGplayer", "Take its copies off at TCGplayer")),
+    ):
+        with _case(checks, f"{label} with other columns"), send_portal() as portal, synced_home():
+            _settled_live(checks, portal)
+            source = tcgcsv.read_export(FIXTURE_EXPORT)
+            header = [column for column in source.header if column != "Photo URL"] + ["Extra Note"]
+            live_rows = [
+                {column: dict(source.by_sku()[sku], **{tcgcsv.LIVE_QUANTITY_COLUMN: "2"}).get(column, "") for column in header}
+                for sku in skus
+            ]
+            path = Path(tempfile.mkdtemp()) / "live.csv"
+            tcgcsv.write_csv(path, header, live_rows)
+            portal["live"] = path.read_bytes()
+            with Store().write() as writable:
+                _seed_sku_table(writable, [{"sku": DUNSPARCE_SKU, "name": "Dunsparce"}])
+                writable.inventory.listing(DUNSPARCE_SKU).live = 2
+            for sku in skus:
+                hold(sku, "keeping")
+            portal["rows"].clear()
+            _code, said = _refusal_text_route(lambda: send_routes.do_send({"runs": [], "confirm": True})) or (None, "")
+            checks.equal(
+                [part for part in words if part not in said],
+                [],
+                f"{label}: ONE PRESS NAMES EVERY CARD IT CANNOT TAKE OFF, as kept off TCGplayer. Said: {said}",
+            )
+            checks.equal(portal["rows"], [], f"{label}: and nothing is sent: a card left behind would stay for sale")
 
     # ------------------------------------------------ a held card of a line Banchi files no list for
     with _case(checks, "a held card of an unfiled line"), send_portal() as portal, synced_home():
@@ -9100,6 +9145,27 @@ def check_send_store_backed_follows_cards(checks: Checks) -> None:
         checks.ok("cards" not in runs.open_run(run.directory).manifest, "(e) and writes no `cards` map back into the manifest")
 
 
+def _screen_not_sent(esbuild: Path, lists: List[List[str]]) -> List[str]:
+    """The sentence the receipt draws for each list of gone cards, off `goneSentence` in `app/src/goneCards.ts`."""
+    source = REPO_ROOT / "app" / "src" / "goneCards.ts"
+    with tempfile.TemporaryDirectory() as tmp:
+        bundle = Path(tmp) / "gone-cards.cjs"
+        subprocess.run(
+            [str(esbuild), str(source), "--bundle", "--format=cjs", "--platform=node", "--log-level=error",
+             f"--outfile={bundle}"],
+            check=True,
+        )
+        script = (
+            f"const s = require({json.dumps(str(bundle))});"
+            f"const lists = {json.dumps(lists)};"
+            "process.stdout.write(JSON.stringify(lists.map((gone) => s.goneSentence(gone))));"
+        )
+        done = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            raise RuntimeError(f"node could not read the receipt: {done.stderr.strip()[:900]}")
+        return json.loads(done.stdout)
+
+
 def check_send_skips_gone_card(checks: Checks) -> None:
     """SEND THE REST over the wire (owner's ruling on #751). A sweep run holds a card since
     removed: POST /pipeline/send answers 200, TCGplayer receives the card still in the store,
@@ -9166,6 +9232,50 @@ def check_send_skips_gone_card(checks: Checks) -> None:
         f'...\n{merge.ONLY_UNPRICED}\n{json.dumps({"send_gone": {"names": ["Articuno"]}})}\n', [], "sent"
     )
     checks.ok("Articuno" in str(answer), f"the route's nothing-to-send refusal names the gone card: {str(answer)!r}")
+
+    # EACH NAME ONCE, with its copies past one, set apart by semicolons: a name may hold a comma.
+    names = ["Neeko, Bleeding In", "Spinning Axe", "Spinning Axe"]
+    several = "Not sent: Neeko, Bleeding In; Spinning Axe, 2 copies. They are no longer in the store."
+    alone = "Not sent: Neeko, Bleeding In. It is no longer in the store."
+    checks.equal(resolve.gone_sentence(names), several, "gone cards: each name once, a repeated name with its copies")
+    checks.equal(resolve.gone_sentence(names[:1]), alone, "one gone card alone: 'It is'")
+    # THE RECEIPT SAYS THE SAME SENTENCE, which the screen words by itself.
+    lists = [names, names[:1]]
+    esbuild = REPO_ROOT / "app" / "node_modules" / ".bin" / "esbuild"
+    if not esbuild.exists() or shutil.which("node") is None:
+        checks.skip("t7-gone-sentence-no-node-modules", "app/node_modules missing, run make worktree-setup")
+    else:
+        checks.equal(
+            _screen_not_sent(esbuild, lists), [resolve.gone_sentence(said) for said in lists],
+            "the receipt's sentence for gone cards is the one the pipeline says",
+        )
+    gone_line = json.dumps({"send_gone": {"names": names, "cids": ["a", "b", "c"]}})
+    # A REFUSAL THAT STANDS IN THE OPEN says its own cause and step; the gone cards go behind the fold, on their own line.
+    for label, detail, folded in (
+        ("with its own detail", "Run 2026-09-01-box3", f"Run 2026-09-01-box3\n{several}"),
+        ("with no detail of its own", None, several),
+    ):
+        said = {"sentence": "One send takes one floor, so nothing was sent.", **({"detail": detail} if detail else {})}
+        answer = send_routes._empty_send_refusal(f'{json.dumps({"send_refused": said})}\n{gone_line}\n', [], "sent")
+        checks.equal(
+            (answer.code, str(answer), (answer.data or {}).get("detail")),
+            ("not_sendable", said["sentence"], folded),
+            f"a refusal beside gone cards, {label}: the open words are its own, the gone cards are in the fold",
+        )
+
+    # A RUN WHOSE EVERY CARD IS GONE, two of them with one name.
+    with send_portal(), synced_home() as home:
+        run = _store_backed_run(checks, home, [(6, 1, "Articuno", "161", None), (6, 2, "Articuno", "161", None)])
+        for index in (2, 1):
+            card = Store().read().inventory.cards[master.position_key(6, index)]
+            capture_server.do_remove_card(6, index, {"cid": card.cid})
+        try:
+            resolve.store_backed_payload(run, Store().read().inventory)
+            refusal = ""
+        except runs.RunError as caught:
+            refusal = str(caught)
+        checks.ok("in the store: Articuno, 2 copies. Nothing was sent." in refusal,
+                  f"a run whose every card is gone names a repeated card once, with its copies: {refusal!r}")
 
     def gone_of(specs_per_run, removals):
         """POST one merged send over `runs_over` runs; return the summary's `gone`."""
@@ -9710,6 +9820,9 @@ def check_send_review_r8(checks: Checks) -> None:
             for n in ((getattr(refused, "data", None) or {}).get("refused") or [])
         ]
 
+    def opened(refused):
+        return str((getattr(refused, "data", None) or {}).get("sentence"))
+
     def two_live(portal, run_dir, price):
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0})
         send_routes.do_send(
@@ -9733,6 +9846,11 @@ def check_send_review_r8(checks: Checks) -> None:
             "R7-1: A NAMED MOVE THAT WOULD TAKE TWO LIVE COPIES UNDER THE FLOOR IS REFUSED "
             "`below_floor`, as data",
         )
+        checks.equal(
+            [part in opened(refused) for part in ("Articuno", "is under your floor of", "Then try again.")],
+            [True, True, True],
+            f"R7-1: the card, the cause and the next step are in the open. Said: {opened(refused)}",
+        )
         checks.equal(portal["rows"], [], "R7-1: and TCGplayer receives no row")
 
     # ------------- R7-3: the button's count of live copies must be TCGplayer's
@@ -9749,6 +9867,11 @@ def check_send_review_r8(checks: Checks) -> None:
             ("price_refused", [(ARTICUNO_SKU, "move_count", "22.03", "19.99", 2)]),
             "R7-3: A MOVE NAMED AT ONE LIVE COPY WHERE TCGPLAYER HOLDS TWO IS REFUSED, with "
             "TCGplayer's count as data",
+        )
+        checks.equal(
+            [part in opened(refused) for part in ("Articuno", "another number of live copies", "Then try again.")],
+            [True, True, True],
+            f"R7-3: the card, the cause and the next step are in the open. Said: {opened(refused)}",
         )
         sent = send_routes.do_send(
             {"runs": [run_dir.name], "quantities": {DUNSPARCE_SKU: 0}, "confirm": True,
@@ -9773,6 +9896,11 @@ def check_send_review_r8(checks: Checks) -> None:
             ("price_refused", [(ARTICUNO_SKU, "move_unnamed", None, "19.99", 2)]),
             "R7-4: TWO LIVE COPIES WITH NO PRICE ARE A MOVE THE BUTTON MUST NAME, the safe side",
         )
+        checks.equal(
+            [part in opened(refused) for part in ("Articuno", "live copies would move to $19.99", "Then try again.")],
+            [True, True, True],
+            f"R7-4: the card, the cause and the next step are in the open. Said: {opened(refused)}",
+        )
         checks.equal(portal["rows"], [], "R7-4: and TCGplayer receives no row")
 
 
@@ -9790,9 +9918,9 @@ def check_run_match(checks: Checks) -> None:
     checks.note("RUN MATCH — matching runs by itself when the reading finishes (Q4)")
     cards = [(3, 1, "Dunsparce", "120/159", "normal"), (3, 2, "Articuno ex", "161/159", None)]
 
-    def reading_done(hinted):
+    def reading_done(hinted, these=cards):
         """A run whose reading has finished: identified, collected, not yet matched."""
-        run, _ = seam_run(checks, cards, join=False)
+        run, _ = seam_run(checks, these, join=False)
         path = run.directory / pipeline_routes.run_files.IDENTIFICATIONS
         payload = json.loads(path.read_text())
         for at, key in enumerate(sorted(payload["cards"])):
@@ -9829,6 +9957,76 @@ def check_run_match(checks: Checks) -> None:
             (again["ran"], again["reason"], len(exports(portal))),
             (False, "not_waiting", 1),
             "a run that is not waiting for a match is left alone",
+        )
+
+    def matched_together(first, second, fetch_fails: bool):
+        """Both runs' matches at once. The first price-list download stays open until a second one is
+        asked, or for 5 s where the second match waits for it. Returns the answers and the download count."""
+        fetch = pipeline_routes.tcg_export.fetch
+        asked: list = []
+        two = threading.Event()
+        opened = threading.Event()
+
+        def gated(scope):
+            asked.append(scope)
+            if len(asked) > 1:
+                two.set()
+                return fetch(scope)
+            opened.set()
+            two.wait(5)
+            if fetch_fails:
+                raise pipeline_routes.tcg_export.FetchRefusal("tcg_unavailable", "TCGplayer did not answer.")
+            return fetch(scope)
+
+        answers: dict = {}
+
+        def press(run):
+            try:
+                answers[run.name] = pipeline_routes.do_run_match(run.name, {})
+            except Exception as caught:  # noqa: BLE001 — asserted on by the caller
+                answers[run.name] = {"ok": False, "raised": f"{type(caught).__name__}: {caught}"}
+
+        with mock.patch.object(pipeline_routes.tcg_export, "fetch", gated):
+            threads = [threading.Thread(target=press, args=(run,), daemon=True) for run in (first, second)]
+            threads[0].start()
+            opened.wait(30)
+            threads[1].start()
+            for thread in threads:
+                thread.join(120)
+        return [answers.get(run.name) or {} for run in (first, second)], len(asked)
+
+    others = [(4, 1, "Articuno ex", "161/159", None)]
+    with _case(checks, "two runs of one game matched at once"), send_portal(), synced_home():
+        first, second = reading_done(len(cards)), reading_done(len(others), others)
+        answers, downloads = matched_together(first, second, fetch_fails=False)
+        checks.equal(
+            [a.get("ok") for a in answers], [True, True],
+            "TWO RUNS OF ONE GAME MATCHED AT ONCE: both match",
+        )
+        checks.equal(downloads, 1, "and TCGplayer is asked for the game's price list once, not once per run")
+
+    from harness.tests.t7.free_adopt import _portal, _two_game_run
+
+    # A run of two games fetches in a loop, one list for each.
+    with _case(checks, "two runs of the same two games matched at once"), isolated_home(), _portal() as asked:
+        first, second = _two_game_run("riftbound")[0], _two_game_run("riftbound")[0]
+        answers, _ = matched_together(first, second, fetch_fails=False)
+        checks.ok(
+            [a.get("ok") for a in answers] == [True, True],
+            "TWO RUNS OF THE SAME TWO GAMES MATCHED AT ONCE: both match",
+            f"{[a.get('raised') or a.get('problem') for a in answers]}",
+        )
+        checks.equal(
+            sorted(category for category, _sets in asked), [3, 89],
+            "and TCGplayer is asked for each game's price list once, not once per run",
+        )
+
+    with _case(checks, "two runs matched at once, the first download failing"), send_portal(), synced_home():
+        first, second = reading_done(len(cards)), reading_done(len(others), others)
+        answers, downloads = matched_together(first, second, fetch_fails=True)
+        checks.equal(
+            ([a.get("ok") for a in answers], downloads), ([False, True], 2),
+            "a download that fails holds nothing back: the other run downloads for itself and matches",
         )
 
     with _case(checks, "Q4: a problem becomes the next step"), send_portal() as portal, \
@@ -11725,8 +11923,34 @@ def check_send_bad_live_export_keeps_nothing(checks: Checks) -> None:
             )
 
 
+def check_markdown_short_line(checks: Checks) -> None:
+    """A price file with one short line is refused in words that name the line and say that nothing was read."""
+    checks.note("")
+    checks.note("PRICE FILE WITH A SHORT LINE - the refusal names the line")
+
+    def said(content):
+        """What `POST /pipeline/markdowns` answers for this upload, as a refusal or as the command's output."""
+        try:
+            answer = pipeline_routes.do_markdown_list({"export": {"name": "live.csv", "content": content}, "basis": "asking"})
+        except pipeline_routes.PipelineRefusal as refusal:
+            return False, str(refusal)
+        return answer["ok"], answer["console"]
+
+    with isolated_home():
+        whole = _live_export_bytes({DUNSPARCE_SKU: 1}).decode("utf-8")
+        ok, words = said(whole)
+        checks.ok(ok, "the control: the whole file is read", words)
+
+        ok, words = said(whole + '"1"\r\n')
+        checks.ok(not ok, "a file with a short line is refused", words)
+        checks.ok("Line 3" in words, "the refusal names the short line", words)
+        checks.ok("nothing was read" in words.lower(), "the refusal says that nothing was read", words)
+        checks.ok("Traceback" not in words, "the refusal is no traceback", words)
+
+
 CHECKS = (
     check_markdown,
+    check_markdown_short_line,
     check_send_store_backed_runs,
     check_send_store_backed_follows_cards,
     check_send_skips_gone_card,

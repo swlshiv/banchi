@@ -123,9 +123,9 @@ const SIGN_IN_WORDS = {
 } as const
 
 /** Said behind every line that counts while the run list is unread: no count holds a run that waits for its match. */
-const RUNS_UNREAD = 'The run list could not be read, so a run may still wait for its match'
+const RUNS_UNREAD = 'The run list could not be read, so a run may still wait for its match.'
 /** Said behind every line that counts while the typed prices are unread. */
-const PRICES_UNREAD = 'Your typed prices could not be read, so these counts may be off'
+const PRICES_UNREAD = 'Your typed prices could not be read, so these counts may be off.'
 
 /** A line behind that says a read failed. It is drawn in full, and the other lines behind may be cut. */
 export const isUnreadNote = (line: string): boolean => line === RUNS_UNREAD || line === PRICES_UNREAD
@@ -153,15 +153,21 @@ export function corpusAnswer(book: PricingCorpus, row: Pick<PricingSku, 'sku' | 
 }
 
 /** THE BAR'S RULE FOR ONE ROW, AND HOME READS THE SAME ONE (the delta review, R4 F1). The
- *  copies a send carries for this row, and whether the row owes a price. A row with no market
- *  price and no answer is left out of the send and stays on the list (the owner's Q3 ruling),
- *  so it owes a price and sends nothing. */
+ *  copies a send carries for this row, and whether the row owes a price. A row with no price and
+ *  no answer is left out of the send and stays on the list (Q3), so it owes a
+ *  price and sends nothing. No price is: no market price, or new copies the rule lists with nothing
+ *  to start from (`rule_price` null, as under a rule on TCG Low with no Low). `kept` says a kept
+ *  suggestion gives such a card its price. */
 export function rowShare(
-  row: Pick<PricingSku, 'bucket' | 'at_cap' | 'add_to_quantity'>,
+  row: Pick<PricingSku, 'bucket' | 'at_cap' | 'add_to_quantity' | 'rule_price'>,
   answer: unknown,
+  kept = false,
 ): { ready: number; needsPrice: boolean } {
   if (row.at_cap || isWithheld(answer)) return { ready: 0, needsPrice: false }
-  if (row.bucket === 'no_market_data' && typeof answer !== 'string') return { ready: 0, needsPrice: true }
+  /* A rule prices new copies only, so a row with none to add lacks nothing the rule would give. */
+  const ruleless = row.bucket === 'listable' && row.add_to_quantity > 0 && row.rule_price === null && !kept
+  const unpriced = row.bucket === 'no_market_data' || ruleless
+  if (unpriced && typeof answer !== 'string') return { ready: 0, needsPrice: true }
   return { ready: row.add_to_quantity, needsPrice: false }
 }
 
@@ -176,7 +182,7 @@ export function sendCounts(pricing: PricingWorklist, book: PricingCorpus): { rea
   const ticked = new Set((pricing.live ?? []).filter((one) => one.ticked === true).map((one) => one.sku))
   for (const row of pricing.skus ?? []) {
     const answer = corpusAnswer(book, row)
-    const share = rowShare(row, answer)
+    const share = rowShare(row, answer, ticked.has(row.sku))
     if (serverGroup(row) === 'needs_you' && typeof answer !== 'string' && !ticked.has(row.sku)) waiting += share.ready
     else ready += share.ready
     if (share.needsPrice) needsPrice += 1

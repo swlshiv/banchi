@@ -18,7 +18,7 @@ import {
   failureTone,
   unconfirmedWrite,
 } from './server'
-import type { ExportAsked, ExportFetched, ExportScope, RunDetail, RunSummary, TcgSets } from './types'
+import type { ExportAsked, ExportFetched, ExportScope, RunDetail, RunSummary } from './types'
 import { usePoll } from './usePoll'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { readUpload } from './csvUpload'
@@ -38,8 +38,8 @@ import {
   minutesSince,
   openCounts,
   runningFor,
+  runWhen,
   stageOf,
-  whenLabel,
   type Command,
 } from './RunsStage'
 import { SignInNotice, useSignIn } from './SignIn'
@@ -47,6 +47,7 @@ import { boxOf, isFreeReaderRun, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
 import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches, standingProblem } from './autoMatch'
+import { useRead } from './useRead'
 import { absoluteDate, clockTime, relativeDate } from './dates'
 import './RunPanel.css'
 
@@ -177,7 +178,10 @@ const NO_BOX_SAID = 'This run has no box on record.'
 function scopeOf(row: RunSummary): string {
   const label = runPlaceLabel(row)
   if (label === null) return NO_BOX_SAID
-  if (row.scope != null) return row.scope.whole_box ? label : `${label} (${row.scope.cards ?? '?'} cards)`
+  if (row.scope != null) {
+    const ticked = row.scope.cards == null ? '? cards' : cardsOf(row.scope.cards)
+    return row.scope.whole_box ? label : `${label} (${ticked})`
+  }
   /* With no scope box the run is named by where its cards stand now, and by how many it was sent over. */
   return row.photographed == null ? label : `${label} (${cardsOf(row.photographed)})`
 }
@@ -185,7 +189,10 @@ function scopeOf(row: RunSummary): string {
 /** The head's first words: the ticked cards, the whole box, or for a run over no single box its card count.
  *  Never "Whole box" for a run that names no scope. */
 function reachSaid(detail: RunDetail): string | null {
-  if (detail.scope != null) return detail.scope.whole_box ? 'Whole box' : `${count(detail.scope.cards)} ticked cards`
+  if (detail.scope != null) {
+    if (detail.scope.whole_box) return 'Whole box'
+    return `${count(detail.scope.cards)} ticked card${detail.scope.cards === 1 ? '' : 's'}`
+  }
   return detail.photographed == null ? null : cardsOf(detail.photographed)
 }
 
@@ -226,9 +233,6 @@ const PRESS_WORDS: Record<BusyKey, string> = {
 /** A refused press. A failed READ is not one: the list and the open run each hold their own outage. */
 type Trouble = { readonly key: BusyKey; readonly failure: Failure }
 
-/** The last ask for one game's set list: the server's answer, or why none came. */
-type SetRead = { readonly game: string; readonly answer: TcgSets | null; readonly failure: Failure | null }
-
 type StepState = 'done' | 'current' | 'live' | 'todo'
 
 /** One step of the stepper: a head that folds, and a body drawn only when open. */
@@ -245,7 +249,7 @@ function StepCard({
   readonly n: number
   readonly title: string
   readonly state: StepState
-  readonly summary: string
+  readonly summary: ReactNode
   readonly cost: ReactNode
   readonly open: boolean
   readonly onToggle: () => void
@@ -284,22 +288,84 @@ function Spent({ usd }: { readonly usd: number }) {
   return roundsToNothing(usd) ? <>under a cent</> : <Money value={usd} />
 }
 
+/** The cards whose send got no usable reply. */
+function noReplyCards(detail: RunDetail): number {
+  return (detail.billed_waiting ?? 0) + (detail.unconfirmed ?? 0)
+}
+
 /** Whether the service may bill more than the run counted: a send got no usable reply, or the service took a batch
  *  whose answers this run does not hold yet. The server calls an unfinished run `identify`, and that alone does not
- *  say a batch is out: cards never sent and none still out means every batch taken is in. */
+ *  say a batch is out: cards never sent and none still out means every batch taken is in. A card that a later
+ *  press read is in neither count, so with both at zero `answers_pending` says whether a batch is out. */
 function maybeBilled(detail: RunDetail): boolean {
   const { out, unsent } = openCounts(detail)
-  const batchOut = detail.phase === 'identify' && (out > 0 || unsent === 0)
-  return (detail.unconfirmed ?? 0) > 0 || (detail.may_be_billed ?? 0) > 0 || batchOut
+  const batchOut = detail.phase === 'identify' && (out > 0 || (unsent === 0 && detail.answers_pending !== false))
+  return noReplyCards(detail) > 0 || (detail.may_be_billed ?? 0) > 0 || batchOut
+}
+
+/** Whether the Identify step's head has a bill to name. While a send is in flight its cards are marked unconfirmed
+ *  and "Spending now" says that, so a running read names only an earlier send's bill. A collect sends nothing, so
+ *  every open bill stands. */
+function billOpen(detail: RunDetail, state: StepState): boolean {
+  if (state !== 'live' || detail.collecting_since != null) return maybeBilled(detail)
+  return (detail.may_be_billed ?? 0) > 0 || (detail.billed_waiting ?? 0) > 0
+}
+
+/** A run that is not live whose send was refused with no reason recorded: its cards were never sent, none is
+ *  read or out, and none may be billed. */
+function refusedSend(detail: RunDetail): boolean {
+  const { read, out, unsent } = openCounts(detail)
+  const idle = detail.phase === 'ready' && !detail.live && !detail.usage.cost_usd
+  return idle && unsent > 0 && read === 0 && out === 0 && !maybeBilled(detail)
+}
+
+/** What a sent, unfinished run says became of it: the one state `RunBecame` draws. `gone` is a run whose
+ *  answers can no longer be collected. */
+function becameState(detail: RunDetail, savedHere: boolean) {
+  if (savedHere) return 'saved'
+  if (detail.live && detail.collecting_since != null) {
+    return minutesSince(detail.collecting_since) >= 60 ? 'long' : 'waiting'
+  }
+  if (detail.read_elsewhere) return 'elsewhere'
+  if (detail.answers_expired === true || detail.no_card_list === true) return 'gone'
+  if (detail.collectable === false) return 'held'
+  if (detail.collect_stopped) return 'stopped'
+  return detail.answers_pending === false ? 'finish' : 'offer'
+}
+
+/** Whether the body's own sentence names the bill (`RunBecame`), so the money line does not: a Collect that
+ *  waits on cards with no reply, or one offered for such cards on a run with no counted cost. */
+function sentenceBills(detail: RunDetail, savedHere: boolean): boolean {
+  const state = becameState(detail, savedHere)
+  if (state === 'waiting' || state === 'long') return noReplyCards(detail) > 0
+  return state === 'offer' && cutOff(detail) && (detail.billed_waiting ?? 0) > 0 && !detail.usage.cost_usd
+}
+
+/** Whether the step already says that a send was not confirmed: its own line (`openSaid`), or the body's sentence
+ *  (`RunBecame`, `goneSaid`). A read on the Mac says neither. */
+function notConfirmedSaid(detail: RunDetail, savedHere: boolean): boolean {
+  if (savedHere || detail.collected || detail.read_elsewhere === true) return false
+  const unconfirmed = detail.unconfirmed ?? 0
+  if (detail.phase === 'ready') return (unconfirmed || detail.released || 0) > 0
+  if (!cutOff(detail)) return false
+  if (unconfirmed > 0) return true
+  /* A run that can no longer be collected counts a card with no reply as not confirmed, beside its saved answers. */
+  const answerSaved = detail.answers_pending === false || (detail.saved_answers ?? 0) > 0
+  return becameState(detail, savedHere) === 'gone' && (detail.billed_waiting ?? 0) > 0 && answerSaved
 }
 
 /** The body's money line. It draws at every width, and the head's pill does not, so the words the
- *  pill says are drawn here only where the pill is hidden (`.runs-money-narrow`). */
-function moneyLine(detail: RunDetail, state: StepState, loading: boolean): ReactNode {
+ *  pill says are drawn here only where the pill is hidden (`.runs-money-narrow`). A failed run's
+ *  notice stands in the same body and says them, and so does a sentence about cards with no reply
+ *  (`sentenceBills`), so this line then leaves them out. With no cost to show, the line is those words
+ *  alone, so it also goes where the step says the send was not confirmed (`notConfirmedSaid`). */
+function moneyLine(detail: RunDetail, state: StepState, loading: boolean, savedHere: boolean): ReactNode {
   const usd = detail.usage.cost_usd
   const unsure = maybeBilled(detail)
-  const saidByPill = state !== 'live' ? 'runs-money-narrow' : undefined
+  const saidByBody = detail.phase === 'failed' || sentenceBills(detail, savedHere)
+  const saidByPill = billOpen(detail, state) ? 'runs-money-narrow' : undefined
   if (unsure && !usd) {
+    if (saidByBody || notConfirmedSaid(detail, savedHere)) return null
     return <span className={saidByPill ? `bn-muted ${saidByPill}` : 'bn-muted'}>May be billed</span>
   }
   if (usd == null) return null
@@ -317,7 +383,7 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
       ) : (
         <>
           Cost <Spent usd={usd} />
-          {unsure ? <span className={saidByPill}>, and more may be billed</span> : null}
+          {unsure && !saidByBody ? <span className={saidByPill}>, and more may be billed</span> : null}
         </>
       )}
     </span>
@@ -329,8 +395,11 @@ function moneyLine(detail: RunDetail, state: StepState, loading: boolean): React
 function openSaid(detail: RunDetail): string | null {
   const { read, out, unsent, failed } = openCounts(detail)
   const unconfirmed = detail.unconfirmed ?? 0
-  /* A card with no confirmed reply has no answer yet either. Once no claim holds it, it waits again. */
-  const waiting = read > 0 || out > 0 || unsent > 0 ? out + (detail.claim_held === true ? unconfirmed : 0) : 0
+  const elsewhere = detail.read_elsewhere === true
+  /* A read on the Mac marks its cards unconfirmed while its send is in flight, so there they are out while its claim
+     holds them. Anywhere else a card with no confirmed reply is said on its own, never as out too. */
+  const inFlight = elsewhere && detail.claim_held === true ? unconfirmed : 0
+  const waiting = read > 0 || out > 0 || unsent > 0 ? out + inFlight : 0
   /* No answer still comes to a run that is past the keeping time, or that recorded no cards to collect. */
   const stillOut = detail.answers_expired
     ? 'never collected'
@@ -348,12 +417,16 @@ function openSaid(detail: RunDetail): string | null {
     .filter(([n]) => n > 0)
     .map(([n, words], i) => `${n} ${i === 0 ? `card${n === 1 ? '' : 's'} ` : ''}${words}`)
   const counted = parts.join(', ')
-  /* A read on the Mac marks its cards unconfirmed while its send is in flight. */
-  if (unconfirmed > 0 && detail.read_elsewhere === true) return counted || 'Being read on the Mac'
-  if (unconfirmed > 0) return counted ? `${counted}. The send was not confirmed` : 'The send was not confirmed'
+  if (unconfirmed > 0 && elsewhere) return counted || 'Being read on the Mac'
+  /* The counts before it name cards, so the number then stands alone. */
+  if (unconfirmed > 0) {
+    return counted
+      ? `${counted}. The send for ${count(unconfirmed)} was not confirmed`
+      : `The send for ${cardsOf(unconfirmed)} was not confirmed`
+  }
   const released = detail.released ?? 0
   if (released > 0) {
-    const freed = `${released} card${released === 1 ? '' : 's'} released with no answer`
+    const freed = `${released} card${released === 1 ? '' : 's'} unlocked with no answer`
     return counted ? `${counted}. ${freed}` : freed
   }
   /* A batch of an open run can be uncollected with every card answered. */
@@ -439,7 +512,7 @@ function stepSaid({ step, ok, preview, differences, sentence }: StepOut): string
 function identifyCost(detail: RunDetail, state: StepState): ReactNode {
   const usd = detail.usage.cost_usd
   /* A SEND WITH NO USABLE REPLY MAY BE BILLED, whatever the run has counted so far. */
-  if (maybeBilled(detail) && state !== 'live') {
+  if (billOpen(detail, state)) {
     return (
       <Pill tone="warn" icon="dollar" className="run-step-money">
         {usd ? 'More may be billed' : 'May be billed'}
@@ -447,10 +520,11 @@ function identifyCost(detail: RunDetail, state: StepState): ReactNode {
     )
   }
   /* A RUN THAT SENT NOTHING SPENT NOTHING, and a collect spends nothing more than the send did. */
-  if (detail.phase === 'failed' || (state === 'live' && detail.collecting_since != null)) {
+  const nothing = detail.phase === 'failed' || refusedSend(detail)
+  if (nothing || (state === 'live' && detail.collecting_since != null)) {
     return (
       <Pill icon="dollar" className="run-step-money">
-        {detail.phase === 'failed' ? 'Nothing spent' : 'Already paid'}
+        {nothing ? 'Nothing spent' : 'Already paid'}
       </Pill>
     )
   }
@@ -577,6 +651,11 @@ const noneWaits = (detail: RunDetail) => detail.to_identify != null && detail.to
 
 const NONE_WAITS = 'None of this run’s cards waits for a read now.'
 
+/** The cards of the count before it that wait for no read now: a later press read them, or they left the box.
+ *  Nothing where there is none. */
+const goneSinceSaid = (n: number) =>
+  n > 0 ? ` ${count(n)} of them no longer ${n === 1 ? 'waits' : 'wait'} for a read.` : ''
+
 /* What a run says when its answers can no longer be collected: past their keeping time, or sent with no card
  * list. An answer already saved stays saved, partly or wholly, so then only the cards with none are named.
  * `held` is said while a claim holds those cards and `free` once none does. `again` is whether any card is
@@ -592,8 +671,39 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
         ? 'This card was sent more than 29 days ago, and its answer is no longer kept.'
         : 'These cards were sent more than 29 days ago, and the answers are no longer kept.'
     const them = one ? 'it' : 'them'
+    const held = `Unlock ${them} above, then identify ${them} again.`
+    const free = `Identify ${them} again.`
+    /* A card that was never sent has no answer to lose and nothing to do "again", so the two are counted apart. */
+    const never = detail.unsent ?? 0
+    const taken = detail.batched ?? null
+    if (expired && never > 0 && taken !== null) {
+      const lapsed = `${cardsOf(taken)} ${taken === 1 ? 'was' : 'were'} sent more than 29 days ago, and ${
+        taken === 1 ? 'its answer is' : 'their answers are'
+      } no longer kept. ${cardsOf(never)} ${never === 1 ? 'was' : 'were'} never sent.`
+      if (noneWaits(detail)) return { held: `${lapsed} ${NONE_WAITS}`, free: `${lapsed} ${NONE_WAITS}`, again: false }
+      /* Some of these cards may be read or gone since, so the sentence counts those that still wait. */
+      const waiting = detail.to_identify?.length ?? taken + never
+      const those = waiting === 1 ? 'that card' : waiting < taken + never ? `those ${count(waiting)}` : 'these cards'
+      const gone = `${lapsed}${goneSinceSaid(taken + never - waiting)}`
+      return {
+        held: `${gone} Unlock ${waiting === 1 ? 'it' : 'them'} above, then identify ${those}.`,
+        free: `${gone} Identify ${those}.`,
+        again: true,
+      }
+    }
     if (noneWaits(detail)) return { held: `${why} ${NONE_WAITS}`, free: `${why} ${NONE_WAITS}`, again: false }
-    return { held: `${why} Release ${them} above, then identify ${them} again.`, free: `${why} Identify ${them} again.`, again: true }
+    const sentCards = cardsSent(detail)
+    const waiting = detail.to_identify?.length
+    if (expired && sentCards !== null && waiting !== undefined && waiting < sentCards) {
+      const those = waiting === 1 ? 'that card' : `those ${count(waiting)}`
+      const gone = `${why}${goneSinceSaid(sentCards - waiting)}`
+      return {
+        held: `${gone} Unlock ${waiting === 1 ? 'it' : 'them'} above, then identify ${those} again.`,
+        free: `${gone} Identify ${those} again.`,
+        again: true,
+      }
+    }
+    return { held: `${why} ${held}`, free: `${why} ${free}`, again: true }
   }
   /* In a batch with no answer saved; no reply to the send, held or released since; never sent. */
   const { out } = openCounts(detail)
@@ -622,7 +732,11 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
     .join(' ')
   /* PAST THE KEEPING TIME, the server offers a finish: it fetches nothing and gives the other cards back. */
   if (expired && detail.collectable === true) {
-    const back = left === 0 ? '' : ` ${left === 1 ? 'The other card goes' : `The other ${count(left)} go`} back to waiting.`
+    /* Some of the cards may wait already, after an unlock, and a claim may still lock the others. The sentence
+       says how they stand after the press, which is true of both. */
+    const after = ` After that, ${left === 1 ? 'the other card waits' : `the other ${count(left)} cards wait`} for a read.`
+    /* With no card left to read, none waits after the press. */
+    const back = left === 0 ? '' : noneWaits(detail) ? ` ${NONE_WAITS}` : after
     const close = `${said} Finish This Run keeps the saved answers. It sends nothing new and costs nothing.${back}`
     return { held: close, free: close, again: false, finish: true }
   }
@@ -631,19 +745,19 @@ function goneSaid(detail: RunDetail): { held: string; free: string; again: boole
   const those = left === 1 ? 'that card' : `those ${count(left)}`
   const again = unsent === 0 ? ' again' : ''
   return {
-    held: `${said} Release ${left === 1 ? 'it' : 'them'} above, then identify ${those}${again}.`,
+    held: `${said} Unlock ${left === 1 ? 'it' : 'them'} above, then identify ${those}${again}.`,
     free: `${said} Identify ${those}${again}.`,
     again: true,
   }
 }
 
-/* What to do about a send that got no reply, while the run's claim holds its cards and after its release.
+/* What to do about a send that got no reply, while the run's claim locks its cards and after an unlock.
  * It does not say "May be billed": the step's own money words say that at every width (`identifyCost`,
  * `moneyLine`). */
 function unsureSaid(n: number, held: boolean, readSince: boolean): string {
   if (readSince) return `The send was not confirmed. ${NONE_WAITS} The Anthropic console shows whether that send was billed.`
-  const release = held ? `release ${theseCards(n)} above, then ` : ''
-  return `The send was not confirmed. Check the Anthropic console for the batch. If it is not there, ${release}press Identify Again. If it is there, do not identify ${theseCards(n)} again.`
+  const unlock = held ? `unlock ${theseCards(n)} above, then ` : ''
+  return `The send was not confirmed. Check the Anthropic console for the batch. If it is not there, ${unlock}press Identify Again. If it is there, do not identify ${theseCards(n)} again.`
 }
 
 const ELSEWHERE_SAID = 'A read started on the Mac itself is still going on this run. This step updates when it ends.'
@@ -675,10 +789,10 @@ function RunBecame({
   const identify = () => onIdentify(detail.to_identify ?? undefined)
 
   if (savedHere || collecting || cutOff(detail)) {
+    const shown = becameState(detail, savedHere)
     /* NOTHING TO COLLECT: the answers are past their keeping time, or the run never recorded its cards. The
      * release is named, and the press waits for it, only while a claim holds them. */
-    const gone = detail.answers_expired === true || detail.no_card_list === true
-    if (!savedHere && !collecting && gone && detail.read_elsewhere !== true) {
+    if (shown === 'gone') {
       const said = goneSaid(detail)
       const held = detail.claim_held === true
       return (
@@ -707,46 +821,62 @@ function RunBecame({
     const unsure = detail.unconfirmed ?? 0
     const billed = detail.billed_waiting ?? 0
     const back = unsent + billed
+    const noReply = noReplyCards(detail)
+    /* A send that got no reply, and where this sentence is the one that names its bill (`sentenceBills`), that
+       it may be billed. A sentence that holds it is one element: the line is a flex row, which would set the
+       words apart in a column of their own. */
+    const noReplySaid = (n: number, bills: boolean) =>
+      n > 0 ? (
+        <>
+          {' '}
+          The send for {cardsOf(n)} got no reply
+          {bills ? <span className="runs-money-narrow"> and may be billed</span> : null}.
+        </>
+      ) : null
     const left = detail.left_waiting ?? 0
-    const sent = cardsSent(detail)
+    /* A run that counted no batch does not know which of its cards were sent, so it names no count. */
+    const sent = detail.batched ?? null
     const saved = detail.saved_answers ?? null
     /* An unconfirmed card that no claim holds is waiting again: any press may read it, and pay twice. */
     const freed =
       unsure > 0 && detail.claim_held !== true
-        ? ` The send for ${cardsOf(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again and may be billed.`
+        ? ` The send for ${cardsOf(unsure)} was not confirmed. ${unsure === 1 ? 'It is' : 'They are'} waiting again.`
         : ''
     const waited = minutesSince(detail.collecting_since)
-    const shown = savedHere
-      ? 'saved'
-      : collecting
-        ? waited >= 60 ? 'long' : 'waiting'
-        : detail.read_elsewhere
-          ? 'elsewhere'
-          : detail.collectable === false
-            ? 'held'
-            : detail.collect_stopped
-              ? 'stopped'
-              : detail.answers_pending === false ? 'finish' : 'offer'
-    const sentences: Record<string, string> = {
-      offer:
-        /* A first answer is saved while its second read is out, so a count of cards read says some are saved. */
-        `${sent === null ? 'These cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and ${
-          openCounts(detail).read > 0 ? 'not every answer is' : 'their answers are not'
-        } saved yet. ` +
-        (unsent > 0 ? `${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent. ` : '') +
-        (billed > 0
-          ? `The send for ${cardsOf(billed)} got no reply, so ${billed === 1 ? 'it' : 'they'} may be billed. `
-          : '') +
-        'Collecting sends nothing new and costs nothing more' +
-        (back > 0 ? `, so ${back === 1 ? 'that one goes' : `those ${count(back)} go`} back to waiting.` : '.') +
-        (freed ||
-          (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed too.` : '')),
-      held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed, so ${unsure === 1 ? 'it' : 'they'} may be billed. Check the Anthropic console, then release the claim above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
+    /* A sentence about a send with no reply says "may be billed" where `sentenceBills` holds. No other one
+       does: the step's money words say it once (`identifyCost`, `moneyLine`). */
+    const sentences: Record<string, ReactNode> = {
+      offer: (
+        <span>
+          {/* A first answer is saved while its second read is out, so a count of cards read says some are saved. */}
+          {`${sent === null ? 'Cards were' : `${cardsOf(sent)} ${sent === 1 ? 'was' : 'were'}`} sent, and ${
+            openCounts(detail).read > 0 || (saved ?? 0) > 0 ? 'not every answer is' : 'their answers are not'
+          } saved yet.`}
+          {unsent > 0 ? ` ${count(unsent)} more ${unsent === 1 ? 'was' : 'were'} never sent.` : ''}
+          {noReplySaid(billed, !detail.usage.cost_usd)}
+          {' Collecting sends nothing new and costs nothing more.'}
+          {/* A claim may still lock the cards never sent, or none may: how they stand after the press is true of
+              both. */}
+          {back === 0 ? '' : ` After that, ${back === 1 ? 'that card waits' : `those ${cardsOf(back)} wait`} for a read.`}
+          {freed || (unsure > 0 ? ` The send for ${cardsOf(unsure)} was not confirmed.` : '')}
+        </span>
+      ),
+      held: `The answers that came back are saved. The send for ${cardsOf(unsure)} was not confirmed. Check the Anthropic console, then unlock ${theseCards(unsure)} above and collect here to finish this run. If the batch is there, do not identify ${theseCards(unsure)} again.`,
       elsewhere: ELSEWHERE_SAID,
       finish: `The answers that came back are saved. Collect Answers finishes this run. It sends nothing new and costs nothing more.${freed}`,
       stopped: `Collecting stopped before the answers were saved. Nothing new was sent or paid for. Press Collect Answers again.${freed}`,
-      waiting: 'Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.',
-      long: `Still waiting after ${durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can close this tab.`,
+      waiting: (
+        <span>
+          Waiting for the answers. Nothing new is sent or paid for, and this keeps going if you close this tab.
+          {noReplySaid(noReply, true)}
+        </span>
+      ),
+      long: (
+        <span>
+          Still waiting after {durationWords(waited)}. It can take up to a day. Nothing new is sent or paid for, and you can
+          close this tab.{noReplySaid(noReply, true)}
+        </span>
+      ),
       saved: `The answers for ${saved === null ? 'these cards' : cardsOf(saved)} are saved. Nothing new was sent.${left > 0 ? ` ${leftSaid(left)}` : ''}`,
     }
     const pressed = collecting || busy
@@ -780,6 +910,22 @@ function RunBecame({
   if (!failed && !detail.live) {
     if (detail.collected && (detail.left_waiting ?? 0) > 0) {
       return <p className="runs-step-lede">{leftSaid(detail.left_waiting ?? 0)}</p>
+    }
+    /* A REFUSED SEND WITH NO REASON RECORDED says that nothing was spent, and keeps the way on. */
+    if (refusedSend(detail)) {
+      return (
+        <div className="runs-became-block">
+          <p className="runs-step-lede">
+            Nothing was sent, so nothing was spent.{' '}
+            {noneWaits(detail) ? NONE_WAITS : 'Press Identify Again.'}
+          </p>
+          {noneWaits(detail) ? null : (
+            <Button icon="zap" onClick={identify}>
+              Identify Again
+            </Button>
+          )}
+        </div>
+      )
     }
     /* AN UNCONFIRMED SEND WITH NO BATCH says so here: the pill that says it is hidden on a narrow screen.
        A release does not settle what the service took, so a released send keeps the same words and press. */
@@ -819,9 +965,14 @@ function RunBecame({
         <Notice
           tone="warn"
           title={
-            maybeBilled(detail)
-              ? 'Nothing new was sent. An earlier send may be billed.'
-              : 'Nothing was sent, so nothing was spent.'
+            maybeBilled(detail) ? (
+              /* The head's pill says the second sentence too, so it draws only where the pill is hidden. */
+              <>
+                Nothing new was sent.<span className="runs-money-narrow"> An earlier send may be billed.</span>
+              </>
+            ) : (
+              'Nothing was sent, so nothing was spent.'
+            )
           }
           detail={why ?? undefined}
         >
@@ -856,9 +1007,11 @@ type RunPanelProps = {
   readonly pageFailure: Failure | null
   /** Closes the sheet this panel stands in, so a link to the queue under it shows the queue. */
   readonly onQueue?: () => void
+  /** A run that opens with its Match step open and Join Again in view, the first time it is drawn. */
+  readonly matchRun?: string | null
 }
 
-export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, pageFailure, onQueue }: RunPanelProps) {
+export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, pageFailure, onQueue, matchRun = null }: RunPanelProps) {
   const [runs, setRuns] = useState<readonly RunSummary[]>([])
   const [loaded, setLoaded] = useState(false)
   const [answered, setAnswered] = useState<RunDetail | null>(null)
@@ -898,13 +1051,16 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const [scopeGame, setScopeGame] = useState<string | null>(null)
   const [scopeChoice, setScopeChoice] = useState<ScopeChoice>('rule')
   const [scopeTicked, setScopeTicked] = useState<number[]>([])
-  /** The last answer for a game's set list, and the count of asks a person made again. */
-  const [setRead, setSetRead] = useState<SetRead | null>(null)
-  const [setsTry, setSetsTry] = useState(0)
   const setsGame = scopeGame ?? scopeInfo?.asked?.game ?? scopeInfo?.games[0]?.game ?? null
-  /* Null while this game's list is being read. */
-  const sets = setRead !== null && setRead.game === setsGame ? setRead : null
-  const setList = useMemo(() => sets?.answer?.sets ?? [], [sets])
+  const setsRead = useRead(() => getTcgSets(setsGame ?? ''), `${openRun ?? ''}/${setsGame ?? ''}`, setsGame !== null && scopeChoice === 'sets')
+  const setList = useMemo(() => setsRead.data?.sets ?? [], [setsRead.data])
+  /* A list that was not read is never a game with no sets. The route answers 200 with a reason when TCGplayer cannot be
+     read; `no_category` is the one reason that is a true empty answer. */
+  const setsReason = setsRead.data?.reason ?? null
+  const setsUnread =
+    setList.length > 0
+      ? null
+      : (setsRead.failure ?? (setsReason === null || setsReason === 'no_category' ? null : { code: setsReason, message: setsRead.data?.message ?? '' }))
 
   const [fetched, setFetched] = useState<ExportFetched | null>(null)
   const [fetchRefusal, setFetchRefusal] = useState<Failure | null>(null)
@@ -929,9 +1085,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const matchKey = matchSignedOut ? `${openRun}/${stopped.code}` : null
   const scopeReason = scopeInfo?.reason ?? null
   const scopeKey = scopeReason !== null && needsSignIn(scopeReason) ? `${openRun}/scope/${scopeReason}` : null
-  const setsReason = scopeChoice === 'sets' ? (sets?.answer?.reason ?? null) : null
-  const setsStopped = setsReason !== null && needsSignIn(setsReason) ? (sets?.answer ?? null) : null
-  const setsKey = setsStopped === null ? null : `${setsGame}/${setsStopped.reason}`
+  const setsStopped = scopeChoice === 'sets' && setsUnread !== null && needsSignIn(setsUnread.code) ? setsUnread : null
+  const setsKey = setsStopped === null ? null : `${setsGame}/${setsStopped.code}`
   /* ONE SIGN-IN PRESS FOR THE SHEET: a save pressed at the fetch answers the match too, so only one expiry notice stands. */
   const signIn = useSignIn(fetchExpired ?? matchKey ?? setsKey ?? scopeKey, fetchExpired !== null || matchSignedOut || setsKey !== null || scopeKey !== null)
   const [answeredMatch, setAnsweredMatch] = useState<string | null>(null)
@@ -947,9 +1102,13 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
 
   /* ---------------------------------------------------------------------- the list */
   const announced = useRef(false)
+  /* The runs with cards waiting for Join Again at the first read. They stay on top while the panel is up, so a
+     press of Join Again moves no row. */
+  const [waitedAtFirst, setWaitedAtFirst] = useState<ReadonlySet<string> | null>(null)
   /* A GOOD READ OF THE LIST ENDS ITS OUTAGE: its banner goes and the next outage is announced again. */
   const showRuns = useCallback((rows: RunSummary[]) => {
     announced.current = false
+    setWaitedAtFirst((first) => first ?? new Set(rows.filter((row) => row.join_again).map((row) => row.run)))
     setRuns(rows)
     setLoaded(true)
     setListDown(null)
@@ -1088,6 +1247,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
      case caught it under load). The step now follows only a new run or a moved phase. */
   const lastRun = useRef<string | null>(null)
   const lastStep = useRef<Command | null>(null)
+  /* The run still to open on Match, and whether its actions are still to be brought into view. Each is used once. */
+  const askedMatch = useRef(matchRun)
+  const showMatch = useRef(false)
+  const matchActions = useCallback((node: HTMLDivElement | null) => {
+    if (node === null || !showMatch.current) return
+    showMatch.current = false
+    node.scrollIntoView({ block: 'nearest' })
+  }, [])
   /* A LAYOUT EFFECT, SO THE STEP IS SETTLED BEFORE PAINT (D128's rule, applied here at the PR 2
      integration). A passive effect let one frame paint every step closed, and a press landing in
      that frame was then reversed when the effect opened the run's own step. */
@@ -1102,6 +1269,12 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     if (!changed && stepOutRef.current !== null) return
     /* NOTHING CLOSES UNDER THE PERSON who pressed Collect: the step holds its receipt. */
     if (!changed && collectedHereRef.current.has(real.run)) return
+    if (askedMatch.current === real.run) {
+      askedMatch.current = null
+      showMatch.current = true
+      setOpenStep('join')
+      return
+    }
     setOpenStep(step)
   }, [real])
 
@@ -1130,25 +1303,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     }
   }, [openRun, scopeGame, scopeTry])
 
-  useEffect(() => {
-    if (setsGame === null || scopeChoice !== 'sets') return
-    let live = true
-    void (async () => {
-      try {
-        const answer = await getTcgSets(setsGame)
-        if (live) setSetRead({ game: setsGame, answer, failure: null })
-      } catch (err) {
-        if (live) setSetRead({ game: setsGame, answer: null, failure: describeFailure(err) })
-      }
-    })()
-    return () => {
-      live = false
-    }
-  }, [setsGame, scopeChoice, scopeInfo, setsTry])
-
   const readSetsAgain = () => {
     signIn.reset()
-    setSetsTry((n) => n + 1)
+    setsRead.retry()
   }
 
   /* What the scope read refused, said verbatim. One that a sign-in fixes is `SignInNotice`'s. */
@@ -1360,22 +1517,26 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
      already drew: there is no drawer to be other than, which is the fault D180 found in this
      very block and fixed. */
   const inCart = new Set(drawers)
+  const waiting: RunSummary[] = []
   const running: RunSummary[] = []
   const mine: RunSummary[] = []
   const other: RunSummary[] = []
   for (const row of runs) {
-    if (row.live) running.push(row)
+    /* Above every group, with no caption: each row says what it waits for. */
+    if (waitedAtFirst?.has(row.run) === true) waiting.push(row)
+    else if (row.live) running.push(row)
     else if (inCart.has(boxOf(row) ?? -1)) mine.push(row)
     else other.push(row)
   }
   const grouped = drawers.length > 0
   const groups: { readonly key: string; readonly caption: string | null; readonly rows: RunSummary[] }[] = grouped
     ? [
+        { key: 'waiting', caption: null, rows: waiting },
         { key: 'running', caption: 'Running', rows: running },
         { key: 'mine', caption: 'Picked drawers', rows: mine },
         { key: 'other', caption: 'Other drawers', rows: other },
       ].filter((group) => group.rows.length > 0)
-    : [{ key: 'all', caption: null, rows: [...runs] }]
+    : [{ key: 'all', caption: null, rows: [...waiting, ...runs.filter((row) => !waiting.includes(row))] }]
 
   const live = runs.filter((row) => row.live).length
 
@@ -1401,9 +1562,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
           <span className="run-row-scope" title={scopeOf(row)}>
             {scopeOf(row)}
           </span>
+          {row.join_again ? (
+            <span className="run-row-waits">
+              {`${cardsOf(row.join_again)} ${row.join_again === 1 ? 'waits' : 'wait'} for Join Again`}
+            </span>
+          ) : null}
         </span>
         <span className="run-row-side">
-          <span className="run-row-when">{whenLabel(row.created_at ?? row.updated_at)}</span>
+          <span className="run-row-when">{runWhen(row.run, row.created_at)}</span>
           <StagePill stage={stage} />
         </span>
         <StageBar stage={stage} className="run-row-bar" />
@@ -1421,33 +1587,51 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     return 'todo'
   }
 
-  const summaryOf = (cmd: Command): string => {
+  const summaryOf = (cmd: Command): ReactNode => {
     if (detail === null) return ''
     const st = stepState(cmd)
+    /* THE STEP SAYS ONCE THAT IT MAY BE BILLED. The head's pill says it where the pill is drawn. Where the pill is
+       hidden, the open step's body says it, and this line says it only while the step is closed. */
+    const lineSays = shownStep !== cmd
     switch (cmd) {
-      case 'identify':
-        if (st === 'live' && detail.collecting_since != null) return 'Waiting for the answers'
-        if (detail.phase === 'failed')
-          return maybeBilled(detail) ? 'Stopped. An earlier send may be billed' : 'Stopped before anything was sent'
-        if (st === 'live') return `${runningFor(detail)} — identification takes minutes to hours`
-        {
-          /* A send that no card is held for any more may still be billed. A batch still out says so in its own words. */
-          const more =
-            !detail.unconfirmed && (detail.may_be_billed ?? 0) > 0
-              ? `. ${detail.usage.cost_usd ? 'More may' : 'May'} be billed`
-              : ''
-          if (detail.phase === 'ready' || detail.phase === 'identify') {
-            const uncollected = detail.answers_expired
-              ? 'Submitted, never collected'
-              : detail.no_card_list
-                ? 'Submitted, not collected'
-                : 'Submitted, not yet collected'
-            const said = openSaid(detail) ?? (detail.phase === 'identify' ? uncollected : null)
-            if (said !== null) return `${said}${more}`
-          }
-          if (st === 'done') return `${readSaid(detail)}${more}`
+      case 'identify': {
+        if (detail.phase === 'failed') {
+          if (!maybeBilled(detail)) return 'Stopped before anything was sent'
+          return (
+            <>
+              Stopped
+              {lineSays ? <span className="runs-money-narrow">. An earlier send may be billed</span> : null}
+            </>
+          )
         }
-        return 'Reads each card from its photo'
+        const more =
+          lineSays && billOpen(detail, st) ? (
+            <span className="runs-money-narrow">{`. ${detail.usage.cost_usd ? 'More may' : 'May'} be billed`}</span>
+          ) : null
+        const withMore = (words: string) => (
+          <>
+            {words}
+            {more}
+          </>
+        )
+        if (st === 'live') {
+          return withMore(
+            detail.collecting_since != null
+              ? 'Waiting for the answers'
+              : `${runningFor(detail)} — identification takes minutes to hours`,
+          )
+        }
+        if (detail.phase === 'ready' || detail.phase === 'identify') {
+          const uncollected = detail.answers_expired
+            ? 'Submitted, never collected'
+            : detail.no_card_list
+              ? 'Submitted, not collected'
+              : 'Submitted, not yet collected'
+          const said = openSaid(detail) ?? (detail.phase === 'identify' ? uncollected : null)
+          if (said !== null) return withMore(said)
+        }
+        return withMore(st === 'done' ? readSaid(detail) : 'Reads each card from its photo')
+      }
       case 'join':
         if (st === 'done')
           return `${count(detail.counts.skus)} products, ${count(detail.counts.queued_main)} to review`
@@ -1645,9 +1829,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 All runs
               </Button>
               <div className="runs-detail-title">
-                <span className="bn-eyebrow">
+                <span className="bn-eyebrow runs-detail-eyebrow">
                   {isFreeReaderRun(detail) || reachSaid(detail) === null ? null : <span>{reachSaid(detail)}</span>}
-                  <span>{whenLabel(detail.created_at ?? detail.updated_at)}</span>
+                  <span className="runs-detail-when">{runWhen(detail.run, detail.created_at)}</span>
                   {detail.started_by ? (
                     <span>{`started from ${STARTER[detail.started_by] ?? capitalize(detail.started_by)}`}</span>
                   ) : null}
@@ -1747,7 +1931,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                       three grid columns in the same rule — and this row always draws. It is also
                       where the figure belongs at any width: beside the tokens it was computed
                       from, with the one sentence the pill has no room for. */}
-                  {moneyLine(detail, stepState('identify'), loading)}
+                  {moneyLine(detail, stepState('identify'), loading, collectedHere.has(detail.run) && detail.collected)}
                   {detail.usage.cost_usd == null && detail.usage.input_tokens != null ? (
                     <span className="bn-muted">Cost not known</span>
                   ) : null}
@@ -1784,13 +1968,14 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                 open={shownStep === 'join'}
                 onToggle={() => toggleStep('join')}
               >
-                {/* TRUE ONLY ONCE THE ANSWERS ARE SAVED AND BEFORE A FILE IS MADE: a claim correction drops
-                    the SKU a join bound, never the SKU of a copy that is out (`server/capture_server.py`
-                    `_unbind_join_match`). */}
-                {detail.phase !== 'join' && detail.phase !== 'emit' ? null : (
+                {/* TRUE ONCE THE ANSWERS ARE SAVED: a claim correction drops the SKU a join bound, never the SKU of
+                    a copy that is out (`server/capture_server.py` `_unbind_join_match`), and a join reads only the
+                    cards that have none. */}
+                {!['join', 'emit', 'reconcile', 'done'].includes(detail.phase) ? null : (
                   <p className="runs-step-lede">
-                    Fixed a rarity or a finish on Inventory? Press Join again. It is free. A listing you chose yourself, or
-                    one whose copy may be at TCGplayer, does not change.
+                    Changed a set, game, rarity or finish on Inventory? Press Join Again to match the cards that have no
+                    listing. It is free. A listing you chose yourself, or one whose copy may be at TCGplayer, does not
+                    change.
                   </p>
                 )}
                 {scopeInfo !== null && scopeSentence !== null ? (
@@ -1869,7 +2054,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   />
                 )}
 
-                <div className="run-actions">
+                <div className="run-actions" ref={matchActions}>
                   <Button
                     variant="primary"
                     icon="refresh"
@@ -1893,7 +2078,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                     disabled={busy !== null}
                     onClick={() => void doStep('join', { reviewBelowConfidence: reviewBelow })}
                   >
-                    Join again
+                    Join Again
                   </Button>
                   <FileButton
                     label="Join with an export…"
@@ -1975,32 +2160,30 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                                 signIn={signIn}
                                 compact={false}
                                 stopped="the set list was not read"
-                                code={setsStopped.reason ?? undefined}
-                                detail={setsStopped.message ?? undefined}
+                                code={setsStopped.code}
+                                detail={setsStopped.message}
                                 again={
-                                  <Button size="sm" icon="refresh" onClick={readSetsAgain}>
+                                  <Button size="sm" icon="refresh" busy={setsRead.busy} onClick={readSetsAgain}>
                                     Try again
                                   </Button>
                                 }
                               />
-                            ) : sets === null ? (
-                              <p className="run-step-fine">Reading the set list…</p>
-                            ) : sets.failure !== null || (sets.answer?.reason != null && sets.answer.reason !== 'no_category') ? (
+                            ) : setsUnread !== null ? (
                               <Retry
                                 compact
-                                title="The set list could not be read."
-                                code={sets.failure?.code ?? sets.answer?.reason ?? undefined}
-                                detail={sets.failure?.message ?? sets.answer?.message ?? undefined}
-                                onRetry={readSetsAgain}
+                                title="Banchi could not read the set list."
+                                code={setsUnread.code}
+                                detail={setsUnread.message}
+                                busy={setsRead.busy}
+                                retryLabel="Try Again"
+                                onRetry={setsRead.retry}
                               >
-                                Pick another option, or try again.
+                                Pick another option, or press Try Again.
                               </Retry>
+                            ) : setsGame !== null && setsRead.loading ? (
+                              <p className="run-step-fine">Reading the set list.</p>
                             ) : setList.length === 0 ? (
-                              <p className="run-step-fine">
-                                {sets.answer?.reason === 'no_category'
-                                  ? 'This game has no TCGplayer category, so there is no set list. Pick another option.'
-                                  : 'TCGplayer lists no sets for this game. Pick another option.'}
-                              </p>
+                              <p className="run-step-fine">No sets to tick for this game. Pick another option.</p>
                             ) : (
                               setList.map((row) => (
                                 <label className="bn-check" key={row.id}>
