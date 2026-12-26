@@ -1757,7 +1757,7 @@ export function ReviewQueue() {
     for (const row of everyone) tallies.set(row.entry.reason, (tallies.get(row.entry.reason) ?? 0) + 1)
     return [...tallies].sort((a, b) => reasonLabel(a[0]).localeCompare(reasonLabel(b[0])) || a[0].localeCompare(b[0]))
   }, [everyone])
-  const lens = shape.length > 1 || reasonFilter !== null
+  const lens = true
   /* The reason lens is the kit's one filter control (filters-are-one-kit-control): one facet, one pick. */
   const reasonFacets = useMemo<FilterFacet[]>(
     () => [{ key: 'reason', label: 'Reason', multiple: false, options: shape.map(([reason, n]) => ({ value: reason, label: reasonLabel(reason), text: reasonLabel(reason), count: n })) }],

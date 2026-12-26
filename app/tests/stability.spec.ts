@@ -480,7 +480,8 @@ for (const width of [1440, 820]) {
 /* REVIEW: THE LOOKUP OPENS OVER A READ. `Search` replaces the candidate list with the export's rows,
    which are asked for when it opens. The candidates stay, dimmed, until the rows land, so the
    actions under the stage hold their place and the swap is one change. */
-async function l1Review(page: Page): Promise<Gate> {
+/** One review card for each of `reasons`, in queue order. The lookup's gate reads the first card. */
+async function l1Review(page: Page, reasons: readonly string[] = ['set_ambiguous']): Promise<Gate> {
   const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   const candidates = [0, 1, 2].map((at) => ({
     sku: `860800${at}`,
@@ -492,22 +493,20 @@ async function l1Review(page: Page): Promise<Gate> {
   }))
   await page.route(/\/queues$/, (route) =>
     json(route, {
-      review: [
-        {
-          position: 'Box 2, Section 1, Card 1',
-          box: 2,
-          index: 1,
-          label: 'Box 2, Section 1, Card 1',
-          photo: 'photos/2/1.jpg',
-          read: { name: 'Snorlax', number: '014/132', printed_total: '132', set_hint: 'ME01' },
-          confidence: 'high',
-          reason: 'set_ambiguous',
-          candidates,
-          first_seen: '2026-09-01T12:00:00+00:00',
-          market: '4.00',
-          cleared_by_human: false,
-        },
-      ],
+      review: reasons.map((reason, at) => ({
+        position: `Box 2, Section 1, Card ${at + 1}`,
+        box: 2,
+        index: at + 1,
+        label: `Box 2, Section 1, Card ${at + 1}`,
+        photo: `photos/2/${at + 1}.jpg`,
+        read: { name: 'Snorlax', number: '014/132', printed_total: '132', set_hint: 'ME01' },
+        confidence: 'high',
+        reason,
+        candidates,
+        first_seen: '2026-09-01T12:00:00+00:00',
+        market: '4.00',
+        cleared_by_human: false,
+      })),
       parked: [],
     }),
   )
@@ -538,6 +537,34 @@ for (const width of [1440, 820]) {
     await expect(page.locator('.review-candidates')).toBeVisible()
     const r = await heldPress(page, gate, () => page.getByRole('button', { name: 'Search' }).click())
     expectHeld(r, 0.001)
+  })
+}
+
+/* THE REASON FILTER KEEPS ITS ROOM. The answer takes the only card of one reason, so one reason is left, and the rows under
+   the filter stay where they stood. */
+for (const width of [1440, 820]) {
+  test(`held frame: answering the only card of one reason moves no row up, at ${width}`, async ({ page }) => {
+    await l1Review(page, ['low_confidence', 'set_ambiguous'])
+    await page.route(/\/review\/2\/\d+\/answer$/, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ position: '2/1', cleared: true, restores_to: { sku: null, condition: null } }) }),
+    )
+    await setViewport(page, { width, height: 1000 })
+    await page.goto(screen('review'))
+    const filter = page.locator('.review-filters')
+    await expect(filter, 'two reasons draw no filter').toBeVisible()
+    const tops = () =>
+      page.evaluate(() =>
+        ['.review-body', '.review-candidates'].map((selector) => Math.round(document.querySelector(selector)!.getBoundingClientRect().top + window.scrollY)),
+      )
+    await settleFonts(page)
+    await settleMotion(page)
+    await afterPaint(page)
+    const before = await tops()
+    await page.keyboard.press('1')
+    await expect(page.locator('.review-progress-text')).toContainText('Progress 1 of 2')
+    await settleMotion(page)
+    await afterPaint(page)
+    expect(await tops(), 'the card and its choices moved after the answer (tops of .review-body, .review-candidates)').toEqual(before)
   })
 }
 
