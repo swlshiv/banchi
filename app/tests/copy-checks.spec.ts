@@ -9,7 +9,7 @@ import ts from 'typescript'
 
 import { settleFonts } from './fontsReady'
 import { card, sealEveryTest } from './shell'
-import { POPULATED_ROUTE_SEEDS, line, order, payloadOf, seedPopulatedCodes } from './routeFixtures'
+import { POPULATED_ROUTE_SEEDS, line, order, payloadOf, seedPopulatedCodes, severalOrdersWalkPlan } from './routeFixtures'
 import { sweepEveryRoute } from './routeSweep'
 import { setViewport } from './phoneSwitch'
 import { casingProblems, fieldLabelProblems, isSentence, isSpokenSentences, labelsOf, sentenceProblems, spokenNameProblems, statProblems, stripTyped, voiceHits } from './copyRules'
@@ -595,6 +595,10 @@ async function stubStandDownOrder(page: Page, over: Parameters<typeof line>[0]):
   const payload = payloadOf([order()], [{ key: resolved.order_key, number: resolved.order, complete: false, outstanding: 1, lines: [resolved] }])
   await page.route(/\/orders$/, (route) => route.fulfill(answer(payload)))
   await page.route(/\/orders\/picks$/, (route) => route.fulfill(answer({ orders: payload.resolution.orders })))
+  /* A walk plan that lists a copy of a gone line's card finds it again, and the line then draws no press. */
+  if (resolved.on_hand === 0) {
+    await page.route(/\/orders\/walk-plan$/, (route) => route.fulfill(answer({ ...severalOrdersWalkPlan(), stops: [] })))
+  }
   await page.route(/\/boxes(\?.*)?$/, (route) => route.fulfill(answer({ boxes: [], facet_cells: [] })))
 }
 

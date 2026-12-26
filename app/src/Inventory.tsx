@@ -57,7 +57,7 @@ import { InventorySets } from './InventorySets'
 import { TakeOffLine } from './TakeOffLine'
 import { PositionBar } from './PositionBar'
 import { PositionLabel } from './PositionLabel'
-import { hasNoBar, placeUnread, sayPlace } from './position'
+import { hasNoBar, placeSaid, placeUnread, sayPlace } from './position'
 import { figureWrittenAt, isGone, RETIRE_REASONS, RETIRED, reasonWord, SOLD } from './cardState'
 import { useSearch } from './useSearch'
 import { useReadAgainWhenServerBack } from './useRead'
@@ -891,7 +891,7 @@ function InventoryWalk({
         key: copy.key,
         ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
         name: selected?.card.name ?? null,
-        place: sayPlace(copy.place.label ?? (copy.place.located === false ? `pooled, ${copy.key}` : 'place unknown')),
+        place: placeSaid(copy.place, copy.key),
       }
       try {
         const reversible = canTakeBack(
@@ -964,7 +964,7 @@ function InventoryWalk({
         key: copy.key,
         ...cardAim({ box: copy.place.box, index: copy.place.index, cid: copy.cid }),
         name: selected?.card.name ?? null,
-        place: sayPlace(copy.place.label ?? (copy.place.located === false ? `pooled, ${copy.key}` : 'place unknown')),
+        place: placeSaid(copy.place, copy.key),
       }
       try {
         const result = await afterWrite(async () => {
