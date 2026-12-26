@@ -781,6 +781,8 @@ const OWES_BOTH: readonly OwedOrder[] = [{ number: '90201', lines: [{ sku: '8937
 
 type OpenOptions = {
   route?: string
+  /** Refuses a run's pricing read with this status and code while it answers one. Null answers as usual. */
+  pricingRefusal?: () => { status: number; code: string } | null
   boxesDelayMs?: number
   /** Holds `GET /inventory/<box>` for this one box back `ms` before it answers. That read draws the walk's own rows (`getInventoryBox`
    *  in `BoxBrowse.tsx`), so a case that needs the walk still on its old rows while the search has already moved it sets it. */
@@ -1203,6 +1205,11 @@ async function open(
   await page.route(/\/pipeline\/runs\/[^/]+\/pricing$/, async (route) => {
     const name = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[3] ?? '')
     const answer = name === PRICED_RUN ? priced : options.otherRuns?.[name]
+    const refusal = options.pricingRefusal?.() ?? null
+    if (refusal !== null) {
+      await route.fulfill({ status: refusal.status, contentType: 'application/json', body: JSON.stringify({ error: { code: refusal.code, message: 'Refused by the test.' } }) })
+      return
+    }
     if (answer === undefined) {
       await route.fulfill({
         status: 409,
@@ -10059,7 +10066,8 @@ test('a card with a SKU and no run draws the store\'s held market price in the b
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }),
+      /* The archive is newer here, so the server answers its figure and states the saved reading beside it. */
+      body: JSON.stringify({ prices: { '8937370': { market: '9.99', at: 1, source: 'archive', reading: '7.31' } } }),
     }),
   )
   await open(page, BOXES, { cards: noRun, search: (query) => searchAnswer(query, noRun) })
@@ -10067,6 +10075,138 @@ test('a card with a SKU and no run draws the store\'s held market price in the b
   await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
   await expect(bandMarket(page)).toHaveText('$7.31')
 })
+
+const marketFigure = (page: Page) => page.locator('.browse-hero-fig', { hasText: 'Market' })
+
+/* Where the ink of an element's words starts. */
+const inkLeft = (part: Locator) =>
+  part.evaluate((el) => {
+    const words = document.createRange()
+    words.selectNodeContents(el)
+    return words.getBoundingClientRect().left
+  })
+
+for (const screen of [
+  { width: 1440, touch: false },
+  { width: 820, touch: true },
+]) {
+  test.describe(`at ${screen.width} wide${screen.touch ? ' with a touch pointer' : ''}`, () => {
+    test.use({ hasTouch: screen.touch })
+
+    for (const c of [
+      { whose: 'a card with no run', cards: { ...JOINED, '2/1': { ...JOINED['2/1']!, run: null } }, price: '$7.31' },
+      { whose: "a card on a run", cards: JOINED, price: '$3.47' },
+    ]) {
+      test(`a failed price read for ${c.whose} says Could not be read in the band's Market figure, and Try Again draws the price`, async ({ page }) => {
+        await setViewport(page, { width: screen.width, height: 900 })
+        let failing = true
+        const refusal = { status: 503, code: 'store_unreadable' }
+        await page.route(/\/pipeline\/price-now\?/, (route) =>
+          failing
+            ? route.fulfill({ status: refusal.status, contentType: 'application/json', body: JSON.stringify({ error: { code: refusal.code, message: 'Refused by the test.' } }) })
+            : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ prices: { '8937370': { market: '7.31', at: 1, source: 'live' } } }) }),
+        )
+        await open(page, BOXES, { cards: c.cards, search: (query) => searchAnswer(query, c.cards) }, () => ({ ...PRICING, held_market_readings: LATEST }), undefined, {
+          pricingRefusal: () => (failing ? refusal : null),
+        })
+        await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
+        expect(await page.evaluate(() => matchMedia('(hover: none) and (pointer: coarse)').matches), 'the pointer is not the one this case names').toBe(screen.touch)
+        const figure = marketFigure(page)
+        await expect(figure, 'a failed price read draws no words').toContainText('Could not be read')
+        await expect(figure, 'a failed price read still draws the dash of no price').not.toContainText('\u2014')
+        const again = figure.getByRole('button', { name: 'Try Again' })
+        await expect(again).toBeVisible()
+        await settleMotion(page)
+        await settleFonts(page)
+        /* The words, the press and the label start on one line down the left. */
+        const left = await inkLeft(figure.locator('.bn-label'))
+        expect.soft(Math.abs((await inkLeft(figure.locator('.bn-unread-words'))) - left), 'the words do not start under the label').toBeLessThanOrEqual(1)
+        expect.soft(Math.abs((await inkLeft(again)) - left), 'Try Again does not start under the label').toBeLessThanOrEqual(1)
+        const band = page.locator('.browse-hero-lead')
+        const failedHeight = (await band.boundingBox())!.height
+        const failedWidth = (await figure.boundingBox())!.width
+        /* A card on a run: the Details row draws that run's read too, so it says what the band says. */
+        const details = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
+        const onRun = c.cards === JOINED
+        let runReads = 0
+        page.on('request', (request) => {
+          if (/\/pipeline\/runs\/[^/]+\/pricing$/.test(request.url())) runReads += 1
+        })
+        if (onRun) {
+          await expect(details, 'the Details row does not say the read failed').toContainText('could not be read')
+          /* A second failure leaves both saying so. */
+          await Promise.all([page.waitForResponse(/\/pipeline\/runs\/[^/]+\/pricing$/), again.click()])
+          await expect(again).toBeEnabled()
+          await expect(figure, 'a second failure is not said in the band').toContainText('Could not be read')
+          await expect(details, 'a second failure is not said in the Details row').toContainText('could not be read')
+          expect(runReads, 'one press did not send one read of the run').toBe(1)
+          runReads = 0
+        }
+        failing = false
+        await again.click()
+        await expect(bandMarket(page), 'Try Again did not read the price again').toHaveText(c.price)
+        await expect(again).toHaveCount(0)
+        if (onRun) {
+          await expect(details.locator('.bn-tnum'), 'the Details row still says the old failure after Try Again').toHaveText('$5.47')
+          await afterPaint(page)
+          expect(runReads, 'one press did not send one read of the run').toBe(1)
+        }
+        expect.soft(Math.abs((await band.boundingBox())!.height - failedHeight), 'the failed read changes the height of the band').toBeLessThanOrEqual(1)
+        expect(Math.abs((await figure.boundingBox())!.width - failedWidth), 'the failed read changes the width of the Market box').toBeLessThanOrEqual(1)
+      })
+    }
+  })
+}
+
+test('a run left while its price read is tried again draws the price when he comes back', async ({ page }) => {
+  let failing = true
+  await open(
+    page,
+    BOXES,
+    { cards: TWO_RUNS, search: (query) => searchAnswer(query, TWO_RUNS) },
+    () => ({ ...PRICING, held_market_readings: LATEST }),
+    undefined,
+    { otherRuns: { [OTHER_RUN]: () => ({ ...OTHER_PRICING, held_market_readings: LATEST }) }, pricingRefusal: () => (failing ? { status: 503, code: 'store_unreadable' } : null) },
+  )
+  const details = page.locator('.browse-fact', { hasText: 'At last match' }).locator('dd')
+  const shownRun = page.locator('.browse-fact', { hasText: /^Run/ }).locator('dd')
+  await expandAll(page)
+  await expect(details, 'the first read did not fail').toContainText('could not be read')
+  /* The retried read stays out until he has left the run. */
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/pipeline\/runs\/[^/]+\/pricing$/, async (route) => {
+    if (route.request().url().includes(PRICED_RUN)) await held
+    await route.fallback()
+  })
+  failing = false
+  const asked = page.waitForRequest((request) => request.url().includes(`${PRICED_RUN}/pricing`))
+  await marketFigure(page).getByRole('button', { name: 'Try Again' }).click()
+  await asked
+  await page.locator('.browse-row').nth(2).click()
+  await expect(shownRun).toContainText(OTHER_RUN)
+  const answered = page.waitForResponse((response) => response.url().includes(`${PRICED_RUN}/pricing`))
+  release()
+  await answered
+  await page.locator('.browse-row').nth(0).click()
+  await expect(shownRun).toContainText(PRICED_RUN)
+  await expect(details.locator('.bn-tnum'), 'the Details row still says the old failure on his return').toHaveText('$5.47')
+  await expect(bandMarket(page)).toHaveText('$3.47')
+})
+
+for (const code of ['pricing_not_written', 'demo_not_recorded']) {
+  test(`a price read refused as ${code} is an answer, so the band's Market figure is the dash with no Try Again`, async ({ page }) => {
+    const answered = page.waitForResponse(/\/pipeline\/runs\/[^/]+\/pricing$/)
+    await open(page, BOXES, PRICED_STORE, undefined, undefined, { pricingRefusal: () => ({ status: 409, code }) })
+    await expect(page.locator('.browse-fact', { hasText: /^SKU/ })).toContainText('8937370')
+    await answered
+    await settleMotion(page)
+    await afterPaint(page)
+    const figure = marketFigure(page)
+    await expect(figure.locator('.browse-hero-fig-value'), 'an answer with no price is drawn as something other than the dash').toHaveText('\u2014')
+    await expect(figure.getByRole('button'), 'an answer is offered again as a failed read').toHaveCount(0)
+  })
+}
 
 test('walking a box of cards with no run asks for their store prices once, and draws each', async ({ page }) => {
   const prices: Record<string, string> = { '8937370': '7.31', '8937373': '2.25', '8937374': '3.50' }

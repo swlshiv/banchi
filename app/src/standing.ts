@@ -114,9 +114,9 @@ export type StandingInput = {
 }
 
 /** Said behind every line that counts while the run list is unread: no count holds a run that waits for its match. */
-const RUNS_UNREAD = 'The run list could not be read, so a run may still wait for its match'
+const RUNS_UNREAD = 'The run list could not be read, so a run may still wait for its match.'
 /** Said behind every line that counts while the typed prices are unread. */
-const PRICES_UNREAD = 'Your typed prices could not be read, so these counts may be off'
+const PRICES_UNREAD = 'Your typed prices could not be read, so these counts may be off.'
 
 /** A line behind that says a read failed. It is drawn in full, and the other lines behind may be cut. */
 export const isUnreadNote = (line: string): boolean => line === RUNS_UNREAD || line === PRICES_UNREAD

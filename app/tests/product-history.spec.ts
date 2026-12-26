@@ -693,17 +693,21 @@ test.describe('#/product — the per-product view', () => {
   const rightDate = (chart: Locator) => chart.locator('text.producthistory-tick:not(.producthistory-tick-price)').last()
   const priced = (at: string, market: string | null): Pt =>
     market === null ? { at, market: null, quantity: 0, low: null, high: null } : { at, market, quantity: 1, low: '1.00', high: '30.00' }
-  async function openRange(page: Page, begins: string, points: Pt[], { width = 1 as number | null } = {}) {
+  /** `weekly` adds a second range of 7-day buckets beside the first, and the chart returned is the first. */
+  async function openRange(page: Page, begins: string, points: Pt[], { width = 1 as number | null, weekly = [] as Pt[] } = {}) {
     /* The right edge stops at today, so today is pinned after every point. */
     await page.clock.setFixedTime(new Date('2026-09-05T18:00:00Z'))
     const payload: ProductHistoryPayload = {
       ...historyPayload(),
       history_begins: begins,
-      ranges: [{ range: 'month', width_days: width, buckets: points.length, from: points[0]!.at, to: points[points.length - 1]!.at, latest_market: points[points.length - 1]!.market, points }],
+      ranges: [
+        { range: 'month', width_days: width, buckets: points.length, from: points[0]!.at, to: points[points.length - 1]!.at, latest_market: points[points.length - 1]!.market, points },
+        ...(weekly.length === 0 ? [] : [{ range: 'quarter' as const, width_days: 7, buckets: weekly.length, from: weekly[0]!.at, to: weekly[weekly.length - 1]!.at, latest_market: weekly[weekly.length - 1]!.market, points: weekly }]),
+      ],
     }
     await page.route(/\/pipeline\/products\/[^/]+\/history$/, (route) => json(route, payload))
     await page.goto(VIEW_ROUTE)
-    const chart = page.locator('main.producthistory svg.producthistory-chart')
+    const chart = page.locator('main.producthistory svg.producthistory-chart').first()
     await expect(chart).toBeVisible()
     return chart
   }
@@ -760,6 +764,25 @@ test.describe('#/product — the per-product view', () => {
     await expect(rightDate(chart), 'the chart does not end on the sale\'s day').toHaveText('Aug 7, 2026')
     await expect(page.locator('main.producthistory .producthistory-span'), 'the range header ends on another day than the chart').toContainText('→ Aug 7, 2026')
   })
+
+  /* The weekly bucket of Aug 14 covers Aug 20, and the saved history reaches Aug 17 only. */
+  for (const c of [
+    { what: 'the day the saved history reaches', sold: null, ends: 'Aug 17, 2026' },
+    { what: 'the day of a sale newer than the history', sold: '2026-08-19T12:00:00+00:00', ends: 'Aug 19, 2026' },
+  ]) {
+    test(`a weekly range ends on ${c.what}, not on its bucket's last day`, async ({ page }) => {
+      const orders = ordersPayload()
+      await page.route(/\/orders$/, (route) => json(route, { ...orders, orders: c.sold === null ? [] : [{ ...orders.orders[0]!, placed_at: c.sold }] }))
+      await openRange(page, '2026-08-01', [priced('2026-08-15', '15.00'), priced('2026-08-16', '15.50'), priced('2026-08-17', '16.00')], {
+        weekly: [priced('2026-08-07', '14.00'), priced('2026-08-14', '15.00')],
+      })
+      const view = page.locator('main.producthistory')
+      await expect(view.locator('.producthistory-product-meta'), 'the pill names another day').toContainText('Saved history, through Aug 17, 2026')
+      const weekly = view.locator('.producthistory-range').nth(1)
+      await expect(weekly.locator('.producthistory-span'), 'the weekly header ends on a day the history does not reach').toContainText(`→ ${c.ends}`)
+      await expect(rightDate(weekly.locator('svg.producthistory-chart')), 'the weekly chart ends on a day the history does not reach').toHaveText(c.ends)
+    })
+  }
 
   /* A range with no price in it names the newest one only where that is older than the range itself. */
   for (const c of [

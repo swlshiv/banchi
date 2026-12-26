@@ -4410,7 +4410,7 @@ test('a capture with no camera frame shows the camera\'s own instruction', async
    for the console, and the halt says its own sentence. */
 const RAW = 'rotation must be a quarter turn in degrees, not 45.'
 
-for (const from of ['the encode worker', 'the browser'] as const) {
+for (const from of ['the encode worker', 'the browser', 'a missing canvas'] as const) {
   test(`a capture that ${from} fails shows a sentence for the person, and logs the raw text`, async ({ page }) => {
     const logged: string[] = []
     page.on('console', (message) => logged.push(message.text()))
@@ -4421,6 +4421,12 @@ for (const from of ['the encode worker', 'the browser'] as const) {
       ({ from, raw }) => {
         if (from === 'the browser') {
           window.createImageBitmap = () => Promise.reject(new DOMException(raw, 'InvalidStateError'))
+          return
+        }
+        if (from === 'a missing canvas') {
+          /* No OffscreenCanvas, so the page encodes it, on a canvas that gives no context. */
+          Object.defineProperty(window, 'OffscreenCanvas', { configurable: true, value: undefined })
+          HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext
           return
         }
         /* The answer `encode-worker.ts` posts when its own code threw. */
@@ -4439,11 +4445,18 @@ for (const from of ['the encode worker', 'the browser'] as const) {
 
     const halt = page.locator('.capture-halt')
     await expect(halt).toContainText(
-      from === 'the browser'
-        ? 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.'
-        : 'The frame could not be encoded. Reload the page, then capture again.',
+      {
+        'the browser': 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.',
+        'the encode worker': 'The frame could not be encoded. Reload the page, then capture again.',
+        'a missing canvas': 'This browser gave no canvas to capture into.',
+      }[from],
     )
     await expect(halt).not.toContainText(RAW)
-    expect(logged.join('\n')).toContain(RAW)
+    if (from !== 'a missing canvas') expect(logged.join('\n')).toContain(RAW)
+    // A frame that came and could not be made into a photo is never headed as a camera that sent none.
+    if (from !== 'the browser') {
+      await expect(halt.locator('.capture-halt-title')).toContainText('Captures stopped')
+      await expect(halt.locator('.capture-halt-title'), 'the heading blames the camera').not.toContainText('no frame came')
+    }
   })
 }

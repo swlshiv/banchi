@@ -13,6 +13,7 @@ import json
 import hashlib
 import os
 import re
+from datetime import datetime, timedelta, timezone
 
 from datetime import datetime, timezone
 from typing import Optional
@@ -831,6 +832,11 @@ def _check_press_over_a_move(checks: Checks) -> None:
         moved_out = join.said_place(inventory, 4, resolve.follow_moved(inventory, "3/2")[0].split("/")[1])
         checks.equal(said.count(moved_in), 1, "and no two cards are named by one place")
         checks.ok(f"Pidgey, now at {moved_out}" in said, "and the moved card is named by where it is now", said)
+        checks.ok("A later card" in said, "scope: the sentence names a later card before the card in the next place", said)
+        checks.ok(
+            "card after it" not in said.lower(),
+            "and the next card is never named as the card after 'it', which reads as the later card", said,
+        )
 
     # ONCE IT HAS SOLD OR RETIRED THERE, the place it went to can be another card's by now.
     for label, leave, extra in (
@@ -1064,6 +1070,58 @@ def _check_the_first_act_that_works(checks: Checks) -> None:
             "scope: once the sale is undone, Undo refuses card 2 for its listing",
         )
         checks.ok("press Undo again" not in said, "so the sold card's refusal never said to press Undo again", said)
+
+    _check_no_bare_delete_promise(checks)
+
+
+def _check_no_bare_delete_promise(checks: Checks) -> None:
+    """A card moved in, or one whose sitting ended: Inventory's delete is promised only when it passes, or after
+    the act that lets it pass."""
+    promise = re.compile(r"\bdelete\b[^.]*\bon inventory\b", re.IGNORECASE)
+    # What must be named beside the promise where Inventory refuses the delete today. None: no act lets it pass.
+    first_act = {"sold": r"\b(sale|sold)\b", "retired": r"\bretire", "moved": r"Undo Move", "listed": None}
+    for why, refused in (("moved in", 3), ("its sitting ended", 1)):
+        for above in (None, "sold", "retired", "moved", "listed"):
+            label = f"Capture undo of a card ({why}), {above or 'nothing'} in the way"
+            with isolated_home():
+                for box in (3, 3, 4):
+                    capture_server.do_capture(capture_payload(box))
+                if why == "moved in":
+                    _move(4, 1, 3)
+                    capture_server.do_capture(capture_payload(3))
+                    later = 4
+                else:
+                    stale = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+                    with Store().write() as snapshot:
+                        for key in ("3/1", "3/2"):
+                            snapshot.inventory.cards[key].captured_at = stale
+                    later = 2
+                if above == "sold":
+                    _sold(later)
+                elif above == "retired":
+                    _retired(later)
+                elif above == "moved":
+                    _move(3, later, 4)
+                elif above == "listed":
+                    _list_one_copy(f"3/{refused}")
+
+                def remove(at: int = refused):
+                    return capture_server.do_remove_card(3, at, {"cid": cid_at(3, at)})
+
+                def undo(at: int = refused):
+                    return capture_server.do_delete_card(3, at, cid_at(3, at))
+
+                said = _said(checks, undo, f"{label} refuses")
+                if above is None:
+                    checks.ok(bool(promise.search(said)), f"{label}: the Inventory delete is offered", said)
+                    answers(checks, remove, f"{label}: scope: and that delete goes through")
+                    continue
+                checks.ok(_refusal_text(remove) is not None, f"scope: {label}: Inventory refuses the delete")
+                act = first_act[above]
+                checks.ok(
+                    not promise.search(said) or (act is not None and bool(re.search(act, said))),
+                    f"{label}: the Inventory delete is never promised while it would refuse", said,
+                )
 
 
 def _check_refusal_reads_history_once(checks: Checks) -> None:

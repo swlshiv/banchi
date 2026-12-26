@@ -309,7 +309,8 @@ T7's `check_undo_until_built_on` proves each one.
 - **UN-2, the server decides when the sitting ended.** `GET /capture/sitting` answers `open: false` and no
   cards once the newest capture is more than 30 minutes old. The capture undo route reads the same rule. It
   refuses `capture_built_on` for a card outside the open sitting. The fix after that is Delete this card on
-  Inventory.
+  Inventory. Where a sold, retired or moved card after it blocks that delete, the refusal names the card and
+  offers only an act that lets the delete through. The refusal of a moved-in card does the same.
   `SITTING_GAP_MINUTES` copies `app/src/storeHistory.ts`'s `GAP_MINUTES`. T7 reads the TypeScript constant and
   fails when they differ.
 - **UN-14.** A transplant carries `moved_from`. The sitting read leaves out tombstones and transplants. The
@@ -355,7 +356,8 @@ T7's `check_undo_until_built_on` proves each one.
   that can resolve a hydrated card's `game` key into a `GameEntry`. A second read would duplicate every row
   `shots` already holds. `undoNote` reads `capture_built_on` as it reads every other refusal: the server's own
   sentence and code, unchanged. It also offers an "Open on Inventory" button, which opens Inventory at the refused
-  card.
+  card. The answer to "Undo Move" keeps that button, because the refusal may say to delete the card after that
+  press.
 
 ### 11.10 The sale, Review and Pricing screens
 

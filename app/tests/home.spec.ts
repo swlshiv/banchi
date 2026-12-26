@@ -364,20 +364,28 @@ for (const asker of ['#/', '#/runs']) {
 }
 
 /* A read run with no match is counted by no queue, so it may never read as Clear. */
-for (const [what, run, want] of [
-  ['with no match', { match_problem: { code: 'export_needs_set_hint', message: 'Every card has to name its set.', step: 'fetch' } }, /1 run could not be matched to TCGplayer\./],
-  ['that is matched', { phase: 'emit', joined: true }, /Clear/],
+const STOPPED = { match_problem: { code: 'export_needs_set_hint', message: 'Every card has to name its set.', step: 'fetch' } }
+for (const [what, runs, want] of [
+  ['with no match', [STOPPED], /1 run could not be matched to TCGplayer\./],
+  ['with no match beside one that is reading', [STOPPED, { run: '2026-09-10-box9-01', live: true, pid: 1, collected: false }], /identifying/],
+  ['that is matched', [{ phase: 'emit', joined: true }], /Clear/],
 ] as const) {
   test(`an empty store with a run ${what} says so on the standing line`, async ({ page }) => {
     await page.route(/\/orders$/, (route) => json(route, emptyOrders))
     await page.route(/\/status$/, (route) => json(route, statusWith(0)))
-    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: [runRow(run)] }))
+    await page.route(/\/pipeline\/runs$/, (route) => json(route, { runs: runs.map((run) => runRow(run)) }))
     await page.goto('/#/')
     const line = page.locator('.home-standing-say')
     await expect(line).toContainText(want)
+    const behind = page.locator('.home-standing-behind')
     if (what === 'with no match') {
       await expect(line).not.toContainText('Clear')
       await expect(page.locator('a.home-standing-row')).toHaveAttribute('href', `#/runs?run=${runRow().run}`)
+      await expect(behind, 'the line does not say where the reason is').toContainText('Open the run to see why.')
+    }
+    if (what === 'with no match beside one that is reading') {
+      await expect(behind, 'the stopped run is not named').toContainText('1 run could not be matched to TCGplayer.')
+      await expect(behind, 'the line says nothing waits beside a run that stopped').not.toContainText('Nothing is waiting on you.')
     }
   })
 }
@@ -1434,6 +1442,12 @@ for (const [which, lead, prices] of [
     if (lead === 'copies to send') await expect(said).toContainText('send 2 copies')
     await expect(said, 'the failed read of the run list is not said').toContainText(/run list could not be read/i)
     if (prices === 'unread') await expect(said, 'the failed read of the typed prices is not said').toContainText(/typed prices could not be read/i)
+    if (lead === 'copies to send') {
+      /* Each note is drawn as a line of its own, above other sentences. */
+      const notes = said.locator('.home-standing-behind-lab[data-unread="true"]')
+      await expect(notes).toHaveCount(prices === 'unread' ? 2 : 1)
+      for (const note of await notes.allTextContents()) expect(note.trim(), 'a note about a failed read stops with no period').toMatch(/\.$/)
+    }
     for (const width of [820, 1440]) {
       await setViewport(page, { width, height: 1000 })
       await expect.poll(() => cutLines(page), { message: `at ${width} wide a line behind the standing line is cut` }).toEqual([])
