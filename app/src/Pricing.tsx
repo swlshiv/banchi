@@ -1043,12 +1043,20 @@ export function Pricing() {
     })
   }, [])
   const latestRows = useRef<readonly PricingSku[]>([])
-  /* A SEND SPENDS THE NUMBERS OF WHAT IT SENT. A card it left out keeps its number. On a card with live copies only a
-     send that took its price spends a 0: cleared by any other, the next press would move those copies. */
+  const latestAsked = useRef<() => Record<string, number>>(() => ({}))
+  /* A SEND OR A DOWNLOAD SPENDS THE NUMBERS OF THE CARDS IT CARRIED. A card outside it keeps its number: one of a batch
+     that was not picked, one that waits for a tick or a price, and one that the answer left out. On a card with live
+     copies only a press that took its price spends a 0: cleared by any other, the next one would move those copies. */
   const spendAsked = useCallback((leftOut: readonly string[], priced: readonly string[]) => {
-    const live = new Set(latestRows.current.filter((row) => liveOf(row).copies > 0).map((row) => row.sku))
-    const keeps = ([sku, text]: [string, string]) =>
-      leftOut.includes(sku) || (Number(text) === 0 && live.has(sku) && !priced.includes(sku))
+    const rows = new Map(latestRows.current.map((row) => [row.sku, row]))
+    const asked = latestAsked.current()
+    const keeps = ([sku, text]: [string, string]) => {
+      const row = rows.get(sku)
+      /* A live listing of a batch that was not picked is a row with no copy of its own. */
+      const carried = row !== undefined && row.copies > 0 && asked[sku] === Number.parseInt(text, 10)
+      if (!carried || leftOut.includes(sku)) return true
+      return Number(text) === 0 && liveOf(row).copies > 0 && !priced.includes(sku)
+    }
     setSendQty((held) => Object.fromEntries(Object.entries(held).filter(keeps)))
   }, [])
 
@@ -2054,6 +2062,9 @@ export function Pricing() {
     }
     return out
   }, [askedFor])
+  useEffect(() => {
+    latestAsked.current = quantitiesAsked
+  }, [quantitiesAsked])
 
   /** THE OWNER'S VALUE LINE, off the store's price settings (`policy.value_line`), or null where the server sends none. */
   const valueLine = useMemo((): string | null => {
@@ -5191,7 +5202,7 @@ function PricingRow({
               inputMode="numeric"
               placeholder={String(sku.add_to_quantity)}
               aria-label={`How many of the ${sku.copies} copies of ${sku.name} go in this file`}
-              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It counts for your next send.${liveOf(sku).copies > 0 ? " A 0 stays until this card's price is sent." : ''}`}
+              title={`Blank sends ${sku.add_to_quantity}, every copy that can go. Type fewer to send fewer, or 0 for none. It counts for one send or download.${liveOf(sku).copies > 0 ? " A 0 stays until this card's price is sent." : ''}`}
               value={asked}
               onChange={(event) => {
                 const text = event.currentTarget.value
