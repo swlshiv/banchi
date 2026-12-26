@@ -54,7 +54,7 @@ import {
   unconfirmedLine,
   unconfirmedWrite,
 } from './server'
-import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, type ClaimPatch } from './BoxOps'
+import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, joinAgainSaid, openRunPress, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
@@ -3588,9 +3588,20 @@ function CardOps({
     setBusy(true)
     setTrouble(null)
     try {
-      await afterWrite(() => updateCard(cardAim(row.card), patch))
+      const written = await afterWrite(() => updateCard(cardAim(row.card), patch))
+      const runs = written.join_again_runs ?? []
+      const waits = joinAgainSaid(written.join_again ?? 0, runs)
+      const press = openRunPress(runs)
       const changed = (Object.keys(patch) as (keyof ClaimPatch)[]).map((field) => CLAIM_LABELS[field]).join(', ')
-      toast({ kind: 'ok', icon: 'wand', title: 'Claims written', body: `${cardSaid(row.card)}. Changed: ${changed}.` })
+      const body = `${cardSaid(row.card)}. Changed: ${changed}.`
+      toast({
+        kind: 'ok',
+        icon: 'wand',
+        title: 'Claims written',
+        body: waits === null ? body : `${body} ${waits}`,
+        ...(waits === null ? {} : { ttlMs: 12000 }),
+        ...(press === null ? {} : { action: { label: press.label, onPress: () => window.location.assign(press.href) } }),
+      })
       setOpen(null)
     } catch (err) {
       setTrouble(describeFailure(err))
