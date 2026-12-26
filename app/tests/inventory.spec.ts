@@ -1,6 +1,6 @@
 // Protects: Every Inventory capability (walk, search, copies, box operations, claims, sold) is reachable from a screen and sends the right request.
 // Governs: D10
-import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Request, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
 import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, unloadPrevented, type Control } from './shell'
@@ -7341,12 +7341,23 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
   let down = false
+  /* The box reads that are out, and how many the outage has refused. */
+  const out = new Set<Request>()
+  let refused = 0
+  let refusedAtMoveBack = 0
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && /\/inventory\/2$/.test(request.url())) out.add(request)
+  })
+  page.on('requestfinished', (request) => out.delete(request))
+  page.on('requestfailed', (request) => out.delete(request))
   await page.route(/\/inventory\/2$/, async (route) => {
     if (!down || route.request().method() !== 'GET') return route.fallback()
+    refused += 1
     await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
   })
   await answerMoves(page, (path) => {
     if (path === '/inventory/2/6/move') down = true
+    if (path === '/inventory/7/41/move') refusedAtMoveBack = refused
     return null
   })
   const moved = await moveFromSectionTwo(page)
@@ -7356,6 +7367,9 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   await moved.getByRole('button', { name: 'Undo' }).click()
   await expect(toastSaying(page, 'Move undone')).toBeVisible()
 
+  /* The move back reads the box again, and the toast does not wait for that read. The outage ends only once the read
+   * is refused and none is out, or a late read takes the notice away before Try again is pressed. */
+  await expect.poll(() => refused > refusedAtMoveBack && out.size === 0, { message: 'the box was not read after the move back' }).toBe(true)
   down = false
   await outage.getByRole('button', { name: 'Try again' }).click()
   await expect(currentIdentity(page), 'the walk did not follow the card back after the outage').toHaveAttribute('aria-label', 'Box 2, Section 2, Card 3')
