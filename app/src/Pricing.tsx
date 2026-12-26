@@ -1361,6 +1361,18 @@ export function Pricing() {
     })
   }, [readView, picked])
   useRereadOnWrite(rereadTicks)
+  /** How many cards of each batch wait in Review, read again after a refused send and laid alone: the rows, the typed prices and their
+   *  Undo stay. A read that fails, or that a newer load overtook, leaves the count. */
+  const rereadWaiting = useCallback(() => {
+    const walk = loadWalk.current
+    getPricingWorklist([...picked].sort())
+      .then((fresh) => {
+        if (walk !== loadWalk.current) return
+        const waits = new Map(fresh.runs.map((one) => [one.run, one.in_review]))
+        setWork((held) => held && { ...held, runs: held.runs.map((one) => (waits.has(one.run) ? { ...one, in_review: waits.get(one.run) } : one)) })
+      })
+      .catch(() => undefined)
+  }, [picked])
 
   /* "Refresh now" brings the rows and the saved strips current; when a run ends both are read again.
      A visit only reads where it is, and presses nothing. */
@@ -4116,6 +4128,7 @@ export function Pricing() {
             read={landed}
             onSent={afterSend}
             onReread={reload}
+            onRefused={rereadWaiting}
             onPress={notePress}
           />
         )}
