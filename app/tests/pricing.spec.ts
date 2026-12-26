@@ -362,6 +362,8 @@ async function open(
     refreshPress?: { status: number; code: string }
     /** SPEC 7B. What `GET /pipeline/prices/refresh` answers. Default: resting, with the note. */
     refresh?: Record<string, unknown>
+    /** `refresh` on `GET /pipeline/movers`: how the last daily price read ended. Default: none has run. */
+    moversRefresh?: Record<string, unknown>
     /** SPEC 7B. The first N reads of `trends-saved` fail with a 500, as a restarted server would. */
     savedFailures?: number
     /** The master-set take-offs still owed (`GET /pipeline/sends/owed`), one entry per SKU. Default: none owed. */
@@ -582,7 +584,7 @@ async function open(
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: 0, movers: [], refresh: null }),
+      body: JSON.stringify({ threshold: '0.10', listed: 0, unmeasured: 0, movers: [], refresh: options.moversRefresh ?? null }),
     }),
   )
   await page.route(/\/pipeline\/trends-saved$/, (route) =>
@@ -14998,20 +15000,70 @@ test('a Refresh Now turned away by another refresh says so, never an earlier fai
   await expect.soft(card).not.toContainText(/did not finish|restart the app/i)
 })
 
-test('a failed refresh step keeps the server\'s own text behind What the server said', async ({ page }) => {
-  const at = CATALOG_AT()
-  const raw = 'HTTPError 503 from the export endpoint'
-  const ok = { at, ok: true }
-  await open(page, {
-    refresh: refreshState('failed', {
-      note: refreshNote(at, { steps: { listings: ok, catalog: { at, ok: false, message: raw, last_ok_at: at }, join: ok, history: ok } }),
-    }),
+/* A FAILED STEP IN THE SHAPE THE SERVER WRITES IT. A failed listings read also sets the note's own `ok`, `message` and
+   `code`; a later step leaves them alone. A sign-in refusal names the press that fixes it. */
+const NO_SIGN_IN = 'No usable TCGplayer sign-in is saved. Press Use Chrome’s Sign-in under Add Orders on Orders.'
+const FAILED_STEPS: readonly { title: string; step: 'listings' | 'catalog'; code?: string; raw: string; says: string }[] = [
+  {
+    title: 'a failed refresh step keeps the server\'s own text behind What the server said',
+    step: 'catalog',
+    raw: 'HTTPError 503 from the export endpoint',
+    says: 'The catalog prices could not be read.',
+  },
+  {
+    title: 'a failed listings read keeps the server\'s own text behind What the server said',
+    step: 'listings',
+    code: 'tcg_unreachable',
+    raw: 'Could not reach store.tcgplayer.com: [Errno 8] nodename nor servname provided, or not known.',
+    says: 'Your listings could not be read from TCGplayer.',
+  },
+  {
+    title: 'a listings read with an expired sign-in names the press that fixes it',
+    step: 'listings',
+    code: 'tcg_session_expired',
+    raw: 'TCGplayer answered 302. Replace TCG_COOKIE in the settings file.',
+    says: 'The TCGplayer sign-in has expired. Press Use Chrome’s Sign-in under Add Orders on Orders.',
+  },
+  {
+    title: 'a listings read with no saved sign-in names the press that fixes it',
+    step: 'listings',
+    code: 'tcg_cookie_missing',
+    raw: 'TCG_COOKIE is not set in the settings file.',
+    says: NO_SIGN_IN,
+  },
+  {
+    title: 'a listings read with a broken saved sign-in names the press that fixes it',
+    step: 'listings',
+    code: 'tcg_cookie_malformed',
+    raw: 'TCG_COOKIE is not a cookie header.',
+    says: NO_SIGN_IN,
+  },
+]
+for (const failed of FAILED_STEPS) {
+  test(failed.title, async ({ page }) => {
+    const at = CATALOG_AT()
+    const ok = { at, ok: true }
+    const { raw, code, step } = failed
+    const steps = { listings: ok, catalog: ok, join: ok, history: ok, [step]: { at, ok: false, message: raw, code, last_ok_at: at } }
+    const top = step === 'listings' ? { ok: false, message: raw, code } : {}
+    await open(page, { refresh: refreshState('failed', { note: refreshNote(at, { ...top, steps }) }) })
+    const card = page.getByRole('region', { name: 'Prices as of' })
+    await expect(card.getByRole('button', { name: /Try again/ }), 'precondition: the failure is drawn').toBeVisible()
+    await expect(card.getByText(failed.says), 'the card says what failed in the screen\'s own words').toBeVisible()
+    await expect(card.getByText(raw), 'the server\'s own text is not on the card until asked for').toBeHidden()
+    await card.getByText('What the server said', { exact: true }).click()
+    await expect(card.getByText(raw)).toBeVisible()
   })
-  const card = page.getByRole('region', { name: 'Prices as of' })
-  await expect(card.getByRole('button', { name: /Try again/ }), 'precondition: the failure is drawn').toBeVisible()
-  await expect(card.getByText(raw), 'the server\'s own text is not on the card until asked for').toBeHidden()
-  await card.getByText('What the server said', { exact: true }).click()
-  await expect(card.getByText(raw)).toBeVisible()
+}
+
+test('a failed daily price read keeps the server\'s own text behind What the server said', async ({ page }) => {
+  const raw = 'URLError: [Errno 8] nodename nor servname provided, or not known'
+  await open(page, { moversRefresh: { at: CATALOG_AT(), ok: false, message: raw } })
+  const panel = page.getByRole('region', { name: 'Price moves since first seen' })
+  await expect(panel.getByText(/The daily price read failed/), 'precondition: the failed read is said').toBeVisible()
+  await expect(panel.getByText(raw), 'the server\'s own text is not on the line until asked for').toBeHidden()
+  await panel.getByText('What the server said', { exact: true }).click()
+  await expect(panel.getByText(raw)).toBeVisible()
 })
 
 /* A RULE PRESS CAN LEAVE A CARD WITH NO PRICE, and that card drops out of the send. */
