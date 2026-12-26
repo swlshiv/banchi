@@ -238,8 +238,10 @@ A card that passes is recorded, or the screen says why not:
 - With another box on screen, the viewfinder warning and a stop banner name the box that the
   counted cards passed in, and say to pick it before those cards are fed. In a box of several
   sections they name the card's section too, because a box opens on its newest pick. Back on that
-  box, a card from before an `S` that landed keeps its step, with each section by its number. A
-  card that a section stop refused passed in the box of that stop, and no section of it is named.
+  box, a card from before an `S` that landed keeps its step, with each section by its number. Where
+  leaving the box took the empty new section out, no step names it, and its cards count in the
+  section before. A card that a section stop refused passed in the box of that stop, and no section
+  of it is named.
 - Where such a line also counts a card of the box on screen, that card's steps come first and the
   other box comes last: a person acts in reading order, and a box change drops an `S` owed on the
   box left.
