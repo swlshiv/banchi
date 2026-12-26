@@ -697,6 +697,20 @@ function HeldForRead({ held, copies }: { readonly held?: readonly string[]; read
  *  a typed quantity of 0 (`adds` false) a second send does nothing with it, so only a typed price is offered.
  *  A refused press draws the rows it left out here too, under the refusal. `stands` is a refusal whose own cause
  *  still stands (`CAUSE_STANDS`): the note says who stayed out and why, and nothing about sending again. */
+/** One price a send took: the card, what it now asks and what it asked before. */
+type Went = Pick<PriceChange, 'sku' | 'price' | 'was'>
+
+/** The prices this press took to TCGplayer: what it named, less what it left out, each at the figure it went at. */
+function wentPrices(named: readonly Went[], answer: SendAnswer): Went[] {
+  const left = new Set([
+    ...answer.send.prices_left.filter((one) => one.why !== 'already').map((one) => one.sku),
+    ...(answer.held ?? []),
+    ...(answer.left_out ?? []).map((one) => one.sku),
+  ])
+  const moved = new Map((answer.moved ?? []).map((one) => [one.sku, one.price]))
+  return named.filter((one) => !left.has(one.sku)).map((one) => ({ sku: one.sku, price: moved.get(one.sku) ?? one.price, was: one.was }))
+}
+
 function SuggestionNotes({ answer, stands }: { readonly answer: Pick<SendAnswer, 'moved' | 'left_out'>; readonly stands?: boolean }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
@@ -2083,9 +2097,11 @@ export function SendCard({
   revision,
   held,
   read,
+  onWent,
   onSent,
   onLapsed,
   onReread,
+  onReadAfresh,
   onPress,
 }: {
   /** The runs whose copies this send carries: the worklist's own list. */
@@ -2144,6 +2160,10 @@ export function SendCard({
   readonly onLapsed: (skus: readonly string[]) => void
   /** A press that spent nothing typed (Take Back, the left-out prices again, a list that is behind): read the list again and keep what was typed. */
   readonly onReread: () => void
+  /** The prices a confirmed send took to TCGplayer, with its receipt, before the list is read again. */
+  readonly onWent: (prices: readonly Went[], stamp: string) => void
+  /** Reads the prices again and drops what is not saved, on the press that says so. */
+  readonly onReadAfresh: () => void
   /** A press that goes to TCGplayer, writes a file or releases a record began: the screen keeps this bar for its answer. */
   readonly onPress: () => void
 }) {
@@ -2275,6 +2295,7 @@ export function SendCard({
         /* THE LEFT-OUT PRICES ALONE: no run, no live-copy move, each against the live price the owner was shown. */
         if (only !== null && !download) {
           const answer = await afterWrite(() => sendCopies([], { prices: only, revision: revision() }), sendKind)
+          if (answer.send.published_at) onWent(wentPrices(only, answer), answer.send.stamp)
           answeredWith(answer)
           setFailure(null)
           setOnly(null)
@@ -2296,6 +2317,7 @@ export function SendCard({
             : sendCopies(runs, { download, splitThreshold: download && split, quantities: asked.sent, prices, moves, revision: revision() }),
           sendKind,
         )
+        if (!download && answer.send.published_at) onWent(wentPrices([...prices, ...moves], answer), answer.send.stamp)
         answeredWith(answer)
         setFailure(null)
         setConfirmed({ was: {}, moves: {} })
@@ -2326,7 +2348,7 @@ export function SendCard({
         void refreshLive()
       }
     })()
-  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, revision, onSent, onLapsed, onReread, copies, heldCopies])
+  }, [phase, settled, pricesRead, saveFailed, saveUnconfirmed, intent, only, runs, split, quantities, priceChanges, listed, carried, liveMoves, confirmed, revision, onWent, onSent, onLapsed, onReread, copies, heldCopies])
 
   const press = (next: 'send' | 'download', rows: readonly PriceChange[] | null = null) => {
     setOnly(rows)
@@ -2760,7 +2782,7 @@ export function SendCard({
               icon="refresh"
               onClick={() => {
                 setFailure(null)
-                onReread()
+                onReadAfresh()
               }}
             >
               Read Prices Again
