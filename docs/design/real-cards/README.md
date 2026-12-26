@@ -26,8 +26,10 @@ The same values under `../../demo-assets/mirror/photos/` lead to the photos as t
 - `counts`: 1,071 rows; 95 need a word; 1,355 copies ready to list, 852 of them on cards that are not listed; the rises and falls of live prices; the prices typed by hand; the copies kept off.
 - `rule`: 15% over market, never under $0.15. `age`: how old the market prices are.
 - `why`: the six reasons a row needs a word, each with its words and its count: `up`, `down`, `slow`, `thin`, `none`, `far`.
-- `rows[]`, dearest first: `id`, `name`, `number`, `set`, `rarity`, `foil`, `game`, `photo`, `market`, `low` (lowest price others ask), `live` (copies listed), `price` (its price on TCGplayer now, or null), `next` (the price that the next send gives it), `how` (`rule` or `typed`), `onHand`, `add` (copies the next send adds), `keptOff`, `sold30` (sales on TCGplayer in 30 days), `trend` (market of each day, up to 60 days), `why` (only when it needs a word), `days` (days unsold, only with `slow`).
+- `rows[]`, dearest first: `id`, `name`, `number`, `set`, `rarity`, `foil`, `game`, `photo`, `market`, `low` (lowest price others ask), `live` (copies listed), `price` (its price on TCGplayer now, or null), `next` (the price that the next send gives it), `how` (`rule` or `typed`), `onHand` (never less than `live`, `add` and `keptOff` together), `add` (copies the next send adds), `keptOff`, `sold30` (sales on TCGplayer in 30 days), `trend` (market of each day, up to 60 days), `why` (only when it needs a word), `days` (days unsold, only with `slow`).
 
 ## `inventory.js`: `window.STOCK`
 
 One open card with seven copies, and the list beside it: `card`, `copies[]` (as `places[]` above), `history[]` (`at`, `market`, `low`, `high`, `sold` for each of 85 days), `mySales[]` (`at`, `price`), `list[]` (61 cards: the open one first), `boxes[]`.
+
+`many`: a second card for the state with many copies: `card`, and `copies[]`, sixteen of them. `prints[]`: twelve names that stand in the boxes in more than one print: `name`, `prints[]` (each a card with its own set, number, photo, `market`, `onHand` and `copies[]`), for a search that must tell two prints apart.
