@@ -1667,7 +1667,8 @@ function codeCard(index: number, state: string): ReturnType<typeof card> {
     section_start: null, section_end: null, box_total: 0, fraction: null, neighbors: null, section_gaps: null,
     game: 'pokemon_code', game_display: 'Pokémon code cards',
   }
-  return { ...held, place: place as unknown as typeof held.place }
+  /* A pooled row carries the block and none of the flat keys (`_decorate_card`). */
+  return { ...held, label: undefined, section: undefined, card: undefined, place: place as unknown as typeof held.place } as unknown as typeof held
 }
 
 test('a walk row for a code card that left the box wears no Wanted mark', async ({ page }) => {
@@ -1684,6 +1685,34 @@ test('a walk row for a code card that left the box wears no Wanted mark', async 
   for (const [at, state] of [[1, 'sold'], [2, 'retired'], [3, 'moved']] as const) {
     await expect(rows.nth(at).locator('.browse-row-wanted'), `a ${state} code card says Wanted`).toHaveCount(0)
   }
+})
+
+/* A card whose place cannot be read comes with no label and no place block (`server/capture_server.py`'s
+ * `_decorate_card`). The walk row says so as the sheets do, and never types its store key. */
+test('a walk row of a card with no readable place says place unknown', async ({ page }) => {
+  const lost = { ...CARDS['2/1']!, label: undefined, section: undefined, card: undefined, place: undefined }
+  const cards: Cards = { ...CARDS, '2/1': lost as unknown as Cards[string] }
+  await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
+  await expandAll(page)
+  const slot = page.locator('.browse-rowline', { hasText: 'Thievul' }).locator('.browse-row-slot')
+  await expect(slot.filter({ hasText: /^#/ }), 'control: the card that has its place says its number').toHaveCount(1)
+  const unread = slot.filter({ hasNotText: /^#/ })
+  await expect(unread, 'the row of the unread card does not say place unknown').toHaveText(/place unknown/i)
+  await expect(unread, 'the row calls it "no label" and types the store key').not.toHaveText(/no label|2\/1/i)
+})
+
+/* A pooled card has no place, so the head of its sheet says pooled and the key that tells it from the other copies. */
+test('the Claims sheet of a pooled card heads it pooled with its key, never place unknown', async ({ page }) => {
+  const cards: Cards = { ...CARDS, '2/6': codeCard(6, 'identified') }
+  await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
+  await page.locator('.browse-boxcell', { hasText: 'Pooled' }).click()
+  await expandAll(page)
+  await page.locator('.browse-row').first().click()
+  await page.getByRole('button', { name: 'Actions' }).click()
+  await page.getByRole('menuitem', { name: 'Correct', exact: true }).click()
+  const head = page.locator('.browse-claims-sheet .bn-eyebrow')
+  await expect(head, 'the sheet of a pooled card does not say pooled and its key').toHaveText(/pooled, 2\/6/)
+  await expect(head).not.toHaveText(/place unknown/i)
 })
 
 for (const [what, owed] of [
@@ -4616,6 +4645,27 @@ for (const [stepped, more] of [[239, 231], [8, 0]] as const) {
   })
 }
 
+/* The server names each card it stepped over by its store index alone (`do_put_box_claims`); the screen holds the box's
+ * cards, so the receipt says which card that is. */
+test('a box claim receipt names the card it stepped over, never its store index', async ({ page }) => {
+  await open(page, BOXES, STORE, () => PRICING, SALE, {
+    boxClaims: (box) => ({
+      status: 200,
+      body: { box, eligible: 2, applied: 2, unchanged: 0, skipped_terminal: 1, skipped: [{ index: 4, state: 'sold' }], sidecars_rewritten: 2 },
+    }),
+  })
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Claims/ }).click()
+  await page.locator('.boxops-claim-row', { hasText: 'SET HINT' }).getByRole('switch').check()
+  await page.getByRole('textbox', { name: /set hint/i }).fill('SV09')
+  await page.getByRole('button', { name: /^Apply to/ }).click()
+  const receipt = page.locator('.boxops-receipt')
+  await expect(receipt, 'control: the receipt says what changed').toContainText('2 cards changed')
+  const said = receipt.locator('.bn-notice')
+  await expect(said, 'the receipt does not name the sold card it stepped over').toContainText('Eiscue')
+  await expect(said, "the receipt types the store's index").not.toHaveText(/#4 sold/)
+})
+
 test('Claims can fix one departed card alone, and Move never lists it', async ({ page }) => {
   const wire = await open(page)
   await openBoxOps(page)
@@ -4962,6 +5012,31 @@ test('the product row is drawn for the game that claims products, and for no oth
 
   const put = wire.find((sent) => sent.method === 'PUT')
   expect(put?.body).toEqual({ game: 'pokemon_code', product: 'pc_etb' })
+})
+
+test('a finish and a rarity picked for one game do not go out under a game that does not draw them', async ({ page }) => {
+  const wire = await open(page)
+  await openBoxOps(page)
+  await page.getByRole('button', { name: /^Claims/ }).click()
+  const finish = page.locator('.boxops-claim-row', { hasText: 'FINISH' })
+  const rarity = page.locator('.boxops-claim-row', { hasText: 'RARITY' })
+  await finish.getByRole('switch').check()
+  await finish.locator('.boxops-chip').filter({ hasText: /^holo$/i }).click()
+  await rarity.getByRole('switch').check()
+  await rarity.locator('.boxops-chip').filter({ hasText: /^Rare$/ }).click()
+
+  const gameRow = page.locator('.boxops-claims .boxops-claim-row', { hasText: 'GAME' })
+  await gameRow.locator('.bn-pick').click()
+  await page.locator('.bn-pick-opt', { hasText: 'Pokémon code cards' }).click()
+  await gameRow.getByRole('switch').check()
+  await expect(finish.locator('.boxops-chip'), 'control: the new game draws one finish').toHaveCount(1)
+  await page.getByRole('button', { name: /^Apply to/ }).click()
+
+  await expect.poll(() => wire.filter((sent) => sent.method === 'PUT').length).toBe(1)
+  const body = wire.find((sent) => sent.method === 'PUT')!.body as { game?: string; variant?: string[] | null; rarity_claim?: string[] | null }
+  expect(body.game).toBe('pokemon_code')
+  expect(body.variant ?? [], 'a finish the new game does not draw is sent').not.toContain('holo')
+  expect(body.rarity_claim ?? [], 'a rarity the new game does not draw is sent').not.toContain('Rare')
 })
 
 test('a product claim armed against the code game leaves with it, rather than riding a game that has no products', async ({
@@ -14375,6 +14450,23 @@ for (const act of ['sale', 'retirement'] as const) {
   })
 }
 
+/* A pooled copy's receipt names the card too: "pooled" and a key say which copy, never which card. */
+test('the sale receipt of a pooled copy names the card', async ({ page }) => {
+  const search = (query: string) => {
+    const answer = searchAnswer(query)
+    const groups = answer.groups.map((group) => ({
+      ...group,
+      copies: group.copies.map((copy) => (copy.key === '2/3' ? { ...copy, place: { ...codeCard(3, 'identified').place, index: 3 } } : copy)),
+    }))
+    return { ...answer, groups } as unknown as ReturnType<typeof searchAnswer>
+  }
+  await open(page, BOXES, { cards: CARDS, search })
+  await page.locator('.card-locations-owner .card-locations-row[data-copy-key="2/3"]').getByRole('button', { name: /^Mark Sold/ }).click()
+  const said = receiptToast(page)
+  await expect(said, 'control: the receipt says the copy is pooled').toContainText(/pooled/i)
+  await expect(said, 'the receipt of a pooled copy names no card').toContainText('Thievul')
+})
+
 /** Forty copies of one card in one section, so the list of copies is many times its own height. */
 const MANY: Cards = Object.fromEntries(
   Array.from({ length: 40 }, (_, at) => [
@@ -14716,6 +14808,47 @@ for (const [code, left] of [['card_retired', true], ['store_busy', false]] as co
     await expect(page.locator('.bn-toast').first(), 'the refusal is not said').toBeVisible()
     await expect(row.getByRole('button', { name: /^Mark Sold/, disabled: false }), left ? 'Mark Sold can be pressed again on a card that left' : 'a refusal that wrote nothing took Mark Sold away').toHaveCount(left ? 0 : 1)
     expect(wire.filter((call) => call.path.endsWith('/sold'))).toHaveLength(1)
+    release()
+  })
+}
+
+/* A Move or a Retire refused because the card left holds the row as the sale does. */
+for (const [press, code] of [['Move', 'card_retired'], ['Move', 'card_moved'], ['Retire', 'card_retired']] as const) {
+  test(`after a ${press} refused as ${code}, Mark Sold and Retire are off until the row is read again`, async ({ page }) => {
+    let release: () => void = () => {}
+    const reread = new Promise<void>((resolve) => { release = resolve })
+    let refused = false
+    const answer = () => {
+      refused = true
+      /* The server's own refusals (`_refuse_move_of_departed`, `do_retire`): the move names the card in `data.left`. */
+      const how = code === 'card_moved' ? 'moved' : 'retired'
+      const message = how === 'moved' ? 'ME01 commons, Section 1, Card 1 was moved to ME01 spares, Section 1, Card 41.' : 'ME01 commons, Section 1, Card 1 is retired (damaged), so it already left the inventory.'
+      const at = how === 'moved' ? { box: 7, index: 41 } : { box: 2, index: 1 }
+      return { status: 409, body: { error: { code, message, data: { left: { how, ...at, cid: NO_CID, name: 'Thievul' } } } } }
+    }
+    await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, {
+      route: '/#/inventory?box=2',
+      retire: answer,
+      move: answer,
+      beforeGoto: async () => {
+        for (const path of [/\/search(\?|$)/, /\/inventory\/2$/]) {
+          await page.route(path, async (route) => {
+            if (refused) await reread
+            await route.fallback()
+          })
+        }
+      },
+    })
+    const row = page.locator('.card-locations-row.is-current')
+    await expect(row.getByRole('button', { name: /^Mark Sold/, disabled: false }), 'control: Mark Sold is on before the press').toHaveCount(1)
+    if (press === 'Move') await moveToSpares(page)
+    else {
+      await row.getByRole('button', { name: 'Retire' }).click()
+      await page.getByRole('button', { name: /damaged/i }).click()
+    }
+    await expect(page.locator('.bn-toast').first(), 'the refusal is not said').toBeVisible()
+    await expect.soft(row.getByRole('button', { name: /^Mark Sold/, disabled: false }), 'Mark Sold can be pressed on a card that left').toHaveCount(0)
+    await expect.soft(row.getByRole('button', { name: 'Retire', disabled: false }), 'Retire can be pressed on a card that left').toHaveCount(0)
     release()
   })
 }
