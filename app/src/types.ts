@@ -5091,6 +5091,16 @@ export type SendSummary = {
   warning: 'staged' | 'old_file' | 'rolled_back' | null
 }
 
+/** The numbers typed on the rows of #/pricing, as they stood at one press of the send bar: `sent` is SKU -> copies for each
+ *  row with a figure of its own, and goes to the server. `typed` is the text of each box whose own number the press
+ *  carries: its answer clears a box that still says the same. `holdsLive` names the boxes of `typed` whose 0 holds copies
+ *  that are live now: only a press that took the card's price clears one. */
+export interface AskedByHand {
+  readonly sent: Readonly<Record<string, number>>
+  readonly typed: Readonly<Record<string, string>>
+  readonly holdsLive: readonly string[]
+}
+
 /** One price change the screen names to a send: the price the button counts, and the live
  *  price the row drew beside it. The server sends no price it was not named (round 6).
  *  `source: 'suggested'` marks a kept suggestion: it posts as "suggested", may ride a send that
