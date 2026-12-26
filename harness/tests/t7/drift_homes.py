@@ -11,14 +11,19 @@ Part of `harness/tests/t7_store_and_seams.py` (one verdict).
                     uses (RED today).
   4. set fold       `pipeline.setnames.fold` equals `pipeline.join.normalize_set` (passes; guards the dedupe).
 
-And one guard drift: a test mutation left behind in a tracked product file fails the mutation anchors' check.
+And three guards that could say something false: a test mutation left behind in a tracked product file fails the
+mutation anchors' check, a mutation run whose suite is red with no mutation counts no arm as killed, and the
+dropped-start alarm does not comment while a run is still going.
 
 No model, no network, no store: the finder session is a fake, the store is an in-memory table.
 """
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -26,6 +31,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 from unittest import mock
 
@@ -215,6 +221,113 @@ def check_no_leftover_mutation_mark(checks: Checks) -> None:
         )
 
 
+def check_mutation_run_needs_a_green_baseline(checks: Checks) -> None:
+    """`scripts/mutate-guards.py` runs each guard's suite once with no mutation. A suite that is red then says nothing
+    about an arm, so no arm counts as killed and the run fails."""
+    root = Path(__file__).resolve().parents[3]
+    spec = importlib.util.spec_from_file_location("mutate_guards_under_test", root / "scripts/mutate-guards.py")
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod  # NamedTuple reads the module's globals by name
+    try:
+        spec.loader.exec_module(mod)
+        guard_path = root / "scripts/revert-audit.py"
+        anchor = "def main("
+        source = guard_path.read_text(encoding="utf-8")
+        checks.equal(source.count(anchor), 1, "(scope) the fixture's anchor is in the guard once")
+        arms = (mod.Mutation("the fixture arm", anchor, "def not_main("),)
+
+        def run(suite) -> "tuple[int, str]":
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                code = mod.run_all([mod.GuardSpec("fixture", guard_path, arms, suite)])
+            return code, said.getvalue()
+
+        code, said = run(lambda work, text: mod.SuiteResult(1, "FileNotFoundError: a file the runner did not copy"))
+        checks.ok(code != 0, "a suite that is red with no mutation fails the run", said)
+        checks.ok("KILLED" not in said, "and no arm is reported killed", said)
+        checks.ok("FileNotFoundError" in said, "and the suite's own last words are printed", said)
+        code, said = run(lambda work, text: mod.SuiteResult(int(text != source), ""))
+        checks.ok(code == 0 and "KILLED" in said, "(control) a suite green on the source and red on the arm kills it", said)
+        code, said = run(lambda work, text: mod.SuiteResult(0, ""))
+        checks.ok(code != 0 and "SURVIVED" in said, "(control) a suite green on both lets the arm survive", said)
+    finally:
+        sys.modules.pop(spec.name, None)
+
+
+# `gh` for the alarm's step: it answers from the JSON file `$ALARM_STATE`, through the step's own `--jq` filter, and
+# writes each posted comment to `$ALARM_POSTED`. `date` answers both forms the step uses, since BSD `date` has no `-d`.
+_GH = """#!{python}
+import json, os, subprocess, sys
+args = sys.argv[2:]
+url = [a for a in args if a.startswith("repos/")][0]
+state = json.load(open(os.environ["ALARM_STATE"]))
+if "POST" in args:
+    print(url, file=open(os.environ["ALARM_POSTED"], "a"))
+    sys.exit(0)
+if "/pulls?" in url:
+    answer = state["pulls"]
+elif "/check-runs?" in url:
+    answer = {{"check_runs": state["check_runs"]}}
+elif "/actions/" in url and "/runs?" in url:
+    answer = {{"workflow_runs": state["runs"]}}
+elif "/comments" in url:
+    answer = state["comments"]
+else:
+    sys.exit("the stub knows no " + url)
+query = args[args.index("--jq") + 1]
+sys.exit(subprocess.run(["jq", "-r", query], input=json.dumps(answer), text=True).returncode)
+"""
+_DATE = """#!{python}
+import datetime, sys, time
+at = sys.argv[sys.argv.index("-d") + 1] if "-d" in sys.argv else None
+print(int(datetime.datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() if at else time.time()))
+"""
+
+
+def check_dropped_start_alarm_waits_for_an_open_run(checks: Checks) -> None:
+    """The step of `.github/workflows/dropped-start-alarm.yml`, run as written against a stand-in `gh`. The rollup's check
+    run is made only when the jobs before it end, so a head whose run is still going has none and is no dropped start."""
+    if not (shutil.which("jq") and shutil.which("bash")):
+        checks.skip("t7-dropped-start-no-jq", "no jq or no bash here, so the alarm's step cannot run")
+        return
+    root = Path(__file__).resolve().parents[3]
+    text = (root / ".github/workflows/dropped-start-alarm.yml").read_text(encoding="utf-8")
+    step = text.split("- name: Flag pull requests whose head has no check run\n", 1)[1].split("run: |\n", 1)[1]
+    script = textwrap.dedent(step)
+    sha = "a" * 40
+    pull = {"number": 7, "draft": False, "updated_at": "2026-01-01T00:00:00Z", "head": {"sha": sha, "ref": "lane/x"}}
+    going, ended = {"status": "in_progress", "conclusion": None}, {"status": "completed", "conclusion": "success"}
+    waiting = {"status": "queued", "conclusion": None}
+    cases = (
+        ("a head with no run at all is flagged", {}, 1),
+        ("a head whose run is in progress, with no rollup check yet, is not flagged", {"runs": [going]}, 0),
+        ("nor is one whose run is queued", {"runs": [waiting]}, 0),
+        ("a head whose run ended with a rollup check is not flagged", {"runs": [ended], "check_runs": [ended]}, 0),
+        ("a head whose run ended with the rollup skipped is flagged",
+         {"runs": [ended], "check_runs": [{"status": "completed", "conclusion": "skipped"}]}, 1),
+        ("a draft is not flagged", {"pulls": [{**pull, "draft": True}]}, 0),
+        ("a head already flagged gets no second comment", {"comments": [{"body": f"<!-- dropped-start-alarm:{sha} -->"}]}, 0),
+    )
+    with tempfile.TemporaryDirectory() as temp:
+        tools = Path(temp) / "bin"
+        tools.mkdir()
+        for name, body in (("gh", _GH), ("date", _DATE)):
+            (tools / name).write_text(body.format(python=sys.executable), encoding="utf-8")
+            (tools / name).chmod(0o755)
+        for label, given, want in cases:
+            state, posted = Path(temp) / "state.json", Path(temp) / "posted"
+            state.write_text(json.dumps({"pulls": [pull], "check_runs": [], "runs": [], "comments": [], **given}), "utf-8")
+            posted.write_text("", encoding="utf-8")
+            env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "REPO": "o/r",
+                   "ALARM_STATE": str(state), "ALARM_POSTED": str(posted)}
+            ran = subprocess.run(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script], env=env,
+                                 capture_output=True, text=True, timeout=60)
+            checks.ok(ran.returncode == 0, f"(scope) the step ran: {label}", ran.stderr[-300:])
+            checks.equal(len(posted.read_text("utf-8").splitlines()), want, label)
+
+
 CHECKS = (check_name_fold_one_home, check_terminal_states_from_store, check_exif_one_pixel_space,
           check_exif_verbatim_bytes_upright, check_exif_crop_refusal_path, check_set_fold_one_spelling,
-          check_no_leftover_mutation_mark)
+          check_no_leftover_mutation_mark, check_mutation_run_needs_a_green_baseline,
+          check_dropped_start_alarm_waits_for_an_open_run)

@@ -148,7 +148,7 @@ def _sync_suite_runner():
     `sync-selftest.py` itself sits. So this mirrors the real tree just enough for that
     derivation to land on the mutated copy: `<tmp>/scripts/{sync-selftest.py, primary_sync.py,
     worktree-guard.sh, githooks/}` and `<tmp>/server/ports.py`. A file the suite reads and this
-    does not copy crashes every arm, and a crash counts as a kill.
+    does not copy crashes every arm; `run_guard`'s first run, with no mutation, is what sees that.
     """
 
     def run(work: Path, mutated_source: str) -> SuiteResult:
@@ -468,24 +468,39 @@ def verify_anchors(guards: Sequence[GuardSpec] = GUARDS) -> int:
 # --------------------------------------------------------------------------------- the real run
 
 
-def run_guard(guard: GuardSpec) -> Tuple[int, int]:
-    """Run every mutation for one guard. Returns (survived, stale)."""
+def _run_arm(guard: GuardSpec, source: str) -> SuiteResult:
+    """The guard's suite, run once in a throwaway tree that holds `source` as the guard."""
+    work = Path(tempfile.mkdtemp(prefix="mutate_guards_"))
+    try:
+        return guard.prepare_and_run(work, source)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def run_guard(guard: GuardSpec) -> Tuple[int, int, int]:
+    """Run every mutation for one guard. Returns (survived, stale, unproven).
+
+    THE SUITE RUNS ONCE WITH NO MUTATION FIRST. A kill is read from a nonzero exit, and a suite that is red on the
+    guard as it stands (a file its runner did not copy, a tool this machine lacks) exits nonzero for every arm. No
+    arm of that guard runs then, and each counts as unproven.
+    """
     source = guard.guard_path.read_text(encoding="utf-8")
     survived = 0
     stale = 0
     print(f"\n== {guard.name}  ({guard.guard_path.relative_to(ROOT)}, "
           f"{len(guard.mutations)} mutations) ==")
+    clean = _run_arm(guard, source)
+    if clean.returncode != 0:
+        print(f"ERROR the suite is red with no mutation (exit {clean.returncode}), so it proves no arm. Its last lines:")
+        for line in clean.output.strip().splitlines()[-8:]:
+            print(f"      {line}")
+        return 0, 0, len(guard.mutations)
     for mutation in guard.mutations:
         if source.count(mutation.anchor) != 1:
             print(f"ERROR stale anchor, not found exactly once: {mutation.label}")
             stale += 1
             continue
-        mutated = source.replace(mutation.anchor, mutation.replacement, 1)
-        work = Path(tempfile.mkdtemp(prefix="mutate_guards_"))
-        try:
-            result = guard.prepare_and_run(work, mutated)
-        finally:
-            shutil.rmtree(work, ignore_errors=True)
+        result = _run_arm(guard, source.replace(mutation.anchor, mutation.replacement, 1))
         fail_lines = [line for line in result.output.splitlines()
                      if "FAIL" in line or line.startswith("ERROR")]
         if result.returncode == 0:
@@ -494,23 +509,25 @@ def run_guard(guard: GuardSpec) -> Tuple[int, int]:
         else:
             print(f"KILLED    {mutation.label:<70} exit {result.returncode}, "
                   f"{len(fail_lines)} red line(s)")
-    return survived, stale
+    return survived, stale, 0
 
 
 def run_all(guards: Sequence[GuardSpec] = GUARDS) -> int:
     total_survived = 0
     total_stale = 0
+    total_unproven = 0
     total_mutations = 0
     for guard in guards:
-        survived, stale = run_guard(guard)
+        survived, stale, unproven = run_guard(guard)
         total_survived += survived
         total_stale += stale
+        total_unproven += unproven
         total_mutations += len(guard.mutations)
     print()
     print(f"{total_mutations} mutations across {len(guards)} guards: "
-          f"{total_mutations - total_survived - total_stale} killed, "
-          f"{total_survived} survived, {total_stale} stale.")
-    return 1 if (total_survived or total_stale) else 0
+          f"{total_mutations - total_survived - total_stale - total_unproven} killed, "
+          f"{total_survived} survived, {total_stale} stale, {total_unproven} unproven.")
+    return 1 if (total_survived or total_stale or total_unproven) else 0
 
 
 def print_counts(guards: Sequence[GuardSpec] = GUARDS) -> int:
