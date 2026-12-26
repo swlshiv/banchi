@@ -38,16 +38,18 @@ function summary(read: PriceMoversPayload | null | 'failed'): string {
 }
 
 /** ONE LINE, always, with the full text on the title. A failed read's own message is the server's text, so it
- *  waits behind "What the server said". */
+ *  waits behind "What the server said". That press takes room at the end of the line, so the words of a failed read
+ *  are short enough to stand whole beside it on the iPad, which has no hover to read a title with. */
 function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; failed: boolean; said?: string } {
   if (read === null || read === 'failed') return { text: '\u00a0', failed: false }
   const unchecked =
     read.unmeasured === 0 ? '' : ` ${read.unmeasured} could not be checked for want of an earlier price.`
+  const unpriced = read.unmeasured === 0 ? '' : ` ${count(read.unmeasured, 'has', 'have')} no earlier price.`
   const note = read.refresh
   if (note === null) return { text: `No daily price read has run yet.${unchecked}`, failed: false }
   const when = relativeDate(note.at * 1000)
   if (!note.ok) {
-    return { text: `The daily price read failed ${when}, so these prices are older.${unchecked}`, failed: true, said: note.message }
+    return { text: `The daily price read failed ${when}, so these are older.${unpriced}`, failed: true, said: note.message }
   }
   return { text: `Prices were read ${when}.${unchecked}`, failed: false }
 }

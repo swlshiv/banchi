@@ -40,6 +40,9 @@
 .pricesasof-read svg { flex: none; margin-top: 0.15em; }
 /* CLAMPED FROM FIRST PAINT: a long refusal sentence never grows the panel. */
 .pricesasof-read-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* OPEN, it takes room that the sentence needs, so the sentence wraps and stays whole. The person's own press moved it. */
+.pricesasof-read:has(.bn-said[open]) .pricesasof-read-text,
+.pricemovers-read:has(.bn-said[open]) .pricemovers-read-text { display: block; white-space: normal; }
 /* BELOW THE WIDE DESK one line cuts a failed refresh before its instruction, so the line has two, held for
    every state it draws: a running line that fails moves nothing under it. */
 @media (max-width: 1199px) {
