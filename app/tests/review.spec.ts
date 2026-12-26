@@ -245,6 +245,7 @@ async function open(
   holdAnswers: AnswerHold = () => null,
   /* `true` is a server fault; an object is the refusal the route answers with. */
   catalogFails: () => boolean | { status: number; code: string; message: string } = () => false,
+  route: string = VIEW_ROUTE,
 ): Promise<Sent[]> {
   const sent: Sent[] = []
 
@@ -319,7 +320,7 @@ async function open(
   })
 
   await setViewport(page, DESK)
-  await page.goto(VIEW_ROUTE)
+  await page.goto(route)
   await expect(page.locator(VIEW)).toBeVisible()
   /* THE FACES BEFORE THE RULER. Every geometry case in this file measures type, and
      `index.html` fetches its faces with `display=swap` — so a rect read inside the swap window
@@ -744,6 +745,20 @@ const DEPARTED = {
     },
   }),
 }
+
+/* A notice that names a card links to it: `#/review?position=<card>`. */
+test('a link that names a card opens Review on it, and the queue goes on in its own order', async ({ page }) => {
+  const sent = await open(page, REVIEW, [], CATALOG_ROWS, () => null, () => false, `${VIEW_ROUTE}?position=2%2F3`)
+  const writes = () => sent.filter((s) => s.method === 'POST')
+
+  await page.locator('.review-candidate').first().click()
+  await expect.poll(() => writes().length).toBe(1)
+  expect(writes()[0]?.url, 'the first answer is for the card the link named').toContain('/review/2/3/answer')
+
+  await page.locator('.review-candidate').first().click()
+  await expect.poll(() => writes().length).toBe(2)
+  expect(writes()[1]?.url, 'the next is the card the queue had first').toContain('/review/2/14/answer')
+})
 
 test('an answer refused because the card has left says so, and the card is not offered again', async ({ page }) => {
   const sent = await open(page)

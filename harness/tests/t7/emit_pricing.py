@@ -5003,8 +5003,8 @@ class _ToolchainMissing(Exception):
     """`app/node_modules` is absent: a read that could not run, never a failure."""
 
 
-def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
-    """Home's line, tile and run chips for each worklist, off `app/src/standing.ts` itself."""
+def _ask_standing(cases: Dict[str, dict], asks: str) -> Dict[str, dict]:
+    """`asks`, run by node over `cases` with `app/src/standing.ts` itself as `s`. It fills `out`."""
     root = REPO_ROOT
     esbuild = root / "app" / "node_modules" / ".bin" / "esbuild"
     if not esbuild.exists() or shutil.which("node") is None:
@@ -5016,42 +5016,14 @@ def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
              "--platform=node", "--log-level=warning", f"--outfile={bundle}"],
             check=True,
         )
-        cases = Path(tmp) / "cases.json"
-        cases.write_text(json.dumps(worklists))
+        cases_file = Path(tmp) / "cases.json"
+        cases_file.write_text(json.dumps(cases))
         script = (
             f"import * as s from {json.dumps(bundle.as_uri())};"
             "import {readFileSync} from 'node:fs';"
-            f"const cases = JSON.parse(readFileSync({json.dumps(str(cases))}, 'utf8'));"
-            "const status = {cards: 3, queues: {review: 0, parked: 0}, states: {}, problem: null};"
-            "const orders = {orders: [], resolution: {orders: [], counts: {}}};"
+            f"const cases = JSON.parse(readFileSync({json.dumps(str(cases_file))}, 'utf8'));"
             "const out = {};"
-            "for (const [name, c] of Object.entries(cases)) {"
-            "  const read = (book, failed) => {"
-            "    const say = s.standing({status, statusFailed: false, orders, ordersFailed: false,"
-            "      pricing: c.pricing, pricingFailed: false, runs: [], runsFailed: false, unconfirmed: 0,"
-            "      book, bookFailed: failed});"
-            "    return say === null ? null : {lead: say.lead, text: say.say.map((x) => x.text).join(''),"
-            "      behind: say.behind.slice()};"
-            "  };"
-            "  const ready = s.sendCounts(c.pricing, c.book).ready;"
-            "  out[name] = {line: read(c.book, false), failed: read(null, true),"
-            "    title: c.empty ? s.emptySendTitle(c.empty) : null,"
-            "    tile: s.pricingTileNote(s.runsOwingPrice(c.pricing.roster), ready),"
-            "    chips: c.pricing.roster.map((r) => s.runChip(r))};"
-            "}"
-            # RANKS 5 AND 6 ON A FAILED READ (R8 review, LOW note a), off a worklist that owes
-            # nothing: a live run, then photographed cards. Each keeps the typed-prices note.
-            "const calm = cases['suball/one/listed-sent'];"
-            "if (calm) {"
-            "  const at = (st, rs) => {"
-            "    const say = s.standing({status: st, statusFailed: false, orders, ordersFailed: false,"
-            "      pricing: calm.pricing, pricingFailed: false, runs: rs, runsFailed: false, unconfirmed: 0,"
-            "      book: null, bookFailed: true});"
-            "    return say === null ? null : {key: say.key, lead: say.lead, behind: say.behind.slice()};"
-            "  };"
-            "  out['rank:working'] = at(status, [{live: true, box: 3}]);"
-            "  out['rank:captured'] = at({...status, states: {captured: 2}}, []);"
-            "}"
+            f"{asks}"
             "process.stdout.write(JSON.stringify(out));"
         )
         done = subprocess.run(
@@ -5060,6 +5032,41 @@ def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
         if done.returncode != 0:
             raise RuntimeError(f"node could not read Home: {done.stderr.strip()[:900]}")
         return json.loads(done.stdout)
+
+
+def _m_home(worklists: Dict[str, dict]) -> Dict[str, dict]:
+    """Home's line, tile and run chips for each worklist, off `app/src/standing.ts` itself."""
+    return _ask_standing(worklists, (
+        "const status = {cards: 3, queues: {review: 0, parked: 0}, states: {}, problem: null};"
+        "const orders = {orders: [], resolution: {orders: [], counts: {}}};"
+        "for (const [name, c] of Object.entries(cases)) {"
+        "  const read = (book, failed) => {"
+        "    const say = s.standing({status, statusFailed: false, orders, ordersFailed: false,"
+        "      pricing: c.pricing, pricingFailed: false, runs: [], runsFailed: false, unconfirmed: 0,"
+        "      book, bookFailed: failed});"
+        "    return say === null ? null : {lead: say.lead, text: say.say.map((x) => x.text).join(''),"
+        "      behind: say.behind.slice()};"
+        "  };"
+        "  const ready = s.sendCounts(c.pricing, c.book).ready;"
+        "  out[name] = {line: read(c.book, false), failed: read(null, true),"
+        "    title: c.empty ? s.emptySendTitle(c.empty) : null,"
+        "    tile: s.pricingTileNote(s.runsOwingPrice(c.pricing.roster), ready),"
+        "    chips: c.pricing.roster.map((r) => s.runChip(r))};"
+        "}"
+        # RANKS 5 AND 6 ON A FAILED READ (R8 review, LOW note a), off a worklist that owes
+        # nothing: a live run, then photographed cards. Each keeps the typed-prices note.
+        "const calm = cases['suball/one/listed-sent'];"
+        "if (calm) {"
+        "  const at = (st, rs) => {"
+        "    const say = s.standing({status: st, statusFailed: false, orders, ordersFailed: false,"
+        "      pricing: calm.pricing, pricingFailed: false, runs: rs, runsFailed: false, unconfirmed: 0,"
+        "      book: null, bookFailed: true});"
+        "    return say === null ? null : {key: say.key, lead: say.lead, behind: say.behind.slice()};"
+        "  };"
+        "  out['rank:working'] = at(status, [{live: true, box: 3}]);"
+        "  out['rank:captured'] = at({...status, states: {captured: 2}}, []);"
+        "}"
+    ))
 
 
 _RULE_CARDS = [(3, 1, "Dunsparce", "120", "normal"), (3, 2, "Articuno", "161", None)]
@@ -5263,6 +5270,54 @@ def check_batch_floor_refusal_says_why(checks: Checks) -> None:
     sentence, names = refused([(3, "1.00"), (3, "3.00")], (apart[0], apart[0]))
     checks.ok("(number 1)" in sentence and "(number 2)" in sentence,
               "two batches in one box, made in the same minute: they are numbered apart", sentence)
+
+
+def check_next_send_word_agrees_with_the_screen(checks: Checks) -> None:
+    """The word Join Again says of a listed card is the screen's own count of that card's row: every mix of the row's
+    facts, the answer saved for it and a tick, asked of `_next_send_word` and of `app/src/standing.ts` `sendCounts`."""
+    answers = {
+        "no answer": None,
+        "a typed price": ("2.50", "price"),
+        "a price typed for no market": ("2.50", "unknown"),
+        "a blank answer": (None, "price"),
+        "a hold": ({"withheld": "bullish"}, "price"),
+        "unlisted": ("unlisted", "price"),
+    }
+    cases, said = {}, {}
+    for bucket, rule_price, group, add, answer, ticked in itertools.product(
+        ("listable", "sub_threshold", "no_market_data"), ("1.00", None), ("needs_you", "ready", None), (1, 0),
+        answers, (False, True),
+    ):
+        name = f"{bucket}, rule price {rule_price}, group {group}, {add} to add, {answer}, ticked {ticked}"
+        row = {"sku": _M_D, "bucket": bucket, "rule_price": rule_price, "group": group, "add_to_quantity": add,
+               "at_cap": False}
+        saved = answers[answer]
+        book = {} if saved is None else {_M_D: {"value": saved[0], "channel": saved[1]}}
+        live = [{"sku": _M_D, "ticked": True}] if ticked else []
+        cases[name] = {"pricing": {"skus": [row], "live": live}, "book": {"skus": book}}
+        typed = None if saved is None else corpus.Answer(value=saved[0], channel=saved[1])
+        said[name] = (add, pipeline_routes._next_send_word(row, typed, ticked))
+    checks.equal(len(cases), 432, "every mix is asked (control)")
+    try:
+        screen = _ask_standing(
+            cases,
+            "for (const [name, c] of Object.entries(cases)) out[name] = s.sendCounts(c.pricing, c.book);",
+        )
+    except _ToolchainMissing:
+        checks.skip("t7-next-send-word-no-node-modules", "app/node_modules missing, run make worktree-setup")
+        return
+
+    def agrees(name: str) -> bool:
+        add, word = said[name]
+        got = screen[name]
+        if not add:  # no new copy: nothing to send, whatever the row still owes
+            return word in ("listed", "kept_off") and got["ready"] == 0 and got["waiting"] == 0
+        if got["ready"]:
+            return word == "matched"
+        return word == ("unpriced" if got["waiting"] or got["needsPrice"] else "kept_off")
+
+    apart = [f"{name}: join says {said[name][1]}, screen {screen[name]}" for name in cases if not agrees(name)]
+    checks.equal(apart[:5], [], f"the join's word and the screen's count differ on {len(apart)} of the mixes")
 
 
 def check_send_matrix(checks: Checks) -> None:
@@ -6859,6 +6914,7 @@ CHECKS = (
     check_emit_claim_decides,
     check_emit_unpriced_left_out,
     check_send_matrix,
+    check_next_send_word_agrees_with_the_screen,
     check_rule_saved_after_join_is_the_worklist_price,
     check_rule_cannot_price_one_card_and_the_rest_go,
     check_batch_floor_refusal_says_why,

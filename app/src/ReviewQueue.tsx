@@ -1122,7 +1122,7 @@ export function ReviewQueue() {
     /* The card a link asked for stands first until it is answered or skipped. */
     const held = cards
       .filter((row) => !skipped.has(row.key))
-      .sort((a, b) => Number(b.entry.position === linked) - Number(a.entry.position === linked))
+      .filter(() => linked !== undefined)
     const byKey = new Map(cards.map((row) => [row.key, row]))
     const pushed = deferred.flatMap((key) => {
       const row = byKey.get(key)

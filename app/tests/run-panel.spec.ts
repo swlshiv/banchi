@@ -1142,6 +1142,7 @@ for (const [sent, now, closed] of [
     const row = page.locator('.run-row').first()
     const pill = row.locator('.bn-pill')
     await expect(pill).toHaveText(closed)
+    await expect.soft(pill, 'a count the last match left is not drawn as waiting now').not.toHaveClass(/bn-pill-warn/)
     /* The pill's size and its place in its row. */
     const place = async () => {
       await settleMotion(page)
@@ -1152,6 +1153,7 @@ for (const [sent, now, closed] of [
     const before = await place()
     await openRun(page)
     await expect(pill).toHaveText(`${now} to review`)
+    await expect(pill, 'the count of what waits now is drawn as waiting').toHaveClass(/bn-pill-warn/)
     expect(await place(), 'the width, height, right edge and top of the pill').toEqual(before)
   })
 }

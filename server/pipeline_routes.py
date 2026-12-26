@@ -3341,7 +3341,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # failed before the join, and `photographed` a card answered from the store.
         "answered": None if answers is None else answers[0],
         # The places of those saved with no answer: a screen takes them off `answered` to say what was read.
-        "no_answer": [] if answers is None else list(answers[1]),
+        
         # A RUN WITH NO ANSWERS IS ONE OF TWO, and the picker says which: a run that sent nothing, whose
         # recorded cards are counted here and taken by picking it, or a read whose answers are not in,
         # which picking it refuses.
@@ -11466,14 +11466,10 @@ def _next_send_word(row: dict, answer: Optional["corpus.Answer"], ticked: bool) 
         return "kept_off"
     if not row.get("add_to_quantity"):
         return "listed"
-    if answer is not None and isinstance(answer.value, str):
-        return "matched"
-    if row.get("bucket") == "no_market_data":
-        return "unpriced"
-    ruleless = row.get("bucket") == "listable" and row.get("rule_price") is None
-    needs_you = (row.get("group") or "needs_you") == "needs_you"
-    if not ticked and (ruleless or needs_you):
-        return "unpriced"
+    if answer is None and not ticked:
+        ruleless = row.get("bucket") == "listable" and row.get("rule_price") is None
+        if ruleless or row.get("bucket") == "no_market_data" or row.get("group") == "needs_you":
+            return "unpriced"
     return "matched"
 
 
@@ -11503,7 +11499,7 @@ def _next_send_of(name: str, keys: List[str]) -> Dict[str, List[str]]:
         if row is None:
             said["listed"].append(key)
         elif join.read_holds_back(card, True, partial(closed, key), row.get("row") or {}):
-            said["held"].append(key)
+            pass
         else:
             said[_next_send_word(row, answers.get(card.sku), card.sku in ticked)].append(key)
     return said

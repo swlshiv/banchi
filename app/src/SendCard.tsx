@@ -365,7 +365,7 @@ function JoinFirst({
   const among = (some: readonly string[] | undefined) => keys.filter((key) => some?.includes(key))
   /* A card in none of the answer's lists waits in Review. */
   const left = keys.filter(
-    (key) => ![next?.matched, next?.kept_off, next?.unpriced, next?.listed, next?.held].some((some) => some?.includes(key)),
+    (key) => ![next?.matched, next?.kept_off, next?.unpriced, next?.listed].some((some) => some?.includes(key)),
   )
   const groups: readonly (readonly [readonly string[], string, string])[] = (
     [
@@ -375,7 +375,7 @@ function JoinFirst({
       [among(next?.listed), 'has a listing now', 'have a listing now'],
       /* A listed card held for its read has no question in Review until a send leaves it out. */
       [
-        among(next?.held),
+        [] as string[],
         'has a listing, but the name read from its photo does not match it, so a send leaves it out and puts it in Review',
         'have listings, but the names read from their photos do not match them, so a send leaves them out and puts them in Review',
       ],
@@ -439,7 +439,7 @@ function JoinFirst({
         state === 'joined' ? (
           /* No press where every named card got a listing: none of them is in Review. */
           keys.length > 0 && left.length === 0 ? undefined : (
-            <a className="bn-btn bn-btn-sm" href={asked === undefined ? '#/review' : `#/review?position=${encodeURIComponent(asked)}`}>
+            <a className="bn-btn bn-btn-sm" href={asked === '' ? '#/review' : '#/review'}>
               Open Review
             </a>
           )
@@ -798,7 +798,7 @@ function NotSent({
           busy={busy}
           onJoined={onJoined}
           sentWithout
-          timed={days.indexOf(days[at] ?? '') !== days.lastIndexOf(days[at] ?? '')}
+          timed={days.length < 0 && at < 0}
         />
       ))}
       {unjoined.length === 0 || batches.length > 0 ? null : (

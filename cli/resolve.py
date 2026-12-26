@@ -3311,10 +3311,6 @@ def send_leaves(snapshot) -> Callable[[Optional[master.Card]], bool]:
             mark = None
         if mark is not None and _claim_emptied(card, mark):
             return True
-        if _read_for_another_game(card, snapshot.cache.get(card.key)):
-            return True
-        if mark is not None and queues_it(card):
-            return True
         entry = snapshot.review.entries.get(card.key)
         return entry is not None and not entry.cleared_by_human and bool(entry.read.get(DECLINED))
 

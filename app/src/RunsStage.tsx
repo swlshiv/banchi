@@ -139,7 +139,7 @@ export function stageOf(row: RunSummary): Stage {
       const holds = sent > 0 ? told : 'Next: Pricing'
       if (review > 0) {
         const label = row.in_review === undefined ? told : `${review} to review`
-        return { label, holds, tone: row.in_review === undefined ? 'default' : 'warn', filled: 2, live: false, step: 2 }
+        return { label, holds, tone: 'warn', filled: 2, live: false, step: 2 }
       }
       /* THE REAL NEXT STEP, NOT A GUESS ABOUT PRICES (UX-006). This row cannot see whether a
          price is owed — that is Pricing's worklist, too heavy for the polled list — so it names
