@@ -442,10 +442,10 @@ class LineProgress:
     # Derived `closed` rather than a second boolean, so a flag and a stamp cannot disagree.
     closed_at: Optional[str] = None
     closed_reason: Optional[str] = None
-    # [FROM, TO] FOR EACH TIME THE LINE OWED NO COPY AND THEN OWED AGAIN: a stand-down undone, or a
-    # pull taken back off a full line. A card marked sold by hand in between left while the line
-    # wanted none (`stands_for`).
-    idle: List[List[str]] = field(default_factory=list)
+    # [FROM, TO] OR [FROM, TO, HELD] FOR EACH TIME THE LINE OWED FEWER COPIES THAN IT DOES NOW: a
+    # stand-down or a pull undone. HELD copies could take no card marked sold by hand in between, and
+    # with no HELD none could (`stands_for`).
+    idle: List[List[Any]] = field(default_factory=list)
 
     @property
     def is_empty(self) -> bool:
@@ -717,7 +717,9 @@ def stands_for(
     sold_at: datetime,
     placed_at: Optional[str],
     closed_at: Optional[str] = None,
-    idle: Sequence[Sequence[str]] = (),
+    idle: Sequence[Sequence[Any]] = (),
+    quantity: int = 0,
+    taken: Sequence[datetime] = (),
 ) -> bool:
     """THE ONE RULE for whether a card marked sold by hand at `sold_at` can be the card of an order's
     line: the order was placed by then, and a line that was stood down was not closed yet. An order
@@ -727,29 +729,41 @@ def stands_for(
     `closed_at` is passed only for the copies the stand-down closed. A copy filled by hand left
     before the close, and its card can be marked at any later time.
 
-    `idle` is `LineProgress.idle`: a card marked while the line wanted no copy is not its card, also
-    once the line wants one again."""
+    `idle` is `LineProgress.idle`: by the end of each span the line takes no more cards than
+    `quantity` less HELD, and `taken` is when each card it already takes was marked. So a card
+    marked while the line wanted none is not its card, also once the line wants one again."""
     placed, closed = clock.earliest_moment(placed_at), clock.parse(closed_at)
     if placed is None or sold_at < placed or (closed is not None and sold_at >= closed):
         return False
-    return not any(
-        (start := clock.parse(first)) is not None and start <= sold_at < (clock.parse(last) or start)
-        for first, last in idle
-    )
+    for first, last, *held in idle:
+        start = clock.parse(first)
+        if start is None:
+            continue
+        end = clock.parse(last) or start
+        room = quantity - int(held[0]) if held else 0
+        if start <= sold_at < end and sum(1 for at in taken if at < end) >= room:
+            return False
+    return True
 
 
 def _take_marks(
     marks: List[datetime],
     wanted: int,
     placed_at: Optional[str],
-    closed_at: Optional[str] = None,
-    idle: Sequence[Sequence[str]] = (),
-) -> List[datetime]:
-    """Take out of `marks`, oldest first, up to `wanted` that `stands_for` this line, and return them."""
-    used = [at for at in marks if stands_for(at, placed_at, closed_at, idle)][: max(0, wanted)]
-    for at in used:
-        marks.remove(at)
-    return used
+    closed_at: Optional[str],
+    idle: Sequence[Sequence[Any]],
+    quantity: int,
+    taken: List[datetime],
+) -> int:
+    """Move from `marks` to `taken`, this line's cards, oldest first, up to `wanted` that `stands_for`
+    the line, and return how many."""
+    moved = 0
+    for at in list(marks):
+        if moved < wanted and stands_for(at, placed_at, closed_at, idle, quantity, taken):
+            marks.remove(at)
+            taken.append(at)
+            moved += 1
+    return moved
 
 
 class OrderedLine(NamedTuple):
@@ -762,6 +776,7 @@ class OrderedLine(NamedTuple):
     by_hand: int
     closed_at: Optional[str]
     read: bool  # the live reading in use is new enough to show this order
+    idle: Sequence[Sequence[Any]]  # `LineProgress.idle`
 
     @property
     def cardless(self) -> List[Optional[str]]:
@@ -838,7 +853,12 @@ class Bought(NamedTuple):
         for line in self.lines:
             if not line.read or line.closed_at is None:
                 continue
-            left = sum(1 for closed in line.cardless if not _take_marks(loose, 1, line.placed_at, closed))
+            took: List[datetime] = []
+            left = sum(
+                1
+                for closed in line.cardless
+                if not _take_marks(loose, 1, line.placed_at, closed, line.idle, line.quantity, took)
+            )
             bought.append((line.placed_at, left))
         mine: List[Tuple[datetime, int]] = []
         for placed_at, count in bought:
@@ -1432,10 +1452,8 @@ class Ledger:
         going = [copy for copy in row.copies if copy in wanted]
         if not going:
             return 0
-        record = self.orders.get(key)
-        line = None if record is None else record.line_for(sku)
-        if line is not None and row.at and int(row.fulfilled) >= int(line.quantity):
-            row.idle = [*row.idle, [row.at, now()]]  # full since its last write, which filled it
+        if row.at:  # these pulls held their copies since the line's last write
+            row.idle = [*row.idle, [row.at, now(), len(row.copies)]]
         row.copies = [copy for copy in row.copies if copy not in wanted]
         row.fulfilled = max(0, int(row.fulfilled) - len(going))
         row.at = now()
@@ -1703,7 +1721,12 @@ class Ledger:
         row = self.fulfilment.get(str(key), {}).get(str(sku).strip())
         if row is None or not row.closed:
             return False
-        row.idle = [*row.idle, [str(row.closed_at), now()]]
+        span: List[Any] = [str(row.closed_at), now()]
+        record = self.orders.get(str(key))
+        line = None if record is None else record.line_for(sku)
+        if line is not None and int(row.by_hand):  # a copy filled by hand can still be marked
+            span.append(int(line.quantity) - int(row.by_hand))
+        row.idle = [*row.idle, span]
         row.closed_at = None
         row.closed_reason = None
         self._drop_if_empty(key, sku)
@@ -1860,9 +1883,12 @@ class Ledger:
         `sold` IS (CAPTURE ID, WHEN) FOR EACH CARD OF THIS SKU MARKED SOLD, and `held` is
         `pulled_copies`. A card a line holds was pulled, so its line owes it no longer. A card no line
         holds was marked by hand, and it stands for one order's copy where `stands_for` allows, so that
-        copy is not `unpulled`. A line filled by hand takes a mark first, then a stood-down line, whose
-        mark must also come before its close. An open line takes none: nothing says the mark is its
-        card. Both are read only where a mark can stand for a copy.
+        copy is not `unpulled`. A line filled by hand takes a mark first, then a line stood down, whose
+        mark must also come before its close, and last a shipped one. Of the stood-down lines, one that
+        is not shipping goes first: the mark may be its card, so no other line is given it. An order
+        with no readable time that was filled by hand takes the newest mark it can, for the same
+        reason. An open line takes none: nothing says the mark is its card. All are read only where a
+        mark can stand for a copy.
 
         A RETIRED CARD STANDS FOR NO ORDER'S COPY: nothing here tells the card an order took from one
         that was damaged, lost or given away, so the order's copy stays `unpulled`."""
@@ -1878,30 +1904,39 @@ class Ledger:
             row = self.recorded(key, wanted)
             live = not is_terminal_status(record.status)
             outstanding = max(0, quantity - int(row.fulfilled))
+            elsewhere = row.closed and row.closed_reason == CLOSE_SHIPPED_ELSEWHERE
             rows.append(
                 {
                     "record": record,
                     "owed": outstanding if live and not row.closed else 0,
                     "named": outstanding if not live and not row.closed else 0,
                     "hand": 0 if row.reason == FILL_SEALED else int(row.by_hand),
-                    "away": outstanding if row.closed and row.closed_reason == CLOSE_SHIPPED_ELSEWHERE else 0,
+                    "away": outstanding if elsewhere else 0,
+                    "dropped": outstanding if row.closed and not elsewhere else 0,
                     "closed_at": row.closed_at,
                     "marks": [],
+                    "quantity": quantity,
                     "idle": row.idle,
                     "pulled": tuple(row.copies),
                 }
             )
         rows.sort(key=lambda item: (item["record"].placed_at or "", item["record"].key))
 
-        if any(item["hand"] or item["away"] or item["named"] for item in rows):
+        if any(item["hand"] or item["away"] or item["named"] or item["dropped"] for item in rows):
             pulled = held()
             marks = sorted(at for capture_id, at in sold() if not capture_id or str(capture_id) not in pulled)
-            for part in ("hand", "away", "named"):
+            for part in ("hand", "dropped", "away", "named"):
                 for item in rows:
-                    closed = item["closed_at"] if part == "away" else None
-                    used = _take_marks(marks, item[part], item["record"].placed_at, closed, item["idle"])
-                    item[part] -= len(used)
-                    item["marks"] += used
+                    closed = item["closed_at"] if part in ("dropped", "away") else None
+                    item[part] -= _take_marks(
+                        marks, item[part], item["record"].placed_at, closed, item["idle"], item["quantity"],
+                        item["marks"],
+                    )
+                if part == "hand":
+                    undated = sum(
+                        item["hand"] for item in rows if clock.earliest_moment(item["record"].placed_at) is None
+                    )
+                    del marks[max(0, len(marks) - undated) :]
 
         return [
             OrderSale(
@@ -1958,6 +1993,7 @@ class Ledger:
                     0 if row.reason == FILL_SEALED else int(row.by_hand),
                     row.closed_at,
                     key in counted,
+                    row.idle,
                 )
             )
         return Bought(tuple(orders), tuple(marks), tuple(ordered))

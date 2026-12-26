@@ -976,8 +976,8 @@ def _claim_out(
 
     A CARD SOLD BY HAND BESIDE AN ORDER THAT HAS NO CARD YET IS THAT ORDER'S CARD where
     `store/orders.py` `stands_for` allows. An order placed before the first reading is inside it, so its
-    card takes nothing off. An order with no readable time takes nothing off, a pull of its card
-    included.
+    card takes nothing off, also a card marked before that reading, which is spent on it. An order with
+    no readable time takes nothing off, a pull of its card included.
 
     A card sold by hand is not a copy that a later order still owes (`Bought.unseen`), and it can be
     the card of an order with no readable time that was filled by hand (`Bought.undated_fills`).
@@ -1016,11 +1016,13 @@ def _claim_out(
     before: Set[str] = set()
     since: Set[str] = set()
     apart: Set[str] = set()
-    # THE ORDERED COPIES WITH NO CARD RECORDED, each as (when placed, the close that bounds its mark).
-    waiting: List[Tuple[Optional[str], Optional[str]]] = []
+    # THE ORDERED COPIES WITH NO CARD RECORDED, each as (its line, the close that bounds its mark,
+    # when each card its line takes was marked).
+    waiting: List[Tuple[order_store.OrderedLine, Optional[str], List[datetime]]] = []
     for line in bought.lines:
         placed = clock.earliest_moment(line.placed_at)
-        cardless = [(line.placed_at, closed) for closed in line.cardless]
+        took: List[datetime] = []
+        cardless = [(line, closed, took) for closed in line.cardless]
         if placed is None:
             # AN ORDER WITH NO READABLE TIME HOLDS WHAT IT ASKS FOR AND NEVER LOWERS THE CLAIM: nothing
             # shows that it bought from it, so a pull of its card takes nothing off. The offer may be
@@ -1041,12 +1043,13 @@ def _claim_out(
     sold = [(row.capture_id, row.state_at) for row in rows if row.state == master.SOLD]
     for capture_id, at in sold + list(buried):
         when = clock.parse(at)
-        if when is None or when <= start or (nothing_live and master.newer_stamp(read_at, at) is not True):
-            continue
         card = str(capture_id) if capture_id else None
-        if card in before or card in since:
+        if when is None or card in before or card in since:
             continue
-        events.append((when, _SOLD, (card not in apart, master.newer_stamp(read_at, at) is True)))
+        inside = when <= start  # the first reading already shows it, so it only spends a line's copy
+        if not inside and nothing_live and master.newer_stamp(read_at, at) is not True:
+            continue
+        events.append((when, _SOLD, (card not in apart, master.newer_stamp(read_at, at) is True, inside)))
     seen = clock.parse(read_at)
     if seen is not None and seen > start and not nothing_live:
         events.append((seen, _READ, (newest,)))
@@ -1068,13 +1071,20 @@ def _claim_out(
             out, shown = max(0, out - quantity), shown - quantity
             waiting += cardless
         else:
-            by_hand, read_since = figures
+            by_hand, read_since, inside = figures
             unseen -= 0 if by_hand else 1
-            fits = [n for n, order in enumerate(waiting) if by_hand and order_store.stands_for(moment, *order)]
+            fits = [
+                n
+                for n, (line, closed, took) in enumerate(waiting)
+                if by_hand
+                and order_store.stands_for(moment, line.placed_at, closed, line.idle, line.quantity, took)
+            ]
             # THE LINE THAT CLOSES FIRST TAKES IT, so a later mark still finds a line that can.
             holder = min(fits, key=lambda n: (waiting[n][1] is None, waiting[n][1] or ""), default=None)
             if holder is not None:
-                waiting.pop(holder)
+                waiting.pop(holder)[2].append(moment)
+            elif inside:
+                continue
             elif by_hand and fills:
                 fills -= 1
             elif not by_hand or read_since or shown > unseen:
