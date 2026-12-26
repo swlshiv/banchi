@@ -32,8 +32,8 @@
   --sel-ink-2: #b9bfc9;
   --mat: #ffffff;
   --frame-shadow: 0 1px 2px rgba(15, 18, 23, 0.12), 0 28px 44px -22px rgba(15, 18, 23, 0.45);
-  --spill: 0;
-  --spill-show: none;
+  --spill: 0.34;
+  --rg-op: 0.48;
   --ui: 'Inter', system-ui, sans-serif;
   --disp: 'Manrope', 'Inter', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, monospace;
@@ -54,7 +54,7 @@
   --acc-tint: rgba(53, 228, 255, 0.09);
   --on-acc: #031017;
   --up: #4dffb8;
-  --down: #ff2e6d;
+  --down: #ff3d77;
   --sale: #ffd76a;
   --sel-bg: #123247;
   --sel-ink: #ffffff;
@@ -62,7 +62,7 @@
   --mat: #0b141d;
   --frame-shadow: 0 0 0 1px rgba(180, 230, 255, 0.2), 0 30px 50px -20px #000;
   --spill: 0.75;
-  --spill-show: block;
+  --rg-op: 0.74;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -137,9 +137,10 @@ kbd {
 .nav i { position: absolute; top: 5px; right: 7px; font: 500 10px/1 var(--mono); font-style: normal; color: var(--ink-3); }
 .nav[aria-current] { color: var(--sel-ink); background: var(--sel-bg); }
 .nav[aria-current] i { color: var(--sel-ink-2); }
+.nav kbd { position: absolute; top: 3px; right: 5px; min-width: 15px; height: 15px; font-size: 10px; padding: 0 2px; }
 .rail .foot { margin-top: auto; display: grid; justify-items: center; gap: 6px; width: 100%; }
 #nav { width: 100%; }
-.sample { font: 500 10px/12px var(--ui); color: var(--ink-3); text-align: center; }
+.sample { font: 500 11px/13px var(--ui); color: var(--ink-3); text-align: center; }
 
 /* ---- list ---------------------------------------------------------------- */
 .list {
@@ -180,17 +181,20 @@ kbd {
 .lrows { overflow-y: auto; flex: 1; min-height: 0; scrollbar-width: none; }
 .lrow { height: 36px; width: 100%; text-align: left; border-bottom: 1px solid var(--line); }
 .lrow:hover { background: var(--acc-tint); }
-.lrow img { width: 20px; height: 30px; display: block; border-radius: 2px; }
+.lrow img, .lrow .art { width: 20px; height: 30px; display: block; border-radius: 2px; }
 .lrow .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; font-size: 12.5px; }
 .lrow .oh { font-size: 12px; }
 .lrow .mk { font-size: 12px; color: var(--ink-2); }
 .lrow[aria-current] { background: var(--sel-bg); color: var(--sel-ink); border-bottom-color: var(--sel-bg); }
 .lrow[aria-current] .mk { color: var(--sel-ink-2); }
-.lrow.big { height: 72px; grid-template-columns: 40px minmax(0, 1fr) 30px 46px; }
-.lrow.big img { width: 40px; height: 60px; border-radius: 3px; }
-.lrow.big .nm { font-size: 13px; line-height: 16px; white-space: normal; }
-.lrow.big .sub { display: block; font: 400 11px/16px var(--ui); color: var(--ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lrow.big .nm u { text-decoration-thickness: 2px; text-underline-offset: 3px; font-weight: 700; }
+.lrow.big { height: 72px; grid-template-columns: 44px minmax(0, 1fr) 30px 46px; grid-template-rows: auto auto; align-content: center; row-gap: 3px; }
+.lrow.big img, .lrow.big .art { width: 44px; height: 66px; border-radius: 3px; grid-row: 1 / 3; }
+.lrow.big .nm { grid-column: 2 / -1; grid-row: 1; align-self: end; font-size: 13px; line-height: 16px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.lrow.big .sub { grid-column: 2 / 4; grid-row: 2; padding-right: 20px; font: 400 11px/16px var(--ui); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lrow.big .oh { grid-column: 3; grid-row: 2; justify-self: end; line-height: 16px; }
+.lrow.big .mk { grid-column: 4; grid-row: 2; line-height: 16px; }
+.lrow.big .nm u { text-decoration-thickness: 1.5px; text-underline-offset: 2px; font-weight: 700; }
+.lrow:focus-visible { outline-offset: -2px; }
 .lrow.big.cur { background: var(--acc-tint); box-shadow: inset 0 0 0 1px var(--acc); }
 .lrow.big[aria-current] .sub { color: var(--sel-ink-2); }
 .lfoot {
@@ -205,6 +209,10 @@ kbd {
 }
 .lfoot span { display: inline-flex; align-items: center; gap: 4px; }
 
+/* The card's art: one capture, squared up to the card's own shape. */
+.art { position: relative; overflow: hidden; flex: none; }
+.art img { position: absolute; left: 0; top: 0; width: 360px !important; height: 540px !important; max-width: none; transform-origin: 0 0; border-radius: 0 !important; }
+
 /* ---- the wall ------------------------------------------------------------ */
 .wall {
   background: var(--wall);
@@ -214,16 +222,17 @@ kbd {
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
+  isolation: isolate;
 }
 .spill {
   position: absolute;
-  left: 10px; top: 20px;
-  width: 328px; height: 480px;
+  left: -26px; top: -14px;
+  width: 400px; height: 548px;
   object-fit: cover;
   filter: blur(46px) saturate(2.4) brightness(1.15);
   opacity: var(--spill);
-  display: var(--spill-show);
   pointer-events: none;
+  z-index: -1;
 }
 .frame {
   position: relative;
@@ -232,10 +241,10 @@ kbd {
   box-shadow: var(--frame-shadow);
   border-radius: 3px;
   width: 324px;
+  flex: none;
 }
-.frame img { display: block; width: 308px; height: 462px; border-radius: 2px; }
-.showing { height: 28px; padding: 0 4px; display: flex; align-items: center; position: relative; font: 600 11px/14px var(--ui); color: var(--acc); white-space: nowrap; }
-.who { position: relative; padding: 0 4px; }
+.frame .art { width: 308px; height: 430px; border-radius: 14px; }
+.who { position: relative; padding: 14px 4px 0; }
 .who h1 { font: 800 27px/30px var(--disp); letter-spacing: -0.02em; }
 .facts { display: flex; margin-top: 4px; color: var(--ink-2); font-size: 12px; white-space: nowrap; }
 .facts span + span { border-left: 1px solid var(--line-2); margin-left: 8px; padding-left: 8px; }
@@ -255,7 +264,7 @@ kbd {
 .price button { color: var(--acc); font: 600 19px/22px var(--mono); letter-spacing: -0.03em; display: flex; gap: 4px; align-items: center; }
 .price button kbd { border-color: var(--acc); color: var(--acc); font-size: 9px; min-width: 14px; height: 15px; padding: 0 2px; }
 .price input {
-  width: 62px; height: 22px; text-align: right; border: 1px solid var(--acc); border-radius: 3px; background: var(--paper);
+  width: 72px; height: 22px; text-align: right; border: 1px solid var(--acc); border-radius: 3px; background: var(--paper);
   font: 600 16px/1 var(--mono); outline: 0; padding: 0 3px;
 }
 .price .cap.pending { color: var(--acc); letter-spacing: 0; }
@@ -270,24 +279,48 @@ kbd {
   font-size: 12px;
 }
 .frow span + span { text-align: right; }
-.frow .d { display: flex; align-items: center; gap: 8px; }
+.frow .d { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .frow .d::before { content: ''; width: 7px; height: 7px; background: var(--sale); transform: rotate(45deg); flex: none; }
+.frow .d em { font-style: normal; color: var(--ink-3); font-weight: 500; }
 .frow.new { background: var(--acc-tint); font-weight: 600; }
 .frow:hover { background: var(--acc-tint); }
 .up { color: var(--up); }
 .down { color: var(--down); }
-.keystrip { margin-top: auto; padding: 0 4px; position: relative; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--ink-3); }
-.keystrip span { display: inline-flex; gap: 4px; align-items: center; }
+.keystrip { margin-top: auto; padding: 0 4px; position: relative; display: flex; flex-wrap: wrap; gap: 5px 14px; font-size: 11px; color: var(--ink-3); }
+.keystrip span { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+
+/* A larger look at one capture, in a fixed place, so the art stays on the wall. */
+.peek {
+  position: fixed;
+  z-index: 25;
+  display: none;
+  gap: 14px;
+  width: 324px;
+  padding: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+[data-theme='dark'] .peek { border-color: var(--acc); box-shadow: 0 0 26px -8px rgba(53, 228, 255, 0.55), 0 18px 40px -12px #000; }
+.peek.on { display: flex; }
+.peek img { width: 146px; height: 219px; display: block; border-radius: 3px; flex: none; }
+.peek .t { min-width: 0; display: flex; flex-direction: column; gap: 3px; padding-top: 2px; }
+.peek .t b { font: 650 16px/19px var(--ui); }
+.peek .t span { font-size: 12.5px; color: var(--ink-2); }
+.peek .t .n { font: 600 56px/56px var(--mono); letter-spacing: -0.07em; margin-top: 10px; color: var(--ink); }
+.peek .t .of { font: 500 12px/14px var(--mono); color: var(--ink-3); }
 
 /* ---- the desk ------------------------------------------------------------ */
 .desk {
   background: var(--paper);
   display: flex;
   flex-direction: column;
-  padding: 0 16px 12px;
+  padding: 0 16px 8px;
   min-width: 0;
 }
-.chead { height: 64px; display: flex; align-items: flex-end; gap: 20px; padding-bottom: 8px; white-space: nowrap; }
+.chead { height: 56px; display: flex; align-items: flex-end; gap: 20px; padding-bottom: 6px; white-space: nowrap; }
 .chead .big { display: grid; gap: 2px; }
 .chead .big b { font: 600 30px/30px var(--mono); letter-spacing: -0.05em; }
 .chg { display: grid; gap: 2px; padding-bottom: 1px; }
@@ -295,14 +328,20 @@ kbd {
 .tri { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; }
 .up .tri { border-bottom: 7px solid currentColor; }
 .down .tri { border-top: 7px solid currentColor; }
+.note { flex: 1; min-width: 0; align-self: center; display: flex; justify-content: flex-end; }
+.note span { display: none; background: var(--sel-bg); color: var(--sel-ink); padding: 5px 10px; border-radius: 4px; font-size: 11.5px; line-height: 15px; white-space: normal; max-width: 230px; }
+.note span.on { display: block; }
 .readout { display: none; }
-.chead.hover .chg { display: none; }
-.chead.hover .readout { display: flex; gap: 20px; }
+.chead.hover > .big, .chead.hover > .chg, .chead.hover > .note { display: none; }
+.chead.hover > .readout { display: flex; flex: 1; gap: 24px; align-items: flex-end; min-width: 0; }
+.readout .big .cap { color: var(--ink); }
 .readout .chg b { color: var(--ink); }
-.tools { margin-left: auto; display: flex; align-items: center; gap: 12px; padding-bottom: 2px; }
-.range { display: flex; gap: 2px; }
+.readout .chg.mine b, .readout .chg.mine .cap { color: var(--sale); }
+.tools { display: flex; align-items: center; gap: 12px; padding-bottom: 2px; }
+.range { display: flex; gap: 2px; align-items: center; }
 .range button { font: 600 11px/22px var(--mono); padding: 0 8px; border-radius: 3px; color: var(--acc); }
 .range button[aria-pressed='true'] { background: var(--sel-bg); color: var(--sel-ink); }
+.range kbd { margin-left: 3px; }
 .act {
   display: inline-flex;
   align-items: center;
@@ -319,30 +358,35 @@ kbd {
 .act svg { width: 17px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.3; }
 .act:hover, .act.fill { background: var(--acc); color: var(--on-acc); }
 [data-theme='dark'] .act:hover, [data-theme='dark'] .act.fill { box-shadow: 0 0 18px -2px rgba(53, 228, 255, 0.65); }
+.act.quiet { border-color: var(--line-2); color: var(--ink-2); font-weight: 500; }
+.act.quiet:hover { border-color: var(--acc); color: var(--on-acc); }
 .act:active { translate: 0 1px; }
 .act.small { height: 24px; padding: 0 9px; font-size: 11.5px; }
 
 .chead, .legend, .chart, .ledger, .copies { flex: none; }
-.chart { position: relative; }
+.chart { position: relative; touch-action: none; }
 .chart svg { display: block; width: 100%; overflow: visible; font-family: var(--mono); }
 .chart text { fill: var(--ink-3); font-size: 11px; }
 .chart .lab { font: 600 11px var(--ui); letter-spacing: 0.06em; }
-.legend { display: flex; gap: 16px; font-size: 11px; color: var(--ink-3); height: 20px; align-items: center; border-top: 1px solid var(--line); height: 24px; }
-.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend { display: flex; gap: 16px; font-size: 11px; color: var(--ink-3); height: 22px; align-items: center; border-top: 1px solid var(--line); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .legend i { display: inline-block; }
 .legend .l-mk { width: 14px; height: 2px; background: var(--ink); }
 .legend .l-rg { width: 3px; height: 12px; background: linear-gradient(var(--up) 50%, var(--down) 50%); }
 .legend .l-me { width: 7px; height: 7px; background: var(--sale); transform: rotate(45deg); }
 .legend .l-ask { width: 14px; border-top: 2px dashed var(--acc); }
 .legend .l-low { width: 14px; border-top: 2px dotted var(--ink-4); }
+.legend .days { margin-left: auto; gap: 4px; }
 .asktag { cursor: ns-resize; }
+.ring.land { animation: land 0.7s ease-out 2; transform-box: fill-box; transform-origin: center; }
+@keyframes land { from { transform: scale(1); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
 
 /* ---- the copies table ---------------------------------------------------- */
-.copies { margin-top: 10px; min-width: 0; }
+.copies { margin-top: 8px; min-width: 0; }
 .thead, .crow {
   display: grid;
-  grid-template-columns: 42px 84px 46px minmax(0, 1fr) 126px;
-  column-gap: 12px;
+  grid-template-columns: 42px 74px 44px minmax(0, 1fr) 122px;
+  column-gap: 10px;
   align-items: center;
 }
 .thead { height: 24px; border-bottom: 1px solid var(--ink); }
@@ -352,53 +396,55 @@ kbd {
 .crow:hover::before, .crow.cur::before { background: var(--acc-tint); }
 .crow.cur::before { box-shadow: inset 0 0 0 1px var(--acc); }
 .crow > * { position: relative; z-index: 1; }
-.crow img.own { width: 40px; height: 60px; display: block; border-radius: 3px; box-shadow: 0 0 0 1px var(--line-2); }
+img.own, .nb img, .nl img { box-shadow: 0 0 0 1px var(--line-2); cursor: zoom-in; }
+[data-theme='dark'] img.own, [data-theme='dark'] .nb img, [data-theme='dark'] .nl img { box-shadow: 0 0 0 1px rgba(180, 230, 255, 0.42); }
+.crow img.own { width: 42px; height: 63px; display: block; border-radius: 3px; }
 .box b { display: block; font: 650 15px/18px var(--ui); white-space: nowrap; }
 .box span { display: block; font-size: 11.5px; line-height: 15px; color: var(--ink-2); white-space: nowrap; }
-.secs { display: flex; gap: 1px; margin-top: 4px; width: 80px; height: 4px; }
+.secs { display: flex; gap: 1px; margin-top: 4px; width: 72px; height: 4px; }
 .secs i { background: var(--line-2); }
 .secs i.on { background: var(--ink); height: 8px; margin-top: -2px; }
 .pos { display: grid; justify-items: end; }
 .pos b { font: 600 27px/28px var(--mono); letter-spacing: -0.06em; }
 .pos span { font: 500 11px/13px var(--mono); color: var(--ink-3); white-space: nowrap; }
-.slot { display: grid; gap: 4px; min-width: 0; }
-.nbrs { display: flex; justify-content: space-between; gap: 16px; min-width: 0; }
-.nb { display: flex; align-items: center; gap: 7px; min-width: 0; max-width: 50%; font-size: 12.5px; font-weight: 500; }
-.nb img { width: 22px; height: 33px; border-radius: 2px; display: block; flex: none; }
-.nb span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.nb .none { width: 22px; height: 33px; border: 1px dashed var(--line-2); border-radius: 2px; flex: none; }
+.slot { display: grid; gap: 2px; min-width: 0; }
+.nbrs { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-width: 0; height: 48px; }
+.nb { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; line-height: 15px; font-weight: 500; }
+.nb img { width: 32px; height: 48px; border-radius: 2px; display: block; flex: none; }
+.nb span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.nb .none { width: 32px; height: 48px; border: 1px dashed var(--line-2); border-radius: 2px; flex: none; }
 .nb.end { color: var(--ink-3); font-weight: 400; }
 .nb.front { flex-direction: row-reverse; margin-left: auto; text-align: right; }
-.ruler { position: relative; height: 15px; }
-.ruler svg { display: block; width: 100%; height: 15px; overflow: visible; }
+.ruler { position: relative; height: 13px; }
+.ruler svg { display: block; width: 100%; height: 13px; overflow: visible; }
 
-.crow .act { width: 126px; height: 32px; }
+.crow .act { width: 122px; height: 32px; }
 .acts { display: grid; gap: 3px; }
-.minor { display: flex; justify-content: space-between; padding: 0 6px; }
-.minor button { display: inline-flex; align-items: center; gap: 4px; font: 500 11px/17px var(--ui); color: var(--ink-3); }
-.minor button kbd { min-width: 15px; height: 15px; font-size: 10px; padding: 0 2px; }
-.minor button kbd { visibility: hidden; }
-.crow:hover .minor kbd, .crow.cur .minor kbd { visibility: visible; }
-.minor button:hover, .crow.cur .minor button { color: var(--acc); }
+.minor { display: flex; justify-content: space-between; padding: 0 8px; }
+.minor button { font: 500 11px/17px var(--ui); color: var(--ink-3); display: inline-flex; align-items: center; gap: 4px; }
+.minor kbd { visibility: hidden; min-width: 14px; height: 14px; padding: 0 2px; font-size: 9.5px; color: inherit; border-color: currentColor; }
+.crow:hover .minor kbd, .crow.cur .minor kbd, .tk:hover .minor kbd, .tk.cur .minor kbd { visibility: visible; }
+.minor button:hover, .crow.cur .minor button, .tk.cur .minor button { color: var(--acc); }
 .crow.sold > img.own { opacity: 0.35; filter: grayscale(1); }
 .receipt { grid-column: 2 / 5; display: flex; align-items: baseline; gap: 14px; white-space: nowrap; }
 .receipt b { font: 650 20px/24px var(--disp); }
 .receipt .amt { font: 600 24px/24px var(--mono); color: var(--up); letter-spacing: -0.04em; }
 .receipt span { color: var(--ink-2); font-size: 12.5px; }
 .crow.sold::before { background: color-mix(in srgb, var(--up) 9%, transparent); }
+.crow.sold.retired::before { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 
 /* ---- price view: the chart takes the desk, every copy stays as a ticket -- */
 .tape { display: none; }
-body.pv .app { grid-template-rows: minmax(0, 1fr) 224px; height: 100vh; }
+body.pv .app { grid-template-rows: minmax(0, 1fr) 264px; height: 100vh; }
 body.pv .rail, body.pv .list { grid-row: 1 / 3; }
-body.pv .rail, body.pv .list, body.pv .wall { position: static; align-self: stretch; height: auto; min-height: 0; overflow: hidden; }
-body.pv .wall, body.pv .desk { height: auto; min-height: 0; grid-row: 1; }
-body.pv .desk { padding-bottom: 0; overflow: hidden; }
+body.pv .rail, body.pv .list { position: static; align-self: stretch; height: auto; min-height: 0; overflow: hidden; }
+/* The wall stays positioned, so its glow is clipped to it. */
+body.pv .wall { position: relative; top: auto; align-self: stretch; height: auto; min-height: 0; grid-row: 1; }
+body.pv .desk { height: auto; min-height: 0; grid-row: 1; padding-bottom: 0; overflow: hidden; }
 body.pv .copies { display: none; }
-body.pv .frame { width: 288px; margin: 0 auto; }
-body.pv .frame img { width: 272px; height: 408px; }
-body.pv .spill { width: 290px; height: 420px; left: 30px; }
-body.pv .keystrip .k-copy { display: none; }
+body.pv .frame { width: 272px; margin: 0 auto; }
+body.pv .frame .art { width: 256px; height: 357px; border-radius: 12px; }
+body.pv .spill { width: 348px; height: 466px; left: 0; }
 body.pv .wall .fills { display: none; }
 body.pv .tape {
   display: grid;
@@ -409,49 +455,64 @@ body.pv .tape {
   border-top: 1px solid var(--ink);
   min-width: 0;
 }
-.tk { padding: 10px 10px 10px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 7px; min-width: 0; position: relative; }
+.tk { padding: 8px 8px 4px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-width: 0; position: relative; }
 .tk:first-child { border-left: 0; }
-.tk:hover { background: var(--acc-tint); }
+.tk:hover, .tk.cur { background: var(--acc-tint); }
+.tk.cur { box-shadow: inset 0 0 0 1px var(--acc); }
 .tk .top { display: flex; gap: 9px; align-items: flex-start; }
-.tk img.own { width: 48px; height: 72px; border-radius: 3px; box-shadow: 0 0 0 1px var(--line-2); flex: none; }
+.tk img.own { width: 48px; height: 72px; border-radius: 3px; flex: none; }
 .tk .box b { font-size: 13px; }
 .tk .box span { font-size: 11px; }
 .tk .pos { justify-items: start; margin-top: 3px; }
 .tk .pos b { font-size: 22px; line-height: 22px; }
-.tk .secs { width: 100%; }
-.tk .nl { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 4px; font-size: 11px; line-height: 15px; }
-.tk .nl i { font-style: normal; color: var(--ink-3); }
-.tk .nl span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; }
-.tk .act { width: 100%; margin-top: auto; gap: 5px; font-size: 11.5px; }
+.nl { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 7px; align-items: center; height: 42px; font-size: 11px; line-height: 13px; }
+.nl img, .nl .none { width: 28px; height: 42px; border-radius: 2px; display: block; }
+.nl .none { border: 1px dashed var(--line-2); }
+.nl i { display: block; font-style: normal; color: var(--ink-3); }
+.nl span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; }
+.tk .act { width: 100%; height: 30px; margin-top: auto; gap: 5px; font-size: 11.5px; }
 .tk .act svg { display: none; }
+.tk .minor { min-height: 17px; }
 .tk.sold img.own { opacity: 0.35; filter: grayscale(1); }
 .ledger { display: none; }
 body.pv .ledger { display: block; margin-top: 8px; }
-.ledger .frow, .ledger .lh { grid-template-columns: 1.4fr 1fr 1fr 1fr; display: grid; }
-.ledger .lh { padding-bottom: 5px; border-bottom: 1px solid var(--ink); }
+.ledger .frow, .ledger .lh { grid-template-columns: 1.4fr 1fr 1fr 1fr; display: grid; height: 23px; }
+.ledger .lh { height: auto; padding-bottom: 5px; border-bottom: 1px solid var(--ink); }
 .ledger .lh span + span { text-align: right; }
 
 /* ---- cash ---------------------------------------------------------------- */
-.bill { position: fixed; z-index: 20; width: 38px; height: 22px; pointer-events: none; margin: -11px 0 0 -19px; }
-.bill svg { width: 100%; height: 100%; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.3)); }
-.toast { position: fixed; left: 80px; bottom: 16px; z-index: 30; background: var(--sel-bg); color: var(--sel-ink); padding: 8px 12px; border-radius: 4px; font-size: 12.5px; display: none; }
-.toast.on { display: block; }
-@media (prefers-reduced-motion: reduce) { .act:active { translate: 0; } .bill { display: none; } }
+.bill { position: fixed; z-index: 20; width: 58px; height: 32px; pointer-events: none; margin: -16px 0 0 -29px; }
+.bill svg { width: 100%; height: 100%; filter: drop-shadow(0 6px 6px rgba(0, 0, 0, 0.28)); }
+[data-theme='dark'] .bill svg { filter: drop-shadow(0 0 7px rgba(77, 255, 184, 0.65)); }
+@media (prefers-reduced-motion: reduce) { .act:active { translate: 0; } .bill { display: none; } .ring.land { animation: none; } }
+
 /* 820: the wall folds away, the list and the rows give up their small pictures, names stay readable. */
 @media (max-width: 1100px) {
   .app { grid-template-columns: 56px 208px 0 minmax(0, 1fr); }
   .wall { visibility: hidden; padding: 0; }
   .lrow, .lhead { grid-template-columns: minmax(0, 1fr) 46px; }
-  .lrow img, .lrow .oh, .lhead .oh { display: none; }
+  .lrow img, .lrow .art, .lrow .oh, .lhead .oh { display: none; }
+  .lrow.big { grid-template-columns: minmax(0, 1fr) 46px; }
+  .lrow.big .nm { grid-column: 1 / -1; }
+  .lrow.big .mk { grid-column: 2; }
+  .lrow.big .sub { grid-column: 1; padding-right: 0; }
   .lhead .cap:first-child { grid-column: 1; }
   .lfoot { flex-wrap: wrap; }
-  .legend { gap: 10px; }
-  .thead, .crow { grid-template-columns: 40px 68px 40px minmax(0, 1fr) 100px; column-gap: 8px; }
+  .legend { gap: 8px; font-size: 11px; }
+  .legend .days, .note { display: none; }
+  .chead { gap: 10px; }
+  .thead, .crow { grid-template-columns: 40px 66px 38px minmax(0, 1fr) 96px; column-gap: 6px; }
+  .crow img.own { width: 40px; height: 60px; }
   .nb img, .nb .none, .secs, #ncopies { display: none; }
   .nbrs { gap: 8px; }
-  .crow .act { width: 100px; gap: 5px; font-size: 11.5px; }
+  .nb { font-size: 11.5px; line-height: 14px; }
+  .crow .act { width: 96px; gap: 4px; font-size: 11px; }
   .crow .act svg { display: none; }
   .minor { padding: 0; }
+  .minor button { gap: 2px; }
+  .tk { padding: 6px 4px; }
+  .tk img.own, .nl img, .nl .none { display: none; }
+  .nl { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
 </head>
@@ -470,7 +531,7 @@ body.pv .ledger { display: block; margin-top: 8px; }
     <svg class="mark" viewBox="0 0 100 100" role="img" aria-label="Banchi"><g><path d="M24.709 41.901L24.709 41.758L24.709 41.614L24.709 41.471L24.709 41.327L24.709 41.184L24.709 41.04L24.709 40.897L24.709 40.753L24.709 40.61L24.709 40.467L24.709 40.323L24.709 40.18L24.709 40.036L24.709 39.893L24.709 39.749L24.709 39.606L24.709 39.462L24.709 39.319L24.709 39.176L24.709 39.032L24.709 38.889L24.709 38.745L24.709 38.602L24.709 38.458L24.709 38.315L24.709 38.172L24.709 38.028L24.709 37.885L24.709 37.741L24.709 37.598L24.709 37.454L24.709 37.311L24.709 37.167L24.709 37.024L24.709 36.881L24.709 36.737L24.709 36.594L24.709 36.45L24.709 36.307L24.709 36.163L24.709 36.02L24.709 35.876L24.709 35.733L24.709 35.59L24.709 35.446L24.709 35.303L24.709 35.159L24.709 35.016L24.709 34.872L24.709 34.729L24.709 34.585L24.709 34.442L24.709 34.299L24.709 34.155L24.709 34.012L24.709 33.868L24.709 33.725L24.709 33.581L24.709 33.438L24.709 33.295L24.709 33.151L24.709 33.008L24.709 32.864L24.709 32.721L24.709 32.577L24.709 32.434L24.709 32.29L24.709 32.147L24.709 32.004L24.709 31.86L24.709 31.717L24.709 31.573L24.709 31.43L24.709 31.286L24.709 31.143L24.709 30.999L24.709 30.856L24.709 30.713L24.709 30.569L24.709 30.426L24.709 30.282L24.709 30.139L24.709 29.995L24.709 29.852L24.709 29.708L24.709 29.565L24.709 29.422L24.709 29.278L24.709 29.135L24.709 28.991L24.709 28.848L24.709 28.704L24.709 28.561L24.709 28.418L24.709 28.274L24.709 28.131L24.709 27.987L24.709 27.844L24.709 27.7L24.709 27.557L24.709 27.413L24.709 27.27L24.709 27.127L24.709 26.983L24.709 26.84L24.709 26.696L24.709 26.553L24.709 26.409L24.709 26.266L24.709 26.122L24.709 25.979L24.709 25.836L24.709 25.692L24.709 25.549L24.709 25.405L24.709 25.262L24.709 25.118L24.709 24.975L24.709 24.831L24.709 24.688L24.709 24.545L24.709 24.401L24.709 24.258L24.71 24.15L24.713 24.045L24.717 23.939L24.724 23.833L24.732 23.728L24.743 23.623L24.755 23.518L24.769 23.413L24.785 23.308L24.803 23.204L24.823 23.1L24.844 22.996L24.868 22.893L24.893 22.791L24.92 22.688L24.949 22.587L24.98 22.485L25.012 22.385L25.047 22.285L25.083 22.185L25.121 22.087L25.16 21.988L25.202 21.891L25.245 21.795L25.29 21.699L25.337 21.604L25.385 21.51L25.435 21.417L25.487 21.324L25.54 21.233L25.595 21.142L25.652 21.053L25.71 20.965L25.769 20.877L25.831 20.791L25.893 20.706L25.958 20.622L26.024 20.539L26.091 20.458L26.16 20.377L26.23 20.298L26.302 20.22L26.374 20.144L26.449 20.068L26.524 19.994L26.601 19.922L26.68 19.851L26.759 19.781L26.84 19.713L26.922 19.646L27.005 19.58L27.09 19.517L27.175 19.454L27.262 19.393L27.349 19.334L27.438 19.277L27.528 19.221L27.618 19.166L27.71 19.113L27.803 19.062L27.896 19.013L27.991 18.965L28.086 18.919L28.182 18.874L28.279 18.832L28.376 18.791L28.474 18.752L28.573 18.714L28.673 18.679L28.773 18.645L28.874 18.613L28.975 18.583L29.077 18.554L29.18 18.528L29.283 18.503L29.386 18.48L29.49 18.459L29.594 18.44L29.698 18.423L29.803 18.407L29.908 18.394L30.013 18.382L30.118 18.372L30.224 18.365L30.329 18.359L30.435 18.355L30.541 18.352L30.66 18.352L30.803 18.352L30.947 18.352L31.09 18.352L31.233 18.352L31.377 18.352L31.52 18.352L31.664 18.352L31.807 18.352L31.951 18.352L32.094 18.352L32.238 18.352L32.381 18.352L32.524 18.352L32.668 18.352L32.811 18.352L32.955 18.352L33.098 18.352L33.242 18.352L33.385 18.352L33.529 18.352L33.672 18.352L33.815 18.352L33.959 18.352L34.102 18.352L34.246 18.352L34.389 18.352L34.533 18.352L34.676 18.352L34.82 18.352L34.963 18.352L35.106 18.352L35.25 18.352L35.393 18.352L35.537 18.352L35.68 18.352L35.824 18.352L35.967 18.352L36.11 18.352L36.254 18.352L36.397 18.352L36.541 18.352L36.684 18.352L36.828 18.352L36.971 18.352L37.115 18.352L37.258 18.352L37.401 18.352L37.545 18.352L37.688 18.352L37.832 18.352L37.975 18.352L38.119 18.352L38.262 18.352L38.406 18.352L38.549 18.352L38.692 18.352L38.836 18.352L38.979 18.352L39.123 18.352L39.266 18.352L39.41 18.352L39.553 18.352L39.697 18.352L39.84 18.352L39.983 18.352L40.127 18.352L40.27 18.352L40.414 18.352L40.557 18.352L40.701 18.352L40.844 18.352L40.987 18.352L41.131 18.352L41.274 18.352L41.418 18.352L41.561 18.352L41.705 18.352L41.848 18.352L41.992 18.352L42.135 18.352L42.278 18.352L42.422 18.352L42.565 18.352L42.709 18.352L42.852 18.352L42.996 18.352L43.139 18.352L43.283 18.352L43.426 18.352L43.426 14.152L43.283 14.152L43.139 14.152L42.996 14.152L42.852 14.152L42.709 14.152L42.565 14.152L42.422 14.152L42.278 14.152L42.135 14.152L41.992 14.152L41.848 14.152L41.705 14.152L41.561 14.152L41.418 14.152L41.274 14.152L41.131 14.152L40.987 14.152L40.844 14.152L40.701 14.152L40.557 14.152L40.414 14.152L40.27 14.152L40.127 14.152L39.983 14.152L39.84 14.152L39.697 14.152L39.553 14.152L39.41 14.152L39.266 14.152L39.123 14.152L38.979 14.152L38.836 14.152L38.692 14.152L38.549 14.152L38.406 14.152L38.262 14.152L38.119 14.152L37.975 14.152L37.832 14.152L37.688 14.152L37.545 14.152L37.401 14.152L37.258 14.152L37.115 14.152L36.971 14.152L36.828 14.152L36.684 14.152L36.541 14.152L36.397 14.152L36.254 14.152L36.11 14.152L35.967 14.152L35.824 14.152L35.68 14.152L35.537 14.152L35.393 14.152L35.25 14.152L35.106 14.152L34.963 14.152L34.82 14.152L34.676 14.152L34.533 14.152L34.389 14.152L34.246 14.152L34.102 14.152L33.959 14.152L33.815 14.152L33.672 14.152L33.529 14.152L33.385 14.152L33.242 14.152L33.098 14.152L32.955 14.152L32.811 14.152L32.668 14.152L32.524 14.152L32.381 14.152L32.238 14.152L32.094 14.152L31.951 14.152L31.807 14.152L31.664 14.152L31.52 14.152L31.377 14.152L31.233 14.152L31.09 14.152L30.947 14.152L30.803 14.152L30.66 14.152L30.492 14.153L30.311 14.156L30.13 14.163L29.949 14.174L29.769 14.187L29.588 14.204L29.408 14.224L29.229 14.247L29.049 14.273L28.871 14.303L28.693 14.335L28.515 14.371L28.338 14.411L28.162 14.453L27.987 14.498L27.813 14.547L27.639 14.599L27.466 14.653L27.295 14.711L27.124 14.772L26.955 14.836L26.787 14.903L26.62 14.973L26.454 15.046L26.29 15.122L26.127 15.201L25.965 15.283L25.805 15.368L25.646 15.455L25.489 15.546L25.334 15.639L25.181 15.735L25.029 15.833L24.879 15.935L24.731 16.039L24.584 16.146L24.44 16.255L24.298 16.367L24.157 16.481L24.019 16.598L23.883 16.718L23.749 16.839L23.617 16.964L23.487 17.09L23.36 17.219L23.235 17.35L23.113 17.483L22.992 17.619L22.875 17.757L22.76 17.896L22.647 18.038L22.537 18.182L22.429 18.327L22.324 18.475L22.222 18.625L22.122 18.776L22.026 18.929L21.932 19.084L21.84 19.24L21.752 19.398L21.666 19.558L21.584 19.719L21.504 19.881L21.427 20.045L21.353 20.211L21.282 20.377L21.214 20.545L21.149 20.714L21.087 20.884L21.028 21.055L20.972 21.228L20.92 21.401L20.87 21.575L20.824 21.75L20.78 21.926L20.74 22.103L20.703 22.28L20.67 22.458L20.639 22.636L20.612 22.815L20.588 22.995L20.567 23.175L20.549 23.355L20.534 23.535L20.523 23.716L20.515 23.897L20.51 24.078L20.509 24.258L20.509 24.401L20.509 24.545L20.509 24.688L20.509 24.831L20.509 24.975L20.509 25.118L20.509 25.262L20.509 25.405L20.509 25.549L20.509 25.692L20.509 25.836L20.509 25.979L20.509 26.122L20.509 26.266L20.509 26.409L20.509 26.553L20.509 26.696L20.509 26.84L20.509 26.983L20.509 27.127L20.509 27.27L20.509 27.413L20.509 27.557L20.509 27.7L20.509 27.844L20.509 27.987L20.509 28.131L20.509 28.274L20.509 28.418L20.509 28.561L20.509 28.704L20.509 28.848L20.509 28.991L20.509 29.135L20.509 29.278L20.509 29.422L20.509 29.565L20.509 29.708L20.509 29.852L20.509 29.995L20.509 30.139L20.509 30.282L20.509 30.426L20.509 30.569L20.509 30.713L20.509 30.856L20.509 30.999L20.509 31.143L20.509 31.286L20.509 31.43L20.509 31.573L20.509 31.717L20.509 31.86L20.509 32.004L20.509 32.147L20.509 32.29L20.509 32.434L20.509 32.577L20.509 32.721L20.509 32.864L20.509 33.008L20.509 33.151L20.509 33.295L20.509 33.438L20.509 33.581L20.509 33.725L20.509 33.868L20.509 34.012L20.509 34.155L20.509 34.299L20.509 34.442L20.509 34.585L20.509 34.729L20.509 34.872L20.509 35.016L20.509 35.159L20.509 35.303L20.509 35.446L20.509 35.59L20.509 35.733L20.509 35.876L20.509 36.02L20.509 36.163L20.509 36.307L20.509 36.45L20.509 36.594L20.509 36.737L20.509 36.881L20.509 37.024L20.509 37.167L20.509 37.311L20.509 37.454L20.509 37.598L20.509 37.741L20.509 37.885L20.509 38.028L20.509 38.172L20.509 38.315L20.509 38.458L20.509 38.602L20.509 38.745L20.509 38.889L20.509 39.032L20.509 39.176L20.509 39.319L20.509 39.462L20.509 39.606L20.509 39.749L20.509 39.893L20.509 40.036L20.509 40.18L20.509 40.323L20.509 40.467L20.509 40.61L20.509 40.753L20.509 40.897L20.509 41.04L20.509 41.184L20.509 41.327L20.509 41.471L20.509 41.614L20.509 41.758L20.509 41.901Z"/><circle cx="22.609" cy="41.901" r="2.1"/><circle cx="43.426" cy="16.252" r="2.1"/></g><g transform="rotate(180 50 50)"><path d="M24.709 41.901L24.709 41.758L24.709 41.614L24.709 41.471L24.709 41.327L24.709 41.184L24.709 41.04L24.709 40.897L24.709 40.753L24.709 40.61L24.709 40.467L24.709 40.323L24.709 40.18L24.709 40.036L24.709 39.893L24.709 39.749L24.709 39.606L24.709 39.462L24.709 39.319L24.709 39.176L24.709 39.032L24.709 38.889L24.709 38.745L24.709 38.602L24.709 38.458L24.709 38.315L24.709 38.172L24.709 38.028L24.709 37.885L24.709 37.741L24.709 37.598L24.709 37.454L24.709 37.311L24.709 37.167L24.709 37.024L24.709 36.881L24.709 36.737L24.709 36.594L24.709 36.45L24.709 36.307L24.709 36.163L24.709 36.02L24.709 35.876L24.709 35.733L24.709 35.59L24.709 35.446L24.709 35.303L24.709 35.159L24.709 35.016L24.709 34.872L24.709 34.729L24.709 34.585L24.709 34.442L24.709 34.299L24.709 34.155L24.709 34.012L24.709 33.868L24.709 33.725L24.709 33.581L24.709 33.438L24.709 33.295L24.709 33.151L24.709 33.008L24.709 32.864L24.709 32.721L24.709 32.577L24.709 32.434L24.709 32.29L24.709 32.147L24.709 32.004L24.709 31.86L24.709 31.717L24.709 31.573L24.709 31.43L24.709 31.286L24.709 31.143L24.709 30.999L24.709 30.856L24.709 30.713L24.709 30.569L24.709 30.426L24.709 30.282L24.709 30.139L24.709 29.995L24.709 29.852L24.709 29.708L24.709 29.565L24.709 29.422L24.709 29.278L24.709 29.135L24.709 28.991L24.709 28.848L24.709 28.704L24.709 28.561L24.709 28.418L24.709 28.274L24.709 28.131L24.709 27.987L24.709 27.844L24.709 27.7L24.709 27.557L24.709 27.413L24.709 27.27L24.709 27.127L24.709 26.983L24.709 26.84L24.709 26.696L24.709 26.553L24.709 26.409L24.709 26.266L24.709 26.122L24.709 25.979L24.709 25.836L24.709 25.692L24.709 25.549L24.709 25.405L24.709 25.262L24.709 25.118L24.709 24.975L24.709 24.831L24.709 24.688L24.709 24.545L24.709 24.401L24.709 24.258L24.71 24.15L24.713 24.045L24.717 23.939L24.724 23.833L24.732 23.728L24.743 23.623L24.755 23.518L24.769 23.413L24.785 23.308L24.803 23.204L24.823 23.1L24.844 22.996L24.868 22.893L24.893 22.791L24.92 22.688L24.949 22.587L24.98 22.485L25.012 22.385L25.047 22.285L25.083 22.185L25.121 22.087L25.16 21.988L25.202 21.891L25.245 21.795L25.29 21.699L25.337 21.604L25.385 21.51L25.435 21.417L25.487 21.324L25.54 21.233L25.595 21.142L25.652 21.053L25.71 20.965L25.769 20.877L25.831 20.791L25.893 20.706L25.958 20.622L26.024 20.539L26.091 20.458L26.16 20.377L26.23 20.298L26.302 20.22L26.374 20.144L26.449 20.068L26.524 19.994L26.601 19.922L26.68 19.851L26.759 19.781L26.84 19.713L26.922 19.646L27.005 19.58L27.09 19.517L27.175 19.454L27.262 19.393L27.349 19.334L27.438 19.277L27.528 19.221L27.618 19.166L27.71 19.113L27.803 19.062L27.896 19.013L27.991 18.965L28.086 18.919L28.182 18.874L28.279 18.832L28.376 18.791L28.474 18.752L28.573 18.714L28.673 18.679L28.773 18.645L28.874 18.613L28.975 18.583L29.077 18.554L29.18 18.528L29.283 18.503L29.386 18.48L29.49 18.459L29.594 18.44L29.698 18.423L29.803 18.407L29.908 18.394L30.013 18.382L30.118 18.372L30.224 18.365L30.329 18.359L30.435 18.355L30.541 18.352L30.66 18.352L30.803 18.352L30.947 18.352L31.09 18.352L31.233 18.352L31.377 18.352L31.52 18.352L31.664 18.352L31.807 18.352L31.951 18.352L32.094 18.352L32.238 18.352L32.381 18.352L32.524 18.352L32.668 18.352L32.811 18.352L32.955 18.352L33.098 18.352L33.242 18.352L33.385 18.352L33.529 18.352L33.672 18.352L33.815 18.352L33.959 18.352L34.102 18.352L34.246 18.352L34.389 18.352L34.533 18.352L34.676 18.352L34.82 18.352L34.963 18.352L35.106 18.352L35.25 18.352L35.393 18.352L35.537 18.352L35.68 18.352L35.824 18.352L35.967 18.352L36.11 18.352L36.254 18.352L36.397 18.352L36.541 18.352L36.684 18.352L36.828 18.352L36.971 18.352L37.115 18.352L37.258 18.352L37.401 18.352L37.545 18.352L37.688 18.352L37.832 18.352L37.975 18.352L38.119 18.352L38.262 18.352L38.406 18.352L38.549 18.352L38.692 18.352L38.836 18.352L38.979 18.352L39.123 18.352L39.266 18.352L39.41 18.352L39.553 18.352L39.697 18.352L39.84 18.352L39.983 18.352L40.127 18.352L40.27 18.352L40.414 18.352L40.557 18.352L40.701 18.352L40.844 18.352L40.987 18.352L41.131 18.352L41.274 18.352L41.418 18.352L41.561 18.352L41.705 18.352L41.848 18.352L41.992 18.352L42.135 18.352L42.278 18.352L42.422 18.352L42.565 18.352L42.709 18.352L42.852 18.352L42.996 18.352L43.139 18.352L43.283 18.352L43.426 18.352L43.426 14.152L43.283 14.152L43.139 14.152L42.996 14.152L42.852 14.152L42.709 14.152L42.565 14.152L42.422 14.152L42.278 14.152L42.135 14.152L41.992 14.152L41.848 14.152L41.705 14.152L41.561 14.152L41.418 14.152L41.274 14.152L41.131 14.152L40.987 14.152L40.844 14.152L40.701 14.152L40.557 14.152L40.414 14.152L40.27 14.152L40.127 14.152L39.983 14.152L39.84 14.152L39.697 14.152L39.553 14.152L39.41 14.152L39.266 14.152L39.123 14.152L38.979 14.152L38.836 14.152L38.692 14.152L38.549 14.152L38.406 14.152L38.262 14.152L38.119 14.152L37.975 14.152L37.832 14.152L37.688 14.152L37.545 14.152L37.401 14.152L37.258 14.152L37.115 14.152L36.971 14.152L36.828 14.152L36.684 14.152L36.541 14.152L36.397 14.152L36.254 14.152L36.11 14.152L35.967 14.152L35.824 14.152L35.68 14.152L35.537 14.152L35.393 14.152L35.25 14.152L35.106 14.152L34.963 14.152L34.82 14.152L34.676 14.152L34.533 14.152L34.389 14.152L34.246 14.152L34.102 14.152L33.959 14.152L33.815 14.152L33.672 14.152L33.529 14.152L33.385 14.152L33.242 14.152L33.098 14.152L32.955 14.152L32.811 14.152L32.668 14.152L32.524 14.152L32.381 14.152L32.238 14.152L32.094 14.152L31.951 14.152L31.807 14.152L31.664 14.152L31.52 14.152L31.377 14.152L31.233 14.152L31.09 14.152L30.947 14.152L30.803 14.152L30.66 14.152L30.492 14.153L30.311 14.156L30.13 14.163L29.949 14.174L29.769 14.187L29.588 14.204L29.408 14.224L29.229 14.247L29.049 14.273L28.871 14.303L28.693 14.335L28.515 14.371L28.338 14.411L28.162 14.453L27.987 14.498L27.813 14.547L27.639 14.599L27.466 14.653L27.295 14.711L27.124 14.772L26.955 14.836L26.787 14.903L26.62 14.973L26.454 15.046L26.29 15.122L26.127 15.201L25.965 15.283L25.805 15.368L25.646 15.455L25.489 15.546L25.334 15.639L25.181 15.735L25.029 15.833L24.879 15.935L24.731 16.039L24.584 16.146L24.44 16.255L24.298 16.367L24.157 16.481L24.019 16.598L23.883 16.718L23.749 16.839L23.617 16.964L23.487 17.09L23.36 17.219L23.235 17.35L23.113 17.483L22.992 17.619L22.875 17.757L22.76 17.896L22.647 18.038L22.537 18.182L22.429 18.327L22.324 18.475L22.222 18.625L22.122 18.776L22.026 18.929L21.932 19.084L21.84 19.24L21.752 19.398L21.666 19.558L21.584 19.719L21.504 19.881L21.427 20.045L21.353 20.211L21.282 20.377L21.214 20.545L21.149 20.714L21.087 20.884L21.028 21.055L20.972 21.228L20.92 21.401L20.87 21.575L20.824 21.75L20.78 21.926L20.74 22.103L20.703 22.28L20.67 22.458L20.639 22.636L20.612 22.815L20.588 22.995L20.567 23.175L20.549 23.355L20.534 23.535L20.523 23.716L20.515 23.897L20.51 24.078L20.509 24.258L20.509 24.401L20.509 24.545L20.509 24.688L20.509 24.831L20.509 24.975L20.509 25.118L20.509 25.262L20.509 25.405L20.509 25.549L20.509 25.692L20.509 25.836L20.509 25.979L20.509 26.122L20.509 26.266L20.509 26.409L20.509 26.553L20.509 26.696L20.509 26.84L20.509 26.983L20.509 27.127L20.509 27.27L20.509 27.413L20.509 27.557L20.509 27.7L20.509 27.844L20.509 27.987L20.509 28.131L20.509 28.274L20.509 28.418L20.509 28.561L20.509 28.704L20.509 28.848L20.509 28.991L20.509 29.135L20.509 29.278L20.509 29.422L20.509 29.565L20.509 29.708L20.509 29.852L20.509 29.995L20.509 30.139L20.509 30.282L20.509 30.426L20.509 30.569L20.509 30.713L20.509 30.856L20.509 30.999L20.509 31.143L20.509 31.286L20.509 31.43L20.509 31.573L20.509 31.717L20.509 31.86L20.509 32.004L20.509 32.147L20.509 32.29L20.509 32.434L20.509 32.577L20.509 32.721L20.509 32.864L20.509 33.008L20.509 33.151L20.509 33.295L20.509 33.438L20.509 33.581L20.509 33.725L20.509 33.868L20.509 34.012L20.509 34.155L20.509 34.299L20.509 34.442L20.509 34.585L20.509 34.729L20.509 34.872L20.509 35.016L20.509 35.159L20.509 35.303L20.509 35.446L20.509 35.59L20.509 35.733L20.509 35.876L20.509 36.02L20.509 36.163L20.509 36.307L20.509 36.45L20.509 36.594L20.509 36.737L20.509 36.881L20.509 37.024L20.509 37.167L20.509 37.311L20.509 37.454L20.509 37.598L20.509 37.741L20.509 37.885L20.509 38.028L20.509 38.172L20.509 38.315L20.509 38.458L20.509 38.602L20.509 38.745L20.509 38.889L20.509 39.032L20.509 39.176L20.509 39.319L20.509 39.462L20.509 39.606L20.509 39.749L20.509 39.893L20.509 40.036L20.509 40.18L20.509 40.323L20.509 40.467L20.509 40.61L20.509 40.753L20.509 40.897L20.509 41.04L20.509 41.184L20.509 41.327L20.509 41.471L20.509 41.614L20.509 41.758L20.509 41.901Z"/><circle cx="22.609" cy="41.901" r="2.1"/><circle cx="43.426" cy="16.252" r="2.1"/></g></svg>
     <div id="nav"></div>
     <div class="foot">
-      <button class="nav" id="theme"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.500 10.5z"/></svg>Theme</button>
+      <button class="nav" id="theme"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.500 10.5z"/></svg>Theme<kbd>N</kbd></button>
       <div class="sample">Sample<br>data</div>
     </div>
   </nav>
@@ -491,29 +552,29 @@ body.pv .ledger { display: block; margin-top: 8px; }
   </aside>
 
   <section class="wall" aria-label="Card">
-    <img class="spill" id="spill" src="../../demo-assets/mirror/photos/4/63.jpg" alt="">
-    <div class="frame"><img id="art" src="../../demo-assets/mirror/photos/4/63.jpg" alt="Moonfall"></div>
-    <div class="showing" id="showing"></div>
+    <img class="spill" id="spill" src="../../demo-assets/mirror/photos/3/31.jpg" alt="">
+    <div class="frame"><div id="art"></div></div>
     <div class="who">
       <h1 id="name"></h1>
       <div class="facts" id="facts"></div>
     </div>
-    <div class="quote">
+    <div class="quote" id="quote">
       <div><span class="cap">On Hand</span><b class="num" id="onhand"></b></div>
       <div><span class="cap">Live</span><b class="num" id="live"></b></div>
       <div><span class="cap">Lowest</span><b class="num" id="low"></b></div>
       <div class="price"><span class="cap" id="pricecap">Your Price</span><span id="pricebox"></span></div>
     </div>
     <div class="fills">
-      <h2><span class="cap">Your Sales</span><span class="cap" id="soldn"></span></h2>
+      <h2><span class="cap">Your Sales</span><span class="cap">Against Market</span></h2>
       <div id="fills"></div>
     </div>
     <div class="keystrip">
-      <span class="k-copy"><kbd>&#8593;</kbd><kbd>&#8595;</kbd>Copy</span>
+      <span><kbd>&#8593;</kbd><kbd>&#8595;</kbd>Copy</span>
       <span><kbd>1</kbd>&#8211;<kbd id="lastkey">7</kbd><kbd>&#8629;</kbd>Mark Sold</span>
       <span><kbd>U</kbd>Undo</span>
-      <span><kbd>T</kbd>Price View</span>
-      <span><kbd>P</kbd>Price</span>
+      <span><kbd>M</kbd>Move</span>
+      <span><kbd>R</kbd>Retire</span>
+      <span><kbd>Esc</kbd>Back</span>
     </div>
   </section>
 
@@ -522,20 +583,22 @@ body.pv .ledger { display: block; margin-top: 8px; }
       <div class="big"><span class="cap">Market</span><b class="num" id="market"></b></div>
       <div class="chg" id="chg30"></div>
       <div class="chg" id="chg85"></div>
-      <div class="readout" id="readout"></div>
+      <div class="readout" id="readout" aria-live="polite"></div>
+      <div class="note" role="status"><span id="toast"></span></div>
       <div class="tools">
         <div class="range" id="range">
-          <button data-d="30" aria-pressed="false">30D</button><button data-d="85" aria-pressed="true">85D</button>
+          <button data-d="30" aria-pressed="false">30D</button><button data-d="85" aria-pressed="true">85D</button><kbd>W</kbd>
         </div>
         <button class="act small" id="pvbtn"></button>
       </div>
     </div>
     <div class="legend" id="legend">
-        <span><i class="l-mk"></i>Market</span>
-        <span><i class="l-rg"></i>Day Range</span>
-        <span><i class="l-me"></i>Your Sale</span>
-        <span><i class="l-ask"></i>Your Price</span>
-        <span><i class="l-low"></i>Lowest Listing</span>
+      <span><i class="l-mk"></i>Market</span>
+      <span><i class="l-rg"></i>Day Range</span>
+      <span><i class="l-me"></i>Your Sale</span>
+      <span><i class="l-ask"></i>Your Price</span>
+      <span><i class="l-low"></i>Lowest Listing</span>
+      <span class="days"><kbd>[</kbd><kbd>]</kbd>Read a Day</span>
     </div>
     <div class="chart" id="chart"></div>
     <div class="ledger" id="ledger"></div>
@@ -551,26 +614,52 @@ body.pv .ledger { display: block; margin-top: 8px; }
 
   <div class="tape" id="tape"></div>
 </div>
-<div class="toast" id="toast" role="status"></div>
-
+<div class="peek" id="peek"></div>
 <script src="real-cards/inventory.js"></script>
 <script>
 (function () {
   var S = window.STOCK, C = S.card, H = S.history;
   var photo = function (p) { return '../../demo-assets/mirror/photos/' + p + '.jpg'; };
   var $ = function (id) { return document.getElementById(id); };
+  var each = function (q, f) { Array.prototype.forEach.call(document.querySelectorAll(q), f); };
   var esc = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); };
   var money = function (v) { return v.toFixed(2); };
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var day = function (iso) { var p = iso.split('-'); return MON[+p[1] - 1] + ' ' + (+p[2]); };
   var TODAY = H[H.length - 1].at;
-  /* The app shows the card's stock art here. The demo holds no stock file, so one whole capture stands in. */
-  var ART = '4/63';
   var byDate = {}; H.forEach(function (h, i) { byDate[h.at] = i; });
   var BOX = {}; S.boxes.forEach(function (b) { BOX[b.name] = b; });
   var BILL = '<svg viewBox="0 0 17 12"><rect x="1" y="1" width="15" height="10" rx="1.500"/><circle cx="8.500" cy="6" r="2.600"/><path d="M3.5 6h.500M13 6h.500"/></svg>';
 
-  var state = { range: 85, price: C.price, typed: false, sold: [], cursor: -1, hover: -1, pv: false, q: '', qcur: 0 };
+  /* ---- the card's art ------------------------------------------------------ */
+  /* The app shows the card's stock art here. The demo holds no stock file. So a sold copy's capture, which is
+     none of the copies on this screen, is squared up: its four corners are mapped to the card's own shape. */
+  var ART = '3/31';
+  var CORNERS = [[32.500, 53], [309, 55.500], [312.500, 452], [15.500, 452.500]];
+  function squared(w, h) {
+    var to = [[0, 0], [w, 0], [w, h], [0, h]], m = [];
+    CORNERS.forEach(function (p, i) {
+      var x = p[0], y = p[1], u = to[i][0], v = to[i][1];
+      m.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+      m.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+    });
+    for (var c = 0; c < 8; c++) {
+      var p = c; for (var r = c + 1; r < 8; r++) if (Math.abs(m[r][c]) > Math.abs(m[p][c])) p = r;
+      var t = m[c]; m[c] = m[p]; m[p] = t;
+      for (var r2 = 0; r2 < 8; r2++) {
+        if (r2 === c) continue;
+        var f = m[r2][c] / m[c][c];
+        for (var k = c; k < 9; k++) m[r2][k] -= f * m[c][k];
+      }
+    }
+    var s = m.map(function (row, i) { return row[8] / row[i]; });
+    return 'matrix3d(' + [s[0], s[3], 0, s[6], s[1], s[4], 0, s[7], 0, 0, 1, 0, s[2], s[5], 0, 1].join(',') + ')';
+  }
+  function art(w, h) {
+    return '<div class="art" role="img" aria-label="' + esc(C.name) + '"><img src="' + photo(ART) + '" alt="" style="transform:' + squared(w, h) + '"></div>';
+  }
+
+  var state = { range: 85, price: C.price, sold: [], cursor: -1, hover: -1, look: null, pv: false, q: '', qcur: 0, day: null };
 
   /* ---- navigation ---------------------------------------------------------- */
   var NAV = [
@@ -601,19 +690,20 @@ body.pv .ledger { display: block; margin-top: 8px; }
       .sort(function (a, b) { return rank(a) - rank(b); });
   }
   function onHand(c) { return c.name === C.name ? C.onHand - state.sold.length : c.onHand; }
+  function thumb(c, w, h) { return c.name === C.name ? art(w, h) : '<img loading="lazy" src="' + photo(c.photo) + '" alt="">'; }
   function drawList() {
     var q = state.q, rows = q ? matches() : S.list;
     $('lrows').innerHTML = rows.map(function (c, i) {
       var cur = c.name === C.name ? ' aria-current="true"' : '';
       if (!q) {
-        return '<button class="lrow"' + cur + ' data-n="' + esc(c.name) + '" title="' + esc(c.name) + '"><img loading="lazy" src="' + photo(c.name === C.name ? ART : c.photo) + '" alt="">' +
+        return '<button class="lrow"' + cur + ' data-n="' + esc(c.name) + '" title="' + esc(c.name) + '">' + thumb(c, 20, 30) +
           '<span class="nm">' + esc(c.name) + '</span><span class="oh num r">' + onHand(c) + '</span><span class="mk num r">' + money(c.market) + '</span></button>';
       }
       var at = c.name.toLowerCase().indexOf(q.toLowerCase());
       var nm = esc(c.name.slice(0, at)) + '<u>' + esc(c.name.slice(at, at + q.length)) + '</u>' + esc(c.name.slice(at + q.length));
-      return '<button class="lrow big' + (i === state.qcur ? ' cur' : '') + '" data-n="' + esc(c.name) + '"><img src="' + photo(c.name === C.name ? ART : c.photo) + '" alt="">' +
-        '<span style="min-width:0"><span class="nm" style="display:block">' + nm + '</span><span class="sub">' + esc(c.set) + ' ' + esc(c.number) + '</span></span>' +
-        '<span class="oh num r">' + onHand(c) + '</span><span class="mk num r">' + money(c.market) + '</span></button>';
+      return '<button class="lrow big' + (i === state.qcur ? ' cur' : '') + '" data-n="' + esc(c.name) + '">' + thumb(c, 44, 66) +
+        '<span class="nm">' + nm + '</span><span class="oh num r">' + onHand(c) + '</span><span class="mk num r">' + money(c.market) + '</span>' +
+        '<span class="sub">' + esc(c.set) + ' ' + esc(c.number) + '</span></button>';
     }).join('') || '<div style="padding:16px 12px">No card matches. <button style="color:var(--acc)" id="qclear">Clear Search</button></div>';
     $('lfoot').innerHTML = q
       ? '<span class="num">' + rows.length + ' of ' + S.list.length + '</span><span><kbd>&#8593;</kbd><kbd>&#8595;</kbd>Pick</span><span><kbd>&#8629;</kbd>Open</span><span><kbd>Esc</kbd>Clear</span>'
@@ -624,38 +714,34 @@ body.pv .ledger { display: block; margin-top: 8px; }
   /* ---- the wall ------------------------------------------------------------- */
   $('name').textContent = C.name;
   $('facts').innerHTML = [C.set + ' ' + C.number, C.rarity, C.foil ? 'Foil' : 'Normal', C.condition].map(function (f) { return '<span>' + esc(f) + '</span>'; }).join('');
-  function wallArt() {
-    var i = state.hover >= 0 ? state.hover : state.cursor;
-    var c = i >= 0 ? S.copies[i] : null;
-    var src = photo(c ? c.photo : ART);
-    if ($('art').getAttribute('src') !== src) { $('art').src = src; $('spill').src = src; }
-    $('showing').textContent = c ? 'Copy ' + (i + 1) + ' in ' + c.box + ', Section ' + c.section + ', Card ' + c.card : '';
-  }
+  function drawArt() { $('art').outerHTML = art(state.pv ? 256 : 308, state.pv ? 357 : 430).replace('class="art"', 'class="art" id="art"'); }
+
+  /* Today's sales of one price stand as one row with their count, so no older sale drops off. */
   function sales() {
-    var list = S.mySales.map(function (s) { return { at: s.at, price: s.price }; });
-    state.sold.forEach(function (s) { if (!s.retired) list.push({ at: TODAY, price: s.price, fresh: true }); });
+    var list = S.mySales.map(function (s) { return { at: s.at, price: s.price, n: 1 }; });
+    state.sold.forEach(function (s) {
+      if (s.retired) return;
+      var g = list.filter(function (x) { return x.fresh && x.price === s.price; })[0];
+      if (g) g.n++; else list.push({ at: TODAY, price: s.price, n: 1, fresh: true });
+    });
     return list.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : (b.fresh ? 1 : -1); });
   }
   function pct(a, b) { return (a - b) / b * 100; }
   function signed(v) { return (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1) + '%'; }
-  function fillRow(s, i) {
+  function saleRow(s, i, wide) {
     var m = H[byDate[s.at]].market, v = pct(s.price, m);
-    return '<div class="frow' + (s.fresh ? ' new' : '') + '" data-sale="' + i + '"><span class="d">' + day(s.at) + '</span><span class="num">$' + money(s.price) + '</span><span class="num ' + (v >= 0 ? 'up' : 'down') + '">' + signed(v) + '</span></div>';
+    return '<div class="frow' + (s.fresh ? ' new' : '') + '" data-sale="' + i + '"><span class="d">' + day(s.at) + (s.n > 1 ? '<em>' + s.n + ' Cards</em>' : '') + '</span><span class="num">$' + money(s.price) + '</span>' +
+      (wide ? '<span class="num">$' + money(m) + '</span>' : '') + '<span class="num ' + (v >= 0 ? 'up' : 'down') + '">' + signed(v) + '</span></div>';
   }
   function drawWall() {
     $('onhand').textContent = C.onHand - state.sold.length;
     $('live').textContent = C.live;
     $('low').textContent = money(C.low);
-    $('soldn').textContent = 'Against Market';
     var list = sales();
-    $('fills').innerHTML = list.slice(0, 5).map(fillRow).join('');
+    $('fills').innerHTML = list.map(function (s, i) { return saleRow(s, i); }).join('');
     $('ledger').innerHTML = '<div class="lh"><span class="cap">Your Sales</span><span class="cap">Price</span><span class="cap">Market That Day</span><span class="cap">Against Market</span></div>' +
-      list.slice(0, 4).map(function (s, i) {
-        var m = H[byDate[s.at]].market, v = pct(s.price, m);
-        return '<div class="frow' + (s.fresh ? ' new' : '') + '" data-sale="' + i + '"><span class="d">' + day(s.at) + '</span><span class="num">$' + money(s.price) + '</span><span class="num">$' + money(m) + '</span><span class="num ' + (v >= 0 ? 'up' : 'down') + '">' + signed(v) + '</span></div>';
-      }).join('');
+      list.map(function (s, i) { return saleRow(s, i, true); }).join('');
     drawPrice();
-    wallArt();
   }
   function drawPrice() {
     if ($('pinput')) return;
@@ -665,36 +751,74 @@ body.pv .ledger { display: block; margin-top: 8px; }
     $('pricebox').innerHTML = '<button id="pbtn" title="Change your price"><span>' + money(state.price) + '</span><kbd>P</kbd></button>';
   }
 
+  /* ---- a larger look -------------------------------------------------------- */
+  /* One fixed place: under the quote on the wall, and over the chart's foot in Price View. */
+  function peek() {
+    var look = state.look || (state.cursor >= 0 ? { i: state.cursor } : null);
+    var el = $('peek');
+    if (!look || isSold(look.i)) { el.classList.remove('on'); return; }
+    var c = S.copies[look.i], src, text;
+    if (look.side) {
+      var n = c[look.side];
+      src = photo(n.photo);
+      text = '<span>' + (look.side === 'back' ? 'Behind' : 'In Front of') + ' Card ' + c.card + '</span><b>' + esc(n.name) + '</b><span>' + c.box + ', Section ' + c.section + '</span>';
+    } else {
+      src = photo(c.photo);
+      text = '<span class="cap">Copy ' + (look.i + 1) + '</span><b>' + c.box + '</b><span>Section ' + c.section + '</span><span class="n">' + c.card + '</span><span class="of">of ' + c.of + '</span>';
+    }
+    el.innerHTML = '<img src="' + src + '" alt=""><div class="t">' + text + '</div>';
+    el.classList.add('on');
+    if (window.innerWidth <= 1100 || state.pv) {
+      var desk = document.querySelector('.desk').getBoundingClientRect();
+      var tk = document.querySelector('#tape [data-i="' + look.i + '"]');
+      var bottom = state.pv ? tk.getBoundingClientRect().top - 6 : window.innerHeight - 8;
+      var left = state.pv ? tk.getBoundingClientRect().left : desk.left + 8;
+      el.style.left = Math.min(left, window.innerWidth - 332) + 'px';
+      el.style.top = (bottom - 237) + 'px';
+    } else {
+      var wall = document.querySelector('.wall').getBoundingClientRect();
+      var q = $('quote').getBoundingClientRect();
+      el.style.left = (wall.left + 12) + 'px';
+      el.style.top = Math.min(q.bottom + 8, window.innerHeight - 260) + 'px';
+    }
+  }
+
   /* ---- chart ---------------------------------------------------------------- */
-  var geo;
+  var geo, dragging = false;
+  var GL = 34, RM = 50;
+  function scale(days) {
+    /* The scale holds Your Price and the Lowest Listing, so no line clamps onto a day's mark. */
+    var ymax = Math.max(state.range === 30 ? 13.5 : 17.5, Math.ceil(Math.max(state.price, C.low) * 1.12));
+    var step = [2, 3, 4, 5, 8, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2500].filter(function (s) { return ymax / s <= 4.5; })[0] || Math.ceil(ymax / 4);
+    return { ymax: ymax, step: step };
+  }
   function drawChart() {
-    var el = $('chart'), W = el.clientWidth || 732;
+    var el = $('chart'), W = el.clientWidth || 724;
     var PV = state.pv;
-    var PH = PV ? 322 : 214, VH = PV ? 72 : 52, GAP = 10, AX = 16, RM = 50;
+    var PH = PV ? 316 : 256, VH = PV ? 56 : 40, GAP = 6, AX = 16;
     var days = H.slice(-state.range), n = days.length;
-    var plot = W - RM, step = plot / n;
-    var x = function (i) { return step * i + step / 2; };
-    var ymax = state.range === 30 ? 13.5 : 17.5, ymin = 1;
-    var y = function (v) { return 8 + (ymax - Math.min(v, ymax)) / (ymax - ymin) * (PH - 14); };
+    var plot = W - RM, step = (plot - GL) / n;
+    var x = function (i) { return GL + step * i + step / 2; };
+    var sc = dragging && geo ? geo.sc : scale(days);
+    var ymax = sc.ymax, ymin = 1;
+    var y = function (v) { return 14 + (ymax - Math.min(v, ymax)) / (ymax - ymin) * (PH - 20); };
     var vtop = PH + GAP, VMAX = 60;
     var s = '';
-    var tagYs = [y(C.low), y(state.price), y(days[n - 1].market)];
-    [4, 8, 12, 16].forEach(function (g) {
-      if (g >= ymax) return;
-      s += '<line x1="0" x2="' + plot + '" y1="' + y(g) + '" y2="' + y(g) + '" style="stroke:var(--line)"/>';
-      if (tagYs.every(function (t) { return Math.abs(t - y(g)) > 17; })) s += '<text x="' + (W - 4) + '" y="' + (y(g) + 3.500) + '" text-anchor="end">' + money(g) + '</text>';
-    });
+    for (var g = sc.step; g < ymax; g += sc.step) {
+      s += '<line x1="' + GL + '" x2="' + plot + '" y1="' + y(g) + '" y2="' + y(g) + '" style="stroke:var(--line)"/>';
+      s += '<text x="0" y="' + (y(g) + 3.500) + '">' + money(g) + '</text>';
+    }
     var prev = state.range === 85 ? days[0].market : H[H.length - n - 1].market;
     var bw = Math.max(3, Math.min(9, step * 0.52));
     var wick = '', vol = '', line = '';
     days.forEach(function (d, i) {
       var tone = d.market >= prev ? 'var(--up)' : 'var(--down)';
       prev = d.market;
-      wick += '<rect x="' + (x(i) - bw / 2) + '" y="' + y(d.high) + '" width="' + bw + '" height="' + Math.max(1, y(d.low) - y(d.high)) + '" rx="1" style="fill:' + tone + ';opacity:.42"/>';
+      wick += '<rect x="' + (x(i) - bw / 2) + '" y="' + y(d.high) + '" width="' + bw + '" height="' + Math.max(1, y(d.low) - y(d.high)) + '" rx="1" style="fill:' + tone + ';opacity:var(--rg-op)"/>';
       wick += '<rect x="' + (x(i) - bw / 2 - 1) + '" y="' + (y(d.market) - 1.500) + '" width="' + (bw + 2) + '" height="3" style="fill:' + tone + '"/>';
       var vh = Math.max(1, Math.min(d.sold, VMAX) / VMAX * VH);
-      vol += '<rect x="' + (x(i) - bw / 2) + '" y="' + (vtop + VH - vh) + '" width="' + bw + '" height="' + vh + '" style="fill:' + tone + ';opacity:.75"/>';
-      if (d.high > ymax) wick += '<path d="M' + (x(i) - 3.500) + ' 9L' + x(i) + ' 3L' + (x(i) + 3.500) + ' 9z" style="fill:' + tone + '"/><text x="' + (x(i) + 7) + '" y="10">' + money(d.high) + '</text>';
+      vol += '<rect x="' + (x(i) - bw / 2) + '" y="' + (vtop + VH - vh) + '" width="' + bw + '" height="' + vh + '" style="fill:' + tone + ';opacity:.8"/>';
+      if (d.high > ymax) wick += '<path d="M' + (x(i) - 3.500) + ' 10L' + x(i) + ' 4L' + (x(i) + 3.500) + ' 10z" style="fill:' + tone + '"/><text x="' + (x(i) + 7) + '" y="11">' + money(d.high) + '</text>';
       if (d.sold > VMAX) vol += '<text x="' + (x(i) - bw / 2 - 3) + '" y="' + (vtop + 9) + '" text-anchor="end">' + d.sold + '</text>';
       line += (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(d.market).toFixed(1);
     });
@@ -705,46 +829,83 @@ body.pv .ledger { display: block; margin-top: 8px; }
     s += '<text class="lab" x="0" y="' + (vtop + 9) + '">MARKET SALES A DAY</text>';
     /* month marks */
     days.forEach(function (d, i) {
-      if (d.at.slice(8) === '01' && x(i) < plot - 56) s += '<line x1="' + x(i) + '" x2="' + x(i) + '" y1="' + (vtop + VH) + '" y2="' + (vtop + VH + 4) + '" style="stroke:var(--line-2)"/><text x="' + x(i) + '" y="' + (vtop + VH + 14) + '" text-anchor="middle">' + MON[+d.at.slice(5, 7) - 1] + '</text>';
-      else if (state.range === 30 && +d.at.slice(8) % 7 === 0 && x(i) < plot - 70) s += '<text x="' + x(i) + '" y="' + (vtop + VH + 14) + '" text-anchor="middle">' + day(d.at) + '</text>';
+      if (d.at.slice(8) === '01' && x(i) < plot - 56) s += '<line x1="' + x(i) + '" x2="' + x(i) + '" y1="' + (vtop + VH) + '" y2="' + (vtop + VH + 4) + '" style="stroke:var(--line-2)"/><text x="' + x(i) + '" y="' + (vtop + VH + 14) + '" text-anchor="middle" class="ax">' + MON[+d.at.slice(5, 7) - 1] + '</text>';
+      else if (state.range === 30 && +d.at.slice(8) % 7 === 0 && x(i) < plot - 70) s += '<text class="ax" x="' + x(i) + '" y="' + (vtop + VH + 14) + '" text-anchor="middle">' + day(d.at) + '</text>';
     });
-    s += '<text x="' + plot + '" y="' + (vtop + VH + 14) + '" text-anchor="end">' + day(TODAY) + '</text>';
+    s += '<text class="ax" x="' + plot + '" y="' + (vtop + VH + 14) + '" text-anchor="end">' + day(TODAY) + '</text>';
 
-    /* lowest listing, your price, market */
-    var yl = y(C.low), ya = y(state.price), ym = y(days[n - 1].market);
-    s += '<line x1="0" x2="' + plot + '" y1="' + yl + '" y2="' + yl + '" style="stroke:var(--ink-4);stroke-dasharray:1 4"/>';
-    s += '<line id="askline" x1="0" x2="' + plot + '" y1="' + ya + '" y2="' + ya + '" style="stroke:var(--acc);stroke-width:1.500;stroke-dasharray:7 4"/>';
-    var tagA = ya, tagM = ym;
-    if (Math.abs(tagA - tagM) < 17) { if (tagA <= tagM) { tagA = (ya + ym) / 2 - 9; tagM = tagA + 18; } else { tagM = (ya + ym) / 2 - 9; tagA = tagM + 18; } }
-    var tag = function (yy, txt, fill, ink, cls) {
-      return '<g class="' + cls + '"><path d="M' + (plot + 1) + ' ' + yy + 'l6-8h' + (RM - 7) + 'v16h-' + (RM - 7) + 'z" style="fill:' + fill + '"/><text x="' + (W - 4) + '" y="' + (yy + 3.800) + '" text-anchor="end" style="fill:' + ink + ';font-weight:600;font-size:11px">' + txt + '</text></g>';
-    };
-    s += tag(yl, money(C.low), 'var(--wall)', 'var(--ink-2)', '');
-    s += tag(tagM, money(days[n - 1].market), 'var(--ink)', 'var(--paper)', '');
-    s += tag(tagA, money(state.price), 'var(--acc)', 'var(--on-acc)', 'asktag');
+    /* lowest listing, your price, market: the three tags never overlap */
+    var tags = [
+      { v: C.low, fill: 'var(--wall)', ink: 'var(--ink-2)', cls: '' },
+      { v: state.price, fill: 'var(--acc)', ink: 'var(--on-acc)', cls: 'asktag' },
+      { v: days[n - 1].market, fill: 'var(--ink)', ink: 'var(--paper)', cls: '' }
+    ];
+    s += '<line x1="' + GL + '" x2="' + plot + '" y1="' + y(C.low) + '" y2="' + y(C.low) + '" style="stroke:var(--ink-4);stroke-width:1.300;stroke-dasharray:1 4"/>';
+    s += '<line x1="' + GL + '" x2="' + plot + '" y1="' + y(state.price) + '" y2="' + y(state.price) + '" style="stroke:var(--acc);stroke-width:1.500;stroke-dasharray:7 4"/>';
+    tags.forEach(function (t) { t.at = y(t.v); });
+    tags.sort(function (a, b) { return a.at - b.at; });
+    for (var pass = 0; pass < 6; pass++) for (var k = 1; k < tags.length; k++) {
+      var over = 17 - (tags[k].at - tags[k - 1].at);
+      if (over > 0) { tags[k - 1].at -= over / 2; tags[k].at += over / 2; }
+    }
+    tags.forEach(function (t) {
+      s += '<g class="' + t.cls + '"><path d="M' + (plot + 1) + ' ' + t.at + 'l6-8h' + (RM - 7) + 'v16h-' + (RM - 7) + 'z" style="fill:' + t.fill + '"/><text x="' + (W - 3) + '" y="' + (t.at + 3.800) + '" text-anchor="end" style="fill:' + t.ink + ';font-weight:600">' + money(t.v) + '</text></g>';
+    });
 
     /* your sales */
-    var mine = sales();
-    mine.forEach(function (sale, k) {
+    sales().forEach(function (sale, k) {
       var i = byDate[sale.at] - (H.length - n);
       if (i < 0) return;
       var cx = x(i), cy = y(sale.price);
       if (sale.fresh) {
         cx = Math.min(cx, plot - 8);
-        s += '<circle cx="' + cx + '" cy="' + cy + '" r="12" style="fill:none;stroke:var(--up);stroke-width:2"/>';
+        s += '<circle class="ring" cx="' + cx + '" cy="' + cy + '" r="12" style="fill:none;stroke:var(--up);stroke-width:2"/>';
       }
       var r = sale.fresh ? 7 : 6;
       s += '<path data-mark="' + k + '" d="M' + cx + ' ' + (cy - r) + 'L' + (cx + r) + ' ' + cy + 'L' + cx + ' ' + (cy + r) + 'L' + (cx - r) + ' ' + cy + 'z" style="fill:var(--sale);stroke:var(--paper);stroke-width:2"/>';
       if (sale.fresh) {
-        if (k === 0) s += '<text x="' + (cx - 16) + '" y="' + (cy - 26) + '" text-anchor="end" style="fill:var(--up);font-weight:700;font-size:24px;letter-spacing:-.04em;paint-order:stroke;stroke:var(--paper);stroke-width:5">+$' + money(state.sold.reduce(function (a, b) { return a + (b.retired ? 0 : b.price); }, 0)) + '</text>';
+        if (k === 0) s += '<text x="' + (cx - 16) + '" y="' + (cy - 26) + '" text-anchor="end" style="fill:var(--up);font-weight:700;font-size:28px;letter-spacing:-.04em;paint-order:stroke;stroke:var(--paper);stroke-width:6">+$' + money(state.sold.reduce(function (a, b) { return a + (b.retired ? 0 : b.price); }, 0)) + '</text>';
       } else {
-        s += '<text x="' + cx + '" y="' + (cy - 11) + '" text-anchor="middle" style="fill:var(--ink);font-weight:700;font-size:11px;paint-order:stroke;stroke:var(--paper);stroke-width:4">' + money(sale.price) + '</text>';
+        s += '<text x="' + cx + '" y="' + (cy - 11) + '" text-anchor="middle" style="fill:var(--ink);font-weight:700;paint-order:stroke;stroke:var(--paper);stroke-width:4">' + money(sale.price) + '</text>';
       }
     });
-    s += '<line id="cross" y1="0" y2="' + (vtop + VH) + '" style="stroke:var(--ink-3);visibility:hidden"/>';
+    s += '<g id="cross" style="visibility:hidden"></g>';
     var Ht = vtop + VH + AX + 2;
     el.innerHTML = '<svg height="' + Ht + '" viewBox="0 0 ' + W + ' ' + Ht + '">' + s + '</svg>';
-    geo = { days: days, step: step, plot: plot, y: y, ymin: ymin, ymax: ymax, PH: PH };
+    geo = { days: days, step: step, plot: plot, x: x, y: y, sc: sc, ymin: ymin, ymax: ymax, PH: PH, foot: vtop + VH, W: W };
+    drawDay();
+  }
+
+  /* ---- reading one day ------------------------------------------------------- */
+  function drawDay() {
+    var cross = $('cross'), head = $('chead');
+    var i = state.day === null || !geo ? -1 : state.day - (H.length - geo.days.length);
+    each('#chart .ax', function (t) { t.style.visibility = ''; });
+    if (i < 0 || i >= geo.days.length) { head.classList.remove('hover'); if (cross) cross.style.visibility = 'hidden'; return; }
+    var d = geo.days[i], cx = geo.x(i), cy = geo.y(d.market), W = geo.W;
+    var dx = Math.max(GL + 26, Math.min(cx, geo.plot - 26));
+    cross.innerHTML =
+      '<line x1="' + cx + '" x2="' + cx + '" y1="0" y2="' + geo.foot + '" style="stroke:var(--ink-3)"/>' +
+      '<line x1="' + GL + '" x2="' + geo.plot + '" y1="' + cy + '" y2="' + cy + '" style="stroke:var(--ink-3);stroke-dasharray:2 3"/>' +
+      '<rect x="' + (cx - 4) + '" y="' + geo.y(d.high) + '" width="8" height="' + Math.max(2, geo.y(d.low) - geo.y(d.high)) + '" style="fill:none;stroke:var(--ink);stroke-width:1.500"/>' +
+      '<circle cx="' + cx + '" cy="' + cy + '" r="4.500" style="fill:var(--ink);stroke:var(--paper);stroke-width:2"/>' +
+      '<rect x="' + (dx - 26) + '" y="' + (geo.foot + 2) + '" width="52" height="17" rx="2" style="fill:var(--ink)"/><text x="' + dx + '" y="' + (geo.foot + 14.500) + '" text-anchor="middle" style="fill:var(--paper);font-weight:600">' + day(d.at) + '</text>';
+    cross.style.visibility = 'visible';
+    each('#chart .ax', function (t) {
+      var mid = +t.getAttribute('x') - (t.getAttribute('text-anchor') === 'end' ? 20 : 0);
+      if (Math.abs(mid - dx) < 48) t.style.visibility = 'hidden';
+    });
+    var cell = function (l, v, cls) { return '<div class="chg' + (cls || '') + '"><span class="cap">' + l + '</span><b>' + v + '</b></div>'; };
+    var mine = sales().filter(function (s) { return s.at === d.at; });
+    $('readout').innerHTML = '<div class="big"><span class="cap">' + day(d.at) + ' Market</span><b class="num">' + money(d.market) + '</b></div>' +
+      cell('Day Range', money(d.low) + ' to ' + money(d.high)) + cell('Market Sales', d.sold) +
+      (mine.length ? cell('Your Sale' + (mine[0].n > 1 ? ', ' + mine[0].n + ' Cards' : ''), money(mine[0].price), ' mine') : '');
+    head.classList.add('hover');
+  }
+  function stepDay(by) {
+    var first = H.length - state.range, last = H.length - 1;
+    state.day = state.day === null ? last : Math.max(first, Math.min(last, state.day + by));
+    drawDay();
   }
   function chg(el, v, label) {
     el.innerHTML = '<span class="cap">' + label + '</span><b class="' + (v >= 0 ? 'up' : 'down') + '"><i class="tri"></i>' + signed(v) + '</b>';
@@ -767,64 +928,69 @@ body.pv .ledger { display: block; margin-top: 8px; }
   }
   function ruler(c, W) {
     var x = function (k) { return 2 + (k - 0.5) / c.of * (W - 4); };
-    var t = '<line x1="0" x2="' + W + '" y1="11.500" y2="11.500" style="stroke:var(--line-2)"/>';
+    var t = '<line x1="0" x2="' + W + '" y1="10.500" y2="10.500" style="stroke:var(--line-2)"/>';
     for (var k = 1; k <= c.of; k++) {
       var ten = k % 10 === 0;
-      t += '<line x1="' + x(k) + '" x2="' + x(k) + '" y1="' + (ten ? 5 : 8) + '" y2="11.500" style="stroke:var(--' + (ten ? 'ink-4' : 'line-2') + ')"/>';
+      t += '<line x1="' + x(k) + '" x2="' + x(k) + '" y1="' + (ten ? 4 : 7) + '" y2="10.500" style="stroke:var(--' + (ten ? 'ink-4' : 'line-2') + ')"/>';
     }
     var p = x(c.card);
-    t += '<rect x="' + (p - 2) + '" y="1" width="4" height="13" style="fill:var(--ink)"/>';
-    t += '<path d="M' + (p - 6) + ' -3h12l-6 7z" style="fill:var(--ink)"/>';
-    return '<svg viewBox="0 0 ' + W + ' 15" preserveAspectRatio="none">' + t + '</svg>';
+    t += '<rect x="' + (p - 2) + '" y="1" width="4" height="12" style="fill:var(--ink)"/>';
+    t += '<path d="M' + (p - 6) + ' 0h12l-6 6z" style="fill:var(--ink)"/>';
+    return '<svg viewBox="0 0 ' + W + ' 13" preserveAspectRatio="none">' + t + '</svg>';
   }
-  function nb(n, side) {
-    var cls = 'nb' + (side === 'front' ? ' front' : '');
-    if (!n) return '<div class="' + cls + ' end"><i class="none"></i><span>' + (side === 'back' ? 'Back of Section' : 'Front of Section') + '</span></div>';
-    return '<div class="' + cls + '" title="' + (side === 'back' ? 'Behind: ' : 'In front: ') + esc(n.name) + '"><img src="' + photo(n.photo) + '" alt=""><span>' + esc(n.name) + '</span></div>';
+  var END = { back: 'Back of Section', front: 'Front of Section' };
+  function nb(c, i, side) {
+    var n = c[side], cls = 'nb' + (side === 'front' ? ' front' : '');
+    if (!n) return '<div class="' + cls + ' end"><i class="none"></i><span>' + END[side] + '</span></div>';
+    return '<div class="' + cls + '"><img src="' + photo(n.photo) + '" alt="" data-look="' + i + '" data-side="' + side + '"><span>' + esc(n.name) + '</span></div>';
+  }
+  function nl(c, i, side) {
+    var n = c[side], label = side === 'back' ? 'Back' : 'Front';
+    return '<div class="nl">' + (n ? '<img src="' + photo(n.photo) + '" alt="" data-look="' + i + '" data-side="' + side + '">' : '<b class="none"></b>') +
+      '<div><i>' + label + '</i><span>' + esc(n ? n.name : 'End of Section') + '</span></div></div>';
   }
   function isSold(i) { return state.sold.some(function (s) { return s.i === i; }); }
   function isRetired(i) { return state.sold.some(function (s) { return s.i === i && s.retired; }); }
+  function newest() { return state.sold.length ? state.sold[state.sold.length - 1].i : -1; }
   function sellBtn(i) {
     return '<button class="act' + (state.cursor === i ? ' fill' : '') + '" data-sell="' + i + '">' + BILL + 'Mark Sold' + (i < 9 ? '<kbd>' + (i + 1) + '</kbd>' : '') + '</button>';
   }
-  function undoBtn(i) { return '<button class="act fill" data-undo="' + i + '">Undo <kbd>U</kbd></button>'; }
+  /* U takes back the newest only, so only the newest wears it. */
+  function undoBtn(i) {
+    return i === newest() ? '<button class="act fill" data-undo="' + i + '">Undo <kbd>U</kbd></button>' : '<button class="act quiet" data-undo="' + i + '">Undo</button>';
+  }
+  function minor(i) { return '<div class="minor"><button data-move="' + i + '">Move<kbd>M</kbd></button><button data-retire="' + i + '"><kbd>R</kbd>Retire</button></div>'; }
+  function own(c, i) { return '<img class="own" src="' + photo(c.photo) + '" alt="Copy ' + (i + 1) + '" data-look="' + i + '">'; }
   function drawRows() {
     var left = S.copies.length - state.sold.length;
     $('ncopies').textContent = left + (left === 1 ? ' Copy' : ' Copies');
     $('lastkey').textContent = Math.min(9, S.copies.length);
-    var W = 0;
     $('rows').innerHTML = S.copies.map(function (c, i) {
-      var own = '<img class="own" src="' + photo(c.photo) + '" alt="Copy ' + (i + 1) + '">';
       if (isSold(i)) {
-        return '<div class="crow sold" data-i="' + i + '">' + own + '<div class="receipt"><b>' + (isRetired(i) ? 'Retired' : 'Sold') + '</b>' + (isRetired(i) ? '' : '<span class="amt">$' + money(C.price) + '</span>') + '<span>' + c.box + ', Section ' + c.section + ', Card ' + c.card + '</span></div>' + undoBtn(i) + '</div>';
+        var ret = isRetired(i);
+        return '<div class="crow sold' + (ret ? ' retired' : '') + '" data-i="' + i + '">' + own(c, i) + '<div class="receipt"><b>' + (ret ? 'Retired' : 'Sold') + '</b>' + (ret ? '' : '<span class="amt">+$' + money(C.price) + '</span>') + '<span>' + c.box + ', Section ' + c.section + ', Card ' + c.card + '</span></div>' + undoBtn(i) + '</div>';
       }
-      return '<div class="crow' + (state.cursor === i ? ' cur' : '') + '" data-i="' + i + '">' + own +
+      return '<div class="crow' + (state.cursor === i ? ' cur' : '') + '" data-i="' + i + '">' + own(c, i) +
         '<div class="box"><b>' + c.box + '</b><span>Section ' + c.section + '</span>' + secs(c) + '</div>' +
         '<div class="pos"><b>' + c.card + '</b><span>of ' + c.of + '</span></div>' +
-        '<div class="slot"><div class="nbrs">' + nb(c.back, 'back') + nb(c.front, 'front') + '</div><div class="ruler" data-r="' + i + '"></div></div>' +
-        '<div class="acts">' + sellBtn(i) + '<div class="minor"><button data-move="' + i + '">Move<kbd>M</kbd></button><button data-retire="' + i + '">Retire<kbd>R</kbd></button></div></div></div>';
+        '<div class="slot"><div class="nbrs">' + nb(c, i, 'back') + nb(c, i, 'front') + '</div><div class="ruler" data-r="' + i + '"></div></div>' +
+        '<div class="acts">' + sellBtn(i) + minor(i) + '</div></div>';
     }).join('');
-    Array.prototype.forEach.call(document.querySelectorAll('[data-r]'), function (el) {
-      W = el.clientWidth || 390;
-      el.innerHTML = ruler(S.copies[+el.dataset.r], W);
-    });
+    each('[data-r]', function (el) { el.innerHTML = ruler(S.copies[+el.dataset.r], el.clientWidth || 390); });
     var tape = $('tape');
     tape.style.setProperty('--n', S.copies.length);
     tape.innerHTML = S.copies.map(function (c, i) {
       var sold = isSold(i);
-      var nl = function (l, n, end) { return '<i>' + l + '</i><span title="' + esc(n ? n.name : end) + '">' + esc(n ? n.name : end) + '</span>'; };
-      return '<div class="tk' + (sold ? ' sold' : '') + '" data-i="' + i + '"><div class="top"><img class="own" src="' + photo(c.photo) + '" alt="">' +
-        '<div style="min-width:0"><div class="box"><b>' + c.box.replace('WB1 ', 'WB1 ') + '</b><span>Section ' + c.section + '</span></div><div class="pos"><b>' + c.card + '</b><span>of ' + c.of + '</span></div></div></div>' +
-        '<div class="ruler" data-tr="' + i + '"></div>' +
-        '<div class="nl">' + nl('Back', c.back, 'Back of Section') + nl('Front', c.front, 'Front of Section') + '</div>' +
-        (sold ? undoBtn(i) : sellBtn(i)) + '</div>';
+      return '<div class="tk' + (sold ? ' sold' : '') + (state.cursor === i ? ' cur' : '') + '" data-i="' + i + '"><div class="top">' + own(c, i) +
+        '<div style="min-width:0"><div class="box"><b>' + c.box + '</b><span>Section ' + c.section + '</span></div><div class="pos"><b>' + c.card + '</b><span>of ' + c.of + '</span></div></div></div>' +
+        '<div class="ruler" data-tr="' + i + '"></div>' + nl(c, i, 'back') + nl(c, i, 'front') +
+        (sold ? undoBtn(i) + '<div class="minor"></div>' : sellBtn(i) + minor(i)) + '</div>';
     }).join('');
-    Array.prototype.forEach.call(document.querySelectorAll('[data-tr]'), function (el) {
-      el.innerHTML = ruler(S.copies[+el.dataset.tr], el.clientWidth || 130);
-    });
+    each('[data-tr]', function (el) { el.innerHTML = ruler(S.copies[+el.dataset.tr], el.clientWidth || 140); });
+    peek();
   }
 
-  function draw() { drawHead(); drawWall(); drawRows(); drawList(); drawChart(); }
+  function draw() { drawHead(); drawArt(); drawWall(); drawList(); drawChart(); drawRows(); }
 
   /* ---- cash ----------------------------------------------------------------- */
   function target() {
@@ -833,17 +999,20 @@ body.pv .ledger { display: block; margin-top: 8px; }
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }
   function along(a, b, t) {
-    var cx = Math.min(a.x, b.x) - 190, cy = (a.y + b.y) / 2 - 40, u = 1 - t;
+    var cx = Math.min(a.x, b.x) - 230, cy = (a.y + b.y) / 2 - 60, u = 1 - t;
     return { x: u * u * a.x + 2 * u * t * cx + t * t * b.x, y: u * u * a.y + 2 * u * t * cy + t * t * b.y };
   }
   function bill() {
     var d = document.createElement('div');
     d.className = 'bill';
-    d.innerHTML = '<svg viewBox="0 0 38 22"><rect x=".75" y=".75" width="36.500" height="20.500" rx="2" style="fill:color-mix(in srgb, var(--up) 28%, var(--paper));stroke:var(--up);stroke-width:1.500"/><rect x="4" y="4" width="30" height="14" rx="1" style="fill:none;stroke:var(--up)"/><circle cx="19" cy="11" r="5.500" style="fill:var(--up)"/><text x="19" y="14.200" text-anchor="middle" style="fill:var(--paper);font:700 9px var(--mono)">$</text></svg>';
+    d.innerHTML = '<svg viewBox="0 0 58 32"><rect x="1" y="1" width="56" height="30" rx="2.500" style="fill:color-mix(in srgb, var(--up) 30%, var(--paper));stroke:var(--up);stroke-width:2"/>' +
+      '<path d="M10 5h38a5 5 0 0 0 5 5v12a5 5 0 0 0-5 5H10a5 5 0 0 0-5-5V10a5 5 0 0 0 5-5z" style="fill:none;stroke:var(--up);stroke-width:1"/>' +
+      '<ellipse cx="29" cy="16" rx="9.500" ry="10" style="fill:var(--up)"/><text x="29" y="21" text-anchor="middle" style="fill:var(--paper);font:700 14px var(--mono)">$</text>' +
+      '<circle cx="12.500" cy="16" r="2" style="fill:var(--up)"/><circle cx="45.500" cy="16" r="2" style="fill:var(--up)"/></svg>';
     document.body.appendChild(d);
     return d;
   }
-  function clearBills() { Array.prototype.forEach.call(document.querySelectorAll('.bill'), function (b) { b.remove(); }); }
+  function clearBills() { each('.bill', function (b) { b.remove(); }); }
   function origin(i) {
     var b = document.querySelector((state.pv ? '#tape' : '#rows') + ' [data-undo="' + i + '"]');
     var r = b.getBoundingClientRect();
@@ -852,24 +1021,28 @@ body.pv .ledger { display: block; margin-top: 8px; }
   function frozen(i) {
     clearBills();
     var a = origin(i), b = target();
-    [[0.10, -24, 1], [0.27, 16, 1], [0.44, -8, 1], [0.60, 30, 1.05], [0.76, -16, 0.95], [0.89, 8, 0.8]].forEach(function (f) {
-      var el = bill(), p = along(a, b, f[0]);
-      el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
-      el.style.transform = 'rotate(' + f[1] + 'deg) scale(' + f[2] + ')';
+    [[0.04, -18, 1.1, 1], [0.13, 22, 0.95, -0.7], [0.23, -8, 1.15, 1], [0.34, 30, 1.05, 0.55], [0.45, -26, 1.2, 1], [0.56, 12, 1.05, -0.8], [0.67, -14, 1.1, 1], [0.77, 28, 0.9, 0.6], [0.86, -6, 0.75, 1], [0.93, 14, 0.55, 1]].forEach(function (f, k) {
+      var el = bill(), p = along(a, b, f[0]), side = (k % 3 - 1) * 26 * (1 - f[0]);
+      el.style.left = (p.x + side) + 'px'; el.style.top = p.y + 'px';
+      el.style.transform = 'rotate(' + f[1] + 'deg) scale(' + f[2] + ',' + (f[2] * f[3]) + ')';
     });
   }
   function fly(i) {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     var a = origin(i), b = target();
-    for (var k = 0; k < 7; k++) {
+    for (var k = 0; k < 12; k++) {
       (function (k) {
-        var el = bill(), frames = [];
-        for (var t = 0; t <= 1.001; t += 0.1) {
-          var p = along(a, b, t);
-          frames.push({ left: p.x + 'px', top: p.y + 'px', transform: 'rotate(' + Math.round(Math.sin(t * 7 + k) * 28) + 'deg) scale(' + (t > 0.85 ? 1 - (t - 0.85) * 3 : 1) + ')', opacity: t > 0.93 ? 0 : 1 });
+        var el = bill(), frames = [], side = (k % 3 - 1) * 34 + (k % 2 ? 9 : -9);
+        for (var t = 0; t <= 1.001; t += 0.0625) {
+          var p = along(a, b, t), s = t > 0.8 ? 1.15 - (t - 0.8) * 3.6 : 0.8 + t * 0.45;
+          frames.push({ left: (p.x + side * Math.sin(Math.PI * t)) + 'px', top: p.y + 'px', transform: 'rotate(' + Math.round(Math.sin(t * 8 + k) * 34) + 'deg) scale(' + s + ',' + (s * Math.cos(t * 11 + k * 1.7)) + ')', opacity: t > 0.94 ? 0 : 1 });
         }
         el.style.opacity = 0;
-        el.animate(frames, { duration: 620, delay: k * 55, easing: 'cubic-bezier(.3,0,.4,1)', fill: 'both' }).onfinish = function () { el.remove(); };
+        var run = el.animate(frames, { duration: 720, delay: k * 34, easing: 'cubic-bezier(.3,0,.4,1)', fill: 'both' });
+        run.onfinish = function () {
+          el.remove();
+          if (k === 11) { var ring = document.querySelector('#chart .ring'); if (ring) ring.classList.add('land'); }
+        };
       })(k);
     }
   }
@@ -878,44 +1051,48 @@ body.pv .ledger { display: block; margin-top: 8px; }
   function sell(i, still) {
     if (i < 0 || i >= S.copies.length || isSold(i)) return;
     state.sold.push({ i: i, price: C.price });
-    state.cursor = -1; state.hover = -1;
-    draw();
+    state.cursor = -1; state.hover = -1; state.look = null; state.day = null;
+    clearBills(); draw();
     if (still) frozen(i); else fly(i);
   }
   function retire(i) {
     if (i < 0 || i >= S.copies.length || isSold(i)) return;
     state.sold.push({ i: i, price: 0, retired: true });
-    state.cursor = -1; state.hover = -1;
+    state.cursor = -1; state.hover = -1; state.look = null;
     clearBills(); draw();
   }
   function undo(i) {
     if (!state.sold.length) return;
     if (i == null) state.sold.pop(); else state.sold = state.sold.filter(function (s) { return s.i !== i; });
+    state.look = null;
     clearBills();
     draw();
   }
   function setPv(v) {
-    state.pv = v; state.hover = -1;
+    state.pv = v; state.hover = -1; state.look = null;
     document.body.classList.toggle('pv', v);
     clearBills();
     draw();
   }
   function setRange(d) {
     state.range = d;
-    Array.prototype.forEach.call($('range').children, function (b) { b.setAttribute('aria-pressed', String(+b.dataset.d === d)); });
+    state.day = null;
+    Array.prototype.forEach.call($('range').querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', String(+b.dataset.d === d)); });
     drawChart();
   }
+  function priceToast() { toast('Your Price ' + money(state.price) + ' is saved. It goes live on the next send.'); }
   function editPrice() {
     if ($('pinput')) return;
     var before = state.price;
+    state.cursor = -1; drawRows();
     $('pricebox').innerHTML = '<input id="pinput" class="num" inputmode="decimal" value="' + money(state.price) + '" aria-label="Your price">';
     var inp = $('pinput');
     var done = false;
     var close = function (keep) {
       if (done) return; done = true;
       if (!keep) state.price = before;
-      inp.removeAttribute('id'); $('pricebox').innerHTML = ''; drawPrice(); drawChart(); drawRows();
-      if (keep && state.price !== before) toast('Your Price ' + money(state.price) + '. TCGplayer changes on the next send.');
+      inp.removeAttribute('id'); $('pricebox').innerHTML = ''; drawPrice(); drawChart();
+      if (keep && state.price !== before) priceToast();
     };
     inp.focus(); inp.select();
     inp.addEventListener('input', function () { var v = parseFloat(inp.value); if (v > 0) { state.price = v; drawChart(); } });
@@ -934,11 +1111,13 @@ body.pv .ledger { display: block; margin-top: 8px; }
   var tt;
   function toast(m) {
     var t = $('toast'); t.textContent = m; t.classList.add('on');
-    clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('on'); }, 2600);
+    clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('on'); }, 3200);
   }
   function setTheme(t) { document.documentElement.setAttribute('data-theme', t); }
+  function flipTheme() { setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); }
   function search(q) { state.q = q; state.qcur = 0; drawList(); }
   function clearSearch() { $('q').value = ''; $('q').blur(); search(''); }
+  var ONLY = 'Only Moonfall has copies in this sample.';
 
   document.addEventListener('click', function (e) {
     var t = e.target.closest('button');
@@ -951,41 +1130,39 @@ body.pv .ledger { display: block; margin-top: 8px; }
     else if (t.id === 'pvbtn') setPv(!state.pv);
     else if (t.id === 'pbtn') editPrice();
     else if (t.id === 'qclear') clearSearch();
-    else if (t.id === 'theme') { setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); }
-    else if (t.classList.contains('lrow')) { if (t.dataset.n === C.name) clearSearch(); else toast('Only Moonfall has copies in this sample.'); }
+    else if (t.id === 'theme') flipTheme();
+    else if (t.classList.contains('lrow')) { if (t.dataset.n === C.name) clearSearch(); else toast(ONLY); }
   });
+  /* Only a photo opens the larger look, so the pointer can cross the table and nothing flickers. */
   document.addEventListener('mouseover', function (e) {
     var row = e.target.closest('.crow, .tk');
-    var i = row && !row.classList.contains('sold') ? +row.dataset.i : -1;
-    if (i !== state.hover) { state.hover = i; wallArt(); }
+    state.hover = row && !row.classList.contains('sold') ? +row.dataset.i : -1;
+    var p = e.target.closest('[data-look]');
+    var look = p ? { i: +p.dataset.look, side: p.dataset.side } : null;
+    if (look || state.look) { state.look = look; peek(); }
     var f = e.target.closest('.frow');
-    Array.prototype.forEach.call(document.querySelectorAll('#chart [data-mark]'), function (m) {
+    each('#chart [data-mark]', function (m) {
       m.style.strokeWidth = f && m.dataset.mark === f.dataset.sale ? 6 : 2;
       m.style.stroke = f && m.dataset.mark === f.dataset.sale ? 'var(--acc)' : 'var(--paper)';
     });
   });
 
-  var dragging = false;
-  $('chart').addEventListener('pointerdown', function (e) { if (e.target.closest('.asktag')) { dragging = true; e.preventDefault(); } });
+  $('chart').addEventListener('pointerdown', function (e) { if (e.target.closest('.asktag')) { dragging = true; state.day = null; e.preventDefault(); } });
   window.addEventListener('pointerup', function () {
-    if (dragging) { dragging = false; drawRows(); toast('Your Price ' + money(state.price) + '. TCGplayer changes on the next send.'); }
+    if (dragging) { dragging = false; drawChart(); priceToast(); }
   });
   $('chart').addEventListener('pointermove', function (e) {
     var r = this.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
     if (dragging) {
-      var v = geo.ymax - (py - 8) / (geo.PH - 14) * (geo.ymax - geo.ymin);
-      state.price = Math.max(0.05, Math.round(v * 20) / 20);
+      var v = geo.ymax - (py - 14) / (geo.PH - 20) * (geo.ymax - geo.ymin);
+      state.price = Math.max(0.05, Math.min(geo.ymax, Math.round(v * 20) / 20));
       drawChart(); drawPrice(); return;
     }
-    var i = Math.floor(px / geo.step);
-    if (i < 0 || i >= geo.days.length) return;
-    var d = geo.days[i], cross = $('cross');
-    cross.setAttribute('x1', geo.step * i + geo.step / 2); cross.setAttribute('x2', geo.step * i + geo.step / 2); cross.style.visibility = 'visible';
-    var cell = function (l, v) { return '<div class="chg"><span class="cap">' + l + '</span><b>' + v + '</b></div>'; };
-    $('readout').innerHTML = cell(day(d.at), money(d.market)) + cell('Range', money(d.low) + ' to ' + money(d.high)) + cell('Sales', d.sold);
-    $('chead').classList.add('hover');
+    var i = Math.floor((px - GL) / geo.step);
+    state.day = i < 0 || i >= geo.days.length ? null : H.length - geo.days.length + i;
+    drawDay();
   });
-  $('chart').addEventListener('pointerleave', function () { $('chead').classList.remove('hover'); var c = $('cross'); if (c) c.style.visibility = 'hidden'; });
+  $('chart').addEventListener('pointerleave', function () { state.day = null; drawDay(); });
 
   $('q').addEventListener('input', function () { search(this.value.trim()); });
   $('q').addEventListener('keydown', function (e) {
@@ -994,7 +1171,7 @@ body.pv .ledger { display: block; margin-top: 8px; }
     if (e.key === 'Escape') clearSearch();
     else if (e.key === 'ArrowDown') { e.preventDefault(); state.qcur = Math.min(n - 1, state.qcur + 1); drawList(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); state.qcur = Math.max(0, state.qcur - 1); drawList(); }
-    else if (e.key === 'Enter' && n) { var c = matches()[state.qcur]; if (c.name === C.name) clearSearch(); else toast('Only Moonfall has copies in this sample.'); }
+    else if (e.key === 'Enter' && n) { var c = matches()[state.qcur]; if (c.name === C.name) clearSearch(); else toast(ONLY); }
   });
 
   function moveCursor(d) {
@@ -1003,25 +1180,34 @@ body.pv .ledger { display: block; margin-top: 8px; }
       i = i < 0 ? (d > 0 ? 0 : n - 1) : (i + d + n) % n;
       if (!isSold(i)) break;
     }
-    state.cursor = i; state.hover = -1; drawRows(); wallArt();
+    state.cursor = isSold(i) ? -1 : i; state.hover = -1; state.look = null;
+    drawRows();
     var row = document.querySelector('.crow.cur');
     if (row) row.scrollIntoView({ block: 'nearest' });
   }
   document.addEventListener('keydown', function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    var k = e.key;
+    var k = e.key, at = state.cursor >= 0 ? state.cursor : state.hover;
     if (k === '/') { e.preventDefault(); $('q').focus(); }
     else if (/^[1-9]$/.test(k)) sell(+k - 1);
     else if (k === 'u' || k === 'U') undo();
-    else if (k === 'r' || k === 'R') retire(state.cursor >= 0 ? state.cursor : state.hover);
-    else if ((k === 'm' || k === 'M') && (state.cursor >= 0 || state.hover >= 0)) toast('Move is not drawn here.');
+    else if (k === 'r' || k === 'R') retire(at);
+    else if ((k === 'm' || k === 'M') && at >= 0) toast('Move is not drawn here.');
     else if (k === 't' || k === 'T') setPv(!state.pv);
+    else if (k === 'w' || k === 'W') setRange(state.range === 85 ? 30 : 85);
+    else if (k === 'n' || k === 'N') flipTheme();
     else if (k === 'p' || k === 'P') { e.preventDefault(); editPrice(); }
+    else if (k === '[') stepDay(-1);
+    else if (k === ']') stepDay(1);
     else if (k === 'ArrowDown') { e.preventDefault(); moveCursor(1); }
     else if (k === 'ArrowUp') { e.preventDefault(); moveCursor(-1); }
-    else if (k === 'ArrowLeft' || k === 'ArrowRight') toast('Only Moonfall has copies in this sample.');
+    else if (k === 'ArrowLeft' || k === 'ArrowRight') toast(ONLY);
     else if (k === 'Enter' && state.cursor >= 0 && !e.target.closest('button')) sell(state.cursor);
-    else if (k === 'Escape') { if (state.pv) setPv(false); else { state.cursor = -1; drawRows(); wallArt(); } }
+    else if (k === 'Escape') {
+      if (state.day !== null) { state.day = null; drawDay(); }
+      else if (state.cursor >= 0) { state.cursor = -1; drawRows(); }
+      else if (state.pv) setPv(false);
+    }
   });
 
   /* ---- states by address ---------------------------------------------------- */
@@ -1029,7 +1215,8 @@ body.pv .ledger { display: block; margin-top: 8px; }
     var h = {};
     location.hash.slice(1).split('&').forEach(function (p) { var kv = p.split('='); h[kv[0]] = kv[1]; });
     setTheme(h.t || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-    state.sold = []; state.cursor = -1; state.hover = -1; state.q = ''; state.price = C.price; state.range = 85;
+    state.sold = []; state.cursor = -1; state.hover = -1; state.look = null; state.q = ''; state.price = C.price; state.range = 85;
+    state.day = h.d && byDate[h.d] !== undefined ? byDate[h.d] : null;
     state.pv = h.s === 'price';
     document.body.classList.toggle('pv', state.pv);
     $('q').value = '';
@@ -1040,7 +1227,7 @@ body.pv .ledger { display: block; margin-top: 8px; }
     if (h.s === 'sold') sell(1, true);
   }
   window.addEventListener('hashchange', route);
-  window.addEventListener('resize', draw);
+  window.addEventListener('resize', function () { clearBills(); draw(); });
   route();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () {
     drawChart(); drawRows();
