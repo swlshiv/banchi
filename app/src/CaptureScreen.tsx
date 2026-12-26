@@ -58,6 +58,7 @@ import type { MotionControls, MotionDiagnostics, MotionPhase } from './motion'
 import { MotionTrace } from './trace'
 import { DEFAULT_PARAMS } from './motion'
 import { useCamera, CameraRefusal, EncodeRefusal, PIPELINE_LONG_EDGE, ROTATIONS } from './useCamera'
+import { reloadAfterAsking, useHoldUnsavedWork } from './useLeaveWarning'
 import {
   forgetCaptureSetup,
   forgetSectionPick,
@@ -1823,6 +1824,11 @@ export function CaptureScreen() {
   const [noteDraft, setNoteDraft] = useState('')
   const [noteBusy, setNoteBusy] = useState(false)
   const [noteSaved, setNoteSaved] = useState<(Note & { done: boolean }) | null>(null)
+  /* What the note field last agreed with the store on: nothing on a new card, the text after Save note.
+   * A draft that differs from it is not saved. `noteField` counts the field's resets, so an answer that
+   * arrives after one says nothing about the field on screen. */
+  const [noteStored, setNoteStored] = useState('')
+  const noteField = useRef(0)
 
   // The server's own high-water mark per box, from GET /status. Display only — the docstring
   // on `Inventory.next_index` says so, and the allocator takes no index for exactly that
@@ -5352,11 +5358,13 @@ export function CaptureScreen() {
       setNoteBusy(true)
       setNoteSaved(null)
       const trimmed = text.trim()
+      const field = noteField.current
       const at = target.unread === true || target.card.label === '' ? '' : ` on ${target.card.label}`
       try {
         await updateCard(cardAim(target.card), {
           note: trimmed === '' ? null : trimmed,
         })
+        if (noteField.current === field) setNoteStored(trimmed)
         setNoteSaved({
           done: true,
           code: null,
@@ -5529,9 +5537,15 @@ export function CaptureScreen() {
 
   const lastKey = shots.length === 0 ? null : shots[shots.length - 1]?.card.key
   useEffect(() => {
+    noteField.current += 1
     setNoteDraft('')
+    setNoteStored('')
     setNoteSaved(null)
   }, [lastKey])
+
+  /* A HELD PHOTO AND A TYPED NOTE LIVE IN THIS SCREEN ALONE, so a reload would lose them: the page asks
+   * first. A save that is out holds the page by itself (`server.ts` `request`). */
+  useHoldUnsavedWork(heldView.length > 0 || noteDraft.trim() !== noteStored)
 
   const canCapture =
     halt === null &&
@@ -5897,7 +5911,7 @@ export function CaptureScreen() {
               Retry saving
             </Button>
           ) : way.open === undefined ? (
-            <Button variant="primary" size="lg" icon="refresh" className="capture-reload" onClick={() => window.location.reload()}>
+            <Button variant="primary" size="lg" icon="refresh" className="capture-reload" onClick={reloadAfterAsking}>
               Reload Page
             </Button>
           ) : null}

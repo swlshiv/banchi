@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 
 import { rememberSavedOrders, storedSavedOrders } from './deviceMemory'
 import { onServerBoot } from './server'
+import { holdUnsavedWork } from './useLeaveWarning'
 import type { OrdersPayload, PullTarget, ShippingBatch, ShippingLane, ShippingRow } from './types'
 
 /* THE HUB'S MEMORY ACROSS A STAGE SWITCH.
@@ -111,9 +112,22 @@ function holding(batch: ShippingBatch | null): Pick<HubState, 'heldUntil' | 'los
   return { heldUntil: Date.now() + left, lost: null }
 }
 
+/* A paste outlives the screen it was typed on, so its hold on the page does too. */
+let releasePaste: (() => void) | null = null
+
+function holdPaste(): void {
+  const typed = state.paste.trim() !== ''
+  if (typed && releasePaste === null) releasePaste = holdUnsavedWork()
+  if (!typed && releasePaste !== null) {
+    releasePaste()
+    releasePaste = null
+  }
+}
+
 export function setHub(patch: Partial<HubState> | ((current: HubState) => Partial<HubState>)): void {
   const next = typeof patch === 'function' ? patch(state) : patch
   state = { ...state, ...next, ...(next.batch === undefined ? {} : holding(next.batch)) }
+  holdPaste()
   for (const listener of listeners) listener()
 }
 

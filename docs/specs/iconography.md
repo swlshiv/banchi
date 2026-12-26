@@ -124,7 +124,7 @@ screen. An unrecognized value excuses nothing.
 
 Two presses use it today. Capture's "Clear the setup" is `not-in-vocabulary`, because "Clear" matches
 the vocabulary's word and not its "clear typed values, undoable" meaning. It resets the whole rig.
-SubmissionClaims' "Release N cards" is `irreversible`, because a paid identification claim cannot be
+SubmissionClaims' "Unlock N cards" is `irreversible`, because a paid identification claim cannot be
 undone. The door replaces gaming the variant proof, which is what moving a press to `danger-solid`
 just to pass the check would be.
 

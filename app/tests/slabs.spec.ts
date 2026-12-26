@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { CAPTURE_PORT } from '../devPort'
-import { sealEveryTest } from './shell'
+import { sealEveryTest, unloadPrevented } from './shell'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
 import { scanMachineWords } from './machineWords'
@@ -778,10 +778,19 @@ test('the Add sheet has a Cert, a Grader and an Add that stays off while the cer
   await expect(certField(sheet)).toBeVisible()
   await expect(graderField(sheet)).toBeVisible()
   await expect(addButton(sheet)).toBeDisabled()
+  expect(await unloadPrevented(page), 'no cert is typed, so nothing asks').toBe(false)
   await certField(sheet).fill('12345678')
   await expect(addButton(sheet)).toBeEnabled()
+  await expect.poll(() => unloadPrevented(page), 'a typed cert does not hold the page').toBe(true)
   await certField(sheet).fill('')
   await expect(addButton(sheet)).toBeDisabled()
+  await expect.poll(() => unloadPrevented(page), 'a cleared cert still holds the page').toBe(false)
+  /* A closed sheet drops its cert, so nothing is left to lose. */
+  await certField(sheet).fill('12345678')
+  await expect.poll(() => unloadPrevented(page)).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
+  await expect.poll(() => unloadPrevented(page), 'a closed sheet still holds the page').toBe(false)
 })
 
 test('the grader list on screen is the one in store/slabs.GRADERS, in its order', async ({ page }) => {
@@ -802,6 +811,7 @@ test('adding a slab sends its cert and grader once, closes the sheet and says wh
   await addButton(sheet).click()
   await expect(sheet).toBeHidden()
   await expect(visibleText(page, /Added Gengar ex Phantasmal Flames Special Illustration Rare\./)).toBeVisible()
+  await expect.poll(() => unloadPrevented(page), 'the added slab still holds the page').toBe(false)
   expect(wire.posts).toEqual([{ cert: GENGAR.cert, grader: 'bgs' }])
   await expect(dataRows(page), 'the new slab joins the ledger').toHaveCount(6)
   await expect(rowFor(page, labelOf(GENGAR))).toHaveCount(1)
