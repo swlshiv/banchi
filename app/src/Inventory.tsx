@@ -199,8 +199,8 @@ function moveRefusal(failure: Failure, section: string): MoveRefusal {
   if (failure.code === 'section_required' || failure.code === 'section_invalid' || failure.code === 'layout_token_required') {
     return { kind: 'pick', said: PICK_A_SECTION, failure }
   }
-  /* One code covers a live read and a stopped one, which ends only when its claim is released on Runs. */
-  if (failure.code === 'card_being_read') return { kind: 'again', said: 'A paid run holds this card. Press Move once it ends or you release it on Runs.', failure }
+  /* One code covers a live read and a stopped one, which ends only when its card is unlocked on Runs. */
+  if (failure.code === 'card_being_read') return { kind: 'again', said: 'A paid run locks this card. Press Move once it ends or you unlock it on Runs.', failure }
   /* The published demo refuses every Move, and its own sentence is the whole answer. */
   if (failure.code === 'demo_read_only') return { kind: 'final', said: failure.message, failure }
   /* Move goes off only where a second press can never work. */

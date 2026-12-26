@@ -41,7 +41,7 @@ import sqlite3
 import sys
 import time
 from contextlib import contextmanager, nullcontext, redirect_stderr
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -68,7 +68,8 @@ from pipeline.pricehistory import Series  # noqa: E402
 from store import files  # noqa: E402
 from store.master import Card  # noqa: E402
 from store.orders import OrderLine, OrderRecord  # noqa: E402
-from store.pricearchive import RANGE_WIDTH_DAYS, Bucket, PriceArchive, Source, _key  # noqa: E402
+from store import clock  # noqa: E402
+from store.pricearchive import RANGE_WIDTH_DAYS, Bucket, PriceArchive, Source, _key, newest_key  # noqa: E402
 from store.session import Store  # noqa: E402
 from store.skus import SkuRow, split_condition  # noqa: E402
 
@@ -1241,9 +1242,9 @@ def main() -> int:
 
         # do_pipeline_price_now's read: newest priced bucket per SKU, in any range.
         priced = pipeline_routes.do_pipeline_price_now([wanted, "no-such-sku"])["prices"]
-        newest = max((b for b in wanted_rows if b.market), key=lambda b: b.start)
+        newest = max((b for b in wanted_rows if b.market), key=lambda b: newest_key(b.start, b.width_days))
         ok(priced == {wanted: {"market": newest.market,
-                               "at": pipeline_routes._bucket_at(newest.start),
+                               "at": pipeline_routes._bucket_at(newest.start) + (newest.width_days - 1) * 86400,
                                "source": "archive"}},
            "do_pipeline_price_now answers the newest priced bucket of any range, and omits an unseen SKU",
            priced)
@@ -1283,9 +1284,12 @@ def main() -> int:
         older = priced.get("older-reading") or {}
         ok(older.get("market") == "129.63" and older.get("at") == pipeline_routes._bucket_at(day),
            "an archive day newer than the reading stays the answer", older)
+        ok(older.get("source") == "archive" and older.get("reading") == "149.71",
+           "an archive answer still carries the saved reading's own figure", older)
         quarter = priced.get("quarter-only") or {}
-        ok(quarter.get("market") == "129.63" and quarter.get("at") == pipeline_routes._bucket_at(day),
-           "a SKU with only a quarter bucket, newer than the reading, answers the archive", quarter)
+        covered = pipeline_routes._bucket_at("2026-12-20")  # the last day of the 3-day bucket that starts on `day`
+        ok(quarter.get("market") == "129.63" and quarter.get("at") == covered,
+           "a SKU with only a quarter bucket answers the archive, dated the last day the bucket covers", quarter)
         same = pipeline_routes.do_pipeline_price_now(["same-day-reading"])["prices"].get("same-day-reading") or {}
         ok(same.get("market") == "129.63" and same.get("source") == "archive",
            "on the archive's own UTC day, a reading does not replace the archive's figure", same)
@@ -1308,10 +1312,42 @@ def main() -> int:
         archived = ("129.63", pipeline_routes._bucket_at(day), "archive")
         ok(dated == {
                "later-reading": ("149.71", pipeline_routes._bucket_at("2026-12-22") + 3600, "live"),
-               "quarter-only": archived,
+               "quarter-only": ("129.63", covered, "archive"),
                "archive-only": archived,
            },
            "price-facts dates its market_now, with a reading and with none", dated)
+
+    print("\n-- price-now dates a wide bucket by the days it covers --")
+    with isolated_home():
+        from store.readings import Reading
+
+        with Store().write() as snapshot:
+            for sku, width, start in (("inside-quarter", 3, "2026-12-18"), ("running-week", 7, "2026-12-21")):
+                snapshot.archive.upsert({_key(sku, "quarter", start): Bucket(
+                    sku=sku, product_id=1, range="quarter", width_days=width, start=start,
+                    market="129.63", quantity=1, transactions=1, low="129.63", high="129.63", at=1,
+                )})
+            snapshot.readings.entries["inside-quarter"] = Reading(
+                market="149.71", at=pipeline_routes._bucket_at("2026-12-19") + 3600, source="t", kind="run",
+            )
+        with mock.patch.object(clock, "now", return_value=datetime(2026, 12, 22, 18, tzinfo=timezone.utc)):
+            priced = pipeline_routes.do_pipeline_price_now(["inside-quarter", "running-week"])["prices"]
+        inside = priced.get("inside-quarter") or {}
+        ok(inside.get("market") == "149.71" and inside.get("source") == "live",
+           "a reading taken after the bucket's first day, inside the bucket, still wins", inside)
+        running = priced.get("running-week") or {}
+        ok(running.get("at") == pipeline_routes._bucket_at("2026-12-22"),
+           "a bucket that is still running is dated today, never a day to come", running)
+
+    print("\n-- price-now over a store that cannot be read refuses, never answers no price --")
+    with isolated_home(), mock.patch.object(Store, "read", side_effect=files.StoreError("the store could not be read")):
+        # Any raise refuses the request: the server answers it with an error, and the page keeps nothing.
+        answer, refused = None, False
+        try:
+            answer = pipeline_routes.do_pipeline_price_now(["any-sku"])
+        except (files.StoreError, pipeline_routes.PipelineRefusal):
+            refused = True
+        ok(refused, "a store that cannot be read refuses the request", f"answered {answer!r}")
 
     # ---------------------------------------------- pipeline: parse_ledger_name (sealed subjects)
     print("\n-- pipeline/pricearchive.py: parse_ledger_name, pure, no store, no network --")

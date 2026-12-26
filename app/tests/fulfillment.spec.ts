@@ -413,6 +413,20 @@ function unplace(answer: ReturnType<typeof searchAnswer>, key: string | undefine
   return { ...answer, groups }
 }
 
+/* The copy of a box that the server could not count, as `_copy_row` sends it: `_Places` answers a place block with no
+ * label and no box total, and the photograph is still on disk. */
+function uncount(answer: ReturnType<typeof unplace>, key: string | undefined) {
+  const groups = answer.groups.map((group) => ({
+    ...group,
+    copies: group.copies.map((copy) =>
+      copy.key === key
+        ? { ...copy, place: { ...copy.place, label: null, section: null, card: null, section_start: null, section_end: null, box_total: 0, fraction: null } }
+        : copy,
+    ),
+  }))
+  return { ...answer, groups }
+}
+
 /* How the stubbed server behaves, read at request time so a test can change its mind.
  *
  * MUTABLE RATHER THAN A COUNT OF READS, and that is not a style choice: `main.tsx` mounts
@@ -459,6 +473,11 @@ type Mood = {
   /** The one copy, by key, that `GET /search` sends with `place: null` and no photo, as `_copy_row` does for a place that
    *  will not render. */
   unplaced?: string
+  /** The one copy, by key, that `GET /search` sends with its photo and a place that names nothing (`uncount`). */
+  uncounted?: string
+  /** A request for the whole photo file (no `width`) 404s, and each one is counted in `refusedPhotos`. */
+  noWholePhoto?: boolean
+  refusedPhotos?: number
   /** Copies sold HERE since the store's last reading of `live` (D115). The instrument for the
    *  one sentence this view gained: his count is the estimate, so it moves the moment a copy
    *  is pulled, and the sentence is what says why. */
@@ -939,7 +958,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(unplace(searchAnswer(asked, states, mood.soldHere ?? 0), mood.unplaced)),
+      body: JSON.stringify(uncount(unplace(searchAnswer(asked, states, mood.soldHere ?? 0), mood.unplaced), mood.uncounted)),
     })
   })
 
@@ -1020,7 +1039,9 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}): Promise<St
   })
 
   await page.route(/\/photo\/(\d+\/\d+|by-card\/[0-9a-f]+)(\?.*)?$/, async (route) => {
-    if (mood.noPhoto === true) {
+    const whole = mood.noWholePhoto === true && !new URL(route.request().url()).searchParams.has('width')
+    if (whole) mood.refusedPhotos = (mood.refusedPhotos ?? 0) + 1
+    if (mood.noPhoto === true || whole) {
       await route.fulfill({
         status: 404,
         contentType: 'application/json',
@@ -5529,6 +5550,24 @@ test('a searched copy with no place says it cannot be shown, and offers no Pull'
   await expect(unplaced.locator('.position-bar'), 'a copy that stands in no box draws a bar').toHaveCount(0)
 })
 
+test('a copy with a photo and no place says so across both columns, and no blank block stands above its photo', async ({
+  page,
+}) => {
+  await openSearch(page, 'Eiscue', 2, [], { uncounted: '2/9' })
+  const lost = view(page).locator('.card-locations-copy', { hasText: 'The place of this card cannot be shown.' })
+  const sentence = lost.getByText('The place of this card cannot be shown.')
+  const photo = lost.locator('.card-locations-photo')
+  for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }]) {
+    await setViewport(page, size)
+    await settleLayout(page)
+    const said = await boxOf(sentence)
+    const shot = await boxOf(photo)
+    expect(Math.abs(said.x - shot.x), `${size.width}: the sentence does not start at the left of the card`).toBeLessThanOrEqual(2)
+    expect(shot.y - (said.y + said.height), `${size.width}: a blank block stands between the sentence and the photo`).toBeLessThanOrEqual(40)
+    expect(shot.y, `${size.width}: the sentence stands on the photo`).toBeGreaterThanOrEqual(said.y + said.height)
+  }
+})
+
 /* The pick list reads its copies from `/orders/walk-plan`, not from the search. */
 test('an owed card with a copy that has no place draws, says it cannot be shown, and offers no Pull on that copy', async ({
   page,
@@ -6673,6 +6712,72 @@ test('a copy taken in hand on Cards to Pull is still in hand after a reload', as
   await expectSoldThroughOrder(copy, wire)
 })
 
+test('after a reload, the Mark it sold of the copy in hand does not stay under the receipt sheet', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 2000 })
+  const wire: Wire[] = []
+  await openList(page, wire, { ...OWING, sold: () => refuses('not_sellable', 'Not for sale.') })
+  await openCard(page, 'Iono')
+  await sellOpenCard(page)
+  await page.getByRole('button', { name: 'Back to the cards' }).click()
+  await expect(view(page).locator('.ff-sheet'), 'the fixture has no receipt').toContainText('Iono')
+  const copy = copyCard(page, ASKED_FOR)
+  await copy.getByRole('button', { name: 'Pull' }).click()
+  await expect(copy).toContainText('Pulled.')
+  const sell = copy.getByRole('button', { name: 'Mark it sold' })
+
+  /* The window ends just under the button, so at the top of the page the button is on screen and the sheet covers it. */
+  await settleLayout(page)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const end = await sell.evaluate((button) => button.getBoundingClientRect().bottom)
+  await setViewport(page, { width: 820, height: Math.ceil(end) + 8 })
+  await settleLayout(page)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const under = await sell.evaluate((button) => {
+    const box = button.getBoundingClientRect()
+    return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('.ff-sheet') != null
+  })
+  expect(under, 'the fixture does not put the button under the sheet').toBe(true)
+
+  await reloadScreen(page)
+  await expect(copy, 'the reload lost the copy in hand').toContainText('Pulled.')
+  await settleLayout(page)
+  await expect(async () => expectNotCovered(page, sell, 'the sale of the copy in hand')).toPass({ timeout: 5_000 })
+  expect(wire, 'a reload sent a write').toHaveLength(1)
+})
+
+/* A turn of the tablet asks for a wider file. When that one fails, the picture he has stays. */
+async function expectPictureKept(page: Page, mood: Mood, photo: Locator): Promise<void> {
+  await expect.poll(() => mood.refusedPhotos ?? 0, { message: 'the wider photo was never asked for' }).toBeGreaterThan(0)
+  await settleLayout(page)
+  await settleMotion(page)
+  await expect(view(page), 'a photo that was on screen is said to have failed').not.toContainText(/did not load|photo is missing/i)
+  await expect
+    .poll(() => photo.evaluate((img) => (img as HTMLImageElement).naturalWidth), { message: 'the first picture is gone' })
+    .toBeGreaterThan(0)
+}
+
+test('a wider photo that fails leaves the picture of the open card on screen', async ({ page }) => {
+  const mood: Mood = {}
+  await openList(page, [], mood)
+  await openCard(page, 'Charizard ex')
+  const photo = view(page).locator('.fulfillment-photo')
+  await expectSizedPhoto(photo, 'control: the first picture')
+  mood.noWholePhoto = true
+  await setViewport(page, { width: 820, height: 1180 })
+  await expectPictureKept(page, mood, photo)
+})
+
+test('a wider photo that fails leaves the picture of a searched copy on screen', async ({ page }) => {
+  const mood: Mood = {}
+  await openSearch(page, 'Pidgeot', 1, [], mood)
+  const photo = view(page).locator('.card-locations-copy .card-locations-photo')
+  await expectSizedPhoto(photo, 'control: the first picture')
+  mood.noWholePhoto = true
+  // The picture's column is widened as `the search rows ask for the card crop` widens it.
+  await page.addStyleTag({ content: '.ff .card-locations-copy { grid-template-columns: 600px minmax(0, 1fr) !important; }' })
+  await expectPictureKept(page, mood, photo)
+})
+
 test('a copy taken in hand from a search result is still in hand after a reload', async ({ page }) => {
   const wire: Wire[] = []
   // No order asks for Pidgeot, so nothing but the reload's own memory can bring it back.
@@ -6938,6 +7043,7 @@ for (const move of ['leaves', 'reloads'] as const) {
         await expect(copy, 'the search did not hide the copy').toHaveCount(0)
         await expect(said.first(), 'the refusal is no longer said').toBeVisible()
         await expect(view(page), 'the words name a button that is not there').not.toContainText(/mark it sold|press pull/i)
+        await expect(said.first(), 'the words name no next step').toContainText(/clear the search/i)
       }
     })
   }
@@ -7385,6 +7491,7 @@ for (const hidden of ['below the fold', 'behind the receipt sheet'] as const) {
     held.release()
     await expect(view(page).locator('.ff-receipt'), 'the words are on a cell he cannot read').toContainText(NOT_CONFIRMED)
     await expect(view(page).locator('.ff-receipt')).toContainText('Charizard ex')
+    await expect(view(page).locator('.ff-receipt'), 'a lost sale no longer names its order').toContainText(ORDER_NUMBER)
     await readAgain(page, 'Pidgeot ex')
     await expect(view(page).locator('.ff-receipt'), 'a later read dropped the words of a card on hand').toContainText(
       NOT_CONFIRMED,
@@ -7473,5 +7580,7 @@ for (const where of ['the copy', 'the receipt'] as const) {
     await expect(said).toHaveCount(1)
     await expect(said, 'the words send him to press Pull').not.toContainText(/press pull/i)
     await expect(said).toContainText('Clear the search')
+    // The next press is claimed for another order, so the order that is already full is named nowhere.
+    await expect(said, 'the receipt names the order that is already full').not.toContainText(ORDER_NUMBER)
   })
 }

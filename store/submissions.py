@@ -635,7 +635,7 @@ def conflict_sentence(conflicts: Sequence[Tuple["Submission", List[str]]], shown
         # control takes. A claim with no run yet has only the receipt, and saying it twice is
         # how a sentence stops being read.
         whose = f"Run {sub.run} (receipt {sub.receipt})" if sub.run else f"Receipt {sub.receipt}"
-        gone = "" if holder_alive(sub) else " — its holder is gone; release it to press again"
+        gone = "" if holder_alive(sub) else " — its holder is gone; unlock it to press again"
         lines.append(
             f"{whose} already claimed {len(shared)} of these card(s) ({cards}{more}) "
             f"at {sub.started_at}{gone}"

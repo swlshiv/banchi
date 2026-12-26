@@ -1,12 +1,12 @@
 // Protects: Every claim control on the Capture screen (box, game, set hint, finish, rarity) works in a real browser.
 // Governs: D3, D10, D27, D65, D313, D142, D145, D218
 import { expect, test } from '@playwright/test'
-import { sealEveryTest } from './shell'
+import { raiseReceipt, raiseRefusal, sealEveryTest } from './shell'
 import type { Page } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { phoneOff, setViewport } from './phoneSwitch'
 import { afterPaint } from './motionSettled'
-import { installCanvasCamera } from './canvasCamera'
+import { connectCanvasCamera, installCanvasCamera } from './canvasCamera'
 
 /* THE CAPTURE SCREEN'S CLAIM CONTROLS, IN A BROWSER — the screen the owner spends the most
  * hours in, and the one whose controls nothing ran until this file existed.
@@ -1512,14 +1512,16 @@ test('a game whose export needs a set hint says so, in all three states of the f
   // The places are named in words. A route is not a thing the operator can press.
   await expect(hintNote(page)).not.toContainText('#/')
   await expect(hintNote(page)).toContainText('Review')
-  await expect(hintNote(page)).toContainText('Manage box')
+  /* Inventory draws the control as a gear named `Manage`; no control there is named `Manage box`. */
+  await expect.soft(hintNote(page), 'the note names a control Inventory does not draw').not.toContainText('Manage box')
+  await expect(hintNote(page)).toContainText(/\bManage\b/)
   /* the whole list is downloaded on Runs, so the note does not call it too wide to download */
   await expect(hintNote(page)).not.toContainText(/too wide to download/i)
 
   /* AND IT NAMES THE WAY BACK. A note saying only "this will be refused" leaves an operator
      who has already captured the box with nowhere to go; the retroactive claim editor is
      where a hint is set after the fact, and it is on the screen this sentence names. */
-  await expect(hintNote(page)).toContainText('Manage box')
+  await expect(hintNote(page)).toContainText('Inventory')
 
   /* THE RESTING ROW SAYS `Needed`, NEVER `None`. `None` beside a sub-line reading "needed
      for this game" read at a glance as "none needed for this game" — the opposite of what
@@ -2066,4 +2068,154 @@ test('a camera error the app does not know reads as a sentence with a next step'
   await expect(said).toBeVisible()
   await expect(said, "the browser's raw words are on screen").not.toContainText('Could not start video source')
   await expect(said).toContainText(/reopen|unplug/i)
+})
+
+/* THE STAGE IS DARK IN EVERY THEME, so the words on its chips take light inks in every theme. Each pill tone is
+ * put in the lamp row beside the real lamps, because one capture does not reach all five. */
+for (const theme of ['light', 'dark', 'abyssal-bloom', 'carnival-midway'] as const) {
+  test(`every chip on the camera stage can be read in the ${theme} theme`, async ({ page }) => {
+    await page.addInitScript((id) => {
+      /* eslint-disable-next-line no-restricted-syntax -- seeds the theme's own device key (deviceMemory.ts) */
+      window.localStorage.setItem('banchi.theme', id)
+    }, theme)
+    await open(page)
+    const root = page.locator('html')
+    if (theme === 'light') await expect(root, 'scope: the light theme is drawn').not.toHaveAttribute('data-theme', 'dark')
+    else await expect(root, 'scope: a dark theme is drawn').toHaveAttribute('data-theme', 'dark')
+    await expect(page.locator('.capture-lamps .capture-lamp')).toHaveCount(2)
+
+    const thin = await page.locator('.capture-stage').evaluate((stage) => {
+      const lamps = stage.querySelector('.capture-lamps')!
+      for (const tone of ['accent', 'ok', 'warn', 'danger', 'live']) {
+        const probe = document.createElement('span')
+        probe.className = `bn-pill bn-pill-${tone} capture-lamp`
+        probe.textContent = `probe ${tone}`
+        lamps.appendChild(probe)
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const ink = canvas.getContext('2d', { willReadFrequently: true })!
+      /* The colors painted one over the next, as the screen does; read back as the pixel they leave. */
+      const painted = (...colors: string[]) => {
+        ink.clearRect(0, 0, 1, 1)
+        for (const color of colors) {
+          ink.fillStyle = color
+          ink.fillRect(0, 0, 1, 1)
+        }
+        return [...ink.getImageData(0, 0, 1, 1).data.slice(0, 3)]
+      }
+      const light = (rgb: number[]) => {
+        const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+      }
+      const grounds = ['--vf-bg', '--vf-bg-2'].map((name) => {
+        const swatch = document.createElement('i')
+        swatch.style.color = `var(${name})`
+        stage.appendChild(swatch)
+        const color = getComputedStyle(swatch).color
+        swatch.remove()
+        return color
+      })
+      return [...lamps.children].flatMap((chip) => {
+        const style = getComputedStyle(chip)
+        const ratio = Math.min(
+          ...grounds.map((ground) => {
+            const under = light(painted(ground, style.backgroundColor))
+            const over = light(painted(ground, style.backgroundColor, style.color))
+            return (Math.max(under, over) + 0.05) / (Math.min(under, over) + 0.05)
+          }),
+        )
+        return ratio < 4.5 ? [`${chip.textContent?.trim()} ${ratio.toFixed(2)}`] : []
+      })
+    })
+    expect(thin.join(', '), 'words under 4.5:1 on the dark viewfinder').toBe('')
+  })
+}
+
+/* THE BOX UNDER THE VIEWFINDER IS NAMED WHOLE, in either trigger mode, and the Tuning chip gives way first,
+ * down to its press. At 1440 the stage is held at 360px with a row's name and a three-digit next card: there
+ * the box needs more than 60% of the foot while the foot still has room for it beside the press. */
+const ROW_BOXES = {
+  boxes: HAND_BOXES.boxes.map((row) =>
+    row.box === 3
+      ? {
+          ...row, name: 'BOX 2 ROW 11', fill: 749, next_index: 750, cards: 749, on_hand: 749,
+          sections_detail: [{ section: 1, start: 1, end: 749, count: 749 }],
+        }
+      : row,
+  ),
+}
+
+for (const width of [1440, 820] as const) {
+  test(`in Motion the box's name under the viewfinder is not cut (${width})`, async ({ page }) => {
+    const wide = width === 1440
+    const boxName = wide ? 'BOX 2 ROW 11' : 'Epics'
+    const next = wide ? 750 : 8
+    await setViewport(page, { width, height: 900 })
+    await installCanvasCamera(page)
+    await open(page, { box: 3, bid: 23 }, GAMES, wide ? ROW_BOXES : HAND_BOXES, { probe: false })
+    await connectCanvasCamera(page)
+    if (wide) {
+      const stage = page.locator('.capture-stage')
+      await stage.evaluate((el: HTMLElement) => {
+        el.style.width = '360px'
+      })
+      await expect.poll(async () => (await stage.boundingBox())!.width, { message: 'scope: the stage is 360px' }).toBe(360)
+    }
+
+    const name = page.locator('.capture-foot-box-name')
+    const press = page.locator('.capture-tuning > summary')
+    const whole = async (mode: string) => {
+      await expect(name).toHaveText(boxName)
+      await expect(page.locator('.capture-foot-next')).toHaveText(`next card ${next}`)
+      await expect
+        .poll(() => name.evaluate((el) => el.scrollWidth - el.clientWidth), { message: `the box name is cut in ${mode}` })
+        .toBeLessThanOrEqual(0)
+      await expect(press, `the Tuning press is gone in ${mode}`).toBeVisible()
+      const squeezed = await press.evaluate((summary) => {
+        const right = summary.getBoundingClientRect().right
+        const chevron = summary.querySelector('.capture-chev')!.getBoundingClientRect()
+        const icons = [...summary.querySelectorAll(':scope > .bn-icon')].map((icon) => icon.getBoundingClientRect().width)
+        return chevron.right > right || icons.some((size) => size < 12)
+      })
+      expect(squeezed, `the Tuning press is squeezed in ${mode}`).toBe(false)
+    }
+
+    // The trigger's marker stands in the rig's rows, so the rig is opened before it is read.
+    const rig = page.locator('.capture-rig-summary')
+    if ((await rig.getAttribute('aria-expanded')) === 'false') await rig.click()
+    await expect(page.locator('.capture-trigger'), 'scope: Manual is on').toHaveAttribute('data-trigger', /^manual/)
+    await whole('Manual')
+    await page.getByRole('button', { name: /Trigger/ }).click()
+    await page.getByRole('button', { name: 'motion', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.capture-trigger'), 'scope: Motion is on').toHaveAttribute('data-trigger', 'motion')
+    await expect(page.locator('.capture-tuning-sum'), 'scope: the Tuning chip has its readout').toContainText('armed')
+    await whole('Motion')
+  })
+}
+
+/* BELOW 1280px CAPTURE'S TOASTS SHARE ONE CELL, AND A RECEIPT'S UNDO CAN RUN OUT OF TIME. Over a dialog it must
+ * not stand behind a newer toast, so the press at its own center has to reach it. */
+test('below 1280px, over a Capture dialog, a receipt’s Undo is not behind a newer toast', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1180 })
+  await open(page, { box: 3, bid: 23, setHint: 'MEG', finish: ['normal'] }, GAMES, HAND_BOXES)
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await expect(page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }), 'scope: the dialog is up').toBeFocused()
+  await raiseReceipt(page)
+  await raiseRefusal(page)
+
+  const undo = page.locator('.bn-toasts .bn-toast-receipt button.bn-toast-action')
+  await expect(undo).toHaveCount(1)
+  await expect
+    .poll(
+      () =>
+        undo.evaluate((button) => {
+          const box = button.getBoundingClientRect()
+          const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+          return at !== null && button.contains(at) ? 'Undo' : (at?.closest('.bn-toast')?.textContent ?? at?.nodeName)
+        }),
+      { message: 'something stands on the receipt’s Undo' },
+    )
+    .toBe('Undo')
 })

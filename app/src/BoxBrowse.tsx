@@ -56,7 +56,7 @@ import {
   unconfirmedLine,
   unconfirmedWrite,
 } from './server'
-import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, type ClaimPatch } from './BoxOps'
+import { BoxIdentity, BoxOps, CLAIM_LABELS, ClaimEditor, joinAgainSaid, openRunPress, type ClaimPatch } from './BoxOps'
 import { reasonLabel } from './reasons'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
 import { RailFrame } from './RailFrame'
@@ -1063,7 +1063,8 @@ export function BoxBrowse({
   const [queued, setQueued] = useState<QueueSnapshot | null>(null)
   /* The market prices, one run's table at a time and cached by run name. */
   const [priced, setPriced] = useState<Record<string, MarketRead>>({})
-  const asked = useRef<Set<string>>(new Set())
+  /* The band's Try Again presses, so Details reads the run again with the band. */
+  const [marketRetries, setMarketRetries] = useState(0)
   const [reloads, setReloads] = useState(0)
   /* Each re-shot card's NEW capture id, by row key — the cache nonce the photo appends. */
   const [reshot, setReshot] = useState<Record<string, string>>({})
@@ -1838,7 +1839,6 @@ export function BoxBrowse({
     if (pricingSeen.current === reloads) return
     pricingSeen.current = reloads
     forgetPricing()
-    asked.current = new Set()
     setPriced({})
   }, [reloads])
 
@@ -2509,13 +2509,12 @@ export function BoxBrowse({
     onSelect?.(selectedRow)
   }, [selectedRow, onSelect])
 
-  /* The selected card's run, read once per visit. `getPricing` keeps the table for every screen that draws off it, and
-   * a sale or a re-shoot changes no reading; a join drops it there. */
+  /* The selected card's run, read on each visit and on the band's Try Again, as the band reads it, so Details and the
+   * band say one thing. `getPricing` keeps the table for every screen that draws off it and shares an open read, so the
+   * two send one request; a sale or a re-shoot changes no reading; a join drops it there. */
   const pricedRun = selectedRow?.card.run ?? null
   useEffect(() => {
     if (pricedRun === null) return
-    if (asked.current.has(pricedRun)) return
-    asked.current.add(pricedRun)
     let live = true
     getPricing(pricedRun)
       .then((payload) => {
@@ -2531,7 +2530,7 @@ export function BoxBrowse({
     return () => {
       live = false
     }
-  }, [pricedRun, reloads])
+  }, [pricedRun, reloads, marketRetries])
 
   /* The phone's sheet closes once a card is chosen; the box picker keeps it open. */
   const pickRow = (key: string) => {
@@ -3422,6 +3421,7 @@ export function BoxBrowse({
                     }}
                     detail={panelDetail}
                     standDown={standDown}
+                    onMarketRetry={() => setMarketRetries((n) => n + 1)}
                     figures={panelFigures}
                     figuresPending={panelFiguresPending}
                     figuresEmpty={panelFiguresEmpty}
@@ -3603,9 +3603,20 @@ function CardOps({
     setBusy(true)
     setTrouble(null)
     try {
-      await afterWrite(() => updateCard(cardAim(row.card), patch))
+      const written = await afterWrite(() => updateCard(cardAim(row.card), patch))
+      const runs = written.join_again_runs ?? []
+      const waits = joinAgainSaid(written.join_again ?? 0, runs)
+      const press = openRunPress(runs)
       const changed = (Object.keys(patch) as (keyof ClaimPatch)[]).map((field) => CLAIM_LABELS[field]).join(', ')
-      toast({ kind: 'ok', icon: 'wand', title: 'Claims written', body: `${cardSaid(row.card)}. Changed: ${changed}.` })
+      const body = `${cardSaid(row.card)}. Changed: ${changed}.`
+      toast({
+        kind: 'ok',
+        icon: 'wand',
+        title: 'Claims written',
+        body: waits === null ? body : `${body} ${waits}`,
+        ...(waits === null ? {} : { ttlMs: 12000 }),
+        ...(press === null ? {} : { action: { label: press.label, onPress: () => window.location.assign(press.href) } }),
+      })
       setOpen(null)
     } catch (err) {
       setTrouble(describeFailure(err))
