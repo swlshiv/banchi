@@ -39,7 +39,8 @@ THE REACH RULES (each is a case of `scripts/tests-for-selftest.py`):
   parsed might be one, so it is printed.
 - When every group the aggregator runs is printed, `t7_box_map.py`, the one other module it runs, is printed in its
   place: the consumer runs that file as a group, so each check runs once. The aggregator stays when a group is missing,
-  when it is the changed file, and when its `CHECK_ORDER` or a `<module>.CHECKS` it reads names anything else.
+  when it is the changed file, and when its `CHECK_ORDER` or a `<module>.CHECKS` it reads names anything else. A check
+  that `run` adds in another form is not seen here: a case of the self-test compares the two sets on the real tree.
 
 A BROWSER SPEC reaches a file by `scripts/browser-scope.py`'s spec map (`build_reverse_map`, `is_shared_surface`)
 and by the text reads of the spec and its helpers. A shared surface under `app/` reaches every spec, a gated spec
