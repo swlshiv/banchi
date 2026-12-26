@@ -1,6 +1,6 @@
 import { byteSize } from './kit/dataRules'
 import { titleCase } from './CardHero'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { afterWrite } from './afterWrite'
 
 import type {
@@ -41,6 +41,8 @@ import {
   cardThatLeft,
   sectionGoneLine,
   gotNoAnswer,
+  noAnswerToast,
+  refusalToast,
   storeFaultSentence,
   unconfirmedWrite,
 } from './server'
@@ -74,21 +76,15 @@ import './BoxOps.css'
 /** No listing records handed down. Not the same as "this store has listed nothing". */
 const NO_LISTINGS: Readonly<Record<string, Listing>> = {}
 
-/* HOW STALE THE STALEST LISTING FIGURE IN THIS STORE IS — the OLDEST `Listing.at` in the map.
+/* HOW STALE THE STALEST LISTING FIGURE OF THIS BOX'S CARDS IS. The map is the one the box read
+ * answers with: the listings of the SKUs this box's cards carry (`do_inventory_box`).
  *
- * A box-scoped answer would be better and there is nothing to compute one from until the
- * release plan has been fetched: `BoxRecord` carries `listed` (a count of CARDS held) and no
- * SKUs.
- *
- * IT IS THE OLDEST AND NOT THE NEWEST, WHICH IS THE WHOLE POINT. Read store-wide, the newest
- * stamp claims a freshness this box does not have: measured against the live store the newest
- * was three hours old while box 1's own 56 SKUs ran from seventeen hours to four days, so the
- * cell said `read 3 hours ago` directly above a release plan whose every line said
- * `read 1 day ago`. The oldest is a BOUND rather than a stamp — nothing in the map is older
- * than it — so it can understate freshness and can never overstate it, and it is worded as a
- * bound so it is not mistaken for a reading taken then. The per-SKU age, which is exact and
- * box-scoped, is on every line of the plan below. */
-/** The oldest `live_as_of` in the store — a BOUND on staleness, not any one SKU's age.
+ * IT IS THE OLDEST AND NOT THE NEWEST, WHICH IS THE WHOLE POINT. One SKU read an hour ago says
+ * nothing of the others, and the newest stamp would claim a freshness the box does not have.
+ * The oldest is a BOUND rather than a stamp (nothing in the map is older than it), so it can
+ * understate freshness and can never overstate it, and it is worded as a bound so it is not
+ * mistaken for a reading taken then. The per-SKU age is on every line of the release plan. */
+/** The oldest `live_as_of` in the map — a BOUND on staleness, not any one SKU's age.
  *
  *  `live_as_of` AND NOT `at` SINCE D115, and the switch matters more than it looks. `at` is
  *  stamped by every writer of every field, so before D115 a sale dragged this bound forward
@@ -331,18 +327,7 @@ function rekeyNames(was: BoxRecord, now: BoxRecord, drafts: Readonly<Record<numb
   )
 }
 
-export function BoxOps({
-  record,
-  cards = NO_CARDS,
-  boxes = [],
-  listings = NO_LISTINGS,
-  open,
-  onClose,
-  onMoved,
-  onStale,
-  onShowAgain,
-  onCardLeft,
-}: {
+type BoxOpsProps = {
   record: BoxRecord
   /** The cards a Move from this sheet took. */
   onMoved?: (taken: readonly MovedCard[]) => void
@@ -353,8 +338,8 @@ export function BoxOps({
   cards?: readonly PickGroup[]
   /** The registry, for the move's destination picker. */
   boxes?: readonly BoxRecord[]
-  /** Every SKU's listing record, off `GET /inventory`. Read for the reading age beside this
-   *  box's listing figures, and never for a second copy of the counts. */
+  /** The listing records of this box's cards, off the box read. Read for the reading age beside
+   *  this box's listing figures, and never for a second copy of the counts. */
   listings?: Readonly<Record<string, Listing>>
   open: boolean
   onClose: () => void
@@ -362,6 +347,41 @@ export function BoxOps({
   onStale: (read: BoxRecord) => void
   /** Show It Again: hand the sheet the box as it is now. */
   onShowAgain: () => void
+}
+
+/** A refused Move's choices. The sheet closes so the card can be shown, and the next press of Move on that box starts
+ *  from them. */
+type KeptMove = { readonly ticks: ReadonlyMap<number, string> | null; readonly moveTo: string; readonly sectionDiv: string | null }
+
+/** One opening of the sheet. `offers` are the toasts whose Show It Again belongs to it: the press goes with it,
+ *  because a closed sheet holds nothing to show again. */
+type Opening = { readonly offers: number[] }
+
+/* ONE `BoxOps` SERVES EVERY BOX. The sheet itself is mounted anew for each opening and for each box, so nothing typed,
+ * picked or answered on one is drawn on another. What outlives an opening is held here. */
+export function BoxOps({ open, ...props }: BoxOpsProps) {
+  /* By box, so a look at another box's Move leaves these choices where they are. */
+  const kept = useRef(new Map<number, KeptMove>())
+  const opening = useRef<Opening | null>(null)
+  return open ? <BoxSheet key={props.record.box} {...props} kept={kept} opening={opening} /> : null
+}
+
+function BoxSheet({
+  record,
+  cards = NO_CARDS,
+  boxes = [],
+  listings = NO_LISTINGS,
+  onClose,
+  onMoved,
+  onStale,
+  onShowAgain,
+  onCardLeft,
+  kept,
+  opening,
+}: Omit<BoxOpsProps, 'open'> & {
+  kept: RefObject<Map<number, KeptMove>>
+  /** The opening that stands now, null while the sheet is closed. */
+  opening: RefObject<Opening | null>
 }) {
   const { busy, trouble, write } = useSheetWrite()
   /* A PRESS FROM A SHEET ANOTHER DEVICE HAS PASSED (`box_changed`). Each whole-box write names the box by the
@@ -371,22 +391,16 @@ export function BoxOps({
   const [stale, setStale] = useState<{ press: BoxPress; read: BoxRecord; now: BoxRecord | null | undefined; open: boolean } | null>(null)
   const clicked = useRef<HTMLElement | null>(null)
   const pressed = useRef<HTMLElement | null>(null)
-  /* The opening of the sheet that stands now, null while it is closed. An answer that lands later asks whether the one
-   * its press was made on still stands. `offers` are the toasts whose Show It Again belongs to that opening: the press
-   * goes with it, because a closed sheet holds nothing to show again. */
-  const opening = useRef<{ readonly offers: number[] } | null>(null)
+  /* An answer that lands later asks whether the opening its press was made on still stands. */
   useEffect(() => {
-    if (!open) return
     const standing = { offers: [] as number[] }
     opening.current = standing
     return () => {
       opening.current = null
       standing.offers.forEach(clearToastAction)
     }
-  }, [open])
-  useEffect(() => {
-    if (open) dismissRefusal(record.box)
-  }, [open, record.box])
+  }, [opening])
+  useEffect(() => dismissRefusal(record.box), [record.box])
   const takeNewRead = (gone: boolean) => {
     setStale(null)
     onShowAgain()
@@ -404,7 +418,18 @@ export function BoxOps({
       dismissRefusal(record.box)
       return done
     } catch (err) {
-      if (describeFailure(err).code !== BOX_CHANGED) throw err
+      if (describeFailure(err).code !== BOX_CHANGED) {
+        /* With its sheet gone the failure has nowhere to stand, and a sheet opened since is not its place. */
+        if (!sheetStands()) {
+          const name = boxTitle(record.name, record.box)
+          toast(
+            gotNoAnswer(err)
+              ? noAnswerToast(err, () => unconfirmedWrite(`change to ${name}`, 'Open Manage on that box to see what it holds.'))
+              : refusalToast(err, `${name} was not changed`),
+          )
+        }
+        throw err
+      }
       if (sheetStands()) onStale(record)
       const now = await getBoxes(undefined, { withDigest: true })
         .then((summary) => summary.boxes.find((one) => one.box === record.box) ?? null)
@@ -455,14 +480,6 @@ export function BoxOps({
    * `moveTo`, cleared whenever `moveTo` changes. */
   const [sectionDiv, setSectionDiv] = useState<string | null>(null)
   const [moved, setMoved] = useState<MoveCardsResult | null>(null)
-  /* A refused Move's choices, for the box they were made in. The sheet closes so the card can be shown, and the next
-   * press of Move on that box starts from them. */
-  const kept = useRef<{
-    readonly box: number
-    readonly ticks: ReadonlyMap<number, string> | null
-    readonly moveTo: string
-    readonly sectionDiv: string | null
-  } | null>(null)
   /* S4: MOST RECENT FIRST — the same rule `Inventory.tsx:MovePanel` and the rail sort by.
      `boxes` arrives in the server's own order (box number), which said nothing about which
      box the hand was likeliest to reach for. */
@@ -495,7 +512,7 @@ export function BoxOps({
   const boundHelp =
     readAt === null
       ? ''
-      : `Believed live at TCGplayer, store-wide. None older than ${readingAgo(readAt)}; exact age is on the release plan below.`
+      : `Believed live at TCGplayer. The oldest reading among the listings of this box's cards is from ${readingAgo(readAt)}. Exact ages are on the release plan below.`
 
   /* A MOVE REACHES ON-HAND CARDS ONLY. Claims reaches departed records too, listed in their own
      group, so one sold card can be corrected alone. */
@@ -648,7 +665,7 @@ export function BoxOps({
       const { left } = result
       const stays = ([index, cid]: readonly [number, string]) =>
         !((left.cid !== '' && cid === left.cid) || (left.box === record.box && index === left.index))
-      kept.current = { box: record.box, ticks: ticks === null ? null : new Map([...ticks].filter(stays)), moveTo, sectionDiv }
+      kept.current.set(record.box, { ticks: ticks === null ? null : new Map([...ticks].filter(stays)), moveTo, sectionDiv })
       /* The sheet goes, so the toast's press can walk to the card. */
       closeEdit()
       onClose()
@@ -726,8 +743,8 @@ export function BoxOps({
     setProposed(null)
     setClaimed(null)
     setMoved(null)
-    const held = which === 'move' && kept.current?.box === record.box ? kept.current : null
-    if (which === 'move') kept.current = null
+    const held = which === 'move' ? kept.current.get(record.box) : undefined
+    if (which === 'move') kept.current.delete(record.box)
     setTicks(held?.ticks ?? null)
     setBySection(false)
     setMoveTo(held?.moveTo ?? '')
@@ -775,23 +792,17 @@ export function BoxOps({
     if (await onWrite('sections', { sections: proposed })) closeEdit()
   }
 
-  const close = () => {
-    setStale(null)
-    onClose()
-  }
   const showAgain = () => takeNewRead(stale?.now === null)
   const said = stale === null ? null : boxChangedSaid(stale.press, stale.read, stale.now)
 
-  if (!open) return null
-
   return (
-    <Overlay kind="sheet" label={`Manage ${record.name ?? UNNAMED_BOX}`} onClose={close} className="boxops-sheet">
+    <Overlay kind="sheet" label={`Manage ${record.name ?? UNNAMED_BOX}`} onClose={onClose} className="boxops-sheet">
       <header className="inv-sheet-head">
         <div className="inv-sheet-head-text">
           <span className="bn-eyebrow">Box</span>
           <h2 className="inv-sheet-title">{record.name ?? UNNAMED_BOX}</h2>
         </div>
-        <IconButton icon="x" label="Close" onClick={close} />
+        <IconButton icon="x" label="Close" onClick={onClose} />
       </header>
 
       <div
@@ -810,20 +821,19 @@ export function BoxOps({
               <SettingsCensus label="Retired" value={record.retired} />
               <SettingsCensus label="Moved" value={record.moved} />
               {/* A LIVE FIGURE NEVER STANDS WITHOUT ITS AGE — and this age is a BOUND, not
-                  a stamp, because it is store-wide: a box record carries a count of held
-                  cards and no SKUs. The oldest reading can only understate freshness, and
-                  the line says it is a bound (`Recent`, or `Oldest read`), so it is not
-                  read as this box's own. The exact, box-scoped age is on every line of the
-                  release plan below. */}
+                  a stamp: the oldest reading among the listings of this box's cards, not the
+                  age of each. It can only understate freshness, and the line says it is a
+                  bound (`Recent`, or `Oldest read`). The age of each SKU is on its line of
+                  the release plan below. */}
               <SettingsCensus
                 label="Listing-held"
                 value={record.listed}
                 note={
                   record.listed === 0 || readAt === null ? undefined : (
                     <span className="inv-readage boxops-readbound" title={boundHelp}>
-                      {/* A recent reading says so. Past that, one old SKU anywhere in the store sets this age, so it is
-                          said as the oldest read and never as when this box was read. The words are short so the line
-                          holds one line of the tile and the tile row keeps its height. */}
+                      {/* A recent reading says so. Past that, one old SKU of this box sets this age, so it is said as
+                          the oldest read and never as when the box was read. The words are short so the line holds one
+                          line of the tile and the tile row keeps its height. */}
                       {staleReading(readAt) ? `Oldest read ${readingBound(readAt)}` : readingBound(readAt)}
                     </span>
                   )
@@ -922,7 +932,7 @@ export function BoxOps({
             <SettingsGroup title="Danger" danger>
               <ReleaseListings record={record} boxes={boxes} listings={listings} />
               <ReclaimPhotos record={record} />
-              <DeleteBox record={record} onDeleted={close} guarded={guarded} />
+              <DeleteBox record={record} onDeleted={onClose} guarded={guarded} />
             </SettingsGroup>
           </>
         ) : editing === 'claims' ? (
