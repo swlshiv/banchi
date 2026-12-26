@@ -6,7 +6,7 @@ agreement does not stop a commit (the tiers of `scripts/docs_audit/rows.py`), so
 because that check answers late, often after the push (D17).
 
 It reads the map line with `scripts/decision-context.py` `lookup`, the reader a hook already uses, and which files the map
-covers from `map.config.json`. An edit, a rename and a merge draw no note. It writes nothing.
+covers from `map.config.json`. An edit and a merge draw no note; a moved file does, at its new path. It writes nothing.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def unmapped() -> list[str]:
         return []  # a merge stages the other side's files, which are not this commit's
     config = json.loads((ROOT / "map.config.json").read_text(encoding="utf-8"))
     ends = tuple("." + ext for ext in config["codeExtensions"])
-    added = git("diff", "--cached", "--name-only", "--diff-filter=A", "-z").split("\0")
+    added = git("diff", "--cached", "--name-only", "--no-renames", "--diff-filter=A", "-z").split("\0")
     covered = [p for p in added if p.endswith(ends) and any(p == m or (m.endswith("/") and p.startswith(m))
                                                             for m in config["mapPaths"])]
     if not covered:

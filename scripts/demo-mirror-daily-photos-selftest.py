@@ -160,7 +160,7 @@ def ignored(path, link=False):
 def case(name, ok, why):
     if not ok:
         failures.append(name)
-        print("RED %s: %s" % (name, why))
+        print("FAIL  %s: %s" % (name, why))
     else:
         print("ok  " + name)
 

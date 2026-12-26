@@ -933,6 +933,13 @@ if git init -q -b feature "$map" && mkdir -p "$map/scripts" "$map/docs/map" "$ma
   if [ "$map_status" -eq 0 ] && [ -z "$map_out" ]; then
     ok "a mapped new file, an edit of an old one and a file outside mapPaths draw no note"
   else bad "the map note fired with nothing new and unmapped"; printf '%s\n' "$map_out" | sed 's/^/         /'; fi
+
+  git -C "$map" mv scripts/old.py scripts/moved.py
+  map_commit "a moved file with no map line at its new path"
+  case "$map_status:$map_out" in
+    0:*"scripts/moved.py"*) ok "a moved code file with no map line at its new path is named" ;;
+    *) bad "a moved code file with no map line at its new path is not named"; printf '%s\n' "$map_out" | sed 's/^/         /' ;;
+  esac
 else
   bad "fixture (map note): could not build the repo"
 fi
