@@ -85,7 +85,8 @@ regardless — D136's pass record is the only thing that skips the matrix on mai
         Re-time from `.serve/design-check.json` files (`fileSeconds`). Every full-suite run uploads
         each shard's as `design-check-times-N`; download each run into its own folder
         (`gh run download <id> -D <folder>`) and pass the files. A spec's time in a run is the sum
-        of its shards' values (a cut file has two), and the table takes the median over runs. What
+        of its shards' values (a cut file has two), and the table takes the median over runs. A
+        file whose `status` is not `passed` gives no time and reads as a missing shard. What
         a run lacks is printed, and a spec with no whole time keeps its old one. Previews. Never feed it a long-sitting run's artifact: the
         300-capture case skews the freeze file's time.
     scripts/browser-scope.py list
@@ -1386,7 +1387,13 @@ def shard_refresh(files: Sequence[str], write: bool) -> int:
     runs: Dict[str, Dict[int, Dict[str, float]]] = {}
     loose: List[Dict[str, float]] = []
     for f in files:
-        secs = json.loads(Path(f).read_text(encoding="utf-8")).get("fileSeconds", {})
+        report = json.loads(Path(f).read_text(encoding="utf-8"))
+        secs = report.get("fileSeconds", {})
+        # the reporter writes times for a run that did not finish or pass too
+        if report.get("status") != "passed":
+            print(f"{f}: status {report.get('status', 'absent')} is not a pass; "
+                  "no time taken, it reads as a missing shard")
+            secs = {}
         folder = Path(f).resolve().parent
         shard = _SHARD_FOLDER.match(folder.name)
         if shard:
