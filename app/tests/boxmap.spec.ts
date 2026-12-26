@@ -529,10 +529,12 @@ test('a Confirm with no answer, where the boxes read unchanged, keeps the draft 
   await expect(confirm).toBeEnabled()
   await expect(cancel).toBeEnabled()
 
-  /* The same, where the read shows that the boxes changed: the draft goes. */
+  /* The same, where the read shows that the boxes changed: the draft goes. The server comes back only once the read that
+     follows the Confirm has failed too: let through, that read would show the change itself, and Try Again would never come. */
   down = true
   await confirm.click()
   await expect(confirm).toBeDisabled()
+  await expect(again).toBeVisible()
   down = false
   moved = true
   await again.click()
