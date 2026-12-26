@@ -38,7 +38,7 @@ from harness import t7_run_support
 from harness.tests import Checks
 from cli import cmd_reprice, resolve, runs
 from pipeline import corpus, reprice, sendguard, tcgcsv
-from server import capture_server, pipeline_routes, send_routes, tcg_export, tcg_import
+from server import capture_server, pipeline_routes, send_routes, tcg_export, tcg_import, tcg_session
 from store import clock, db, files, master, sendclaims
 from store import orders as order_store
 from store.session import Store
@@ -9905,6 +9905,17 @@ def check_run_match(checks: Checks) -> None:
             (answer["summary"]["match_problem"] or {}).get("code"),
             "tcg_session_expired",
             "A SIGN-IN THAT HAS EXPIRED is the run's next step, never a silent stall",
+        )
+
+        def named_after(seconds):
+            tcg_session.record_saved(at=int(time.time()) + seconds)
+            return pipeline_routes._summary(run.directory)["match_problem"].get("signed_in_at")
+
+        checks.equal(named_after(-3600), None, "a sign-in saved before the refusal answers nothing")
+        named = named_after(60)
+        checks.equal(
+            named, tcg_session.saved_at(),
+            "A SIGN-IN SAVED AFTER THE REFUSAL is named on the problem, so a screen asks the match again",
         )
 
 

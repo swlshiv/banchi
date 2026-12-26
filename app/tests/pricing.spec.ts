@@ -12399,6 +12399,29 @@ test('the Prices As Of block is not said as expired after a save at the send car
   await expect(block, 'and does not say the sign-in has expired').not.toContainText('expired')
 })
 
+/* A SHADOWED SAVE CHANGES NOTHING IN USE, so Home goes on naming the sign-in that stopped the live check. */
+for (const shadowed of [true, false]) {
+  test(`Home ${shadowed ? 'still names' : 'no longer names'} the sign-in after a save that is ${shadowed ? 'not used' : 'used'}`, async ({ page }) => {
+    const { message, refresh } = EXPIRED_REFRESH()
+    await open(page, { refresh, liveCheckRefusal: { code: 'tcg_session_expired', message } })
+    await stubSignIn(page)
+    await page.route(/\/session\/save$/, (route) => {
+      const body = { state: 'saved', source: 'chrome', profile: 'Shop', checks: [], shadowed, saved_at: '2026-09-24T12:00:00+00:00', saved_days_ago: 0 }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    })
+    const card = page.locator('.send-failure')
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
+    await expect(page.getByText(shadowed ? 'that one is still used' : 'Saved. TCGplayer accepted the new sign-in.').first(), 'control: the save is answered').toBeVisible()
+    await page.evaluate(() => (window.location.hash = '#/'))
+    const standing = page.locator('.home-standing')
+    await expect(standing.locator('.home-standing-say'), 'control: Home draws its line').toContainText(/\w/)
+    const named = /TCGplayer sign-in (has )?expired/
+    if (shadowed) await expect(standing, 'Home dropped the sign-in that is still in use').toContainText(named)
+    else await expect(standing, 'Home still names a sign-in that a save answered').not.toContainText(named)
+  })
+}
+
 test('send card, a send the sign-in stopped is not said as expired after a save at the Prices As Of press', async ({ page }) => {
   await open(page, { refresh: EXPIRED_REFRESH().refresh, send: () => ({ status: 502, code: 'tcg_session_expired' }) })
   const saves = await stubSignIn(page)

@@ -9799,6 +9799,33 @@ test('a count by status an expired sign-in stopped on an empty store offers the 
   await signInThenTriedAgain(page.locator('main.orders'), saves, counts, /count them again|try again/i)
 })
 
+/* THE SHEET HOLDS ONE SIGN-IN NOTICE, so the picker says only that nothing was counted and the save leaves no old refusal. */
+test('a count by status an expired sign-in stopped in the Add Orders sheet is not said as signed out after the save', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  let signedIn = false
+  await page.route(/\/orders\/fetch$/, (route) => {
+    const body = route.request().postDataJSON() as { preview?: boolean }
+    if (signedIn || body.preview !== true) return route.fallback()
+    wire.push({ method: 'POST', path: '/orders/fetch', body })
+    const error = { code: 'order_session_expired', message: 'TCGplayer is not signed in on this Mac.' }
+    return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error }) })
+  })
+  const saves = await stubSignIn(page)
+  await openStore(page)
+  await page.locator('.orders-paste').getByRole('button', { name: /statuses/i }).click()
+  const counts = () => wire.filter((one) => one.path.endsWith('/orders/fetch')).length
+  await expect.poll(counts, { message: 'control: the count reached the server' }).toBe(1)
+  const sheet = page.locator('.orders-store-sheet')
+  await expect(sheet.locator('.orders-statuses'), 'control: the picker offers to count again').toContainText(/count them again/i)
+  await sheet.getByRole('button', { name: SIGN_IN_PRESS }).first().click()
+  await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
+  await expect(sheet, 'control: the sheet says the save').toContainText('Saved. TCGplayer accepted the new sign-in.')
+  await expect(sheet, 'the sheet still says the saved sign-in is missing').not.toContainText(/not signed in/i)
+  signedIn = true
+  await sheet.getByRole('button', { name: 'Count them again' }).click()
+  await expect(sheet.locator('.orders-statuses'), 'Count them again did not count').toContainText('Ready to Ship')
+})
+
 /* NO SAVED SIGN-IN AT ALL is fixed by the same press. `server/order_transport.py` `_session`. */
 for (const code of ['order_cookie_missing', 'order_cookie_malformed']) {
   test(`a fetch stopped by ${code} on an empty store offers the sign-in press, and fetches again after the save`, async ({ page }) => {

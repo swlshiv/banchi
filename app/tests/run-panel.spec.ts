@@ -6392,6 +6392,33 @@ test('a run row stops saying Sign in again once a sign-in is saved', async ({ pa
   await expect(pill, 'the row no longer asks for the sign-in that was saved').not.toContainText(/sign in again/i)
 })
 
+/* A SAVE MADE BEFORE A RELOAD, OR OUTSIDE THE PAGE. The server names it on the stopped match (`signed_in_at`), so the run
+   is asked again and its old refusal is not said. The match is held open, so the run still carries the problem. */
+for (const saved of [true, false]) {
+  const what = saved ? 'a later save answers is asked again and not said as expired' : 'no save answers stays said and is not asked'
+  test(`a match problem that ${what}, on a fresh page`, async ({ page }) => {
+    const problem = { code: 'tcg_session_expired', message: 'The sign-in has expired.', step: 'fetch', ...(saved ? { signed_in_at: 1790000000 } : {}) }
+    const wire = await open(page, {
+      runs: [runRow({ match_problem: problem })],
+      detail: { match_problem: problem },
+      match: () => new Promise(() => {}),
+    })
+    const asked = () => wire.filter((one) => one.path.endsWith('/match') && one.method === 'POST')
+    const pill = page.locator('.run-row').first()
+    await openRun(page)
+    if (!saved) {
+      await expect(pill, 'the row does not say the sign-in that stopped it').toContainText('Sign in again')
+      await expect(page.locator('.run-match-problem'), 'the panel does not say the problem').toBeVisible()
+      expect(asked(), 'a problem that stands was asked again').toHaveLength(0)
+      return
+    }
+    await expect.poll(() => asked().length, { message: 'the match is not asked again after the later save' }).toBe(1)
+    expect(asked()[0]?.body, 'the ask does not say it is asked over the recorded problem').toMatchObject({ retry: true })
+    await expect(pill, 'the row still says to sign in again').not.toContainText(/sign in again/i)
+    await expect(page.locator('.run-match-problem'), 'the panel still says the old refusal').toHaveCount(0)
+  })
+}
+
 /* THE SET LIST. `GET /tcg/sets` (`do_tcg_sets`) answers 200 with an empty list and the fetch's own code as `reason`. */
 async function openSetList(page: Page, answer: () => Promise<unknown>): Promise<Locator> {
   await open(page)
