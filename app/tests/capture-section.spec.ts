@@ -2199,9 +2199,9 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
   await expect(sectionRow(page)).toContainText('Section 1 of 2')
   await pickBox(page, 5)
   await expect(page.locator('.capture-box-val')).toContainText('Sub-box test')
-  // Another device took box 6's first divider out.
-  six.sections_detail = [{ section: 1, start: 1, end: null, count: 5, name: null, div: '4' }]
-  six.layout_token = 'six3'
+  // Box 6 was spaced anew elsewhere: its stored pick names a layout the box no longer has. The second pick of
+  // box 6 reads that from the row already held, so no box read has to answer first.
+  await storePick(page, { bid: 16, token: 'six0' })
   let release: () => void = () => undefined
   const gate = new Promise<void>((resolve) => (release = resolve))
   await page.route(/\/capture$/, async (route) => {
@@ -2345,19 +2345,20 @@ test('Background Match: a press whose answer is lost says so and shows what the 
 const PICKS_KEY = 'banchi.capture.sections'
 const HALF_AN_HOUR_AND_MORE = 31 * 60_000
 
-/** Rewrites box 5's stored pick under the live screen: `ageMs` puts its clock back, as a pause would, and
- *  `token` names another layout, as a re-space elsewhere would. With no entry it writes one, as a second tab. */
-async function storePick(page: Page, patch: { ageMs?: number; token?: string; div?: string }): Promise<void> {
+/** Rewrites a stored pick under the live screen, box 5's unless `bid` names another: `ageMs` puts its clock
+ *  back, as a pause would, and `token` names another layout, as a re-space elsewhere would. With no entry it
+ *  writes one, as a second tab. */
+async function storePick(page: Page, patch: { ageMs?: number; token?: string; div?: string; bid?: number }): Promise<void> {
   await page.evaluate(
-    ({ key, ageMs, token, div }) => {
+    ({ key, entry, ageMs, token, div }) => {
       // eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST.
       const all = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, { div: string; at: number; token: string }>
-      const held = all['bid:15'] ?? { div: '6', at: 0, token: 'tok1' }
-      all['bid:15'] = { div: div ?? held.div, at: Date.now() - ageMs, token: token ?? held.token }
+      const held = all[entry] ?? { div: '6', at: 0, token: 'tok1' }
+      all[entry] = { div: div ?? held.div, at: Date.now() - ageMs, token: token ?? held.token }
       // eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST.
       localStorage.setItem(key, JSON.stringify(all))
     },
-    { key: PICKS_KEY, ageMs: patch.ageMs ?? 0, token: patch.token, div: patch.div },
+    { key: PICKS_KEY, entry: `bid:${patch.bid ?? BOX.bid}`, ageMs: patch.ageMs ?? 0, token: patch.token, div: patch.div },
   )
 }
 
@@ -4742,7 +4743,7 @@ test('a capture with no camera frame shows the camera\'s own instruction', async
    for the console, and the halt says its own sentence. */
 const RAW = 'rotation must be a quarter turn in degrees, not 45.'
 
-for (const from of ['the encode worker', 'the browser'] as const) {
+for (const from of ['the encode worker', 'the browser', 'a missing canvas'] as const) {
   test(`a capture that ${from} fails shows a sentence for the person, and logs the raw text`, async ({ page }) => {
     const logged: string[] = []
     page.on('console', (message) => logged.push(message.text()))
@@ -4753,6 +4754,12 @@ for (const from of ['the encode worker', 'the browser'] as const) {
       ({ from, raw }) => {
         if (from === 'the browser') {
           window.createImageBitmap = () => Promise.reject(new DOMException(raw, 'InvalidStateError'))
+          return
+        }
+        if (from === 'a missing canvas') {
+          /* No OffscreenCanvas, so the page encodes it, on a canvas that gives no context. */
+          Object.defineProperty(window, 'OffscreenCanvas', { configurable: true, value: undefined })
+          HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext
           return
         }
         /* The answer `encode-worker.ts` posts when its own code threw. */
@@ -4771,11 +4778,18 @@ for (const from of ['the encode worker', 'the browser'] as const) {
 
     const halt = page.locator('.capture-halt')
     await expect(halt).toContainText(
-      from === 'the browser'
-        ? 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.'
-        : 'The frame could not be encoded. Reload the page, then capture again.',
+      {
+        'the browser': 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.',
+        'the encode worker': 'The frame could not be encoded. Reload the page, then capture again.',
+        'a missing canvas': 'This browser gave no canvas to capture into.',
+      }[from],
     )
     await expect(halt).not.toContainText(RAW)
-    expect(logged.join('\n')).toContain(RAW)
+    if (from !== 'a missing canvas') expect(logged.join('\n')).toContain(RAW)
+    // A frame that came and could not be made into a photo is never headed as a camera that sent none.
+    if (from !== 'the browser') {
+      await expect(halt.locator('.capture-halt-title')).toContainText('Captures stopped')
+      await expect(halt.locator('.capture-halt-title'), 'the heading blames the camera').not.toContainText('no frame came')
+    }
   })
 }

@@ -2564,6 +2564,15 @@ for (const size of [
       expect.soft(await covered(page, choices.map((at, i): Control => [`choice ${i + 1}`, at])), 'one toast covers these choices').toEqual([])
       await dialog.getByRole('button', { name: /Given away/ }).click({ trial: true, timeout: 3000 })
     }
+    /* The last line says what cannot be undone. Where a standing refusal is over it, a scroll must free it. */
+    await dismissToasts(page)
+    const whole = await placesOf([['the dialog', dialog]])
+    await raiseRefusal(page)
+    expect
+      .soft(await canBeScrolledClear(dialog.locator('.bn-overlay-body'), dialog.locator('.review-close-foot')), 'no scroll of the body gets the line about deleting a capture out from under a toast')
+      .toBe(true)
+    expect.soft(await placesOf([['the dialog', dialog]]), 'a standing toast moved or resized the dialog').toEqual(whole)
+    await dismissToasts(page)
     await everyStackHidesNothingItNeedNot(page, dialog)
     /* At this width the window has room beside the dialog, so three toasts cover none of it. */
     if (size.width === 1180) {
@@ -2631,6 +2640,46 @@ test('a press that starts a run says so in the Identify dialog, and raises no to
   await afterPaint(page)
   const said = await page.locator('.bn-toasts .bn-toast').allTextContents()
   expect(said.filter((text) => /started/i.test(text)), 'a toast repeats what the dialog already says').toEqual([])
+})
+
+/* A refused check draws a notice, and the next press takes it off, so the dialog shrinks under the pointer. The second
+ * press of a double press then lands outside it, on the scrim. */
+test('a double press on Check cost while a refusal shows leaves the Identify dialog open', async ({ page }) => {
+  await page.clock.install()
+  const composer = await openIdentify(page, { width: 1440, height: 900 })
+  await paidReading(composer)
+  let asked = 0
+  await page.route(/\/pipeline\/preflight$/, async (route) => {
+    asked += 1
+    /* The later check gets no answer while the case runs. */
+    if (asked > 1) return
+    await route.fulfill({
+      status: 409,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'claim_unreadable', message: 'A claim on these cards could not be read. Nothing was started.' } }),
+    })
+  })
+  const check = composer.locator('.runs-composer-foot').getByRole('button', { name: /^Check cost/ })
+  await check.click()
+  const refusal = composer.locator('.runs-composer-body .bn-notice', { hasText: 'A claim on these cards' })
+  await expect(refusal).toBeVisible()
+  await expect(check).toBeEnabled()
+  await settleAnimations(page)
+  const at = (await check.boundingBox())!
+  const x = at.x + at.width / 2
+  const y = at.y + at.height - 3
+  await page.mouse.click(x, y)
+  await expect(refusal, 'the press did not take the refusal off, so the dialog does not shrink').toHaveCount(0)
+  const shrunk = (await composer.boundingBox())!
+  expect(y, 'the dialog did not shrink away from the pointer, so nothing is tested').toBeGreaterThan(shrunk.y + shrunk.height)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+  await afterPaint(page)
+  await expect(composer, 'the second press of a double press closed the dialog').toHaveCount(1)
+  /* A press of its own on the scrim still closes it. */
+  await page.clock.fastForward(5_000)
+  await page.mouse.click(x, y)
+  await expect(composer, 'a single press outside the dialog no longer closes it').toHaveCount(0)
 })
 
 test('a start that answers after the Identify dialog closed raises the “started” toast', async ({ page }) => {
@@ -2852,7 +2901,7 @@ test('the press sends only the paid-look keys, never the unread ones', async ({ 
   const spends = await spendRoute(page, { cards: 2 })
   await open(page)
   await expect(press(page)).toContainText(/Read the 2 left/i)
-  await expect(page.locator('.review-band-health'), 'no run holds a card, so the line claims none').not.toContainText(/being read now|held by a stopped run/)
+  await expect(page.locator('.review-band-health'), 'no run holds a card, so the line claims none').not.toContainText(/being read now|locked by a stopped run/)
   await press(page).click()
   await expect.poll(() => spends.length).toBe(1)
   expect(spends[0]?.body.keys, 'only the cards the sweep named as waiting for a paid look').toEqual(['9/4', '9/5'])
@@ -2890,8 +2939,8 @@ test('while a run holds every waiting card, the band offers no press that sends 
   await expect(page.locator('.review-band-health'), 'the line says why there is no press').toContainText('3 being read now')
 })
 
-/* A STOPPED RUN'S CARDS ARE NOT "BEING READ". The sweep names them (`stuck_keys`): the line says they are held, and is the
- * way to the release. The band reads again at the release itself, well inside its 20 s idle poll. */
+/* A STOPPED RUN'S CARDS ARE NOT "BEING READ". The sweep names them (`stuck_keys`): the line says they are locked, and is the
+ * way to the unlock. The band reads again at the release itself, well inside its 20 s idle poll. */
 test('a stopped run’s held cards lead to the release, and the press comes back', async ({ page }) => {
   await waiting(page, 5)
   await runsReads(page, PAST, keysOf(5))
@@ -2910,14 +2959,14 @@ test('a stopped run’s held cards lead to the release, and the press comes back
   const health = page.locator('.review-band-health')
   await expect(health, 'only the cards of a live run are being read').toContainText('2 being read now')
   await expect(press(page)).toContainText(/Read the 2 left/i)
-  await health.getByRole('button', { name: '1 held by a stopped run' }).click()
+  await health.getByRole('button', { name: '1 locked by a stopped run' }).click()
   const panel = page.locator('.claims')
-  await expect(panel, 'the held line opens the sheet where the release is').toBeVisible()
-  await panel.getByRole('button', { name: /^Release 1 card/ }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: /^Release/ }).click()
+  await expect(panel, 'the locked line opens the sheet where the unlock is').toBeVisible()
+  await panel.getByRole('button', { name: /^Unlock 1 Card/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Unlock/ }).click()
 
   await expect(press(page), 'the released card is offered without waiting for the idle poll').toContainText(/Read the 3 left/i, { timeout: 5000 })
-  await expect(health).not.toContainText('held by a stopped run')
+  await expect(health).not.toContainText('locked by a stopped run')
 })
 
 /* THE HEALTH LINE IS ONE LIST IN READING ORDER, joined by one comma. A press stands right behind its own words, so
@@ -2927,13 +2976,13 @@ for (const line of [
     name: 'a stopped reader, a run’s cards, a stopped run’s hold and cards set aside',
     held: ['9/1', '9/2', '9/3'],
     over: { on: true, fault: 'it was busy for too long', aside: 2 },
-    says: 'Stopped, trying again, Why It Stopped, 2 being read now, 1 held by a stopped run, 2 Set Aside',
+    says: 'Stopped, trying again, Why It Stopped, 2 being read now, 1 locked by a stopped run, 2 Set Aside',
   },
   {
     name: 'no health words, a stopped run’s hold and cards set aside',
     held: ['9/3'],
     over: { aside: 2 },
-    says: '1 held by a stopped run, 2 Set Aside',
+    says: '1 locked by a stopped run, 2 Set Aside',
   },
 ]) {
   test(`the health line reads in order with ${line.name}`, async ({ page }) => {

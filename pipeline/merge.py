@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Dict, List, Mapping, Optional, Sequence, Set
 
-from pipeline import decisions as decisions_mod, join, tcgcsv
+from pipeline import decisions as decisions_mod, join, pricing, tcgcsv
 
 
 @dataclass
@@ -244,7 +244,13 @@ class Disagreement(Exception):
     exists. What can still differ is a per-run POLICY OVERRIDE — a lot of commons wanting a
     different `sub_threshold` from a lot of hits, which is D180's argument and survives it — and
     one file needs one answer to that.
+
+    `setting` is the policy key that differs, so the caller can say it in the owner's words.
     """
+
+    def __init__(self, message: str, setting: str):
+        super().__init__(message)
+        self.setting = setting
 
 
 @dataclass
@@ -282,7 +288,8 @@ def _agree_policy(policies: Mapping[str, Mapping[str, object]]) -> None:
     """
     if len(policies) < 2:
         return
-    for label in ("rule", "basis", "sub_threshold", "threshold"):
+    # THE FLOOR BEFORE THE CHEAP-CARD PRICE: a run's own floor writes both, and the floor is what the owner set.
+    for label in ("rule", "basis", "threshold", "sub_threshold"):
         seen: "OrderedDict[str, List[str]]" = OrderedDict()
         for name, policy in policies.items():
             seen.setdefault(_token(policy.get(label)), []).append(name)
@@ -293,7 +300,7 @@ def _agree_policy(policies: Mapping[str, Mapping[str, object]]) -> None:
             ]
             for value, names in seen.items():
                 lines.append(f"  - {value}: {', '.join(names)}")
-            raise Disagreement("\n".join(lines))
+            raise Disagreement("\n".join(lines), label)
 
 
 def _token(value: object) -> str:
@@ -311,9 +318,9 @@ def _token(value: object) -> str:
     return str(value)
 
 
-#: Why a send left a card out: no market price, and nobody has priced it yet (D277 Q3). It
+#: Why a send left a card out: no price to make one from, and nobody has typed one (D277 Q3). It
 #: stays on the worklist, owed; `emit` names it on its own line.
-NO_PRICE_YET = "no market price, and no price typed yet"
+NO_PRICE_YET = "no price for your rule to start from, and none typed yet"
 
 #: What a send says when every card it could carry is waiting for a price (the delta review,
 #: R3-3). One sentence for the single-run path and the merged one, which both exit 1 on it,
@@ -443,14 +450,16 @@ def plan(
     for sku, legs in legs_by_sku.items():
         match = merged[sku]
         if sku not in priced:
-            # WITHHELD, or answered `unlisted` — `prices_for` leaves both out of the mapping
-            # and a row is not written for either. Named rather than dropped: `CLAUDE.md`
+            # WITHHELD, answered `unlisted`, or with no price — `prices_for` leaves each out of
+            # the mapping and a row is not written for it. Named rather than dropped: `CLAUDE.md`
             # forbids losing a card without saying so.
-            out.dropped[sku] = (
-                NO_PRICE_YET
-                if sku in unanswered and not match.has_market_data
-                else HELD_BACK
+            owed = (
+                sku not in set(choice.withheld())
+                and choice.no_market_data.get(sku) != pricing.UNLISTED
+                and (sku in unanswered or match.has_market_data)
+                and match.needs_price
             )
+            out.dropped[sku] = NO_PRICE_YET if owed else HELD_BACK
             continue
         out.skus.append(
             MergedSku(

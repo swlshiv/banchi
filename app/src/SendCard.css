@@ -111,7 +111,7 @@
   font-variant-numeric: tabular-nums;
 }
 /* On a warn notice's ground the quieter ink is under the contrast floor in dark. */
-.send-unfiled .send-figure {
+.send-unfiled :is(.send-figure, .send-more) {
   color: var(--bn-ink-2);
 }
 
@@ -119,9 +119,10 @@
   color: var(--bn-ink-3);
 }
 
-/* ON A RECEIPT'S TINT the muted ink falls under 4.5:1 in dark, so both take the notice's own color.
+/* ON A NOTICE'S TINT the muted ink falls under 4.5:1 in dark, so a list drawn on the tint takes the notice's own color.
    The owed line's rows are in a list that floats on the surface, where the muted ink reads. */
-.send-standing:not(.send-owed) :is(.send-figure, .send-more) {
+.send-standing:not(.send-owed) :is(.send-figure, .send-more),
+:is(.send-prices-left, .send-trimmed) :is(.send-figure, .send-more) {
   color: inherit;
 }
 
@@ -402,9 +403,12 @@
 .send-suggestions .send-names .send-more:first-child { padding-top: 0; }
 /* The fold's press is a thumb's 40px at every pointer. The line's own padding gives back the 6px the press adds, so the line
    stands as high as the receipt above it. */
-.send-suggestions .bn-notice-action .bn-btn { --btn-h: max(40px, var(--bn-control-h)); }
-.send-suggestions.bn-notice-compact:has(.bn-notice-action) { padding-block: var(--bn-1-5); }
-.send-suggestions.send-moves .send-names { left: auto; width: min(32rem, 100%); }
+.send-suggestions .bn-notice-action .bn-btn,
+.send-not-sent .bn-notice-action .bn-btn { --btn-h: max(40px, var(--bn-control-h)); }
+.send-suggestions.bn-notice-compact:has(.bn-notice-action),
+.send-not-sent.bn-notice-compact:has(.bn-notice-action) { padding-block: var(--bn-1-5); }
+.send-suggestions.send-moves .send-names,
+.send-not-sent.send-moves .send-names { left: auto; width: min(32rem, 100%); }
 /* The price reads in its own right-hand column, so thirty rows scan down one edge. */
 .send-suggestions .send-figure { text-align: end; }
 /* Where the kit moves a compact notice's press to a second row (narrow or coarse), this line keeps it beside the sentence: a

@@ -90,6 +90,8 @@ PHOTOS_RELOCATED = "photos_relocated"
 MATCH_SWEEP = "match_sweep"
 # The `meta` key holding `Ledger.synced_at`, when the last complete order sync ended.
 ORDERS_SYNCED_AT = "orders_synced_at"
+# The `meta` key holding `Ledger.sync_unread`, the held orders that sync could not read.
+ORDERS_SYNC_UNREAD = "orders_sync_unread"
 # The `meta` key holding when the live export of the last `reconcile --live --write` was taken. A check that
 # changes no figure moves no listing's `live_as_of`, so the listings alone cannot date it.
 LIVE_CHECKED_AT = "live_checked_at"
@@ -196,6 +198,10 @@ LEGACY_FILES = (
     LEGACY_ORDERS,
     LEGACY_HISTORY,
 )
+
+# Table -> fields a `select` also reads out of `payload`, in the same statement, so a caller that
+# needs them for every row builds no object. They are not columns: none can filter a query.
+PAYLOAD_FIELDS: Dict[str, Tuple[str, ...]] = {"cards": ("read_name", "bound_by")}
 
 # Table -> indexed columns. The `payload` column and the key are implied. Column VALUES come
 # from each dataclass module's `TableSpec.columns`; this is only the DDL's word for them.
@@ -1719,6 +1725,21 @@ def orders_synced_at(conn: sqlite3.Connection) -> Optional[str]:
     return str(row[0]) if row and row[0] else None
 
 
+def orders_sync_unread(conn: sqlite3.Connection) -> List[str]:
+    """The keys of the held orders the last complete order sync could not read."""
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (ORDERS_SYNC_UNREAD,)).fetchone()
+    return [str(key) for key in json.loads(row[0])] if row and row[0] else []
+
+
+def set_orders_sync_unread(conn: sqlite3.Connection, keys: Optional[Sequence[str]]) -> None:
+    """Record them, empty included. None writes nothing."""
+    if keys is None:
+        return
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (ORDERS_SYNC_UNREAD, json.dumps(list(keys)))
+    )
+
+
 def set_orders_synced_at(conn: sqlite3.Connection, value: Optional[str]) -> None:
     """Record it. None, or the figure the file already holds, writes nothing."""
     if value is None or value == orders_synced_at(conn):
@@ -1956,6 +1977,7 @@ class SqliteSource:
         self.conn = conn
         self.table = table
         self.columns = tuple(columns)
+        self.payload_fields = PAYLOAD_FIELDS.get(table, ())
         # A composite-keyed table (`queues`) is one `Rows` per fixed value: every query
         # carries `queue = ?` and every write stores it.
         self.fixed = dict(fixed or {})
@@ -2005,10 +2027,16 @@ class SqliteSource:
 
     def select(self, columns: Sequence[str], equals: Dict[str, Any]) -> Iterable[Tuple[str, tuple]]:
         for name in columns:
-            if name not in self.columns:
+            if name not in self.columns and name not in self.payload_fields:
                 raise KeyError(f"{self.table} has no indexed column {name!r}")
         where, params = self._where(equals)
-        wanted = ", ".join(columns)
+        # A row whose payload is not JSON reads as having none of these, never as a failed query.
+        wanted = ", ".join(
+            f"CASE WHEN json_valid(payload) THEN json_extract(payload, '$.{name}') END"
+            if name in self.payload_fields
+            else name
+            for name in columns
+        )
         rows = self.conn.execute(
             f"SELECT key, {wanted} FROM {self.table}{where} ORDER BY key", params
         ).fetchall()

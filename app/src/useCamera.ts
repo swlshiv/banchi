@@ -227,6 +227,9 @@ export type Camera = {
  *  encode worker's own words, which belong in the console. */
 export class CameraRefusal extends Error {}
 
+/** A frame that came and could not be made into a photo: the canvas or the encoder failed, not the camera. */
+export class EncodeRefusal extends CameraRefusal {}
+
 const ENCODE_FAILED_MESSAGE = 'The frame could not be encoded. Reload the page, then capture again.'
 
 function videoConstraints(deviceId: string): MediaStreamConstraints {
@@ -843,7 +846,7 @@ export function useCamera(): Camera {
       if (canvas.width !== outWidth) canvas.width = outWidth
       if (canvas.height !== outHeight) canvas.height = outHeight
       const context = canvas.getContext('2d')
-      if (context === null) throw new CameraRefusal('This browser gave no canvas to capture into.')
+      if (context === null) throw new EncodeRefusal('This browser gave no canvas to capture into.')
       context.setTransform(1, 0, 0, 1, 0, 0)
       context.translate(outWidth / 2, outHeight / 2)
       context.rotate((turn * Math.PI) / 180)
@@ -872,7 +875,7 @@ export function useCamera(): Camera {
             return
           }
           console.error('The encode worker refused the frame.', event.data.message)
-          reject(new CameraRefusal(ENCODE_FAILED_MESSAGE))
+          reject(new EncodeRefusal(ENCODE_FAILED_MESSAGE))
         }
         // A worker that failed is dropped: it answers no later job.
         worker.onerror = () => {
@@ -896,7 +899,7 @@ export function useCamera(): Camera {
         )
         blob = await answered
         if (blob === null) {
-          if (spare === null) throw new CameraRefusal(ENCODE_FAILED_MESSAGE)
+          if (spare === null) throw new EncodeRefusal(ENCODE_FAILED_MESSAGE)
           blob = await encodeOnPage(spare)
         }
       } finally {
@@ -905,7 +908,7 @@ export function useCamera(): Camera {
     } else {
       blob = await encodeOnPage(video)
     }
-    if (blob === null) throw new CameraRefusal(ENCODE_FAILED_MESSAGE)
+    if (blob === null) throw new EncodeRefusal(ENCODE_FAILED_MESSAGE)
 
     return await blobToBase64(blob)
   }, [])
