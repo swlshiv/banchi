@@ -772,7 +772,8 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
           updated_at: at,
           created_at: at,
           joined: true,
-          counts: { cards_in: 12, skus: 9, queued_main: 0, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
+          phase: 'emit',
+          counts: { cards_in: 12, skus: 9, queued_main: 3, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
           scope: { box: 9, whole_box: true, cards: null },
         }),
         /* A run over no single box, whose cards stand in two boxes now. */
@@ -788,6 +789,7 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
   ).toHaveText('2 boxes')
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the run row').toBeVisible()
+  await expect(row.locator('.bn-pill'), 'the pill says what the last match did, as a closed row of Past Runs does').toHaveText('3 sent to Review')
   const text = await row.innerText()
   /* The browser runs in America/Chicago (playwright.config.ts), so 14:05 UTC on Sep 18 reads 9:05 AM on Sep 18.
      The expected words are literal: a formatter in this process would follow the machine's zone, not the page's. */
