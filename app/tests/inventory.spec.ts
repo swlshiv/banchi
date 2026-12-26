@@ -4956,7 +4956,7 @@ for (const sections of [2, 1] as const) test(sections === 2
      say so: it is the one operation in the product that renumbers. */
   const toast = page.locator('.bn-toast', { hasText: 'is deleted' })
   if (sections === 1) {
-    await expect(toast, 'a box of one section does not count the renumbered cards').toContainText('2 cards after it take the number before.')
+    await expect(toast, 'a box of one section does not count the renumbered cards').toContainText('2 cards behind it take the number before.')
     return
   }
   await expect(toast, 'the toast does not say that other sections keep their numbers').toContainText('Other sections keep their card numbers.')

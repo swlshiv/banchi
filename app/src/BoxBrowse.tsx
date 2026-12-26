@@ -3635,8 +3635,8 @@ function CardOps({
           result.shifted === 0
             ? 'It was the last card in its box, so no number changed.'
             : oneSection
-              ? `${result.shifted} ${result.shifted === 1 ? 'card after it takes' : 'cards after it take'} the number before.`
-              : 'Any card after it in its section takes the number before. Other sections keep their card numbers.',
+              ? `${result.shifted} ${result.shifted === 1 ? 'card behind it takes' : 'cards behind it take'} the number before.`
+              : 'Any card behind it in its section takes the number before. Other sections keep their card numbers.',
         ttlMs: 12000,
       })
       setOpen(null)
@@ -3914,7 +3914,7 @@ function CardOps({
               Every card behind it in its section moves down one place. Other sections keep their card numbers.{' '}
               <strong>No undo.</strong>
             </p>
-            <p className="bn-muted">Refused if a card after it was sold, retired or moved.</p>
+            <p className="bn-muted">Refused if a card behind it was sold, retired or moved.</p>
             {trouble === null ? null : <Notice tone={failureTone(trouble)} title={trouble.message} code={trouble.code} />}
             {blockingMove === null ? null : (
               /* words="word-only-control" (rule 5): the refusal above names this press by its words. */

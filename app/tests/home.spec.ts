@@ -1510,6 +1510,49 @@ test('Home’s sold figure does not drop the sales of a deleted box without sayi
   const figure = page.locator('.home-foot-sold')
   await expect(figure).toContainText('sold')
   await expect(figure.locator('xpath=..'), 'the total leaves out the deleted box’s 2 sales and does not say so').toContainText(
-    new RegExp(`\\b${standing + 2} sold\\b|sold (from|in) (these|the standing|your current) boxes`, 'i'),
+    new RegExp(`\\b${standing + 2} sold\\b|[\\d,]+ box(es)?: [\\d,]+ on hand, ${standing.toLocaleString('en-US')} sold\\b`, 'i'),
   )
 })
+
+/* THE SUM IS ONE LINE AT 1440 in a store of nine thousand cards, and its Sales link never breaks over two lines. */
+for (const width of [1440, 820]) {
+  test(`Home’s sum keeps its Sales link whole in a store of nine thousand cards, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    await page.route(/\/status$/, (route) => json(route, { ...statusWith(0), cards: 8986, states: { identified: 7187, sold: 1771, retired: 28 } }))
+    await page.route(/\/boxes$/, (route) =>
+      json(route, {
+        boxes: Array.from({ length: 11 }, (_, at) => ({
+          box: at + 1, bid: at + 1, name: `WB${at + 1}`, sections: [], state: 'open', capacity: null, fill: 700, next_index: 900,
+          cards: 800, on_hand: 650, sold: at === 0 ? 1771 : 0, retired: 0, moved: 0, listed: 0, sections_detail: [],
+        })),
+      }),
+    )
+    /* Twenty sittings, a day apart, from August 23: the longest words the sum takes in his store. */
+    await page.route(/\/inventory\/history$/, (route) =>
+      json(route, {
+        cards: Object.fromEntries(
+          Array.from({ length: 40 }, (_, n) => [
+            `1/${n + 1}`,
+            { box: 1, state: 'identified', captured_at: new Date(Date.UTC(2026, 7, 23 + Math.floor(n / 2), 18, n % 2)).toISOString() },
+          ]),
+        ),
+      }),
+    )
+    await page.goto('/#/')
+    const sum = page.locator('.home-foot-sum')
+    const link = sum.locator('.home-foot-sold')
+    await expect(link).toContainText('1,771 sold')
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    const lines = (part: Locator) => part.evaluate((el) => new Set([...el.getClientRects()].map((r) => Math.round(r.top))).size)
+    expect(await lines(link), 'the link breaks over two lines').toBe(1)
+    if (width === 1440) {
+      const [high, line] = await sum.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return [range.getBoundingClientRect().height, parseFloat(getComputedStyle(el).lineHeight)]
+      })
+      expect(high, 'the sum takes more than one line').toBeLessThan(1.5 * line!)
+    }
+    await expect(sum).toHaveText(/^8,986 photographed over 20 sittings since August 23\s*11 boxes: 7,187 on hand, 1,771 sold$/)
+  })
+}
