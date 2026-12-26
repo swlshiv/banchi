@@ -4,6 +4,7 @@ import { HEAD_CENTER_PX, headOffsets, refsBesideItem, valueMeasures, VALUE_CENTE
 import { test, expect, type Page } from '@playwright/test'
 import { sealEveryTest, stubSignIn, undoSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
 import { settleMotion } from './motionSettled'
+import { settleFonts } from './fontsReady'
 import { stubHistoryCard } from './routeFixtures'
 import { readAfterWrite, recordSent } from './wireOrder'
 
@@ -778,16 +779,40 @@ test('a send the live read refuses says nothing changed, and offers Try again', 
 })
 
 /* `server/send_routes.py` `_fetch_live` keeps the dead sign-in's own code on a mark-down send too. */
-test('a mark-down send an expired sign-in stopped offers the sign-in press, and sends again after the save', async ({ page }) => {
-  await open(page, { send: () => ({ status: 502, code: 'tcg_session_expired' }) })
-  const saves = await stubSignIn(page)
-  const sent = recordSent(page)
-  await pressOnePrice(page)
-  const posts = () => sent.filter((call) => call.method === 'POST' && call.path === SEND_PATH).length
-  await expect.poll(posts, { message: 'control: the send reached the server' }).toBe(1)
-  await expect(page.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the expired send offers the sign-in press').toBeVisible()
-  await signInThenTriedAgain(page.locator('body'), saves, posts, /try again/i)
-})
+for (const [what, code] of [
+  ['an expired sign-in', 'tcg_session_expired'],
+  ['no saved sign-in', 'tcg_cookie_missing'],
+] as const) {
+  test(`a mark-down send ${what} stopped offers the sign-in press, and sends again after the save`, async ({ page }) => {
+    await setViewport(page, { width: 820, height: 1180 })
+    let release = () => {}
+    const held = new Promise<void>((done) => (release = done))
+    let first = true
+    await open(page, {
+      send: () => ({ status: 502, code }),
+      sendWait: () => {
+        if (!first) return Promise.resolve()
+        first = false
+        return held
+      },
+    })
+    const saves = await stubSignIn(page)
+    const sent = recordSent(page)
+    const press = sendCard(page).locator('.send-press')
+    await pressOnePrice(page)
+    const posts = () => sent.filter((call) => call.method === 'POST' && call.path === SEND_PATH).length
+    await expect.poll(posts, { message: 'control: the send reached the server' }).toBe(1)
+    await settleFonts(page)
+    /* Where the press stands in the document, so a scroll cannot answer for a move. */
+    const top = () => press.evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY))
+    const before = await top()
+    release()
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }).first(), 'the stopped send offers the sign-in press').toBeVisible()
+    await settleMotion(page)
+    expect(await top(), 'the send press moved when the failure arrived').toBe(before)
+    await signInThenTriedAgain(page.locator('body'), saves, posts, /try again/i)
+  })
+}
 
 /* THE SEND CARD'S PRESS IS NOT THE ONE THE READ DREW: a save there answers both refusals on the read, and a later one is said again.
    Undo of that save says both again. */

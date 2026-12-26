@@ -2,6 +2,7 @@
 // Governs: D63, D91, D121, D218
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { sealEveryTest, SIGN_IN_PRESS } from './shell'
+import { settleFonts } from './fontsReady'
 import { pick, runRow } from './routeFixtures'
 import { setViewport } from './phoneSwitch'
 
@@ -1438,5 +1439,34 @@ for (const [what, stopped] of HOME_CHECKS) {
     /* The way to the press: the line itself leads to Pricing, or the press is on Home. */
     const way = page.locator('.home-standing a[href="#/pricing"]').or(page.locator('main.home').getByRole('button', { name: SIGN_IN_PRESS }))
     await expect(way.first(), 'and there is a way to fix it').toBeVisible()
+    /* The line is clamped to the lines its frame holds, so words past them are lost on screen. */
+    const say = standing.locator('.home-standing-say')
+    for (const width of [1440, 820]) {
+      await setViewport(page, { width, height: 1000 })
+      await settleFonts(page)
+      await expect
+        .poll(() => say.evaluate((el) => el.scrollHeight - el.clientHeight), { message: `at ${width} wide the sign-in line is cut` })
+        .toBeLessThanOrEqual(1)
+    }
+  })
+}
+
+/* A HIGHER-RANKED LINE leads elsewhere, so the sign-in named behind it carries its own way to Pricing. */
+for (const [what, stopped] of HOME_CHECKS) {
+  if (stopped === null) continue
+  test(`a live check ${what}, behind a higher line, leads to Pricing`, async ({ page }) => {
+    await page.route(/\/orders$/, (route) => json(route, emptyOrders))
+    await page.route(/\/status$/, (route) => json(route, statusWith(3)))
+    await page.route(/\/pipeline\/sends$/, (route) =>
+      json(route, { sends: [], unconfirmed: { copies: 0, stamps: [] }, due: true, check_at: null, now: '2026-09-24T12:00:00+00:00' }),
+    )
+    await page.route(/\/pipeline\/live-check$/, (route) =>
+      route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: { code: stopped.code, message: 'Nothing was checked.' } }) }),
+    )
+    await page.goto('/#/')
+    const standing = page.locator('.home-standing')
+    await expect(standing.locator('.home-standing-say'), 'control: a higher line leads').toContainText('waiting in Review')
+    await expect(standing, 'control: the sign-in is named behind it').toContainText(stopped.says)
+    await expect(standing.locator('.home-standing-behind a[href="#/pricing"]'), 'and it is a link to Pricing').toContainText(stopped.says)
   })
 }
