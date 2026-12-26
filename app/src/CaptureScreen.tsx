@@ -132,6 +132,8 @@ const UNREAD_PICK_NOTE = 'Not changed'
 const RETRY_FIRST = 'Retry saving first.'
 /** The same press under a section stop, where `Retry saving` is off until a section is chosen. */
 const CHOOSE_FIRST = 'Choose a section first.'
+/** The end of a line that counts cards. The press takes the whole line away, so it is its last step. */
+const THEN_SET_ASIDE = ', then press Set aside.'
 /** A frame that failed with no words of its own. Its steps begin with Resume, which a stop over a photo that cannot be
  *  sent does not offer, so that stop leaves this sentence out. */
 const CAMERA_GAVE_NOTHING = 'The camera gave no photo. Resume captures and capture again. If it repeats, reload the page.'
@@ -3386,6 +3388,7 @@ export function CaptureScreen() {
     owedSRef.current = null
     setLanded(null)
     setKept(null)
+    setDoneHeld(null)
     setBox(null)
     // The id goes with the number it belongs to. A cleared box holding an id would be a claim
     // about a drawer nobody has chosen, and the undo below puts both back together.
@@ -4083,9 +4086,9 @@ export function CaptureScreen() {
     if (photoHeld()) return
     if (!mayPhotographRef.current()) return
     if (busyRef.current || (savesOut.current > 0 && !dealingRef.current)) {
-      // A press during an undo or a remove is not about a photo, so it says nothing here.
-      if (halt === null && (grabbingRef.current || savesOut.current > 0))
-        setPressNote({ kind: 'next', text: 'No photo taken: the last one was still saving. Press Capture again.' })
+      // The card is at the lens whatever is still saving: a photo, or an undo.
+      const last = grabbingRef.current || savesOut.current > 0 ? 'one' : 'change'
+      if (halt === null) setPressNote({ kind: 'next', text: `No photo taken: the last ${last} was still saving. Press Capture again.` })
       return
     }
     // A halted run ignores the trigger entirely. Not "queues it": spec 5.5 rejected
@@ -6147,6 +6150,13 @@ export function CaptureScreen() {
   /* A person acts in reading order, and a box change drops an S owed here. So a line's cards of this box are fed
    * before another box is picked, and its words to feed name them alone. */
   const mine = (those: string, here: number, total: number) => (here > 0 ? thoseAgain(those, here, total) : those)
+  /* The cards of an S that has caught up. A reload takes the line and its press away, so no press is named there. */
+  const mineNow = mine(them, cardsHere, missedNow)
+  const mineAgain = mineNow === them ? them : cardsHere === 1 ? 'it' : 'them'
+  const feedCaughtUp =
+    heldWhen === null
+      ? `Feed ${mineNow} again${unfed}${THEN_SET_ASIDE}`
+      : `If you have not fed ${mineNow} again, feed ${mineAgain} ${heldWhen}${way === null ? THEN_SET_ASIDE : '.'}`
   const feedAgain =
     oldCards > 0
       ? sectionBusy
@@ -6160,10 +6170,8 @@ export function CaptureScreen() {
             : landedOlds.length > 0
               ? feedOwnFirst(`Set ${them} aside`, them, missedNow, heldWhen === null ? '' : sentence(heldWhen), cardsHere)
               : caughtUp
-                ? heldWhen === null
-                  ? `Feed ${mine(them, cardsHere, missedNow)} again${unfed}, then press Set aside.`
-                  : `Press Set aside. If you have not fed ${mine(them, cardsHere, missedNow)} again, feed ${mine(them, cardsHere, missedNow)} ${heldWhen}.`
-                : `Set ${them} aside and feed ${mine(them, cardsHere, missedNow)} again${heldEnd}.`
+                ? feedCaughtUp
+                : `Set ${them} aside and feed ${mineNow} again${heldEnd}.`
           : sectionBusy
             ? waitForSection(them)
             : beforeS > 0
@@ -6204,7 +6212,10 @@ export function CaptureScreen() {
       })
       .join('')
     const said = `${sFirst}${pickBoxes}`
-    return apart + (passedIn(spots, box).length > 0 ? `${steps}${said}` : `${said.trimStart()} ${steps}`)
+    if (passedIn(spots, box).length === 0) return `${apart}${said.trimStart()} ${steps}`
+    // The other box's card is named before the press that takes the line away.
+    if (steps.endsWith(THEN_SET_ASIDE)) return `${apart}${steps.slice(0, -THEN_SET_ASIDE.length)}.${said} Then press Set aside.`
+    return `${apart}${steps}${said}`
   }
   /* ONE TOTAL UNDER A BANNER. The banner covers the viewfinder's warning, so it counts those cards with its own,
      gives their order, and the warning is not drawn. */

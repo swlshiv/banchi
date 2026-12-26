@@ -2595,6 +2595,31 @@ for (const save of ['lands', 'fails'] as const) test(`C pressed while a photo is
   expect(wire.captures).toBe(1)
 })
 
+/* An undo holds the camera too, and the card at the lens is not photographed. A remove keeps its dialog over the screen. */
+test('C pressed while the undo of a card is still saving says why it took no photo', async ({ page }) => {
+  const wire = await open(page)
+  await shoot(page, 2)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, async (route) => {
+    if (route.request().method() === 'DELETE') await gate
+    return route.fallback()
+  })
+  const sent = page.waitForRequest((r) => r.method() === 'DELETE' && /\/inventory\/3\/\d+/.test(r.url()))
+  await page.keyboard.press('u')
+  await sent
+  const line = page.getByText('No photo taken: the last change was still saving. Press Capture again.', { exact: true })
+  await page.keyboard.press('c')
+  await expect(line, 'the press was swallowed in silence').toBeVisible()
+  release()
+  await expect(rows(page)).toHaveCount(1)
+  expect(wire.captures, 'the press took a photo once the change was saved').toBe(2)
+  await expect(shutter(page)).toBeEnabled()
+  await page.keyboard.press('c')
+  await expect(rows(page)).toHaveCount(2)
+  await expect(line, 'the line outlives the next photo').toHaveCount(0)
+})
+
 const READ_FAILED = /could ?n[o\u2019']t (be )?(read|load)|not (be )?(read|loaded)|(read|load)[a-z]* failed|did ?n[o\u2019']t (answer|load)/i
 const ASK_AGAIN = /ask again|try again|read again|retry/i
 const serverFailed = { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: 'The server failed.' } }) }

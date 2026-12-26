@@ -195,9 +195,10 @@ A card that passes is recorded, or the screen says why not:
 
 - In motion mode a camera track that ends or mutes raises a halt. It names the last card
   recorded.
-- A press that takes no photo while the last one is still saving, with the camera off or not
-  sending video, or with the section pick gone, says so under the dispenser button. A held
-  photo, a halt and a missing box or game already stand on screen in their own words.
+- A press that takes no photo while the last one or an undo is still saving, with the camera off or
+  not sending video, or with the section pick gone, says so under the dispenser button. A held
+  photo, a halt, a missing box or game and a remove that is saving already stand on screen in their
+  own words.
 - A motion fire that takes no photo leaves a warning on the viewfinder until `Set aside`. A
   fire under a halt is counted on the halt instead, or on that warning where the halt draws no
   banner. While a photo is held, the motion chip says `Paused`, and the notice and the Setup block
