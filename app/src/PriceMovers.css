@@ -40,15 +40,6 @@
 .pricemovers-read-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* BELOW THE WIDE DESK one line cuts a failed trends read before its instruction, so that line has two, held
    for every state it draws: a line that fails moves nothing under it. */
-@media (max-width: 1199px) {
-  .pricemovers-read-trends { min-height: 2.5rem; line-height: 1.25rem; }
-  .pricemovers-read-trends .pricemovers-read-text {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
-  }
-}
 
 .pricemovers-list {
   display: flex;

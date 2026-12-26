@@ -2021,11 +2021,6 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
     kept = {sku: named for sku, named in checked.items() if sku in suggested}
     try:
         book = corpus.Corpus.read()
-    except (OSError, ValueError) as exc:
-        # THE SAVED PRICES ARE NOT THE LIVE READ: the press says of them what `emit` says of the same file.
-        said, detail = cmd_emit.prices_unreadable(exc)
-        raise PipelineRefusal(HTTPStatus.CONFLICT, "not_sendable", said, {"detail": detail}) from None
-    try:
         limit = suggest.check_setting(book.limit, suggest.DEFAULT_LIMIT, "limit")
         fresh = tcgcsv.read_export(live_path)
         prices = sendguard.live_prices(fresh.rows)
