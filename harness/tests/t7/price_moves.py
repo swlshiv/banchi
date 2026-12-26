@@ -1281,7 +1281,8 @@ def check_price_trends_preload(checks: Checks) -> None:
                 if body is not None:
                     # The screen draws a note's message only for a read that is not ok and counts a failed step.
                     checks.ok(
-                        said["ok"] is False and said["failed"] > 0 and "live" in said["message"].lower(),
+                        said["ok"] is False and said["failed"] > 0 and said["message"]
+                        == "Banchi could not read your saved live listings, so their sales history was not read. Try again.",
                         "a live export that cannot be read is named in a note that does not say all is well", str(said),
                     )
                 kept = pipeline_routes.do_pipeline_saved_trends()["skus"]
