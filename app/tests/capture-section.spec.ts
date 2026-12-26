@@ -2172,7 +2172,9 @@ test('S pressed while a card is still being captured writes the divider after th
 })
 
 /* A SAVE ANSWER IS ABOUT ITS OWN BOX. A card of box 5 landing late says nothing about box 6's dropped pick. */
-test('a card of one box landing late leaves the other box\'s dropped-pick warning on screen', async ({ page }) => {
+for (const rate of [4, 8, 16]) for (let n = 0; n < 20; n++) test(`PRB2 ${rate}x ${n}`, async ({ page }) => {
+  const prb: string[] = []
+  page.on('console', (m) => { if (m.text().startsWith('PRB')) prb.push(m.text()) })
   const six = {
     ...sixRow('empty-last'),
     cards: 5,
@@ -2185,6 +2187,8 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
     ] as Span[],
   }
   await open(page, { boxes: [BOX, six] })
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate })
   await pickBox(page, 6)
   await expect(page.locator('.capture-box-val')).toContainText('Second drawer')
   await page.keyboard.press('[')
@@ -2201,8 +2205,22 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
     return route.fallback()
   })
   const posts = capturePosts(page)
+  prb.length = 0
   await page.keyboard.press('c')
-  await expect.poll(() => posts.length).toBe(1)
+  try {
+    await expect.poll(() => posts.length, { timeout: 8000 }).toBe(1)
+  } catch {
+    const state = await page.evaluate(() => {
+      const text = (s: string) => [...document.querySelectorAll(s)].map((e) => (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ')
+      const shutter = document.querySelector('.capture-shutter') as HTMLButtonElement | null
+      return {
+        a: `disabled=${shutter?.disabled} why=${text('#capture-shutter-why')} box=${text('.capture-box-val')}`,
+        b: `refused=${text('.capture-refused')} note=${text('.capture-press-note')} active=${document.activeElement?.tagName}.${document.activeElement?.className}`,
+        c: `dialogs=${text('[role=dialog], [role=alertdialog]').slice(0, 120)} toasts=${text('.bn-toast').slice(0, 80)}`,
+      }
+    })
+    throw new Error(`no photo\nError A ${state.a.slice(0, 200)}\nError B ${state.b.slice(0, 200)}\nError C ${state.c.slice(0, 200)}\nError D ${[...new Set(prb)].join(' | ').slice(0, 205)}`)
+  }
   await pickBox(page, 6)
   const warning = page.locator('.capture-refused').filter({ hasText: 'Your pick is gone.' })
   await expect(warning).toBeVisible()

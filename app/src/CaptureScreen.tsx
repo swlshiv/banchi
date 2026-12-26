@@ -4058,6 +4058,7 @@ export function CaptureScreen() {
     assignedRef.current = null
   }, [nextCaptureCardNumber, nextForBox, box])
   const doCapture = useCallback(async () => {
+    console.log('PRB cap', JSON.stringify({ held: photoHeld(), may: mayPhotographRef.current(), busy: busyRef.current, saves: savesOut.current, halt: halt !== null, stop: sectionStopRef.current, box, game: gameEntry?.key ?? null, ready: camera.ready, s: sectionInFlightRef.current !== null }))
     // While any photo is held unsaved nothing new is captured: Retry saving comes first.
     if (photoHeld()) return
     if (!mayPhotographRef.current()) return
