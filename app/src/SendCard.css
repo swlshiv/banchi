@@ -53,16 +53,22 @@
     .send-act:not(:last-child) .send-unread > .bn-btn { margin-block: 0; }
   }
 }
-/* WHERE THE PAGE IS NARROW the words are set looser, the row holds three of those lines and keeps its own room. */
+/* WHERE THE PAGE IS NARROW the row holds three lines and keeps its own room. A phone sets them looser. */
 @container bn-page (max-width: 899px) {
   .send-act .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-snug) * var(--bn-fs-sm))); }
   .send-act:not(:last-child) .send-unread { margin-block: calc(-1 * var(--bn-1)) 0; }
   .send-unread > * { margin-block: 0; }
   .send-unread > .send-why { line-height: var(--bn-lh-snug); }
 }
-/* The capped moves panel under that row takes a thinner edge, so the first card stays in view. */
+/* ABOVE A PHONE the bar sticks over the list, so there the row holds its three lines tight and takes the gaps around
+   it: a taller bar pushes the first card off a screen 900 high and leaves the price history card (`HistoryFloat`) no
+   room under it in a short window. The longest result must fit those lines, or a timer's result moves the list.
+   The capped moves panel under the row takes a thinner edge, for the same room. */
 @media (min-width: 640px) {
   @container bn-page (max-width: 899px) {
+    .send-act .send-unread,
+    .send-act:not(:last-child) .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-tight) * var(--bn-fs-sm))); margin-block: calc(var(--bn-0-5) - var(--bn-2)); }
+    .send-act .send-unread > .send-why { line-height: var(--bn-lh-tight); }
     .send-live-moves.bn-notice-compact { padding-block: var(--bn-1); }
   }
 }

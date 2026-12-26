@@ -4295,6 +4295,14 @@ span.pricing-thumb { cursor: default; }
   .send-unread > * { margin-block: 0; }
   .send-act .send-unread > .send-why { line-height: var(--bn-lh-snug); }
 }
+/* Above a phone the narrow row holds its three lines tight and takes the gaps around it, so the bar stays short. */
+@media (min-width: 640px) {
+  @container bn-page (max-width: 899px) {
+    .send-act .send-unread,
+    .send-act:not(:last-child) .send-unread { min-height: max(var(--bn-control-h-sm), calc(3 * var(--bn-lh-tight) * var(--bn-fs-sm))); margin-block: calc(var(--bn-0-5) - var(--bn-2)); }
+    .send-act .send-unread > .send-why { line-height: var(--bn-lh-tight); }
+  }
+}
 
 /* The read line: its words and a failed read share one cell, sized by the words alone (D313). */
 .pricing-line-cell { display: grid; align-items: center; min-width: 0; }
@@ -4552,6 +4560,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
   var REFUSED_TWO = [['Gardevoir ex', 'under the ' + money('$0.49') + ' floor'], ['Iono', 'kept off TCGplayer after this read']]
   var LATER_TWO = [['Iono', 'kept off TCGplayer after this read'], ['Roaring Moon ex', 'priced after this read, ' + money('$6.80') + ' kept']]
   var KEPT_TWO = [['Iono', 'priced after this read, ' + money('$6.80') + ' kept'], ['Roaring Moon ex', 'under the ' + money('$0.49') + ' floor']]
+  var FILE_MOVED = [['Iono', 'priced after this read, now goes at ' + money('$12.00')], ['Roaring Moon ex', 'kept off TCGplayer after this read']]
   var MOVED_TWO = [['Iono', 'TCGplayer shows ' + money('$12.00') + ' now, not ' + money('$11.60')], ['Roaring Moon ex', 'TCGplayer shows ' + money('$5.40') + ' now, not ' + money('$6.55')]]
 
   /* ---- the states ----------------------------------------------------------------------------
@@ -4586,6 +4595,13 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       newText: 'Each card with both prices, and one press for the next step.', newTags: ['each card named', 'Read Again'],
       rest: function () { return shell(readBar(two)) },
       now: function () { return shell(readBar({ n: 2, off: true, title: 'Nothing was sent. 2 prices moved at TCGplayer.', fold: MOVED_TWO, action: btn('Read Again', { icon: 'refresh' }), mark: 'new' })) } },
+    { g: '1 Sent and refused', id: 'file-moved', tab: 'Saved prices moved', head: 'Read view: another writer changed the saved prices under the press',
+      why: 'Nothing is sent. The line says which cards the next press carries, and at what price.',
+      todayText: 'No such state.', todayTags: ['nothing to show'],
+      today: function () { return shell(readBar(two)) },
+      newText: 'Only a card the next press leaves behind is said not to go.', newTags: ['nothing sent', 'new price named'],
+      rest: function () { return shell(readBar(two)) },
+      now: function () { return shell(readBar({ n: 2, title: 'The saved prices changed, so nothing was sent. Check them and press again. 1 card goes at a new price. 1 other card will not go.', fold: FILE_MOVED, mark: 'new' })) } },
     { g: '1 Sent and refused', id: 'fewer', tab: 'Took fewer', head: 'Read view: TCGplayer took fewer prices than were sent',
       why: 'TCGplayer answers with a count and its own messages, not with card ids. So the names wait for the later check, as a listing send does.',
       todayText: 'All three are reported live.', todayTags: ['false count'],
@@ -4694,7 +4710,7 @@ body[data-labels='0'] :is(.mk-today, .mk-new) { outline: none; }
       today: function () { return shell(readBar({ n: 0, says: 'Type a price on a listing to change it.' })) },
       newText: 'The sheet stays, and says so.', newTags: ['sheet stays open', 'failure line'],
       rest: function () { return sheet({ percent: '150' }) },
-      now: function () { return sheet({ percent: '150', title: 'The read failed. Your list did not change.', saidText: 'Undercut:150 prices at or below zero', saidCode: 'read_failed' }) } },
+      now: function () { return sheet({ percent: '150', title: 'The new prices were not worked out, and nothing was written.', saidText: 'Undercut:150 prices at or below zero', saidCode: 'read_failed' }) } },
     { g: '4 A failed or empty read', id: 'sheet-file', tab: 'Sheet: wrong file', head: 'Settings sheet: the file is not a live export',
       why: 'A file without the export\u2019s columns is refused. It makes no new read.',
       todayText: 'The sheet closes and an empty read replaces the list.', todayTags: ['empty read'],

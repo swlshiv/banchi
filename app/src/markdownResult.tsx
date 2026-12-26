@@ -62,7 +62,8 @@ export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floo
     case 'unchanged':
       return inRow ? 'already at this price' : 'TCGplayer already shows this price'
     case 'below_floor':
-      return known(floor) ? <>under the {money(floor)} floor</> : 'under the floor'
+      if (!known(floor)) return 'under the floor'
+      return inRow ? <>under {money(floor)} floor</> : <>under the {money(floor)} floor</>
     case 'held':
       return inRow ? 'kept off after this read' : 'kept off TCGplayer after this read'
     case 'priced_after':
@@ -71,7 +72,7 @@ export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floo
     case 'price_cleared':
       return 'its saved price was cleared after this read'
     case 'earlier_lower':
-      return inRow ? 'lower, from an earlier visit' : 'a lower price from an earlier visit'
+      return inRow ? 'an old, lower price' : 'a lower price from an earlier visit'
     case 'live_moved':
       if (!known(row.live)) return 'TCGplayer changed its price'
       return (
@@ -80,7 +81,7 @@ export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floo
         </>
       )
     case 'unreadable':
-      return inRow ? 'saved price is not a price' : 'the saved price is not a price'
+      return inRow ? 'not a price' : 'the saved price is not a price'
     case 'duplicate':
       return 'listed twice'
     default:
@@ -117,15 +118,18 @@ function useCards(total: number) {
   return { id, open, press }
 }
 
-/** The press's result, on the read view's reserved line. A price TCGplayer moved offers the new read, never a resend. */
+/** The press's result, on the read view's reserved line. A price TCGplayer moved offers the new read, never a resend.
+ *  `next` is what the next press carries, so no card it carries is said to stay behind. */
 export function PressResultLine({
   result,
   floor,
+  next,
   busy,
   onReadAgain,
 }: {
   readonly result: PressResult
   readonly floor: string
+  readonly next: readonly { readonly sku: string; readonly price: string }[]
   readonly busy: boolean
   readonly onReadAgain: () => void
 }) {
@@ -148,17 +152,50 @@ export function PressResultLine({
         ? 'The file is written.'
         : 'Nothing was written.'
   const moved = rows.some((row) => row.why === 'live_moved')
-  /* WHERE MOVED PRICES STOPPED THE WHOLE PRESS nothing went without these cards, so none is called left out. */
+  /* WHERE THE WHOLE PRESS STOPPED nothing went without these cards, so none is called left out. */
   const stopped = !sent && result.settled !== true && (result.moved === true || moved)
-  const rest =
-    rows.length === 0 ? null : one !== undefined ? (
+  /* THE PRICE THE NEXT PRESS SENDS FOR A CARD ANOTHER WRITER PRICED UNDER THIS ONE: the saved price it keeps, and only
+     where that press carries it at that figure. */
+  const goesAt = (row: PriceRow): string | undefined => {
+    if (result.moved !== true || row.why !== 'priced_after' || !known(row.kept)) return undefined
+    const price = next.find((edit) => edit.sku === row.sku)?.price
+    return Number(price) === Number(row.kept) ? price : undefined
+  }
+  const words = (row: PriceRow): ReactNode => {
+    const at = goesAt(row)
+    return at === undefined ? why(row, floor) : <>priced after this read, now goes at {money(at)}</>
+  }
+  let rest: ReactNode = null
+  if (one !== undefined) {
+    const lead = !stopped ? ' was left out: ' : one.why === 'live_moved' || goesAt(one) !== undefined ? ': ' : ' will not go: '
+    rest = (
       <>
         {' '}
-        <CardName row={one} /> {stopped ? 'will not go' : 'was left out'}: {why(one, floor)}.
+        <CardName row={one} />
+        {lead}
+        {words(one)}.
       </>
-    ) : (
-      ` ${rows.length} cards ${stopped ? 'will not go' : 'were left out'}.`
     )
+  } else if (rows.length > 0 && !stopped) {
+    rest = ` ${rows.length} cards were left out.`
+  } else if (rows.length > 0) {
+    const shifted = rows.filter((row) => row.why === 'live_moved').length
+    const carried = rows.filter((row) => goesAt(row) !== undefined).length
+    const behind = rows.length - shifted - carried
+    rest = [
+      '',
+      shifted > 0 ? `${count(shifted, 'price')} moved at TCGplayer.` : null,
+      carried > 0 ? `${count(carried, 'card')} ${carried === 1 ? 'goes at a new price' : 'go at new prices'}.` : null,
+      /* A MOVED PRICE'S NEXT STEP IS A NEW READ, so nothing is promised of the other cards there. */
+      behind === 0
+        ? null
+        : shifted > 0
+          ? `${count(behind, 'other card')} ${behind === 1 ? 'was' : 'were'} not sent.`
+          : `${count(behind, carried > 0 ? 'other card' : 'card')} will not go.`,
+    ]
+      .filter((part) => part !== null)
+      .join(' ')
+  }
   return (
     <Notice
       tone={rows.length === 0 && sent && (of === null || took >= of) ? 'ok' : 'warn'}
@@ -190,7 +227,7 @@ export function PressResultLine({
               <span className="send-name" data-typed>
                 {row.name || row.sku}
               </span>
-              <span className="send-figure">{why(row, floor)}</span>
+              <span className="send-figure">{words(row)}</span>
             </li>
           ))}
         </ul>
@@ -315,13 +352,14 @@ function liveWords(sentAt: SentTimes): string {
   return at === null ? 'The price change is live.' : `The price change sent ${at} is live.`
 }
 
-/** The price changes whose sent file could not be read, by when they were sent: that file names the cards. */
-function unreadWords(sentAt: SentTimes, check = true): string {
-  const at = firstSentAt(sentAt)
+/** The price changes whose sent file could not be read, by when they were sent: that file names the cards. `brief` is a
+ *  crowded line's: it has no room for the time or the next step, and its list holds both. */
+function unreadWords(sentAt: SentTimes, brief = false): string {
+  const at = brief ? null : firstSentAt(sentAt)
   if (sentAt.length > 1) {
-    return `Banchi could not read ${sentAt.length} price changes${at === null ? '' : `, the first sent ${at}`}.${check ? ' Check their prices on TCGplayer.' : ''}`
+    return `Banchi could not read ${sentAt.length} price changes${at === null ? '' : `, the first sent ${at}`}.${brief ? '' : ' Check their prices on TCGplayer.'}`
   }
-  return `Banchi could not read ${at === null ? 'a price change' : `the price change sent ${at}`}.${check ? ' Check its prices on TCGplayer.' : ''}`
+  return `Banchi could not read ${at === null ? 'a price change' : `the price change sent ${at}`}.${brief ? '' : ' Check its prices on TCGplayer.'}`
 }
 
 /** What opens a sentence about prices that did not take, so it is not read of another send. */
@@ -382,7 +420,7 @@ function checkWords(outcome: JoinedOutcome, floor: string): ReactNode {
       ) : (
         `${sends}${rows.length} prices did not change.`
       )}
-      {outcome.unread ? `${rows.length > 0 ? ' ' : ''}${unreadWords(outcome.unreadSent, !short)}` : null}
+      {outcome.unread ? `${rows.length > 0 ? ' ' : ''}${unreadWords(outcome.unreadSent, short)}` : null}
       {outcome.staged ? ' Do not publish the upload in TCGplayer’s Staged list.' : null}
       {left > 0 ? ` ${count(left, short || one?.later === undefined ? 'card' : 'other card')} ${left === 1 ? 'was' : 'were'} not sent.` : null}
     </>

@@ -3843,11 +3843,11 @@ export function Pricing() {
           answer = await markdownListings(null, { ...options, fetched: fetched.fetched })
         }
         /* A FAILED OR EMPTY READ KEEPS THE SHEET OPEN AND SAYS WHY. The command refuses inside a 200 and makes no new
-           read. The server has already refused an unreadable file by its own code, so a command that fails on a picked
-           file never blames the file. */
+           read. `read_failed` is a command that failed with no reason of its own, after the export was read or picked, so
+           it blames neither the file nor the read of what is live. */
         if (!answer.ok) {
           const code = answer.code ?? 'read_failed'
-          if (file !== null && code === 'read_failed') {
+          if (code === 'read_failed') {
             fail({ code: 'reprice_refused', message: 'The new prices were not worked out, and nothing was written.', said: answer.console, kind: 'refusal' })
           } else {
             fail({ code, message: answer.console.trim().split('\n').slice(-1)[0] ?? '', kind: 'refusal' })
@@ -4271,7 +4271,7 @@ export function Pricing() {
         disabled={tableLanding}
       />
     ) : result !== null && !checkNews ? (
-      <PressResultLine result={result} floor={sheet?.floor ?? cut} busy={liveBusy} onReadAgain={readAgain} />
+      <PressResultLine result={result} floor={sheet?.floor ?? cut} next={going} busy={liveBusy} onReadAgain={readAgain} />
     ) : pressTrouble !== null ? (
       <Notice
         tone="warn"
@@ -4293,7 +4293,7 @@ export function Pricing() {
         onRetry={readAgain}
       />
     ) : reloaded !== null && check.outcome === null ? (
-      <PressResultLine result={reloaded} floor={sheet?.floor ?? cut} busy={liveBusy} onReadAgain={readAgain} />
+      <PressResultLine result={reloaded} floor={sheet?.floor ?? cut} next={going} busy={liveBusy} onReadAgain={readAgain} />
     ) : readView && check.outcome !== null && closed !== 'held' ? (
       <MarkdownCheckLine check={check} floor={sheet?.floor ?? cut} />
     ) : null

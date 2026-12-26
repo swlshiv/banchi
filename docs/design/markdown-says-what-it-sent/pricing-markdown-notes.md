@@ -11,7 +11,7 @@ Add a hash to the file. With no `s`, all states show.
 
 | Group | `s` |
 |---|---|
-| 1 Sent and refused | `part`, `part-one`, `refused-all`, `moved`, `fewer`, `turned-away`, `file-part`, `file-none`, `reload` |
+| 1 Sent and refused | `part`, `part-one`, `refused-all`, `moved`, `file-moved`, `fewer`, `turned-away`, `file-part`, `file-none`, `reload` |
 | 2 The later check | `check-live`, `check-some`, `check-staged`, `check-stale`, `check-readview` |
 | 3 A closed read | `closed`, `closed-typed`, `held`, `held-staged` |
 | 4 A failed or empty read | `sheet-failed`, `sheet-file`, `sheet-empty`, `readagain`, `stale-failed`, `new-read-failed` |
@@ -53,24 +53,31 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    |---|---|---|
    | `not_live`, `sold_out` | no copy is live now | |
    | `already`, `unchanged` | TCGplayer already shows this price | already at this price |
-   | `below_floor` | under the $0.49 floor | |
+   | `below_floor` | under the $0.49 floor | under $0.49 floor |
    | held after the read | kept off TCGplayer after this read | kept off after this read |
    | priced after the read | priced after this read, $6.80 kept | priced after this read |
    | price cleared after the read | its saved price was cleared after this read | not on a row |
-   | `earlier_lower` | a lower price from an earlier visit | lower, from an earlier visit |
+   | `earlier_lower` | a lower price from an earlier visit | an old, lower price |
    | `live_moved` | TCGplayer shows $12.00 now, not $11.60 | not on a row |
-   | `unreadable` | the saved price is not a price | saved price is not a price |
+   | `unreadable` | the saved price is not a price | not a price |
    | `duplicate` | listed twice | |
    | `not_in_worklist`, `not_this_store` | not in this read | |
 
-   With "Not sent: " before them, the widest row words need 100px of the 112px in two lines:
-   "lower, from an earlier visit", and "under the $9,999.99 floor". That is worked out from the
-   bundled fonts' letter widths, rounded to whole pixels, not measured in a browser.
+   With "Not sent: " before them, every row's words are to leave 12px of the 112px to spare, so that a
+   wider font still fits them. The browser case `after a reload every reason is whole on its row`
+   measures the spare.
 
 5. **Moved prices offer "Read Again", not a resend.** The server compares a mark-down with the price
    the read showed (`server/send_routes.py` `_markdown_judge`), so a resend from the same read is
    refused again. Send is off until the new read. Gain: the offered press works. Loss: one more step
    than the listing send's "Send $12.00". Pick: Read Again.
+
+   **A stopped press says "will not go" only of a card that the next press does not carry**
+   (`app/src/markdownResult.tsx` `PressResultLine`). One moved card is named with both prices.
+   Several are counted: "2 prices moved at TCGplayer.", and any other card as "was not sent", since the
+   next step there is a new read. Where the saved prices changed under the press, a
+   card priced after the read that the next press carries says "priced after this read, now goes at
+   $6.01" (`file-moved`).
 6. **"Took fewer" names no card yet.** TCGplayer answers with a count and free-text messages
    (`server/tcg_import.py` `push_to_staged`). The line says "TCGplayer took 2 of 3 prices. Banchi
    names the rest after 2:40 PM." The toast counts what TCGplayer took. The messages sit behind
@@ -79,8 +86,10 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    One shared path with `server/send_routes.py` `_push_and_publish`.
 8. **The later check has its own row under the presses** (`.send-unread`), with a fold and
    "Dismiss", on the Send card and the stale bar. The row keeps its height before the result comes:
-   two close lines or one small press, or three looser lines at 899px of page and narrower. Beside the presses the
-   longest result has no room. The Send press takes its width from the page, and "Deal with your last
+   two close lines or one small press, or three close lines at 899px of page and narrower (looser on a phone).
+   Beside the presses the longest result has no room. At 899px and narrower, above a phone, the row also
+   takes the gaps above and under it, so the first card stays on a screen 900 high and the price history
+   card has room under the bar. The Send press takes its width from the page, and "Deal with your last
    send first." follows every press, so it resizes and moves none. Where the page has no room for that
    sentence beside them, it takes a line of its own and pushes what is under the presses down.
    Gain: a timer can draw the result without moving a button or a row. Loss: the row is blank at rest.
@@ -97,7 +106,8 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
 10. **The Staged warning is in the line**: "2 prices sent at 2:25 PM did not change. Do not publish
     the upload in TCGplayer’s Staged list." The full sentence (`STAGED_WARNING`) heads the list. On
     the read view the held title gains "or publish the Staged upload". Beside an unchanged price, an
-    unread change is said without its last sentence, and the list holds it whole.
+    unread change is said without its send time and its last sentence ("Banchi could not read 2 price
+    changes."), so the longest result fits its row. The list holds it whole.
 11. **A closed read says so and turns both presses off**: "These prices went live at 2:25 PM. Your
     next price starts a new read." Download File is off too, also while held, so nothing writes over
     the sent file. The typed price, the focus and the row's place carry into the new read.
