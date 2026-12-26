@@ -1030,7 +1030,7 @@ function InventoryWalk({
           takeOff: result.take_off ? { name: selected?.card.name ?? 'this card', state: result.take_off } : undefined,
         })
       } catch (err) {
-        if (refusalCode(err) === ALREADY_SOLD || LEFT_BY.has(refusalCode(err)) || CARD_LEFT.has(refusalCode(err))) holdGone(copy)
+        
         if (refusalCode(err) === ALREADY_RETIRED) {
           setRetired((held) => (held.includes(copy.key) ? held : [...held, copy.key]))
           holdRank(copy.key)

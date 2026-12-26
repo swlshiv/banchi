@@ -3532,7 +3532,7 @@ export function BoxBrowse({
 
 /* The place over a sheet or a dialog of one card. A pooled card's key tells it from the card's other pooled copies; any other key is no place. */
 function placeHead(row: Row): string {
-  return positionLabel(row.card) ?? (isPooled(row.card) ? pooledText(row.card, row.key) : 'Place unknown')
+  return positionLabel(row.card) ?? 'Place unknown'
 }
 
 /* How a toast names a card: by its name and its place, never by its store key. */

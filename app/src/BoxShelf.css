@@ -320,7 +320,7 @@
   .shelf-mode-bar .shelf-answer-line { flex: 1 1 0; inline-size: auto; min-inline-size: 0; max-inline-size: max-content; box-shadow: none; }
   .shelf-answer-line .bn-notice-compact { grid-template-columns: auto minmax(0, 1fr) auto auto; min-height: var(--shelf-line); padding-block: var(--bn-1); }
   .shelf-answer-line .bn-notice-compact .bn-notice-text { grid-column: 2; min-height: 0; padding-block: 0; }
-  .shelf-answer-line .bn-notice-compact .bn-notice-said { grid-column: 3; grid-row: 1; }
+  .shelf-answer-line .bn-notice-compact .bn-notice-said { grid-column: 3; grid-row: 2; }
   .shelf-answer-line .bn-notice-compact .bn-notice-action { grid-column: 4; grid-row: 1; }
 }
 .shelf-answer {
