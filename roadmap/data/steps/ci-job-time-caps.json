@@ -1,10 +1,10 @@
 {
   "title": "Decide whether Banchi drops its CI job time caps",
-  "status": "todo",
+  "status": "done",
   "phase": "Audit: needs owner call",
   "why": "The CI jobs carry time caps, and the owner removed every cap in claude-settings.",
-  "note": "Asked by the Coordinator. Whether that removal covers Banchi is not stated.",
+  "note": "Asked by the Coordinator. Whether that removal covers Banchi is not stated. Done check green on main: #1302. The workflows hold no time cap since then.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-23T02:10:52-06:00"
+  "updatedAt": "2026-12-26T17:57:47-06:00"
 }

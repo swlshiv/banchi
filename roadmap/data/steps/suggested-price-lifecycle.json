@@ -1,0 +1,10 @@
+{
+  "title": "How long a suggested price stays, and how a typed price starts",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "A suggested price that was sent stays the card's own price for good, and a card whose price was typed can come back as a ticked suggestion.",
+  "note": "Waiting page items 306 and 307 ask the owner. Found by the lane of pull request 1331.",
+  "ask": null,
+  "order": 21,
+  "updatedAt": "2026-12-26T17:57:47-06:00"
+}

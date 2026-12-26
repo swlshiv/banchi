@@ -1,0 +1,10 @@
+{
+  "title": "A card that was just pulled is still on screen after the page was closed",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "A card pulled on Cards to Pull and not yet marked sold is forgotten when its page closes, so it lies outside its box and stays for sale.",
+  "note": "Branch pulled-card-is-not-lost keeps the card on the device. It departs from D027 (session state is device-local), so waiting page item 305 asks the owner. The other points of the lane do not wait.",
+  "ask": null,
+  "order": 20,
+  "updatedAt": "2026-12-26T17:57:47-06:00"
+}

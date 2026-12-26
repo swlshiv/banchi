@@ -1,0 +1,10 @@
+{
+  "title": "The shipped orders since December 6 are marked in Banchi",
+  "status": "todo",
+  "phase": "Audit: needs owner call",
+  "why": "Cards of orders that TCGplayer shows as shipped still stand as on hand in Banchi, so they can be offered again.",
+  "note": "Waiting page item 309 hands the act to the owner: only the owner knows which copies left. Counted in the store on 2026-12-26: 20 orders, 138 cards.",
+  "ask": null,
+  "order": 22,
+  "updatedAt": "2026-12-26T17:57:47-06:00"
+}
