@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 VERBS = ("GET", "POST", "PUT", "DELETE")
+NOT_ROUTES = ("do_OPTIONS", "do_HEAD")  # one answers every path alike, one runs `do_GET`
 
 
 def _tree(path: Path) -> ast.Module:
@@ -100,6 +101,15 @@ class Server:
             elif isinstance(node, ast.FormattedValue):
                 known.add(node.value)
         for node in nodes:
+            # `parsed.path == "/x"` or `_X_RE.match(parsed.path)`: a route that the name `path` never shows.
+            tested = [node.left, *node.comparators] if isinstance(node, ast.Compare) else []
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "match":
+                tested = node.args
+            elif not any(isinstance(one, ast.Constant) and str(one.value).startswith("/") for one in tested):
+                continue
+            if any(isinstance(one, ast.Attribute) and one.attr == "path" for one in tested):
+                unread.append(f"do_{verb} line {node.lineno}")
+        for node in nodes:
             if isinstance(node, ast.Name) and node.id == "path" and isinstance(node.ctx, ast.Load) and node not in known:
                 unread.append(f"do_{verb} line {node.lineno}")
         return list(dict.fromkeys(keys)), unread
@@ -108,7 +118,13 @@ class Server:
 def main(server_dir: str) -> None:
     server = Server(Path(server_dir))
     patterns = server.patterns()
-    routes, unread = [], []
+    routes = []
+    unread = [
+        f"{n.name}: a verb this reader does not read"
+        for n in server.handler.body
+        if isinstance(n, ast.FunctionDef) and n.name.startswith("do_") and n.name[3:].isupper()
+        and n.name[3:] not in VERBS and n.name not in NOT_ROUTES
+    ]
     for verb in VERBS:
         keys, missed = server.read(verb)
         unread.extend(missed)

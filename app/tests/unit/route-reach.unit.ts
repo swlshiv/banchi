@@ -84,8 +84,8 @@ type Bound = Map<ts.Symbol, string[]>
 
 const product = (lists: string[][]): string[] => lists.reduce((all, next) => all.flatMap((a) => next.map((b) => a + b)), [''])
 
-/** Every call `server.ts` can make: `request`, `cardWrite` and each `${base}` address, `fetch` included. */
-function clientCalls(file: string): Call[] {
+/** Every call `server.ts` can make, and the lines of those it could not read: `request`, `cardWrite` and each `${base}` address, `fetch` included. */
+function clientCalls(file: string): { calls: Call[]; unread: string[] } {
   const program = ts.createProgram([file], { noLib: true, noResolve: true, noEmit: true, strict: true, target: ts.ScriptTarget.ES2022 })
   const checker = program.getTypeChecker()
   const source = program.getSourceFile(file) as ts.SourceFile
@@ -156,18 +156,22 @@ function clientCalls(file: string): Call[] {
   }
 
   const calls: Call[] = []
-  const add = (verb: string | null, paths: string[]): void => {
-    for (const path of paths) if (verb !== null && path.startsWith('/')) calls.push({ verb, path })
+  const unread = new Set<string>()
+  const add = (at: ts.Node, verb: string | null, paths: string[]): void => {
+    for (const path of paths) {
+      if (verb !== null && path.startsWith('/')) calls.push({ verb, path })
+      else unread.add(`server.ts line ${source.getLineAndCharacterOfPosition(at.getStart(source)).line + 1}`)
+    }
   }
   const visit = (node: ts.Node): void => {
     /* The seam itself passes a caller's path on. `cardWrite` is read at each of its call sites. */
     if (ts.isFunctionDeclaration(node) && ['request', 'send', 'cardWrite'].includes(node.name?.text ?? '')) return
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
       const [first, second, third, , fifth] = node.arguments
-      if (node.expression.text === 'request' && first) add(verbOf(second), values(first, new Map()))
+      if (node.expression.text === 'request' && first) add(node, verbOf(second), values(first, new Map()))
       if (node.expression.text === 'cardWrite' && first && second && third) {
         const at = ts.factory.createIdentifier('at')
-        add(fifth ? (ts.isStringLiteralLike(fifth) ? fifth.text : null) : 'POST', inline('cardPath', [first, at, at, third], new Map()))
+        add(node, fifth ? (ts.isStringLiteralLike(fifth) ? fifth.text : null) : 'POST', inline('cardPath', [first, at, at, third], new Map()))
       }
     }
     if (ts.isTemplateExpression(node) && node.head.text === '') {
@@ -175,13 +179,13 @@ function clientCalls(file: string): Call[] {
       if (lead && ts.isIdentifier(lead) && lead.text === 'base') {
         const holder = node.parent
         const init = ts.isCallExpression(holder) && holder.arguments[0] === node ? holder.arguments[1] : undefined
-        add(verbOf(init), values(node, new Map([[checker.getSymbolAtLocation(lead) as ts.Symbol, ['']]])))
+        add(node, verbOf(init), values(node, new Map([[checker.getSymbolAtLocation(lead) as ts.Symbol, ['']]])))
       }
     }
     ts.forEachChild(node, visit)
   }
   visit(source)
-  return calls
+  return { calls, unread: [...unread] }
 }
 
 /* ------------------------------------------------------------------ the match */
@@ -207,12 +211,12 @@ function unreached(routes: Route[], calls: Call[]): string[] {
 
 test('every route the server dispatches has a client call in server.ts, or a row with a reason', () => {
   const { routes, unread } = serverRoutes(resolve(ROOT, 'server'))
-  const calls = clientCalls(resolve(ROOT, 'app', 'src', 'server.ts'))
+  const { calls, unread: unreadCalls } = clientCalls(resolve(ROOT, 'app', 'src', 'server.ts'))
   expect(unread, 'a use of `path` in a handler that the route reader cannot read').toEqual([])
   expect(routes.length, 'the server reader found the routes').toBeGreaterThanOrEqual(140)
   expect(calls.length, 'the client reader found the calls').toBeGreaterThanOrEqual(145)
   const dead = unreached(routes, calls)
-  expect.soft(dead.filter((key) => !(key in ALLOWED)), 'a route with no client call in app/src/server.ts').toEqual([])
+  expect.soft(dead.filter((key) => !(key in ALLOWED)), `a route with no client call in app/src/server.ts. Calls this test cannot read: ${unreadCalls.join(', ') || 'none'}`).toEqual([])
   expect.soft(Object.keys(ALLOWED).filter((key) => !dead.includes(key)), 'an ALLOWED row whose route is gone or now has a call').toEqual([])
 })
 
@@ -242,11 +246,15 @@ test('both readers read past comment openers in strings, a template literal and 
       '        match = _TAKE_RE.match(path)',
       '        if path in ("/other",):',
       '            raise ValueError(f"no {path}")',
+      '        if parsed.path == "/by-another-name":',
+      '            return',
       '    def do_GET(self):',
       '        pass',
       '    def do_PUT(self):',
       '        pass',
       '    def do_DELETE(self):',
+      '        pass',
+      '    def do_PATCH(self):',
       '        pass',
     ].join('\n'),
   )
@@ -268,6 +276,10 @@ test('both readers read past comment openers in strings, a template literal and 
     ].join('\n'),
   )
   const { routes, unread } = serverRoutes(dir)
-  expect(unread, 'a membership test on `path` is not a route form the reader knows').toEqual(['do_POST line 18'])
-  expect(unreached(routes, clientCalls(client))).toEqual(['POST /runs/x/dead', 'POST /held/<*>/unhold'])
+  expect(unread, 'a new verb, `parsed.path == ...` and a membership test on `path` are not forms the reader knows').toEqual([
+    'do_PATCH: a verb this reader does not read',
+    'do_POST line 20',
+    'do_POST line 18',
+  ])
+  expect(unreached(routes, clientCalls(client).calls)).toEqual(['POST /runs/x/dead', 'POST /held/<*>/unhold'])
 })
