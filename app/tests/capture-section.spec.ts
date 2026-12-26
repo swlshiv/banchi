@@ -4007,6 +4007,51 @@ for (const lands of ['before the box changes', 'after the box changes'] as const
   })
 }
 
+/* A BOX CHANGE TAKES AN EMPTY LAST SECTION OUT, one that an S has just made too. No step names it after that: the card's
+ * section is the one before, where the box opens again. */
+for (const passed of ['before', 'after'] as const) {
+  test(`a card that stalled ${passed} an S is asked for in the section that is left once the box change takes the new one out`, async ({ page }) => {
+    const wire = await open(page, { spans: sectionsHolding([5, 5]), six: 'undeclared' })
+    await motionOn(page)
+    if (passed === 'before') await stallOne(page)
+    await page.keyboard.press('s')
+    await expect(sectionNoteLine(page)).toContainText('from card')
+    await expect(sectionRow(page), 'control: the S made a third section').toContainText('Section 3 of 3')
+    if (passed === 'after') await stallOne(page)
+    await pickBox(page, 6)
+    await expect.poll(() => wire.closes, 'control: the box change takes the empty section out').toEqual([{ box: '5', div: '11', leaving: '1' }])
+    await expect(sectionNoteLine(page)).toContainText('Removed empty')
+    const line = stageWarn(page).locator('.capture-refused')
+    await expect.soft(line, 'the line names a section that is gone').toHaveText(
+      '1 card never settled at the lens and was not photographed. ' +
+        'It passed in Section 2 of Sub-box test, so pick that box and section before you feed it. Set it aside and feed it again.',
+    )
+    await pickBox(page, 5)
+    await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
+    await expect.soft(line, 'the step goes on to a section that is gone').toHaveText(
+      '1 card never settled at the lens and was not photographed. Set it aside and feed it again.',
+    )
+  })
+}
+
+test('Clear keeps the step of a card from before an S for when its box is picked again', async ({ page }) => {
+  await open(page, { six: 'undeclared' })
+  await pickRares(page)
+  await motionOn(page)
+  await stallOne(page)
+  await page.keyboard.press('s')
+  await expect(sectionNoteLine(page)).toContainText('from card')
+  await page.getByRole('button', { name: 'Clear' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click()
+  await expect(page.locator('.bn-toast').filter({ hasText: 'Setup cleared' })).toBeVisible()
+  await pickBox(page, 5)
+  await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
+  await expect(stageWarn(page).locator('.capture-refused'), 'back on its box, the card is fed into the new section').toHaveText(
+    '1 card never settled at the lens and was not photographed. ' +
+      'Set it aside. It passed before S. Pick Section 2 and feed it. Then pick Section 3.',
+  )
+})
+
 /* A person acts in reading order: this box's card is fed first, and the box change comes last. */
 test('with no S, a line that counts cards of two boxes names this box\'s card to feed, and the other box last', async ({ page }) => {
   const failGrab = await breakableGrab(page)

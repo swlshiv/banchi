@@ -817,7 +817,7 @@ const passedIn = (spots: readonly Spot[], box: number | null): Spot[] =>
 /** Its number now: a divider put in farther back renumbers it. */
 const spotNumber = (spot: Spot, spans: readonly SectionDetail[]): number | null =>
   spans.find((span) => spot.div !== null && span.div === spot.div)?.section ?? spot.section
-/** A card in the section whose divider `U` took out is in the one before it. */
+/** A card in a section whose divider was taken out is in the one before it. */
 const rejoined = (spot: Spot, box: number, div: string, spans: readonly SectionDetail[]): Spot => {
   if (spot.box !== box || spot.div !== div || spot.section === null) return spot
   const number = spot.section - 1
@@ -1998,6 +1998,18 @@ export function CaptureScreen() {
     })
   }, [])
   const [kept, setKept] = useState<Kept | null>(null)
+  /* A DIVIDER WAS TAKEN OUT OF `of`, by `U` or by leaving the box. No card is from before it, so what stood before its S
+   * stands again. A card that passed behind it is in the section before. */
+  const dropDivider = useCallback((of: number, div: string, spans: readonly SectionDetail[]) => {
+    const gone = (spot: Spot) => rejoined(spot, of, div, spans)
+    countedInRef.current = countedInRef.current.map(gone)
+    setLanded(of, (prev) => (prev?.to.div === div ? prev.earlier : prev))
+    setKept((prev) =>
+      prev === null || prev.to?.div === div
+        ? null
+        : { ...prev, next: prev.next && gone(prev.next), after: prev.after.map((spot) => spot && gone(spot)) },
+    )
+  }, [setLanded])
   /* The note cell's height at its `Done` press, held so that nothing under it moves up beneath the pointer. */
   const sectionCellRef = useRef<HTMLDivElement>(null)
   const [doneHeld, setDoneHeld] = useState<number | null>(null)
@@ -3142,6 +3154,7 @@ export function CaptureScreen() {
         return
       }
       takeBoxes([record], nextAsk())
+      dropDivider(left.box, div, record.sections_detail ?? [])
       const pending = pendingDividerRef.current
       if (pending !== null && pending.box === left.box && pending.div === div) setPendingDivider(null)
       // The pick of the section that went is forgotten. A pick of another one is still good,
@@ -3177,7 +3190,7 @@ export function CaptureScreen() {
         },
       })
     },
-    [nextAsk, pickVerdict, sectionPickKey, setPendingDivider, takeBoxes],
+    [dropDivider, nextAsk, pickVerdict, sectionPickKey, setPendingDivider, takeBoxes],
   )
 
   /*  THE ID IS TAKEN AT THE PICK, AND THE PICK IS THE ONLY PLACE IT CAN BE TAKEN (D145). The
@@ -3402,7 +3415,7 @@ export function CaptureScreen() {
     setBehindS(0)
     if (sectionInFlightRef.current === null) sectionWaitRef.current = null
     owedSRef.current = null
-    setLandedIn({})
+    if (box !== null) setLanded(box, (was) => was && { ...was, left: true })
     setKept(null)
     setDoneHeld(null)
     setBox(null)
@@ -3443,7 +3456,7 @@ export function CaptureScreen() {
         },
       },
     })
-  }, [box, boxBid, game, setHint, finish, rarityClaim, product, registry, closeField])
+  }, [box, boxBid, game, setHint, finish, rarityClaim, product, registry, closeField, setLanded])
 
   /* WHAT ENTER DOES, which is a POLICY and not a control: take the top row if there is one,
      and otherwise make what the offer names. That ordering is what keeps typing `com` from
@@ -4787,16 +4800,7 @@ export function CaptureScreen() {
         }
         setPendingDivider(null)
         setSectionNote(unansweredOnly)
-        /* With that divider gone, no card is from before it, so what stood before its S stands again. A card that
-         * passed behind it is in the section before. */
-        const gone = (spot: Spot) => rejoined(spot, target.box, target.div, record.sections_detail ?? [])
-        countedInRef.current = countedInRef.current.map(gone)
-        setLanded(target.box, (prev) => (prev?.to.div === target.div ? prev.earlier : prev))
-        setKept((prev) =>
-          prev === null || prev.to?.div === target.div
-            ? null
-            : { ...prev, next: prev.next && gone(prev.next), after: prev.after.map((spot) => spot && gone(spot)) },
-        )
+        dropDivider(target.box, target.div, record.sections_detail ?? [])
       }
       try {
         const record = await closeSection(target.box, target.div)
@@ -4829,7 +4833,7 @@ export function CaptureScreen() {
         setBusy(false)
       }
     },
-    [box, boxBid, nextAsk, readStrip, refreshShotLabels, refuseWhileSaving, sectionPickKey, setLanded, setPendingDivider, takeBoxes],
+    [box, boxBid, dropDivider, nextAsk, readStrip, refreshShotLabels, refuseWhileSaving, sectionPickKey, setPendingDivider, takeBoxes],
   )
 
   /** One card, which is what `U` and the trigger seam mean by undo. Kept as its own
