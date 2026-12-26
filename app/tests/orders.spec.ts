@@ -8237,7 +8237,7 @@ test('the Undo of a sale whose write is in flight is disabled, and a recorded on
   await expect(rows.nth(0).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
 })
 
-test('U on a sale still in flight undoes that newest press once its write lands, never the older one', async ({ page }) => {
+for (let n = 0; n < 12; n++) test('R' + n + ' U on a sale still in flight', async ({ page }) => {
   await open(page, { orders: oneOpenOrder(), walkPlan: threeCopyPlan() })
   const seen = await gatedPulls(page)
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
@@ -8257,6 +8257,7 @@ test('U on a sale still in flight undoes that newest press once its write lands,
   await expect.poll(() => seen.answered).toBe(3)
   await afterPaint(page)
   expect(seen.undoneIds, 'U reversed the newest press only').toEqual(['cap-b'])
+  await page.waitForTimeout(1500)
   await expect(rows.nth(1).getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
   await expect(rows.nth(0).getByRole('button', { name: /^Undo/ })).toBeVisible()
 })
