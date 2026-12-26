@@ -4739,7 +4739,9 @@ def check_bought_money_points(checks: Checks) -> None:
         _press_and_age(checks, portal, _articuno_cards(range(1, 3)), {ARTICUNO_SKU: 0})
         second = [(4, index, "Articuno", "161", None) for index in (1, 2, 3)]
         stamp = _press_and_age(checks, portal, second, {ARTICUNO_SKU: 2})
-        _open_order(ARTICUNO_SKU, 1, "O-BOUGHT-SINCE", _from_press(stamp, 1))
+        # PLACED AT THE SECOND SEND'S OWN MOMENT, so before the check reads and after the copies went:
+        # a second past the receipt's press falls on either side of them as the run is slow or fast.
+        _open_order(ARTICUNO_SKU, 1, "O-BOUGHT-SINCE", Store().read().inventory.listing(ARTICUNO_SKU).later_sends[-1][0])
         portal["live"] = _live_export_bytes({ARTICUNO_SKU: 2})
         send_routes.do_live_check({})
         checks.equal(_banner_send(stamp)["takeable"], 2, "THE SOLD COPY IS NOT OFFERED BACK: two never arrived")
@@ -4961,7 +4963,7 @@ _MODEL_EVENTS = _MODEL_OLD_EVENTS + (
 _MODEL_SEEN = ("send", "check")
 _MODEL_SEEN_STEPS = len(_MODEL_SEEN) + 3
 #: (label, copies captured, events) for each fault that the random hunt found. The walk plays no
-#: `reopen` and no `fill`, so only a row does.
+#: `reopen`, no `fill` and no `unpull`, so only a row does.
 _MODEL_ROWS = (
     (
         "a hand sale after Already Shipped is not that line's card", 2,
@@ -5026,6 +5028,56 @@ _MODEL_ROWS = (
         "an order with no readable time, filled by hand, never lets the sent copy be offered again", 2,
         ("list outside", "order, no time", "send", "read", "mark", "fill"),
     ),
+    (
+        "a card marked sold while its line was stood down is not its card after reopen", 2,
+        ("list outside", "order", "close", "mark", "reopen", "read", "ship"),
+    ),
+    (
+        "a card marked sold while its line was full is not its card after the pull is undone", 2,
+        ("list outside", "order", "pull", "mark", "unpull", "ship", "read"),
+    ),
+    (
+        "Take Back counts no card that a reopened shipped order holds", 1,
+        ("list outside", "order", "ship", "already shipped", "send", "lost", "reopen", "check"),
+    ),
+    (
+        "a check that reads the same figure dates the claim past the order it saw", 2,
+        ("send one", "send", "order", "close", "check", "take back", "reopen"),
+    ),
+    (
+        "a pull for an order the reading cannot show keeps its listed copy from a hand sale", 3,
+        ("list outside", "send one", "order", "already shipped", "mark", "reopen", "pull"),
+    ),
+    (
+        "a filled line takes no card from the claim that was marked while it was stood down", 4,
+        ("list outside", "order", "close", "send one", "mark", "send one", "reopen", "mark", "fill"),
+    ),
+    (
+        "a hand sale while a line was stood down comes off the claim, also after it is reopened", 2,
+        ("send", "read", "order", "close", "mark", "reopen", "already shipped", "read"),
+    ),
+    (
+        "a line that an earlier hand mark covers takes no later mark from the claim", 3,
+        ("list outside", "order", "ship", "mark", "send", "read", "mark", "take off", "check"),
+    ),
+    (
+        "a card filled on an order with no readable time is not also another order's card", 2,
+        ("list outside", "capture", "order, no time", "send", "read", "order two", "mark", "read", "fill", "ship"),
+    ),
+    # NOTHING RECORDS WHOSE CARD A MARK WAS in the next three: the truth is the model's line, a case the
+    # store cannot rule out, and a copy held back is safer than one sold twice.
+    (
+        "a hand mark made while two lines owed still leaves the other line its copy", 3,
+        ("send", "check", "order two", "order", "read", "mark", "close", "ship"),
+    ),
+    (
+        "Take Back counts no copy of a hand mark made while two lines owed", 2,
+        ("capture", "send", "read", "order two", "order", "mark", "close", "already shipped", "check"),
+    ),
+    (
+        "a mark and a pull fill a line, so a later mark is not its card once the pull is undone", 3,
+        ("send one", "send one", "read", "order two", "read", "pull", "mark", "mark", "unpull", "ship"),
+    ),
 )
 #: Past every date a store holds, and never the real clock.
 _MODEL_START = datetime(2030, 1, 1, 0, 17, tzinfo=timezone.utc)
@@ -5061,6 +5113,7 @@ class _ModelShelf:
         self.taking = 0  # copies a take-off removed that no check has settled
         self.either = 0  # hand marks made while two lines owed: nothing says which line each was
         self.listed_outside = False  # the one copy listed by hand
+        self.pulls: list = []  # (card key, order) for each pull, the newest last
         for _ in range(captured):
             self._capture()
 
@@ -5076,8 +5129,17 @@ class _ModelShelf:
         return [key for key, card in self.inventory.cards.items() if card.state != master.SOLD]
 
     def waiting(self) -> int:
-        """The copies bought whose card is still in the box."""
-        return sum(order.owed for order in self.orders)
+        """The copies bought whose card is still in the box. A SHIPPED order's package holds no card
+        captured after the order was placed."""
+        captured = [clock.parse(self.inventory.cards[key].captured_at) for key in self.boxed()]
+        total = sum(order.owed for order in self.orders if order.status == _MODEL_OPEN)
+        gone = 0
+        for order in sorted(self.orders, key=lambda each: each.placed_at or ""):
+            if order.status != _MODEL_OPEN:
+                placed = clock.parse(order.placed_at)
+                there = sum(1 for at in captured if placed is None or at <= placed)
+                gone += max(0, min(order.owed, there - gone))
+        return total + gone
 
     def free(self) -> int:
         return max(0, len(self.boxed()) - self.listed - self.sent - self.waiting())
@@ -5271,6 +5333,22 @@ class _ModelShelf:
             )
             order.owed -= 1
             self._leave(key, order.placed_at)
+            self.pulls.append((key, order))
+        elif event == "unpull":  # the undo of the newest pull: the card is back and the line owes it
+            if not self.pulls:
+                return False
+            key, order = self.pulls[-1]
+            card = self.inventory.cards.get(key)
+            # `_order_built_on` refuses the undo once the order has shipped.
+            if card is None or card.state != master.SOLD or order.stood or order.status != _MODEL_OPEN:
+                return False
+            self.pulls.pop()
+            self.ledger.forget_pull(order_store.order_key("TCGplayer", order.number), _MODEL_SKU, [card.capture_id])
+            sold_at = order.placed_at or card.state_at
+            self.inventory.set_state(key, master.IDENTIFIED)
+            if entry is not None:
+                entry.sale(undone=True, at=sold_at)
+            order.owed += 1
         elif event == "mark":
             if not self.boxed():
                 return False
@@ -5423,6 +5501,7 @@ WHAT THE MODEL TAKES AS TRUE:
   - A canceled line and a line stood down as already shipped leave the card in the box, free. Only
     the canceled one puts a sent copy back on what Take Back may offer: the other was bought.
   - A copy removed at TCGplayer by hand and a take-off leave their card in the box, free.
+  - A shipped order's card was captured before the order was placed: it holds no later one.
 
 The holds, where the offer may stay under the truth, are `_ModelShelf.holds`.
     """
