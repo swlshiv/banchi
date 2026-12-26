@@ -4963,7 +4963,7 @@ _MODEL_EVENTS = _MODEL_OLD_EVENTS + (
 _MODEL_SEEN = ("send", "check")
 _MODEL_SEEN_STEPS = len(_MODEL_SEEN) + 3
 #: (label, copies captured, events) for each fault that the random hunt found. The walk plays no
-#: `reopen`, no `fill` and no `unpull`, so only a row does.
+#: `reopen`, `fill`, `unpull`, `unmark` or mistaken fill, so only a row does.
 _MODEL_ROWS = (
     (
         "a hand sale after Already Shipped is not that line's card", 2,
@@ -5078,6 +5078,29 @@ _MODEL_ROWS = (
         "a mark and a pull fill a line, so a later mark is not its card once the pull is undone", 3,
         ("send one", "send one", "read", "order two", "read", "pull", "mark", "mark", "unpull", "ship"),
     ),
+    (
+        "Take Back counts no copy of a later mark once the pull of a filled line is undone", 3,
+        ("send", "read", "order two", "mark", "pull", "mark", "unpull", "check", "ship"),
+    ),
+    (
+        "a fill recorded after the marks does not move the pull's span past them", 3,
+        ("send", "read", "order two", "pull", "mark", "mark", "fill", "unpull", "check", "ship"),
+    ),
+    (
+        "a hand sale while a line was filled by mistake is not its card once the fill is undone", 2,
+        ("send", "read", "order", "fill by mistake", "mark", "undo fill", "ship", "check"),
+    ),
+    (
+        "Take Back counts no copy of a hand mark that was undone", 3,
+        (
+            "send", "read", "order two", "pull", "mark", "mark", "unpull", "check", "mark", "unmark",
+            "already shipped",
+        ),
+    ),
+    (
+        "a line whose copy was marked before the send takes no later mark", 4,
+        ("list outside", "order", "mark", "send one", "read", "mark", "read"),
+    ),
 )
 #: Past every date a store holds, and never the real clock.
 _MODEL_START = datetime(2030, 1, 1, 0, 17, tzinfo=timezone.utc)
@@ -5091,6 +5114,7 @@ class _ModelOrder:
         self.marked = 0  # of them, those a hand mark took out
         self.filled = 0  # of `marked`, those recorded on the line
         self.stood, self.reason = 0, None  # what a stand-down took off `owed`, and why
+        self.mistaken = 0  # copies recorded as filled by mistake, with no card marked for them
 
 
 class _ModelShelf:
@@ -5114,6 +5138,8 @@ class _ModelShelf:
         self.either = 0  # hand marks made while two lines owed: nothing says which line each was
         self.listed_outside = False  # the one copy listed by hand
         self.pulls: list = []  # (card key, order) for each pull, the newest last
+        self.sales_by_hand: list = []  # (card key, order, two lines owed, took a listed copy, step) each
+        self.read_step = 0  # the step of the newest live reading
         for _ in range(captured):
             self._capture()
 
@@ -5195,6 +5221,7 @@ class _ModelShelf:
 
     def observe(self) -> None:
         """A live export read now, as `reconcile --live` records it."""
+        self.read_step = self.step
         if self.listed or self.inventory.listings.get(_MODEL_SKU) is not None:
             entry = self.inventory.listing(_MODEL_SKU)
             entry.observe_live(self.listed, self.now())
@@ -5352,13 +5379,48 @@ class _ModelShelf:
         elif event == "mark":
             if not self.boxed():
                 return False
-            if owing:
-                self.either += len(owing) > 1
-                owing[0].owed -= 1
-                owing[0].marked += 1
-            elif self.listed:
-                self.listed -= 1
+            open_to = [order for order in owing if order.owed > order.mistaken]  # a mistaken fill looks full
+            order = open_to[0] if open_to else None
+            either, listed = len(open_to) > 1, order is None and self.listed > 0
+            self.sales_by_hand.append((self.boxed()[0], order, either, listed, self.step))
+            self.either += either
+            self.listed -= listed
+            if order is not None:
+                order.owed, order.marked = order.owed - 1, order.marked + 1
             self._leave(self.boxed()[0])
+        elif event == "unmark":  # the undo of the newest hand sale: the card is back in its box
+            if not self.sales_by_hand:
+                return False
+            key, order, either, listed, step = self.sales_by_hand[-1]
+            card = self.inventory.cards.get(key)
+            # A mark that took a listed copy is undone only before anything read TCGplayer.
+            if card is None or card.state != master.SOLD or (listed and self.read_step > step):
+                return False
+            if order is not None and (order.stood or order.marked <= order.filled):
+                return False
+            self.sales_by_hand.pop()
+            marked_at = card.state_at
+            self.inventory.set_state(key, master.IDENTIFIED)
+            if entry is not None:
+                entry.sale(undone=True, at=marked_at)
+            self.either -= either
+            self.listed += listed
+            if order is not None:
+                order.owed, order.marked = order.owed + 1, order.marked - 1
+        elif event == "fill by mistake":  # an open line recorded as filled, with no card marked for it
+            blind = [order for order in owing if order.status == _MODEL_OPEN and not order.mistaken]
+            if not blind:
+                return False
+            blind[0].mistaken = 1
+            self.ledger.record_fill(
+                order_store.order_key("TCGplayer", blind[0].number), _MODEL_SKU, 1, order_store.FILL_SOLD_SEPARATELY
+            )
+        elif event == "undo fill":
+            mistaken = [order for order in self.orders if order.mistaken]
+            if not mistaken:
+                return False
+            mistaken[0].mistaken = 0
+            self.ledger.forget_fill(order_store.order_key("TCGplayer", mistaken[0].number), _MODEL_SKU, 1)
         elif event == "delete box":
             gone = [(key, card) for key, card in self.inventory.cards.items() if card.state == master.SOLD]
             if not gone:
@@ -5495,6 +5557,7 @@ WHAT THE MODEL TAKES AS TRUE:
     press and a check run past every wait, so both read it.
   - Before this Mac sends a copy, one can be listed by hand, once, and the store reads it.
   - An order buys one listed copy, or two. The copy stays in the box until a pull or a hand mark.
+  - A line filled by mistake looks full until that is undone, so a hand mark then sells a listed copy.
   - A hand mark beside an order that still owes a card is that order's card (the first such line).
     With no such order it is a listed copy that sold (D7), or a copy from the box when nothing is
     listed.
