@@ -2,7 +2,15 @@
 
 Three data files for mockups in this folder: real cards, places, photos and prices of the public demo, at the size of a normal day. The buyers are invented. The files are drawing material: no code of the app reads them.
 
-Use: `<script src="real-cards/pull.js"></script>` from a page in `docs/design/`. A photo is `../../demo-assets/mirror/photos/<photo>.jpg`, where `photo` is a value such as `1/669`. Each photo is 360 by 540, one upright card in a dark or a white tray, with some tray around it.
+Use: `<script src="real-cards/pull.js"></script>` from a page in `docs/design/`. A photo is `real-cards/photos/<photo>.jpg`, where `photo` is a value such as `1/669`. Each photo is 330 by 461: one upright card, straightened and cut to its edges, so the card fills the picture.
+
+Git ignores that folder. Fill it once in a new checkout, from the root of the repo:
+
+```
+cp -R /Users/shivinate/Developer/banchi-design-review/review/direction/kit/out/square docs/design/real-cards/photos
+```
+
+The same values under `../../demo-assets/mirror/photos/` lead to the photos as they were taken, 360 by 540, with the tray around the card.
 
 ## `pull.js`: `window.PULL`
 
