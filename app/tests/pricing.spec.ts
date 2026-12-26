@@ -12676,7 +12676,8 @@ for (const shadowed of [true, false]) {
     await page.getByRole('button', { name: 'Refresh', exact: true }).click()
     await card.getByRole('button', { name: SIGN_IN_PRESS }).click()
     await expect(page.getByText(shadowed ? 'that one is still used' : 'Saved. TCGplayer accepted the new sign-in.').first(), 'control: the save is answered').toBeVisible()
-    await page.evaluate(() => (window.location.hash = '#/'))
+    /* By the sidebar, as a person goes: the page is not loaded again, so what the save told the live check stands. */
+    await page.locator('.app-nav').getByRole('link', { name: /^Home\b/ }).click()
     const standing = page.locator('.home-standing')
     await expect(standing.locator('.home-standing-say'), 'control: Home draws its line').toContainText(/\w/)
     const named = /TCGplayer sign-in (has )?expired/
