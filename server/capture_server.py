@@ -15429,7 +15429,7 @@ def _walk_plan_take(
         # live-count sentence `CardLocations`'s Fulfiller skin always shows, rather than a
         # fabricated zero. Never a second Listing read: one `inventory.listings.get` call
         # answers both this and `condition`'s fallback above.
-        **_listing_reading(listing),
+        **_listing_reading(None),
     }
 
 
