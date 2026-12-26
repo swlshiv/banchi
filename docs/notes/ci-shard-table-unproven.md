@@ -1,1 +1,1 @@
-- ci-shard-table-unproven: The re-timed browser shard table shows no gain yet: its first merge queue run (51751300634) had a longest shard of 714 s, against a 708 s median over 10 runs before. Judge it on five queue runs or more. Seen: 2026-12-25 x1
+- ci-shard-table-unproven: The browser shard table was re-timed from eight merge queue runs, after shard 12 ran a median 1075 s. Judge the new plan on five queue runs or more. Seen: 2026-12-26 x2
