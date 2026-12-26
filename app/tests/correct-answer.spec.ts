@@ -375,6 +375,63 @@ test('Bring Back to Review in a stale tab says that the card is no longer closed
   await expect(pill).toHaveCount(0)
 })
 
+/* THE DETAILS PANE STANDS WHILE THE WALK MOVES, so what its correction control holds for one card is never drawn for the next. */
+const SECOND = {
+  ...CARD,
+  index: 2,
+  card: 2,
+  label: 'Box 2, Section 1, Card 2',
+  place: { ...CARD.place, index: 2, slot: 2, card: 2, label: 'Box 2, Section 1, Card 2', fraction: 1 },
+  photo: 'photos/2/2.jpg',
+  capture_id: 'cap-2',
+  name: 'Inteleon',
+  sku: '8937373',
+}
+
+async function openTwoCards(page: Page) {
+  await open(page, CARD, async () => {
+    await page.route(/\/inventory(\/\d+)?$/, (route) =>
+      route.request().method() !== 'GET'
+        ? route.fallback()
+        : route.fulfill({ json: { version: 2, cards: { '2/1': CARD, '2/2': SECOND }, boxes: {}, listings: {} } }),
+    )
+    await page.route(/\/review\/2\/1\/catalog\?/, (route) =>
+      route.fulfill({
+        json: { box: 2, index: 1, game: 'riftbound', query: '', rows: [{ sku: '8925897', name: 'Adaptatron', set: 'Origins', number: '056/298', condition: 'Near Mint', market: '0.12' }], found: 1, truncated: false },
+      }),
+    )
+    await page.route(/\/inventory\/2\/1\/correct$/, (route) => route.fulfill({ json: correctedBody() }))
+  })
+}
+
+async function walkToSecond(page: Page) {
+  await page.locator('.browse-row', { hasText: 'Inteleon' }).click()
+  await expect(page.locator('.browse-hero-name')).toHaveText('Inteleon')
+}
+
+test('a search for the right card opened on one card is not left open on the next, where a pick would rewrite it', async ({ page }) => {
+  await openTwoCards(page)
+  await page.getByRole('button', { name: 'Wrong card?' }).click()
+  await expect(page.getByRole('button', { name: /Adaptatron/ })).toBeVisible()
+
+  await walkToSecond(page)
+
+  await expect(page.locator('.card-correction').getByRole('button', { name: /Adaptatron/ }), 'the rows found for the first card are offered on this one').toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Wrong card?' })).toBeVisible()
+})
+
+test('a corrected card does not lend its new name and SKU to the next card', async ({ page }) => {
+  await openTwoCards(page)
+  await page.getByRole('button', { name: 'Wrong card?' }).click()
+  await page.getByRole('button', { name: /Adaptatron/ }).click()
+  await expect(page.locator('.card-correction-note')).toContainText('SKU 8925897')
+
+  await walkToSecond(page)
+
+  await expect(page.locator('.card-correction'), 'this card is said to be the one just corrected').not.toContainText(/Adaptatron|8925897/)
+  await expect(page.getByRole('button', { name: 'Wrong card?' })).toBeVisible()
+})
+
 /* A CORRECTION MOVES THE CARD TO ANOTHER SET, AND THE HEAD IS READ AGAIN. The server's correction writes the new SKU, name,
  * number and `set_name`, and leaves `set_hint`, the claim typed at the shutter. */
 const BEFORE = { ...CARD, set_hint: 'SV9', set_name: 'Journey Together' }
