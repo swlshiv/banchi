@@ -3,7 +3,7 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, expectSizedPhoto } from './shell'
+import { covered, sealEveryTest, expectSizedPhoto, offerKeptUp, offerReload, openScreen, pageBuiltFrom, raiseRefusal, unloadPrevented } from './shell'
 import { expectOneStagger } from './staggerCheck'
 import { describeShifts, markNow, readShifts, sumOf, watchShifts } from './layoutShift'
 import { readAfterPost, readAfterWrite, readsAfterWrite, recordSent, type Sent } from './wireOrder'
@@ -3115,7 +3115,7 @@ test('send card: every receipt’s unpulled copies share one line, one row for e
   ]
   await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
   await expect(page.locator('.send-short-check').first(), 'the open receipts are drawn').toBeVisible()
-  await expect(page.locator('.send-standing'), 'only the three receipts with a press are drawn').toHaveCount(3)
+  await expect(page.locator('.send-card > .send-standing'), 'only the three receipts with a press are drawn').toHaveCount(3)
   const line = unpulledLine(page, 8)
   await expect(line, 'one line says the copies of every receipt, drawn, not drawn and taken back').toHaveCount(1)
   await expect(
@@ -3345,6 +3345,10 @@ test('send card: after Take Back the card says how many copies moved, and names 
   const unjudged = notice.getByRole('region', { name: 'Cards Not Taken Back' }).getByRole('listitem')
   const elsewhere = notice.getByRole('region', { name: 'Cards Another Send Offers' }).getByRole('listitem')
   await expect(unjudged, 'every card is named, one row a card').toHaveText(held)
+  await expect.soft(notice.locator('.bn-notice-title'), 'the title ends, so it does not run into the next sentence').toHaveText('2 copies back on the list.')
+  await expect
+    .soft(page.locator('.send-card .send-name:visible').filter({ hasText: held[0] }), 'a card is named once, not in the answer and again in the receipt under it')
+    .toHaveCount(1)
   await expect(notice, 'it counts the cards that are not back yet').toContainText(
     '8 cards are not taken back yet. Banchi offers Take Back for them again once it can tell.',
   )
@@ -3440,6 +3444,13 @@ test('send card, a short send behind a download: its unpulled copies are named o
   await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
   await expect(page.locator('.send-short-check').first(), 'the short send is drawn').toBeVisible()
   await expect(unpulledLine(page, 2), 'and its line is drawn once').toHaveCount(1)
+  /* A SEND ANYWAY PRESS ENDS THE HOLD AND MOVES NO RECEIPT: this one has no other press and is not judged yet. */
+  const receipt = page.locator('.send-card > .send-short-check')
+  await expect(receipt, 'control: the receipt that holds Send is drawn').toHaveCount(1)
+  const anyway = page.getByRole('button', { name: 'Send Anyway', exact: true })
+  await anyway.click()
+  await expect(anyway, 'control: the press unlocked the send').toHaveCount(0)
+  await expect(receipt, 'the receipt stays drawn after its Send Anyway press').toHaveCount(1)
 })
 
 /* ONE FETCH ORDERS PRESS ON A RECEIPT. The receipts read `before` until `POST /orders/fetch` is in the wire, then `after`. */
@@ -3837,6 +3848,12 @@ for (const [kind, warning, said, folded] of [
     const warned = page.locator('.send-taken-back')
     await expect(warned).toContainText('Copies taken back at')
     for (const words of said) await expect(warned).toContainText(words)
+    if (kind === 'download') {
+      await expect(page.locator('.send-took-back'), 'the press is answered').toBeVisible()
+      await expect
+        .poll(async () => (await page.locator('.send-card').innerText()).match(/back on the list/gi)?.length, { message: '“back on the list” is said once' })
+        .toBe(1)
+    }
     await expect(warned.locator('.send-fold-line'), 'the folded line names each danger').toHaveText(folded)
     await warned.getByRole('button', { name: 'Dismiss' }).click()
     await expect.poll(() => wire.filter((r) => r.path.endsWith('/dismiss')).length).toBe(1)
@@ -4368,11 +4385,19 @@ test('a hold writes a reason and a watch, and never a price', async ({ page }) =
      the digits on this screen are price entry, so a digit inside a panel raised from a
      focused price field is unresolvable. */
   await page.getByRole('button', { name: /Bullish/ }).click()
+  expect(await unloadPrevented(page), 'a panel opened and not typed in asks nothing').toBe(false)
+  /* Each of the two fields holds the page alone. */
   await page.getByLabel(/Alert when market is above/).fill('30.00')
+  await expect.poll(() => unloadPrevented(page), 'a typed watch price does not hold the page').toBe(true)
+  await page.getByLabel(/Alert when market is above/).fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared watch price still holds the page').toBe(false)
   await page.getByLabel('Note').fill('waiting on rotation')
+  await expect.poll(() => unloadPrevented(page), 'a typed hold note does not hold the page').toBe(true)
+  await page.getByLabel(/Alert when market is above/).fill('30.00')
   await page.getByRole('button', { name: 'Keep it off' }).click()
 
   await expect.poll(() => wire.filter((row) => row.method === 'PUT').length).toBeGreaterThan(0)
+  await expect.poll(() => unloadPrevented(page), 'the stored hold still holds the page').toBe(false)
   expect(sentAnswers(wire)).toEqual({
     '8608859': { withheld: 'bullish', watch_above: '30.00', note: 'waiting on rotation' },
   })
@@ -9380,6 +9405,7 @@ test('ux-wave1: Download does not re-enable Send while the last send is incomple
   await expect(anyway, 'the warning offers Send Anyway').toHaveCount(1)
   await anyway.click()
   await expect(send, 'Send Anyway re-enables Send').toBeEnabled()
+  await expect(anyway, 'a press that has unlocked Send is not offered again').toHaveCount(0)
 
   mode = 'found'
   await page.reload()
@@ -9768,7 +9794,13 @@ test('send tiles: a copy count typed on a row alone is not counted as a typed pr
   await setViewport(page, { width: 1440, height: 900 })
   await open(page, { skus: [pricedRow(1)], decisions: NO_PRICE_DECISIONS })
   const qty = page.getByLabel('How many of the 3 copies of Priced 1 go in this file')
+  await expect(qty).toBeVisible()
+  expect(await unloadPrevented(page), 'no copy count is typed, so nothing asks').toBe(false)
 
+  await qty.fill('2')
+  await expect.poll(() => unloadPrevented(page), 'a typed copy count does not hold the page').toBe(true)
+  await qty.fill('')
+  await expect.poll(() => unloadPrevented(page), 'a cleared copy count still holds the page').toBe(false)
   await qty.fill('2')
 
   /* THE DECK FOLLOWS THE COPY COUNT, so the figure is applied before the caption is read. The
@@ -13951,6 +13983,101 @@ test('a second press on Restore while the first is in flight sends no second res
   expect(posts, 'one restore, not two').toBe(1)
 })
 
+/* ---- a message and the offer of a newer build over the hold panel ------------------------- */
+
+/** The screen with its first row's hold panel open. */
+async function openHoldPanel(page: Page, width: number, height: number): Promise<Locator> {
+  await setViewport(page, { width, height })
+  await open(page)
+  await page.locator('.pricing-hold').first().click()
+  const panel = page.locator('.pricing-holdpanel')
+  await expect(panel).toBeVisible()
+  return panel
+}
+
+for (const [width, height] of [
+  [1440, 800],
+  [820, 700],
+] as const) {
+  test(`at ${width}x${height}, refusals without a timer leave Cancel and Keep it off their press in the open hold panel`, async ({ page }) => {
+    const panel = await openHoldPanel(page, width, height)
+    /* Two that stay: the stack is then tall enough to reach the panel's presses at either size. */
+    await raiseRefusal(page)
+    await raiseRefusal(page)
+    await settleMotion(page)
+    const actions = panel.locator('.pricing-holdpanel-actions')
+    const presses = ['Cancel', 'Keep it off'].map((name) => [name, actions.getByRole('button', { name, exact: true })] as const)
+    expect(await covered(page, presses), 'the refusals cover these presses of the hold panel').toEqual([])
+    for (const [, press] of presses) await press.click({ trial: true, timeout: 2000 })
+  })
+}
+
+test('a press on a message’s X, and a second press where it stood, keep the hold panel and its typed note', async ({ page }) => {
+  await page.clock.install({ time: new Date('2030-01-01T10:00:00') })
+  const panel = await openHoldPanel(page, 1440, 800)
+  const note = panel.getByLabel('Note')
+  await note.fill('waiting on rotation')
+  await settleMotion(page)
+  await page.clock.pauseAt(new Date('2030-01-01T10:05:00'))
+  await raiseRefusal(page)
+
+  const close = (await page.locator('.bn-toasts .bn-toast-close').boundingBox())!
+  const x = close.x + close.width / 2
+  const y = close.y + close.height / 2
+  const under = await panel.evaluate((el, at) => el.contains(document.elementFromPoint(at.x, at.y)), { x, y })
+  expect(under, 'the X stands on the hold panel, so a press there proves nothing').toBe(false)
+
+  await page.mouse.click(x, y)
+  await expect(panel, 'the press on the X closed the hold panel').toBeVisible()
+  await page.clock.runFor(300)
+  await expect(page.locator('.bn-toasts .bn-toast'), 'the closed message has not left').toHaveCount(0)
+  await page.mouse.click(x, y)
+  await page.clock.runFor(50)
+  await expect(panel, 'a second press where the X stood closed the hold panel').toBeVisible()
+  await expect(note, 'the second press dropped the typed note').toHaveValue('waiting on rotation')
+
+  /* The same place closes the panel once nothing of the message is left there. */
+  await page.clock.runFor(700)
+  await page.mouse.click(x, y)
+  await page.clock.runFor(300)
+  await expect(panel, 'a press outside the panel no longer closes it').toBeHidden()
+})
+
+test("with the cursor in a typed price box, the first press on Reload reaches the browser's question", async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page)
+  await offerKeptUp(page)
+  await openScreen(page, VIEW_ROUTE.slice(1))
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route(/\/pricing(\?|$)/, async (route) => {
+    if (route.request().method() === 'PUT') await held
+    await route.fallback()
+  })
+  await field(page).fill('21.00')
+  const toasts = page.locator('.bn-toasts')
+  await expect(toasts.getByText('This page still runs the old one.'), 'the price is not stored before the box is left').toBeVisible()
+  await expect(field(page)).toBeFocused()
+
+  /* A press lasts: the box is left as the button goes down, so the offer's line changes before it comes up. */
+  let asked = 0
+  page.on('dialog', (dialog) => {
+    asked += 1
+    void dialog.dismiss()
+  })
+  await settleMotion(page)
+  const press = (await offerReload(page).boundingBox())!
+  await page.mouse.move(press.x + press.width / 2, press.y + press.height / 2)
+  await page.mouse.down()
+  await expect(toasts.getByText('Not saved yet. Reload asks first.'), 'the line did not change under the pointer').toBeVisible()
+  await page.mouse.up()
+  await expect.poll(() => asked, { message: 'the first press on Reload was lost' }).toBe(1)
+  release()
+})
+
 /* The send card's notice is compact, and a choice of profiles under a long sentence is not one line. */
 test('send card, a profile that signed out before its press: the choice sits under the sentence', async ({ page }) => {
   const stillSignedIn = [
@@ -14340,3 +14467,376 @@ test('a saved price erased with the keyboard is cleared, offers Undo, and the bo
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(() => sentAnswers(wire)['8608859'], { message: 'Undo brings the saved price back' }).toBe('31.00')
 })
+
+// ------------------------------------------------------- take back: the points left after it moved what it says
+
+/* One short receipt whose Take Back moves `moved` copies; the status reads it taken back from then on. */
+const openTakeBack = async (page: Page, moved: number, since: () => ReturnType<typeof sendSummary>[] = () => []): Promise<void> => {
+  const short = shortReceipt()
+  const taken = sendSummary({ ...short, state: 'taken_back', takeable: 0, taken_back_at: '2026-09-24T12:20:00+00:00' })
+  let pressed = false
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [...since(), pressed ? taken : short] }) })
+  await page.route(/\/pipeline\/sends\/[^/]+\/take-back$/, async (route) => {
+    pressed = true
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ send: taken, moved }) })
+  })
+}
+const shortRows = (names: readonly string[]) => ({
+  export: 'live.csv',
+  found: 0,
+  expected: names.length,
+  missing: names.map((name, i) => ({ sku: String(8608459 + i), name, sent: 1, found: 0 })),
+})
+/* Is the point at the middle of the control the control itself, once it is scrolled to? */
+const reachedAfterScroll = (control: Locator) =>
+  control.evaluate((el) => {
+    el.scrollIntoView({ block: 'center' })
+    const r = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  })
+
+for (const [width, height] of [
+  [1280, 800],
+  [820, 900],
+  [1440, 700],
+] as const) {
+  test(`send card, three tall receipts at ${width}x${height}: the older sends open below their press, and every press can be reached`, async ({ page }) => {
+    await setViewport(page, { width, height })
+    const names = ['Dunsparce', 'Articuno', 'Pikachu', 'Eevee', 'Wattrel', 'Ditto', 'Thievul']
+    const sends = ['150000', '140000', '130000', '120000'].map((time) => shortReceipt({ stamp: `20260924-${time}`, check: shortRows(names) }))
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+    const show = page.getByRole('button', { name: 'Show 1 More Send', exact: true })
+    await expect(show).toHaveCount(1)
+    const bar = (await settledBox(page.locator('.pricing-bar')))!
+    expect(bar.height, 'precondition: the bar is taller than the window less 8rem').toBeGreaterThan(height - 128)
+    await show.dispatchEvent('click')
+    const hide = page.getByRole('button', { name: 'Hide 1 More Send', exact: true })
+    const list = page.locator('.send-older-list')
+    const box = (await settledBox(list))!
+    const press = (await hide.boundingBox())!
+    expect.soft(box.y, 'the list opens right below its press, never over it').toBeGreaterThanOrEqual(press.y + press.height - 1)
+    expect.soft(await reachedAfterScroll(hide), 'the Hide press can be reached').toBe(true)
+    const drawn = page.locator('.send-card > .send-short-check').getByRole('button', { name: /^Take 1 copy back$/i })
+    await expect(drawn).toHaveCount(3)
+    for (const index of [0, 1, 2]) {
+      expect.soft(await reachedAfterScroll(drawn.nth(index)), `drawn receipt ${index + 1}: its Take Back press can be reached`).toBe(true)
+    }
+  })
+}
+
+/* EVERY LIST THAT FLOATS OVER THE WORKLIST CLOSES AS THE OLDER SENDS DO. */
+const FLOATING = [
+  {
+    name: 'the unread orders',
+    toggle: /^(Show|Hide) 1 Unread Order$/,
+    reach: async (page: Page) => {
+      await openForFetch(page, heldForOrders(), heldForOrders(), {
+        status: 200,
+        body: { orders: [], names: [], remaining: 0, unread: [{ source: 'TCGplayer', number: 'ORDER-77', reason: 'It names no product line.', remedy: 'Paste it by hand.' }] },
+      })
+      await page.getByRole('button', { name: 'Fetch Orders', exact: true }).click()
+    },
+    list: (page: Page) => page.locator('.send-refused-orders'),
+  },
+  {
+    name: 'the orders to pull',
+    toggle: /^(Show|Hide) 2 Orders$/,
+    reach: async (page: Page) => {
+      const orders = [unpulledOrder('ORDER-1', 'Ada Birch', ['Dunsparce'], 1), unpulledOrder('ORDER-2', 'Cy Dale', ['Eevee'], 1)]
+      await open(page, { sends: () => ({ ...SENDS_NONE, sends: [checkedReceipt({ sold_unpulled: 2, sold_unpulled_orders: orders })] }) })
+    },
+    list: (page: Page) => unpulledLine(page, 2).locator('ul.send-names'),
+  },
+  {
+    name: 'the prices',
+    toggle: /^(Show|Hide) Every Price$/,
+    reach: async (page: Page) => {
+      await setViewport(page, { width: 1440, height: 900 })
+      await openManyMoves(page)
+    },
+    list: (page: Page) => page.locator('.send-prices ul.send-names'),
+  },
+  {
+    name: 'the suggestions',
+    toggle: /^(Show|Hide) 4 Cards$/,
+    reach: async (page: Page) => {
+      await pressSuggestionAnswer(page, MANY_SUGGESTIONS)
+    },
+    list: (page: Page) => page.locator(`${SUGGESTION_LINE} ul.send-names`),
+  },
+  {
+    name: 'the owed cards',
+    toggle: /^(Show|Hide) 3 Cards$/,
+    reach: async (page: Page) => {
+      await open(page, { takeOffsOwed: [THIEVUL, PIKACHU, DITTO] })
+    },
+    list: (page: Page) => page.locator('.send-owed ul.send-names'),
+  },
+  {
+    name: 'the cards held for their read',
+    toggle: /^(Show|Hide) 2 Cards$/,
+    reach: async (page: Page) => {
+      const answered = sendSummary({ disputed: ['Guardian Angel (11 copies)', 'Jax, Unmatched'], disputed_copies: 12 })
+      await open(page, {
+        send: () => ({ status: 200, body: { send: answered, console: '' } }),
+        sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [answered] } : SENDS_NONE),
+      })
+      await sendPress(page).click()
+    },
+    list: (page: Page) => page.locator('.send-not-sent ul.send-names'),
+  },
+] as const
+
+for (const floating of FLOATING) {
+  test(`send card: ${floating.name} close on Escape and on a press outside`, async ({ page }) => {
+    await floating.reach(page)
+    const toggle = page.getByRole('button', { name: floating.toggle })
+    const list = floating.list(page)
+    await toggle.click()
+    await expect(list, 'control: the list opens').toBeVisible()
+    await list.locator('li').first().click({ position: { x: 4, y: 4 } })
+    await expect(list, 'control: a press inside the list leaves it open').toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(list, 'Escape closes the list').toBeHidden()
+    await toggle.click()
+    await expect(list, 'control: it opens again').toBeVisible()
+    await page.getByRole('heading', { level: 1 }).click()
+    await expect(list, 'a press outside the list closes it').toBeHidden()
+  })
+}
+
+for (const width of [1440, 820]) {
+  test(`send card at ${width}: the Close of a Take Back answer stands on the row of its words`, async ({ page }) => {
+    await setViewport(page, { width, height: 1000 })
+    await openTakeBack(page, 2)
+    await page.getByRole('button', { name: /^Take 1 copy back$/i }).click()
+    const answer = page.locator('.send-took-back')
+    const title = (await settledBox(answer.locator('.bn-notice-title')))!
+    const close = (await answer.getByRole('button', { name: 'Close', exact: true }).boundingBox())!
+    expect(close.y, 'the Close starts above the foot of the title').toBeLessThan(title.y + title.height)
+    expect(close.y + close.height, 'and ends below its head').toBeGreaterThan(title.y)
+  })
+}
+
+test('send card: the answer to a Take Back of one copy says the next send offers it', async ({ page }) => {
+  await openTakeBack(page, 1)
+  await page.getByRole('button', { name: /^Take 1 copy back$/i }).click()
+  const answer = page.locator('.send-took-back')
+  await expect(answer).toContainText('1 copy back on the list')
+  await expect(answer, 'one copy is “it”').toContainText('The next send offers it, unless the card is held.')
+})
+
+test('send card: a file with copies still held says that some of them are back', async ({ page }) => {
+  const partly = sendSummary({ kind: 'download', state: 'short', published_at: null, warning: 'old_file', check: shortRows(['Dunsparce']) })
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [partly] }) })
+  const warned = page.locator('.send-taken-back')
+  await expect(warned).toContainText('Some copies taken back.')
+  await expect(warned).toContainText('Some of its copies are back on the list.')
+})
+
+/* FEWER BACK THAN THE FILE CARRIED reads "some". `back` is the server's count of returned copies, and it wins over
+   what the check found. A receipt with no count goes by the found figure. */
+for (const [found, back, says, never] of [
+  [36, null, 'Some of its copies are back on the list.', /(?<!of )Its copies are back/],
+  [0, null, 'Its copies are back on the list.', /Some of its copies/],
+  [0, 1037, 'Some of its copies are back on the list.', /(?<!of )Its copies are back/],
+  [0, 1040, 'Its copies are back on the list.', /Some of its copies/],
+] as const) {
+  test(`send card: a taken-back file with ${found} of 1,040 copies found${back === null ? '' : ` and ${back} returned`} says how many of its copies are back`, async ({ page }) => {
+    const taken = sendSummary({
+      kind: 'download',
+      state: 'taken_back',
+      published_at: null,
+      copies: 1040,
+      taken_back_at: '2026-09-24T12:20:00+00:00',
+      taken_back_copies: back,
+      warning: 'old_file',
+      check: { export: 'live.csv', found, expected: 1040, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 1040, found }] },
+    })
+    await open(page, { sends: () => ({ ...SENDS_NONE, sends: [taken] }) })
+    const warned = page.locator('.send-taken-back')
+    await expect(warned).toContainText(says)
+    await expect(warned).not.toContainText(never)
+  })
+}
+
+test('send card: a send partly taken back names the Staged list once', async ({ page }) => {
+  const partly = sendSummary({ state: 'short', staged: true, warning: 'staged', checked_at: new Date().toISOString(), check: shortRows(['Dunsparce']) })
+  await open(page, {
+    sends: (seen) => ({ ...SENDS_NONE, sends: [seen.some((r) => r.path.endsWith('/dismiss')) ? { ...partly, warning: null } : partly] }),
+  })
+  const said = async () => (await page.locator('.send-card').innerText()).split('Do not publish it there.').length - 1
+  await expect(page.locator('.send-short-check'), 'the receipt is drawn').toBeVisible()
+  await expect(page.locator('.send-taken-back'), 'and its warning').toBeVisible()
+  expect.soft(await said(), 'the Staged sentence is on the card once').toBe(1)
+  await page.locator('.send-taken-back').getByRole('button', { name: 'Dismiss' }).click()
+  await expect(page.locator('.send-taken-back')).toHaveCount(0)
+  await expect.poll(said, { message: 'control: with the warning dismissed the receipt still says it' }).toBe(1)
+})
+
+/* A PRESS THAT STOPPED BEFORE IT COUNTED A COPY IS CLOSED BY THE CHECK (`_close_uncounted`), in this shape. */
+test('send card: a send that stopped before it counted a copy says once that nothing was sent', async ({ page }) => {
+  const at = new Date().toISOString()
+  const stopped = sendSummary({
+    state: 'failed',
+    at,
+    copies: 0,
+    rows: 0,
+    accepted: null,
+    published_at: null,
+    check_after: at,
+    files: [],
+    taken_back_at: at,
+    failure: { code: 'send_stopped', message: 'Banchi stopped before this send counted a copy, so nothing was sent.' },
+  })
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends: [stopped] }) })
+  await expect(page.locator('.send-card').getByText(/nothing was sent/i)).toHaveCount(1)
+})
+
+test('send card: a fourth receipt that waits on its orders is still reached', async ({ page }) => {
+  const sends = [
+    ...['150000', '140000', '130000'].map((time) => heldForOrders({ stamp: `20260924-${time}` })),
+    heldForOrders({ stamp: '20260924-120000', check: shortRows(['Wattrel']) }),
+  ]
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await expect(page.locator('.send-short-check').first(), 'control: the newest are drawn').toBeVisible()
+  const more = page.getByRole('button', { name: /^Show \d+ More Sends?$/ })
+  if ((await more.count()) > 0) await more.click()
+  await expect(page.locator('.send-card').getByText('Wattrel', { exact: true }), 'the fourth receipt names its card').toBeVisible()
+})
+
+test('send card: an older send whose cards are not judged yet still names them', async ({ page }) => {
+  const sends = [
+    checkedReceipt({ stamp: '20260924-150000' }),
+    shortReceipt({ stamp: '20260924-120000', takeable: 0, check: shortRows(['Wattrel']) }),
+  ]
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  await expect(page.locator('.send-card').getByText('3 of 3 found'), 'control: the newer receipt is drawn').toBeVisible()
+  /* It has no press that ends it, so it takes no place on the card, however many are free. */
+  const more = page.getByRole('button', { name: 'Show 1 More Send', exact: true })
+  await expect(more, 'the older send waits behind the press').toBeVisible()
+  await expect(page.locator('.send-card > .send-short-check'), 'and no receipt of it stands on the card').toHaveCount(0)
+  await more.click()
+  await expect(page.locator('.send-card').getByText('Wattrel', { exact: true }), 'the older send names its card').toBeVisible()
+})
+
+test('send card: both figures of what the check found take a comma', async ({ page }) => {
+  const check = { export: 'live.csv', found: 1012, expected: 1021, missing: [{ sku: '8608459', name: 'Dunsparce', sent: 9, found: 0 }] }
+  const sends = [
+    shortReceipt({ stamp: '20260924-150000', copies: 1021, check }),
+    shortReceipt({ stamp: '20260924-140000', copies: 1021, check, prices: 2, price_check: { expected: 2, matched: 2, missing: [], gone: [] } }),
+  ]
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  const cards = page.locator('.send-short-check')
+  await expect.soft(cards.nth(0)).toContainText('1,012 of 1,021 found')
+  await expect.soft(cards.nth(1)).toContainText('1,012 of 1,021 copies found')
+})
+
+/* A BOX OF ONE NAME IS NO FIELD TO TYPE IN and takes no keyboard stop; one that scrolls shows its edge. */
+const namedBoxes = async (page: Page) => {
+  const offered = (names: readonly string[]) => names.map((name, i) => ({ sku: String(8609000 + i), name, copies: 1 }))
+  const long = Array.from({ length: 30 }, (_, i) => `Card Number ${i + 1}`)
+  const sends = [
+    checkedReceipt({ stamp: '20260924-150000', takeable: 1, offered: offered(['Yasuo, Unforgiven']) }),
+    checkedReceipt({ stamp: '20260924-140000', takeable: 30, offered: offered(long) }),
+  ]
+  await open(page, { sends: () => ({ ...SENDS_NONE, sends }) })
+  const boxes = page.getByRole('region', { name: 'Cards Short From Another Send' })
+  await expect(boxes).toHaveCount(2)
+  return { short: boxes.nth(0), long: boxes.nth(1) }
+}
+const edge = (box: Locator) => box.evaluate((el) => getComputedStyle(el).borderTopColor)
+
+test('send card: a box of names takes a keyboard stop and draws its edge only when it scrolls', async ({ page }) => {
+  const { short, long } = await namedBoxes(page)
+  expect.soft(await short.getAttribute('tabindex'), 'one name takes no keyboard stop').not.toBe('0')
+  expect.soft(await edge(short), 'one name draws no edge').toBe('rgba(0, 0, 0, 0)')
+  await expect.soft(short, 'the edge keeps its width, so nothing moves').toHaveCSS('border-top-width', '1px')
+  expect(await long.evaluate((el) => el.scrollHeight > el.clientHeight), 'control: the long box scrolls').toBe(true)
+  await expect(long, 'control: it takes a keyboard stop').toHaveAttribute('tabindex', '0')
+  expect(await edge(long), 'control: it draws its edge').not.toBe('rgba(0, 0, 0, 0)')
+  await long.focus()
+  await page.keyboard.press('End')
+  await expect
+    .poll(() => long.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)), { message: 'the End key reaches the last name' })
+    .toBeLessThanOrEqual(1)
+})
+
+/* THE ANSWER STANDS UNTIL IT IS CLOSED, and another device may send the copies meanwhile: its words follow the store in the same room. */
+test('send card: after a later send the answer of a Take Back promises nothing of the next one, and nothing moves', async ({ page }) => {
+  let sentSince = false
+  await openTakeBack(page, 2, () => (sentSince ? [checkedReceipt({ stamp: '20260924-180000' })] : []))
+  const answer = page.locator('.send-took-back')
+  const reread = async () => {
+    const read = page.waitForResponse(/\/pipeline\/sends(\?.*)?$/)
+    await page.locator('.send-act').getByRole('button', { name: 'Refresh', exact: true }).click()
+    await (await read).finished()
+  }
+  await page.getByRole('button', { name: /^Take 1 copy back$/i }).click()
+  await expect(answer).toContainText('The next send offers them')
+  await reread()
+  await twoFrames(page)
+  await expect(answer, 'control: a read that lists no later send keeps the words').toContainText('The next send offers them')
+  const before = (await settledBox(answer))!
+
+  sentSince = true
+  await reread()
+  await expect(answer).toContainText('2 copies went back on the list.')
+  await expect(answer).toContainText('A later send may have taken them.')
+  await expect(answer, 'it still promises the copies to the next send').not.toContainText('The next send offers')
+  expect((await settledBox(answer))!.height, 'the answer changed its height').toBe(before.height)
+})
+
+/* A TALL BAR DOES NOT STICK, so it covers no row and no room is kept for it: a step to a field in view leaves the page where it is. */
+test('send card: with a tall bar, a step between two price fields in view scrolls nothing', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const names = ['Dunsparce', 'Articuno', 'Pikachu', 'Eevee', 'Wattrel', 'Ditto', 'Thievul']
+  const sends = ['150000', '140000', '130000'].map((time) => shortReceipt({ stamp: `20260924-${time}`, check: shortRows(names) }))
+  const skus = Array.from({ length: 100 }, (_, i) => sku({ sku: String(9100000 + i), name: `Card ${i}` }))
+  await open(page, { skus, sends: () => ({ ...SENDS_NONE, sends }) })
+  await expect(page.locator('.pricing-bar'), 'precondition: the bar is tall').toHaveAttribute('data-tall')
+  const price = (n: number) => page.getByRole('textbox', { name: `Price for Card ${n}`, exact: true })
+  for (const [key, to] of [['ArrowDown', 46], ['Enter', 46], ['ArrowUp', 44]] as const) {
+    await price(45).evaluate((el: HTMLElement) => {
+      window.scrollBy(0, el.getBoundingClientRect().top - 300)
+      el.focus({ preventScroll: true })
+    })
+    expect((await settledBox(price(45)))!.y, 'precondition: the field stands in view').toBeCloseTo(300, 0)
+    await page.keyboard.press(key)
+    await expect(price(to), `${key} goes to the next field`).toBeFocused()
+    expect((await settledBox(price(45)))!.y, `${key} threw the page`).toBeCloseTo(300, 0)
+  }
+})
+
+/* A SHORTER WINDOW MAKES THE BAR TALL, so it stops sticking. The page follows it only when the person's last press,
+   key, wheel turn or focus was on the bar. */
+for (const at of ['a price field', 'the bar'] as const) {
+  test(`send card: a bar that turns tall while the person is at ${at}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 1600 })
+    const names = ['Dunsparce', 'Articuno', 'Pikachu', 'Eevee', 'Wattrel', 'Ditto', 'Thievul']
+    const sends = ['150000', '140000', '130000'].map((time) => shortReceipt({ stamp: `20260924-${time}`, check: shortRows(names) }))
+    const skus = Array.from({ length: 100 }, (_, i) => sku({ sku: String(9100000 + i), name: `Card ${i}` }))
+    await open(page, { skus, sends: () => ({ ...SENDS_NONE, sends }) })
+    await expect(page.locator('.send-card > .send-short-check'), 'the receipts are drawn').toHaveCount(3)
+    const bar = page.locator('.pricing-bar')
+    const price = page.getByRole('textbox', { name: 'Price for Card 40', exact: true })
+    await price.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    await price.focus()
+    if (at === 'the bar') await bar.click({ position: { x: 4, y: 4 } })
+    const barBefore = (await settledBox(bar))!
+    expect(barBefore.height, 'precondition: a window of 700 is too short for this bar').toBeGreaterThan(700 - 128)
+    expect(barBefore.y, 'precondition: the bar is stuck at the top').toBeLessThan(60)
+    await expect(bar, 'precondition: in the tall window the bar sticks').not.toHaveAttribute('data-tall')
+    const priceBefore = (await settledBox(price))!
+    await setViewport(page, { width: 1440, height: 700 })
+    await expect(bar, 'precondition: the bar turned tall').toHaveAttribute('data-tall')
+    if (at === 'a price field') {
+      expect((await settledBox(price))!.y, 'the price being typed stays where it was').toBeCloseTo(priceBefore.y, 0)
+      await expect(price, 'and keeps the keyboard').toBeFocused()
+    } else {
+      const after = (await settledBox(bar))!
+      expect(after.y, 'the bar the person pressed stays in view').toBeGreaterThanOrEqual(-1)
+      expect(after.y, 'at the top of the window').toBeLessThan(60)
+    }
+  })
+}

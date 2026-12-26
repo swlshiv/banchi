@@ -4,7 +4,7 @@ import { test, expect, type Page } from '@playwright/test'
 import type { BoxRecord, SectionDetail, SectionMoveBatchResult } from '../src/types'
 import { settleFonts } from './fontsReady'
 import { afterPaint, settleMotion } from './motionSettled'
-import { sealEveryTest, stubStore } from './shell'
+import { offerKeptUp, offerReload, openScreen, pageBuiltFrom, pageLoads, sealEveryTest, stubStore, unloadPrevented } from './shell'
 import { setViewport } from './phoneSwitch'
 
 /* THE SHELF (D264), horizontal, edit-mode ruling (owner, 2026-09-26): read-only until "Edit
@@ -147,6 +147,34 @@ async function draftOneMove(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
   await page.getByRole('button', { name: /Put Uncommons just on the far side of Promos/ }).click()
 }
+
+test('a queued move holds the page: Reload of a newer build asks first and keeps the draft', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  const loads = pageLoads(page)
+  await stubStore(page) // the offer comes on the Gallery, which reads the store
+  const sent = await openShelf(page)
+  await offerKeptUp(page)
+  await openScreen(page, ROUTE.slice(1))
+  await expect(page.locator('.shelf-box')).toHaveCount(BOXES.length)
+  expect(await unloadPrevented(page), 'nothing is queued, so nothing asks').toBe(false)
+  await draftOneMove(page)
+  const confirm = page.getByRole('button', { name: 'Confirm' })
+  await expect(confirm).toBeEnabled()
+  await expect.poll(() => unloadPrevented(page), { message: 'a queued move does not hold the page' }).toBe(true)
+
+  let asked = 0
+  page.on('dialog', (dialog) => {
+    asked += 1
+    void dialog.dismiss()
+  })
+  const before = loads.count
+  await offerReload(page).click()
+  await afterPaint(page)
+  expect(asked, 'the press did not ask before it dropped the draft').toBe(1)
+  expect(loads.count, 'Reload dropped the queued move').toBe(before)
+  await expect(confirm, 'the queued move is gone').toBeEnabled()
+  expect(sent, 'the draft was written without Confirm').toEqual([])
+})
 
 test('a failed Undo moves nothing: the receipt and its Undo stay where they were', async ({ page }) => {
   await openShelf(page)

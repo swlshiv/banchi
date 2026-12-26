@@ -4,10 +4,14 @@
    because the capture server is threaded and a burst of clients kills it. Writes on different screens never wait on
    each other. */
 
+import { holdUnload } from './useLeaveWarning'
+
 /** One write handed to a line. `done` settles when the write has answered, and also when it was cancelled. */
 export type LineJob = { readonly done: Promise<void> }
 
 type Entry = {
+  /** Lets the page unload again: a write not yet answered holds it (`holdUnload`). */
+  readonly release: () => void
   readonly run: () => Promise<void>
   readonly line: Line
   readonly resolve: () => void
@@ -66,6 +70,7 @@ function pump(line: Line): void {
           // The write's own caller says what went wrong; the line only keeps moving.
         } finally {
           entry.state = 'over'
+          entry.release()
           line.out = null
           line.unanswered -= 1
           line.answered += 1
@@ -89,7 +94,7 @@ export function queueWrite(run: () => Promise<void>, { screen = SHARED, what = n
     resolve = settle
   })
   const job: LineJob = { done }
-  entries.set(job, { run, line, resolve, what, state: 'waiting' })
+  entries.set(job, { run, line, resolve, what, state: 'waiting', release: holdUnload() })
   line.unanswered += 1
   line.waiting.push(entries.get(job) as Entry)
   pump(line)
@@ -107,6 +112,7 @@ export function cancel(job: LineJob): boolean {
   if (entry === undefined || entry.state !== 'waiting') return false
   entry.line.waiting.splice(entry.line.waiting.indexOf(entry), 1)
   entry.state = 'over'
+  entry.release()
   entry.line.unanswered -= 1
   entry.resolve()
   wakeIdle(entry.line)
