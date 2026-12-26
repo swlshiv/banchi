@@ -2782,7 +2782,9 @@ export function SendCard({
               icon="refresh"
               onClick={() => {
                 setFailure(null)
-                onReadAfresh()
+                /* Only a moved price file drops what is not saved, as the sentence under it says. */
+                if (failure.code === 'corpus_moved') onReadAfresh()
+                else onReread()
               }}
             >
               Read Prices Again
