@@ -8123,6 +8123,7 @@ type GatedPulls = Awaited<ReturnType<typeof gatedPulls>>
 async function letNextWrite(seen: GatedPulls): Promise<void> {
   await expect.poll(() => seen.held.length).toBeGreaterThan(0)
   seen.held.shift()!()
+  await new Promise((done) => setTimeout(done, 1200))
 }
 
 /* The walk takes keys once its first pick is current. `current` is set in an effect after the plan
