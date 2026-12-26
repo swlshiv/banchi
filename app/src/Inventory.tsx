@@ -57,7 +57,7 @@ import { InventorySets } from './InventorySets'
 import { TakeOffLine } from './TakeOffLine'
 import { PositionBar } from './PositionBar'
 import { PositionLabel } from './PositionLabel'
-import { hasNoBar, placeSaid, placeUnread, sayPlace } from './position'
+import { hasNoBar, PLACE_UNKNOWN, placeSaid, placeUnread, sayPlace } from './position'
 import { figureWrittenAt, isGone, RETIRE_REASONS, RETIRED, reasonWord, SOLD } from './cardState'
 import { useSearch } from './useSearch'
 import { useReadAgainWhenServerBack } from './useRead'
@@ -161,8 +161,6 @@ function receiptBody(place: string, ...lines: readonly (string | null)[]): strin
   const said = lines.filter((line): line is string => line !== null && line !== '')
   return said.length === 0 ? place : `${place}. ${said.join(' ')}`
 }
-
-const PLACE_UNKNOWN = 'place unknown'
 
 /** A receipt's place. Where the place cannot be read the card is named, so the receipt says which card it was. */
 function namedPlace(name: string | null, place: string): string {

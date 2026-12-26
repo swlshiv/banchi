@@ -14570,6 +14570,19 @@ test('a card with no readable place has its photograph read out as place unknown
   await expect(page.getByRole('img', { name: /store key/i }), 'the photograph is read out as a store key').toHaveCount(0)
 })
 
+for (const [press, title] of [['Correct', 'Correct Claims'], ['Remove', 'Delete Thievul?']] as const) {
+  test(`the ${press} sheet of a card with no readable place says place unknown, never the store key`, async ({ page }) => {
+    const cards = unreadPlace(CARDS, '2/1')
+    await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
+    await page.getByRole('button', { name: 'Actions' }).click()
+    await page.getByRole('menuitem', { name: press }).click()
+    const sheet = page.getByRole('dialog')
+    await expect(sheet.getByRole('heading', { name: title })).toBeVisible()
+    await expect.soft(sheet.locator('.bn-eyebrow').first(), 'the sheet does not say that the place is unknown').toHaveText('Place unknown')
+    await expect.soft(sheet, 'the sheet shows the store key').not.toContainText('2/1')
+  })
+}
+
 test('a move whose old and new places cannot be read says place unknown in its receipt, never the store key', async ({ page }) => {
   const cards = unreadPlace(ELSEWHERE, '2/1')
   await open(page, TWO_BOXES, { cards, search: (query) => searchAnswer(query, cards) }, () => PRICING, SALE, {

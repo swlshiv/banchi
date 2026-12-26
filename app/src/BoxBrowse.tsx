@@ -3515,6 +3515,11 @@ export function BoxBrowse({
   )
 }
 
+/* The place over a sheet or a dialog of one card. A pooled card's key tells it from the card's other pooled copies; any other key is no place. */
+function placeHead(row: Row): string {
+  return positionLabel(row.card) ?? (isPooled(row.card) ? pooledText(row.card, row.key) : 'Place unknown')
+}
+
 /* How a toast names a card: by its name and its place, never by its store key. */
 function cardSaid(card: InventoryCard): string {
   const label = positionLabel(card)
@@ -3885,7 +3890,7 @@ function CardOps({
           <header className="inv-sheet-head">
             <div className="inv-sheet-head-text">
               {/* The ADDRESS, not the store key: `1/1` in an eyebrow reads as a page counter. */}
-              <span className="bn-eyebrow">{positionLabel(row.card) ?? `store key ${row.key}`}</span>
+              <span className="bn-eyebrow">{placeHead(row)}</span>
               <h2 className="inv-sheet-title">Correct Claims</h2>
               <p className="browse-claims-who">{nameOf(row.card) ?? 'Not Identified Yet'}</p>
             </div>
@@ -3915,7 +3920,7 @@ function CardOps({
         <Overlay kind="dialog" label="Remove this card" onClose={() => setOpen(null)}>
           <div className="inv-dialog-head">
             <span className="bn-eyebrow bn-facts">
-              <span>{positionLabel(row.card) ?? row.key}</span>
+              <span>{placeHead(row)}</span>
             </span>
             <h2 className="inv-dialog-title">Delete {nameOf(row.card) ?? 'this card'}?</h2>
           </div>
