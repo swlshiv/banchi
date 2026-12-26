@@ -5314,7 +5314,9 @@ def check_next_send_word_agrees_with_the_screen(checks: Checks) -> None:
             return word in ("listed", "kept_off") and got["ready"] == 0 and got["waiting"] == 0
         if got["ready"]:
             return word == "matched"
-        return word == ("unpriced" if got["waiting"] or got["needsPrice"] else "kept_off")
+        if got["waiting"]:  # it has a price, and waits for a tick or another one
+            return word == "unticked"
+        return word == ("unpriced" if got["needsPrice"] else "kept_off")
 
     apart = [f"{name}: join says {said[name][1]}, screen {screen[name]}" for name in cases if not agrees(name)]
     checks.equal(apart[:5], [], f"the join's word and the screen's count differ on {len(apart)} of the mixes")

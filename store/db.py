@@ -2424,10 +2424,11 @@ def newest_event(conn: sqlite3.Connection, matches: Callable[[dict], bool]) -> O
 
 
 def box_cards(conn: sqlite3.Connection, box: int, queue: str) -> List[tuple]:
-    """`(key, run, cid, state, sku, reason)` of one box's cards, in one statement. `reason` is the question
-    `queue` still holds open for the card, or None."""
+    """`(key, run, cid, state, sku, reason, identity_source, game)` of one box's cards, in one statement.
+    `reason` is the question `queue` still holds open for the card, or None."""
     return conn.execute(
-        "SELECT cards.key, cards.run, cards.cid, cards.state, cards.sku, queues.reason FROM cards "
+        "SELECT cards.key, cards.run, cards.cid, cards.state, cards.sku, queues.reason, cards.identity_source, cards.game "
+        "FROM cards "
         "LEFT JOIN queues ON queues.queue = ? AND queues.key = cards.key AND queues.cleared_by_human = 0 "
         "WHERE cards.box = ? ORDER BY cards.key",
         (queue, box),

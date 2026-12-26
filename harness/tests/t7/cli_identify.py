@@ -12874,8 +12874,8 @@ def check_worklist_join_and_send_agree_card_by_card(checks: Checks) -> None:
             "the worklist's counts: the declined card waits in Review, and three copies are not sent",
         )
         checks.equal(
-            {word: pressed.get(word) for word in ("matched", "kept_off", "unpriced", "listed", "held")},
-            {"matched": ["3/1"], "kept_off": ["3/4"], "unpriced": ["3/5"], "listed": [], "held": ["3/3"]},
+            {word: pressed.get(word) for word in ("matched", "kept_off", "unpriced", "unticked", "listed", "held")},
+            {"matched": ["3/1"], "kept_off": ["3/4"], "unpriced": ["3/5"], "unticked": [], "listed": [], "held": ["3/3"]},
             "the join's answer: one card goes, one is kept off, one waits for a price, one is held for its read, "
             "one is in none",
         )
