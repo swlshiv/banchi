@@ -8,6 +8,7 @@ import type {
   BoxDeleteResult,
   BoxRecord,
   GameEntry,
+  JoinAgainRun,
   LeftCard,
   BoxListingPlan,
   BoxListingRow,
@@ -42,6 +43,8 @@ import {
 } from './server'
 import { nonEmptySections, spansOf } from './position'
 import { ReadingAge } from './CardLocations'
+import { runDay } from './RunsStage'
+import { monthDay } from './dates'
 import { figureWrittenAt, readingAgo, readingBound, staleReading } from './cardState'
 import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
@@ -1443,9 +1446,47 @@ function PlainInput({
   )
 }
 
+/** What a claim correction's receipt says of the cards that wait for Join Again, and where they are matched
+ *  again. The count is that of the runs it took a listing from, so it is the number their rows say. Nothing
+ *  where it took none. Several runs are not named or counted here: the list of runs marks each run that waits
+ *  and shows them first. */
+export function joinAgainSaid(n: number, runs: readonly JoinAgainRun[] = []): string | null {
+  if (n === 0) return null
+  const waits = `${count(n, 'card waits', 'cards wait')} for Join Again.`
+  if (runs.length > 1) return `${waits} Open Runs shows the waiting runs at the top. Press Join Again under Match in each.`
+  const whose = n === 1 ? 'its run' : runs.length === 1 ? 'their run' : 'each run'
+  return `${waits} Open ${whose} on Runs and press Join Again under Match.`
+}
+
+/** The one press on that receipt. One run opens with its Match step open. More than one opens the list. */
+export function openRunPress(runs: readonly JoinAgainRun[]): { readonly label: string; readonly href: string } | null {
+  const [only, ...rest] = runs
+  if (only === undefined) return null
+  if (rest.length > 0) return { label: 'Open Runs', href: '#/runs' }
+  const day = runDay(only.run, only.created_at)
+  return {
+    label: day === '' ? 'Open Run' : `Open Run of ${monthDay(`${day}T12:00:00`)}`,
+    href: `#/runs?run=${encodeURIComponent(only.run)}&step=join`,
+  }
+}
+
 /** The receipt a box-wide apply leaves: what the scope reached, what actually changed, and
  *  which sold or retired cards the route stepped over. */
 function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: string }) {
+  const stepped =
+    result.skipped.length === 0
+      ? null
+      : /* A bulk write's receipt names the RECORDS it stepped over, by the key it aimed by.
+           These cards were not touched, so none has a slot in the result to count to, and an
+           operator matching this line against the store needs the key it was aimed by. */
+        // sigil-ok: a bulk write's receipt names the records it skipped, by the key it aimed by
+        `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}${
+          result.skipped_terminal > result.skipped.length
+            ? `, and ${result.skipped_terminal - result.skipped.length} more`
+            : ''
+        }.`
+  const runs = result.join_again_runs ?? []
+  const press = openRunPress(runs)
   return (
     <div className="boxops-receipt">
       <Notice
@@ -1456,18 +1497,15 @@ function ClaimReceipt({ result, boxLabel }: { result: BoxClaimResult; boxLabel: 
             : `${count(result.applied, 'card', 'cards')} changed.`
         }
         code={`${boxLabel}: eligible ${result.eligible}, applied ${result.applied}, unchanged ${result.unchanged}, sidecars ${result.sidecars_rewritten}, skipped ${result.skipped_terminal}`}
+        action={
+          press === null ? undefined : (
+            <a className="bn-btn bn-btn-sm" href={press.href}>
+              {press.label}
+            </a>
+          )
+        }
       >
-        {result.skipped.length === 0
-          ? null
-          : /* A bulk write's receipt names the RECORDS it stepped over, by the key it aimed by.
-               These cards were not touched, so none has a slot in the result to count to, and an
-               operator matching this line against the store needs the key it was aimed by. */
-            // sigil-ok: a bulk write's receipt names the records it skipped, by the key it aimed by
-            `Stepped over: ${result.skipped.map((row) => `#${row.index} ${row.state}`).join(', ')}${
-              result.skipped_terminal > result.skipped.length
-                ? `, and ${result.skipped_terminal - result.skipped.length} more`
-                : ''
-            }.`}
+        {[joinAgainSaid(result.join_again ?? 0, runs), stepped].filter(Boolean).join(' ') || null}
       </Notice>
     </div>
   )

@@ -871,8 +871,12 @@ def _live_pid(run_dir: Path) -> Optional[int]:
         pid = int(marker.read_text().strip())
     except (OSError, ValueError):
         return None
-    # The floor is read first: a finished run costs no `ps`.
-    if pid <= 0 or _record_written(run_dir) or not claims.process_alive(pid):
+    # A dead pid is read first: a finished run costs no `ps`.
+    if pid <= 0 or not claims.process_alive(pid):
+        return None
+    # An open read saves part of its answers while it is still out, so only a run with no open read is
+    # finished by its record.
+    if _record_written(run_dir) and not _manifest(run_dir).get("read_open"):
         return None
     # A PID IS REUSED, so signal 0 alone takes another program for this run. A run's child names its own
     # directory on its command line (`--run-dir`). A `ps` that says nothing reads as this run's.
@@ -934,6 +938,8 @@ class BoxFacts:
     retired: FrozenSet[str] = frozenset()
     #: `(card, place)` of those still photographed and not read, which a press can read.
     captured: FrozenSet[Tuple[str, str]] = frozenset()
+    #: `(run, place)` of those a press of Join Again would take up (`join_again_waits`).
+    unbound: FrozenSet[Tuple[str, str]] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -1004,6 +1010,44 @@ def _run_drawer(
     return RunDrawer(name=None, former=True)
 
 
+#: The indexed columns of a card that `join_again_waits` judges, in the order each of its rows holds them.
+JOIN_AGAIN_COLUMNS = ("run", "state", "sku", "identity_source", "game")
+
+
+def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, str]:
+    """`{position: run}` of the cards among `rows` that a press of Join Again would take up. The
+    rows of Runs and a claim correction's receipt both count these. `rows` are `(position,
+    JOIN_AGAIN_COLUMNS)`, as a card select answers them: a caller that has read them pays no second
+    read, and where none can wait nothing more is read.
+
+    Such a card is on hand, read, and has no product. Its game has a catalog: a join holds a `misc`
+    card out, so no press gives it a product. No question is open for it in Review or Parked: that
+    one waits for an answer. It is not stood down, which the join skips. Its run was matched once:
+    before that, Join Again is not the run's next press."""
+    # A game string the registry does not know is not held out here: a join stops on it by name.
+    held_out = {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}  # noqa: SIM118 — a module
+    waits = {
+        place: run
+        for place, (run, state, sku, source, game) in rows
+        if run and not sku and source == master.IDENTITY_READ and state == master.IDENTIFIED and game not in held_out
+    }
+    if not waits:
+        return {}
+    held = [
+        (place, cleared)
+        for queue in (snapshot.review, snapshot.parked)
+        for place, cleared in queue.entries.pluck("cleared_by_human", waits).items()
+    ]
+    asked = {place for place, cleared in held if not cleared}
+    # A stood-down card holds a closed entry, so only those are asked about.
+    closed = {place for place, cleared in held if cleared} - asked
+    if closed:
+        asked |= snapshot.stood_down(closed)
+    waits = {place: run for place, run in waits.items() if place not in asked}
+    matched = {run for run in set(waits.values()) if _manifest(files.runs_dir() / run).get("joined")}
+    return {place: run for place, run in waits.items() if run in matched}
+
+
 def _box_names() -> Dict[int, "BoxFacts"]:
     """`box -> what the registry knows about the drawer wearing that number right now`.
 
@@ -1036,7 +1080,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
     both queue files — measured at 7.3ms against 4.5ms over a 268KB cache nothing here
     reads. Since D88 a snapshot loads only the tables a caller touches, so the ordinary read
     is the cheap one and the direct parse is gone with the file it parsed. `GET
-    /pipeline/runs` is polled at 4s while a run is live; two column-only queries answer it.
+    /pipeline/runs` is polled at 4s while a run is live; column-only queries answer it.
 
     IT NEVER RAISES, which is `do_status`'s rule applied to a decoration. A store this cannot
     read costs the run list its box names and must not cost it the run list — the phase, the
@@ -1048,24 +1092,30 @@ def _box_names() -> Dict[int, "BoxFacts"]:
     relies on, so this walks `O(boxes) x O(cards per box)` rather than `O(all cards)`.
     """
     try:
-        inventory = Store().read().inventory
+        snapshot = Store().read()
+        inventory = snapshot.inventory
         present: Dict[int, set] = {}
         cids: Dict[int, set] = {}
         retired: Dict[int, set] = {}
         captured: Dict[int, set] = {}
+        judged: Dict[int, list] = {}
         for key in inventory.boxes:
             try:
                 box = int(key)
             except (TypeError, ValueError):
                 continue
-            rows = list(inventory.cards.select(("run", "cid", "state"), box=box))
-            stamps = [values for _key, values in rows]
+            rows = list(inventory.cards.select(("cid", *JOIN_AGAIN_COLUMNS), box=box))
+            stamps = [(run, cid, state) for _key, (cid, run, state, *_rest) in rows]
+            judged[box] = [(place, tuple(values)) for place, (_cid, *values) in rows]
             runs_here = {run for run, _cid, _state in stamps if isinstance(run, str) and run.strip()}
             if runs_here:
                 present[box] = runs_here
             cids[box] = {cid for _run, cid, _state in stamps if cid}
             retired[box] = {cid for _run, cid, state in stamps if cid and state == master.RETIRED}
-            captured[box] = {(cid, place) for place, (_run, cid, state) in rows if cid and state == master.CAPTURED}
+            captured[box] = {
+                (cid, place) for place, (cid, _run, state, *_rest) in rows if cid and state == master.CAPTURED
+            }
+        waits = join_again_waits(snapshot, [row for rows in judged.values() for row in rows])
     except Exception:  # noqa: BLE001 — a name is never worth an unanswered poll
         return {}
     names: Dict[int, BoxFacts] = {}
@@ -1092,6 +1142,7 @@ def _box_names() -> Dict[int, "BoxFacts"]:
             cids=frozenset(cids.get(box, ())),
             retired=frozenset(retired.get(box, ())),
             captured=frozenset(captured.get(box, ())),
+            unbound=frozenset((waits[place], place) for place, _row in judged.get(box, ()) if place in waits),
         )
     return names
 
@@ -2670,8 +2721,8 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
     with _PRESS_LOCK:
         conflict = _claim_conflict(captures)
         if conflict is not None:
-            # A read that is only starting holds no claim yet, so there is none to release.
-            way = ", or release its claim on this screen if its holder is gone" if conflict["receipts"] else ""
+            # A read that is only starting holds no claim yet, so there is none to unlock.
+            way = ", or unlock its cards on this screen if its holder is gone" if conflict["receipts"] else ""
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "cards_already_claimed",
@@ -2862,7 +2913,7 @@ def _phase(manifest: dict, live: bool) -> str:
     # then a match made over part of the read is made again.
     if manifest.get("read_open"):
         if not manifest.get("collected"):
-            return "identify" if manifest.get("batch_ids") else "ready"
+            return "identify" if run_files.out_ids(manifest.get("batch_ids") or [], manifest) else "ready"
         return "join"
     # `joined=True` IS STRICTLY STRONGER EVIDENCE THAT IDENTIFICATION HAPPENED THAN `collected`
     # WAS EVER MEANT TO GATE ON (D188). `collected` is written only by the ordinary
@@ -2955,10 +3006,70 @@ def _read_elsewhere(name: str) -> bool:
         return False  # unknown: the child refuses a run it cannot claim
 
 
-def _billed_waiting(manifest: dict) -> int:
-    """How many cards had a send with no reply, are no longer held for it, and are in no later batch."""
+def _billed_places(manifest: dict) -> set:
+    """The places that had a send with no reply, are no longer held for it, and are in no later batch."""
     released = set(manifest.get("may_be_billed") or []) & set(manifest.get("submitted") or [])
-    return len(released - set(manifest.get("resent") or []) - run_files.maybe_out(manifest))
+    return released - set(manifest.get("resent") or []) - run_files.maybe_out(manifest)
+
+
+def _billed_waiting(manifest: dict) -> int:
+    return len(_billed_places(manifest))
+
+
+def _still_waiting(manifest: dict, places: set, names: Dict[int, "BoxFacts"]) -> set:
+    """Of the run's `places`, those whose card is not known to wait no longer. A card that a later press
+    read has left the captured state. A card the store cannot name is counted."""
+    known = {cid for facts in names.values() for cid in facts.cids}
+    captured = {cid for facts in names.values() for cid, _place in facts.captured}
+    sent = manifest.get("sent_cards") or {}
+    done = set()
+    for place in places:
+        record = sent.get(place) or {}
+        cid = record.get("cid") or record.get("digest")
+        if cid in known and cid not in captured:
+            done.add(place)
+    return places - done
+
+
+def _read_since(manifest: dict, names: Dict[int, "BoxFacts"]) -> Tuple[int, int, int]:
+    """Of the cards an unfinished run counts as never sent, and as out, how many wait no longer: a later
+    press read them. The first figure is for `_unsent`, which takes in the cards a collect gave back. The
+    other two are for the open counts, which hold none of those and no `uncounted` place. A card this run
+    saved is in none of the three, and an unconfirmed or billed one is counted apart."""
+    if not _cut_off(manifest):
+        return 0, 0, 0
+    sent = manifest.get("sent_cards") or {}
+    written = manifest.get("written") or []
+    billed = _billed_places(manifest)
+    gone = set(sent) - _still_waiting(manifest, set(sent), names) - run_files.maybe_out(manifest) - billed
+    gone = {place for place in gone if not run_files.written_before(written, sent[place])}
+    given_back = set(manifest.get("left_waiting") or [])
+    back = len(gone & given_back)
+    gone -= given_back | set(manifest.get("uncounted") or [])
+    never = set(manifest.get("not_sent") or [])
+    # A killed send names no card as not sent, so the ones with no batch are taken first.
+    unsent = (
+        len(gone & never) if never
+        else min(len(gone), max((_unsent(manifest) or 0) - len(given_back - billed), 0))
+    )
+    return unsent + back, unsent, len(gone) - unsent
+
+
+def _open_counts(manifest: dict, unsent_read: int, out_read: int) -> dict:
+    """The run's counts, less the cards read since (`_read_since`), and with a card that may be billed left
+    out of the ones never sent. A send that is refused after one that got no reply records that card as not
+    sent."""
+    counts = dict(manifest.get("counts") or {})
+    billed = set(manifest.get("may_be_billed") or []) & set(manifest.get("not_sent") or [])
+    for name, gone in (("cards_unsent", len(billed) + unsent_read), ("cards_out", out_read)):
+        held = counts.get(name)
+        if not held:
+            continue
+        if held > gone:
+            counts[name] = held - gone
+        else:
+            del counts[name]
+    return counts
 
 
 def _unsent(manifest: dict) -> Optional[int]:
@@ -3091,6 +3202,8 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
                 (place for facts in names.values() for cid, place in facts.captured if cid in ids),
                 key=claims.by_position,
             )
+    unsent = _unsent(manifest) if _cut_off(manifest) else None
+    unsent_read, open_unsent_read, out_read = _read_since(manifest, names)
     unsent_press = run_files.unsent_press(directory, manifest)
     return {
         "run": directory.name,
@@ -3139,10 +3252,14 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         # are in no batch, how many a collect gave back with no answer, and how many a save of this run has
         # written an answer for. Null where the run did not record it.
         "batched": manifest.get("batched") if isinstance(manifest.get("batched"), int) else None,
-        "unsent": _unsent(manifest) if _cut_off(manifest) else None,
+        "unsent": None if unsent is None else max(unsent - unsent_read, 0),
         # A card released since and not yet taken up by a resume waits the same way.
-        "billed_waiting": _billed_waiting(manifest) + len(released) if _cut_off(manifest) else 0,
+        "billed_waiting": (
+            len(_still_waiting(manifest, _billed_places(manifest) | released, names)) if _cut_off(manifest) else 0
+        ),
         "left_waiting": len(manifest.get("left_waiting") or []),
+        # Cards of this run that a press of Join Again would take up.
+        "join_again": sum(run == directory.name for facts in names.values() for run, _place in facts.unbound),
         "saved_answers": len(manifest["written"]) if isinstance(manifest.get("written"), list) else None,
         # Whether a paid press now would read with the model that read this run.
         "current_model": cost.is_current(manifest.get("model")),
@@ -3165,7 +3282,7 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "retired_empty": sorted(retired, key=claims.by_position),
         "retired_cids": retired,
         "to_identify": to_identify,
-        "counts": manifest.get("counts") or {},
+        "counts": _open_counts(manifest, open_unsent_read, out_read),
         # THE CARDS THIS RUN WAS SUBMITTED OVER, before any join gives `counts.cards_in`. None
         # on a run written before `identify` recorded `submitted`: unknown, never zero.
         "photographed": (
