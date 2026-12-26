@@ -5086,6 +5086,14 @@ _MODEL_ROWS = (
         "a fill recorded after the marks does not move the pull's span past them", 3,
         ("send", "read", "order two", "pull", "mark", "mark", "fill", "unpull", "check", "ship"),
     ),
+    # Nothing is listed at the second mark and nothing records whose card it was, so the copy is held.
+    (
+        "a fill recorded after the marks does not raise the offer once the pull is undone", 5,
+        (
+            "send one", "send one", "check", "order two", "mark", "pull", "mark", "fill", "send one", "unpull",
+            "ship",
+        ),
+    ),
     (
         "a hand sale while a line was filled by mistake is not its card once the fill is undone", 2,
         ("send", "read", "order", "fill by mistake", "mark", "undo fill", "ship", "check"),
