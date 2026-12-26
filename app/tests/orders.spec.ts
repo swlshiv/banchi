@@ -8074,19 +8074,25 @@ function twoPickPlan(): WalkPlan {
 /* The plan each page was opened with, for a stand-in that follows the sales made on it. */
 const openedPlans = new WeakMap<Page, () => WalkPlan>()
 
-/* The plan as the server answers it after these sales: a sold copy is in no later plan, its pick wants that many
-   less, and a pick or stop with nothing left is gone. A plan that still lists a sold copy reads to the walk as a sale
-   taken back elsewhere, which drops that sale's Undo. */
-function planWithout(plan: WalkPlan, sold: ReadonlySet<string>): WalkPlan {
+/* One answered sale: the order it filled, and of which card. An undo names neither, only its copy. */
+type Sold = { readonly order: string; readonly sku: string }
+
+/* The plan as the server answers it after these sales, keyed by the copy sold: a sold copy is in no later plan, its
+   pick wants that many less, its order owes that many less of the card, and a pick or stop with nothing left is gone.
+   A plan that still lists a sold copy reads to the walk as a sale taken back elsewhere, which drops that sale's Undo. */
+function planWithout(plan: WalkPlan, sold: ReadonlyMap<string, Sold>): WalkPlan {
+  const owedAfter = (sku: string, refs: readonly WalkPlanRef[]) =>
+    refs.map((ref) => ({ ...ref, owed: ref.owed - [...sold.values()].filter((one) => one.order === ref.key && one.sku === sku).length }))
   const stops = plan.stops.map((stop) => ({
     ...stop,
     takes: stop.takes.flatMap((take) => {
       const copies = take.copies.filter((copy) => !sold.has(copy.cid!))
       const wanted = take.wanted - (take.copies.length - copies.length)
-      return wanted > 0 && copies.length > 0 ? [{ ...take, copies, wanted }] : []
+      return wanted > 0 && copies.length > 0 ? [{ ...take, copies, wanted, for: owedAfter(take.sku, take.for) }] : []
     }),
   }))
-  return walkPlanOf(stops.filter((stop) => stop.takes.length > 0), plan.shortfall)
+  const shortfall = plan.shortfall.map((short) => ({ ...short, for: owedAfter(short.sku, short.for) }))
+  return walkPlanOf(stops.filter((stop) => stop.takes.length > 0), shortfall)
 }
 
 /* Its plan route answers over the one `open` set, so call it after `open`. A case that stubs a plan after this call
@@ -8105,14 +8111,14 @@ async function gatedPulls(page: Page, options: { refuse?: string; malformed?: st
     held: [] as (() => void)[],
   }
   /* The copies whose sale has been answered, and not yet taken back by an answered undo. */
-  const sold = new Set<string>()
+  const sold = new Map<string, Sold>()
   await page.route(/\/orders\/walk-plan$/, async (route) => {
     const opened = openedPlans.get(page)
     if (sold.size === 0 || opened === undefined) return route.fallback()
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(planWithout(opened(), sold)) })
   })
   await page.route(/\/orders\/pull$/, async (route) => {
-    const body = route.request().postDataJSON() as { undo?: boolean; targets: { cid: string }[] }
+    const body = route.request().postDataJSON() as { undo?: boolean; source?: string; number?: string; sku?: string; targets: { cid: string }[] }
     seen.active += 1
     seen.mostAtOnce = Math.max(seen.mostAtOnce, seen.active)
     if (body.undo === true) {
@@ -8138,7 +8144,7 @@ async function gatedPulls(page: Page, options: { refuse?: string; malformed?: st
       return
     }
     if (body.undo === true) sold.delete(body.targets[0]!.cid)
-    else sold.add(body.targets[0]!.cid)
+    else sold.set(body.targets[0]!.cid, { order: `${body.source}:${body.number}`, sku: body.sku! })
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SPARE_PULL, undone: body.undo === true }) })
   })
   return seen
