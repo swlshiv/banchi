@@ -13546,6 +13546,22 @@ test('reread follow-on: one of two 5xx take-offs the owed read drops is not coun
   await expect(row.getByRole('button', { name: 'Try again' }), 'a card the list no longer holds takes no second press').toHaveCount(0)
 })
 
+/* ONE ENTRY WAITS FOR THE SIGN-IN AND ANOTHER GOT NO ANSWER: the head says both. */
+test('reread follow-on: the head names the waiting sign-in and the dropped 5xx take-off together', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const waits = owedRow({ name: 'Pikachu', sku: PIKACHU.sku, box: PIKACHU.box, index: PIKACHU.index, excess: 1, state: 'no_session' })
+  await open(page, { takeOffsOwed: [THIEVUL, waits], takeOffsOwedAfterPress: [waits], takeOff: () => TAKE_OFF_5XX })
+  const owed = page.locator('.send-owed')
+  await owed.getByRole('button', { name: /^Show 2 Cards$/ }).click()
+  await owed.locator('.send-names li', { hasText: 'Thievul' }).getByRole('button', { name: 'Take It Off' }).click()
+  const head = page.locator(OWED_SHOWN).filter({ hasText: 'TCGplayer is not signed in' })
+  await expect(head, 'control: the head says the sign-in is why').toContainText('TCGplayer is not signed in, so 1 copy stays listed.')
+  await expect(owed.locator('.send-names li', { hasText: 'Thievul' }), 'control: the dropped card keeps its row').toContainText('Not confirmed')
+  await expect(head, 'the head says the sign-in and drops the copies that may have gone').toContainText(
+    'TCGplayer did not confirm the take-off of 2 copies, so they may have gone.',
+  )
+})
+
 test('reread follow-on: a 5xx take-off the owed read still lists keeps its unconfirmed line and Try again', async ({ page }) => {
   await setViewport(page, { width: 1440, height: 900 })
   const owedRead = gate()

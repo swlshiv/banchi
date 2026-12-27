@@ -2188,6 +2188,8 @@ for (const code of ['tcg_cookie_missing', 'tcg_session_expired']) {
     const failed = page.locator('.bn-notice').filter({ hasText: /what is live|TCGplayer accepted the new sign-in|sign-in/i })
     /* A sign-in that is missing or expired is fixed by one press, on the failure itself. */
     await expect(failed.getByRole('button', { name: SIGN_IN_PRESS }), 'the failed read offers the sign-in press').toHaveCount(1)
+    await expect(page.getByRole('button', { name: SIGN_IN_PRESS }), 'the screen offers one press for it').toHaveCount(1)
+    await expect(page.locator('.pricing-line-trouble'), 'the read’s own line says the stopped read a second time').toHaveCount(0)
     if (code === 'tcg_session_expired') await failed.getByRole('button', { name: SIGN_IN_PRESS }).click()
     await expect(failed.getByRole('button', { name: 'Try Again', exact: true })).toHaveCount(1)
     if (code === 'tcg_cookie_missing') await failed.getByRole('button', { name: SIGN_IN_PRESS }).click()
