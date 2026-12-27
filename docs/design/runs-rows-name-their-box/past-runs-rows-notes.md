@@ -24,7 +24,7 @@ No question goes to the owner. Each choice below follows the lane brief or a rep
 
 8. **A deleted box keeps its name, then "(Deleted)".** Where the server cannot recover the name, it stays "Box 1 (Deleted)" (`app/src/runScope.ts` `runPlace`). Pick: yes.
 
-9. **One count for a run.** Take `counts.cards_in`, else `scope.cards`, else `photographed`, else `nothing_sent` (`app/src/runScope.ts` `runCards`). Every screen uses that one. Pick: yes.
+9. **One count for a run.** A joined run counts the cards it read, as its own page does (`app/src/runScope.ts` `cardsRead`). Else take `scope.cards`, else `photographed`, else `nothing_sent` (`app/src/runScope.ts` `runCards`). Every name of a run uses that one. A picker row of the composer and its line about the pick say the count the pick takes (choice 12). Pick: yes.
 
 10. **The day is the day the run was made.** The day comes from `app/src/RunsStage.tsx` `runDay` through `app/src/dates.ts` `dayDate`, and the time from `clockTime`. Hover on line 2 says "When this run was made". The row's own hover keeps the run id, which the browser cases select by. The server already sorts the list by the made time. Pick: yes.
 

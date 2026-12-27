@@ -29,7 +29,6 @@ import { FileButton } from './RunsDrop'
 import { LogWell } from './RunsLog'
 import {
   COMMANDS,
-  cardsRead,
   cardsSent,
   StageBar,
   StagePill,
@@ -47,7 +46,7 @@ import {
   type Command,
 } from './RunsStage'
 import { isSignInExpired, SignInNotice, useSignIn } from './SignIn'
-import { boxOf, FREE_READ, isFreeReaderRun, runBoxList, runCardsSaid, runPlaceLabel } from './runScope'
+import { boxOf, cardsRead, FREE_READ, isFreeReaderRun, runBoxList, runCardsSaid, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
 import { matchAgain, matchFailure, matchesOut, matchWaiting, onMatches } from './autoMatch'

@@ -153,11 +153,18 @@ export function runBoxList(row: RunSummary): string | null {
   return all.length > 1 ? listWords(all) : null
 }
 
-/** How many cards a run holds: the join's count, else the selection that ran (`scope.cards`, null for a
- *  whole box), else the cards it was sent over, else the cards of a press that sent nothing. Null where the
- *  run records none of them. */
+/** The cards a run read: those with an answer in it, whatever the last match did with them, so a card whose
+ *  answer a changed game sets aside still counts. The match's own count where the run keeps no answers. */
+export function cardsRead(row: RunSummary): number | undefined {
+  return row.answered == null ? row.counts.cards_in : row.answered - (row.no_answer?.length ?? 0)
+}
+
+/** How many cards a run holds: of a joined run the cards it read (`cardsRead`), as its own page says, else
+ *  the selection that ran (`scope.cards`, null for a whole box), else the cards it was sent over, else the
+ *  cards of a press that sent nothing. Null where the run records none of them. */
 export function runCards(row: RunSummary): number | null {
-  const n = row.counts?.cards_in ?? row.scope?.cards ?? row.photographed ?? row.nothing_sent
+  const joined = row.counts?.cards_in === undefined ? undefined : cardsRead(row)
+  const n = joined ?? row.scope?.cards ?? row.photographed ?? row.nothing_sent
   return typeof n === 'number' ? n : null
 }
 

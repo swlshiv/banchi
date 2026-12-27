@@ -63,12 +63,6 @@ export function openCounts(row: RunSummary): { read: number; out: number; unsent
   }
 }
 
-/** The cards a run read: those with an answer in it, whatever the last match did with them, so a card whose
- *  answer a changed game sets aside still counts. The match's own count where the run keeps no answers. */
-export function cardsRead(row: RunSummary): number | undefined {
-  return row.answered == null ? row.counts.cards_in : row.answered - (row.no_answer?.length ?? 0)
-}
-
 /** How many of a run's cards were really sent to be paid for: the cards its batches hold. Where the run
  *  did not record that, the cards it was over, less the ones never sent and the ones whose send got no
  *  reply. Null where it recorded neither. */
