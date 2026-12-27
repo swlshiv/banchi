@@ -6980,6 +6980,8 @@ def check_send_review_r3(checks: Checks) -> None:
                 (409, "send_unknown"),
                 f"{label}: ONCE PRICES MAY BE LIVE the press answers send_unknown, never a plain 5xx",
             )
+            checks.equal(((body.get("error") or {}).get("data") or {}).get("silent"), "banchi",
+                         f"{label}: and it says Banchi, not TCGplayer, is who could not say")
             checks.equal(len(Store().read().send_claims.live()), 1, f"{label}: and the claim is left")
             if which == "mark-down":
                 checks.equal(
@@ -7154,8 +7156,9 @@ def check_send_review_r3(checks: Checks) -> None:
             except pipeline_routes.PipelineRefusal as refusal:
                 got, said = refusal.code, str(refusal)
             checks.equal(got, code, f"{label}: the press is refused by name")
+            checks.ok("UTC" not in said, f"{label}: the time is the store's local time, not UTC: {said}")
             checks.ok(
-                "price change pressed at 13:00 UTC" in said and said_of_it in said,
+                re.search(r"price change pressed at 0?8:00", said) is not None and said_of_it in said,
                 f"{label}: and it says which price change holds the card, and where that stands: {said}",
             )
             checks.equal(portal["calls"], [], f"{label}: and TCGplayer is asked nothing")
@@ -8262,6 +8265,89 @@ def _send_over_wire(payload: dict, path: str = "/pipeline/send") -> Tuple[int, d
         httpd.shutdown()
         thread.join(timeout=5)
     return status, json.loads(body or b"{}")
+
+
+def check_refused_send_says_the_next_step(checks: Checks) -> None:
+    """What a refusal of a send or a price file says of its cause: the box by its name, no parser words
+    in the title, no control the screen does not have, and a mark where nothing was asked of TCGplayer."""
+    checks.note("")
+    checks.note("REFUSED SEND WORDS: box name, price file, one header, and a press that failed before TCGplayer")
+    cards = [(3, 1, "Articuno", "161", None), (3, 2, "Dunsparce", "120", "normal")]
+    empty = {ARTICUNO_SKU: 0, DUNSPARCE_SKU: 0}
+
+    def refused_by(call):
+        try:
+            call()
+        except pipeline_routes.PipelineRefusal as caught:
+            return caught.code, str(caught), caught.data or {}
+        return "answered", "", {}
+
+    with _case(checks, "a run that lists a card the store does not hold"), send_portal() as portal, synced_home():
+        run_dir, _ = seam_run(checks, cards)
+        capture_server.do_put_box(3, {"name": "Riftbound epics"})
+        with Store().write() as writable:
+            del writable.inventory.cards[master.position_key(3, 2)]
+        portal["live"] = _live_export_bytes(empty)
+        _code, said, _data = refused_by(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+        checks.ok("does not hold" in said, "control: the refusal is for the card the store does not hold", said)
+        checks.ok("Riftbound epics" in said, "it says where by the box's name", said)
+        checks.ok(re.search(r"Box 3, card \d", said) is None, "and never by the box number and store index", said)
+
+    with _case(checks, "games whose files carry different columns"), send_portal() as portal, synced_home():
+        from cli import cmd_emit
+
+        run_dir, _ = seam_run(checks, cards)
+        portal["live"] = _live_export_bytes(empty)
+
+        def split(*_args, **_kwargs):
+            raise cmd_emit.SplitRefused("these games' exports carry different columns")
+
+        real_run_sync = pipeline_routes._run_sync
+
+        def in_process(argv, timeout):
+            if "emit" not in argv:
+                return real_run_sync(argv, timeout)
+            from cli import __main__ as entry
+
+            with quiet() as out:
+                exit_code = entry.main(list(argv[argv.index("emit"):]))
+            return exit_code, out.getvalue()
+
+        with _patched(cmd_emit, "_merged_targets", split), _patched(pipeline_routes, "_run_sync", in_process):
+            _code, said, _data = refused_by(lambda: send_routes.do_send({"runs": [run_dir.name], "confirm": True}))
+        checks.ok("different columns" in said, "control: the refusal is for the two headers", said)
+        checks.ok("one game at a time" not in said, "no control for a game is named, because the screen has none", said)
+        checks.ok("batch" in said, "it says to pick batches", said)
+
+    with _case(checks, "a price file saved again from a spreadsheet"), synced_home():
+        text = "\ufeff" + _live_export_bytes(empty).decode("utf-8-sig")
+        code, said, data = refused_by(
+            lambda: pipeline_routes.do_markdown_list({"export": {"name": "live.csv", "content": text}}))
+        checks.equal(code, "export_unreadable", f"control: the file is refused. Said: {said}")
+        checks.ok("BOM" not in said, "the title is not the parser's words", said)
+        checks.ok("Nothing was read" in said, "and it says nothing was read", said)
+        checks.ok("BOM" in json.dumps(data), "the parser's words are kept for behind the fold", repr(data))
+
+    for label, failure, status in (
+        ("a step that ran out of time", lambda: pipeline_routes.PipelineRefusal(
+            HTTPStatus.GATEWAY_TIMEOUT, "step_timed_out", "That step did not finish in time."), 504),
+        ("a busy store", lambda: files.LockTimeout("the store is locked"), 503),
+    ):
+        with _case(checks, f"{label}, before TCGplayer is asked to take anything"), send_portal() as portal, synced_home():
+            run_dir, _ = seam_run(checks, cards)
+            portal["live"] = _live_export_bytes(empty)
+
+            def fails(argv, timeout, failure=failure):
+                raise failure()
+
+            with _patched(pipeline_routes, "_run_sync", fails):
+                got, body = _send_over_wire({"runs": [run_dir.name], "confirm": True})
+            error = body.get("error") or {}
+            checks.equal(got, status, f"{label}: control, the press fails: {error}")
+            checks.equal([name for kind, name in portal["calls"] if kind == "POST"], [],
+                         f"{label}: control, nothing was asked of TCGplayer")
+            checks.equal((error.get("data") or {}).get("not_sent"), True,
+                         f"{label}: the answer says nothing was sent")
 
 
 def check_send_review_r6(checks: Checks) -> None:
@@ -12801,6 +12887,7 @@ CHECKS = (
     check_send_review_r3,
     check_send_review_r4,
     check_send_review_r5,
+    check_refused_send_says_the_next_step,
     check_send_review_r6,
     check_send_review_r7,
     check_send_live_moved_left_out,

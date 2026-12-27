@@ -1656,3 +1656,14 @@ test('a POST that only reads holds no unload while it is out, and a write does',
   expect(await unloadPrevented(page), 'a write that is still out does not hold the page').toBe(true)
   await answer()
 })
+
+/* The box number and the store index stay inside the store (a place is a box name, a section and a card). */
+test('a Codes photograph link never names a slot number', async ({ page }) => {
+  await seedPopulatedCodes(page)
+  /* The page opens at the root first: the ledger's route pattern would answer a load of `/#/codes` itself. */
+  await page.goto('/')
+  await openScreen(page, '#/codes')
+  const link = page.getByRole('link', { name: /^Open the Photograph at / }).first()
+  await expect(link, 'control: a photograph link is drawn').toBeVisible()
+  await expect(page.getByRole('link', { name: /Slot \d/ }), 'no link label names a slot number').toHaveCount(0)
+})

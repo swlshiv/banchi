@@ -610,9 +610,22 @@ def check_send_refuses_suggestion_past_cap(checks: Checks) -> None:
         _seed_sync()
         with _case(checks, "send: suggestion past cap"):
             _past_cap_world(checks, portal)
-            outcome = _outcome(lambda: send_routes.do_send({"runs": [], "confirm": True, "prices": [_past_cap_row()]}))
+            refused = {}
+
+            def past_cap():
+                try:
+                    return send_routes.do_send({"runs": [], "confirm": True, "prices": [_past_cap_row()]})
+                except pipeline_routes.PipelineRefusal as caught:
+                    refused.update(caught.data or {})
+                    raise
+
+            outcome = _outcome(past_cap)
             checks.equal(outcome, ("refused", "suggestion_past_cap"),
                          "a suggestion past the cap is refused as suggestion_past_cap")
+            open_words = str(refused.get("sentence") or "")
+            checks.ok("Dunsparce" in open_words, "the line in the open names the card past the limit", open_words)
+            checks.ok(re.search(r"(?i)\btick|read the prices|price it|type a", open_words) is not None,
+                      "and it says what to do next", open_words)
             checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
             checks.equal(_postings(DUNSPARCE_SKU), [], "and no posting is written")
 
@@ -1171,7 +1184,31 @@ def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
             checks.equal([part for part in (
                 "1 new price cannot go", "Dunsparce", "Change it at TCGplayer.") if part not in said], [],
                          f"the card and the next step are in the open. Said: {said}")
+            checks.ok("does not match" not in said,
+                      "a game Banchi does not file is not worded as a file that does not match", said)
             checks.equal(_rows(portal), {}, "and TCGplayer receives no row")
+
+    with run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        with _case(checks, "send, refused price: a price with no file beside a held suggestion"):
+            run_dir = _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            _typed(ARTICUNO_SKU, {"withheld": "keeping"})
+            held = {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}
+            written = _outcome(lambda: send_routes.do_send({"runs": [run_dir.name], "prices": [held], "download": True}), any_error=True)
+            checks.equal(written[0], "answered", f"precondition: the take-off is written to a file (got {written[1]})")
+            _seed_send_suggestions()
+            _live_product_line(run, portal, DUNSPARCE_SKU, "Card Sleeves")
+            sleeves = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
+            try:
+                send_routes.do_send({"runs": [run_dir.name], "confirm": True, "prices": [sleeves, held]})
+                code, said, data = "answered", "", {}
+            except pipeline_routes.PipelineRefusal as caught:
+                code, said, data = caught.code, str(caught), caught.data or {}
+            checks.equal(code, "not_sendable", f"control: the price with no file is the refusal. Said: {said}")
+            checks.ok("Dunsparce" in said, "control: the price with no file is named", said)
+            checks.equal(data.get("held"), [ARTICUNO_SKU], "the refusal carries the held card")
+            checks.ok(re.search(r"Articuno[^.]*held", said) is not None, "and it names the held card as held in the open", said)
 
     with run_folder() as run, isolated_home(run), send_portal() as portal:
         _seed_sync()
@@ -1187,10 +1224,10 @@ def check_send_refused_price_says_card_cause_and_step(checks: Checks) -> None:
                 sent = {}
                 checks.ok(False, "the press with a price that has a file is answered", f"refused: {caught.code}: {caught}")
             checks.equal(_rows(portal), {ARTICUNO_SKU: ("0", "24.00")}, "the price with a file goes alone")
-            checks.equal(
-                [(note["sku"], note["why"]) for note in sent.get("prices_left") or []], [(DUNSPARCE_SKU, "no_file")],
-                "and the receipt names the other as having no file",
-            )
+            left = sent.get("prices_left") or []
+            checks.equal([note["sku"] for note in left], [DUNSPARCE_SKU], "and the receipt names the other as left out")
+            checks.ok(left and left[0]["why"] != "no_file",
+                      "with a reason of its own, not the reason of a file that does not match", repr(left))
 
 
 def check_send_empty_runs_without_prices_refused(checks: Checks) -> None:

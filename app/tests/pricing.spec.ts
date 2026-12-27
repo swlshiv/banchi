@@ -17023,6 +17023,7 @@ for (const [which, options, refuse] of [
     await refuse(page)
     const refusal = page.locator('.bn-toast-refusal')
     await expect(refusal, 'precondition: the refusal is said').toBeVisible()
+    await expect.soft(refusal.locator('.bn-toast-title'), 'a refused put-back is titled as not undone').toHaveText('Not undone')
     const again = refusal.getByRole('button', { name: /read .*again|reload/i })
     await expect(again, 'the toast that asks for a read has the press that does it').toBeVisible()
     await settleFonts(page)
@@ -17240,4 +17241,186 @@ test('a price another device saved right after this screen saved is not sent as 
   await sendPress(page).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
   expect((sendPosts(wire)[0]!.body as { revision?: string }).revision, 'the send names the digest of this screen\'s own save').toBe('rev-2')
+})
+
+/* ONE TABLE OF REFUSALS. Each row is a code the send route answers with the data the server sends for it, pressed as a
+ * send, as a price change and as a file write. The open words carry the next step, name no code and no SKU, and a file
+ * press never says that nothing was sent. */
+type RefusalRow = { code: string; status: number; data?: unknown; message?: string; modes: readonly PressMode[] }
+type PressMode = 'send' | 'price' | 'file'
+const ALL_MODES: readonly PressMode[] = ['send', 'price', 'file']
+const SEND_AND_FILE: readonly PressMode[] = ['send', 'file']
+const SEND_AND_PRICE: readonly PressMode[] = ['send', 'price']
+const FLOOR_NOTE = { sku: '8608859', name: 'Articuno', why: 'below_floor', price: '0.10', live: null, shown: null, copies: 0 }
+const REFUSALS: readonly RefusalRow[] = [
+  { code: 'live_check_failed', status: 502, modes: ALL_MODES },
+  { code: 'price_refused', status: 409, modes: ALL_MODES, data: { refused: [FLOOR_NOTE], sentence: 'Articuno: $0.10 is under your floor of $0.49. Type a price of $0.49 or more. Then try again.' } },
+  { code: 'prices_stale', status: 409, modes: ALL_MODES },
+  { code: 'readings_stale', status: 409, modes: ALL_MODES, data: { stale: ['8608859'] } },
+  { code: 'suggestion_changed', status: 409, modes: SEND_AND_FILE, data: { changed: ['8608859'] } },
+  { code: 'suggestion_unticked', status: 409, modes: SEND_AND_FILE, data: { changed: ['8608859'], no_tick: [] } },
+  { code: 'suggestion_past_cap', status: 409, modes: SEND_AND_FILE, data: { refused: [{ sku: '8608859', name: 'Articuno', why: 'past_cap', price: '30.00', live: '22.03' }], sentence: 'Articuno moves past your limit. Tick its row, or read the prices again.' } },
+  { code: 'send_held', status: 409, modes: ALL_MODES },
+  { code: 'price_change_held', status: 409, modes: ALL_MODES },
+  { code: 'send_in_progress', status: 409, modes: ALL_MODES },
+  { code: 'corpus_moved', status: 409, modes: SEND_AND_FILE },
+  { code: 'write_refused', status: 409, modes: SEND_AND_FILE },
+  { code: 'quantities_invalid', status: 400, modes: SEND_AND_FILE },
+  { code: 'prices_invalid', status: 400, modes: ALL_MODES },
+  { code: 'too_many_runs', status: 400, modes: SEND_AND_FILE },
+  { code: 'pricing_unreadable', status: 409, modes: SEND_AND_FILE },
+  { code: 'run_name_invalid', status: 400, modes: SEND_AND_FILE },
+  { code: 'step_timed_out', status: 504, modes: ALL_MODES, data: { not_sent: true } },
+  { code: 'store_busy', status: 503, modes: ALL_MODES, data: { not_sent: true } },
+  { code: 'banchi_missing', status: 500, modes: SEND_AND_FILE },
+  { code: 'claim_unreadable', status: 409, modes: SEND_AND_FILE },
+  { code: 'send_busy', status: 409, modes: SEND_AND_FILE },
+  { code: 'write_split', status: 409, modes: SEND_AND_FILE },
+  { code: 'tcg_unreachable', status: 502, modes: ALL_MODES },
+  { code: 'tcg_write_refused', status: 502, modes: SEND_AND_PRICE },
+  { code: 'send_file_ahead', status: 409, modes: ['send'] },
+  { code: 'send_rolled_back', status: 409, modes: SEND_AND_PRICE },
+  { code: 'send_unknown', status: 409, modes: SEND_AND_PRICE, data: { silent: 'banchi' } },
+]
+/* A NEXT STEP is a press in the notice, or a sentence that opens on what to do. */
+const STEP_WORDS = /(^|[.!?]\s+|\bthen\s+|\band\s+)(Try|Read|Refresh|Check|Tick|Pick|Join|Match|Sync|Sign|Type|Reload|Answer|Press|Set|Change|Publish|Open|Do not)\b/im
+
+for (const mode of ['send', 'price', 'file'] as const) {
+  test(`every refusal of a ${mode === 'send' ? 'send' : mode === 'price' ? 'price change' : 'file write'} says what to do next, with no code word`, async ({ page }) => {
+    test.slow()
+    let current: RefusalRow = REFUSALS[0]!
+    const wire = await open(page, {
+      ...(mode === 'price' ? { skus: [liveSku('8608459', 'Dunsparce')] } : {}),
+      send: () => ({ status: current.status, code: current.code, data: current.data, message: current.message }),
+    })
+    let presses = 0
+    for (const row of REFUSALS.filter((one) => one.modes.includes(mode))) {
+      current = row
+      await page.reload()
+      if (mode === 'price') {
+        const price = page.getByLabel('Price for Dunsparce')
+        await price.fill('30.00')
+        await price.press('Tab')
+        await page.locator('.send-press').click()
+      } else if (mode === 'file') {
+        await page.getByRole('button', { name: 'Download' }).click()
+        await page.getByRole('button', { name: /^Write the (two )?files?$/ }).click()
+      } else await sendPress(page).click()
+      presses += 1
+      await expect.poll(() => sendPosts(wire).length, { message: `${row.code}: the press reached the server` }).toBe(presses)
+      const notice = page.locator('.send-failure').first()
+      await expect(notice, `${row.code}: control, the refusal is drawn`).toBeVisible()
+      const open_ = await notice.innerText()
+      const buttons = await notice.getByRole('button').filter({ hasNotText: /^(What the server said|Close)$/ }).count()
+      expect.soft(buttons > 0 || STEP_WORDS.test(open_), `${row.code}: no next step in the open:\n${open_}`).toBe(true)
+      expect.soft(open_, `${row.code}: a code word is in the open`).not.toMatch(/\b[a-z]+_[a-z_]+\b/)
+      expect.soft(open_, `${row.code}: a SKU stands where a name is known`).not.toMatch(/\bSKU\b|\b\d{7}\b/)
+      if (mode === 'file') expect.soft(open_, `${row.code}: a file press says nothing was sent`).not.toMatch(/nothing was sent/i)
+    }
+  })
+}
+
+test('a refused file write that had a moved live price offers no press that says Send', async ({ page }) => {
+  await open(page, {
+    send: () => ({ status: 409, code: 'price_refused', data: { refused: [{ sku: '8608859', name: 'Articuno', why: 'live_moved', price: '19.99', live: '22.03', shown: '21.00', copies: 2 }] } }),
+  })
+  await page.getByRole('button', { name: 'Download' }).click()
+  await page.getByRole('button', { name: /^Write the (two )?files?$/ }).click()
+  const offer = page.locator('.send-resend')
+  await expect(offer, 'control: the moved price is offered back').toContainText('Articuno')
+  await expect(offer.getByRole('button', { name: /^Send/ }), 'a file write offers no press that says Send').toHaveCount(0)
+  await expect(offer.getByRole('button', { name: /write|file/i }), 'it offers to write the file').toBeVisible()
+})
+
+for (const file of [false, true]) {
+  test(`a ${file ? 'file write' : 'send'} that Banchi failed before TCGplayer was asked says nothing was ${file ? 'written' : 'sent'}`, async ({ page }) => {
+    await open(page, { send: () => ({ status: 503, code: 'store_busy', data: { not_sent: true } }) })
+    if (file) {
+      await page.getByRole('button', { name: 'Download' }).click()
+      await page.getByRole('button', { name: /^Write the (two )?files?$/ }).click()
+    } else await sendPress(page).click()
+    const notice = page.locator('.send-failure')
+    await expect(notice, 'the title says nothing went').toContainText(file ? /nothing was written/i : /nothing was sent/i)
+    await expect(notice, 'and does not doubt it').not.toContainText(/did not confirm|may (still )?have/i)
+    if (!file) await expect(sendPress(page), 'Send stays on').toBeEnabled()
+  })
+}
+
+for (const [what, skus] of [
+  ['a send', undefined],
+  ['a price change', [liveSku('8608459', 'Dunsparce')]],
+] as const) {
+  test(`${what} that only Banchi failed to record does not blame TCGplayer`, async ({ page }) => {
+    await open(page, {
+      ...(skus === undefined ? {} : { skus: [...skus] }),
+      send: () => ({ status: 409, code: 'send_unknown', data: { silent: 'banchi' } }),
+    })
+    if (skus === undefined) await sendPress(page).click()
+    else {
+      const price = page.getByLabel('Price for Dunsparce')
+      await price.fill('30.00')
+      await price.press('Tab')
+      await page.locator('.send-press').click()
+    }
+    const notice = page.locator('.send-failure')
+    await expect(notice, 'control: the refusal warns against a second send').toContainText(/do not send/i)
+    await expect(notice, 'TCGplayer was not the one silent').not.toContainText('TCGplayer did not confirm')
+  })
+}
+
+for (const code of ['send_in_progress', 'price_change_held']) {
+  test(`a ${code} line goes once the list is read again`, async ({ page }) => {
+    await open(page, { send: () => ({ status: 409, code }) })
+    await sendPress(page).click()
+    const notice = page.locator('.send-failure')
+    await expect(notice, 'control: the refusal is drawn').toBeVisible()
+    const read = page.waitForResponse(/\/pipeline\/pricing/)
+    await page.getByRole('button', { name: 'Reload', exact: true }).first().click()
+    await (await read).finished()
+    await twoFrames(page)
+    await expect(notice, 'the list was read again, so the line is no longer true').toHaveCount(0)
+  })
+}
+
+for (const [what, status, code] of [
+  ['a live read that failed', 502, 'live_check_failed'],
+  ['an ended sign-in', 502, 'tcg_session_expired'],
+] as const) {
+  test(`the retry after ${what} reads Try Again`, async ({ page }) => {
+    await open(page, { send: () => ({ status, code }) })
+    await sendPress(page).click()
+    await expect(page.locator('.send-failure'), 'control: the refusal is drawn').toBeVisible()
+    await expect(page.locator('.send-failure').getByRole('button', { name: 'Try Again', exact: true }).first()).toBeVisible()
+  })
+}
+
+test('a price save refused because the file moved puts Read Prices Again in its toast', async ({ page }) => {
+  await open(page, { corpusSave: { status: 409, code: 'corpus_moved' } })
+  await field(page).fill('21.00')
+  await field(page).press('Tab')
+  const refusal = page.locator('.bn-toast-refusal', { hasText: /was not saved/ })
+  await expect(refusal, 'control: the refusal is said').toBeVisible()
+  const again = refusal.getByRole('button', { name: 'Read Prices Again', exact: true })
+  await expect(again, 'the toast that asks for a read has the press').toBeVisible()
+  const sent = recordSent(page)
+  await again.click()
+  await expect.poll(() => sent.some((r) => r.method === 'GET' && r.path === '/pricing'), { message: 'the saved prices are read again' }).toBe(true)
+  await expect(field(page), 'the price he typed stays').toHaveValue('21.00')
+})
+
+test('Read Prices Again shows that it is reading until the read lands', async ({ page }) => {
+  await open(page, { send: () => ({ status: 409, code: 'suggestion_changed', data: { changed: ['8608859'] } }) })
+  await sendPress(page).click()
+  const notice = page.locator('.send-failure')
+  const again = notice.getByRole('button', { name: 'Read Prices Again', exact: true })
+  await expect(again, 'control: the press is offered').toBeVisible()
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  await page.route(/\/pipeline\/pricing/, async (route) => {
+    await held
+    await route.fallback()
+  })
+  await again.click()
+  await expect(again, 'the pressed control says it is busy while the read is out').toHaveAttribute('aria-busy', 'true')
+  release()
 })
