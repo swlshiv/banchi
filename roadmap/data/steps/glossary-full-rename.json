@@ -1,10 +1,10 @@
 {
   "title": "One glossary, then a full rename of retired terms",
   "status": "todo",
-  "phase": "In flight (open PRs)",
+  "phase": "Audit: to do",
   "why": "One glossary on main, then a full rename of retired terms across screens, docs, records, CLI and code. Owner picked the full rename on page item 94 (2026-12-05 18:28 CST, typed to the coordinator).",
-  "note": "Blocked on page item 314 (the words for run and box) and page item 315 (five screen words). Every other word of the draft list is settled: briefs/old-page-questions-reviewed.md, \"Work that the settled words leave\". Owner, 15:27 CST, 2026-12-27, page item 314: batch beats run, if it is plausible; answered that it is, and that box stays. Page item 315: export stays, Trimmed is approved, and he asks whether At Market and Taken Out are needed and whether Unexplained should say Unknown; answered on the card (Match Market stays, both screens say Removed, Not Confirmed).",
+  "note": "Blocked on page item 314 (the words for run and box) and page item 315 (five screen words). Every other word of the draft list is settled: briefs/old-page-questions-reviewed.md, \"Work that the settled words leave\". Owner, 15:27 CST, 2026-12-27, page item 314: batch beats run, if it is plausible; answered that it is, and that box stays. Page item 315: export stays, Trimmed is approved, and he asks whether At Market and Taken Out are needed and whether Unexplained should say Unknown; answered on the card (Match Market stays, both screens say Removed, Not Confirmed). Owner, 16:02 CST, 2026-12-27, page item 314, option a: run becomes batch on every screen, and box stays. Page item 315, options a, c, d and e: At Market in place of Match Market, Trimmed, Removed on both screens for a card taken out by hand, and Not Confirmed in place of Unexplained. Product List was not picked: the word stays export. Every word is settled, so the rename can be built.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-27T15:50:17-06:00"
+  "updatedAt": "2026-12-27T16:33:08-06:00"
 }

@@ -1,0 +1,10 @@
+{
+  "title": "A press may move the page, if it looks good",
+  "status": "todo",
+  "phase": "Audit: to do",
+  "why": "Owner, 16:18 CST, 2026-12-27, on the picture page: rows may slide, close up or reorder with a short motion. That ends the rule that nothing on screen moves unless the person moved it (decision D313), which he had called stale on December 22.",
+  "note": "Rewrite D313 to his answer: what a press may move, how long a motion lasts, and what stays a fault (a late read that shoves the page, a control that slides from under the pointer). Then the checks that hold the old rule on a press, app/tests/stability.spec.ts and the cases of app/tests/inventory.spec.ts that it names.",
+  "ask": null,
+  "order": 26,
+  "updatedAt": "2026-12-27T16:33:08-06:00"
+}
