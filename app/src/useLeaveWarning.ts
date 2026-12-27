@@ -32,7 +32,7 @@ export function holdUnload(): () => void {
 export function reloadAfterAsking(): void {
   const field = document.activeElement
   if (field instanceof HTMLElement && isEditableTarget(field)) {
-    field.blur()
+    void 0
     window.setTimeout(askThenReload)
   } else askThenReload()
 }
