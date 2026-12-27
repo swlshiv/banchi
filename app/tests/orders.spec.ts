@@ -1866,7 +1866,7 @@ const CLOSE_NOT_CONFIRMED: Said = {
   body: "If It Isn't Shipping is still there, press it again.",
 }
 const STAND_DOWN_ORDER_NOT_CONFIRMED: Said = {
-  title: 'The store did not confirm Cancelled or Refunded for order B58DDD-24C44',
+  title: 'The store did not confirm Canceled or Refunded for order B58DDD-24C44',
   body: 'If Stand down this order is still there, press it again.',
 }
 const STAND_DOWN_NOT_CONFIRMED: Said = {
@@ -2352,7 +2352,7 @@ test('the stand-down of one order the server answers with a 5xx after it committ
   await openManage(page, 'overview')
   const sheet = page.locator('.orders-manage-sheet')
   await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
-  await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+  await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: canceled or refunded' }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length, { message: 'the stand-down reached the server' }).toBe(1)
 
   await expectSaidInNotice(page, STAND_DOWN_ORDER_NOT_CONFIRMED, 'a 5xx after the stand-down may have committed, so the sheet must say the store did not confirm it')
@@ -2364,7 +2364,7 @@ test('the stand-down of one order the server refuses with a 4xx keeps the server
   await openManage(page, 'overview')
   const sheet = page.locator('.orders-manage-sheet')
   await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
-  await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+  await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: canceled or refunded' }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length, { message: 'the stand-down reached the server' }).toBe(1)
 
   await expect(page.getByText(REFUSED_ANSWER.message, { exact: true }).first(), 'a refusal is the server\'s "no": its own sentence stays on screen').toBeVisible()
@@ -2514,7 +2514,7 @@ test('a stand-down of one order whose receipt\'s Undo the server answers with a 
   await openManage(page, 'overview')
   const sheet = page.locator('.orders-manage-sheet')
   await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
-  await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+  await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: canceled or refunded' }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close' && (one.body as { undo?: boolean }).undo !== true).length, { message: 'the stand-down reached the server' }).toBe(1)
   const receipt = await pressReceiptUndo(page, wire)
   await expectListUndoToast(page, receipt, 'Stand down this order')
@@ -2526,7 +2526,7 @@ test('a stand-down of one order whose receipt\'s Undo the server refuses with a 
   await openManage(page, 'overview')
   const sheet = page.locator('.orders-manage-sheet')
   await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
-  await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+  await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: canceled or refunded' }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close' && (one.body as { undo?: boolean }).undo !== true).length, { message: 'the stand-down reached the server' }).toBe(1)
   await pressReceiptUndo(page, wire)
 
@@ -3005,6 +3005,9 @@ test('a paste is projected before it is sent, and what was dropped is named', as
   await expect(dropped).not.toContainText('buyerName')
   await expect(dropped).toContainText('shippingAddress')
   await expect(dropped).toContainText('email')
+  /* The name, the status, the date and the price are sent and stored too, so no line says three things are all. */
+  await expect.soft(dropped, 'it does not say only three facts left the browser').not.toContainText(/only the sku/i)
+  await expect.soft(page.locator('.orders-paste .bn-field-label'), 'nor does the box\u2019s own hint').not.toHaveAttribute('title', /only the sku/i)
 
   /* TCGPLAYER'S OWN FIELD NAMES ARE OTHER NAMES FOR OURS, with the same list of what may cross. */
   await page.locator('textarea.orders-paste-box').fill(
@@ -3421,6 +3424,11 @@ for (const [from, many] of [['the fetch of every status', 100], ['the narrowed f
     await expect(numbers, 'a long list names the first three').toHaveText(every.slice(0, 3))
     const more = box.getByRole('button', { name: `Show ${many - 3} More Orders` })
     await expect(more, 'the rest are counted on one closed press').toHaveAttribute('aria-expanded', 'false')
+    /* A status region is read out again whole when it changes, so the press and the rows stay outside one. */
+    const live = 'xpath=ancestor-or-self::*[@role="status"]'
+    await expect.soft(more.locator(live), 'the press stands outside every status region').toHaveCount(0)
+    await expect.soft(numbers.first().locator(live), 'so do the rows it opens').toHaveCount(0)
+    await expect.soft(receipt.getByRole('status').filter({ hasText: new RegExp(`\\b(${many}|${many - 3})\\b`) }).first(), 'a status region still says how many').toBeAttached()
     await more.click()
     await expect(numbers, 'the press shows every order, none dropped').toHaveText(every)
     const fewer = box.getByRole('button', { name: 'Show Fewer' })
@@ -3615,7 +3623,8 @@ for (const { press, later, range } of [
     await openStore(page)
     await page.locator('.orders-paste').getByRole('button', { name: press }).click()
     const notice = page.locator('.bn-notice').filter({ has: page.locator('.bn-notice-code', { hasText: 'order_session_expired' }) })
-    await expect(page.locator('.orders-signin').locator(notice), 'control: the press stopped on the sign-in').toHaveCount(1)
+    await expect(page.locator('.orders-signin').locator(notice).first(), 'control: the press stopped on the sign-in').toBeVisible()
+    await expect(notice, 'an expired sign-in is drawn once, in the open sheet').toHaveCount(1)
     await page.keyboard.press('Escape')
     await expect(page.locator('.orders-store-sheet'), 'control: the sheet is closed').toBeHidden()
     await notice.getByRole('button', { name: 'Use Chrome’s Sign-in' }).click()
@@ -5377,7 +5386,7 @@ test('Stand down this order stands down only that order, with a receipt and an U
   const group = sheet.locator('.bn-set-group-danger')
   await expect(group).toContainText('Stand down this order')
   await expect(group).toContainText('Can be undone')
-  await group.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+  await group.getByRole('button', { name: 'Stand down this order: canceled or refunded' }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
   /* ONE ORDER, NEVER THE BUYER'S WHOLE SET, AND THE REASON IS THE BUYER'S CANCEL. */
@@ -5425,7 +5434,7 @@ test('stand down plus Undo leaves a line closed earlier alone', async ({ page })
   await openManage(page)
   const sheet = page.locator('.orders-manage-sheet')
   const closes = () => wire.filter((one) => one.path === '/orders/close')
-  await sheet.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+  await sheet.getByRole('button', { name: 'Stand down this order: canceled or refunded' }).click()
   await expect.poll(() => closes().length).toBe(1)
   const owed = { source: 'TCGplayer', number: ORDER_NUMBER, sku: SIBLING_SKU }
   const aim = [owed, { source: 'TCGplayer', number: ORDER_NUMBER, sku: PULLED_SKU }]
@@ -5575,8 +5584,8 @@ for (const { what, first, skip, says } of [
   { what: 'one line sent here and one pulled elsewhere says the rest was pulled', first: ONE_SENT, skip: { pulled: [{ ...OTHER_LINE, ...gone }] }, says: REST_PULLED },
   { what: 'one line stood down here and one pulled elsewhere says the rest was pulled', first: ONE_STOOD, skip: { pulled: [{ ...OTHER_LINE, ...gone }] }, says: REST_PULLED },
   { what: 'one line pulled here and one sent elsewhere says the rest was sent', first: ONE_PULLED, skip: { filled: [{ ...OTHER_LINE, copies: 0, by_hand: 1 }] }, says: 'The rest of this order was marked as sent in another window.' },
-  { what: 'one line pulled here and one stood down elsewhere says the rest was stood down', first: ONE_PULLED, skip: { kept: [{ ...OTHER_LINE, reason: 'not_shipping' }] }, says: 'The rest of this order was already stood down in another window as Cancelled or Refunded. That reason stays.' },
-  { what: 'every line stood down elsewhere says the order was', first: OPEN_LINE, skip: { kept: [{ ...FIRST_LINE, reason: 'not_shipping' }, { ...OTHER_LINE, reason: 'not_shipping' }] }, says: 'This order was already stood down in another window as Cancelled or Refunded. That reason stays.' },
+  { what: 'one line pulled here and one stood down elsewhere says the rest was stood down', first: ONE_PULLED, skip: { kept: [{ ...OTHER_LINE, reason: 'not_shipping' }] }, says: 'The rest of this order was already stood down in another window as Canceled or Refunded. That reason stays.' },
+  { what: 'every line stood down elsewhere says the order was', first: OPEN_LINE, skip: { kept: [{ ...FIRST_LINE, reason: 'not_shipping' }, { ...OTHER_LINE, reason: 'not_shipping' }] }, says: 'This order was already stood down in another window as Canceled or Refunded. That reason stays.' },
 ]) {
   test(`a whole-order stand-down of ${what}`, async ({ page }) => {
     const sibling = { ...line().line, sku: SIBLING_SKU, name: 'Sunrise', number: '030' }
@@ -5620,7 +5629,7 @@ for (const { what, shownPulled, copies, says } of [
   { what: 'two cards pulled since the screen read it', shownPulled: 0, copies: 2, says: TWO_SINCE },
   { what: 'no card for a pull the screen already showed', shownPulled: 1, copies: 1, says: null },
 ]) {
-  test(`Cancelled or Refunded on a whole order says to put back ${what}`, async ({ page }) => {
+  test(`Canceled or Refunded on a whole order says to put back ${what}`, async ({ page }) => {
     const row = { ...PULLED_BEFORE, recorded: shownPulled, outstanding: 2 - shownPulled, copies: shownPulled === 0 ? [] : ['cap-before'] }
     const at = { source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }
     await open(page, { orders: payloadOf([order({ wanted: 2, recorded: shownPulled, progress: [row] })], []) })
@@ -5628,7 +5637,7 @@ for (const { what, shownPulled, copies, says } of [
       route.fulfill(closeAnswer(1, { reason: 'order_not_shipping', closed: [at], to_put_back: [{ ...at, copies }] })),
     )
     await openManage(page)
-    await page.locator('.orders-manage-sheet').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+    await page.locator('.orders-manage-sheet').getByRole('button', { name: 'Stand down this order: canceled or refunded' }).click()
 
     const receipt = page.locator('.bn-toast-receipt')
     await expect(receipt, 'control: the order was stood down').toContainText('Nothing was marked sold.')
@@ -5649,6 +5658,8 @@ for (const by of ['its toast', 'the U key']) {
       await route.fallback()
     })
     await walkTakesKeys(page)
+    /* The sold pick keeps the pane, so the second sale steps to the next pick first. */
+    if (press === 2) await page.keyboard.press('ArrowRight')
     await page.keyboard.press('1')
     await expect(page.locator('.bn-toast-receipt')).toBeVisible()
     await afterPaint(page)
@@ -5673,7 +5684,7 @@ test('a stood-down order says "Stood down" in plain words, with the reason', asy
   await open(page, { orders: payloadOf([done], []) })
   await pickFacet(page, 'Show', /^Done/)
   await openManage(page)
-  await expect(page.locator('.orders-manage-sheet .orders-order-stood')).toHaveText('Stood down, cancelled or refunded')
+  await expect(page.locator('.orders-manage-sheet .orders-order-stood')).toHaveText('Stood down, canceled or refunded')
 })
 
 test('a line already stood down in an open order says so, with nothing left to sell and no stand-down press', async ({ page }) => {
@@ -6923,6 +6934,7 @@ test('the pick header draws the catalogue rarity once, once the copy has been re
 const CANCELED_CASES = [
   { title: 'a buyer whose one order was canceled reads "Order Canceled", never "All 0 Sold"', pulled: 0, byHand: 0, builtOn: false },
   { title: 'a canceled order with a pulled copy still names that copy, and names none to mark sold', pulled: 1, byHand: 0, builtOn: false },
+  { title: 'a canceled order with two pulled copies lists both, set apart', pulled: 2, byHand: 0, builtOn: false },
   { title: 'a canceled order with a hand-filled copy reads "Closed by Hand", never "Already Sold"', pulled: 0, byHand: 1, builtOn: false },
   { title: 'Put Back refused as built on asks whether the card is here, and only that press says it is', pulled: 1, byHand: 0, builtOn: true },
 ]
@@ -6931,7 +6943,8 @@ for (const { title, pulled, byHand, builtOn } of CANCELED_CASES) {
     test.slow() // each soft assert waits out its own timeout on a red run
     const recorded = pulled + byHand
     const wanted = recorded + 1
-    const said = byHand > 0 ? 'Closed by Hand' : 'Already Sold'
+    /* A copy pulled for a canceled order sold nothing, so it is "Pulled". */
+    const said = byHand > 0 ? 'Closed by Hand' : 'Pulled'
     const canceled = order({
       key: `TCGplayer:${OTHER_ORDER}`,
       number: OTHER_ORDER,
@@ -6942,20 +6955,20 @@ for (const { title, pulled, byHand, builtOn } of CANCELED_CASES) {
       wanted,
       recorded,
       lines: [{ ...line().line, quantity: wanted }],
-      progress: [{ ...order().progress[0]!, wanted, recorded, by_hand: byHand, outstanding: wanted - recorded, copies: pulled === 0 ? [] : ['cap-a'] }],
+      progress: [{ ...order().progress[0]!, wanted, recorded, by_hand: byHand, outstanding: wanted - recorded, copies: ['cap-a', 'cap-b'].slice(0, pulled) }],
     })
     await open(page, {
       orders: payloadOf([order(), canceled], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
-      /* The pulled copy as the store holds it: sold, found by the capture id the order's progress names. */
-      inventoryCards: pulled === 0 ? {} : { '3/21': inventoryCard({ photo: null, state: 'sold', capture_id: 'cap-a', cid: 'cap-a', name: 'Volcanion' }) },
+      /* The pulled copies as the store holds them: sold, found by the capture ids the order's progress names. */
+      inventoryCards: Object.fromEntries(['cap-a', 'cap-b'].slice(0, pulled).map((capture, at) => [`3/${21 + at}`, inventoryCard({ photo: null, state: 'sold', capture_id: capture, cid: capture, name: 'Volcanion' })])),
     })
     await pickFacet(page, 'Show', /^Open/)
     await pickFacet(page, 'Show', /^Done/)
     await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
 
     const done = page.locator('.orders-walk-done')
-    await expect(done.locator('p'), 'the walk head says canceled, and how many were sold').toHaveText(
-      recorded === 0 ? 'Order Canceled' : `Order Canceled, 1 ${said}`,
+    await expect.soft(done.locator('p'), 'the walk head says canceled, and how many were sold').toHaveText(
+      recorded === 0 ? 'Order Canceled' : `Order Canceled, ${recorded} ${said}`,
     )
     await expect.soft(done.locator('.bn-icon'), 'a canceled order wears no tick').toHaveCount(0)
     await expect.soft(done.getByRole('link', { name: 'Go to Shipping' }), 'there is nothing to ship').toHaveCount(0)
@@ -6976,7 +6989,20 @@ for (const { title, pulled, byHand, builtOn } of CANCELED_CASES) {
     const opened = page.locator('.orders-manage-sheet .orders-order')
     await expect(opened.locator('.orders-order-side').getByText('Canceled', { exact: true }), 'the opened order says Canceled').toBeVisible()
     await expect(opened, 'no copy is named to mark sold').not.toContainText(/not marked sold|remaining/)
-    await expect(opened.locator('.orders-order-figure'), 'the head names only what was recorded, and how').toHaveText(recorded === 0 ? [] : [`1 ${said.toLowerCase()}`])
+    await expect.soft(opened.locator('.orders-order-figure'), 'the head names only what was recorded, and how').toHaveText(recorded === 0 ? [] : [`${recorded} ${said.toLowerCase()}`])
+    /* The pill above already says Canceled, so the list says only what to do. */
+    const list = opened.getByRole('region', { name: 'Cards to put back' })
+    if (pulled > 0) await expect.soft(list, 'the list does not say again why').not.toContainText(/cancell?ed/i)
+    if (pulled === 2) {
+      await expect(list.getByRole('button', { name: 'Put Back: Volcanion' }), 'both cards have their press').toHaveCount(2)
+      /* One card's press never reads as the next card's: the rows stand further apart than the parts of a row. */
+      const gaps = await list.locator('.orders-putback-list').evaluate((el) => ({
+        between: Number.parseFloat(getComputedStyle(el).rowGap),
+        within: Number.parseFloat(getComputedStyle(el.firstElementChild!).rowGap),
+      }))
+      expect(gaps.between, 'the gap between two cards is larger than the gap inside one').toBeGreaterThan(gaps.within)
+      return
+    }
     await expect.soft(opened.getByRole('progressbar'), 'a canceled order draws no bar toward a count it will never reach').toHaveCount(0)
     const putBack = /put[^.]{0,40}back|still (here|in)/i
     if (pulled === 0) {
@@ -7038,7 +7064,8 @@ test('a buyer whose two orders were both canceled reads "Orders Canceled", never
 
 /* `lines` is each closed line of the stood-down order as [wanted, pulled]. `order_not_shipping` is the whole-order
  * press; `not_shipping` is It Isn't Shipping on one line, whose pulled copies still ship. */
-const STOOD_CASES: { title: string; besideCanceled: boolean; reason: 'not_shipping' | 'order_not_shipping'; lines: [number, number][] }[] = [
+const STOOD_CASES: { title: string; besideCanceled: boolean; reason: 'not_shipping' | 'order_not_shipping' | 'shipped_elsewhere'; lines: [number, number][] }[] = [
+  { title: 'a buyer stood down as already shipped, with nothing pulled, never reads "Not Shipping"', besideCanceled: false, reason: 'shipped_elsewhere', lines: [[1, 0]] },
   { title: 'a buyer whose one order was stood down as not shipping reads "Not Shipping", never "Shipped"', besideCanceled: false, reason: 'order_not_shipping', lines: [[1, 0]] },
   { title: 'a canceled order with a pulled copy beside a stood-down one never reads "All 1 Sold", and offers no Shipping', besideCanceled: true, reason: 'order_not_shipping', lines: [[1, 0]] },
   { title: 'a stood-down order with a pulled copy reads "Not Shipping", offers no Shipping, and lists the card to put back', besideCanceled: false, reason: 'order_not_shipping', lines: [[1, 1], [1, 0]] },
@@ -7081,10 +7108,17 @@ for (const { title, besideCanceled, reason, lines } of STOOD_CASES) {
 
     const done = page.locator('.orders-walk-done')
     const ships = reason === 'not_shipping'
+    /* Nothing here is left to pick, but nothing was done either: the head wears no "Done" tick. */
+    if (!ships) await expect.soft(page.locator('.orders-panel .bn-pill'), 'a buyer all stood down is not "Done"').not.toHaveText('Done')
+    if (reason === 'shipped_elsewhere') {
+      await expect.soft(done, 'an order that already shipped is not said to be not shipping').not.toContainText(/not shipping/i)
+      await expect.soft(done, 'it says the order shipped').toContainText(/shipped/i)
+      return
+    }
     if (ships) {
       await expect.soft(done.locator('p'), 'the pulled copies of a one-line close still ship').toHaveText('All 2 Sold')
     } else if (pulled.length > 0) {
-      await expect.soft(done.locator('p'), 'the pulled copy is named apart, not counted as a sale to ship').toHaveText('Not Shipping, 1 Already Sold')
+      await expect.soft(done.locator('p'), 'the pulled copy is named apart, not counted as a sale to ship').toHaveText('Not Shipping, 1 Pulled')
     } else if (besideCanceled) {
       await expect.soft(done, 'the canceled order and its sold copy are named').toContainText(/cancel/i)
       await expect.soft(done, 'the canceled copy is not counted as a sale to ship').not.toContainText(/all 1 sold/i)
@@ -7117,13 +7151,17 @@ for (const { title, besideCanceled, reason, lines } of STOOD_CASES) {
     await expect.soft(picked, 'Picked counts the copies that still ship, and no copy of an order stood down').toHaveText(ships ? '2' : '0')
     await page.locator('.orders-manage-sheet .bn-set-op').first().click()
     const opened = page.locator('.orders-manage-sheet .orders-order')
-    await expect(opened.locator('.orders-order-stood'), 'the order says why it was stood down').toHaveText('Stood down, cancelled or refunded')
+    await expect.soft(opened.locator('.orders-order-stood'), 'the order says why it was stood down').toHaveText('Stood down, canceled or refunded')
     if (ships) {
       await expect(opened.getByRole('region', { name: 'Cards to put back' }), 'a card that ships is not listed to put back').toHaveCount(0)
       return
     }
-    await expect(opened, 'the list says why the card goes back').toContainText('Stood down as not shipping. Put each card')
+    /* The line above the list already says the order was stood down, so the list says only what to do. */
+    const list = opened.getByRole('region', { name: 'Cards to put back' })
+    await expect(list, 'the list says what to do with the card').toContainText('Put each card that is still here back in its box.')
+    await expect.soft(list, 'and does not say again why').not.toContainText(/stood down/i)
     await expect(opened.getByRole('button', { name: 'Put Back: Volcanion' }), 'the pulled card can be put back').toBeEnabled()
+    await expect.soft(opened.getByRole('progressbar'), 'an order stood down whole draws no part-filled bar').toHaveCount(0)
   })
 }
 
@@ -9762,7 +9800,7 @@ const OFF_WALK_WRITES: readonly {
     which: 'one order is stood down',
     path: '/orders/close',
     options: () => ({ orders: twoOrderBuyer() }),
-    ready: async (page) => (await manageOrder(page, SECOND_ORDER)).locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }),
+    ready: async (page) => (await manageOrder(page, SECOND_ORDER)).locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: canceled or refunded' }),
   },
   {
     which: 'a stood-down line is reopened',
@@ -9909,6 +9947,8 @@ for (const lost of [false, true]) {
       await route.fallback()
     })
     await walkTakesKeys(page)
+    /* The sold pick keeps the pane, so the second sale steps to the next pick first. */
+    if (press === 2) await page.keyboard.press('ArrowRight')
     await page.keyboard.press('1')
     await expect(page.locator('.bn-toast-receipt')).toBeVisible()
     await page.locator('a.app-nav-link[href="#/shipping"]').click()
@@ -10122,7 +10162,7 @@ for (const { nameless, lines, others, also } of [
     await openManage(page, 'overview')
     const sheet = page.locator('.orders-manage-sheet')
     await sheet.locator('.bn-set-op', { hasText: SECOND_ORDER }).click()
-    await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
+    await sheet.locator('.bn-set-group-danger').getByRole('button', { name: 'Stand down this order: canceled or refunded' }).click()
     await page.locator('.bn-toast-receipt button.bn-toast-action').click()
 
     const said = page.locator('.bn-toast-refusal')
@@ -10130,3 +10170,187 @@ for (const { nameless, lines, others, also } of [
     await expect(said.locator('.bn-toast-body'), 'the toast names the card and its order').toHaveText(`No longer on the order: Volcanion, order ${SECOND_ORDER}.${others}`)
   })
 }
+
+/* ------------------------------------------------ what a press read, kept and wrote, said once */
+
+test('a paste with every order refused by the server says each reason on its own line', async ({ page }) => {
+  const wire = await open(page, { orders: unseenLineOrder() })
+  /* The route's own refusal of two orders it cannot read (`_refused_post`). */
+  const reason = (number: string) => `Order ${number} has a date that cannot be read: 'yesterday'. A date is read as YYYY-MM-DD, with or without a time.`
+  await answerWhen(page, wire, /\/orders\/ingest$/, () => true, { status: 400, code: 'order_invalid', message: `${reason('BAD-FIRST')} ${reason('BAD-SECOND')} Nothing was written.` })
+  await openStore(page)
+  await page.locator('textarea.orders-paste-box').fill(JSON.stringify(['BAD-FIRST', 'BAD-SECOND'].map((number) => ({ number, placed_at: 'yesterday', lines: [{ sku: SKU, quantity: 1 }] }))))
+  await page.locator('.orders-paste').getByRole('button', { name: 'Read this paste' }).click()
+  const sheet = page.locator('.orders-store-sheet')
+  await expect(sheet, 'control: the refusal is said').toContainText('BAD-SECOND')
+  await expect(sheet, 'control: it says nothing was written').toContainText(/nothing was written/i)
+  for (const [number, other] of [['BAD-FIRST', 'BAD-SECOND'], ['BAD-SECOND', 'BAD-FIRST']] as const) {
+    const items = sheet.locator('li').filter({ hasText: number })
+    await expect(items, `${number} has its own item in a list`).toHaveCount(1)
+    await expect(items, 'and that item holds no other order').not.toContainText(other)
+  }
+})
+
+test('a canceled order whose copies could not be read says so beside Put Back, with its Try Again', async ({ page }) => {
+  const canceled = order({ key: `TCGplayer:${OTHER_ORDER}`, number: OTHER_ORDER, buyer: 'Grace Hopper', status: 'Canceled', open: false, terminal: true, recorded: 1, progress: [{ ...order().progress[0]!, recorded: 1, outstanding: 0, copies: ['cap-a'] }] })
+  await open(page, {
+    orders: payloadOf([order(), canceled], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
+    inventoryCards: { '3/21': inventoryCard({ photo: null, state: 'sold', capture_id: 'cap-a', cid: 'cap-a' }) },
+  })
+  const openIt = async () => {
+    await pickFacet(page, 'Show', /^Open/)
+    await pickFacet(page, 'Show', /^Done/)
+    await page.locator('.orders-index-row', { hasText: 'Grace Hopper' }).click()
+    await openManage(page, 'overview')
+    await page.locator('.orders-manage-sheet .bn-set-op').first().click()
+    return page.locator('.orders-manage-sheet').getByRole('region', { name: 'Cards to put back' })
+  }
+  let list = await openIt()
+  await expect(list.getByRole('button', { name: /^Put Back/ }), 'control: with the copies read, the press is on').toBeEnabled()
+  await expect(list.getByRole('button', { name: 'Try Again' }), 'control: and nothing asks to read again').toHaveCount(0)
+
+  await page.route(/\/inventory\/copies$/, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: SERVER_500 } }) }))
+  await page.goto(VIEW_ROUTE + '?pullable=0')
+  await page.reload()
+  await expect(page.locator(VIEW)).toBeVisible()
+  list = await openIt()
+  await expect(list.getByRole('button', { name: /^Put Back/ }), 'control: the press is off').toBeDisabled()
+  await expect.soft(list, 'the list says the copies could not be read').toContainText(/could not|not read/i)
+  await expect(list.getByRole('button', { name: 'Try Again' }), 'and offers the read again inside the sheet').toBeVisible()
+})
+
+test('standing down the one order of the one buyer a search shows leaves the Manage sheet open', async ({ page }) => {
+  let stood = false
+  const other = order({ key: `TCGplayer:${OTHER_ORDER}`, number: OTHER_ORDER, buyer: 'Grace Hopper' })
+  const payload = (): OrdersPayload =>
+    payloadOf(
+      [stood ? order({ open: false, progress: [{ ...order().progress[0]!, closed_at: '2026-09-01T10:00:00+00:00', closed_reason: 'order_not_shipping' }] }) : order(), other],
+      [
+        ...(stood ? [] : [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [line()] }]),
+        { key: `TCGplayer:${OTHER_ORDER}`, number: OTHER_ORDER, complete: false, outstanding: 1, lines: [line({ order: OTHER_ORDER, order_key: `TCGplayer:${OTHER_ORDER}` })] },
+      ],
+    )
+  const wire = await open(page, { orders: payload, walkPlan: volcanionPlan() })
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/orders/close')) stood = true
+  })
+  await page.getByPlaceholder('Buyer or order…').fill('Ada')
+  await expect(page.locator('.orders-index-row'), 'control: the search shows one buyer').toHaveCount(1)
+  await openManage(page)
+  const sheet = page.locator('.orders-manage-sheet')
+  await sheet.getByRole('button', { name: /^Stand down this order: cancell?ed or refunded$/ }).click()
+  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders/close')).length, { message: 'control: the stand-down is sent' }).toBe(1)
+  await expect(page.locator('.bn-toast-receipt'), 'control: it answered').toBeVisible()
+  await expect.poll(() => wire.filter((one) => one.path.endsWith('/orders') && one.method === 'GET').length, { message: 'control: the list is read again' }).toBeGreaterThan(1)
+  await afterPaint(page)
+  await expect(sheet.locator('.orders-order-stood'), 'the sheet stays, and says the order was stood down').toBeVisible()
+})
+
+test('the truck on Go to Shipping is drawn in the color of its words', async ({ page }) => {
+  const sold = order({ recorded: 1, open: false, progress: progressOf({ wanted: 1, recorded: 1 }) })
+  await open(page, { orders: payloadOf([sold], []) })
+  await pickFacet(page, 'Show', /^Open/)
+  await pickFacet(page, 'Show', /^Done/)
+  await page.locator('.orders-index-row').first().click()
+  const go = page.getByRole('link', { name: 'Go to Shipping' })
+  await expect(go, 'control: the finished walk offers Shipping').toBeVisible()
+  const colors = await go.evaluate((el) => ({ words: getComputedStyle(el).color, truck: getComputedStyle(el.querySelector('svg')!).color }))
+  expect(colors.truck, 'the truck is not the banner\u2019s success green').toBe(colors.words)
+})
+
+/* TWO ORDERS OF ONE BUYER, one card each, and the walk plan over both. */
+function twoOrderPlan(more: readonly WalkPlanStop[] = []): WalkPlan {
+  const ref = { key: secondOrderKey, number: SECOND_ORDER, buyer: 'Ada Lovelace', owed: 1 }
+  return walkPlanOf([
+    walkPlanStop(),
+    walkPlanStop({
+      key: 'box/3/section/3',
+      section: 3,
+      order: 2,
+      takes: [walkPlanTake({ sku: '9197754', name: 'Sunrise', number_display: '030', for: [ref], copies: [walkPlanCopy({ index: 30, slot: 30, card: 30, label: 'Box 3, Section 3, Card 30', capture_id: 'cap-second' })] })],
+    }),
+    ...more,
+  ])
+}
+
+test('a Mark Sold that got no answer keeps its row when the next plan no longer lists the copy', async ({ page }) => {
+  let committed = false
+  const newcomer = walkPlanStop({
+    key: 'box/3/section/4',
+    section: 4,
+    order: 3,
+    takes: [walkPlanTake({ sku: '1111111', name: 'Newcomer', number_display: '040', copies: [walkPlanCopy({ index: 40, slot: 40, card: 40, label: 'Box 3, Section 4, Card 40', capture_id: 'cap-new' })] })],
+  })
+  /* The server committed the sale and the answer was lost: the next plan lists no Volcanion, and a card the walk did
+     not hold makes the walk take the new plan. */
+  await open(page, { orders: twoOrderBuyer(), walkPlan: () => (committed ? walkPlanOf([...twoOrderPlan().stops.slice(1), newcomer]) : twoOrderPlan()) })
+  await page.route(/\/orders\/pull$/, async (route) => {
+    committed = true
+    await route.abort()
+  })
+  await expect(page.locator(CURRENT_PICK), 'control: the walk stands on Volcanion').toContainText('Volcanion')
+  await page.locator(CURRENT_PICK).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(page.locator('.bn-toast-refusal'), 'control: the lost answer is said').toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(page.locator('.orders-walk'), 'control: the new plan landed').toContainText('Newcomer')
+  await expect(page.locator('.orders-walk'), 'the pressed row stays in the walk').toContainText('Volcanion')
+  await expect(page.locator(CURRENT_PICK), 'and the card pane does not move to another card').toContainText('Volcanion')
+})
+
+test('in the order sheet no wrapped line of a card’s facts starts with a dot', async ({ page }) => {
+  await setViewport(page, { width: 820, height: 1000 })
+  const long = { ...line().line, printing: 'Reverse Holofoil Stamped', condition: 'Near Mint 1st Edition Holofoil', rarity: 'Special Illustration Rare' }
+  const resolved = line({ line: long, fulfilled: 0, outstanding: 1 })
+  await open(page, { orders: payloadOf([order({ lines: [long] })], [{ key: `TCGplayer:${ORDER_NUMBER}`, number: ORDER_NUMBER, complete: false, outstanding: 1, lines: [resolved] }]) })
+  await openManage(page)
+  const facts = page.locator('.orders-manage-sheet .orders-line-desc').first()
+  await expect(facts, 'control: the facts are drawn').toContainText('Near Mint')
+  const dotted = await facts.evaluate((el) => {
+    const left = el.getBoundingClientRect().left
+    const parts = [...el.children]
+    /* The first box of each part that starts below the part before it, and still shows a dot at its head. */
+    return parts
+      .filter((part, at) => at > 0 && part.getClientRects()[0]!.top >= [...parts[at - 1]!.getClientRects()].at(-1)!.bottom - 1)
+      .filter((part) => !['none', 'normal', '""'].includes(getComputedStyle(part, '::before').content) && part.getClientRects()[0]!.left >= left - 1)
+      .map((part) => part.textContent)
+  })
+  expect(dotted, 'a separator never starts a line').toEqual([])
+})
+
+test('at 820 two "Marked sold" messages cover no part of Go to Shipping', async ({ page }) => {
+  const sold = new Set<string>()
+  const payload = (): OrdersPayload => {
+    const base = twoOrderBuyer()
+    const rows = base.orders.map((one) => (sold.has(one.number) ? order({ key: one.key, number: one.number, recorded: 1, open: false, progress: progressOf({ wanted: 1, recorded: 1 }) }) : one))
+    return { ...base, orders: rows, resolution: { ...base.resolution, orders: base.resolution.orders.filter((one) => !sold.has(one.number)) } }
+  }
+  await setViewport(page, { width: 820, height: 1180 })
+  await open(page, { orders: payload, walkPlan: () => walkPlanOf(twoOrderPlan().stops.filter((_, at) => !sold.has([ORDER_NUMBER, SECOND_ORDER][at]!))) })
+  await page.route(/\/orders\/pull$/, async (route) => {
+    const body = route.request().postDataJSON() as { number: string; sku: string }
+    sold.add(body.number)
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ undone: false, order_key: `TCGplayer:${body.number}`, sku: body.sku, newly: 1, recorded: 1, outstanding: 0, places: [place()], sales: [] }) })
+  })
+  await startWalk(page)
+  await startWalk(page)
+  const pane = page.locator(CURRENT_PICK)
+  await pane.getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect.poll(() => sold.size, { message: 'sale 1 is sent' }).toBe(1)
+  await expect(page.locator('.orders-walk'), 'control: the walk is ready again').not.toHaveAttribute('aria-busy', 'true')
+  await page.locator('.orders-walk-list').getByText('Sunrise').click()
+  await expect(pane, 'control: the pane stands on the second card').toContainText('Sunrise')
+  await pane.getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect.poll(() => sold.size, { message: 'sale 2 is sent' }).toBe(2)
+  const go = page.getByRole('link', { name: 'Go to Shipping' })
+  await expect(go, 'control: the walk is finished').toBeVisible()
+  const toasts = page.locator('.bn-toast:not([data-leaving])')
+  await expect(toasts, 'control: both messages stand').toHaveCount(2)
+  await settleMotion(page)
+  const link = (await go.boundingBox())!
+  expect(JSON.stringify({ link, toasts: await Promise.all((await toasts.all()).map((one) => one.boundingBox())), url: page.url() })).toBe('')
+  for (const toast of await toasts.all()) {
+    const box = (await toast.boundingBox())!
+    const covers = box.x < link.x + link.width && box.x + box.width > link.x && box.y < link.y + link.height && box.y + box.height > link.y
+    expect(covers, 'a message stands over Go to Shipping').toBe(false)
+  }
+})
