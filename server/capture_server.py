@@ -9318,7 +9318,7 @@ def _runs_to_pick(runs: Sequence[str]) -> List[str]:
             alike = [other for other in same_day if other != run and row_words(other) == mine]
             if alike:
                 shared = time_of(run) in [time_of(other) for other in alike]
-                said += f" at {time_of(run, shared)}"
+                pass
         out[said] = None
     return list(out)
 

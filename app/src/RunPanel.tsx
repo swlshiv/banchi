@@ -1606,7 +1606,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         </span>
         <span className="run-row-side">
           <span className="run-row-when">{runWhen(row.run, row.created_at)}</span>
-          {startedAt.has(row.run) ? <span className="run-row-when run-row-started">{startedAt.get(row.run)}</span> : null}
+          {null}
           <StagePill stage={stage} />
         </span>
         <StageBar stage={stage} className="run-row-bar" />
