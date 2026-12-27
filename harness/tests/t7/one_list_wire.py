@@ -2047,28 +2047,27 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
         checks.equal(outcome, ("refused", "suggestion_past_cap"),
                      "a typed price more than the cap from the live price is refused suggestion_past_cap")
         checks.equal((rows, postings), ({}, [("22.03", None, "emit")]), "and nothing reaches TCGplayer or the postings")
-    with _case(checks, "send: typed price on a card outside the open batch"):
-        with run_folder() as run, isolated_home(run), send_portal() as portal:
-            _seed_sync()
-            _one_copy_live(checks, portal)
-            other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "reverse_holo")])
-            portal["live"] = _live_export_priced(
-                {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0},
-                {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "2.50"},
-            )
-            _typed(ARTICUNO_SKU, "24.00")
-            outcome = _outcome(lambda: send_routes.do_send({
-                "runs": [other.directory.name],
-                "confirm": True,
-                "prices": [{"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03"}],
-            }), any_error=True)
-            checks.ok(outcome[0] == "answered", "the press the screen counted is answered, not refused",
-                      f"refused: {outcome[1]}")
-            if outcome[0] == "answered":
-                checks.equal(_rows(portal).get(ARTICUNO_SKU), ("0", "24.00"),
-                             "the typed price goes as a price-only row")
-                checks.ok(DUNSPARCE_REVERSE_SKU in _rows(portal), "and the open batch's new copy goes with it",
-                          f"rows sent: {_rows(portal)!r}")
+    with _case(checks, "send: typed price on a card outside the open batch"), run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        _one_copy_live(checks, portal)
+        other, _ = seam_run(checks, [(4, 1, "Dunsparce", "120", "reverse_holo")])
+        portal["live"] = _live_export_priced(
+            {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0},
+            {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "2.50"},
+        )
+        _typed(ARTICUNO_SKU, "24.00")
+        outcome = _outcome(lambda: send_routes.do_send({
+            "runs": [other.directory.name],
+            "confirm": True,
+            "prices": [{"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03"}],
+        }), any_error=True)
+        checks.ok(outcome[0] == "answered", "the press the screen counted is answered, not refused",
+                  f"refused: {outcome[1]}")
+        if outcome[0] == "answered":
+            checks.equal(_rows(portal).get(ARTICUNO_SKU), ("0", "24.00"),
+                         "the typed price goes as a price-only row")
+            checks.ok(DUNSPARCE_REVERSE_SKU in _rows(portal), "and the open batch's new copy goes with it",
+                      f"rows sent: {_rows(portal)!r}")
 
 
 def check_live_listing_rewritten_under_one_name(checks: Checks) -> None:
