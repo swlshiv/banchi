@@ -200,8 +200,8 @@ class Resolved:
     # D37 — cards a person stood down and has not brought back: never matched, bound, sent or
     # asked about again. Named in the report.
     stood_down: List[str] = field(default_factory=list)
-    # Cards a send leaves out until Join Again matches them (`load`'s `leave_out`). Named in the send's output.
-    waits_for_join: List[str] = field(default_factory=list)
+    # {position: why} of the cards a send leaves out (`load`'s `leave_out`). Named in the send's output.
+    left_out: Dict[str, str] = field(default_factory=dict)
     # D36 — boxes whose photographs are not on disk, so their slots could not be checked at
     # all. Their records pass through as the run recorded them; the report says so rather
     # than letting an unchecked box read as a verified one.
@@ -2235,12 +2235,13 @@ def load(
     live_cap: Optional[int] = None,
     threshold: Decimal = pricing.THRESHOLD,
     quantities: Optional[Mapping[str, int]] = None,
-    leave_out: Optional[Callable[[Any, Iterable[str]], Set[str]]] = None,
+    leave_out: Optional[Callable[[Any, Iterable[str]], Mapping[str, str]]] = None,
 ) -> Resolved:
     """Read the run, build one catalog per game, walk the ladder, route every card.
 
-    `leave_out(snapshot, places)` answers the places this resolve must not match at all. A send
-    passes the cards that wait for Join Again, so no listing that no screen has shown can take them.
+    `leave_out(snapshot, places)` answers `{place: why}` of the places this resolve must not match
+    at all. A send passes the cards with no listing, so no listing that no screen has shown can take
+    them.
 
     `exports` is game -> file (an `ExportPlan.by_game`), or a single path — the shape
     every caller passed before D25, resolved through `exports_for` so the file answers for
@@ -2278,7 +2279,7 @@ def load(
     if not run.store_backed:
         refuse_reallocated(payload, snapshot.inventory, run)
         payload = current_claims(payload, snapshot.inventory)
-    left = set() if leave_out is None else leave_out(snapshot, list(payload.get("cards") or {}))
+    left = {} if leave_out is None else leave_out(snapshot, list(payload.get("cards") or {}))
     if left:
         payload = {**payload, "cards": {key: card for key, card in payload["cards"].items() if key not in left}}
     resolved = _resolve(
@@ -2296,7 +2297,7 @@ def load(
         departed=departed,
         unverified=unverified,
     )
-    resolved.waits_for_join = sorted(left)
+    resolved.left_out = dict(left)
     return resolved
 
 

@@ -2497,7 +2497,7 @@ export type PricingSku = {
   /** True while a copy held for a disputed read is not yet in Review: a send puts it there, so Send stays on with no
    *  copy ready. Only the pricing worklist answers it. */
   held_to_queue?: boolean
-  /** The sentence about this SKU's copies held for a disputed read or waiting for Join Again, or `null`. It counts them. The row draws it,
+  /** The sentence about this SKU's copies held for a disputed read or with no listing now, or `null`. It counts them. The row draws it,
    *  whether or not other copies go, except under the heading `nothing_to_add` files it under. Only the pricing
    *  worklist answers it. */
   held_for_read?: string | null

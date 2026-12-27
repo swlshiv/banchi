@@ -1946,7 +1946,7 @@ def run(args, say) -> int:
             review_below=run_dir.manifest.get(
                 "review_below_confidence", args.review_below_confidence
             ),
-            leave_out=_join_again_places,
+            leave_out=_no_listing_places,
         )
     except join.EmptyCatalog as refusal:
         say(str(refusal))
@@ -2709,7 +2709,7 @@ def _resolve_one(run_dir, book, say, args):
             live_cap=_cap_for(args),
             quantities=_quantities_for(args),
             review_below=run_dir.manifest.get("review_below_confidence", routing.CONFIDENCE_LOW),
-            leave_out=_join_again_places,
+            leave_out=_no_listing_places,
         )
     except join.EmptyCatalog as refusal:
         say(f"{run_dir.name}: {refusal}")
@@ -2720,14 +2720,15 @@ def _resolve_one(run_dir, book, say, args):
         return None
 
 
-def _join_again_places(snapshot, places) -> set:
-    """The places among `places` whose card waits for Join Again, judged as the worklist judges it
-    (`pipeline_routes.join_again_waits`). Its claim changed after the match, so the listing a send
-    would give it is one no screen has shown."""
+def _no_listing_places(snapshot, places) -> Dict[str, str]:
+    """`{place: why}` of the cards among `places` with no listing, judged as the worklist judges them
+    (`pipeline_routes.cards_with_no_listing`). Its claim changed after the match, so the listing a
+    send would give it is one no screen has shown."""
     from server import pipeline_routes
 
     rows = snapshot.inventory.cards.select_in(pipeline_routes.JOIN_AGAIN_COLUMNS, "key", places)
-    return set(pipeline_routes.join_again_waits(snapshot, rows))
+    found = pipeline_routes.cards_with_no_listing(snapshot, rows)
+    return {place: why for place, (why, _run) in found.items()}
 
 
 def _say_gone(resolved, say) -> None:
@@ -2738,8 +2739,17 @@ def _say_gone(resolved, say) -> None:
 
     if resolved.stood_down:  # D37: named, never dropped in silence
         say(f"closed on Review: {len(resolved.stood_down)} card(s) not sent until brought back")
-    if resolved.waits_for_join:
-        say(f"waits for Join Again: {len(resolved.waits_for_join)} card(s) not sent until it is pressed")
+    if resolved.left_out:
+        from server import pipeline_routes
+
+        why = Counter(resolved.left_out.values())
+        for reason, words in (
+            (pipeline_routes.WAITS_FOR_JOIN, "waits for Join Again: {} card(s) not sent until it is pressed"),
+            (pipeline_routes.WAITS_FOR_ANSWER, "waits for an answer: {} card(s) not sent until answered on Review"),
+            (pipeline_routes.NO_CARD_LIST, "no card list: {} card(s) not sent"),
+        ):
+            if why[reason]:
+                say(words.format(why[reason]))
     gone = list(resolved.gone)
     if not gone:
         return

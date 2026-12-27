@@ -1010,42 +1010,66 @@ def _run_drawer(
     return RunDrawer(name=None, former=True)
 
 
-#: The indexed columns of a card that `join_again_waits` judges, in the order each of its rows holds them.
+#: The indexed columns of a card that `cards_with_no_listing` judges, in the order each of its rows holds them.
 JOIN_AGAIN_COLUMNS = ("run", "state", "sku", "identity_source", "game")
 
+#: What a card with no listing waits for (`cards_with_no_listing`).
+WAITS_FOR_JOIN = "join"
+WAITS_FOR_ANSWER = "answer"
+NO_CARD_LIST = "no_list"
 
-def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, str]:
-    """`{position: run}` of the cards among `rows` that a press of Join Again would take up. The
-    rows of Runs and a claim correction's receipt both count these. `rows` are `(position,
+
+def cards_with_no_listing(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, Tuple[str, str]]:
+    """`{position: (why, run)}` of the cards among `rows` that are on hand, read, and have no product:
+    none stands under a listing, so no row counts it and no send carries it. `rows` are `(position,
     JOIN_AGAIN_COLUMNS)`, as a card select answers them: a caller that has read them pays no second
-    read, and where none can wait nothing more is read.
+    read, and where none is such a card nothing more is read.
 
-    Such a card is on hand, read, and has no product. Its game has a catalog: a join holds a `misc`
-    card out, so no press gives it a product. No question is open for it in Review or Parked: that
-    one waits for an answer. It is not stood down, which the join skips. Its run was matched once:
-    before that, Join Again is not the run's next press."""
+    `why` is what takes the card up. `NO_CARD_LIST`: its game has no catalog, so no press gives it a
+    product. `WAITS_FOR_ANSWER`: a question is open for it in Review or Parked. `WAITS_FOR_JOIN`: the
+    rest, whose run was matched once. A stood-down card is left out: the join and the send skip it for
+    that reason (D37)."""
     # A game string the registry does not know is not held out here: a join stops on it by name.
     held_out = {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}  # noqa: SIM118 — a module
-    waits = {
-        place: run
+    found = {
+        place: (run, game)
         for place, (run, state, sku, source, game) in rows
-        if run and not sku and source == master.IDENTITY_READ and state == master.IDENTIFIED and game not in held_out
+        if run and not sku and source == master.IDENTITY_READ and state == master.IDENTIFIED
     }
-    if not waits:
+    if not found:
         return {}
     held = [
         (place, cleared)
         for queue in (snapshot.review, snapshot.parked)
-        for place, cleared in queue.entries.pluck("cleared_by_human", waits).items()
+        for place, cleared in queue.entries.pluck("cleared_by_human", found).items()
     ]
     asked = {place for place, cleared in held if not cleared}
     # A stood-down card holds a closed entry, so only those are asked about.
     closed = {place for place, cleared in held if cleared} - asked
-    if closed:
-        asked |= snapshot.stood_down(closed)
-    waits = {place: run for place, run in waits.items() if place not in asked}
-    matched = {run for run in set(waits.values()) if _manifest(files.runs_dir() / run).get("joined")}
-    return {place: run for place, run in waits.items() if run in matched}
+    down = snapshot.stood_down(closed) if closed else set()
+    out: Dict[str, Tuple[str, str]] = {}
+    matched: Dict[str, bool] = {}
+    for place, (run, game) in found.items():
+        if place in down:
+            continue
+        if game in held_out:
+            out[place] = (NO_CARD_LIST, run)
+        elif place in asked:
+            out[place] = (WAITS_FOR_ANSWER, run)
+        else:
+            if run not in matched:
+                matched[run] = bool(_manifest(files.runs_dir() / run).get("joined"))
+            if matched[run]:
+                out[place] = (WAITS_FOR_JOIN, run)
+    return out
+
+
+def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, str]:
+    """`{position: run}` of the cards among `rows` that a press of Join Again would take up
+    (`cards_with_no_listing`). The rows of Runs and a claim correction's receipt both count these."""
+    return {
+        place: run for place, (why, run) in cards_with_no_listing(snapshot, rows).items() if why == WAITS_FOR_JOIN
+    }
 
 
 def _box_names() -> Dict[int, "BoxFacts"]:
@@ -3974,10 +3998,26 @@ class _ReadHold(NamedTuple):
     waits: bool  # one waits on the person
 
 
-def _join_again_line(cards: int) -> str:
-    """A row's line for the copies that wait for Join Again. None of them is in the row's figures."""
-    waits = "1 copy waits" if cards == 1 else f"{cards} copies wait"
-    return f"{waits} for Join Again and will not be sent until then. Open Past Runs on Review and press Join Again under Match."
+def _no_listing_said(why: str, cards: int) -> Tuple[str, str]:
+    """`(heading, line)` of a row for its copies with no listing for one reason (`cards_with_no_listing`).
+    None of them is in the row's figures. The heading is for a row with nothing else to add."""
+    one = cards == 1
+    copies = "1 copy" if one else f"{cards} copies"
+    waits = f"{copies} {'waits' if one else 'wait'}"
+    if why == WAITS_FOR_JOIN:
+        return (
+            "Held back: waiting for Join Again",
+            f"{waits} for Join Again and will not be sent until then. Open Past Runs on Review and press Join Again under Match.",
+        )
+    if why == WAITS_FOR_ANSWER:
+        return (
+            "Held back: waiting for an answer in Review",
+            f"{waits} for an answer and will not be sent until then. Answer {'it' if one else 'them'} in Review.",
+        )
+    return (
+        "Held back: changed to a game with no card list",
+        f"{copies} {'was' if one else 'were'} changed to a game with no card list and will not be sent.",
+    )
 
 
 def _read_hold(keys: Set[str], snapshot: "Snapshot", covered: bool) -> _ReadHold:
@@ -4034,10 +4074,10 @@ class UnsentLedger(NamedTuple):
     # sku -> the joined runs' own copies a send holds back because their read disputes the listing
     # (`join.read_holds_back`). Every held copy of the SKU is out of `matched` and `stamped`, so never counted as ready.
     disputed: Dict[str, Set[str]]
-    # What a row's table places no longer say (`_places_left`): the places a moved card left, and
-    # sku -> the places whose card waits for Join Again.
-    moved_from: Set[str]
-    waiting: Dict[str, Set[str]]
+    # What a row's table places no longer say: sku -> the places that hold no copy of it (its card moved,
+    # was deleted, or carries another SKU), and sku -> {place: why} of the cards with no listing.
+    left: Dict[str, Set[str]]
+    no_listing: Dict[str, Dict[str, str]]
 
     def own(self, sku: str, runs: Iterable[str]) -> List[str]:
         """These runs' own copies of one SKU that are still on hand, as keys in box order."""
@@ -4167,13 +4207,13 @@ def _catalog_rows(
 
 def _places_left(
     inventory: master.Inventory, places: Iterable[str], snapshot: Optional[Snapshot]
-) -> Tuple[Dict[str, Optional[str]], Set[str]]:
-    """`(moved, waiting)`: the table `places` whose card no longer stands there as the join matched it.
+) -> Tuple[Dict[str, Optional[str]], Dict[str, str]]:
+    """`(moved, no_listing)`: the table `places` whose card no longer stands there as the join matched it.
 
-    `moved` is place -> where its card stands now, or None where no record is left there. A move leaves a marker
-    at the place it left, and the card is one copy. `waiting` is the places whose card waits for Join Again
-    (`join_again_waits`): its claim changed after the match, so it is no copy of the listing it had and no send
-    carries it until it is matched."""
+    `moved` is place -> where its card stands now, or None where it stands nowhere. A move leaves a marker
+    at the place it left, and the card is one copy. A delete of the moved card leaves a marker that names
+    no place. `no_listing` is place -> why its card has no listing now (`cards_with_no_listing`): its claim
+    changed after the match, so it is no copy of the listing it had and no send carries it."""
     moved: Dict[str, Optional[str]] = {}
     judged: Dict[str, Tuple[str, tuple]] = {}  # the card's own place -> (the table's place, the columns judged)
     for place in places:
@@ -4182,16 +4222,19 @@ def _places_left(
             at = str(card.moved_to)
             seen.add(at)
             card = inventory.cards.get(at)
+        if card is not None and card.state == master.MOVED:  # the walk ended on a marker: the card is gone
+            moved[place] = None
+            continue
         if at != place:
             moved[place] = None if card is None else at
-        if card is not None and not card.sku:  # a card with a product waits for no join
+        if card is not None and not card.sku:  # a card with a product has a listing
             judged[at] = (place, tuple(getattr(card, column) for column in JOIN_AGAIN_COLUMNS))
     if not judged:
-        return moved, set()
-    waits = join_again_waits(
+        return moved, {}
+    found = cards_with_no_listing(
         snapshot if snapshot is not None else Store().read(), [(at, values) for at, (_place, values) in judged.items()]
     )
-    return moved, {judged[at][0] for at in waits}
+    return moved, {judged[at][0]: why for at, (why, _run) in found.items()}
 
 
 def _unsent_ledger(
@@ -4243,10 +4286,10 @@ def _unsent_ledger(
     realign, corrects it. NO CAP IS SPENT HERE. This previews the worklist; `--cap` and a
     row's own quantity are asked for at the press and spent there (D7).
 
-    A TABLE PLACE IS NOT ALWAYS A COPY OF ITS SKU (`_places_left`). A moved card is followed to
-    where it stands, and a card that waits for Join Again is in no pool, as the send leaves it
-    out. `snapshot` is the read the waiting cards are judged against, and is read here where the
-    caller passes none.
+    A TABLE PLACE IS NOT ALWAYS A COPY OF ITS SKU. A moved card is followed to where it stands
+    (`_places_left`), and a card that carries another SKU counts under that one alone. A card
+    with no listing is in no pool, as the send leaves it out. `snapshot` is the read those cards
+    are judged against, and is read here where the caller passes none.
 
     ONE `_cards_by_sku` READ FOR THE WHOLE FUNCTION. Every per-SKU
     walk below — the orphan scan that used to be `distinct("sku")` plus a `copies_on_hand`
@@ -4279,14 +4322,18 @@ def _unsent_ledger(
     # What the store says about each card that carries a SKU. A table place outside it holds a marker, a card
     # with no SKU, or nothing.
     carried = {row.key: _Known(owner, row.state) for owner, rows in by_sku.items() for row in rows}
-    moved, waits = _places_left(inventory, {key for _, _, key in named if key not in carried}, snapshot)
-    waiting: Dict[str, Set[str]] = {}
+    moved, unlisted = _places_left(inventory, {key for _, _, key in named if key not in carried}, snapshot)
+    left: Dict[str, Set[str]] = {}
+    no_listing: Dict[str, Dict[str, str]] = {}
     for name, sku, key in named:
-        if key in waits:
-            waiting.setdefault(sku, set()).add(key)
+        if key in unlisted:
+            no_listing.setdefault(sku, {})[key] = unlisted[key]
             continue
         place = moved.get(key, key)
-        if place is None or place in down:
+        other = place is not None and place in carried and carried[place].sku != sku
+        if place != key or other:
+            left.setdefault(sku, set()).add(key)
+        if place is None or other or place in down:
             continue
         positions.setdefault(sku, OrderedDict())[place] = None
         per_run[name].setdefault(sku, set()).add(place)
@@ -4403,7 +4450,7 @@ def _unsent_ledger(
             disputed[sku] = held & drawn
     ledger = UnsentLedger(
         stamped=stamped, matched=matched, by_run={}, held_out=held_out, live_out=live_out,
-        on_hand=on_hand, disputed=disputed, moved_from=set(moved), waiting=waiting,
+        on_hand=on_hand, disputed=disputed, left=left, no_listing=no_listing,
     )
     for name, mine in matched.items():
         ledger.by_run[name] = sum(ledger.unsent(sku, [name]) for sku in mine)
@@ -4918,14 +4965,15 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
         # row is the only place Unhold can be pressed, so a closed run must not take it away.
         listings = snapshot.inventory.listings
         # OPEN, TOO, WHILE A COPY HELD FOR A DISPUTED READ WAITS ON THE PERSON: a send puts it in Review, so
-        # its run must stay on the list that sends. So must the run of a card that waits for Join Again, where
-        # the row says so.
+        # its run must stay on the list that sends. So must the run of a card that waits for Join Again or
+        # for an answer, where the row says so. A game with no card list leaves nothing to wait for.
         held_for_read = {sku for sku, keys in ledger.disputed.items() if _read_hold(keys, snapshot, False).waits}
+        waiting = {sku for sku, places in ledger.no_listing.items() if set(places.values()) - {NO_CARD_LIST}}
         for run, parsed in tables:
             if any(
                 getattr(listings.get(str(one.get("sku"))), "held_copies", 0) > 0
                 or str(one.get("sku")) in held_for_read
-                or str(one.get("sku")) in ledger.waiting
+                or str(one.get("sku")) in waiting
                 for one in parsed.get("skus") or []
             ):
                 for row in roster:
@@ -5134,16 +5182,18 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             # (D147). `copies` is the union; `committed` is the rest of them; `copies_out` and
             # `listing` are the store's own, so the row's sentences describe now and not the
             # join.
-            # A TABLE PLACE ITS CARD LEFT IS NO COPY (`_places_left`): a moved card is added below where it
-            # stands now, and a card that waits for Join Again is in no figure of the listing it had.
-            waits_here, drawn, kept = 0, set(), []
+            # A TABLE PLACE THAT HOLDS NO COPY OF THIS SKU IS NOT DRAWN: a moved card is added below where
+            # it stands now, and a card with no listing is in no figure of the listing it had.
+            unlisted = ledger.no_listing.get(sku, {})
+            why_here: "Counter[str]" = Counter()
+            drawn, kept = set(), []
             for at in row.get("positions") or []:
                 if at.get("box") is not None and at.get("index") is not None:
                     key = master.position_key(int(at["box"]), int(at["index"]))
-                    if key in ledger.waiting.get(sku, ()):
-                        waits_here += 1
+                    if key in unlisted:
+                        why_here[unlisted[key]] += 1
                         continue
-                    if key in ledger.moved_from:
+                    if key in ledger.left.get(sku, ()):
                         continue
                     drawn.add(key)
                 kept.append(at)
@@ -5184,18 +5234,23 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             hold = _read_hold(disputed_keys, snapshot, covered) if disputed_keys and snapshot is not None else None
             row["held_to_queue"] = hold is not None and hold.to_queue
             nothing: Optional[str] = "every copy is already at TCGplayer or has left the box"
-            if waits_here:
-                nothing = "Held back: waiting for Join Again"
+            unlisted_said = [
+                _no_listing_said(why, why_here[why])
+                for why in (WAITS_FOR_JOIN, WAITS_FOR_ANSWER, NO_CARD_LIST)
+                if why_here[why]
+            ]
+            if unlisted_said:
+                nothing = unlisted_said[0][0]
             if hold is not None and not covered:
                 # A HELD CARD THAT IS KEPT OFF IS FILED WITH WHAT IS KEPT OFF: no answer in Review sends it.
                 answer = book.answers.get(sku)
                 nothing = None if answer is not None and answer.is_hold else hold.heading
             row["nothing_to_add"] = None if free else nothing
             # THE ROW SAYS WHY ITS COPIES STAY BEHIND, whether or not it has others to send, or a listing of its own.
-            said = [None if hold is None else hold.line, _join_again_line(waits_here) if waits_here else None]
+            said = [None if hold is None else hold.line, *(line for _heading, line in unlisted_said)]
             row["held_for_read"] = " ".join(line for line in said if line) or None
             # A heading stands for the row's own line only where the line says the heading's one thing.
-            row["held_for_read_copies"] = 0 if hold is None or covered or waits_here else len(disputed_keys)
+            row["held_for_read_copies"] = 0 if hold is None or covered or unlisted_said else len(disputed_keys)
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:
                 row["listing"] = {

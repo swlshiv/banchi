@@ -951,8 +951,8 @@ function PricingThumb({
 }: {
   at: PricingSku['positions'][number] | null
   name: string
-  /** Opens the owner's photograph. Null where there is none of ours (a live listing): the thumbnail is
-   *  then a picture only, with no press. */
+  /** Opens the owner's photograph. Null where there is none of ours (a live listing, or
+   *  a row with no copy): the thumbnail is then a picture only, with no press. */
   onOpen: (() => void) | null
   /** The stock photo (`D301`), the MAIN view here per the owner's own ask — "if
    *  it'd be easy to live pull all the photos without much lag I'd be happy to have the
@@ -3622,7 +3622,11 @@ export function Pricing() {
     [shownOn, commit, move, snap, suggestionFor, toggleHold, undoLast, openPhoto, openProduct, source, setFloat],
   )
 
-  const photoSku = useMemo(() => (photoFor === null ? null : rows.find((row) => row.sku === photoFor.sku) ?? null), [photoFor, rows])
+  /* A row with no copy (every one waits, or has left) has no photograph to open, by the press, the key or a re-read. */
+  const photoSku = useMemo(
+    () => (photoFor === null ? null : rows.find((row) => row.sku === photoFor.sku && row.positions.length > 0) ?? null),
+    [photoFor, rows],
+  )
 
   /* THE MASS-CLEAR (D168): the owner's ask, "a lot of pricing is pre typed but stale and there's
      no way to mass clear". The server says which answers may go; absent disables the control. */
@@ -4813,7 +4817,7 @@ export function Pricing() {
                       if (on) hovered.current = sku.sku
                       else if (hovered.current === sku.sku) hovered.current = null
                     }}
-                    onPhoto={own !== undefined && sku.in.length === 0 ? null : () => openPhoto(sku)}
+                    onPhoto={sku.positions.length === 0 || (own !== undefined && sku.in.length === 0) ? null : () => openPhoto(sku)}
                     onHold={() => toggleHold(sku)}
                     onUnhold={() => void unhold(sku)}
                     unholding={unholding === sku.sku}
@@ -5221,7 +5225,7 @@ function PricingRow({
   from: string | null
   /** The reason line of a row the load found with no price, drawn in place of its other reason, or null. */
   behind: { words: string; tone: 'warn' | 'quiet'; room: string } | null
-  /** Why copies of this card stay behind (a disputed read, or a wait for Join Again), said in the reason line, or null. */
+  /** Why copies of this card stay behind (a disputed read, or no listing for them now), said in the reason line, or null. */
   heldForRead: string | null
   /** How many copies the heading over this row holds back, or 0. */
   heldUnderHead: number

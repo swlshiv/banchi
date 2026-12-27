@@ -9078,15 +9078,17 @@ def _run_day_said(run: Optional[str]) -> Optional[str]:
 
 
 def _run_said(run: str, day: str, names: Dict) -> str:
-    """`Dec 14 (RB Epics, 12 cards)`: a run by its day, then by what its row in Past Runs names, the box and the
-    cards it was sent over. Many runs share a day. `names` is `pipeline_routes._box_names`, read once."""
+    """`Dec 14 (RB Epics, 12 cards)`: a run by its day, then by what its row in Past Runs names (`app/src/RunPanel.tsx`
+    `scopeOf`): the box, and the ticked cards of a run with a scope, or else the cards it was sent over. A run
+    over a whole box names no count there. Many runs share a day. `names` is `pipeline_routes._box_names`, read once."""
     row = pipeline_routes._summary(files.runs_dir() / run, names)
     facts = []
     if row["box"] is not None:
         facts.append(numbers.box_title(row["box_name"], row["box"]) + (" (deleted)" if row["box_former"] else ""))
     elif row["boxes"]:
         facts.append(f"{row['boxes']} boxes")
-    cards = row["photographed"] or (row["scope"] or {}).get("cards")
+    scope = row["scope"]
+    cards = row["photographed"] if scope is None else None if scope.get("whole_box") else scope.get("cards")
     if cards:
         facts.append(_plural(cards, "card"))
     return f"{day} ({', '.join(facts)})" if facts else day
