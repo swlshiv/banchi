@@ -2199,6 +2199,8 @@ export function useOrderWalk({
     busyCopy,
     receipts,
     soldKeys,
+    /** The copies whose press got no answer, each with its pick (`goneFromStop`). */
+    unanswered: unanswered.current as ReadonlyMap<string, string>,
     /** How many sales count against each pick, by `takeKey` (`askedNow`): the strip, the list and the chip read it. */
     pickedBy,
     closed,
@@ -2381,11 +2383,15 @@ export function aheadOfRead(
   return { behind, sold }
 }
 
-/** A LINE THAT ASKS FOR NOTHING BECAUSE ITS COPY IS GONE: a press found it sold on another screen, and the stop holds no
- *  other. The card may still be needed, so it reads "Gone", never "Not needed". */
-export function goneFromStop(take: WalkPlanTake, walk: Pick<OrderWalk, 'receipts' | 'soldKeys'>): boolean {
+/** A LINE THAT ASKS FOR NOTHING BECAUSE ITS COPY IS GONE: a press found it sold on another screen, or got no answer and
+ *  a read then showed it gone (the store may have sold it for this order), and the stop holds no other. It reads "Gone",
+ *  never "Not needed", which would say to put the card back. */
+export function goneFromStop(take: WalkPlanTake, walk: Pick<OrderWalk, 'receipts' | 'soldKeys' | 'unanswered'>): boolean {
   const here = take.copies.filter((copy) => copy.here)
-  return here.every((copy) => walk.soldKeys.has(copy.key)) && here.some((copy) => walk.receipts.get(copy.key)?.phase === 'elsewhere')
+  return (
+    here.every((copy) => walk.soldKeys.has(copy.key)) &&
+    here.some((copy) => walk.receipts.get(copy.key)?.phase === 'elsewhere' || walk.unanswered.has(copy.key))
+  )
 }
 
 /** The next copy to go to: the first one still there, in walk order, on a line that is not done. */

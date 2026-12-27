@@ -366,9 +366,10 @@ of what it first drew. The section title counts from a copy still there, and say
 section has none. A copy that left on another screen keeps its row, reads Gone, and offers no press:
 the answer does not say whether it was sold, retired or removed. A line that wants nothing reads Not
 needed in the list and Not Needed on the pane's chip, unless it is the one to say the card's shortage.
-Where a press found its copy already sold on another screen, and its stop holds no other, the line
-reads Gone in both places instead, because the card may still be needed (`goneFromStop`). It is never folded as picked. It prints `—` for
-its card numbers. A line that wants nothing, and a filled line whose orders owe no copy of the card,
+Where a press found its copy already sold on another screen, or got no answer and a read then showed
+the copy gone, and its stop holds no other, the line reads Gone in both places instead, because the
+card may still be needed or the store may have sold it for this order (`goneFromStop`). It is never
+folded as picked. It prints `—` for its card numbers. A line that wants nothing, and a filled line whose orders owe no copy of the card,
 offer no Mark Sold, by press or by key. Their digit key sells nothing and says why: "Nobody here still
 owes a copy" where no order owes the card, and that the walk asks for no copy of it here where one
 still does. One such refusal stands, and another press brings it in anew (`toastOnce`). A card no line wants is muted in the strip and carries no count. Start Walk stands on the
