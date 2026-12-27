@@ -1,6 +1,9 @@
-// Protects: The Kit sheet draws every row shape the product can draw, so no specimen is unreachable there.
-// Governs: D24, D68, D41, D313, D119, D269, D272
+// Protects: The Kit sheet draws every part the kit exports, in every state and look, so no part or state can hide.
+// Governs: D24, D68, D41, D313, D119, D269, D272, D275, D309
 import { test, expect, type Locator, type Page } from '@playwright/test'
+import { readdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 import { THEMES } from '../src/deviceMemory'
 import { addAxe, runAxe } from './axe'
 import { wear } from './themeAttrs'
@@ -375,15 +378,6 @@ async function tokenColor(page: import('@playwright/test').Page, token: string):
     el.remove()
     return c
   }, token)
-}
-
-async function setTheme(page: import('@playwright/test').Page, theme: 'light' | 'dark'): Promise<void> {
-  await page.evaluate((t) => {
-    if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark')
-    else document.documentElement.removeAttribute('data-theme')
-  }, theme)
-  // a theme flip eases every colour over a beat (base.css); read after it lands
-  await settleMotion(page)
 }
 
 test('the kit is a Page: one h1, one width, one top gap, no sideways scroll, at every width', async ({ page }) => {
@@ -924,13 +918,30 @@ test('at 390 a popover near the foot opens above its trigger, clear of the tab b
   await page.keyboard.press('Escape')
 })
 
-for (const theme of ['light', 'dark'] as const) {
+/** A token pair under its floor today, as "look name ratio". Step 1c of the design system mends each one.
+ *  An entry that no longer happens fails its case, so the list only shrinks. */
+const TOKEN_KNOWN: readonly string[] = [
+  'abyssal-bloom danger pill word 3.10',
+  'abyssal-bloom live pill word 3.28',
+  'abyssal-bloom live pill against danger pill 1.15',
+  'carnival-midway danger pill word 2.98',
+  'carnival-midway live pill word 2.98',
+  'carnival-midway live pill against danger pill 1.06',
+]
+
+for (const { id: theme } of THEMES) {
   test(`ink-4 is a visible non-text tier, and the pills and the field edge reach their floors (${theme})`, async ({ page }) => {
-    await setTheme(page, theme)
+    await wear(page, theme)
     const r = await page.evaluate(() => {
+      /* A palette may answer `color(srgb ...)`, so the browser rasterizes each color to read it. */
+      const canvas = document.createElement('canvas')
+      const draw = canvas.getContext('2d', { willReadFrequently: true })!
       const parse = (c: string) => {
-        const p = (c.match(/[\d.]+/g) ?? []).map(Number)
-        return { rgb: p.slice(0, 3), a: p.length > 3 ? (p[3] ?? 1) : 1 }
+        draw.clearRect(0, 0, 1, 1)
+        draw.fillStyle = c
+        draw.fillRect(0, 0, 1, 1)
+        const [r, g, b, a] = draw.getImageData(0, 0, 1, 1).data
+        return { rgb: [r!, g!, b!], a: a! / 255 }
       }
       const lum = (rgb: number[]) => {
         const f = (v: number) => {
@@ -991,16 +1002,81 @@ for (const theme of ['light', 'dark'] as const) {
         lightness,
       }
     })
-    expect(r.ink4, 'ink-4, a graphic, on every ground').toBeGreaterThanOrEqual(3)
-    expect(r.tier, 'ink-4 is a visible step below ink-3').toBeGreaterThanOrEqual(1.25)
-    expect(r.edge, 'a field edge on every ground').toBeGreaterThanOrEqual(3)
-    for (const pill of r.pills) expect(pill.worst, `the ${pill.tone} pill's word on its tint`).toBeGreaterThanOrEqual(4.5)
+    const floors: [string, number, number][] = [
+      ['ink-4 on its worst ground', r.ink4, 3],
+      ['ink-4 as a step below ink-3', r.tier, 1.25],
+      ['field edge on its worst ground', r.edge, 3],
+      ...r.pills.map((p): [string, number, number] => [`${p.tone} pill word`, p.worst, 4.5]),
+    ]
+    if (theme !== 'light') floors.push(['live pill against danger pill', r.lightness, 1.2])
+    const under = floors.filter(([, ratio, floor]) => ratio < floor).map(([name, ratio]) => `${theme} ${name} ${ratio.toFixed(2)}`)
+    expect(under, 'edges and tones under their floor, against the list of those that stand today').toEqual(
+      TOKEN_KNOWN.filter((k) => k.startsWith(`${theme} `)),
+    )
     expect(r.apart, 'the live and danger pills are two hues').toBeGreaterThanOrEqual(15)
-    if (theme === 'dark') expect(r.lightness, 'the live and danger pills are two lightnesses').toBeGreaterThanOrEqual(1.2)
     const field = page.locator('[data-kit-section="fields"] .bn-input').first()
     await expect(field).toHaveCSS('border-top-color', await tokenColor(page, '--bn-field-edge'))
     const okPill = page.locator('[data-kit-section="pills"] .bn-pill-ok').first()
     await expect(okPill).toHaveCSS('color', await tokenColor(page, '--bn-pill-ink-ok'))
+  })
+}
+
+/** A control's drawn edge under 3 to 1 today, as "look classes ratio". Step 1c of the design system mends each one.
+ *  An entry that no longer happens fails its case, so the list only shrinks. */
+const DRAWN_KNOWN: readonly string[] = []
+
+for (const { id: look } of THEMES) {
+  test(`every control on the page draws its edge at 3 to 1 (${look})`, async ({ page }) => {
+    await wear(page, look)
+    await page.mouse.move(0, 0)
+    const { judged, under } = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      const draw = canvas.getContext('2d', { willReadFrequently: true })!
+      /* The colors painted one over the next, the first one opaque. */
+      const painted = (layers: string[]) => {
+        for (const layer of layers) {
+          draw.fillStyle = layer
+          draw.fillRect(0, 0, 1, 1)
+        }
+        return [...draw.getImageData(0, 0, 1, 1).data].slice(0, 3)
+      }
+      const lum = (rgb: number[]) => {
+        const [r, g, b] = rgb.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+      }
+      const clear = (c: string) => c === 'transparent' || /(,|\/)\s*0\)$/.test(c)
+      const found = new Set<string>()
+      let seen = 0
+      const controls = document.querySelectorAll<HTMLElement>(
+        '[data-kit-section] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]), textarea, select, button, .bn-input, .bn-seg)',
+      )
+      for (const el of controls) {
+        if (el.matches(':disabled, [aria-disabled="true"]') || el.getClientRects().length === 0) continue
+        const style = getComputedStyle(el)
+        /* An edge is a border, or a ring drawn as a shadow with no offset and no blur. */
+        const ring = /^((?:rgba?|color|oklab|oklch)\([^)]*\)) 0px 0px 0px [\d.]+px/.exec(style.boxShadow)
+        const bordered = parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none' && !clear(style.borderTopColor)
+        const edge = bordered ? style.borderTopColor : (ring?.[1] ?? 'transparent')
+        if (clear(edge)) continue
+        seen += 1
+        const grounds = [getComputedStyle(document.body).backgroundColor]
+        const above: string[] = []
+        for (let at = el.parentElement; at !== null; at = at.parentElement) above.unshift(getComputedStyle(at).backgroundColor)
+        grounds.push(...above)
+        const ground = painted(grounds)
+        const drawn = painted([...grounds, edge])
+        const [hi, lo] = [lum(drawn), lum(ground)].sort((a, b) => b - a)
+        const ratio = (hi! + 0.05) / (lo! + 0.05)
+        const name = [...el.classList].filter((c) => !c.startsWith('is-')).join('.') || el.tagName.toLowerCase()
+        if (ratio < 3) found.add(`${name} ${ratio.toFixed(1)}`)
+      }
+      return { judged: seen, under: [...found].sort() }
+    })
+    expect(judged, 'control: the page draws edges to judge').toBeGreaterThan(10)
+    expect(
+      under.map((u) => `${look} ${u}`),
+      'edges under 3 to 1, against the list of those that stand today',
+    ).toEqual(DRAWN_KNOWN.filter((k) => k.startsWith(`${look} `)))
   })
 }
 
@@ -1172,57 +1248,90 @@ test('a section inside a layer is an h3, and on the page an h2', async ({ page }
   await page.keyboard.press('Escape')
 })
 
-/* AXE ON THE KIT, AT BOTH ENDS AND IN BOTH THEMES. What is left is listed by selector and by the
-   lane that owns the fix — a shrinking list, never a pinned count. A violation not listed fails.
-   A listed entry that matches nothing in any of the four runs fails too, so the list only
-   shrinks: take the entry out in the commit that fixes it. */
-const AXE_KNOWN: readonly { readonly rule: string; readonly selector: string; readonly owner: string; readonly why: string }[] = [
+/* EVERY LAYER AND MESSAGE THE PAGE OFFERS. They are found by what a press says about itself, so a new one is read
+ * with no edit here. A layer opened from inside a layer is found the same way. */
+const OPENERS =
+  'main [data-kit-open], main [aria-haspopup]:not(:disabled, [aria-disabled="true"]), main [data-float-door], main [data-kit-answer]'
+const OPENED = '[data-bn-overlay], [data-history-float], .bn-pick-panel'
+
+/** Open each in turn and hand it to `read`. Returns the presses that say they open a layer and open none. */
+async function everyOpened(page: Page, read: (where: string, include: string[][]) => Promise<void>): Promise<string[]> {
+  const dead: string[] = []
+  const layers = page.locator(OPENED)
+  const openers = page.locator(OPENERS)
+  const total = await openers.count()
+  for (let i = 0; i < total; i++) {
+    const opener = openers.nth(i)
+    const where = await opener.evaluate(
+      (el) => el.getAttribute('data-kit-open') ?? el.getAttribute('data-kit-answer') ?? el.getAttribute('aria-label') ?? el.textContent ?? '',
+    )
+    const answer = (await opener.getAttribute('data-kit-answer')) !== null
+    await opener.scrollIntoViewIfNeeded()
+    await opener.click()
+    await settleMotion(page)
+    if (answer) {
+      await read(where, [['[data-specimen="status-slot"]']])
+      continue
+    }
+    if ((await layers.count()) === 0) {
+      dead.push(where)
+      continue
+    }
+    await read(where, [[OPENED]])
+    const inner = page.locator('[data-bn-overlay] :is([data-kit-open], [aria-haspopup]:not(:disabled))')
+    const nested = await inner.count()
+    for (let j = 0; j < nested; j++) {
+      const before = await layers.count()
+      await inner.nth(j).click()
+      await expect(layers, `${where}: the press inside it opened nothing`).toHaveCount(before + 1)
+      await settleMotion(page)
+      await read(`${where} > ${j}`, [[OPENED]])
+      await page.keyboard.press('Escape')
+      await expect(layers).toHaveCount(before)
+    }
+    await page.keyboard.press('Escape')
+    await expect(layers, `${where}: Escape left it open`).toHaveCount(0)
+  }
+  return dead
+}
+
+/* AXE ON THE KIT, IN EVERY LOOK, AT REST AND WITH EACH LAYER OPEN. What fails today is listed by look and selector
+   with its reason. A violation not listed fails. A listed entry that matches nothing in its look fails too, so the
+   list only shrinks: take the entry out in the commit that fixes it. */
+const AXE_KNOWN: readonly { readonly look: string; readonly rule: string; readonly selector: string; readonly why: string }[] = [
   {
+    look: 'dark',
     rule: 'color-contrast',
     selector: '.bn-set-op-danger > .bn-set-op-detail',
-    owner: 'the Manage box danger rows',
-    why: 'the detail is danger red at 0.8 opacity, under 4.5:1 in dark. The same rows draw it in Manage box today; the kit page is the first place axe reads it. Fixing it moves a pixel of Manage box, which the move into the kit was ruled not to do.',
+    why: 'the detail is danger red at 0.8 opacity, under 4.5:1. Manage box draws the same rows; step 1c of the design system mends the color',
   },
 ]
 
-test('axe finds nothing on the kit at 390 and 1440 in both themes, but what is listed with its owner', async ({ page }) => {
-  test.setTimeout(90_000)
-  const seen = new Set<number>()
-  const unlisted: string[] = []
-  for (const theme of ['light', 'dark'] as const) {
-    for (const width of [390, 1440]) {
-      if (phoneOff(width)) continue
+for (const { id: look } of THEMES) {
+  for (const width of [1440, 820]) {
+    test(`axe finds nothing on the kit or in any layer it opens, but what is listed (${look}, ${width})`, async ({ page }) => {
       await setViewport(page, { width, height: 900 })
-      await setTheme(page, theme)
+      await wear(page, look)
       await addAxe(page)
-      /* two states: the page at rest, and the page with a layer open over it (a layer is
-         portalled to <body>, so it is audited with the page, landmarks and all) */
-      for (const state of ['rest', 'layer'] as const) {
-        const opener = page.locator('[data-kit-open="sheet"]')
-        if (state === 'layer') {
-          await opener.scrollIntoViewIfNeeded()
-          await opener.click()
-          await expect(page.locator('[data-bn-overlay="sheet"]')).toBeVisible()
-          await settleMotion(page)
-        }
-        const layer = (await page.locator('[data-bn-overlay]').count()) > 0 ? [['[data-bn-overlay]']] : []
-        const { violations } = await runAxe(page, [['main[data-bn-page]'], ...layer], { resultTypes: ['violations'] })
+      const seen = new Set<number>()
+      const unlisted = new Set<string>()
+      const read = async (where: string, include: string[][]) => {
+        const { violations } = await runAxe(page, include, { resultTypes: ['violations'] })
         for (const v of violations) {
-          const at = AXE_KNOWN.findIndex((k) => k.rule === v.rule && v.target.includes(k.selector))
+          const at = AXE_KNOWN.findIndex((k) => k.look === look && k.rule === v.rule && v.target.includes(k.selector))
           if (at >= 0) seen.add(at)
-          else unlisted.push(`${theme} ${width} ${state}: ${v.rule} ${v.target}`)
-        }
-        if (state === 'layer') {
-          await page.keyboard.press('Escape')
-          await expect(page.locator('[data-bn-overlay="sheet"]')).toHaveCount(0)
+          else unlisted.add(`${where}: ${v.rule} ${v.target}`)
         }
       }
-    }
+      await read('at rest', [['main[data-bn-page]']])
+      const dead = await everyOpened(page, read)
+      expect(dead, 'presses that say they open a layer and open none').toEqual([])
+      expect([...unlisted], `axe violations nobody owns:\n${[...unlisted].join('\n')}`).toEqual([])
+      const stale = AXE_KNOWN.filter((k, at) => k.look === look && !seen.has(at)).map((k) => `${k.rule} ${k.selector}`)
+      expect(stale, 'listed violations that are gone: take them off the list').toEqual([])
+    })
   }
-  expect(unlisted, `axe violations nobody owns:\n${unlisted.join('\n')}`).toEqual([])
-  const stale = AXE_KNOWN.filter((_, i) => !seen.has(i)).map((k) => `${k.selector} (${k.owner})`)
-  expect(stale, 'listed violations that are gone: take them off the list').toEqual([])
-})
+}
 
 test('Mark sold is the same icon-only accent button and the same width on every row', async ({ page }) => {
   /* OWNER RULING (card-detail spec): one control, no chosen copy, an icon with no visible words (the accessible name stays). Read as computed style so a
@@ -1485,3 +1594,230 @@ for (const off of ['aria-disabled', 'disabled']) {
     }
   })
 }
+
+/* EVERY PART THE KIT EXPORTS IS ON THE PAGE. The exports and their props are read from the kit's own source by
+ * TypeScript's checker, and what the page draws is read from React's own tree under `Gallery`, by the identity of
+ * each function, so no name in the page's text counts as a drawing. */
+
+/** A component that cannot stand alone as a specimen, by name, with the reason. An entry that the page does draw,
+ *  or that the kit no longer exports, fails. */
+const NOT_ALONE: Readonly<Record<string, string>> = {
+  Toaster: "the app's one toast stack, mounted once by the app; a second would draw every toast twice",
+  SheetHost: 'the mount point for the sheets that screens register; it draws nothing of its own',
+}
+
+/** The parts that hold words a person or the server typed, which have no bound on their length. */
+const HOLDS_THEIR_WORDS = ['BoxLabel', 'CardLine', 'EmptyState', 'Notice', 'ProductLink', 'Refusal', 'Select', 'Tile']
+
+type Part = { readonly name: string; readonly file: string; readonly states: readonly string[] }
+
+let partsRead: Part[] | undefined
+function kitParts(): Part[] {
+  if (partsRead !== undefined) return partsRead
+  const app = fileURLToPath(new URL('..', import.meta.url))
+  const config = ts.parseJsonConfigFileContent(ts.readConfigFile(`${app}tsconfig.json`, (f) => ts.sys.readFile(f)).config, ts.sys, app)
+  const files = readdirSync(`${app}src/kit`)
+    .filter((f) => /\.tsx?$/.test(f) && !f.includes('.specimens.'))
+    .map((f) => `${app}src/kit/${f}`)
+  const program = ts.createProgram([...files, `${app}node_modules/vite/client.d.ts`], config.options)
+  const checker = program.getTypeChecker()
+  const found = new Map<ts.Symbol, Part>()
+  for (const file of files) {
+    const module = checker.getSymbolAtLocation(program.getSourceFile(file)!)
+    if (module === undefined) continue
+    for (const exported of checker.getExportsOfModule(module)) {
+      const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported
+      const declared = symbol.valueDeclaration
+      /* A component is a PascalCase value that can be called: a hook starts lower case, a constant is all capitals
+         or cannot be called, and a type has no value. */
+      if (declared === undefined || !/^[A-Z].*[a-z]/.test(symbol.name)) continue
+      const call = checker.getTypeOfSymbolAtLocation(symbol, declared).getCallSignatures()[0]
+      if (call === undefined) continue
+      const props = call.getParameters()[0]
+      const states: string[] = []
+      for (const prop of props === undefined ? [] : checker.getPropertiesOfType(checker.getTypeOfSymbolAtLocation(props, declared))) {
+        const type = checker.getTypeOfSymbolAtLocation(prop, declared)
+        const members = type.isUnion() ? type.types : [type]
+        if (prop.name === 'disabled') states.push('off')
+        if (prop.name === 'busy') states.push('busy')
+        if (prop.name === 'busy' && members.some((m) => m.isStringLiteral() && m.value === 'queued')) states.push('queued')
+        if (prop.name === 'pending') states.push('pending')
+        if (prop.name === 'pressed') states.push('pressed')
+        if (prop.name === 'failure') states.push('refused')
+        if (prop.name === 'value' && members.some((m) => (m.flags & ts.TypeFlags.Null) !== 0)) states.push('no value')
+        if (['options', 'sections', 'facets', 'filters'].includes(prop.name)) states.push(`empty ${prop.name}`)
+      }
+      if (HOLDS_THEIR_WORDS.includes(symbol.name)) states.push('long words')
+      found.set(symbol, { name: symbol.name, file: `/${declared.getSourceFile().fileName.slice(app.length)}`, states })
+    }
+  }
+  partsRead = [...found.values()].sort((a, b) => a.name.localeCompare(b.name))
+  return partsRead
+}
+
+/** Add to `seen`, by part name, the states of the instances the page draws right now. */
+async function collect(page: Page, parts: readonly Part[], seen: Map<string, Set<string>>): Promise<void> {
+  const now = await page.evaluate(async (wanted) => {
+    type Fiber = { type: unknown; child: Fiber | null; sibling: Fiber | null; return: Fiber | null; memoizedProps: Record<string, unknown>; stateNode: { current: Fiber } }
+    const load = async (file: string) => (await import(file)) as Record<string, unknown>
+    const names = new Map<unknown, string>()
+    for (const part of wanted) names.set((await load(part.file))[part.name], part.name)
+    const gallery = (await load('/src/Gallery.tsx')).Gallery
+    const main = document.querySelector('main[data-bn-page]')!
+    let fiber = (main as unknown as Record<string, Fiber>)[Object.keys(main).find((k) => k.startsWith('__reactFiber$'))!]!
+    while (fiber.return !== null) fiber = fiber.return
+    let top: Fiber | null = null
+    const find: Fiber[] = [fiber.stateNode.current]
+    while (top === null && find.length > 0) {
+      const at = find.pop()!
+      if (at.type === gallery) top = at
+      else for (let c = at.child; c !== null; c = c.sibling) find.push(c)
+    }
+    const words = (value: unknown, depth: number): number => {
+      if (typeof value === 'string') return value.length
+      if (depth > 4 || value === null || typeof value !== 'object') return 0
+      return Math.max(0, ...Object.entries(value).map(([key, v]) => (key.startsWith('_') || key === 'className' || key === 'src' ? 0 : words(v, depth + 1))))
+    }
+    const out: [string, string[]][] = []
+    const walk: Fiber[] = top === null ? [] : [top]
+    while (walk.length > 0) {
+      const at = walk.pop()!
+      for (let c = at.child; c !== null; c = c.sibling) walk.push(c)
+      const name = names.get(at.type)
+      if (name === undefined) continue
+      const p = at.memoizedProps
+      const states: string[] = []
+      if (p.disabled === true) states.push('off')
+      if (p.busy !== undefined && p.busy !== false) states.push(p.busy === 'queued' ? 'queued' : 'busy')
+      if (p.pending === true) states.push('pending')
+      if (p.pressed === true) states.push('pressed')
+      if (p.failure !== undefined && p.failure !== null) states.push('refused')
+      if (p.value === null) states.push('no value')
+      for (const list of ['options', 'sections', 'facets', 'filters']) {
+        const value = p[list]
+        if (Array.isArray(value) && value.length === 0) states.push(`empty ${list}`)
+      }
+      if (words(p, 0) >= 60) states.push('long words')
+      out.push([name, states])
+    }
+    return out
+  }, parts)
+  for (const [name, states] of now) {
+    const had = seen.get(name) ?? new Set<string>()
+    for (const state of states) had.add(state)
+    seen.set(name, had)
+  }
+}
+
+/** Every part and state the page draws: at rest, in each layer it opens, and after each press on a specimen that
+ *  holds a state behind a press. */
+async function everythingDrawn(page: Page, parts: readonly Part[]): Promise<Map<string, Set<string>>> {
+  const seen = new Map<string, Set<string>>()
+  await collect(page, parts, seen)
+  await everyOpened(page, () => collect(page, parts, seen))
+  const rows = page.locator('[data-specimen="SettingsGroup and SettingsOp"]')
+  await rows.getByRole('button', { name: /Write that refuses/ }).click()
+  await collect(page, parts, seen)
+  await expect(rows.locator('.bn-notice')).toBeVisible()
+  await collect(page, parts, seen)
+  await rows.getByRole('button', { name: /Rename/ }).first().click()
+  await collect(page, parts, seen)
+  await page.locator('[data-kit-open="busy-confirm"]').click()
+  await page.locator('[data-bn-overlay]').getByRole('button', { name: 'Delete 3 cards' }).click()
+  await collect(page, parts, seen)
+  return seen
+}
+
+test('every component the kit exports is drawn on the page', async ({ page }) => {
+  const parts = kitParts()
+  expect(parts.length, 'control: the kit source was read').toBeGreaterThan(40)
+  const seen = await everythingDrawn(page, parts)
+  expect([...seen.keys()], 'control: the page tree was read').toContain('Button')
+  const missing = parts.filter((p) => !seen.has(p.name) && NOT_ALONE[p.name] === undefined).map((p) => `${p.name} (${p.file})`)
+  expect(missing, 'kit components with no specimen on #/gallery').toEqual([])
+  const stale = Object.keys(NOT_ALONE).filter((name) => seen.has(name) || !parts.some((p) => p.name === name))
+  expect(stale, 'listed as not drawable alone, yet drawn or gone: take them off the list').toEqual([])
+})
+
+test('every state a part can take from its props is drawn', async ({ page }) => {
+  const parts = kitParts()
+  const seen = await everythingDrawn(page, parts)
+  expect(parts.flatMap((p) => p.states), 'control: the props were read').toContain('queued')
+  const missing = parts
+    .filter((p) => seen.has(p.name))
+    .flatMap((p) => p.states.filter((state) => !seen.get(p.name)!.has(state)).map((state) => `${p.name}: ${state}`))
+  expect(missing, 'states a part can take that the page never draws').toEqual([])
+})
+
+/* HOVER AND FOCUS ARE HELD STILL ON THE PAGE, as `data-force-state` already holds a pressed one. A part has the
+ * state when the real pointer or keyboard changes its paint; the held specimen then paints exactly that. */
+const POINTED = ['.bn-btn', '.bn-icon-btn', '.bn-chip', '.bn-seg-item', '.bn-input', '[aria-haspopup="listbox"]', '.bn-hidetoggle']
+
+for (const state of ['hover', 'focus'] as const) {
+  test(`each part that answers ${state} is drawn held in that state`, async ({ page }) => {
+    const paint = (el: Element) => {
+      const s = getComputedStyle(el)
+      return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow, s.outlineStyle, s.outlineColor, s.filter, s.textDecorationLine].join(' | ')
+    }
+    const faults: string[] = []
+    let answered = 0
+    for (const part of POINTED) {
+      const plain = page.locator(`main [data-kit-section] ${part}:not([data-force-state] *, :disabled, [aria-disabled="true"], [aria-pressed="true"])`).first()
+      await plain.scrollIntoViewIfNeeded()
+      await page.mouse.move(0, 0)
+      await settleAnimations(page)
+      const rest = await plain.evaluate(paint)
+      if (state === 'hover') await plain.hover()
+      else await plain.evaluate((el) => (el as HTMLElement).focus({ focusVisible: true } as FocusOptions))
+      await settleAnimations(page)
+      const real = await plain.evaluate(paint)
+      await plain.evaluate((el) => (el as HTMLElement).blur())
+      await page.mouse.move(0, 0)
+      if (real === rest) continue
+      answered += 1
+      const classes = await plain.evaluate((el) => el.className)
+      const held = page.locator(`main [data-force-state="${state}"] ${part}[class="${classes}"]`).first()
+      if ((await held.count()) === 0) {
+        faults.push(`${part}: no specimen holds it`)
+        continue
+      }
+      await settleAnimations(page)
+      const drawn = await held.evaluate(paint)
+      if (drawn !== real) faults.push(`${part}: the held specimen paints ${drawn}, the real ${state} paints ${real}`)
+    }
+    expect(answered, `control: some part answers ${state}`).toBeGreaterThan(2)
+    expect(faults, `${state} states the page does not hold`).toEqual([])
+  })
+}
+
+test('each specimen says in one line what is drawn', async ({ page }) => {
+  const specimens = page.locator('main :is([data-specimen], .kit-spec)')
+  expect(await specimens.count(), 'control: the specimens were found').toBeGreaterThan(20)
+  const faults = await specimens.evaluateAll((els) =>
+    els.flatMap((el) => {
+      const name = el.getAttribute('data-specimen') ?? el.querySelector('.bn-label')?.textContent ?? '?'
+      const lines = el.querySelectorAll(':scope > [data-specimen-says]')
+      if (lines.length !== 1) return [`${name}: ${lines.length} lines of words`]
+      if (lines[0] !== el.lastElementChild) return [`${name}: its words are not under it`]
+      return (lines[0]!.textContent ?? '').trim().split(/\s+/).length < 3 ? [`${name}: says nothing`] : []
+    }),
+  )
+  expect(faults, 'specimens with no line under them that says what is drawn').toEqual([])
+})
+
+test("the page's own words hold no file name, record number, date or history", async ({ page }) => {
+  const prose = await page
+    .locator('main :is(.bn-section-lede, .bn-page-lede, .kit-spec-label, .kit-spec-note, [data-specimen-says], [data-specimen] > .bn-label)')
+    .allTextContents()
+  expect(prose.length, 'control: the words were read').toBeGreaterThan(20)
+  const banned: [string, RegExp][] = [
+    ['a file name', /[\w-]+\.(tsx?|jsx?|css|md|json|py|mjs)\b|\bdocs\//],
+    ['a record number', /\b(D|DEBT|UXR?|UN|FLT|[FS])-?\d+\b|\bD-[a-z]+(-[a-z]+)+\b/],
+    ['a date', /\b\d{4}-\d{2}-\d{2}\b|\b(January|February|March|April|June|July|August|September|October|November|December) \d/],
+    ['history', /\b(used to|no longer|until now|previously|owner's ruling|was (deleted|removed|renamed))\b/i],
+  ]
+  const faults = prose.flatMap((line) => banned.filter(([, shape]) => shape.test(line)).map(([what]) => `${what}: ${line}`))
+  expect(faults, 'notes on the page that hold what a note may not').toEqual([])
+  const position = await page.locator('[data-kit-section="position"] .bn-section-lede').allTextContents()
+  expect(position.join(' '), 'the position bar draws no percentage, so its note promises none').not.toMatch(/percent/i)
+})
