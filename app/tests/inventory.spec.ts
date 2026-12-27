@@ -7437,6 +7437,111 @@ for (const late of [
   })
 }
 
+/* A WRITE THAT LANDS AFTER ITS SHEET CLOSED leaves its receipt for the next opening of that box, and of no other. */
+for (const landed of [
+  {
+    what: 'a Move',
+    write: /\/inventory\/2\/move$/,
+    method: 'POST',
+    press: async (page: Page) => {
+      await readyAMove(page)
+      await page.locator('.boxops-sheet').getByRole('button', { name: 'Move', exact: true }).click()
+    },
+    answer: (route: Route) =>
+      route.fulfill({ json: { box: 2, to_box: 7, moved: 1, cards: [{ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41 }] } }),
+    receipt: /Moved 1 card from ME01 commons to ME01 spares, Section \d/,
+  },
+  {
+    what: 'a Claims write',
+    write: /\/inventory\/2$/,
+    method: 'PUT',
+    press: async (page: Page) => {
+      await openBoxOps(page)
+      await page.getByRole('button', { name: /^Claims/ }).click()
+      await page.locator('.boxops-claim-row', { hasText: 'NOTE' }).getByRole('switch').check()
+      await page.getByRole('textbox', { name: 'Note' }).fill('japanese')
+      await page.getByRole('button', { name: /^Apply to/ }).click()
+    },
+    /* The answer `open` already gives a claims write. */
+    answer: (route: Route) => route.fallback(),
+    receipt: /2 cards changed\./,
+  },
+]) {
+  test(`${landed.what} answered after its sheet closed shows its receipt when that box is opened again`, async ({ page }) => {
+    await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    let held = false
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    await page.route(landed.write, async (route) => {
+      if (route.request().method() !== landed.method) return route.fallback()
+      held = true
+      await gate
+      await landed.answer(route)
+    })
+    await landed.press(page)
+    await expect.poll(() => held, { message: 'the write never went out' }).toBe(true)
+    const sheet = page.locator('.boxops-sheet')
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    /* It lands while the other box's sheet is open. */
+    await goToBox(page, 'ME01 spares')
+    await manageAtTheFront(page, 'ME01 spares')
+    const answered = page.waitForResponse((response) => response.request().method() === landed.method && landed.write.test(response.url()))
+    release()
+    await answered
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await expect(sheet).toHaveCount(0)
+
+    await goToBox(page, 'ME01 commons')
+    await page.getByRole('button', { name: 'Manage' }).click()
+    await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 commons')
+    await expect(sheet, 'the receipt of the write is lost with the sheet that sent it').toContainText(landed.receipt)
+
+    await sheet.getByRole('button', { name: 'Close' }).click()
+    await goToBox(page, 'ME01 spares')
+    await manageAtTheFront(page, 'ME01 spares')
+    await expect(sheet, 'this box is shown the receipt of another').not.toContainText(landed.receipt)
+  })
+}
+
+test('the box sheet reopened while a Move is out offers that box no second write, and leaves the next box free', async ({ page }) => {
+  await open(page, AIMED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+  let sent = 0
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/inventory\/2\/move$/, async (route) => {
+    sent += 1
+    await gate
+    await route.fulfill({ json: { box: 2, to_box: 7, moved: 1, cards: [{ moved: '2/1', to: '7/41', box: 2, index: 1, new_box: 7, new_index: 41 }] } })
+  })
+  await readyAMove(page)
+  const sheet = page.locator('.boxops-sheet')
+  await sheet.getByRole('button', { name: 'Move', exact: true }).click()
+  await expect.poll(() => sent, { message: 'the move never went out' }).toBe(1)
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(sheet).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Manage' }).click()
+  await expect(sheet.locator('.inv-sheet-title')).toHaveText('ME01 commons')
+  const writes = [/^Move,/, /^Claims,/, /^Rename,/, /^Sections,/, /^Naming,/]
+  for (const name of writes) {
+    await expect(sheet.getByRole('button', { name }), `${name.source} is offered while the Move is still out`).toBeDisabled()
+  }
+
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await goToBox(page, 'ME01 spares')
+  await manageAtTheFront(page, 'ME01 spares')
+  await expect(sheet.getByRole('button', { name: /^Move,/ }), 'another box is held by this Move').toBeEnabled()
+  await sheet.getByRole('button', { name: 'Close' }).click()
+
+  await goToBox(page, 'ME01 commons')
+  await page.getByRole('button', { name: 'Manage' }).click()
+  release()
+  await expect(sheet.getByRole('button', { name: /^Move,/ }), 'the box stays busy after the Move answered').toBeEnabled()
+  expect(sent, 'the Move went out twice').toBe(1)
+})
+
 /* THE DETAILS PANE STANDS WHILE THE WALK MOVES, so what its correction control holds for one card is never drawn for the next. */
 async function openCorrectionOnThievul(page: Page) {
   await open(page)
@@ -7570,11 +7675,11 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
   let down = false
-  let failedReads = 0
+  let failed = 0
   await page.route(/\/inventory\/2$/, async (route) => {
     if (!down || route.request().method() !== 'GET') return route.fallback()
-    failedReads += 1
     await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+    failed += 1
   })
   await answerMoves(page, (path) => {
     if (path === '/inventory/2/6/move') down = true
@@ -7584,12 +7689,11 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   const outage = page.locator('.browse > .bn-notice')
   await expect(outage, 'the box read did not fail').toBeVisible()
   await expect(page.locator('.browse-row')).toHaveCount(0)
-  const before = failedReads
   await moved.getByRole('button', { name: 'Undo' }).click()
   await expect(toastSaying(page, 'Move undone')).toBeVisible()
-  /* The refused Undo and the move back each read the box again. A read answered after the store is back would take the
-     notice away before the press. */
-  await expect.poll(() => failedReads, { message: 'the reads of the two writes did not both fail' }).toBeGreaterThanOrEqual(before + 2)
+  /* The move, the refused undo and the move back each read the box again. A read still on its way when the store
+     comes back is answered well and takes the notice away, so the press would not be the way back. */
+  await expect.poll(() => failed, { message: 'the move and its undo have not had their three failed box reads' }).toBe(3)
 
   down = false
   await outage.getByRole('button', { name: 'Try again' }).click()
