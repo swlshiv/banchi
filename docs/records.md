@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4b1f2eebcd8a7488ed32c0376e04b75e986bfa1a
+Built from commit b7ef7c7e03f8989a6bc9614ce3bd6e75f8f4d8ff
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -17,7 +17,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `D216-history-host-blocks-agent` | The price-history host declines this project's default User-Agent, so Banchi sends a browser User-Agent through one setting. | [`docs/decisions/D216-history-host-blocks-agent.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D216-history-host-blocks-agent.md) |
 | `D218-a-typed-dot-is-a-defect` | A typed middle dot or bullet (U+00B7, U+2022) in a user-visible string is a defect. | [`docs/decisions/D218-a-typed-dot-is-a-defect.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D218-a-typed-dot-is-a-defect.md) |
 | `D245-citation-names-symbol-not-line` | A citation names a symbol, a section or a decision id, never a line number. | [`docs/decisions/D245-citation-names-symbol-not-line.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D245-citation-names-symbol-not-line.md) |
-| `D256-token-literals-caught-family` | A literal that duplicates a token exactly is a defect class, and `css-var-check.py` cannot see it. | [`docs/decisions/D256-token-literals-caught-family.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D256-token-literals-caught-family.md) |
+| `D256-token-literals-caught-family` | A number typed where a token belongs draws the same pixel today and diverges when the scale moves. | [`docs/decisions/D256-token-literals-caught-family.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D256-token-literals-caught-family.md) |
 | `D313-nothing-moves-unless-moved` | **Nothing on screen moves or covers a control unless the person did it.** This holds for every screen and control. | [`docs/decisions/D313-nothing-moves-unless-moved.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D313-nothing-moves-unless-moved.md) |
 | `D322-tcgcsv-is-next-price-source` | TCGCSV is the next outside source of current TCGplayer prices, because it is free and needs no key. | [`docs/decisions/D322-tcgcsv-is-next-price-source.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D322-tcgcsv-is-next-price-source.md) |
 | `D323-backup-one-time-guarded` | The photo backup runs once, when the owner asks, and a bad copy never replaces a good one. | [`docs/decisions/D323-backup-one-time-guarded.md`](https://github.com/swlshiv/banchi/blob/main/docs/decisions/D323-backup-one-time-guarded.md) |
