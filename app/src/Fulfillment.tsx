@@ -1468,8 +1468,16 @@ export function Fulfillment() {
     if (mine.current === key) mine.current = null
     setHand((held) => (held?.card.key === key ? null : held))
   }, [])
-  /** The copy a return brings into view once (below). */
+  /** The copy a return brings into view once (below). A card he opens or a search he types ends that: the screen
+   *  never takes him off what he chose himself. */
   const toHand = useRef(onReturn !== null && onReturn.chosen === null ? onReturn.card.key : null)
+  const search = useCallback(
+    (next: string) => {
+      toHand.current = null
+      setQuery(next)
+    },
+    [setQuery],
+  )
   /** Cards another tab let go, until the next read says whether they left the store. */
   const letGo = useRef<Sellable[]>([])
   /** The card view opened before the orders were read: its order line stands under the sale for that visit, so
@@ -1952,6 +1960,7 @@ export function Fulfillment() {
 
   const openCard = useCallback(
     (card: Sellable) => {
+      toHand.current = null
       setChosenKey(card.key)
       /* Another card opened puts back the one this tab pulled. The card in hand opens as pulled. */
       if (mine.current !== null && mine.current !== card.key) release(mine.current)
@@ -2470,8 +2479,8 @@ export function Fulfillment() {
 
   /* A reload opens the page at the top. The copy in his hand on the list or in a search is brought to him once, unless
      he has moved first. Where neither draws it (no order asks for it now, it is past the cards first shown, or the
-     search is for another card), its own page opens, moved or not: otherwise nothing says he holds it, and the next
-     Pull would take its place unseen. */
+     search kept with it is for another card), its own page opens, scrolled or not: otherwise nothing says he holds it.
+     Neither happens once he has opened a card or typed a search (`toHand`). */
   const movedFirst = useRef(false)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- runs after every render until what a return draws is on screen; the ref then ends it
   useEffect(() => {
@@ -2739,7 +2748,7 @@ export function Fulfillment() {
         <div className="ff-bar">
           <div className="ff-count-track">{unknownCount}</div>
           <div className="ff-search" data-clear="false">
-            <SearchField value={query} onChange={setQuery} persona="fulfiller" placeholder="Card name or number…" />
+            <SearchField value={query} onChange={search} persona="fulfiller" placeholder="Card name or number…" />
           </div>
         </div>
         <div className="ff-loading" aria-busy="true">
@@ -2902,7 +2911,7 @@ export function Fulfillment() {
       hits = (
         <>
           <p className="fulfillment-say ff-say">No card here has that name. Check the spelling.</p>
-          <DidYouMean name={results?.did_you_mean} onPick={setQuery} />
+          <DidYouMean name={results?.did_you_mean} onPick={search} />
         </>
       )
     } else if (found.groups.length === 0 && found.pooledAway) {
@@ -3044,7 +3053,7 @@ export function Fulfillment() {
               placeholder, just without the machine word. */}
           <SearchField
             value={query}
-            onChange={setQuery}
+            onChange={search}
             persona="fulfiller"
             placeholder="Card name or number…"
           />
@@ -3054,7 +3063,7 @@ export function Fulfillment() {
               type="button"
               aria-label="Show every card"
               onClick={() => {
-                setQuery('')
+                search('')
                 if (pulledKey !== null && pulledKey === mine.current) release(pulledKey)
               }}
             >
