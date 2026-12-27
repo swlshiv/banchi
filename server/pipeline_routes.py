@@ -770,22 +770,6 @@ def _env() -> dict:
     return child
 
 
-def _json_line(console: str, key: str) -> Optional[dict]:
-    """A command's one JSON line carrying `key`, read from the end. `_extract_rescue_report`'s
-    rule: the command prints a machine-readable line, and this is the whole of what reads it."""
-    for line in reversed(console.splitlines()):
-        line = line.strip()
-        if not (line.startswith("{") and line.endswith("}")):
-            continue
-        try:
-            parsed = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(parsed, dict) and isinstance(parsed.get(key), dict):
-            return parsed[key]
-    return None
-
-
 def _run_sync(argv: Sequence[str], timeout: int) -> Tuple[int, str]:
     """A free command, run to completion inside the request. stdout and stderr, interleaved.
 
@@ -1017,6 +1001,12 @@ def _run_drawer(
 JOIN_AGAIN_COLUMNS = ("run", "state", "sku", "identity_source", "game")
 
 
+def held_out_games() -> Set[str]:
+    """The games a join holds out: those with no catalog, so no press gives their cards a product. A game string
+    the registry does not know is not one of them: a join stops on it by name."""
+    return {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}  # noqa: SIM118 — a module
+
+
 def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, str]:
     """`{position: run}` of the cards among `rows` that a press of Join Again would take up. The
     rows of Runs and a claim correction's receipt both count these. `rows` are `(position,
@@ -1028,8 +1018,7 @@ def join_again_waits(snapshot, rows: Iterable[Tuple[str, tuple]]) -> Dict[str, s
     `claim_changed` that no join has read yet (`store/queues.py` `QueueEntry`'s `claim_off`): any other
     waits for an answer, one that took that question's place and kept its mark too. It is not stood down,
     which the join skips. Its run was matched once: before that, Join Again is not the run's next press."""
-    # A game string the registry does not know is not held out here: a join stops on it by name.
-    held_out = {game for game in game_registry.keys() if not game_registry.is_catalogued(game)}  # noqa: SIM118 — a module
+    held_out = held_out_games()
     waits = {
         place: run
         for place, (run, state, sku, source, game) in rows
@@ -5829,7 +5818,8 @@ def do_pipeline_movers() -> dict:
     the person decides. THEN is the archive bucket covering the SKU's `first_seen_live` day (not its listing day)
     (D219), NOW is the `readings` table (D189). A SKU with neither is counted in `unmeasured`,
     never dropped. `refresh` is `pipeline/pricerefresh.py`'s note, or null if no scheduled read
-    has ever run.
+    has ever run. `live_unread` says that the export of live listings is there and cannot be read,
+    so a `listed` of 0 then does not mean that nothing is listed.
     """
     try:
         snapshot = Store().read()
@@ -5877,6 +5867,7 @@ def do_pipeline_movers() -> dict:
     return {
         "threshold": str(price_movers.THRESHOLD),
         "listed": len(live_skus),
+        "live_unread": not live_skus and _live_unread(_live_rows_for_trends()),
         "unmeasured": unmeasured + len(live_skus) - len(listed),
         "movers": rows,
         "refresh": pricerefresh.read_status(),
@@ -6441,7 +6432,7 @@ def do_queue_refresh(payload: dict) -> dict:
         before = {key for queue in (held.review, held.parked) for key, entry in queue.entries.items() if not entry.cleared_by_human}
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
     console, counts = _split_counts(console)
-    said = _json_line(console, "queue_refresh") or {}
+    said = json_line(console, "queue_refresh") or {}
     console = "".join(line for line in console.splitlines(keepends=True) if not line.startswith('{"queue_refresh"'))
     answer = {
         "ok": code == 0,
@@ -6700,7 +6691,8 @@ def do_markdown_list(payload: dict) -> dict:
             HTTPStatus.BAD_REQUEST, "export_unreadable", "This is not a price export. Nothing was read from this price file."
         ) from None
 
-    argv = [str(BANCHI), "reprice", "list", str(path)]
+    argv = [str(BANCHI), "reprice", "list", str(path), "--report"]
+    argv += ["--read-at", _read_at(payload) or "none"]
     argv += _markdown_flags(payload)
     write = bool(payload.get("write"))
     if write:
@@ -6709,13 +6701,67 @@ def do_markdown_list(payload: dict) -> dict:
     before = set(_stamps())
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
     fresh = sorted(set(_stamps()) - before, reverse=True)
+    report, console = _take_report(console, "reprice_list")
     return {
         "ok": code == 0,
         "exit_code": code,
         "wrote": write and code == 0,
         "console": console,
         "stamp": fresh[0] if fresh else None,
+        # WHY IT FAILED, as a code the screen titles. None for a read that worked.
+        "code": None if code == 0 else report.get("code") or "read_failed",
     }
+
+
+#: The date and time TCGplayer, or this server's own fetch, puts in an export's file name.
+_NAMED_AT = re.compile(r"(\d{8})[-_](\d{6})")
+
+
+def _read_at(payload: dict) -> Optional[str]:
+    """When the export this read is made from was taken, or None where its name cannot say.
+
+    A READ IS AS OLD AS ITS FILE. This server's fetch names its file in UTC. TCGplayer's own
+    download names it on the owner's clock (US Central). A time more than a day ahead dates nothing.
+    """
+    fetched = payload.get("fetched")
+    name = str(fetched if fetched is not None else (payload.get("export") or {}).get("name") or "")
+    found = _NAMED_AT.search(name)
+    if found is None:
+        return None
+    try:
+        moment = datetime.strptime("".join(found.groups()), "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+    ours = fetched is not None or name.startswith(LIVE_PREFIX)
+    moment = moment.replace(tzinfo=timezone.utc if ours else clock.CENTRAL).astimezone(timezone.utc)
+    now = datetime.now(timezone.utc)
+    if moment - now > timedelta(days=1):
+        return None
+    return min(moment, now).isoformat(timespec="milliseconds")
+
+
+def json_line(console: str, key: str) -> Optional[dict]:
+    """A command's one JSON line carrying `key`, read from the end. `_extract_rescue_report`'s
+    rule: the command prints a machine-readable line, and this is the whole of what reads it."""
+    for line in reversed(console.splitlines()):
+        line = line.strip()
+        if not (line.startswith("{") and line.endswith("}")):
+            continue
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and isinstance(parsed.get(key), dict):
+            return parsed[key]
+    return None
+
+
+def _take_report(console: str, key: str) -> Tuple[dict, str]:
+    """The command's `--report` line, and the console without it: a person reads the console."""
+    report = json_line(console, key) or {}
+    start = '{"' + key + '"'
+    kept = [line for line in console.splitlines() if not line.strip().startswith(start)]
+    return report, "\n".join(kept)
 
 
 def _markdown_flags(payload: dict) -> List[str]:
@@ -6814,11 +6860,9 @@ def _newest_live_listing() -> Tuple[Optional[str], Dict[str, Tuple[Optional[str]
     `(None, {})` when none was ever fetched. Read once per file CONTENT: the key is the name with the
     file's size and modified time. The name alone is not enough, because a fetch names its file to the
     second (`do_live_export`) and a second fetch in the same second rewrites the same name."""
-    directory = files.inventory_dir() / LIVE_DIR
-    fetched = sorted(directory.glob(f"{LIVE_PREFIX}*.csv")) if directory.is_dir() else []
-    if not fetched:
+    newest = _newest_live_export()
+    if newest is None:
         return None, {}
-    newest = fetched[-1]
     try:
         stat = newest.stat()
     except OSError:
@@ -7130,12 +7174,12 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
             argv += ["--typed", skus]
     if payload.get("write"):
         argv.append("--write")
+    argv.append("--report")
     code, console = _run_sync(argv, STEP_TIMEOUT_S)
-    # ANSWERED BY THE FILE BEING THERE RATHER THAN BY A FLAG, which is the rule
-    # `_markdown_summary` already states one function up. `_apply` exits 0 with nothing
-    # written when every row was refused — a single unreadable price does it — and this
-    # used to answer `wrote: true` over an `import.csv` that does not exist.
-    wrote = bool(payload.get("write")) and code == 0 and (directory / cmd_reprice.IMPORT).is_file()
+    report, console = _take_report(console, "reprice_apply")
+    # WHAT THIS RUN SAYS IT WROTE, never that a file is there: `_apply` exits 0 with nothing
+    # written when every row was refused, and an earlier press's `import.csv` would answer.
+    wrote = bool(payload.get("write")) and code == 0 and bool(report.get("wrote"))
     from server import send_routes
 
     unconfirmed = send_routes.markdown_unconfirmed(stamp)
@@ -7144,6 +7188,10 @@ def do_markdown_apply(stamp: str, payload: dict) -> dict:
         "ok": code == 0,
         "exit_code": code,
         "wrote": wrote,
+        # EACH REFUSED ROW AS DATA, and why nothing may be written over a closed read.
+        "refused": report.get("refused") or [],
+        "closed": report.get("closed"),
+        "moved": bool(report.get("moved")),
         # WHAT THE FILE CARRIES, since a refused price is left out of it: the screen counts
         # these, never the prices it asked for.
         **({"skus": cmd_reprice._skus_in(directory / cmd_reprice.IMPORT)} if wrote else {}),
@@ -7356,10 +7404,13 @@ def do_markdown_table(stamp: str) -> dict:
     from server import send_routes
 
     sent = send_routes.markdown_sent(directory)
+    stayed = send_routes.markdown_stayed(stamp)
     return {
         "stamp": stamp,
         # WHAT THIS READ SENT, once it is published: the screen never works it out from a field.
         **({"sent": sent} if sent else {}),
+        # EVERY CARD A PRESS LEFT BEHIND, so a reload says it as the press did.
+        **({"stayed": stayed} if stayed else {}),
         "asked": payload.get("asked") or {},
         "counts": payload.get("counts") or {},
         "source": payload.get("source") or {},
@@ -7514,7 +7565,7 @@ def do_markdown_rollback(stamp: str, payload: dict) -> dict:
     return {"rolled_back": record.get("upload_id"), "stamp": stamp, "check_staged": True, "note": note}
 
 
-PUSH_RECORD = "push.json"
+PUSH_RECORD = cmd_reprice.PUSH_RECORD
 
 
 def _record_push(directory: Path, pushed: "tcg_import.StagedUpload") -> None:
@@ -7541,9 +7592,19 @@ def _read_push(directory: Path) -> Optional[dict]:
     if not target.exists():
         return None
     try:
-        return json.loads(target.read_text(encoding="utf-8"))
+        record = json.loads(target.read_text(encoding="utf-8"))
     except ValueError:
         return None
+    # A RECEIPT WITH NO `staged` STILL HOLDS THE TWO FACTS IT COMES FROM, so no reader takes the gap for a no.
+    unknown = record.get("unknown") if isinstance(record, dict) else None
+    if isinstance(unknown, dict):
+        unknown.setdefault("staged", upload_may_wait(unknown.get("upload_id"), unknown.get("rolled_back")))
+    return record
+
+
+def upload_may_wait(upload_id: object, rolled_back: object) -> bool:
+    """A mark-down's upload may still wait in TCGplayer's Staged list: one was opened and no rollback answered."""
+    return bool(upload_id) and not rolled_back
 
 
 # ------------------------------------------------------------------ the pricing corpus
@@ -7728,6 +7789,48 @@ def _corpus_revision() -> str:
     return corpus.revision()
 
 
+def _refuse_unreadable_prices(previous: "corpus.Corpus", book: "corpus.Corpus") -> None:
+    """Refuse an answer THIS write changes that `emit` could not read, naming the card.
+
+    ONLY WHAT CHANGED. The save replaces the whole document, so judging every answer would let one
+    stored bad value refuse every later save. `Decisions.parse` is the one parser for what an answer
+    means, and it judges here exactly what it would judge later.
+    """
+    bad = next(
+        (
+            (sku, answer.value)
+            for sku, answer in book.answers.items()
+            if ((before := previous.answers.get(sku)) is None
+                or (before.value, before.channel) != (answer.value, answer.channel))
+            and not _answer_reads(sku, answer)
+        ),
+        None,
+    )
+    if bad is not None:
+        raise _not_a_price(*bad)
+
+
+def _answer_reads(sku: str, answer: "corpus.Answer") -> bool:
+    """Whether `emit` could read this answer."""
+    table = "overrides" if answer.channel == "price" else "no_market_data"
+    try:
+        decisions.Decisions.parse({table: {sku: answer.value}})
+    except decisions.MalformedDecisions:
+        return False
+    return True
+
+
+def _not_a_price(sku: str, value: object) -> PipelineRefusal:
+    """The refusal that names the card."""
+    held = Store().read().skus.entries.get(sku)
+    name = getattr(held, "product_name", None) or f"card {sku}"
+    return PipelineRefusal(
+        HTTPStatus.BAD_REQUEST,
+        "price_invalid",
+        f"\u201c{value}\u201d is not a price for {name}. Nothing was saved.",
+    )
+
+
 def _refuse_bad_holds(previous: "corpus.Corpus", book: "corpus.Corpus") -> None:
     """Refuse a new or changed hold that `Decisions.parse` would refuse at the send, where it stops every send of the card.
 
@@ -7764,13 +7867,13 @@ def do_pricing_corpus_write(payload: dict) -> dict:
     every key it does not understand, so a field a later version adds — or `_note`, which a
     person writes by hand — survives a client that has never heard of it.
 
-    IT VALIDATES THE POLICY AND NOT THE ANSWERS, which is the same line D86 drew. `Corpus.parse`
+    IT VALIDATES THE POLICY, AND EACH ANSWER THIS WRITE CHANGES (`_refuse_unreadable_prices`). `Corpus.parse`
     raises on a rule or basis outside the enum, and on a `threshold` that is not a positive
     price, because a screen could otherwise write a document that makes `emit` answer with a
     traceback an hour later. All three are `ValueError`s and the `except` below is what turns
-    them into a 400 naming the value rather than a 500 naming a line number. A per-SKU price is left
+    them into a 400 naming the value rather than a 500 naming a line number. A stored answer is left
     alone: `Decisions.parse` is the one parser for what an answer means and it runs at the
-    moment one is used, where its refusal names the SKU. A new or changed hold is parsed here
+    moment one is used, where its refusal names the SKU. A new or changed hold is parsed first
     (`_refuse_bad_holds`), so a bad one is never written.
     """
     # THE STALE-WRITE REFUSAL. Absent means "did not read one", which is the terminal user
@@ -7832,7 +7935,8 @@ def do_pricing_corpus_write(payload: dict) -> dict:
         previous = corpus.Corpus()
         with contextlib.suppress(decisions.MalformedDecisions, ValueError):
             previous = corpus.Corpus.read()
-        _refuse_bad_holds(previous, book)
+        _refuse_bad_holds(previous, book)  # first: a bad hold is named as one, never as a bad price
+        _refuse_unreadable_prices(previous, book)
         corpus.stamp_answers(previous, book, master.now())
 
         corpus.drop_unrun_clears(previous)  # while the file still shows which clears never ran
@@ -9143,8 +9247,8 @@ def _trends_for_entries(
     #
     # A HOST THAT ASKS FOR A LONG WAIT AND GAVE NOTHING is said to the overnight walk
     # (`do_price_trends_preload`), which then ends. A short burst of refusals carries no such
-    # wait. With `ends_on_long_wait` (the walk's one call over every live row) the rows are read
-    # in the preload's own steps, so it can end between two of them.
+    # wait. With `ends_on_long_wait` (the walk's live rows) the rows are read in the preload's own
+    # steps, so no call asks on past a long wait.
     readings: Dict[str, Any] = {}
     waits = False
     step = TREND_PRELOAD_CHUNK if ends_on_long_wait else max(1, len(rows))
@@ -9214,6 +9318,11 @@ TREND_LONG_WAIT_SECONDS = 25.0
 #: Why a row the walk never asked about was not read.
 TREND_HOST_WAITS = "The price host asked for a long wait, so this card's history was not read."
 
+#: What the note says in place of all being well where the live export is there and cannot be read.
+TREND_LIVE_UNREADABLE = (
+    "Banchi could not read your saved live listings, so the sales history of some was not read. Press Refresh Now."
+)
+
 
 #: What `do_prices_refresh` narrows the overnight walk to, ambient so the walk keeps its one
 #: signature (T7's `price_moves` plants a helper by that exact line). `only`: the SKUs to ask
@@ -9239,55 +9348,89 @@ def do_price_trends_preload() -> dict:
     spends, sweeps or writes a price. The test for that reads this function's own calls.
 
     A failed step is named, never dropped: a refused run lands in `failed` and its rows in
-    `refused`, and the caller's note says how many of how many were read.
+    `refused`, and the caller's note says how many of how many were read. A live export that cannot be
+    read is `live_unread`, which the screen says in words of its own.
 
     A HOST THAT ASKS FOR A LONG WAIT ENDS THE WALK once a step read nothing: asking every card
-    would hold the refresh for hours. The rows left are counted as not read.
+    would hold the refresh for hours. The rows left are counted as not read. So the walk asks the
+    cards never read first (`_walk_order`).
+
+    EACH STEP IS ONE CHUNK THROUGH ONE READER, told to `_PRELOAD_PROGRESS` before it and saved as
+    it is read, so a walk that is cut keeps what it read.
     """
     only, progress = _PRELOAD_ONLY.get(), _PRELOAD_PROGRESS.get()
     work = do_pipeline_worklist([])
-    doors = _run_doors(work)
-    by_door: Dict[str, List[str]] = {}
-    for sku, door in doors.items():
-        if only is None or sku in only:
-            by_door.setdefault(door, []).append(sku)
+    listed, walk = _walk_order(_run_doors(work), only)
     read: Dict[str, list] = {}
     refused: Dict[str, str] = {}
     failed: List[str] = []
-    total = sum(len(skus) for skus in by_door.values())
+    total = sum(len(skus) for _door, skus in walk)
     waits = False
-    for door, skus in by_door.items():
-        for at in range(0, len(skus), TREND_PRELOAD_CHUNK):
-            if progress is not None:
-                progress(len(read) + len(refused), total)
-            chunk = skus[at:at + TREND_PRELOAD_CHUNK]
-            if waits:
-                refused.update({sku: TREND_HOST_WAITS for sku in chunk})
-                continue
-            try:
-                answer = do_pipeline_trends(door, chunk)
-            except Exception as caught:  # ANY failure costs this chunk only; strips already read stay
-                failed.append(f"{door}: {caught}")
-                refused.update({sku: str(caught) for sku in chunk})
-                continue
-            read.update({sku: found["ranges"] for sku, found in answer["skus"].items()})
-            refused.update(answer["refused"])
-            waits = bool(answer.get("host_waits"))
+    for door, skus in walk:
+        if progress is not None:
+            progress(len(read) + len(refused), total)
+        if waits:
+            refused.update({sku: TREND_HOST_WAITS for sku in skus})
+            continue
+        try:
+            answer = do_pipeline_trends(door, skus) if door is not None else _preload_live(listed or {}, skus)
+        except Exception as caught:  # ANY failure costs this chunk only; strips already read stay
+            failed.append(f"{door or 'live listings'}: {caught}")
+            refused.update({sku: str(caught) for sku in skus})
+            continue
+        read.update({sku: found["ranges"] for sku, found in answer["skus"].items()})
+        refused.update(answer["refused"])
+        waits = bool(answer.get("host_waits"))
+    # A LIVE EXPORT THAT IS THERE AND CANNOT BE READ leaves its cards in no step, so the read is not ok.
+    # It is named LAST, so the note's one message is another step's where one failed too.
+    live_unread = _live_unread(listed)
+    if live_unread:
+        failed.append(TREND_LIVE_UNREADABLE)
     current = [str(row["sku"]) for row in work["skus"]]
-    # EVERY OTHER LISTED SKU, through the same walk: one no open run holds, or one whose run row can add no copy.
-    listed, live_read, live_refused, live_failed, live = _preload_live(set(doors), only, waits)
-    read.update(live_read)
-    refused.update(live_refused)
-    failed.extend(live_failed)
     return {
-        "asked": sum(len(skus) for skus in by_door.values()) + len(listed),
+        "live_unread": live_unread,
+        "asked": total,
         "skus": read,
         "refused": refused,
         "failed": failed,
         # WHAT THE SAVE MAY KEEP. `None` prunes nothing: a partial read (`only`), or a live export that is
         # missing or cannot be read, saw too little to say that a card is gone.
-        "current": None if only is not None or live is None else list(dict.fromkeys(current + live)),
+        "current": None if only is not None or listed is None else list(dict.fromkeys(current + list(listed))),
         "partial": only is not None,
+    }
+
+
+def _walk_order(
+    doors: Dict[str, str], only: Optional[Set[str]]
+) -> Tuple[Optional[Dict[str, dict]], List[Tuple[Optional[str], List[str]]]]:
+    """The overnight walk's steps: `(listed, walk)`. Each step is `(run, skus)`, or `(None, skus)` for
+    listed cards that no run reads (no run in `doors`): one reader, `TREND_PRELOAD_CHUNK` SKUs at most.
+
+    THE CARDS NEVER READ GO FIRST, THEN THE OLDEST SAVED HISTORY (`_history_ages`), over both readers, so a
+    price host that ends the walk early does not leave the same cards unread night after night.
+
+    `listed` is `_live_rows_for_trends`."""
+    listed = _live_rows_for_trends()
+    readers: Dict[Optional[str], List[str]] = {}
+    for sku, door in doors.items():
+        readers.setdefault(door, []).append(sku)
+    readers[None] = [sku for sku in listed or {} if sku not in doors]
+    ages = _history_ages()
+    walk: List[Tuple[Optional[str], List[str]]] = []
+    for door, held in readers.items():
+        skus = sorted((sku for sku in held if only is None or sku in only), key=lambda sku: ages.get(sku, ""))
+        walk.extend((door, skus[at:at + TREND_PRELOAD_CHUNK]) for at in range(0, len(skus), TREND_PRELOAD_CHUNK))
+    walk.sort(key=lambda step: ages.get(step[1][0], ""))
+    return listed, walk
+
+
+def _history_ages() -> Dict[str, str]:
+    """SKU -> the day its saved history reaches, or the day it was read where it names none. A SKU never read
+    has no entry."""
+    return {
+        sku: entry.get("through")
+        or clock.central_day(datetime.fromtimestamp(entry.get("at") or 0, tz=timezone.utc)).isoformat()
+        for sku, entry in pricerefresh.read_trends().items()
     }
 
 
@@ -9506,7 +9649,9 @@ def _prices_refresh_steps(
     # 4. the sales history, last, because it is the slow one.
     if history is not None:
         only = _stale_history(do_pipeline_worklist([])) if history == "stale" else None
-        if only is not None and not only:
+        # A live export that cannot be read hides its stale cards from `only`, so the walk still runs and names it.
+        if only is not None and not only and not _live_unread(_live_rows_for_trends()):
+            pricerefresh.live_read_again()
             pricerefresh.note_step("history", True, read=0, asked=0, message="")
         else:
             tell("history")
@@ -9573,13 +9718,15 @@ def do_prices_refresh_start(payload: dict, history: Optional[str] = "stale") -> 
     answers 202 at once; steps 2 and 3 can outlast a request slot (DEBT11). One run goes at a
     time: a press while one runs answers `running` and starts nothing. A press inside
     `REFRESH_DEBOUNCE_S` of a finished run is refused unless the body says `force`, which the screen
-    sends only from "Try again". FREE, and only a press calls it."""
+    sends only from "Try again". A saved Trends note that marks the live listings unread is not held off
+    either: the screen then says "Press Refresh Now". FREE, and only a press calls it."""
     force = bool(payload.get("force"))
     with _REFRESH_LOCK:
         if _REFRESH["state"] == "running":
             return HTTPStatus.ACCEPTED, {"state": "running", "started": False}
         finished = _REFRESH["finished_at"]
-        if not force and finished is not None and time.time() - finished <= REFRESH_DEBOUNCE_S:
+        recent = finished is not None and time.time() - finished <= REFRESH_DEBOUNCE_S
+        if not force and recent and not ((pricerefresh.read_status() or {}).get("trends") or {}).get("live_unread"):
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "refresh_too_soon",
@@ -9675,16 +9822,27 @@ def refresh_before_send(names: Sequence[str], overrides: Optional[Sequence[str]]
     raise PipelineRefusal(HTTPStatus.CONFLICT, "prices_stale", f"{start} Refreshing them failed: {cause}")
 
 
+def _newest_live_export() -> Optional[Path]:
+    """The newest live export on disk, or None where none was ever fetched."""
+    directory = files.inventory_dir() / LIVE_DIR
+    fetched = sorted(directory.glob(f"{LIVE_PREFIX}*.csv")) if directory.is_dir() else []
+    return fetched[-1] if fetched else None
+
+
+def _live_unread(listed: Optional[Dict[str, dict]]) -> bool:
+    """Whether `_live_rows_for_trends` answered None over an export that is there: it cannot be read."""
+    return listed is None and _newest_live_export() is not None
+
+
 def _live_rows_for_trends() -> Optional[Dict[str, dict]]:
     """`{sku: {"name", "row"}}` for the SKUs the newest live export lists with live copies, read off
     that file's own rows. `None` where there is no export or it cannot be read:
     that names no live card, which is not the same as nothing being listed."""
-    directory = files.inventory_dir() / LIVE_DIR
-    fetched = sorted(directory.glob(f"{LIVE_PREFIX}*.csv")) if directory.is_dir() else []
-    if not fetched:
+    newest = _newest_live_export()
+    if newest is None:
         return None
     try:
-        export = tcgcsv.read_export(fetched[-1])
+        export = tcgcsv.read_export(newest)
         live = sendguard.live_by_sku(export.rows, export.header)
     except (tcgcsv.MalformedCsv, OSError, ValueError):
         return None
@@ -9696,31 +9854,12 @@ def _live_rows_for_trends() -> Optional[Dict[str, dict]]:
     }
 
 
-def _preload_live(
-    taken: Set[str], only: Optional[Set[str]], waits: bool
-) -> Tuple[List[str], Dict[str, list], Dict[str, str], List[str], Optional[List[str]]]:
-    """The overnight walk over listed SKUs the run reads do not cover (`taken`), in the preload's own
-    chunks. A long wait from the price host ends it (`waits`: the run reads already met one). Returns
-    `(asked, strips, refused, failed, live)`: `live` is every listed SKU, or `None` where the export
-    could not be read."""
-    listed = _live_rows_for_trends()
-    if listed is None:
-        return [], {}, {}, [], None
-    live = list(listed)
-    wanted = [sku for sku in live if sku not in taken and (only is None or sku in only)]
-    if not wanted:
-        return wanted, {}, {}, [], live
-    if waits:
-        return wanted, {}, {sku: TREND_HOST_WAITS for sku in wanted}, [], live
-    # ONE CALL: the reader keeps its own courtesy pace per product, and it never raises per product.
-    try:
-        answer = _trends_for_entries(
-            listed, wanted, {"live": True}, missing="{sku}", skip_at_cap=False, ends_on_long_wait=True
-        )
-    except Exception as caught:  # noqa: BLE001 - named, never silent; the strips already read stay
-        return wanted, {}, {sku: str(caught) for sku in wanted}, [f"live listings: {caught}"], live
-    strips = {sku: found["ranges"] for sku, found in answer["skus"].items()}
-    return wanted, strips, dict(answer["refused"]), [], live
+def _preload_live(listed: Dict[str, dict], skus: List[str]) -> dict:
+    """One step of the overnight walk over listed cards that no run reads: the Trends read of `skus`, off the
+    live export's own rows, saved as it is read."""
+    return _trends_for_entries(
+        listed, skus, {"live": True}, missing="{sku}", skip_at_cap=False, ends_on_long_wait=True
+    )
 
 
 def do_pipeline_saved_trends() -> dict:
