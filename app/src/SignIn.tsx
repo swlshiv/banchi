@@ -431,6 +431,8 @@ export function SignInNotice({
   const title = stopped === undefined || code === undefined ? undefined : signInTitle(code, stopped)
   /* A sheet is narrow: the compact grid would squeeze the sentence to a word a line. */
   const shared = { compact: compact && !sheet, className }
+  /* With a second press beside this one, a phone gives the two a row of their own (`.bn-notice-pair`). */
+  const paired = [className, beside === undefined || sheet ? undefined : 'bn-notice-pair'].filter(Boolean).join(' ')
 
   if (phase.kind === 'done') {
     const { answer } = phase
@@ -454,6 +456,7 @@ export function SignInNotice({
     return (
       <Notice
         {...shared}
+        className={paired}
         tone={idle ? 'info' : 'warn'}
         title={idle ? 'This works on the Mac only.' : title}
         code={idle ? undefined : code}
@@ -531,6 +534,7 @@ export function SignInNotice({
   return (
     <Notice
       {...shared}
+      className={paired}
       tone="warn"
       title={title}
       code={code}

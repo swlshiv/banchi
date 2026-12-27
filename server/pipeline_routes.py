@@ -150,6 +150,7 @@ from pipeline import worklist  # noqa: E402
 # run's parsed `pricing.json`; importing the module under it would make which one you
 # got a matter of where in the function you were standing.
 from pipeline import pricing as pricing_mod  # noqa: E402
+from server import portal_http  # noqa: E402
 from server import ports  # noqa: E402
 from server import tcg_export  # noqa: E402
 from server import tcg_import  # noqa: E402
@@ -11219,11 +11220,12 @@ def _read_match(directory: Path) -> Optional[dict]:
 
 def _later_save(problem: dict, stopped_at: Optional[float]) -> dict:
     """`problem`, with `signed_in_at` where it is a sign-in refusal and the sign-in was saved after `stopped_at`, so a
-    screen knows of that save after a reload, on another device or where `./banchi session` made it."""
+    screen knows of that save after a reload, on another device or where `./banchi session` made it. A save that a
+    sign-in set outside the app shadows is not in use, so it is not named."""
     if problem.get("code") not in tcg_session.SIGN_IN_CODES or stopped_at is None:
         return problem
     saved_at = tcg_session.saved_at()
-    if saved_at is None or saved_at <= stopped_at:
+    if saved_at is None or saved_at <= stopped_at or envfile.is_shadowed(portal_http.COOKIE_ENV):
         return problem
     return {**problem, "signed_in_at": saved_at}
 
