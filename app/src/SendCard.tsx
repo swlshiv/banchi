@@ -3164,7 +3164,6 @@ export function SendCard({
           }
         >
           {/* THE CARDS ARE NAMED IN THE OPEN: the server's sentence says which need a price from today. */}
-          {refusedSays(failure.data)}
         </Refusal>
       ) : sendStopped !== null && expired === null ? null : expired !== null ? (
         <SignInNotice
