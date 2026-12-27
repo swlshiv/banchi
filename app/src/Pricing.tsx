@@ -5396,9 +5396,8 @@ export function Pricing() {
                     unsent={savedOn(sku) !== null}
                     notSent={(() => {
                       /* A typed price that TCGplayer's price moved under, while its field still draws it. */
-                      const stopped = movedTyped[sku.sku]
-                      if (stopped !== undefined && own !== undefined && savedOn(sku) !== null) {
-                        return whyNotSent({ why: 'live_moved', live: own.asking, shown: stopped.was }, cut, true)
+                      if (movedTyped[sku.sku] !== undefined && own !== undefined && savedOn(sku) !== null) {
+                        return whyNotSent({ why: 'live_moved' }, cut, true)
                       }
                       /* What a send left behind, else what a press leaves out for its price alone: the next press, or
                          once the read is sent, the send that passed this saved price by. */

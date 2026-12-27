@@ -80,7 +80,7 @@ export function why(row: Pick<PriceRow, 'why' | 'kept' | 'live' | 'shown'>, floo
     case 'earlier_lower':
       return inRow ? 'an old, lower price' : 'a lower price from an earlier visit'
     case 'live_moved':
-      if (!known(row.live)) return 'TCGplayer changed its price'
+      if (inRow || !known(row.live)) return 'TCGplayer changed its price'
       return (
         <>
           TCGplayer shows {money(row.live)} now{known(row.shown) ? <>, not {money(row.shown)}</> : null}
