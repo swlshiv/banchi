@@ -10286,6 +10286,8 @@ def check_run_match(checks: Checks) -> None:
             tcg_session.record_saved(at=int(time.time()) + seconds)
             return pipeline_routes._summary(run.directory)["match_problem"].get("signed_in_at")
 
+        # the cookie counts as read from `.env`: a real variable would shadow the saved sign-in (`send_portal` restores this)
+        os.environ[envfile.FROM_FILE_ENV] = "TCGPLAYER_STORE_COOKIE"
         checks.equal(named_after(-3600), None, "a sign-in saved before the refusal answers nothing")
         named = named_after(60)
         checks.equal(

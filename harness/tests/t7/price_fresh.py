@@ -543,6 +543,9 @@ def check_refresh_order_and_failure(checks: Checks) -> None:
             steps = pipeline_routes.do_prices_refresh_state()["note"]["steps"]
             return steps["listings"].get("signed_in_at"), steps["catalog"].get("signed_in_at")
 
+        # `world` sets the cookie as a real variable, which shadows the saved sign-in
+        checks.equal(named(60), (None, None), "8. a save that a sign-in set outside the app shadows is not named")
+        os.environ[envfile.FROM_FILE_ENV] = "TCGPLAYER_STORE_COOKIE"  # from here on, the cookie was read from `.env`
         checks.equal(named(-3600), (None, None), "8. a sign-in saved before the step failed answers nothing")
         later = named(60)
         checks.equal(
