@@ -2043,6 +2043,42 @@ def _rollup_steps(job: List[str]) -> List[Tuple[str, List[str]]]:
     return found
 
 
+#: The one job and the two step names whose upload may set `continue-on-error`: they only keep
+#: measurements, and nothing reads their result.
+UPLOAD_JOB = "design-check"
+UNREAD_UPLOADS = ("Keep the shard's timings", "Keep the failing cases' traces")
+_PINNED_UPLOAD_RE = re.compile(r"actions/upload-artifact@[0-9a-f]{40}")
+
+
+def _unread_upload_lines(job: List[str]) -> Set[int]:
+    """The indexes of the lines of `job` that are a `continue-on-error` key of an allowed upload step:
+    a `uses:` of actions/upload-artifact at a full commit id, under one of UNREAD_UPLOADS, and no
+    `run:`. Only keys at the step's own column count, so a `with:` input names nothing."""
+    allowed: Set[int] = set()
+    i = 0
+    while i < len(job):
+        dash = re.match(r"^(\s*)-\s+", job[i])
+        if dash is None:
+            i += 1
+            continue
+        end = i + 1
+        while end < len(job) and (not job[end].strip() or _indent(job[end]) > len(dash.group(1))):
+            end += 1
+        keys: Dict[str, str] = {}
+        at: List[int] = []
+        for j in range(i, end):
+            col, key, value = _key_of(job[j])
+            if col == len(dash.group(0)) and key:
+                keys[key] = _yaml_value(value)
+                if key == "continue-on-error":
+                    at.append(j)
+        if ("run" not in keys and keys.get("name") in UNREAD_UPLOADS
+                and _PINNED_UPLOAD_RE.fullmatch(keys.get("uses", ""))):
+            allowed.update(at)
+        i = end
+    return allowed
+
+
 def all_jobs_passed_findings(files: Dict[str, str], stamp: Optional[str],
                              excluded: Optional[Dict[str, str]] = None) -> List[Tuple[str, str]]:
     """The required check's wiring, as (where, message) pairs. `files` maps each workflow's
@@ -2171,15 +2207,18 @@ def _rollup_findings(where: str, text: str, files: Dict[str, str],
     # A flow-style step (`- { name: x, continue-on-error: true }`) puts the key after `{` or `,`.
     watched = needed_jobs + [ROLLUP_JOB]
     for name in watched:
-        for line in _job_lines(jobs, name) or []:
-            if line.lstrip().startswith("#"):
+        job = _job_lines(jobs, name) or []
+        allowed = _unread_upload_lines(job) if name == UPLOAD_JOB else set()
+        for i, line in enumerate(job):
+            if i in allowed or line.lstrip().startswith("#"):
                 continue
             match = re.search(r"(?:^\s*(?:-\s+)?|[{,]\s*)continue-on-error:(?:\s+(.*))?$", line)
             value = _yaml_value(_flow_scalar(match.group(1) or "")) if match else ""
             if match and value.lower() != "false":
                 out.append((where, (
                     f"`{name}` sets `continue-on-error: {value}`, which turns a failure\n"
-                    f"  into a success the rollup cannot see. Only `false` is allowed on a job `{ROLLUP_JOB}` reads.")))
+                    f"  into a success the rollup cannot see. Only `false` is allowed on a job `{ROLLUP_JOB}` reads, save the\n"
+                    f"  two measurement uploads of `{UPLOAD_JOB}` (UNREAD_UPLOADS).")))
                 break
     return out
 

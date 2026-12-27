@@ -43,6 +43,7 @@ import {
   cardAim,
   describeFailure,
   isFinalUndoRefusal,
+  SALE_CHANGED,
 } from './server'
 import { PullConfirm } from './PullConfirm'
 import { shipToOf } from './orderBuyers'
@@ -163,7 +164,7 @@ function refusalCode(err: unknown): string {
 /** Reverse a sale, through its order when it has one. A `not_sold` refusal on either route means the card is already
  *  back, which is the outcome he wanted. Returns the order's answer, or null where no order's figure moved. */
 async function unsell(card: Sellable): Promise<PullResult | null> {
-  const at = cardAim(card)
+  const at = { ...cardAim(card), state_at: card.stateAt }
   try {
     if (card.order === null) {
       await undoSale(at)
@@ -228,6 +229,8 @@ type Sellable = {
   /** Set when an open order is waiting for this copy. The sale then goes through the order
    *  rather than around it, so the owner's ledger counts the pull. */
   order: OrderRef | null
+  /** Set on a card this screen sold: the time of that sale (`state_at`), which its Undo names. */
+  stateAt?: string | null
 }
 
 /** A sale this session recorded, and what can still be done about it.
@@ -347,7 +350,7 @@ function waitingSales(): Sellable[] {
 
 /** What a sale's request came to. */
 type SaleAnswer =
-  | { readonly saved: true; readonly pulled: PullResult | null; readonly reversible: boolean }
+  | { readonly saved: true; readonly pulled: PullResult | null; readonly reversible: boolean; readonly stateAt: string | null | undefined }
   | { readonly saved: false; readonly error: unknown }
 
 /** What a sale came to. A null `answer` is a sale that was never sent. `again` says an earlier press of the card had no
@@ -1076,8 +1079,11 @@ function named(card: Sellable): string {
 }
 
 /** A failed sale said on a receipt, which stays while he presses on. The sentences name the card, because another
- *  card's sale button may be on screen, and name no button the card may not show. `offer` is read for a changed list. */
-function sheetWords(why: Why, who: string, searching = false, offer: Offer = 'pull'): string {
+ *  card's sale button may be on screen, and name no button the card may not show. `offer` is read for a changed list.
+ *  `resold` is an Undo refused because the card was sold again since: it stands on that card's own receipt or row,
+ *  which names the card. */
+function sheetWords(why: Why | 'resold', who: string, searching = false, offer: Offer = 'pull'): string {
+  if (why === 'resold') return 'This card was sold again, so it was not put back.'
   const first = who.charAt(0).toUpperCase() + who.slice(1)
   const back = 'put that card back where you found it.'
   if (why === 'retired') return `${first} is no longer for sale. Put that card back where you found it.`
@@ -2030,9 +2036,12 @@ export function Fulfillment() {
       })
       try {
         const answer = await afterWrite(async () => {
-          if (card.order === null) return { pulled: null, reversible: canTakeBack(await markSold(cardAim(card))) }
+          if (card.order === null) {
+            const sold = await markSold(cardAim(card))
+            return { pulled: null, reversible: canTakeBack(sold), stateAt: sold.card?.state_at }
+          }
           const pulled = await pullCopy(card.order, [cardAim(card)])
-          return { pulled, reversible: pulled.sales.every(canTakeBack) }
+          return { pulled, reversible: pulled.sales.every(canTakeBack), stateAt: pulled.sales[0]?.card?.state_at }
         })
           .then((saved): SaleAnswer => ({ saved: true, ...saved }))
           .catch((error: unknown): SaleAnswer => ({ saved: false, error }))
@@ -2054,11 +2063,11 @@ export function Fulfillment() {
     (card: Sellable, answer: SaleAnswer, again: boolean) => {
       const others = () => lost.current.filter((press) => press.card.key !== card.key)
       if (answer.saved) {
-        const { reversible } = answer
+        const { reversible, stateAt } = answer
         lost.current = others()
         drop(card)
         remember({
-          card,
+          card: { ...card, stateAt },
           said: 'Marked sold.',
           canUndo: reversible,
           note: reversible
@@ -2135,7 +2144,9 @@ export function Fulfillment() {
     const err = answer.error
     /* A final "no" answers the same way every time, so the Undo goes. */
     const dead = isFinalUndoRefusal(describeFailure(err))
-    const note = dead
+    const note = refusalCode(err) === SALE_CHANGED
+      ? sheetWords('resold', called(card))
+      : dead
       ? 'This card stays sold. Ask for help to put it back.'
       : gotNoAnswer(err)
         ? 'The store did not confirm the undo. If the card still shows sold, press Undo again.'

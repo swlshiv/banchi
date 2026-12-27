@@ -243,6 +243,8 @@ async function open(
   holdAnswers: AnswerHold = () => null,
   /* `true` is a server fault; an object is the refusal the route answers with. */
   catalogFails: () => boolean | { status: number; code: string; message: string } = () => false,
+  /* What says the screen has drawn. A case with empty queues names what it draws in place of a card. */
+  shows = '.review-card',
 ): Promise<Sent[]> {
   const sent: Sent[] = []
 
@@ -329,7 +331,7 @@ async function open(
   /* Wait for the CARD, not for a photograph: a pooled entry has none by construction and the
      absent panel is the correct render for it. Waiting on `.review-photo` here would make the
      pooled test fail in the helper, several assertions before the thing it is about. */
-  await expect(page.locator('.review-card')).toBeVisible()
+  await expect(page.locator(shows)).toBeVisible()
   return sent
 }
 
@@ -2450,14 +2452,19 @@ async function spendRoute(
 
 const PAST = [runRow({ counts: { cards_in: 100 }, photographed: 100, usage: { cost_usd: 0.3 } })]
 
+/** The paid reading's photo preview, which the composer draws once that pick is made. */
+async function cropPreview(page: Page): Promise<void> {
+  await page.route(/\/pipeline\/crop-preview$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cropPreviewPayload(true, 1200, 0)) }),
+  )
+}
+
 /* The Identify dialog is the large one: it reaches the corner the toast stack stands in, in front of the press that spends. */
 async function openIdentify(page: Page, size: { width: number; height: number }): Promise<Locator> {
   await waiting(page, 12)
   await runsReads(page, PAST, keysOf(12))
   await paidWait(page, keysOf(12))
-  await page.route(/\/pipeline\/crop-preview$/, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cropPreviewPayload(true, 1200, 0)) }),
-  )
+  await cropPreview(page)
   await open(page)
   /* `open` sets its own desk size, so the case's size goes on after it. */
   await setViewport(page, size)
@@ -2722,6 +2729,120 @@ test('the band shows no press while no card waits for a paid look', async ({ pag
   await expect(press(page)).toHaveCount(0)
   /* A count that was answered as none is not a failed read. */
   await expect(page.getByRole('button', { name: /try again/i }), 'an answered store of nothing offers a retry').toHaveCount(0)
+})
+
+/* EMPTY QUEUES ARE NOT THE END OF THE WORK while cards wait for a paid look, or while the count of them was not read. */
+for (const [what, cards, countFails, held] of [
+  ['3 cards wait for a paid look', 3, false, 0],
+  ['the count of the waiting cards was not read', 3, true, 0],
+  ['nothing waits', 0, false, 0],
+  ['every waiting card is held by a read', 3, false, 3],
+  ['a read holds one of the waiting cards', 3, false, 1],
+] as const) {
+  test(`with both queues empty, Review says it is done only when no card waits: ${what}`, async ({ page }) => {
+    await waiting(page, cards)
+    const { asked } = await runsReads(page, [], keysOf(cards), keysOf(held))
+    const sweep = await paidWait(page, keysOf(cards))
+    sweep.heldKeys = keysOf(held)
+    const spends = await spendRoute(page)
+    if (countFails) {
+      await page.route(/\/pipeline\/waiting$/, (route) =>
+        route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store could not be read.' } }) }),
+      )
+    }
+    const drawn = countFails ? '.review-identify-refusal' : cards > 0 && held === 0 ? '.review-band-read' : '.review-done'
+    await open(page, [], [], CATALOG_ROWS, () => null, () => false, drawn)
+
+    const screen = page.locator('main.review')
+    const price = screen.locator('.bn-btn-primary', { hasText: 'Price the Answers' })
+    if (cards === 0) {
+      await expect(screen).toContainText('All caught up.')
+      await expect(screen.locator('.review-progress-text')).toContainText('Nothing is waiting.')
+      await expect(price).toBeVisible()
+      await expect(screen.locator('.review-done').getByRole('button', { name: 'Run Another Box' }), 'no way to read another box when nothing waits').toBeVisible()
+      return
+    }
+    if (!countFails) {
+      await expect(screen.locator('.review-progress-text'), 'the header does not say how many cards wait, and what for').toContainText(/\b3\b.*(paid|to be read|to read)/i)
+      await expect(screen.locator('.review-done'), 'the empty state does not say how many cards wait, and what for').toContainText(/\b3\b.*(paid|to be read|to read)/i)
+    }
+    await expect(screen, 'the screen says the work is done').not.toContainText(/all caught up/i)
+    await expect(screen, 'the screen says that nothing waits').not.toContainText(/nothing is waiting/i)
+    await expect(price, 'pricing is the primary press while cards are not read').toHaveCount(0)
+    expect(spends, 'cards were sent to a paid look with no press').toHaveLength(0)
+    if (held === 0) return
+
+    /* THE START REFUSES A HELD CARD, so no press may offer to read one. */
+    const card = screen.locator('.review-done')
+    const primary = card.locator('.bn-btn-primary')
+    const holds = held === cards ? 'They are' : '1 of them is'
+    await expect(card, 'the card does not say how many waiting cards a read holds').toContainText(`${holds} in a read that has not ended.`)
+    /* ONE PRESS TO THE RUNS SHEET, named as the body names it. */
+    const toRuns = card.getByRole('button', { name: 'Past Runs' })
+    await expect(toRuns, 'the card has no press named Past Runs, the name its body uses').toHaveCount(1)
+    await expect(card.getByRole('button', { name: 'Run Another Box' }), 'the card has a second name for the runs sheet').toHaveCount(0)
+    const sheet = page.locator('.review-runs-sheet')
+    if (held === cards) {
+      await expect(card.getByRole('button', { name: 'Check the Cost to Read' }), 'a read is offered that the start refuses').toHaveCount(0)
+      await expect(primary, 'the press does not lead to the runs').toHaveText(/Past Runs/)
+      await primary.click()
+      await expect(sheet, 'Past Runs opens no runs sheet').toBeVisible()
+      return
+    }
+    await expect(primary).toHaveText(/Check the Cost to Read/)
+    await expect(toRuns, 'Past Runs stands as a second primary press').not.toHaveClass(/bn-btn-primary/)
+    await toRuns.click()
+    await expect(sheet, 'Past Runs opens no runs sheet').toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(sheet).toHaveCount(0)
+    await primary.click()
+    const quoted = () => asked.filter((row) => row.path === '/pipeline/preflight').at(-1)?.body?.keys
+    await expect.poll(quoted, { message: 'the cost check is not over the free cards alone' }).toEqual(keysOf(cards).slice(held))
+    const composer = page.locator('.runs-composer')
+    await composer.locator('.runs-stages li').nth(0).click()
+    await expect(composer, 'the composer does not say which cards it holds').toContainText('2 cards not in a read, in')
+    await expect(composer, 'the free cards are offered as ticked cards').toContainText('Cards not in a read')
+  })
+}
+
+/* A READ STARTS AND ENDS WITH NO PRESS ON THE EMPTY SCREEN, and its count follows both. */
+test('the empty screen’s count follows a read that starts and ends', async ({ page }) => {
+  await page.clock.install()
+  const review: typeof REVIEW = []
+  const held: string[] = []
+  await waiting(page, 3)
+  const reads = await runsReads(page, [], keysOf(3), held)
+  const sweep = await paidWait(page, keysOf(3))
+  await cropPreview(page)
+  const spends = await spendRoute(page, {
+    after: () => {
+      held.push(...keysOf(3))
+      sweep.heldKeys = keysOf(3)
+    },
+  })
+  await open(page, review, [], CATALOG_ROWS, () => null, () => false, '.review-band-read')
+
+  const screen = page.locator('main.review')
+  const card = screen.locator('.review-done')
+  await card.getByRole('button', { name: 'Check the Cost to Read' }).click()
+  const composer = page.locator('.runs-composer')
+  await paidReading(composer)
+  await composer.locator('.runs-composer-foot').getByRole('button', { name: /^Check cost/ }).click()
+  await composer.locator('.run-button-money').click()
+  await expect.poll(() => spends.length).toBe(1)
+  /* Well inside the slow cadence, so only the re-read after the write can bring this. */
+  await expect(card, 'the card does not follow a read that this app started').toContainText('They are in a read that has not ended.', { timeout: 5_000 })
+
+  /* The read ends and leaves one card in doubt. No press says so. */
+  held.length = 0
+  sweep.heldKeys = []
+  sweep.paidKeys = []
+  reads.answer([])
+  review.push(REVIEW[0]!)
+  await waiting(page, 0)
+  await page.clock.runFor(25_000)
+  await expect(page.locator('.review-card'), 'the card that the ended read left in doubt is not drawn').toBeVisible()
+  await expect(screen, 'the screen still counts cards that are read').not.toContainText(/still to be read|all caught up/i)
 })
 
 test('a status read that failed is not drawn as nothing waiting, and Try Again draws the count', async ({ page }) => {

@@ -1460,15 +1460,16 @@ test('a solid red button stays red and readable under the pointer, in every them
   }
 })
 
-test('a button that is off does not light up under the pointer, whatever its kind', async ({ page }) => {
-  const looks = (el: Element) => {
-    const style = getComputedStyle(el)
-    return [style.backgroundColor, style.color, style.boxShadow, style.filter].join(' | ')
-  }
-  /* One button of each kind: a pass over more of them outlasts the case's time limit. */
-  const kinds = await page.locator('[data-specimen^="button-"] .kit-row:first-child .bn-btn:first-child').all()
-  expect(kinds.length, 'the kit page draws no button of each kind').toBeGreaterThanOrEqual(8)
-  for (const off of ['aria-disabled', 'disabled']) {
+/* One case for each way to be off, and one button of each kind: with both ways in one case it took 20 of its 30 seconds,
+ * and a slow runner passed the limit. */
+for (const off of ['aria-disabled', 'disabled']) {
+  test(`a button that is off by ${off} does not light up under the pointer, whatever its kind`, async ({ page }) => {
+    const looks = (el: Element) => {
+      const style = getComputedStyle(el)
+      return [style.backgroundColor, style.color, style.boxShadow, style.filter].join(' | ')
+    }
+    const kinds = await page.locator('[data-specimen^="button-"] .kit-row:first-child .bn-btn:first-child').all()
+    expect(kinds.length, 'the kit page draws no button of each kind').toBeGreaterThanOrEqual(8)
     for (const button of kinds) {
       await button.scrollIntoViewIfNeeded()
       await button.evaluate((el, name) => el.setAttribute(name, 'true'), off)
@@ -1482,5 +1483,5 @@ test('a button that is off does not light up under the pointer, whatever its kin
         .toBe(rest)
       await button.evaluate((el, name) => el.removeAttribute(name), off)
     }
-  }
-})
+  })
+}
