@@ -1915,6 +1915,33 @@ for (const state of ['hover', 'focus'] as const) {
       const s = getComputedStyle(el)
       return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow, s.outlineStyle, s.outlineColor, s.filter, s.textDecorationLine].join(' | ')
     }
+    /* The hold is a rule of its own, after the kit's. A hold written into the kit's selector leaves a check that
+     * drops the pointer state from it, as the cursor spec does, matching the held copies alone. */
+    const holds = await page.evaluate((held) => {
+      let count = 0
+      const alone: string[] = []
+      const walk = (parent: CSSStyleSheet | CSSGroupingRule) => {
+        const rules = Array.from(parent.cssRules)
+        for (const [at, rule] of rules.entries()) {
+          if ('cssRules' in rule) walk(rule as CSSGroupingRule)
+          if (!(rule instanceof CSSStyleRule) || !rule.selectorText.includes(`[data-force-state="${held}"]`)) continue
+          count += 1
+          const own = rules[at - 1]
+          const kept = own instanceof CSSStyleRule && own.selectorText.includes(`:${held}`) && !own.selectorText.includes('[data-force-state') && own.style.cssText === rule.style.cssText
+          if (!kept) alone.push(rule.selectorText)
+        }
+      }
+      for (const sheet of Array.from(document.styleSheets)) {
+        try {
+          walk(sheet)
+        } catch {
+          continue
+        }
+      }
+      return { count, alone }
+    }, state)
+    expect(holds.count, `control: the page holds some ${state} rule`).toBeGreaterThan(2)
+    expect(holds.alone, `held ${state} rules with no rule of the kit's own, as written, before them`).toEqual([])
     const faults: string[] = []
     let answered = 0
     for (const part of POINTED) {
