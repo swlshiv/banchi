@@ -6918,9 +6918,28 @@ test('the pick header draws the catalogue rarity once, before the copy has been 
   /* No `inventoryCards` answer, so the header is `syntheticCard` built from the take alone. */
   await open(page, {
     orders: oneOpenOrder(),
-    walkPlan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ rarity: 'Uncommon' })] })]),
+    /* A second card, so the strip of the order's cards is drawn. */
+    walkPlan: walkPlanOf([
+      walkPlanStop({
+        takes: [
+          walkPlanTake({ rarity: 'Uncommon' }),
+          walkPlanTake({ sku: '9191487', name: 'Sunrise', copies: [walkPlanCopy({ index: 30, slot: 26, card: 26, capture_id: 'cap-c', key: '3/30' })] }),
+        ],
+      }),
+    ]),
   })
   await expect(page.locator(`${CURRENT_PICK} .browse-hero-sub .bn-pill`).filter({ hasText: RARITY_PILL })).toHaveText(['Uncommon'])
+
+  /* Nor does the strip call a card photoless while no record of it is held. Each slot is blank and keeps its card's name. */
+  const strip = page.locator('.orders-strip-card')
+  const stripSaysNothingOfPhotos = async (when: string) => {
+    await expect(strip, `${when}: the strip draws both cards`).toHaveCount(2)
+    await expect.soft(strip.filter({ hasText: 'No photo found' }), `${when}: no strip slot says no photo was found`).toHaveCount(0)
+    await expect.soft(page.locator('.orders-strip').getByRole('img', { name: /no photo/i }), `${when}: no strip slot is labeled as having no photo`).toHaveCount(0)
+    await expect.soft(strip.locator('.bn-thumb[data-pending]'), `${when}: each strip slot is blank`).toHaveCount(2)
+    await expect.soft(strip.nth(0), `${when}: the first slot keeps its card's name`).toHaveAccessibleName(/Volcanion/)
+    await expect.soft(strip.nth(1), `${when}: the second slot keeps its card's name`).toHaveAccessibleName(/Sunrise/)
+  }
 
   /* Until the copy is read nothing is known of its photograph. First the read is held open. */
   let storeRead: 'held' | 'refused' = 'held'
@@ -6931,11 +6950,13 @@ test('the pick header draws the catalogue rarity once, before the copy has been 
   const panel = page.locator(`${CURRENT_PICK} .bn-photo`)
   await expect.soft(panel, 'a card not yet read is said to be being read').toHaveText('This card is being read.')
   await expect.soft(panel.getByRole('link', { name: /re-shoot/i }), 'no re-shoot is offered for a card not yet read').toHaveCount(0)
+  await stripSaysNothingOfPhotos('not yet read')
 
   /* Then the read fails, so the card is no longer being read. */
   storeRead = 'refused'
   await page.reload()
   await expect.soft(panel, 'after a failed read the pane says the card could not be read').toHaveText('This card could not be read.')
+  await stripSaysNothingOfPhotos('after a failed read')
 })
 
 test('the pick header draws the catalogue rarity once, once the copy has been read', async ({ page }) => {
