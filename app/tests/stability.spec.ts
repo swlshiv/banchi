@@ -2395,6 +2395,9 @@ for (const width of [1440, 820]) {
     const above = ['.orders-walk-head', '.orders-walk-list', '.orders-cardcol .browse-hero-head', '.orders-cardcol .card-locations-row']
     const corners = () =>
       page.evaluate((sels) => sels.map((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? [s, Math.round(r.x), Math.round(r.y)] : [s] }), above)
+    /* The press can start below the window: the person scrolls to it first, so the click itself scrolls nothing. */
+    await sale.scrollIntoViewIfNeeded()
+    await afterPaint(page)
     const before = await corners()
     expect(before.filter((one) => one.length !== 3), 'a watched element is not on the screen before the sale').toEqual([])
 

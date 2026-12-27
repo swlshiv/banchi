@@ -2340,7 +2340,7 @@ export function takeBuyersOwed(
     const row = walk.ordersByKey.get(ref.key)?.progress.find((one) => one.sku === take.sku)
     const sold = unread.filter((receipt) => receipt.orderKey === ref.key && receipt.sku === take.sku).length
     buyers.set(name, {
-      owed: before.owed + Math.max(0, ref.owed - (waiting.get(ref.key) ?? 0)),
+      owed: before.owed + Math.max(0, ref.owed),
       picked: before.picked && row !== undefined && row.outstanding <= sold,
     })
   }

@@ -5696,6 +5696,106 @@ test('a card held in two sections says its total once, and each section says how
   expect.soft(totals.length, 'no more than one row says the total').toBeLessThanOrEqual(1)
 })
 
+/* THE CHECK NEEDS PROOF. A buyer owed none reads Picked only where the card was picked for them. */
+const takeCountOf = (page: Page, buyer: Wanting) =>
+  page.locator(`${CURRENT_PICK} .orders-take-names li`).filter({ hasText: buyer.buyer }).locator('.orders-take-n')
+
+/** The orders read with one order's progress rows changed. */
+const progressSays = (payload: OrdersPayload, buyer: Wanting, says: Partial<OrderRow['progress'][number]>): OrdersPayload => ({
+  ...payload,
+  orders: payload.orders.map((one) => (one.number === buyer.number ? { ...one, progress: one.progress.map((row) => ({ ...row, ...says })) } : one)),
+})
+
+/** The walk plan once a buyer asks for none of the card: its takes drop them, ask for `wanted`, and drop a sold copy. */
+const planWithout = (plan: WalkPlan, buyer: Wanting, wanted: number, soldKey?: string): WalkPlan => ({
+  ...plan,
+  stops: plan.stops.map((stop) => ({
+    ...stop,
+    takes: stop.takes.map((take) => ({
+      ...take,
+      wanted,
+      for: take.for.filter((ref) => ref.number !== buyer.number),
+      copies: take.copies.filter((copy) => copy.key !== soldKey),
+    })),
+  })),
+})
+
+test('a buyer whose line was closed with Not Shipping while the walk is up reads Not Needed, never Picked', async ({ page }) => {
+  const cara: Wanting = { buyer: 'Cara Nguyen', number: 'ORD-C1' }
+  const world = wanting([ADA, BEN, cara], 3)
+  let closed = false
+  let sold = false
+  /* The line is closed on another screen. A return reads the plan alone, so the orders read says so only after the next
+     write here. A closed line keeps its outstanding count, as the server answers it. */
+  const without = () => planWithout(world.plan, BEN, 2)
+  const shut = () => progressSays(world.orders, BEN, { closed_at: '2026-08-30T10:00:00+00:00', closed_reason: 'not_shipping' })
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    cards: world.cards,
+    plan: () => (sold ? planWithout(without(), ADA, 1, '3/22') : closed ? without() : world.plan),
+    orders: () => (sold ? progressSays(shut(), ADA, { recorded: 1, outstanding: 0, copies: [CID_A] }) : world.orders),
+    onPull: () => {
+      sold = true
+    },
+  })
+  await startWalking(page)
+  await expect(takeCountOf(page, BEN), 'control: Ben is owed one before the close').toHaveText('×1')
+
+  closed = true
+  await returnRead(page)
+  await expect(pickChip(page), 'control: the plan read after the close has two here').toContainText('2 here')
+  await expect.soft(takeCountOf(page, BEN), 'the take line says Ben needs none').toHaveText('Not Needed', { timeout: 2000 })
+  await page.locator(CURRENT_PICK).getByRole('button', { name: '+1 Buyer' }).click()
+  const listed = page.locator('.orders-take-pop li')
+  await expect(listed.filter({ hasText: ADA.buyer }).locator('.orders-take-n'), 'control: the open list still owes Ada one').toHaveText('×1')
+  await expect.soft(listed.filter({ hasText: BEN.buyer }).locator('.orders-take-n'), 'the open list says Ben needs none').toHaveText('Not Needed', { timeout: 2000 })
+  await expect.soft(page.getByRole('img', { name: 'Picked' }), 'no buyer reads Picked: nothing was picked').toHaveCount(0, { timeout: 2000 })
+  await page.keyboard.press('Escape')
+
+  /* A sale for Ada reads the orders again, with Ben's line closed. */
+  const reread = page.waitForResponse(/\/orders$/)
+  await page.locator(`${CURRENT_PICK} [data-copy-key="3/22"]`).getByRole('button', { name: /^Mark Sold/ }).click()
+  await (await reread).finished()
+  await afterPaint(page)
+  await expect(takeCountOf(page, ADA).and(page.getByRole('img', { name: 'Picked' })), 'control: Ada reads Picked').toBeVisible()
+  await expect.soft(takeCountOf(page, BEN), 'the orders read says the line is closed: Ben still needs none').toHaveText('Not Needed', { timeout: 2000 })
+})
+
+test('a buyer reads Picked once their copy is sold, while the sale is still out and after it lands', async ({ page }) => {
+  const world = wanting([ADA, BEN], 2)
+  let sold = false
+  let land = () => {}
+  const out = new Promise<void>((resolve) => {
+    land = resolve
+  })
+  await setViewport(page, { width: 1440, height: 900 })
+  await open(page, {
+    cards: world.cards,
+    plan: () => (sold ? planWithout(world.plan, ADA, 1, '3/22') : world.plan),
+    orders: () => (sold ? progressSays(world.orders, ADA, { recorded: 1, outstanding: 0, copies: [CID_A] }) : world.orders),
+    onPull: () => {
+      sold = true
+    },
+    holdPull: () => out,
+  })
+  await startWalking(page)
+  await expect(takeCountOf(page, ADA), 'control: Ada is owed one before the sale').toHaveText('×1')
+
+  const copy = page.locator(`${CURRENT_PICK} [data-copy-key="3/22"]`)
+  await copy.getByRole('button', { name: /^Mark Sold/ }).click()
+  const check = takeCountOf(page, ADA).and(page.getByRole('img', { name: 'Picked' }))
+  await expect.soft(check, 'the sale is still out: Ada reads Picked').toBeVisible({ timeout: 2000 })
+  await expect.soft(takeCountOf(page, BEN), 'control: Ben is still owed one').toHaveText('×1', { timeout: 2000 })
+
+  const reread = page.waitForResponse(/\/orders$/)
+  land()
+  await (await reread).finished()
+  await expect(copy.getByRole('button', { name: /^Undo/ }), 'control: the sale has landed').toBeEnabled()
+  await afterPaint(page)
+  await expect(check, 'the orders read lists the copy: Ada still reads Picked').toBeVisible()
+  await expect(takeCountOf(page, BEN), 'control: Ben is still owed one after it lands').toHaveText('×1')
+})
+
 /** Every fact on the pane's facts line that is drawn cut: its words do not fit it, or an ancestor clips it. */
 const slivers = (page: Page) =>
   page.locator(`${CURRENT_PICK} .browse-hero-sub`).evaluate((line) =>
