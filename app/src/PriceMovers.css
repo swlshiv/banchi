@@ -39,9 +39,16 @@
 /* ONE CLAMPED LINE FROM FIRST PAINT: a long refusal sentence never grows the panel. */
 .pricemovers-read-text { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* BELOW THE WIDE DESK one line cuts the price read's two counts, and the iPad has no hover to read them by, so
-   that line has two, held for every state: nothing under it moves when the read answers. */
+   that line has two, held for every state: nothing under it moves when the read answers. THE PANEL GETS NO
+   TALLER FOR IT, or the first row drops out of view under the send bar: the summary gives up the room around
+   its one line, and the press that opens the list stands beside both lines. */
 @media (max-width: 1199px) {
-  .pricemovers-head + .pricemovers-read { min-height: 2.5rem; line-height: 1.25rem; }
+  .pricemovers { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 0; }
+  .pricemovers > * { grid-column: 1 / -1; }
+  .pricemovers-head { display: contents; }
+  .pricemovers-says { grid-column: 1; grid-row: 1; line-height: 1.25rem; }
+  .pricemovers-head > .bn-btn { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin-left: var(--bn-3); }
+  .pricemovers-head + .pricemovers-read { grid-column: 1; grid-row: 2; min-height: 2.5rem; line-height: 1.25rem; }
   .pricemovers-head + .pricemovers-read .pricemovers-read-text {
     display: -webkit-box;
     -webkit-box-orient: vertical;

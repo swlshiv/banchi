@@ -5405,7 +5405,7 @@ export type PriceMoversPayload = {
   threshold: string
   listed: number
   unmeasured: number
-  /** Listed SKUs with an earlier price and no price today. Absent on an older server and on a published page. */
+  /** Listed SKUs with an earlier price and no current price. Absent on an older server and on a published page. */
   unpriced?: number
   movers: PriceMover[]
   refresh: PriceRefreshNote | null
