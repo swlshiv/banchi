@@ -53,7 +53,7 @@ import difflib
 import re
 import unicodedata
 from functools import lru_cache
-from typing import Dict, Iterable, List, Optional, Sequence, TypedDict, Union
+from typing import Dict, Iterable, List, Optional, Sequence, Set, TypedDict, Union
 
 Number = Union[str, int, float, None]
 
@@ -244,6 +244,27 @@ def _prepare(fields: MatchFields) -> _Prepared:
     return {"folded": folded, "compact": compact, "words": words, "numbers": numbers, "skus": skus}
 
 
+def _number_forms(raw: str) -> Set[str]:
+    """Every number-shaped canonical form one token (a leading `#` allowed) may stand for.
+
+    The one home of this rule: `_number_match` compares these forms, and the candidate step in
+    `server/capture_server.py` `_number_candidate_forms` offers cards by the same ones.
+    """
+    bare = raw[1:] if raw.startswith("#") else raw
+    if not _has_digit(bare):
+        return set()
+    # A HYPHEN SPLITS THE NUMBER, IT NEVER JOINS IT (D271). A hyphen between two digits
+    # stands for `/`, so `002-64` is never also read whole, as `264`. A token with a letter
+    # is read whole too: the hyphen of a set code such as `OP01-001` is part of the card's
+    # own code, which canonicalizes to `op1001`. Same rule as
+    # `app/src/kit/match.ts:numberMatch`.
+    hyphen_form = _hyphen_to_slash(bare)
+    forms = {canonical_number(hyphen_form)}
+    if hyphen_form == bare or _has_letter(bare):
+        forms.add(canonical_number(bare))
+    return {form for form in forms if _is_number_shape(form)}
+
+
 def _number_match(raw: str, numbers: Sequence[_NumberParts]) -> bool:
     """Rule 4, for one raw token (a leading `#` or `/` allowed)."""
     if not numbers:
@@ -253,28 +274,7 @@ def _number_match(raw: str, numbers: Sequence[_NumberParts]) -> bool:
         if not _has_digit(second) or "/" in second:
             return False
         return any(n["second"] == second for n in numbers)
-    bare = raw[1:] if raw.startswith("#") else raw
-    if not _has_digit(bare):
-        return False
-    # THE HYPHEN SPLITS THE NUMBER, IT NEVER JOINS IT (the owner's ruling, 2026-09-25,
-    # round-11 gaps review, quoted verbatim in D271: "No, a hyphen splits"). `_hyphen_
-    # to_slash` folds a hyphen BETWEEN TWO DIGITS into the composed `/` it stands for.
-    # When it changes `bare` at all, that hyphen was doing exactly that job, and `bare`
-    # itself must NEVER also be read as one plain joined number — `canonical_number`
-    # does not split on `-`, so `002-64` canonicalized whole was `264`, joining two
-    # digit runs a hyphen deliberately kept apart. Only when there is NO such hyphen
-    # (`hyphen_form == bare`) does the plain form apply at all, OR when the token carries a
-    # letter (the PR 3 integration): a set code such as `OP01-001` prints its hyphen as part
-    # of the card's own identifier, which canonicalizes whole (`op1001`), so the typed code
-    # must still find its card. `002-64`, all digits, still never joins. Same rule as
-    # `app/src/kit/match.ts:numberMatch`.
-    hyphen_form = _hyphen_to_slash(bare)
-    forms = {canonical_number(hyphen_form)}
-    if hyphen_form == bare or any(ch.isalpha() for ch in bare):
-        forms.add(canonical_number(bare))
-    for form in forms:
-        if not _is_number_shape(form):
-            continue
+    for form in _number_forms(raw):
         whole = "/" in form
         if any(n["whole"] == form or (not whole and n["first"] == form) for n in numbers):
             return True
