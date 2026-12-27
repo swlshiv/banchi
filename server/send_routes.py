@@ -4124,8 +4124,8 @@ def stood_postings(sku: str, rows: Sequence[dict]) -> List[dict]:
     for row in reversed(rows):
         if stood(row, until):
             kept.append(row)
-            if row["source"] != postings.TAKE_OFF:
-                until = int(row["at"])
+        if row["source"] != postings.TAKE_OFF:
+            until = int(row["at"])
     return kept[::-1]
 
 
