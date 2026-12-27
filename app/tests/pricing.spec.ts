@@ -13785,6 +13785,8 @@ test('a take-off press the sign-in stopped is said again, with its press, after 
   await expect.poll(saves, { message: 'control: the sign-in was saved' }).toBe(1)
   await expect.poll(() => owedReadsSincePress(sent), { message: 'control: the save reads the owed list again' }).toBeGreaterThan(before)
   await expect(why, 'control: while the save stands the refusal is not said').toHaveCount(0)
+  /* The sign-in press stands outside the floating list, so pressing it closed the list. */
+  await line.getByRole('button', { name: /^Show 2 Cards$/ }).click()
   await expect(takeOff, 'after the save both rows offer Take It Off').toHaveCount(2)
   await expect(waiting, 'and no row says that it waits').toHaveCount(0)
 
