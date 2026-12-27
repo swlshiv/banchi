@@ -146,12 +146,13 @@ PNGs.
 The `#/orders` walk draws the same band, photograph and copy rows through the same shared
 components. It draws no card details section.
 
-- **The panel is the current pick.** It is the head (name, meta line, `Pick N of M`, `For
-  <buyer>`), the band (On Hand, Live, Market), the photograph and the copy rows. `Orders.OrderPickPane`
-  passes `CardPane` a `detail` that holds the pick's on-hand copies, the walk's chosen copy first.
+- **The panel is the current pick.** It is the head (name, meta lines), the band (On Hand, Live,
+  Market), the line that says `Pick N` and then the buyers, the photograph and the copy rows.
+  `Orders.OrderPickPane` passes `CardPane` that line as `queued`, and a `detail` that holds the pick's
+  on-hand copies, the walk's chosen copy first.
   Each row carries its address, neighbors, ruler and Mark sold (`OrdersWalkPane.RowAction`). The
-  walk column beside it holds one line per pick: where it is, its name, `Pick N of M` and, with more
-  than one buyer, for whom. On a phone the same pane opens in a sheet.
+  walk column beside it holds one line per pick: where it is, its name, `Pick N` or `M here` and, with
+  more than one buyer, for whom. On a phone the same pane opens in a sheet.
 - **Keys, while a walk is open.** `1` to `9` mark the 1st to 9th copy of the current pick sold, in
   the order the pane draws them, through the same press as the button (same receipt, toast
   and Undo). `←` and `→` page to the previous and next pick; the panel switches at once and the
