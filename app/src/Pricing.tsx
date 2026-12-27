@@ -173,6 +173,7 @@ import {
   sendBegan,
   settleTyped,
   spendTyped,
+  tickTyped,
   typePrice,
   typedNow,
   useTypedPrices,
@@ -1830,6 +1831,7 @@ export function Pricing() {
       if (price === null || price === undefined || group === undefined || group === 'at_rule') return
       const asking = moneyField(one?.asking)
       setListedTicks((held) => ({ ...held, [sku]: { on, price, asking, group, load: loadKey } }))
+      if (on) tickTyped(sku)
       setListedDropped((held) => {
         if (!held.has(sku)) return held
         const next = new Set(held)
@@ -2251,6 +2253,24 @@ export function Pricing() {
     [listed, liveBySku, listedTicks, loadKey],
   )
 
+  /** Whether a tick stands over this card's typed price, so the suggestion goes in its place: the one pressed here,
+   *  else one pressed over it before a move or a reload, which the server kept. */
+  const tickOverTyped = useCallback(
+    (sku: string): boolean =>
+      pressedTick(sku) ?? (typedMarks[sku]?.ticked === true && !listedDropped.has(sku) && listed.get(sku)?.ticked === true),
+    [pressedTick, typedMarks, listedDropped, listed],
+  )
+
+  /* A CARD A RUN HOLDS IS TYPED ONLY WHILE THE STORE HOLDS THE TYPED FIGURE. One saved over it since, by another tab or
+     device, is a saved price here: it is drawn as one and it is not sent. */
+  const storeHasTyped = useCallback(
+    (sku: string, stored: unknown): stored is string => {
+      const here = listedTyped[sku]
+      return here !== undefined && typeof stored === 'string' && centsOf(stored) === centsOf(here)
+    },
+    [listedTyped],
+  )
+
   const answerFor = useCallback(
     /* `standing.ts:corpusAnswer`'s rule: an answer on the `price` channel is read on every
      * row, a hold or a typed price (the owner's ruling). A no-market row reads the `unknown`
@@ -2267,12 +2287,11 @@ export function Pricing() {
         /* A RUN HOLDS THIS CARD, SO THE STORE IS THE ONE HOME OF ITS PRICE, and `listedTyped` says only what was put
            there this visit. So a clear or a restore is followed, and a price another tab saved over it is not sent as
            typed here (D273). A tick pressed since takes the suggestion instead. */
-        const here = listedTyped[sku.sku]
-        return here !== undefined && pressedTick(sku.sku) !== true && typeof stored === 'string' && centsOf(stored) === centsOf(here) ? stored : undefined
+        return !tickOverTyped(sku.sku) && storeHasTyped(sku.sku, stored) ? stored : undefined
       }
       return targetOf(sku.bucket) === 'overrides' ? answers[sku.sku] : (answers[sku.sku] ?? unpriced[sku.sku])
     },
-    [answers, unpriced, isListed, listedTyped, backed, pressedTick],
+    [answers, unpriced, isListed, listedTyped, backed, tickOverTyped, storeHasTyped],
   )
 
   /* A SAVED PRICE THE LIST WOULD HIDE: on a listed card a run holds, neither TCGplayer's price nor the suggestion. */
@@ -2310,9 +2329,9 @@ export function Pricing() {
         if (!backed.has(sku)) return stopped.price
         if (typeof stored === 'string' && !isWithheld(stored) && centsOf(stored) === centsOf(stopped.price)) return stored
       }
-      return listedTyped[sku] === undefined && listWouldHide(sku, stored) ? stored : null
+      return !storeHasTyped(sku, stored) && listWouldHide(sku, stored) ? stored : null
     },
-    [answers, unpriced, listedTyped, movedTyped, listed, backed, listWouldHide],
+    [answers, unpriced, storeHasTyped, movedTyped, listed, backed, listWouldHide],
   )
   /** Whether a send took the saved price and TCGplayer has not shown it yet: the export still asks the old price.
    *  The server says so off the send's receipt (`sent_price`), after a reload and on another device. Until that read
@@ -2351,7 +2370,7 @@ export function Pricing() {
       const pressed = pressedTick(sku)
       if (pressed !== null) return pressed
       /* NO TICK FROM BEFORE goes in place of a price typed over it, however TCGplayer's price moved since. */
-      if (listed.has(sku) && movedTyped[sku] !== undefined) return false
+      if (listed.has(sku) && movedTyped[sku] !== undefined) return tickOverTyped(sku)
       const start =
         one !== undefined &&
         one.group === 'suggested' &&
@@ -2361,7 +2380,7 @@ export function Pricing() {
       if (listedDropped.has(sku)) return start
       return one?.ticked ?? start
     },
-    [listed, liveBySku, movedTyped, runNeedsYou, pressedTick, listedDropped, startsSaved, groupAtLoad],
+    [listed, liveBySku, movedTyped, runNeedsYou, pressedTick, tickOverTyped, listedDropped, startsSaved, groupAtLoad],
   )
   /* DRAWN, NEVER SENT (D273): the saved price fills the field until a price is typed over it or the suggestion is
      ticked. `answerFor` stays what the press carries. */

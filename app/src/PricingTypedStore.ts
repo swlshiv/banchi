@@ -21,6 +21,8 @@ export type TypedPrice = {
   readonly loose: boolean
   /** A later live price that the person has answered for: they agreed to send over it, or their own send put it there. */
   readonly agreed?: string
+  /** A tick was pressed over this price, so the suggestion goes in its place for as long as that tick stands. */
+  readonly ticked?: boolean
   /** Typed while no loaded batch held the card, so the store was not given it yet. `over` is the price the store held
    *  then. */
   readonly owed?: { readonly over: string | null }
@@ -140,6 +142,13 @@ export function putTyped(sku: string, before: TypedPrice | undefined): void {
 
 export function dropTyped(skus: readonly string[]): void {
   if (skus.some((sku) => held.typed[sku] !== undefined)) putPrices(without(held.typed, skus))
+}
+
+/** A tick pressed over a typed price stays with it over a move and a reload. The server says whether the tick still
+ *  stands, so an untick needs no word here. */
+export function tickTyped(sku: string): void {
+  const one = held.typed[sku]
+  if (one !== undefined && one.ticked !== true) putPrices({ ...held.typed, [sku]: { ...one, ticked: true } })
 }
 
 /** The person was shown the live price and pressed to send their own over it. */
