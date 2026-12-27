@@ -13997,10 +13997,116 @@ test('ux-wave1: the Inventory search query is in the hash and survives a reload'
   await open(page)
   const search = page.getByRole('searchbox').first()
   await expect(search, 'the Inventory search is drawn').toBeVisible()
+  const typed = page.waitForResponse(/\/search\?/)
   await search.fill('Thievul')
   await expect.poll(() => page.evaluate(() => location.hash), { message: 'the query reaches the hash' }).toContain('Thievul')
+  await typed
+  /* After the reload the search answers before the boxes, as on a large store. */
+  await boxesAfterSearch(page)
   await page.reload()
   await expect(page.getByRole('searchbox').first(), 'the query is restored after a reload').toHaveValue('Thievul')
+  await expect(page.locator('.browse-sectfold').first(), 'the box that holds the match is not drawn after a reload').toBeVisible()
+  await expect(page.getByText(/^Nothing matches/), 'a search that matches was said to match nothing').toHaveCount(0)
+})
+
+/* Holds each boxes read until a search has answered and the page has drawn from it, so the order of the two reads is
+ * fixed: the order in which a search with no match leaves no box from the first. Install it just before a load whose
+ * address has a `q`. */
+async function boxesAfterSearch(page: Page) {
+  let searched = gate()
+  page.on('response', async (response) => {
+    if (!/\/search\?/.test(response.url())) return
+    const asked = searched
+    try {
+      await response.finished()
+      await afterPaint(page)
+    } catch {
+      return /* a reload took the page that asked */
+    }
+    asked.release()
+  })
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
+    await searched.promise
+    await route.fallback()
+  })
+  return {
+    again: () => {
+      searched = gate()
+    },
+  }
+}
+
+/* What a search that matches nothing draws, however the text got there. */
+async function expectNothingMatches(page: Page, how: string) {
+  await expect(page.getByText(/^Nothing matches/), `${how}: the page does not say that nothing matches`).toHaveCount(1)
+  await expect(page.getByRole('searchbox').first(), `${how}: the search box does not hold the text`).toHaveValue('zzzzqq')
+  await expect(page.locator('.browse-filterbar'), `${how}: the filter bar is not drawn`).toBeVisible()
+  await expect(page.locator('.browse-body-loading'), `${how}: the loading shapes are still there`).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Clear the search' }), `${how}: no press clears the search`).toHaveCount(1)
+  await expect(page.getByText(/No boxes yet|No cards captured yet/), `${how}: the store was called empty`).toHaveCount(0)
+}
+
+for (const width of [1440, 820]) {
+  test(`a search in the address that matches nothing draws the page, and clearing it opens a box, at ${width}`, async ({ page }) => {
+    await setViewport(page, { width, height: 900 })
+    let searched!: Awaited<ReturnType<typeof boxesAfterSearch>>
+    await open(page, TWO_BOXES, ACROSS, () => PRICING, SALE, {
+      route: `${VIEW_ROUTE}?q=zzzzqq`,
+      settle: VIEW,
+      beforeGoto: async () => {
+        searched = await boxesAfterSearch(page)
+      },
+    })
+    await expectNothingMatches(page, 'opened by its address')
+
+    await page.getByRole('button', { name: 'Clear the search' }).click()
+    await expect(page.locator('.browse-sectfold').first(), 'clearing the search opens no box').toBeVisible()
+    const opened = await page.locator('.browse-map .boxops-identity').innerText()
+
+    await page.getByRole('searchbox').first().fill('zzzzqq')
+    await expectNothingMatches(page, 'typed by hand')
+
+    await expect.poll(() => page.evaluate(() => location.hash), { message: 'the query reaches the hash' }).toContain('zzzzqq')
+    searched.again()
+    await page.reload()
+    await expectNothingMatches(page, 'reloaded')
+
+    await page.goto(VIEW_ROUTE)
+    await page.reload()
+    await expect(page.locator('.browse-map .boxops-identity'), 'clearing opened another box than a visit with no search').toHaveText(opened, { useInnerText: true })
+  })
+}
+
+/* The same empty list of boxes, reached with no search: a filter no box holds, and a box in the address that is gone. */
+for (const [what, query] of [
+  ['a filter that no box holds', 'game=pokemon&set=Unleashed'],
+  ['a box that is gone', 'box=99'],
+] as const) {
+  test(`an address with ${what} draws the page, not its loading shapes`, async ({ page }) => {
+    await open(page, facetBoxes(), STORE, () => PRICING, SALE, { route: `${VIEW_ROUTE}?${query}`, settle: VIEW })
+
+    await expect(page.getByRole('searchbox').first(), 'the search box is not drawn').toBeVisible()
+    await expect(page.locator('.browse-body-loading'), 'the loading shapes are still there').toHaveCount(0)
+    await expect(page.getByText(/No boxes yet|No cards captured yet/), 'the store was called empty').toHaveCount(0)
+    if (query.startsWith('game=')) {
+      await page.locator('.browse-filterbar').getByRole('button', { name: /^Clear/ }).first().click()
+      await expect(page.locator('.browse-map .boxops-identity'), 'clearing the filter opens no box').toBeVisible()
+    }
+  })
+}
+
+test('a search in the address while the boxes are unread keeps the unread notice', async ({ page }) => {
+  await page.route(/\/search\?/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ query: 'zzzzqq', groups: [] }) }),
+  )
+  await openBare(
+    page,
+    (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) }),
+    { route: `${VIEW_ROUTE}?q=zzzzqq`, view: VIEW },
+  )
+
+  await expect(page.getByText('Could not read your boxes'), 'the unread notice is gone').toBeVisible()
+  await expect(page.getByText(/^Nothing matches|No boxes yet/), 'unread boxes were called empty or without a match').toHaveCount(0)
 })
 
 /* `TWO_BOXES` with `count` sections in the box a card is moved to, so the Move dialog lists that many rows. */
