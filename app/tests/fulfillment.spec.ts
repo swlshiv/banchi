@@ -7152,6 +7152,59 @@ test('a card in hand opens on its own page though he scrolled before the orders 
   await doneWith(tab)
 })
 
+/* The other side of the same jump: a card he opens or a search he types before the orders are read stays on screen,
+ * and nothing there sells the card in hand. */
+const CHOSEN: readonly {
+  readonly what: string
+  readonly choose: (tab: Page) => Promise<void>
+  readonly stays: (tab: Page) => Promise<void>
+}[] = [
+  {
+    what: 'a card he opened',
+    choose: (tab) => openCard(tab, 'Charizard ex'),
+    stays: async (tab) => {
+      // The order line of the card he opened: the orders are read and drawn.
+      await expect(view(tab), 'the card he opened was swapped, or its order was never read').toContainText(ORDER_NUMBER)
+      await expect(view(tab).getByRole('heading', { name: 'Charizard ex' }), 'the card he opened was swapped').toBeVisible()
+    },
+  },
+  {
+    what: 'a search he typed',
+    choose: async (tab) => {
+      await searchBox(tab).fill('Pidgeot')
+      await expect(view(tab).locator('.card-locations-copy').first()).toContainText('Box 3, Section 2')
+    },
+    stays: async (tab) => {
+      await expect(searchBox(tab), 'his search was swapped for a card page').toHaveValue('Pidgeot')
+      await expect(view(tab).locator('.card-locations-copy').first()).toContainText('Box 3, Section 2')
+    },
+  },
+]
+
+for (const { what, choose, stays } of CHOSEN) {
+  test(`the card in hand does not take the place of ${what} before the orders were read`, async ({ page }) => {
+    const wire: Wire[] = []
+    const mood = twoOrders({ [FIRST_ORDER]: 1 })
+    const first = await newTab(page)
+    const states = await openList(first, wire, mood)
+    await copyCard(first, PAIR_FIRST).getByRole('button', { name: 'Pull' }).click()
+    await expect(copyCard(first, PAIR_FIRST)).toContainText('Pulled.')
+    const held = gate()
+    Object.assign(mood, OWING, { ordersHeld: held.promise })
+
+    const tab = await returnTo(first, 'the tab was closed', wire, mood, states)
+    await choose(tab)
+    const planned = tab.waitForResponse(/\/orders\/walk-plan$/)
+    held.release()
+    await planned
+    await settleLayout(tab)
+    await stays(tab)
+    await expect(view(tab).getByRole('button', { name: 'Mark it sold' }), 'a sale of the card in hand is offered').toHaveCount(0)
+    expect(wire, 'coming back sent a write').toHaveLength(0)
+    await doneWith(tab)
+  })
+}
+
 /* The order is read after the Pull: the card in hand learns it then, so its end is said too. */
 test('a card pulled before the orders were read, then canceled, says so and goes back', async ({ page }) => {
   const wire: Wire[] = []
