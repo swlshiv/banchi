@@ -661,8 +661,7 @@ def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["
 
     try:
         return selection_mod.resolve(
-            selection, files.home(), read_inventory=read_inventory, run_keys=_run_keys,
-            run_photos=lambda name: run_files.open_run(_open_run(name)).photograph_digests(),
+            selection, files.home(), read_inventory=read_inventory, run_keys=_run_keys, run_photos=_run_photos,
         )
     except OSError as failure:
         folder = failure.filename
@@ -675,6 +674,11 @@ def _resolved(selection: selection_mod.Selection, snapshot=None) -> Tuple[List["
         raise PipelineRefusal(
             HTTPStatus.NOT_FOUND if exc.empty else HTTPStatus.BAD_REQUEST, exc.code, str(exc)
         ) from None
+
+
+def _run_photos(name: str) -> Optional[set]:
+    """The digests of the photographs of `--run <name>`, as `selection_mod.resolve` reads them."""
+    return run_files.open_run(_open_run(name)).photograph_digests()
 
 
 def _run_keys(name: str) -> List[str]:
@@ -2178,7 +2182,9 @@ def _preflight(send: Send) -> dict:
     captures, scanned = _resolved(send.selection, snapshot)
     if not captures:
         try:
-            selection_mod.refuse_empty(send.selection, scanned, files.home(), snapshot.inventory)
+            selection_mod.refuse_empty(
+                send.selection, scanned, files.home(), snapshot.inventory, run_keys=_run_keys, run_photos=_run_photos
+            )
         except selection_mod.SelectionError as exc:
             raise PipelineRefusal(HTTPStatus.NOT_FOUND, exc.code, str(exc)) from None
     return {
@@ -2459,7 +2465,7 @@ def do_pipeline_crop_preview(payload: dict) -> dict:
     total = len(captures)
     if total == 0:
         inventory = _naming_inventory(selection)
-        said = selection_mod.state_empty(selection, inventory) or (
+        said = selection_mod.state_empty(selection, inventory, run_keys=_run_keys, run_photos=_run_photos) or (
             f"{selection.sentence(inventory)} names no photograph carrying a position"
         )
         raise PipelineRefusal(HTTPStatus.NOT_FOUND, "selection_is_empty", f"Nothing to preview: {said}.")
@@ -2765,7 +2771,10 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
     captures, scanned = _resolved(send.selection)
     if not captures:
         try:
-            selection_mod.refuse_empty(send.selection, scanned, files.home(), _naming_inventory(send.selection))
+            selection_mod.refuse_empty(
+                send.selection, scanned, files.home(), _naming_inventory(send.selection),
+                run_keys=_run_keys, run_photos=_run_photos,
+            )
         except selection_mod.SelectionError as exc:
             raise PipelineRefusal(HTTPStatus.NOT_FOUND, exc.code, str(exc)) from None
     # THE CARD-LEVEL REFUSAL, BEFORE THE CHILD STARTS (D174). IT IS NOT THE BINDING GUARD AND

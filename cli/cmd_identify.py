@@ -1709,6 +1709,12 @@ def _run(args, say) -> int:
             selection = selection_mod.Selection(keys=tuple(prior["submitted"]))
             roots = selection.roots(store_files.home())
 
+    def run_keys(name: str) -> List[str]:
+        return _run_keys_of(name, say)
+
+    def run_photos(name: str) -> Optional[set]:
+        return runs.open_run(name).photograph_digests()
+
     # ONE SNAPSHOT FOR THE FILTER, and a second after the hash pass for the cache, deliberately:
     # the cache consult must see the store as it is when the send list is decided.
     strays: list = []
@@ -1720,8 +1726,8 @@ def _run(args, say) -> int:
             read_inventory=lambda: store.read().inventory,
             assume_box=getattr(args, "assume_box", None),
             variant_default=getattr(args, "variant", None),
-            run_keys=lambda name: _run_keys_of(name, say),
-            run_photos=lambda name: runs.open_run(name).photograph_digests(),
+            run_keys=run_keys,
+            run_photos=run_photos,
             left_out=strays,
         )
     except FileNotFoundError as exc:
@@ -1746,7 +1752,9 @@ def _run(args, say) -> int:
     if not captures and not collect:  # a collect whose cards are all gone still takes its answers
         try:
             names = selection_mod.stored_inventory(lambda: store.read().inventory)
-            selection_mod.refuse_empty(selection, scanned, store_files.home(), names)
+            selection_mod.refuse_empty(
+                selection, scanned, store_files.home(), names, run_keys=run_keys, run_photos=run_photos
+            )
         except selection_mod.SelectionError as exc:
             say(f"{exc}")
         return 1

@@ -1076,6 +1076,12 @@ def resolve(
     return [_at_its_record(capture, places) for capture in kept], scanned
 
 
+def _photographs_of(box: Any, index: Any, cid: Any, home: Path) -> List[Path]:
+    """The photographs on disk of the card at `box`/`index` named `cid`, at either address."""
+    addresses = [photos.path(cid, home)] if photos.is_photo_cid(cid) else []
+    return [path for path in (*addresses, photos.legacy_path(box, index, home)) if path.is_file()]
+
+
 def _keyed(
     selection, home, roots, chosen, read_inventory, assume_box, variant_default, run_keys=None,
     positions_ok=True, places=None,
@@ -1108,9 +1114,7 @@ def _keyed(
         # does not once `photos_relocated` is set. A chosen card with no photograph is absent from
         # the scan too. `narrow` judges each by its card's record.
         for box, index, cid, *_ in chosen:
-            for candidate in (photos.path(cid, home) if photos.is_photo_cid(cid) else None, photos.legacy_path(box, index, home)):
-                if candidate is not None and candidate.is_file():
-                    photographs.append(candidate)
+            photographs += _photographs_of(box, index, cid, home)
     else:
         inventory = read_inventory()
         for key in named_keys:
@@ -1234,11 +1238,18 @@ def scope_block(
     }
 
 
-def state_empty(selection: Selection, inventory) -> Optional[str]:
+def state_empty(
+    selection: Selection,
+    inventory,
+    *,
+    run_keys: Optional[Callable[[str], Sequence[str]]] = None,
+    run_photos: Optional[Callable[[str], Optional[set]]] = None,
+) -> Optional[str]:
     """What an empty `state` selection says, or None where it names no state.
 
     `_STATE_WORDS` before "names no photograph" says that such cards exist and lack photos, which is
-    false where the store holds none. The store is asked which of the two it is.
+    false where the store holds none. So a missing photograph is claimed only where a card that
+    every term names has none. `run_keys` and `run_photos` are `resolve`'s, for a `run` term.
     """
     if selection.state is None:
         return None
@@ -1247,18 +1258,44 @@ def state_empty(selection: Selection, inventory) -> Optional[str]:
     if rest.named:
         where = f" {rest.sentence(inventory)}" if selection.paths else f" in {rest.sentence(inventory)}"
     since = f" photographed since {selection.since}" if selection.since else ""
-    held = []
+    missing: List[Any] = []
     if inventory is not None:
-        held = _chosen(selection, inventory, boxes=_boxes_of(selection, inventory), game=selection.game)
-    if selection.keys:
-        held = [row for row in held if f"{row[0]}/{row[1]}" in selection.keys]
+        from identify import sidecar  # lazy: `identify` imports `pipeline`
+
+        home = files.home()
+        chosen = _chosen(selection, inventory, "cid", "game", boxes=_boxes_of(selection, inventory))
+        if selection.paths:
+            # A path leaves out photographs that are there, so only a card with none is missing one.
+            chosen = [row for row in chosen if not _photographs_of(*row[:3], home)]
+        # `narrow` judges every term over each card as if its photograph were there, so a card that a
+        # section, a run or a key list leaves out is not one whose photograph is missing.
+        cards = [
+            sidecar.Capture(
+                photo=photos.path(cid, home) if photos.is_photo_cid(cid) else photos.legacy_path(box, index, home),
+                box=box,
+                index=index,
+                game=str(game or games.DEFAULT_GAME).strip().lower(),
+            )
+            for box, index, cid, game in chosen
+        ]
+        missing = narrow(
+            selection, cards, inventory=inventory, run_keys=run_keys, run_photos=run_photos, chosen=chosen
+        )
     state = _STATE_NONE[selection.state]
-    if not held:
+    if not missing:
         return f"no card{since}{where} {state}"
     return f"no photo was found for a card{since}{where} that {state}"
 
 
-def refuse_empty(selection: Selection, scanned: int, home: Optional[Path] = None, inventory=None) -> None:
+def refuse_empty(
+    selection: Selection,
+    scanned: int,
+    home: Optional[Path] = None,
+    inventory=None,
+    *,
+    run_keys: Optional[Callable[[str], Sequence[str]]] = None,
+    run_photos: Optional[Callable[[str], Optional[set]]] = None,
+) -> None:
     """The one refusal a well-formed selection can earn: it names no card.
 
     IT NAMES THE TERMS AND HOW MANY PHOTOGRAPHS WERE READ, because those separate the three things
@@ -1279,7 +1316,7 @@ def refuse_empty(selection: Selection, scanned: int, home: Optional[Path] = None
         and not (content_root.is_dir() and next(content_root.iterdir(), None) is not None)
         else ""
     )
-    said = state_empty(selection, inventory) or (
+    said = state_empty(selection, inventory, run_keys=run_keys, run_photos=run_photos) or (
         f"{selection.sentence(inventory)} names no photograph, out of {scanned} scanned"
     )
     raise SelectionError("selection_is_empty", f"Nothing to identify: {said}.{why}", empty=True)
