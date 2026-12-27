@@ -86,6 +86,7 @@ from typing import Any, Callable, Dict, Iterator, List, NamedTuple, NoReturn, Op
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cli import cmd_emit, cmd_prices, cmd_reprice, resolve, runs  # noqa: E402
+from identify import sweep  # noqa: E402
 from pipeline import corpus, decisions, games, merge, reprice, sendguard, suggest, tcgcsv, worklist  # noqa: E402
 from server import pipeline_routes  # noqa: E402
 from server import tcg_session  # noqa: E402
@@ -94,7 +95,7 @@ from server import tcg_import  # noqa: E402
 from server.pipeline_routes import PipelineRefusal, json_line as _json_line  # noqa: E402
 from store import Store, files, master, postings, sendclaims  # noqa: E402
 from store import clock as store_clock  # noqa: E402
-from store.submissions import proc_start, process_alive  # noqa: E402
+from store.submissions import proc_start  # noqa: E402
 
 #: Where every send's receipt lives. Named once, in `cli/cmd_reprice.py`, because the lag guard
 #: there reads it too and a second spelling would be a second directory.
@@ -226,7 +227,7 @@ def _holder_alive(holder: Optional[dict]) -> bool:
     pid = holder.get("pid")
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
-    if not process_alive(pid):
+    if not sweep.pid_alive(pid):
         return False
     recorded = holder.get("proc_start")
     if not recorded:
@@ -4899,11 +4900,6 @@ def _has_session() -> bool:
     return True
 
 
-def _backing_on_hand(inventory, sku: str, down: set) -> int:
-    """The SKU's copies on hand that can back a listing, which a stood-down card cannot (D37)."""
-    return sum(card.key not in down for card in inventory.copies_on_hand(sku))
-
-
 def _master_state(
     snapshot,
     card,
@@ -4921,7 +4917,8 @@ def _master_state(
     sku = card.sku or ""
     listing = inventory.listings.get(sku) if sku else None
     down = snapshot.stood_down() if down is None else down
-    on_hand = _backing_on_hand(inventory, sku, down) if sku else 0
+    on_hand = len(inventory.copies_backing(sku, down)) if sku else 0
+    closed = len(inventory.copies_on_hand(sku)) - on_hand if sku else 0
     excess = max(0, int(getattr(listing, "live", 0) or 0) - on_hand) if listing is not None else 0
     # THE NEWEST RECEIPT OF THIS RETIREMENT'S TAKE-OFF, matched on the moment it was recorded
     # (`retired_at`), so a receipt from an earlier pull of the same SKU is not this card's: a later
@@ -4957,6 +4954,8 @@ def _master_state(
         "state": state,
         "sku": sku or None,
         "excess": excess,
+        # Copies still on the shelf that back no listing (D37), so the screen does not call them gone.
+        "closed_on_hand": closed,
         "taken_off": int((record.get("taken_off") or {}).get(sku, 0)) if sku else 0,
         "stamp": mine[0] if mine else None,
         "failure": failure,
@@ -5026,7 +5025,7 @@ def _master_take_off(box: int, index: int, card) -> dict:
     snapshot = Store().read()
     inventory = snapshot.inventory
     as_of = str(runs.describe_source(path)["mtime"])
-    on_hand = _backing_on_hand(inventory, sku, snapshot.stood_down())
+    on_hand = len(inventory.copies_backing(sku, snapshot.stood_down()))
     size = min(held, held - on_hand - cmd_emit._sold_since(inventory, sku, as_of))
     if size <= 0:
         _, card = _master_card(box, index)
