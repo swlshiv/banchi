@@ -132,16 +132,29 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .stage{position:relative;min-width:0;min-height:0;padding:8px 12px 8px;isolation:isolate}
 /* The card lights the page: its own picture, blurred until only its colors are left. */
 .cast{position:absolute;z-index:-1;left:-70px;top:-60px;width:520px;height:640px;background-size:cover;filter:blur(80px) saturate(2.1);opacity:var(--glow-op);border-radius:50%;pointer-events:none}
-.open{position:relative;display:grid;grid-template-columns:var(--side,296px) minmax(0,1fr);column-gap:12px;height:100%;min-height:0}
+.open{--side:264px;position:relative;display:grid;grid-template-columns:var(--side) minmax(0,1fr);column-gap:12px;height:100%;min-height:0}
 .open.many{--side:240px}
 
 /* The one large card, and what belongs to the card rather than to a copy. */
 .side{display:flex;flex-direction:column;min-width:0;min-height:0}
 .side .top{display:flex;flex-direction:column;flex:none}
 /* In lanes the counts start where the third band starts. */
-.side.banded .top{height:calc((100% - 16px) / 3 * 2 + 16px)}
 .side.banded .stock{margin-top:0;padding-top:14px}
-.big{position:relative;width:var(--side,296px);aspect-ratio:330/461;margin-top:2px;cursor:zoom-in;display:block;flex:none}
+.side.banded .cap{margin-bottom:14px}
+/* Many copies: every section and where each copy stands in it, under the large card. */
+.map{display:flex;flex-direction:column;gap:6px;margin-top:8px;flex:none}
+.map button{display:grid;grid-template-columns:5px minmax(0,1fr) auto;column-gap:8px;align-items:center;text-align:left;border-radius:7px;padding:2px 0}
+.map button:hover{background:var(--lit)}
+.map i{width:5px;height:18px;border-radius:3px;background:var(--bx)}
+.map .nm{font-size:18px;font-weight:700;white-space:nowrap;line-height:20px}
+.map em{font-style:normal;font-weight:500;color:var(--ink2);margin-left:8px}
+.map small{font-size:13px;color:var(--ink3);white-space:nowrap}
+.map .rbox{grid-column:2 / 4;height:16px;margin:2px 0 0}
+.map .rbox svg{height:16px}
+.map .rbox .dot{width:7px;height:7px;margin-left:-3.5px;top:-2px}
+.side .where.dense{grid-template-columns:minmax(0,1fr);flex:none;margin-top:8px}
+.side .more{align-self:flex-start;margin:12px 0 0}
+.big{position:relative;width:var(--side,264px);aspect-ratio:330/461;margin-top:2px;cursor:zoom-in;display:block;flex:none}
 .big img{width:100%;height:100%;object-fit:contain;display:block;border-radius:4.6% / 3.3%;box-shadow:var(--big-shadow);position:relative;z-index:1}
 /* Light falls from the card onto the paper under it. */
 .big .fall{position:absolute;left:8%;right:8%;top:22%;bottom:-5%;background-size:cover;filter:blur(30px) saturate(2.4);opacity:var(--cast);z-index:0}
@@ -150,7 +163,7 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .br.bb{right:-7px;bottom:-6px;transform:rotate(180deg)}
 .cap{margin-top:14px;min-height:52px;position:relative}
 .cap b{display:block;font-size:22px;font-weight:700;line-height:1.1}
-.cap span{display:flex;column-gap:12px;font-size:14px;color:var(--ink2);margin-top:4px;flex-wrap:wrap}
+.cap span{display:flex;column-gap:8px;font-size:14px;color:var(--ink2);margin-top:4px;flex-wrap:wrap}
 .cap span i{font-style:normal;white-space:nowrap}
 .stock{display:flex;gap:30px;align-items:flex-end;margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
 .stat{display:flex;align-items:last baseline;gap:8px}
@@ -167,11 +180,12 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .keys kbd+kbd{margin-left:-2px}
 
 /* ---- buttons: one sale, one way back, and two icons of one size ---- */
-.acts{display:flex;gap:4px;align-items:center;margin-top:6px}
-.sell,.undo{flex:1;min-width:0;height:40px;border-radius:9px;display:flex;align-items:center;gap:4px;padding:0 4px 0 6px;font-weight:700;font-size:13.5px;white-space:nowrap}
+.acts{display:flex;gap:4px;align-items:center;margin-top:2px;flex:none}
+.sell,.undo{width:96px;flex:none;height:40px;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:4px;padding:0;font-weight:700;font-size:13px;white-space:nowrap}
 .sell{color:var(--money);border:1.5px solid color-mix(in srgb,var(--money) 32%,transparent)}
-.sell svg{width:17px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6}
-.sell kbd{margin-left:auto;color:inherit;border-color:color-mix(in srgb,var(--money) 35%,transparent)}
+.sell kbd{color:inherit;border-color:color-mix(in srgb,var(--money) 35%,transparent);min-width:18px;width:18px;padding-left:0;padding-right:0}
+/* No key, the same face: its place stays, empty. */
+.sell kbd.none{visibility:hidden}
 .sell:hover,.sell:focus-visible{background:color-mix(in srgb,var(--money) 17%,transparent);border-color:var(--money);box-shadow:0 0 20px -6px color-mix(in srgb,var(--money) calc(var(--bloom)*100%),transparent)}
 .ib{position:relative;flex:none;width:32px;height:40px;border-radius:9px;display:grid;place-items:center;color:var(--ink3);border:1.5px solid transparent}
 .ib svg{width:19px;height:19px}
@@ -180,13 +194,13 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .ib:hover::after,.ib:focus-visible::after{opacity:1}
 /* Undo takes the box that Mark Sold had; the two places beside it stay empty. */
 .ibgap{width:32px;flex:none}
-.undo{color:var(--way);border:1.5px solid var(--way);background:var(--lit);justify-content:center;box-shadow:0 0 20px -6px color-mix(in srgb,var(--way) calc(var(--bloom)*100%),transparent)}
+.undo{color:var(--way);border:1.5px solid var(--way);background:var(--lit);box-shadow:0 0 20px -6px color-mix(in srgb,var(--way) calc(var(--bloom)*100%),transparent)}
 .undo svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .undo kbd{color:var(--way);border-color:color-mix(in srgb,var(--way) 50%,transparent)}
 
 /* ---- lanes: up to seven copies ---- */
 .work{position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;container-type:inline-size}
-.work{--tab:64px; --lw:calc((100cqw - var(--tab) - 32px) / 3)}
+.work{--tab:64px; --lw:calc((100cqw - var(--tab) - 26px) / 3)}
 .band{flex:1 1 0;min-height:0;display:flex;gap:10px}
 .sheet{position:relative;display:flex;border-radius:12px;background:var(--paper);box-shadow:var(--sheet-shadow);min-height:0;min-width:0}
 :root:not([data-theme=light]) .sheet{background:color-mix(in srgb,var(--paper) 62%,transparent)}
@@ -199,10 +213,10 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .tab .s{font-size:18px;color:var(--ink2);margin-top:14px;line-height:1.1}
 .tab .s em{display:block;font-style:normal;font-size:48px;color:var(--ink);margin-top:2px}
 .tab small{margin-top:auto;font-size:13px;color:var(--ink3);line-height:1.35}
-.lanes{display:grid;grid-template-columns:repeat(var(--n,3),var(--lw));grid-auto-rows:minmax(0,1fr);column-gap:10px;padding:0 8px 0 4px;min-height:0}
+.lanes{display:grid;grid-template-columns:repeat(var(--n,3),var(--lw));grid-auto-rows:minmax(0,1fr);column-gap:10px;padding:0 4px 0 2px;min-height:0}
 .sheet.wide .lanes{grid-template-columns:repeat(var(--n,3),var(--lw))}
-.lane{position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:0;padding:6px 4px;border-radius:10px;margin:2px -1px}
-.lane.after::before{content:'';position:absolute;left:-4px;top:12px;bottom:12px;width:1px;background:var(--line)}
+.lane{position:relative;display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:0;padding:2px 1px;border-radius:10px;margin:2px 0}
+.lane.after::before{content:'';position:absolute;left:-5.5px;top:12px;bottom:12px;width:1px;background:var(--line)}
 .lane.below{border-top:1px solid var(--line);border-radius:0 0 10px 10px;margin-top:0}
 .lane.hand{background:var(--lit);box-shadow:inset 0 0 0 2px var(--way)}
 .num{display:flex;align-items:flex-start;gap:6px;height:62px;flex:none}
@@ -218,23 +232,24 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .rbox .gone{stroke:var(--way);stroke-width:2;stroke-dasharray:3 3}
 .rbox .dot{position:absolute;top:-4px;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:var(--way);box-shadow:0 0 10px color-mix(in srgb,var(--way) calc(var(--bloom)*100%),transparent)}
 .ends{display:flex;justify-content:space-between;font-size:13px;color:var(--ink3);line-height:1.2;margin-top:1px}
-.trio{display:flex;justify-content:space-between;align-items:center;margin-top:6px;flex:0 1 auto;min-height:0;height:109px}
-.nb{width:78px;height:100%;flex:none;display:block;border-radius:5px;cursor:zoom-in}
+.trio{display:flex;justify-content:space-between;align-items:center;flex:none;height:126px}
+.nb{width:90px;height:100%;flex:none;display:block;border-radius:5px;cursor:zoom-in}
 .nb img{width:100%;height:100%;object-fit:contain;display:block;border-radius:4.6% / 3.3%;box-shadow:var(--card-shadow)}
 .nb.edge{border:1.5px dashed var(--line2);display:grid;place-items:center;text-align:center;font-size:13px;color:var(--ink3);line-height:1.3;cursor:default}
-.own{width:48px;flex:none;position:relative;display:flex;flex-direction:column;align-items:center}
-.own small{position:absolute;top:calc(100% + 3px);left:50%;transform:translateX(-50%);white-space:nowrap;font:600 14px/1 "Avenir Next Condensed","DIN Condensed",sans-serif;color:var(--ink2)}
+.own{width:42px;flex:none;position:relative;display:flex;flex-direction:column;align-items:center}
+.own small{position:absolute;top:calc(100% + 2px);left:50%;transform:translateX(-50%);white-space:nowrap;text-align:center;font:600 14px/13px "Avenir Next Condensed","DIN Condensed",sans-serif;color:var(--ink2)}
 .crow .own small{display:none}
-.own img{width:48px;height:67px;object-fit:contain;display:block;border-radius:3px;box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--bx),0 0 14px color-mix(in srgb,var(--bx) calc(var(--bloom)*90%),transparent)}
+.own img{width:42px;height:59px;object-fit:contain;display:block;border-radius:3px;box-shadow:0 0 0 2px var(--bx),0 0 14px color-mix(in srgb,var(--bx) calc(var(--bloom)*90%),transparent)}
 .gap-slot{width:44px;height:100%;border:2px dashed var(--way);border-radius:6px;display:grid;place-items:center;color:var(--way);box-shadow:0 0 18px -2px color-mix(in srgb,var(--way) calc(var(--bloom)*80%),transparent),inset 0 0 14px -4px color-mix(in srgb,var(--way) 60%,transparent)}
 .gap-slot svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-.names{display:grid;grid-template-columns:1fr 1fr;column-gap:8px;margin-top:5px;height:53px;flex:none}
+.names{display:grid;grid-template-columns:1fr 1fr;column-gap:8px;margin-top:2px;height:52px;flex:none}
 .names div{min-width:0}
 .names div+div{text-align:right}
 .names b{display:block;font-size:18px;font-weight:700;line-height:18px;text-wrap:balance}
 .away{color:var(--ink)!important;font-weight:800!important;font-size:15px!important}
 .names span{display:block;font-size:13.5px;font-weight:500;line-height:15px;color:var(--ink2);text-wrap:balance}
 .lane .acts{flex:none}
+.lane:not(.lone) .acts{padding-left:1px}
 .num .st{display:flex;flex-direction:column;align-items:flex-start}
 .num .st b{color:var(--money);font-size:44px;margin-top:2px}
 .num .st span{font-size:14px;color:var(--ink2);line-height:1.2;margin-top:1px}
@@ -244,7 +259,7 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 /* ---- the head: name and price, on the open table ---- */
 .head{flex:1;min-width:0;position:relative;padding:2px 2px 0 6px;display:flex;flex-direction:column}
 .head h2{font-size:68px;font-weight:800;line-height:1;letter-spacing:-.015em;white-space:nowrap;min-width:0}
-.head .epi{display:block;font-size:24px;font-weight:700;color:var(--ink2);line-height:1.05;margin:0 0 2px 2px;white-space:nowrap}
+.head .epi{display:block;font-size:24px;font-weight:700;color:var(--ink2);line-height:1.05;margin:0 0 10px 2px;white-space:nowrap}
 .head .epi i{font-style:normal;margin-right:14px}
 .price{display:flex;align-items:flex-end;gap:18px;text-align:left;cursor:pointer;border-radius:10px;align-self:flex-start;position:relative}
 .price .now b{display:block;font-size:64px;color:var(--money);text-shadow:0 0 28px color-mix(in srgb,var(--money) calc(var(--bloom)*45%),transparent)}
@@ -273,6 +288,28 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .head.across .asks b{font-size:23px}
 .head.across .priceline{margin-top:0}
 .head.across .spark{flex:1;width:auto;margin:0}
+/* Many copies: the head is a little lower, so that five rows of whole neighbors stand under it. */
+.many .head.across{height:124px}
+.many .head.across .price .now b{font-size:48px}
+.many .head.across .chg,.many .head.across .asks{padding-bottom:12px}
+
+/* A section of one copy, under the head: one low sheet, its copy laid across the same three columns. */
+.band.low{flex:none;height:138px}
+.lonely.sheet.wide{flex:1}
+.lonely .tab{padding-top:10px}
+.lonely .tab .s{margin-top:6px}
+.lonely .tab .s em{font-size:40px;margin-top:0}
+.lonely .lanes,.lonely.sheet.wide .lanes{flex:1;grid-template-columns:minmax(0,1fr)}
+.lane.lone{display:grid;grid-template-columns:calc(var(--lw) - 2px) minmax(0,1fr) 90px 42px 90px minmax(0,1fr);column-gap:8px;align-items:center}
+.lone .lc{display:flex;flex-direction:column;justify-content:center;min-width:0;padding-right:8px}
+.lone .lc .num{height:68px}
+.lone .lc .acts{margin-top:6px}
+.lone .nb{height:126px}
+.lone .gap-slot{height:126px}
+.lone .nm-b,.lone .nm-f{min-width:0}
+.lone .nm-b{text-align:right}
+.lone .nm-b b,.lone .nm-f b{display:block;font-size:19px;font-weight:700;line-height:20px}
+.lone .nm-b span,.lone .nm-f span{display:block;font-size:14px;line-height:16px;color:var(--ink2)}
 
 /* ---- one section of up to three copies: it takes the room, and its neighbors grow ---- */
 .band.top{flex:none;height:289px}
@@ -294,13 +331,6 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .solo .trio{margin-top:14px;justify-content:center;gap:clamp(8px,3cqw,28px);height:auto;flex:none}
 .solo .nb{width:min(206px,37cqw);height:auto;aspect-ratio:330/461}
 .solo.n2 .nb{width:118px}
-.solo.n3 .nb{width:70px}
-.solo.n3 .trio{gap:4px}
-.solo.n3 .own,.solo.n3 .own img{width:48px}
-.solo.n3 .own img{height:67px}
-.solo.n3 .names b{font-size:17px;line-height:19px}
-.solo.n3 .acts{padding:0;gap:2px}
-.solo.n3 .ib{width:28px}
 .solo .own{width:56px}
 .solo .own img{width:56px;height:78px}
 .solo .gap-slot{height:115px;align-self:center}
@@ -309,49 +339,47 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .solo .names b{font-size:24px;line-height:25px}
 .solo .names span{font-size:16px;line-height:19px}
 .solo .names div{text-align:center}
-.solo .acts{max-width:300px;width:100%;margin:22px auto 0}
+.solo .acts{justify-content:center;margin:22px auto 0}
 .solo.fit .acts{margin:auto auto 0}
 /* While a search stands, no digit is offered. */
 .searching .sell kbd,.searching .undo kbd{visibility:hidden}
 
 /* ---- rows: many copies. A section is still one block, one reach. ---- */
-.cols2{flex:none;display:flex;flex-direction:column;gap:16px;overflow:auto;scrollbar-width:none;scroll-snap-type:y proximity;position:relative;--pw:46px}
-.cols2.one{--pw:64px}
-.page{flex:none;display:grid;grid-template-columns:1fr 1fr;column-gap:10px;align-content:start;scroll-snap-align:start}
+.cols2{flex:none;display:flex;flex-direction:column;gap:16px;overflow:auto;scrollbar-width:none;scroll-snap-type:y proximity;position:relative;--pw:90px}
+.page{flex:none;display:grid;grid-template-columns:1fr 1fr;column-gap:8px;align-content:start;scroll-snap-align:start}
 .one .page{grid-template-columns:minmax(0,1fr)}
 .col{display:flex;flex-direction:column;gap:6px;min-width:0;align-self:start}
-.block{display:flex;flex-direction:column;flex:none;background:var(--paper);border-radius:12px;box-shadow:var(--sheet-shadow);position:relative;padding:0 4px 0 10px}
+.block{display:flex;flex-direction:column;flex:none;background:var(--paper);border-radius:12px;box-shadow:var(--sheet-shadow);position:relative;padding:0 2px 0 9px}
 :root:not([data-theme=light]) .block{background:color-mix(in srgb,var(--paper) 62%,transparent)}
 .block::before{content:'';position:absolute;left:0;top:0;bottom:0;width:5px;border-radius:12px 0 0 12px;background:var(--bx);box-shadow:0 0 16px color-mix(in srgb,var(--bx) calc(var(--bloom)*90%),transparent)}
-.bhead{display:flex;align-items:center;gap:9px;height:28px;flex:none;text-align:left;width:100%}
+.bhead{display:flex;align-items:center;gap:9px;height:24px;flex:none;text-align:left;width:100%}
 .bhead b{font-size:21px;font-weight:800;line-height:1;white-space:nowrap}
 .bhead .s{font-size:18px;color:var(--ink2);white-space:nowrap}
 .bhead .rbox{flex:1;min-width:0;height:16px;margin:0 0 0 4px}
 .bhead .rbox svg{height:16px}
 .bhead .rbox .dot{width:7px;height:7px;margin-left:-3.5px;top:-2px}
 .bhead small{font-size:13px;color:var(--ink3);white-space:nowrap}
-.crow,.colhead{display:grid;grid-template-columns:88px var(--pw) minmax(0,1fr) var(--pw) 26px;column-gap:4px;align-items:center}
-.one .crow,.one .colhead{grid-template-columns:112px var(--pw) minmax(0,1fr) 48px minmax(0,1fr) var(--pw) 176px;column-gap:10px}
+.crow,.colhead{display:grid;grid-template-columns:96px var(--pw) minmax(0,1fr) var(--pw);column-gap:2px;align-items:center}
+.one .crow,.one .colhead{grid-template-columns:112px var(--pw) minmax(0,1fr) 48px minmax(0,1fr) var(--pw) 164px;column-gap:10px}
 /* Back and Front are said once, over each column. */
-.colhead{height:16px;flex:none;padding:0 4px 0 10px;font-size:13px;line-height:16px;color:var(--ink3);margin-bottom:-6px}
+.colhead{height:16px;flex:none;padding:0 2px 0 9px;font-size:13px;line-height:16px;color:var(--ink3);margin-bottom:-6px}
 .colhead span:nth-child(1){grid-column:2;justify-self:center}
 .colhead span:nth-child(2){grid-column:4;justify-self:center}
 .one .colhead span:nth-child(2){grid-column:6}
-.crow{min-height:var(--rh,81px);padding:2px 0;border-top:1px solid var(--line);position:relative}
+.crow{min-height:var(--rh,129px);padding:1px 0;border-top:1px solid var(--line);position:relative}
 .crow.hand{background:var(--lit);box-shadow:inset 0 0 0 2px var(--way);border-radius:8px}
-.crow .l{display:flex;flex-direction:column;justify-content:center;gap:3px;min-width:0}
-.crow .l .n{display:flex;align-items:flex-end;gap:5px;height:40px;white-space:nowrap}
+/* The number sits on its own button: all the free air of the row is above it. */
+.crow .l{align-self:stretch;display:flex;flex-direction:column;justify-content:flex-end;min-width:0}
+.crow .l .n{display:flex;align-items:flex-end;gap:5px;height:38px;white-space:nowrap}
+.crow .l .ra{flex-direction:row;justify-content:center;gap:4px;height:30px;margin-top:2px;width:96px}
+.one .crow .l{justify-content:center}
+.crow .l .n .fig{margin-bottom:-6px}
+.crow.sold .l .n .fig,.one .crow .l .n .fig{margin-bottom:0}
 .crow .l .n .fig{font-size:46px;line-height:.86}
 .crow .l .n em{font:600 13px/1.2 'Inter',sans-serif;font-style:normal;color:var(--way);margin-bottom:2px}
-.crow .sell,.crow .undo{flex:none;height:32px;font-size:13px;padding:0 3px;justify-content:center;gap:4px;border-radius:7px}
-.crow .sell svg{width:13px;height:10px}
-.crow .l .sell{gap:3px;padding:0 1px}
-.crow .sell kbd{margin:0;min-width:16px}
-.crow .l .sell:has(kbd) svg{display:none}
-.crow .l .sell:has(kbd) kbd{padding:1px 2px 0}
 .crow .nb{width:var(--pw);height:calc(var(--pw)*1.397)}
 .crow .nb.edge{font-size:13px;line-height:1.15}
-.crow .mid{display:flex;flex-direction:column;justify-content:center;gap:0;padding-left:13px;padding-right:2px;min-width:0}
+.crow .mid{display:flex;flex-direction:column;justify-content:center;gap:0;padding-left:12px;min-width:0}
 /* A hairline keeps the back name and the front name apart, each with what it calls itself. */
 .crow .mid .nl.f{border-top:1px solid var(--line);margin-top:3px;padding-top:3px}
 .crow .nl{position:relative;min-width:0}
@@ -362,7 +390,7 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .crow .nl span{display:block;font-size:13.5px;font-weight:500;line-height:14px;color:var(--ink2);text-wrap:balance}
 .crow .nl.r{text-align:right}
 .crow .ra{display:flex;flex-direction:column;gap:4px}
-.crow .ib{width:26px;height:34px;border-radius:7px}
+.crow .ib{width:28px;height:30px;border-radius:7px}
 .crow .ib svg{width:17px;height:17px}
 .one .crow .nl b{font-size:22px;line-height:23px}
 .one .crow .nl span{font-size:15px;line-height:17px}
@@ -371,12 +399,12 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 .one .crow .own{width:48px}
 .one .crow .gap-slot{width:44px;height:64px}
 .one .crow .ra{flex-direction:row;align-items:center;gap:4px}
-.one .crow .ra .sell,.one .crow .ra .undo{width:116px;height:40px;flex:none}
 .one .crow .ra .ib{width:26px;height:40px}
 .one .crow .put{grid-column:3 / 6;grid-row:1;align-self:start;justify-self:center}
+.cols2:not(.one) .crow .put{white-space:normal;margin:0 0 4px -12px;text-wrap:balance}
 .crow .put{font-size:18px;font-weight:800;line-height:19px;color:var(--way);white-space:nowrap;margin-left:-13px}
 .crow.sold .l .n .fig{color:var(--money);font-size:28px;line-height:.9}
-.crow.sold .l .n{height:30px;gap:3px}
+.crow.sold .l .n{height:38px;gap:3px}
 .crow.sold .l .n em{margin:0 0 1px}
 .crow.sold .nb img{box-shadow:0 0 0 2px var(--way),var(--card-shadow)}
 .crow.sold .mid .nl.f{border-top:0;margin-top:0;padding-top:0}
@@ -386,7 +414,17 @@ svg.ic{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;strok
 /* ---- price over time: a small card that surfaces at the price, never over a copy ---- */
 .float{position:absolute;inset:0 0 -5px 0;z-index:12;background:var(--paper);box-shadow:var(--float-shadow);border-radius:14px;padding:9px 12px 7px;display:flex;flex-direction:column;gap:3px}
 /* With many copies the card lies over the head and the two column labels, and stops above the first row. */
-.float.across{inset:auto;left:calc(var(--side) + 12px);right:0;top:0;height:170px}
+.float.across{inset:auto;left:calc(var(--side) + 12px);right:0;top:0;height:168px}
+.open.lead .float.across{height:154px;padding:6px 12px 5px;gap:2px}
+.fbody{flex:1;min-height:0;display:flex;gap:14px}
+.fbody .plot{min-width:0}
+.fside{width:262px;flex:none;display:flex;flex-direction:column;justify-content:space-between}
+.fside .got th:first-child{width:auto}
+.fside .got td,.fside .got th{height:16px;line-height:16px}
+.fside .got td,.fside .got th{vertical-align:baseline}
+.fside .got th i{display:inline-block;width:8px;height:8px;margin-right:7px;background:var(--money);transform:rotate(45deg)}
+.fside .legend{border-top:0;padding-top:0;column-gap:10px;row-gap:0;line-height:16px}
+.fhead h3 span{display:inline-block;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .fhead{display:flex;align-items:baseline;column-gap:12px;row-gap:2px;flex:none;flex-wrap:wrap}
 .fhead h3{font-size:20px;font-weight:800;line-height:1}
 .fhead .range{font-size:13px;color:var(--ink3);white-space:nowrap}
@@ -446,26 +484,28 @@ svg.ch text.now{fill:var(--money);paint-order:stroke;stroke:var(--halo);stroke-w
 .pv .lab{font-size:14px;color:var(--ink3);padding-bottom:6px}
 .pv .hold{margin-left:auto;display:flex;align-items:last baseline;gap:8px;font-size:14px;color:var(--ink2);white-space:nowrap}
 .pv .hold b{font-size:76px;color:var(--ink)}
-.where{margin-top:14px;display:flex;flex-direction:column;gap:14px;min-height:0}
-.where>div{display:grid;grid-template-columns:auto auto 1fr auto;column-gap:10px;align-items:center}
+.where{margin-top:12px;display:flex;flex-direction:column;gap:10px;flex:1 1 0;min-height:0;overflow:hidden}
+.where>div:not(.wh){display:grid;grid-template-columns:auto auto 1fr auto;column-gap:10px;align-items:center}
 .where i{width:5px;height:24px;border-radius:3px;background:var(--bx)}
 .where i+span{font-size:20px;font-weight:700;white-space:nowrap}
 .where i+span em{font-style:normal;font-weight:500;color:var(--ink2);font-size:18px;margin-left:8px;display:inline-block;min-width:92px}
 .where .rbox{height:26px;margin:0}
 .where .rbox svg{height:26px}
 .where b{font-size:24px;min-width:26px;text-align:right}
-/* More than three sections: one line for a box, every section of it, and how many it holds when more than one. */
-.where.dense{gap:4px}
-.where.dense>div{grid-template-columns:5px 70px minmax(0,1fr);column-gap:10px;align-items:start}
-.where.dense>.wh{font-size:13px;color:var(--ink3)}
-.where.dense>.wh span{grid-column:3}
+.where .wh{font-size:13px;color:var(--ink3);text-align:right;line-height:14px;margin-bottom:-6px}
+/* More than three sections: two boxes to a line, every section of each, and how many it holds when more than one.
+   A box of many sections takes the whole line. */
+.where.dense{display:grid;grid-template-columns:1fr 1fr;column-gap:12px;row-gap:4px;align-content:start}
+.where.dense>div:not(.wh){grid-template-columns:5px 58px minmax(0,1fr);column-gap:7px;align-items:start}
+.where.dense>div.full{grid-column:1/-1}
+.where.dense>.wh{grid-column:1/-1;text-align:left;margin:0}
 .where.dense i{height:22px;margin-top:2px}
 .where.dense .bn{font-size:18px;line-height:26px}
-.where.dense .secs{display:flex;flex-wrap:wrap;column-gap:6px;row-gap:2px}
-.where.dense .secs span{display:inline-flex;align-items:baseline;gap:2px;min-width:44px}
+.where.dense .secs{display:flex;flex-wrap:wrap;column-gap:9px;row-gap:2px}
+.where.dense .secs span{display:inline-flex;align-items:baseline;gap:2px}
 .where.dense .secs b{font-size:23px;min-width:0;line-height:1;position:relative;top:2px}
 .where.dense .secs em{font:700 14px 'Inter',sans-serif;font-style:normal;color:var(--way)}
-.open-btn{margin-top:auto;height:48px;border-radius:10px;border:1.5px solid var(--way);color:var(--way);font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;gap:10px;flex:none}
+.open-btn{margin-top:auto;height:48px;position:relative;border-radius:10px;border:1.5px solid var(--way);color:var(--way);font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;gap:10px;flex:none}
 .print.hand .open-btn{background:var(--lit);box-shadow:0 0 22px -8px color-mix(in srgb,var(--way) calc(var(--bloom)*100%),transparent)}
 .print:not(.hand) .open-btn{border-color:var(--line2);color:var(--ink2)}
 .open-btn kbd{color:inherit}
@@ -493,11 +533,18 @@ svg.ch text.now{fill:var(--money);paint-order:stroke;stroke:var(--halo);stroke-w
   .open,.open.many{grid-template-columns:minmax(0,1fr);height:auto;row-gap:12px;--side:200px}
   .side{display:grid;grid-template-columns:200px minmax(0,1fr);column-gap:12px}
   .side .top{display:contents}
-  .big{width:200px;grid-row:1/6}
+  .big{width:200px}
   .keys{display:none}
   .band{flex-direction:column;flex:none}
   .work{--tab:0px; --lw:calc((100cqw - 26px) / 2)}
   .sheet{flex-direction:column}
+  .band.low{height:auto}
+  .lane.lone{grid-template-columns:minmax(0,1fr) 90px 44px 90px minmax(0,1fr);row-gap:8px}
+  .lone .lc{grid-column:1/-1}
+  .lonely .tab .s em{font-size:28px}
+  .many .head.across{height:auto}
+  .side .map,.side .where.dense,.side .more{grid-column:2}
+  .big{grid-row:1/8}
   .tab{width:auto;flex-direction:row;gap:10px;align-items:baseline;border-radius:12px 12px 0 0}
   .tab .s{margin:0}.tab .s em{display:inline;font-size:28px;margin-left:6px}.tab small{margin:0 0 0 auto}
   .lanes,.sheet.wide .lanes{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:8px;grid-auto-rows:auto}
@@ -719,9 +766,18 @@ function list(){
   document.documentElement.classList.toggle('searching', !!st.q);
   if($('#q').value!==st.q) $('#q').value = st.q;
 }
+/* The list ends on a whole row. */
+function wholeRows(){
+  const r = $('#rows'); r.style.flex = r.style.height = ''; $('#tree').style.marginTop = '';
+  const rows = [...r.children].filter(e => e.offsetTop + e.offsetHeight - r.offsetTop <= r.clientHeight);
+  if(innerWidth <= 1100 || !rows.length || r.scrollHeight <= r.clientHeight) return;
+  const end = rows.at(-1); r.style.flex = 'none'; r.style.height = (end.offsetTop + end.offsetHeight - r.offsetTop)+'px';
+  $('#tree').style.marginTop = 'auto';
+}
 function tree(){
   $('#tree').innerHTML = `<button data-act="tree" aria-expanded="${st.tree}">${S.boxes.length} Boxes<em>${st.tree?'Hide':'Show'}</em></button>`
     + (st.tree ? `<ul>${S.boxes.map(b => `<li><button data-act="away" style="${bx(b.name)}"><i></i><span class="nm">${esc(b.name)}</span><span class="fig">${b.cards}</span></button></li>`).join('')}</ul>` : '');
+  wholeRows();
 }
 
 /* ---------- a section drawn from back to front ---------- */
@@ -777,7 +833,7 @@ function nbName(x){
 const photoOf = i => card().copies[i].cut ? card().print : card().copies[i].photo;
 /* This copy's own photo. One that lost an edge is shown by another copy's photo, and says so. */
 const ownPic = i => { const c = card().copies[i];
-  return `<span class="own" title="This copy"><img src="${PH(photoOf(i))}" alt="This copy${c.cut?', shown by a photo of another copy':''}">${c.cut?'<small>Stand-In</small>':''}</span>`; };
+  return `<span class="own" title="This copy"><img src="${PH(photoOf(i))}" alt="This copy${c.cut?', shown by the photo of the print':''}">${c.cut?'<small>Print<br>Photo</small>':''}</span>`; };
 const svg = (d, cls='') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 /* The app's own glyphs for Move and Retire (app/src/kit/Icon.tsx moveTo and archive). */
 const MOVE = 'M3 12h12 M11 7l5 5-5 5 M20 5v14';
@@ -785,25 +841,42 @@ const RETIRE = 'M3 4.4h18v4H3z M4 8.4h16v11H4z M10 12.4h4';
 const backIcon = '<svg viewBox="0 0 24 24"><path d="M8 5L3 10l5 5M3 10h11a6 6 0 010 12h-3"/></svg>';
 const insertIcon = '<svg viewBox="0 0 24 24"><path d="M12 4v15M6 13l6 6 6-6"/></svg>';
 const marketOn = at => card().history.find(d => d.at===at).market;
-const sellBtn = (i, key, held) => `<button class="sell" data-act="sell" data-i="${i}" aria-label="Mark Sold">${held?`<kbd>S</kbd>`:`<svg viewBox="0 0 22 15"><use href="#cashmark"/></svg>`}Mark Sold${key?`<kbd>${key}</kbd>`:''}</button>`;
+const sellBtn = (i, key) => `<button class="sell" data-act="sell" data-i="${i}" aria-label="Mark Sold">Mark Sold${key?`<kbd>${key}</kbd>`:'<kbd class="none" aria-hidden="true"></kbd>'}</button>`;
 const undoBtn = i => `<button class="undo" data-act="undo" data-i="${i}">${backIcon}Undo${st.sold[st.sold.length-1]===i?' <kbd>U</kbd>':''}</button>`;
 const icons = () => `<button class="ib" data-act="away" data-tip="Move to a Box" aria-label="Move to a Box">${svg(MOVE)}</button><button class="ib" data-act="away" data-tip="Retire" aria-label="Retire">${svg(RETIRE)}</button>`;
 
-function lane(i, cls, ends){
+function laneParts(i, ends){
   const c = card().copies[i], sold = st.sold.includes(i), p = placeNow(i);
   const back = beside(i,'back',!sold), front = beside(i,'front',!sold);
-  return `<article class="lane${cls}${sold?' sold':''}${st.hand===i?' hand':''}" data-c="${i}">
-    ${sold
+  return {sold, back, front,
+    num: sold
       ? `<div class="num"><span class="st"><b class="fig">Sold</b><span>was ${c.card}</span></span><span class="back nm">Put It Back<br>Between</span></div>`
       : `<div class="num"><b class="fig">${p.card}</b><span class="of">${p.was?`<em>was ${p.was}</em>`:''}of ${p.of}</span>
-          <div class="rule">${ruler(p.of,[{card:p.card}],30)}${ends?'<div class="ends"><span>Back</span><span>Front</span></div>':''}</div></div>`}
-    <div class="trio">${nbPic(back,'Back')}${sold
-        ? `<span class="gap-slot" role="img" aria-label="Card ${c.card} goes back here">${insertIcon}</span>`
-        : ownPic(i)}${nbPic(front,'Front')}</div>
-    <div class="names">${nbName(back)}${nbName(front)}</div>
-    <div class="acts">${sold ? undoBtn(i)+'<span class="ibgap"></span><span class="ibgap"></span>'
-      : sellBtn(i, i<9 ? i+1 : '') + icons()}</div>
+          <div class="rule">${ruler(p.of,[{card:p.card}],30)}${ends?'<div class="ends"><span>Back</span><span>Front</span></div>':''}</div></div>`,
+    own: sold ? `<span class="gap-slot" role="img" aria-label="Card ${c.card} goes back here">${insertIcon}</span>` : ownPic(i),
+    acts: `<div class="acts">${sold ? undoBtn(i)+'<span class="ibgap"></span><span class="ibgap"></span>' : sellBtn(i, i<9 ? i+1 : '') + icons()}</div>`};
+}
+const laneClass = (i, sold) => `${sold?' sold':''}${st.hand===i?' hand':''}`;
+function lane(i, cls, ends){
+  const x = laneParts(i, ends);
+  return `<article class="lane${cls}${laneClass(i,x.sold)}" data-c="${i}">
+    ${x.num}
+    <div class="trio">${nbPic(x.back,'Back')}${x.own}${nbPic(x.front,'Front')}</div>
+    <div class="names">${nbName(x.back)}${nbName(x.front)}</div>
+    ${x.acts}
   </article>`;
+}
+/* The one copy of its section: the same parts, laid across. Number and press in the first column, then each name
+   beside its own picture. */
+function lone(g){
+  const i = g.idx[0], x = laneParts(i, i===groups(card())[0].idx[0]), gone = x.sold ? 1 : 0;
+  const side = (n, cls) => nbName(n).replace('<div>', `<div class="${cls}">`);
+  return `<section class="sheet wide lonely" style="${bx(g.box)}" aria-label="${g.box} section ${g.section}">
+    <button class="tab nm" data-act="tree"><b>${esc(g.box)}</b><span class="s">Section<em class="fig">${g.section}</em></span></button>
+    <div class="lanes" style="--n:1"><article class="lane lone${laneClass(i,x.sold)}" data-c="${i}">
+      <div class="lc">${x.num}${x.acts}</div>
+      ${side(x.back,'nm-b')}${nbPic(x.back,'Back')}${x.own}${nbPic(x.front,'Front')}${side(x.front,'nm-f')}
+    </article></div></section>`;
 }
 /* One sheet for one section: one reach into one box. Past three copies it goes on in a second line under the same tab. */
 function sheet(g, wide){
@@ -840,11 +913,10 @@ function crow(i, wide){
     ${sold ? `<span class="own">${gap}</span>` : ownPic(i)}
     ${nl(front,'Front',' r f')}${nbPic(front,'Front')}${put}
     <div class="ra">${sold ? undoBtn(i) : sellBtn(i, i<9?i+1:'') + icons()}</div></article>`;
-  return open + `<div class="l">${num}${sold ? undoBtn(i) : sellBtn(i, held || i>8 ? '' : i+1, held)}</div>
+  return open + `<div class="l">${num}${sold ? undoBtn(i) : sellBtn(i, held ? 'S' : i<9 ? i+1 : '')}<div class="ra">${sold ? '' : icons()}</div></div>
     ${nbPic(back,'Back')}
     <div class="mid">${put}${sold ? nlOne(back,'Back','') + nlOne(front,'Front',' f') : nl(back,'Back','') + nl(front,'Front',' f')}</div>
     ${nbPic(front,'Front')}
-    <div class="ra">${sold ? '' : icons()}</div>
   </article>`;
 }
 /* One section, or the part of it that stands in one column. A part that goes on says so under the same head. */
@@ -867,7 +939,7 @@ function pack(){
   const box = $('#cols2'); if(!box || innerWidth <= 1100) return;
   const wide = box.classList.contains('one'), nc = wide ? 1 : 2, g = groups(card());
   const room = box.parentNode.clientHeight - $('#head').offsetHeight - 8;
-  const BH = 28, CH = 16, GAP = 6, MORE = 40;
+  const BH = 24, CH = 16, GAP = 6, MORE = 0;
   const hs = {};
   box.querySelectorAll('.crow').forEach(r => hs[r.dataset.c] = r.offsetHeight);
   const colH = col => col.reduce((t,seg,k) => t + (k?GAP:0) + BH + seg.idx.reduce((a,i) => a+hs[i], 0), CH);
@@ -902,12 +974,8 @@ function pack(){
   const paged = kept ? st.split.paged : !cols;
   if(!cols) cols = flow(room - MORE);
   /* One view: the rows take what room is left, up to 96px each. */
-  let grow = 0;
-  if(!paged){
-    const n = Math.max(...cols.map(c => c.reduce((t,s) => t+s.idx.length, 0)));
-    grow = Math.max(0, Math.floor((room - tallest(cols)) / n));
-  }
-  const rh = kept ? st.split.rh : grow ? Math.min(wide ? 120 : 96, Math.max(...Object.values(hs)) + grow) : 0;
+  const grow = Math.max(0, Math.min(...cols.map(c => Math.floor((room - colH(c)) / Math.max(1, c.reduce((t,s) => t+s.idx.length, 0))))));
+  const rh = kept ? st.split.rh : grow ? Math.min(140, Math.max(...Object.values(hs)) + grow) : 0;
   if(rh) box.style.setProperty('--rh', rh+'px');
   st.split = {card:st.card, room, cols, paged, rh};
   const pages = [];
@@ -954,7 +1022,8 @@ function chart(W, H, mode){
     if(lines(step) > 4) step = STEPS[STEPS.indexOf(step)+1];
   }
   const vol = big && hist ? 24 : 0;
-  const L = step<1 ? 44 : 34, R = c.price ? 50 : 6, T = 10, B = 18 + vol;
+  /* The card's right margin holds the peak day's label. */
+  const L = step<1 ? 44 : 34, R = big ? 66 : c.price ? 50 : 6, T = 10, B = 18 + vol;
   const x = i => L + i*(W-L-R)/(n-1);
   const y = v => T + (top-Math.max(bot,Math.min(top,v)))/(top-bot)*(H-T-B);
   const line = s.map((v,i) => (i?'L':'M')+x(i).toFixed(1)+' '+y(v).toFixed(1)).join('');
@@ -967,7 +1036,7 @@ function chart(W, H, mode){
     o += `<path class="lh" d="${hist.map((d,i) => (i?'L':'M')+x(i)+' '+y(d.high)).join('')}${hist.map((d,i) => 'L'+x(n-1-i)+' '+y(hist[n-1-i].low)).join('')}Z"/>`;
     const vm = Math.max(...hist.map(d => d.sold)), base = H-18, w = Math.max(1.5,(W-L-R)/n-1.6);
     hist.forEach((d,i) => { const h = d.sold/vm*(vol-4); o += `<rect class="vol" x="${x(i)-w/2}" y="${base-h}" width="${w}" height="${h}"/>`; });
-    o += `<text x="${W-R+5}" y="${base}">Sold</text><text x="${W-R+5}" y="${base-vol+14}">${vm}</text>`;
+    o += `<text x="${W-R+5}" y="${base-11}">Peak Day</text><text x="${W-R+5}" y="${base+3}">${vm} Sold</text>`;
   }
   if(big && hist){
     const peak = hist.reduce((m,d,i) => d.high > m.v ? {v:d.high,i} : m, {v:0,i:0});
@@ -1001,7 +1070,7 @@ function chart(W, H, mode){
     o += `<circle class="newring" cx="${px}" cy="${py}" r="11"/><path class="sale" d="M${px} ${py-7}L${px+7} ${py}L${px} ${py+7}L${px-7} ${py}Z"/><text class="now" x="${px+8}" y="${Math.max(T+8, py-17)}" text-anchor="end">Sold Today</text>`;
   }
   const at = i => hist ? day(hist[i].at) : i===0 ? n+' Days Ago' : 'Today';
-  o += `<text x="${x(0)}" y="${H-3}">${at(0)}</text><text x="${x(n-1)}" y="${H-3}" text-anchor="end">${at(n-1)}</text>`;
+  o += `<text x="${x(0)}" y="${H-4}">${at(0)}</text><text x="${x(n-1)}" y="${H-4}" text-anchor="end">${at(n-1)}</text>`;
   if(mode==='card') o += `<line class="cross" y1="${T-4}" y2="${H-B}" x1="-9" x2="-9"/>`;
   return `<svg class="ch" viewBox="0 0 ${W} ${H}" data-l="${L}" data-r="${R}" data-w="${W}" role="img" aria-label="Market price over ${n} days, from ${usd(lo)} to ${usd(hi)}">${o}</svg>`;
 }
@@ -1018,14 +1087,21 @@ function salesTable(){
   return `<table class="got"><thead><tr><th scope="row">Your Sales</th>${l.map(x => `<th scope="col">${day(x.at)}</th>`).join('')}</tr></thead>
     <tbody><tr class="you"><th scope="row">You Got</th>${l.map(x => `<td>${usd(x.price)}</td>`).join('')}</tr><tr><th scope="row">Market</th>${l.map(x => `<td>${usd(marketOn(x.at))}</td>`).join('')}</tr></tbody></table>`;
 }
+/* The same sales, one to a line, beside the chart where the card is low and wide. */
+function salesList(){
+  const c = card(); if(!c.sales) return '';
+  return `<table class="got"><thead><tr><th scope="col"><i></i>Your Sales</th><th scope="col">You Got</th><th scope="col">Market</th></tr></thead><tbody>${[...c.sales].sort((a,b) => a.at.localeCompare(b.at))
+    .map(x => `<tr class="you"><th scope="row">${day(x.at)}</th><td>${usd(x.price)}</td><td style="color:var(--ink)">${usd(marketOn(x.at))}</td></tr>`).join('')}</tbody></table>`;
+}
 function floater(across){
   const c = card(), s = series(), h = c.history;
   const range = h ? [Math.min(...h.map(d => d.low)), Math.max(...h.map(d => d.high))] : [Math.min(...s), Math.max(...s)];
+  const legend = `<div class="legend"><span><i></i>Market</span>${h?'<span><i class="band-k"></i>Low to High</span>':''}${c.price?'<span><i class="ask-k"></i>Your Price</span>':''}${h?'<span><i class="vol-k"></i>Sold per Day</span>':''}</div>`;
   return `<section class="float${across?' across':''}" id="float" aria-label="Price over time">
-    <div class="fhead"><h3 class="nm">${s.length} Days</h3><span class="range">Range<b class="fig">${usd(range[0])}</b> to<b class="fig">${usd(range[1])}</b></span><div class="read" id="read">${readout(s.length-1)}</div></div>
-    <div class="plot" id="plot"></div>
-    ${across ? '' : salesTable()}
-    <div class="legend"><span><i></i>Market</span>${h?'<span><i class="band-k"></i>Low to High</span>':''}${c.sales && across?'<span><i class="sale-k"></i>Your Sales</span>':''}${c.price?'<span><i class="ask-k"></i>Your Price</span>':''}${h?'<span><i class="vol-k"></i>Sold per Day</span>':''}</div></section>`;
+    <div class="fhead"><h3 class="nm"><span>${esc(split(bare(c.name))[0])}</span>, ${s.length} Days</h3><span class="range">Range<b class="fig">${usd(range[0])}</b> to<b class="fig">${usd(range[1])}</b></span><div class="read" id="read">${readout(s.length-1)}</div></div>
+    ${across && c.sales
+      ? `<div class="fbody"><div class="plot" id="plot"></div><div class="fside">${salesList()}${legend}</div></div>`
+      : `<div class="plot" id="plot"></div>${across ? '' : salesTable()}${legend}`}</section>`;
 }
 function head(across){
   const c = card(), s = series();
@@ -1060,6 +1136,16 @@ function keys(){
   /* Mark Sold, Price, Undo, Details and Search show their keys where they are; these have no button of their own. */
   return `<div class="keys"><span><kbd>J</kbd><kbd>K</kbd>Copy</span>${mode==='rows'?'<span><kbd>S</kbd>Mark Sold</span>':''}<span><kbd>←</kbd><kbd>→</kbd>Card</span><span><kbd>Z</kbd>Enlarge</span><span><kbd>M</kbd><kbd>R</kbd>Move, Retire</span></div>`;
 }
+/* Every section under the large card, with each copy still in it as a point on its ruler. A press goes to its rows.
+   A card of more than four sections takes the two-line list of the search. */
+function map(){
+  const c = card(), g = groups(c);
+  if(g.length > 4) return where({...c, copies:c.copies.filter((_,i) => !st.sold.includes(i))});
+  return `<div class="map">${g.map(x => {
+    const held = x.idx.filter(i => !st.sold.includes(i));
+    return `<button data-act="sec" data-i="${x.idx[0]}" style="${bx(x.box)}"><i></i><span class="nm">${esc(x.box)}<em>Section ${x.section}</em></span><small>${held.length} ${held.length===1?'Copy':'Copies'}</small>${ruler(x.of-(x.idx.length-held.length), held.map(i => ({card:placeNow(i).card})), 16)}</button>`;
+  }).join('')}</div>`;
+}
 function side(){
   const c = card(), h = inHand(), over = c.live > onHand();
   const hidden = (c.sold0||0) + st.sold.length;
@@ -1071,6 +1157,7 @@ function side(){
       <svg class="br bb" viewBox="0 0 106 78"><use href="#arm"/></svg>
     </div>
     <div class="cap" id="cap">${capHtml(h)}</div></div>
+    ${layout()==='lanes' ? '' : map()}
     <div class="stock">
       <div class="stat"><b class="fig">${onHand()}</b><span>On Hand</span></div>
       ${c.live===undefined?'':`<div class="stat live${c.live?'':' zero'}"><b class="fig">${c.live}</b><span>Live${over?`<em>${c.live-onHand()} Over</em>`:''}</span></div>`}
@@ -1097,28 +1184,30 @@ function setHand(i){
 function openCard(){
   const c = card(), g = groups(c), mode = layout();
   let work;
-  if(mode==='lanes' && g.length<=2 && c.copies.length<=3){
+  const lead = mode==='lanes' && g.length>1 && g[0].idx.length===1;
+  if(mode==='lanes' && g.length<=2 && c.copies.length<=2){
     const n = c.copies.length;
     work = `<div class="band top${n>1?' grow':''}">${head(false)}</div><div class="band solo${n>1?` fit n${n}`:''}">${g.map(x => sheet(x,true)).join('')}</div>`;
   } else if(mode==='lanes'){
-    /* The name stands beside the large card. A section of one copy shares that first band. */
-    const lead = g.length>1 && g[0].idx.length===1;
-    work = `<div class="band">${lead?sheet(g[0],false):''}${head(false)}</div>`
-      + (lead?g.slice(1):g).map(x => `<div class="band" style="flex-grow:${Math.ceil(x.idx.length/3)}">${sheet(x,true)}</div>`).join('');
-    const used = 1 + (lead?g.slice(1):g).reduce((t,x) => t+Math.ceil(x.idx.length/3), 0);
-    if(used < 3) work += `<div class="band" style="flex-grow:${3-used}" aria-hidden="true"></div>`;
+    /* A section of one copy stands low under a head across the top, so the sections stack from back to front.
+       Else the head takes the first band, and what the sections leave. */
+    const rest = lead ? g.slice(1) : g;
+    const used = rest.reduce((t,x) => t+Math.ceil(x.idx.length/3), 0);
+    work = (lead ? head(true)+`<div class="band low">${lone(g[0])}</div>` : `<div class="band" style="flex-grow:${Math.max(1,3-used)}">${head(false)}</div>`)
+      + rest.map(x => `<div class="band" style="flex-grow:${Math.ceil(x.idx.length/3)}">${sheet(x,true)}</div>`).join('');
+    if(lead && used < 2) work += `<div class="band" style="flex-grow:${2-used}" aria-hidden="true"></div>`;
   } else {
     work = head(true) + rowsWork(g, mode==='wide');
   }
   const many = mode!=='lanes';
-  return `<div class="open${many?' many':''}">${side()}<div class="work">${work}</div>${many && st.price && series() ? floater(true) : ''}</div>`;
+  return `<div class="open${many?' many':''}${lead?' lead':''}">${side()}<div class="work">${work}</div>${(many||lead) && st.price && series() ? floater(true) : ''}</div>`;
 }
 /* Up to three sections are drawn as rulers. More are one line a box, every section named. */
 function where(c){
   const g = groups(c);
-  if(g.length <= 3) return `<span class="where">${g.map(x => `<div style="${bx(x.box)}"><i></i><span class="nm">${esc(x.box)}<em>Section ${x.section}</em></span>${ruler(x.of, x.idx.map(i => ({card:c.copies[i].card})), 26)}<b class="fig">${x.idx.length}</b></div>`).join('')}</span>`;
+  if(g.length <= 3) return `<span class="where"><div class="wh">Copies</div>${g.map(x => `<div style="${bx(x.box)}"><i></i><span class="nm">${esc(x.box)}<em>Section ${x.section}</em></span>${ruler(x.of, x.idx.map(i => ({card:c.copies[i].card})), 26)}<b class="fig">${x.idx.length}</b></div>`).join('')}</span>`;
   const boxes = [...new Set(g.map(x => x.box))];
-  return `<span class="where dense"><div class="wh"><span>Sections</span></div>${boxes.map(b => `<div style="${bx(b)}"><i></i><span class="nm bn">${esc(b)}</span><span class="secs">${g.filter(x => x.box===b).map(x => `<span aria-label="Section ${x.section}, ${x.idx.length} ${x.idx.length===1?'copy':'copies'}"><b class="fig">${x.section}</b>${x.idx.length>1?`<em>×${x.idx.length}</em>`:''}</span>`).join('')}</span></div>`).join('')}</span>`;
+  return `<span class="where dense"><div class="wh">Sections</div>${boxes.map(b => `<div class="${g.filter(x => x.box===b).length>3?'full':''}" style="${bx(b)}"><i></i><span class="nm bn">${esc(b)}</span><span class="secs">${g.filter(x => x.box===b).map(x => `<span aria-label="Section ${x.section}, ${x.idx.length} ${x.idx.length===1?'copy':'copies'}"><b class="fig">${x.section}</b>${x.idx.length>1?`<em>×${x.idx.length}</em>`:''}</span>`).join('')}</span></div>`).join('')}</span>`;
 }
 function gallery(fam){
   const prints = fam.prints.map((p,pi) => CARDS['p'+fam.i+'-'+pi]);
@@ -1143,10 +1232,19 @@ function more(){
   const pages = [...box.querySelectorAll('.page')];
   let el = $('#more');
   if(pages.length < 2 || innerWidth <= 1100){ el?.remove(); return; }
-  if(!el){ el = document.createElement('button'); el.id='more'; el.className='more'; el.dataset.act='down'; box.parentNode.appendChild(el); }
-  const under = pages.slice(viewOf(box)+1).reduce((t,p) => t + p.querySelectorAll('.crow').length, 0);
-  el.style.visibility = under ? '' : 'hidden';
-  el.textContent = under+' More '+(under===1?'Copy':'Copies')+' Below';
+  /* It stands under the section map, so the rows keep the whole height. */
+  if(!el){ el = document.createElement('button'); el.id='more'; el.className='more'; const at = $('.side .map, .side .where'); at.after(el); }
+  const count = l => l.reduce((t,p) => t + p.querySelectorAll('.crow').length, 0);
+  const under = count(pages.slice(viewOf(box)+1)), n = under || count(pages.slice(0, viewOf(box)));
+  el.dataset.act = under ? 'down' : 'up';
+  el.textContent = n+' More '+(n===1?'Copy':'Copies')+(under?' Below':' Above');
+}
+/* In lanes the counts start at the third band: the last section under a head across, else two thirds down. */
+function band(){
+  const t = $('.side.banded .top'); if(!t || innerWidth <= 1100) return;
+  const last = $('.open.lead .work .band:not([aria-hidden]):last-child');
+  const at = last ? last.offsetTop - t.offsetTop : (t.parentNode.clientHeight-16)/3*2+16;
+  if(at > t.offsetHeight) t.style.height = at+'px';
 }
 /* The name never runs past its place. */
 function fitName(){
@@ -1161,7 +1259,7 @@ function stage(){
   const photo = fam ? CARDS['p'+fam.i+'-'+st.pick].print : inHand().photo;
   const kept = $('#cols2'), top = kept && kept.dataset.card===st.card ? kept.scrollTop : 0;
   $('#stage').innerHTML = `<div class="cast" id="castl" style="background-image:url(${PH(photo)})"></div>` + (fam ? gallery(fam) : openCard());
-  fitName(); pack();
+  fitName(); pack(); band();
   const cols = $('#cols2');
   if(cols){ cols.dataset.card = st.card; cols.scrollTop = top; cols.onscroll = more; }
   draw(); more(); land();
@@ -1295,7 +1393,8 @@ document.addEventListener('click', e => {
   else if(a==='zoom') zoomCopy();
   else if(a==='zoomnb'){ st.zoom = {photo:el.dataset.p, title:el.dataset.nm, sub:'Neighbor'}; stage(); }
   else if(a==='unzoom'){ st.zoom = null; stage(); }
-  else if(a==='down'){ $('#cols2').scrollBy({top:$('#cols2').clientHeight+16, behavior:'smooth'}); }
+  else if(a==='down' || a==='up'){ $('#cols2').scrollBy({top:($('#cols2').clientHeight+16)*(a==='down'?1:-1), behavior:'smooth'}); }
+  else if(a==='sec'){ showRow(i); }
   else if(a==='details'){ st.details = !st.details; stage(); }
   else if(a==='theme'){ const o = ['light','abyssal','carnival']; setTheme(o[(o.indexOf(document.documentElement.dataset.theme)+1)%3]); }
   else if(a==='nodata') toast('The sample holds no sold copies');
