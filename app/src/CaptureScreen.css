@@ -1443,7 +1443,8 @@
 }
 .capture-refused > .bn-icon,
 .capture-note-ok > .bn-icon { display: inline-block; vertical-align: -2px; margin-right: var(--bn-1-5); }
-.capture-note-ok { display: block; color: var(--bn-ok); }
+.capture-note-ok { display: block; color: var(--bn-ok); text-wrap: pretty; }
+.capture-note-fact { color: var(--bn-ink); }
 .capture-stage-warn { align-items: center; }
 .capture-stage-warn .capture-refused { display: block; }
 /* The missed-card warning: its press stands under the sentence, so the sentence has the full width. */

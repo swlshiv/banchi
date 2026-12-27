@@ -6128,16 +6128,17 @@ export function CaptureScreen() {
               : way === null
                 ? `: a card before it is not saved. ${sectionFirst ? 'Choose a section, press' : 'Press'} Retry saving, then press Section again.`
                 : ': a card before it cannot be sent. Read the notice above, then press Section after that card.'
-  /* A section the note names, as its box holds it at this render. Undefined where it cannot be told. */
-  const namedNow = (named: Named | null | undefined): SectionDetail | undefined => {
-    if (named == null) return undefined
-    const now = boxRecords.find((record) => record.box === named.box)?.sections_detail ?? []
-    return sameSection(named.span, named.spans, now).span
-  }
+  /* A section the note names, as its box holds it at this render. No `span` where it cannot be told. */
+  const namedAt = (named: Named) =>
+    sameSection(named.span, named.spans, boxRecords.find((record) => record.box === named.box)?.sections_detail ?? [])
+  const namedNow = (named: Named | null | undefined): SectionDetail | undefined =>
+    named == null ? undefined : namedAt(named).span
   const closedNow = namedNow(sectionNote?.closed)
   const made = sectionNote?.place ?? null
   // A server with no keys gives nothing to follow, so the new section keeps the row the press was answered with.
   const madeNow = namedNow(made) ?? (made !== null && made.span.div == null ? made.span : undefined)
+  // Another window took the new divider out: the receipt of the press is over, and no pile is closed.
+  const madeGone = made !== null && madeNow === undefined && namedAt(made).gone
   /* The later sections an S renumbered count from the new one, so they move with its number. Unsaid where the new
    * section cannot be told. */
   const renumberedNow = ((): { from: number; to: number } | null => {
@@ -8138,11 +8139,21 @@ export function CaptureScreen() {
             <div className="capture-section-note" role="status" aria-live="polite">
               {keptFirst ? keptLine : null}
               {sectionNote === null ? null : (
-                <p className={sectionNote.done ? 'capture-quiet capture-note-ok' : sectionNote.quiet ? 'capture-quiet' : 'capture-refused'}>
-                  {sectionNote.done ? <Icon name="check" size={13} /> : sectionNote.quiet ? null : <Icon name="alert" size={13} />}
+                <p
+                  className={
+                    madeGone || (sectionNote.quiet && !sectionNote.done)
+                      ? 'capture-quiet'
+                      : sectionNote.done
+                        ? 'capture-quiet capture-note-ok'
+                        : 'capture-refused'
+                  }
+                >
+                  {madeGone ? null : sectionNote.done ? <Icon name="check" size={13} /> : sectionNote.quiet ? null : <Icon name="alert" size={13} />}
                   {sectionNoteSaid(sectionNote)}
-                  {made === null ? null : madeNow === undefined ? (
-                    'Section'
+                  {made === null ? null : madeGone ? (
+                    'The new section is gone.'
+                  ) : madeNow === undefined ? (
+                    'A section was started.'
                   ) : (
                     <>
                       {' '}
@@ -8154,7 +8165,14 @@ export function CaptureScreen() {
                       </span>
                     </>
                   )}
-                  {closedNow === undefined ? null : `. Section ${closedNow.section} has ${count(closedNow.count, 'card')}.`}
+                  {closedNow === undefined || madeGone ? null : (
+                    <>
+                      {madeNow === undefined ? ' ' : '. '}
+                      <span className="capture-note-fact">
+                        Section {closedNow.section} has {count(closedNow.count, 'card')}.
+                      </span>
+                    </>
+                  )}
                   {sectionNote.times === undefined ? null : ` Pressed ${sectionNote.times} times.`}
                   {sectionNote.removed === undefined ? null : (
                     <>
