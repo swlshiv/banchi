@@ -182,6 +182,10 @@ CLOSE_NOT_SHIPPING = "not_shipping"            # refunded, cancelled — nothing
 CLOSE_ORDER_NOT_SHIPPING = "order_not_shipping"
 CLOSE_REASONS = (CLOSE_SHIPPED_ELSEWHERE, CLOSE_NOT_SHIPPING, CLOSE_ORDER_NOT_SHIPPING)
 
+# THE KINDS OF `LineProgress.spans`: a copy held by a pull, a copy held by a hand fill, and a
+# stand-down.
+SPAN_PULL, SPAN_FILL, SPAN_CLOSED = "pull", "fill", "closed"
+
 # THE TERMINAL-STATUS VOCABULARY, D63 amended 2026-09-13 on the owner's two rulings: a
 # Canceled order is never open, and an order the feed reports Shipped or Delivered closes on
 # that word. HAND-AUTHORED AND CLOSED, exactly like `FILL_REASONS` and `CLOSE_REASONS` above
@@ -442,10 +446,19 @@ class LineProgress:
     # Derived `closed` rather than a second boolean, so a flag and a stamp cannot disagree.
     closed_at: Optional[str] = None
     closed_reason: Optional[str] = None
-    # [FROM, TO] OR [FROM, TO, HELD] FOR EACH TIME THE LINE OWED FEWER COPIES THAN IT DOES NOW: a
-    # stand-down or a pull undone. HELD copies could take no card marked sold by hand in between, and
-    # with no HELD none could (`stands_for`).
+    # WHEN EACH PULL AND EACH HAND FILL WAS RECORDED, where that was before `at` (`_move_at`): a copy
+    # with no time of its own was recorded at `at`. `filled_at` is oldest first.
+    pulled_at: Dict[str, str] = field(default_factory=dict)
+    filled_at: List[str] = field(default_factory=list)
+    # [FROM, TO, KIND, COPIES] FOR EACH TIME THE LINE OWED FEWER COPIES THAN IT DOES NOW, written by
+    # the act that ended it: a pull or a hand fill undone, or a stand-down reopened (`stands_for`).
     idle: List[List[Any]] = field(default_factory=list)
+
+    @property
+    def spans(self) -> List[List[Any]]:
+        """`idle`, and each pull the line still holds, from when it was made with no end."""
+        held = [[self.pulled_at.get(copy) or self.at, None, SPAN_PULL, 1] for copy in self.copies]
+        return [*self.idle, *held]
 
     @property
     def is_empty(self) -> bool:
@@ -612,8 +625,21 @@ def _parse_order(key: Any, record: Any) -> Optional[OrderRecord]:
 
 
 def _dump_line(row: LineProgress) -> Dict[str, Any]:
-    """One line's stored row. A line that was never idle stores no `idle`."""
-    return {name: value for name, value in asdict(row).items() if name != "idle" or value}
+    """One line's stored row. `idle` and the two records of times are stored only where they hold
+    something."""
+    sparse = ("idle", "pulled_at", "filled_at")
+    return {name: value for name, value in asdict(row).items() if name not in sparse or value}
+
+
+def _move_at(row: LineProgress) -> str:
+    """THE ONE MOVE OF `LineProgress.at`. Each pull and hand fill recorded at the old `at` is given
+    that time as its own first, so a later write never moves it. Returns the new time."""
+    if row.at:
+        for copy in row.copies:
+            row.pulled_at.setdefault(copy, row.at)
+        row.filled_at += [row.at] * max(0, int(row.by_hand) - len(row.filled_at))
+    row.at = now()
+    return row.at
 
 
 def _parse_fulfilment(key: Any, per_sku: Any) -> Optional[Dict[str, LineProgress]]:
@@ -729,21 +755,37 @@ def stands_for(
     `closed_at` is passed only for the copies the stand-down closed. A copy filled by hand left
     before the close, and its card can be marked at any later time.
 
-    `idle` is `LineProgress.idle`: by the end of each span the line takes no more cards than
-    `quantity` less HELD, and `taken` is when each card it already takes was marked. So a card
-    marked while the line wanted none is not its card, also once the line wants one again."""
+    `idle` is `LineProgress.spans`, each [FROM, TO, KIND, COPIES], with no TO while it lasts. A pull
+    or fill span is a copy the line held then, by a pull it still holds or by a record since undone,
+    so a mark then finds one place fewer. A fill that stands takes no place: its card is a mark. A
+    closed span is a stand-down since reopened, when only the COPIES filled by hand could still be
+    marked. `taken` is when each card the line already takes was marked. So a card marked while the
+    line wanted none is not its card, also once the line wants one again."""
     placed, closed = clock.earliest_moment(placed_at), clock.parse(closed_at)
     if placed is None or sold_at < placed or (closed is not None and sold_at >= closed):
         return False
-    for first, last, *held in idle:
-        start = clock.parse(first)
-        if start is None:
-            continue
-        end = clock.parse(last) or start
-        room = quantity - int(held[0]) if held else 0
-        if start <= sold_at < end and sum(1 for at in taken if at < end) >= room:
-            return False
-    return True
+    spans = [(clock.parse(first), clock.parse(last), kind, int(copies)) for first, last, kind, copies in idle]
+    covering = [
+        (first, last, kind, copies)
+        for first, last, kind, copies in spans
+        if first is not None and first <= sold_at and (last is None or sold_at < last)
+    ]
+    if not covering:
+        return True
+    room = quantity - sum(copies for _first, _last, kind, copies in covering if kind != SPAN_CLOSED)
+    for _first, reopened, kind, filled in covering:
+        if kind == SPAN_CLOSED:
+            # A FILL UNDONE SINCE THE REOPEN WAS IN THAT COUNT AND WAS NEVER A SALE.
+            undone = sum(
+                copies
+                for _from, until, held, copies in covering
+                if held == SPAN_FILL and until is not None and reopened is not None and until >= reopened
+            )
+            room = min(room, filled - undone)
+    # The end of the stretch of time that holds the mark.
+    edges = (edge for first, last, _kind, _copies in spans for edge in (first, last))
+    end = min((edge for edge in edges if edge is not None and edge > sold_at), default=None)
+    return sum(1 for at in taken if end is None or at < end) < room
 
 
 def _take_marks(
@@ -776,7 +818,7 @@ class OrderedLine(NamedTuple):
     by_hand: int
     closed_at: Optional[str]
     read: bool  # the live reading in use is new enough to show this order
-    idle: Sequence[Sequence[Any]]  # `LineProgress.idle`
+    idle: Sequence[Sequence[Any]]  # `LineProgress.spans`
 
     @property
     def cardless(self) -> List[Optional[str]]:
@@ -1422,9 +1464,9 @@ class Ledger:
             )
 
         stored = self.progress(key, sku)
+        _move_at(stored)
         stored.copies.extend(fresh)
         stored.fulfilled = int(stored.fulfilled) + len(fresh)
-        stored.at = now()
         return len(fresh)
 
     def forget_pull(self, key: str, sku: Any, capture_ids: Sequence[str]) -> int:
@@ -1452,11 +1494,10 @@ class Ledger:
         going = [copy for copy in row.copies if copy in wanted]
         if not going:
             return 0
-        if row.at:  # these pulls held their copies since the line's last write
-            row.idle = [*row.idle, [row.at, now(), len(row.copies)]]
+        undone = _move_at(row)
+        row.idle = [*row.idle, *([row.pulled_at.pop(c), undone, SPAN_PULL, 1] for c in going if c in row.pulled_at)]
         row.copies = [copy for copy in row.copies if copy not in wanted]
         row.fulfilled = max(0, int(row.fulfilled) - len(going))
-        row.at = now()
         return len(going)
 
     # ------------------------------------------------------------------- the hand-fill
@@ -1574,10 +1615,17 @@ class Ledger:
             )
 
         stored = self.progress(key, sku)
+        _move_at(stored)
+        if not recovering:
+            # A FILL RECORDED AGAIN AFTER ITS UNDO TAKES THE UNDO BACK: it is the copy of before, with
+            # its own time. A span left in place would count that copy a second time, beside the card
+            # marked sold that the fill recorded, and turn the line's next card away for good.
+            redone = [n for n, span in enumerate(stored.idle) if span[2] == SPAN_FILL][-count:]
+            stored.filled_at = sorted(stored.filled_at + [stored.idle[n][0] for n in redone])
+            stored.idle = [span for n, span in enumerate(stored.idle) if n not in redone]
         stored.fulfilled = int(stored.fulfilled) + count
         stored.by_hand = int(stored.by_hand) + count
         stored.reason = str(reason).strip() or None
-        stored.at = now()
         return count
 
     def forget_fill(self, key: str, sku: Any, count: int) -> int:
@@ -1602,11 +1650,16 @@ class Ledger:
         going = min(count, int(row.by_hand))
         if going <= 0:
             return 0
+        undone = _move_at(row)
+        # THE NEWEST FILLS GO. A sealed product has no card record, so no mark asks about its fill.
+        kept = max(0, len(row.filled_at) - going)
+        if row.reason != FILL_SEALED:
+            row.idle = [*row.idle, *([made, undone, SPAN_FILL, 1] for made in row.filled_at[kept:])]
+        del row.filled_at[kept:]
         row.by_hand = int(row.by_hand) - going
         row.fulfilled = max(0, int(row.fulfilled) - going)
         if row.by_hand == 0:
             row.reason = None
-        row.at = now()
         self._drop_if_empty(key, sku)
         return going
 
@@ -1658,7 +1711,8 @@ class Ledger:
         CALLED BY EVERY REVERSAL, and it is not tidiness: `_parse_fulfilment` faithfully reloads
         every row on the next open, and `recorded` already answers for a line with no row, so an
         all-default one carries no information and costs a store lock's worth of writing on every
-        save. A row with an `idle` span is not all-default, so an undone stand-down keeps its row.
+        save. A row with an `idle` span is not all-default, so an undone stand-down or hand fill keeps
+        its row.
         """
         key = str(key)
         rows = self.fulfilment.get(key)
@@ -1721,12 +1775,7 @@ class Ledger:
         row = self.fulfilment.get(str(key), {}).get(str(sku).strip())
         if row is None or not row.closed:
             return False
-        span: List[Any] = [str(row.closed_at), now()]
-        record = self.orders.get(str(key))
-        line = None if record is None else record.line_for(sku)
-        if line is not None and int(row.by_hand):  # a copy filled by hand can still be marked
-            span.append(int(line.quantity) - int(row.by_hand))
-        row.idle = [*row.idle, span]
+        row.idle = [*row.idle, [str(row.closed_at), now(), SPAN_CLOSED, int(row.by_hand)]]
         row.closed_at = None
         row.closed_reason = None
         self._drop_if_empty(key, sku)
@@ -1916,7 +1965,7 @@ class Ledger:
                     "closed_at": row.closed_at,
                     "marks": [],
                     "quantity": quantity,
-                    "idle": row.idle,
+                    "idle": row.spans,
                     "pulled": tuple(row.copies),
                 }
             )
@@ -1993,7 +2042,7 @@ class Ledger:
                     0 if row.reason == FILL_SEALED else int(row.by_hand),
                     row.closed_at,
                     key in counted,
-                    row.idle,
+                    row.spans,
                 )
             )
         return Bought(tuple(orders), tuple(marks), tuple(ordered))
