@@ -186,9 +186,9 @@ emptied stays empty. A card whose game was changed to another one after its read
 to the review queue as `game_changed`.
 
 A correction of one of those claims or of the game that disagrees with the SKU's own game, set, rarity or
-finish drops the SKU a join bound (`server/capture_server.py` `_unbind_join_match`). A set hint agrees
+finish drops the SKU a join bound (`server/capture_server.py` `_unbind_join_match`). A set hint agrees only
 where it names the SKU's set by the join's own rules, a prefix of its name and its block's code included, and
-does not where it is the whole name of another set that the store knows
+never where it is the whole name of another set that the store knows
 (`pipeline/identity_binding.py` `claims_disagree`). The card waits in Review
 as `claim_changed`, also where a person had closed an earlier question, and the question names the listing that
 came off. A stood-down card stays stood down. A join, a send or a queue refresh gives the card only a listing
