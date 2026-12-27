@@ -9380,6 +9380,10 @@ def check_send_skips_gone_card(checks: Checks) -> None:
         f'...\n{merge.ONLY_UNPRICED}\n{json.dumps({"send_gone": {"names": ["Articuno"]}})}\n', [], "sent"
     )
     checks.ok("Articuno" in str(answer), f"the route's nothing-to-send refusal names the gone card: {str(answer)!r}")
+    answer = send_routes._empty_send_refusal(
+        f'...\n{merge.ONLY_UNPRICED}\n{json.dumps({"send_unjoined": {"places": ["Box 7, card 2"]}})}\n', [], "sent"
+    )
+    checks.ok("Box 7, card 2" in str(answer), f"and the card that waits for a join: {str(answer)!r}")
 
     # EACH NAME ONCE, with its copies past one, set apart by semicolons: a name may hold a comma.
     names = ["Neeko, Bleeding In", "Spinning Axe", "Spinning Axe"]

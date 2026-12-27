@@ -51,7 +51,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
 
 from pipeline import games as games_module
-from pipeline import tcgcsv
+from pipeline import setnames, tcgcsv, variant
 from pipeline.join import _name_compare_key, name_disputes, number_index_key
 from store.master import IDENTITY_READ, IDENTITY_SKU, MOVED, PERSON_BOUND_BY, Card, is_on_hand
 from store.queues import slid_into
@@ -124,6 +124,49 @@ def game_mismatch(game: str, row: SkuRow) -> Optional[str]:
     if not expected or row.product_line == expected:
         return None
     return f"a {row.product_line!r} SKU, and this card's game claims {expected!r}"
+
+
+def claims_disagree(card: Card, row: SkuRow, changed, set_names: Sequence[str] = ()) -> bool:
+    """Whether a claim named in `changed`, as `card` makes it now, disagrees with the SKU's own game,
+    set, rarity or finish. An empty claim rules out no row, so a join can match the card anew. The
+    correction that empties a claim still takes the card's listing off (`server/capture_server.py`
+    `_unbind_join_match`), and a send takes no row for the card until that join (`cli/resolve.py`
+    `claim_refusals`).
+
+    A set hint passes where it names the SKU's set by the join's own rules (`pipeline/setnames.py`
+    `candidates`), a prefix included, so a block's code stands for each set of the block. It does not
+    pass where it is the whole name of another of `set_names`, the sets the store knows for the game."""
+    game = card.game or games_module.DEFAULT_GAME
+    entry = games_module.get(game)
+    if "game" in changed:
+        # Two games can share a product line. The one that lists only some rarities of it owns those.
+        owner = next(
+            (
+                other["key"] for other in games_module.GAMES
+                if other["product_line"] == row.product_line
+                and row.rarity in (other.get("product_line_rarities") or ())
+            ),
+            games_module.game_for_product_line(row.product_line),
+        )
+        if game != owner:
+            return True
+    if "set_hint" in changed and card.set_hint:
+        hint = setnames.fold(card.set_hint)
+        other = hint != setnames.fold(row.set_name) and any(setnames.fold(name) == hint for name in set_names)
+        if other or not setnames.candidates(card.set_hint, [row.set_name], entry.get("set_aliases")):
+            return True
+    if "rarity_claim" in changed and card.rarity_claim and not variant.rarity_filter(
+        [{tcgcsv.RARITY_COLUMN: row.rarity}], card.rarity_claim
+    ):
+        return True
+    if "metadata_finish" in changed and card.metadata_finish:
+        claim = card.metadata_finish
+        finishes = (claim,) if isinstance(claim, str) else claim
+        conditions = entry.get("condition_by_finish") or {}
+        # A condition no finish names, such as a sealed product's, says nothing about a finish.
+        if row.condition in conditions.values() and row.condition not in {conditions.get(f) for f in finishes}:
+            return True
+    return False
 
 
 # --------------------------------------------------------------------- number agreement (§6)

@@ -936,6 +936,8 @@ def _summary(
         "check": record.get("check"),
         "trimmed": (record.get("guard") or {}).get("trimmed") or [],
         "gone": record.get("gone") or [],
+        "unjoined": record.get("unjoined") or [],
+        "unjoined_batches": record.get("unjoined_batches") or [],
         "disputed": record.get("disputed") or [],
         "disputed_copies": int(record.get("disputed_copies") or 0),
         "trimmed_copies": int((record.get("guard") or {}).get("trimmed_copies") or 0),
@@ -1336,11 +1338,24 @@ def _beside_words(console: str, gone_too: bool = True) -> str:
     gone = _gone_names(console) if gone_too else []
     if gone:
         said += f" {resolve.gone_sentence(gone, apart=True)}"
+    unjoined = _unjoined_places(console)
+    if unjoined:
+        said += f" Not sent, because a batch has to be joined again: {'; '.join(unjoined)}."
     disputed = _disputed_names(console)
     if disputed:
         # A CARD'S NAME MAY HOLD A COMMA, so the names are set apart by semicolons.
         said += f" Held back, because a name read from a photo does not match: {'; '.join(disputed)}."
     return said
+
+
+def _unjoined_places(console: str) -> List[str]:
+    """The cards a send of several batches left out until a join, off emit's `send_unjoined` line."""
+    return list((_json_line(console, "send_unjoined") or {}).get("places") or [])
+
+
+def _unjoined_batches(console: str) -> List[dict]:
+    """The same cards by batch, each with what its Join Again press needs."""
+    return list((_json_line(console, "send_unjoined") or {}).get("batches") or [])
 
 
 def _with_beside(refusal: "PipelineRefusal", console: str) -> "PipelineRefusal":
@@ -1462,6 +1477,9 @@ def _empty_refusal(console: str, trimmed: list, step: str, code: int = 1) -> "Pi
     refused = _json_line(console, "send_refused") or {}
     said, detail = refused.get("sentence"), refused.get("detail")
     if said:
+        # A RUN THAT HAS TO BE JOINED AGAIN is named as data, so the screen offers that press.
+        if join := refused.get("join"):
+            return PipelineRefusal(HTTPStatus.CONFLICT, "join_first", said, {"join": join})
         return PipelineRefusal(HTTPStatus.CONFLICT, "not_sendable", said, {"detail": detail} if detail else None)
     empty = _json_line(console, "send_empty")
     if empty and any(int(empty.get(key) or 0) for key in ("needs_price", "under_cut_off")):
@@ -2523,6 +2541,8 @@ def _write_and_send(
             # THE CARDS A STORE-BACKED RUN HELD THAT THE STORE NO LONGER HAS, by last-known
             # name: skipped, and named on the receipt.
             "gone": _gone_names(console),
+            "unjoined": _unjoined_places(console),
+            "unjoined_batches": _unjoined_batches(console),
             # THE CARDS LEFT OUT FOR A DISPUTED READ, by their listed name: not sent, and named on the receipt.
             "disputed": _disputed_names(console),
             "disputed_copies": _disputed_copies(console),

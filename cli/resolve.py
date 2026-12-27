@@ -23,18 +23,21 @@ flags keeping.
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 from collections import Counter, OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import (
-    Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union, Set,
+    Any, Callable, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple, Union, Set,
 )
 
 from cli import runs
 from identify.matchconst import UNREAD_EMPTY_SLOT
-from pipeline import games, join, orders, pricing, routing, sendguard, tcgcsv, variant
+from pipeline import corpus, games, join, orders, pricing, routing, sendguard, setnames, tcgcsv, variant
+from pipeline import skus as skus_walk
+from pipeline.identity_binding import claims_disagree
 from store import files, master, photos, queues
 from store.cache import ENGINE_MATCHER
 from store.session import Store
@@ -144,6 +147,11 @@ class GameJoin:
     source: Dict[str, object]
 
 
+def claims_of(card: master.Card) -> tuple:
+    """Which card this is, and the claims a join reads off it."""
+    return card.cid, card.game, card.set_hint, card.metadata_finish, card.rarity_claim
+
+
 class JoinRead(NamedTuple):
     """The card one join matched at one position: who it was, and the read it was matched on."""
 
@@ -184,6 +192,9 @@ class Resolved:
     # position key -> `JoinRead`. The store can change before the join writes, so the bind checks
     # each card against this (`cli/cmd_join.py` `_bind_matched`).
     join_reads: Dict[str, JoinRead] = field(default_factory=dict)
+    # position key -> `claims_of` the card there as this join read it, for every card it read. A card
+    # whose claims changed since is not answered by this join (`cli/cmd_join.py` `_answer_claims`).
+    claims_read: Dict[str, tuple] = field(default_factory=dict)
     # D36 — positions this run's records were re-bound to, because the photograph they were
     # identified from has since moved slot. `old key -> new key`, empty on a healthy run.
     # Carried so the run report can SAY it happened: a silent correction to a position is
@@ -531,6 +542,7 @@ def newer_read_entry(
             "number": reading.number,
             "printed_total": reading.printed_total,
             "detected_finish": finish,
+            DECLINED: True,
         },
         confidence=card.confidence,
         reason=reason,
@@ -1077,9 +1089,20 @@ class ExportPlan:
     notes: Tuple[str, ...] = ()
 
 
-def _needed_games(
-    cards: Mapping[str, dict], inventory: master.Inventory
-) -> "OrderedDict[str, List[str]]":
+def listing_game(card: Optional[master.Card], snapshot) -> Optional[str]:
+    """The game of the product `card` holds, where the card now claims another game; else None. A card that
+    holds a product is not matched again (`read_as_now`'s test), so it joins under that product's game, and
+    the game it claims now asks for no price list."""
+    if card is None or not card.sku or not card.game:
+        return None
+    entry = snapshot.skus.entries.get(card.sku)
+    held = None if entry is None else games.game_for_product_line(entry.product_line)
+    if held is None or games.get(held)["product_line"] == games.get(card.game)["product_line"]:
+        return None
+    return held
+
+
+def _needed_games(cards: Mapping[str, dict], snapshot) -> "OrderedDict[str, List[str]]":
     """game -> position labels, for every card in `cards` that will reach a catalog.
 
     THE HALF OF `_games_needed` THAT DOES NOT NEED A RUN, split out for `exports_for_store`
@@ -1097,6 +1120,7 @@ def _needed_games(
     string raises here exactly as it would in `load` — a typo'd game is a loud stop, never a
     quiet bucket.
     """
+    inventory = snapshot.inventory
     held_cards = inventory.cards
     # The same coordinates `load` renders in, off the same store, so a refusal names cards
     # by the numbers the operator will see on the screen they go looking on (D58). Bounded
@@ -1123,7 +1147,8 @@ def _needed_games(
         # mid-box delete reads its NEIGHBOUR's game here, since this pass deliberately skips
         # `realign`.
         game = (
-            record.get("game")
+            listing_game(held, snapshot)
+            or record.get("game")
             or (held.game if held is not None else None)
             or games.DEFAULT_GAME
         )
@@ -1141,10 +1166,6 @@ def _needed_games(
     return OrderedDict(
         (game, needed[game]) for game in games.keys() if game in needed  # noqa: SIM118 — `games` is the pipeline.games MODULE; `.keys()` is a real function, not dict.keys()
     )
-
-
-# The status `current_claims` gives a record whose card changed game after it was read.
-GAME_CHANGED = "game_changed"
 
 
 # The claims a join takes from the card as it stands.
@@ -1199,13 +1220,42 @@ def current_claims(payload: Dict[str, Any], inventory: master.Inventory, *, by_k
         now = {**record, **claims}
         changed = bool(held.game) and "game" in record and (record["game"] or games.DEFAULT_GAME) != held.game
         if changed and record.get("identification"):
-            now.update(
-                game=held.game,
-                identification=None,
-                status=GAME_CHANGED,
-                error="the game on this card was changed after it was read, so that answer is not used",
-            )
+            now = _without_answer(now, held.game)
         cards[key] = now
+    return {**payload, "cards": cards}
+
+
+def _without_answer(record: Mapping[str, Any], game: str) -> Dict[str, Any]:
+    """`record` for a card whose answer was read under another game than `game`, which the card claims
+    now: the answer is not used, so the card goes to Review."""
+    return {
+        **record,
+        "game": game,
+        "identification": None,
+        "status": routing.GAME_CHANGED,
+        "error": "the game on this card was changed after it was read, so that answer is not used",
+    }
+
+
+def _read_for_another_game(card: Optional[master.Card], saved) -> bool:
+    """Whether `saved`, the cache's answer at the card's place, was read under another game than the card
+    claims now, so it is not used. A card that holds a product keeps it."""
+    return (
+        card is not None and bool(card.game) and not card.sku
+        and saved is not None and saved.game not in (None, card.game) and saved.cid in (None, card.cid)
+    )
+
+
+def read_as_now(payload: Dict[str, Any], snapshot) -> Dict[str, Any]:
+    """`current_claims`' game rule for a run read from the store, whose records name the card's game as it
+    is now. The cache says which game the answer was read under (`_read_for_another_game`)."""
+    cards: Dict[str, Any] = {}
+    for key, record in (payload.get("cards") or {}).items():
+        card = snapshot.inventory.cards.get(key)
+        saved = snapshot.cache.get(key)
+        if record.get("identification") and _read_for_another_game(card, saved):
+            record = _without_answer(record, card.game)
+        cards[key] = record
     return {**payload, "cards": cards}
 
 
@@ -1219,16 +1269,19 @@ def _games_needed(run: runs.Run) -> "OrderedDict[str, List[str]]":
     # Positions are not read here beyond the box number, and `load` realigns them a moment
     # later — so this reads the payload raw rather than paying for the photo digests twice.
     payload = run.read_identifications()
-    inventory = Store().read().inventory
+    snapshot = Store().read()
+    inventory = snapshot.inventory
     # D36 (amended) — BEFORE the loop reads a record out of the store at this run's keys. A
     # box whose number was deleted and reused since this run is somebody else's drawer, and
     # the `held.game` fallback below would read a foreign card's game as this card's — which
     # is how the first refusal to fire named 53 riftbound cards in a Pokemon run.
-    if not run.store_backed:  # a store-read payload is at today's slots by construction
+    if not run.store_backed:
         payload = realign(payload, inventory, run)[0]
         refuse_reallocated(payload, inventory, run)
         payload = current_claims(payload, inventory)
-    return _needed_games(payload.get("cards") or {}, inventory)
+    else:  # a store-read payload is at today's slots by construction
+        payload = read_as_now(payload, snapshot)
+    return _needed_games(payload.get("cards") or {}, snapshot)
 
 
 def _refuse_uncovered(
@@ -1477,9 +1530,9 @@ def exports_for_store(
                 f"another file, or fetch a fresh one on #/runs (Fetch from TCGplayer).\n"
                 f"Nothing was joined, nothing was written, and no queue was touched."
             )
-    inventory = Store().read().inventory
-    payload = store_payload(keys, inventory)
-    needed = _needed_games(payload.get("cards") or {}, inventory)
+    snapshot = Store().read()
+    payload = store_payload(keys, snapshot.inventory)
+    needed = _needed_games(payload.get("cards") or {}, snapshot)
     by_game, notes = _claim_files(distinct, needed)
     return ExportPlan(by_game=by_game, notes=notes)
 
@@ -2233,8 +2286,11 @@ def load(
     live_cap: Optional[int] = None,
     threshold: Decimal = pricing.THRESHOLD,
     quantities: Optional[Mapping[str, int]] = None,
+    for_send: bool = False,
 ) -> Resolved:
     """Read the run, build one catalog per game, walk the ladder, route every card.
+
+    `for_send` is a send's read: a card with no product whose claim was emptied is queued, not matched.
 
     `exports` is game -> file (an `ExportPlan.by_game`), or a single path — the shape
     every caller passed before D25, resolved through `exports_for` so the file answers for
@@ -2272,6 +2328,8 @@ def load(
     if not run.store_backed:
         refuse_reallocated(payload, snapshot.inventory, run)
         payload = current_claims(payload, snapshot.inventory)
+    else:
+        payload = read_as_now(payload, snapshot)
     return _resolve(
         run,
         payload,
@@ -2286,6 +2344,7 @@ def load(
         realigned=realigned,
         departed=departed,
         unverified=unverified,
+        for_send=for_send,
     )
 
 
@@ -2563,6 +2622,7 @@ def _resolve(
     departed: List[str],
     unverified: List[int],
     export_cache: Optional[Dict[Path, Tuple[tcgcsv.Export, Dict[str, object]]]] = None,
+    for_send: bool = False,
 ) -> Resolved:
     """The shared tail of `load` and `load_from_store`: build one catalog per game, walk the
     ladder, route every card.
@@ -2622,6 +2682,8 @@ def _resolve(
     }
     views = box_views(snapshot.inventory, boxes=run_boxes)
 
+    refusals = claim_refusals(snapshot, for_send=for_send)
+
     # Grouped by game as they are built: each game's cards walk their own catalog and
     # nobody else's, which is the partition D25 asks for. Within a game the payload's
     # sorted order is preserved, so a one-game run joins the identical card sequence it
@@ -2631,6 +2693,7 @@ def _resolve(
     not_joined: List[NotJoined] = []
     photos: Dict[str, Optional[str]] = {}
     join_reads: Dict[str, JoinRead] = {}
+    claims_read: Dict[str, tuple] = {}
 
     for key, record in sorted((payload.get("cards") or {}).items()):
         identification = record.get("identification")
@@ -2639,6 +2702,8 @@ def _resolve(
             photos[f"{int(box)}/{int(index)}"] = record.get("photo")
 
         held = held_cards.get(key)
+        if held is not None and box is not None and index is not None:
+            claims_read[f"{int(box)}/{int(index)}"] = claims_of(held)
 
         # D37: A STOOD-DOWN CARD IS OUT UNTIL THE OWNER BRINGS IT BACK, here in the one home
         # that join, emit, the free reader's adoption and the pricing table all read. A card
@@ -2663,7 +2728,8 @@ def _resolve(
         # The store rung is safe against a reused box number only because
         # `refuse_reallocated` fired above (D36 amended); `realign` cannot see that case.
         game = (
-            record.get("game")
+            listing_game(held, snapshot)
+            or record.get("game")
             or (held.game if held is not None else None)
             or games.DEFAULT_GAME
         )
@@ -2681,14 +2747,20 @@ def _resolve(
             continue
 
         if not identification:
+            # A CARD THAT WAS READ AS ANOTHER GAME is not a failed read, and says so.
+            if record.get("status") == routing.GAME_CHANGED:
+                reason = routing.GAME_CHANGED
             # THE FREE READER SAW AN EMPTY SLOT and the paid read was never asked: a named
             # "no card" entry for the owner to look at, never retired and never identified.
-            slot_is_empty = (record.get("second_look") or {}).get("code") == UNREAD_EMPTY_SLOT
+            elif (record.get("second_look") or {}).get("code") == UNREAD_EMPTY_SLOT:
+                reason = routing.CARD_NOT_DETECTED
+            else:
+                reason = routing.IDENTIFICATION_FAILED
             failures.append(
                 PreJoinFailure(
                     key=key,
                     photo=record.get("photo"),
-                    reason=routing.CARD_NOT_DETECTED if slot_is_empty else routing.IDENTIFICATION_FAILED,
+                    reason=reason,
                     box=box,
                     index=index,
                     read={"status": record.get("status"), "error": record.get("error")},
@@ -2791,6 +2863,7 @@ def _resolve(
                 answered_condition=held.condition if answered else None,
                 committed=committed,
                 one_signal=one_signal(engine, held),
+                refuses=refusals(held),
             )
         )
 
@@ -2860,6 +2933,7 @@ def _resolve(
         not_joined=not_joined,
         photos=photos,
         join_reads=join_reads,
+        claims_read=claims_read,
         realigned=realigned,
         departed=departed,
         gone=list(payload.get("gone") or []),
@@ -3075,7 +3149,9 @@ def queue_entry(queued: join.QueuedCard) -> queues.QueueEntry:
         },
         confidence=card.confidence,
         reason=queued.destination.reason,
-        candidates=_candidate_rows(queued.candidates, queued.name_matched_skus, card.game),
+        # A card whose listing a claim took off is offered no row: the search names one.
+        candidates=[] if queued.destination.reason == routing.CLAIM_CHANGED
+        else _candidate_rows(queued.candidates, queued.name_matched_skus, card.game),
         market=None if price is None else str(price),
     )
 
@@ -3093,6 +3169,195 @@ def failure_entry(failure: PreJoinFailure) -> queues.QueueEntry:
         reason=failure.reason,
         candidates=[],
         market=None,  # unpriced sorts last in the main queue, never parked
+    )
+
+
+def join_set_names(snapshot) -> Callable[[str, str], Tuple[str, ...]]:
+    """`(game, product line)` -> the sets a corrected set hint is read against: those the SKU table has
+    read for the line, and those the game's saved exports name. Make one for each write: it reads each
+    pair once, because both reads are whole and a write holds the store's lock."""
+
+    @functools.lru_cache(maxsize=None)
+    def names(game: str, product_line: str) -> Tuple[str, ...]:
+        table = snapshot.skus.entries.select(("set_name",), product_line=product_line)
+        return tuple(sorted({name for _sku, (name,) in table} | set(setnames.known_sets(game))))
+
+    return names
+
+
+def _claim_marks(snapshot) -> Dict[str, Dict[str, object]]:
+    """Position -> the claim's mark on the open question of the card there."""
+    return {
+        entry.position: entry.claim_off
+        for queue in (snapshot.parked, snapshot.review)
+        for entry in queue.entries.where(cleared_by_human=0)
+        if entry.claim_off
+    }
+
+
+def _claim_emptied(card: master.Card, mark: Mapping[str, object]) -> bool:
+    """Whether a claim that took this card's listing off is empty now. An empty claim rules out no row, so
+    any read of the card matches it again."""
+    return any(not getattr(card, name) for name in mark.get("fields") or () if name != "game")
+
+
+def emptied_waiting(snapshot) -> Set[str]:
+    """The positions of the cards that lost their listing to an emptied claim and wait for a join: a send
+    must not list one, since the owner has not seen what it would be listed as."""
+    held = set()
+    for position, mark in _claim_marks(snapshot).items():
+        card = snapshot.inventory.cards.get(position)
+        if card is None or card.sku or card.state in master.TERMINAL_STATES or mark.get("cid") != card.cid:
+            continue
+        if not mark.get("joined") and _claim_emptied(card, mark):
+            held.add(position)
+    return held
+
+
+def positions_of(run: runs.Run, inventory: master.Inventory) -> Set[str]:
+    """Where the cards of a run stand now, as `load` places them."""
+    payload = run.read_identifications()
+    if not run.store_backed:
+        payload = realign(payload, inventory, run=run)[0]
+    return set(payload.get("cards") or {})
+
+
+def claim_refusals(
+    snapshot, *, for_send: bool = False
+) -> Callable[[Optional[master.Card]], Optional[Callable[[tcgcsv.Row], bool]]]:
+    """`card` -> the test a join puts on a row, for a card whose listing a corrected claim took off: True
+    where those claims disagree with the row (`pipeline/identity_binding.py` `claims_disagree`). None for
+    every other card. A join, a send and a queue refresh all ask it, so none gives that listing back.
+    A send (`for_send`) takes no row at all for a card whose claim was emptied, also after a join read it:
+    the card has no product while its question is open, so no join and no person has named one."""
+    marks = _claim_marks(snapshot)
+    set_names = join_set_names(snapshot)
+
+    def of(card):
+        mark = None if card is None or card.sku else marks.get(card.key)
+        if mark is None or mark.get("cid") != card.cid:
+            return None
+        if for_send and _claim_emptied(card, mark):
+            return lambda _row: True
+
+        def refuses(row: tcgcsv.Row) -> bool:
+            built = skus_walk.row_from_csv(row, at=0, source="")
+            if built is None:
+                return False
+            facts = built[1]
+            game = card.game or games.DEFAULT_GAME
+            return claims_disagree(card, facts, mark.get("fields") or (), set_names(game, facts.product_line))
+
+        return refuses
+
+    return of
+
+
+#: The mark on the question a join raised over a read newer than the one it matched (`newer_read_entry`).
+DECLINED = "declined"
+
+
+def _row_probe(snapshot) -> Callable[[master.Card], bool]:
+    """`card` -> whether a send would queue a card whose listing a corrected claim took off: the ladder, over
+    the price list its batch was last matched against, gives it no row that the claim agrees with. A card it
+    gives such a row goes. False where that cannot be asked (no batch, no readable list, no saved read): the
+    send then says so itself. Nothing is read until a card is asked about, and each list once."""
+    refusals = functools.cache(lambda: claim_refusals(snapshot, for_send=True))
+    views = functools.cache(lambda box: box_views(snapshot.inventory, boxes={box}))
+
+    @functools.cache
+    def policy() -> Tuple[Decimal, pricing.Rule, str]:
+        from cli import requeue  # that module imports this one
+
+        return requeue.policy_of(corpus.Corpus.read())
+
+    @functools.cache
+    def catalog(name: str, game: str) -> Optional[join.Catalog]:
+        try:
+            export = runs.open_run(files.runs_dir() / name).export_files.get(game)
+            return None if export is None else join.Catalog.from_export(tcgcsv.read_export(export), game)
+        except (runs.RunError, join.EmptyCatalog, OSError, ValueError, LookupError) as exc:
+            files.log_cause("batch price list", exc)
+            return None
+
+    def queues_it(card: master.Card) -> bool:
+        from cli import requeue  # that module imports this one
+
+        game = card.game or games.DEFAULT_GAME
+        if not card.run or not games.is_catalogued(game):
+            return False
+        rows = catalog(card.run, game)
+        if rows is None:
+            return False
+        try:
+            built = requeue.identified(card, views(card.box))
+            if built is None:
+                return False
+            # The cut-off the send routes by (`cli/requeue.py` `policy_of`).
+            threshold, rule, basis = policy()
+            report = join.join_batch(
+                [replace(built, refuses=refusals()(card))], rows,
+                router=join.default_router(threshold=threshold, review_below=routing.CONFIDENCE_LOW),
+                rule=rule, basis=basis, threshold=threshold,
+            )
+        except (requeue.NoEvidenceRecorded, ValueError, LookupError) as exc:
+            files.log_cause("next send", exc)
+            return False
+        return not report.matches
+
+    return queues_it
+
+
+def send_leaves(snapshot) -> Callable[[Optional[master.Card]], bool]:
+    """`card` -> whether a send takes no copy of it because Review holds it, or will once it queues it. Only a
+    card with no product is left this way: its claim was emptied, so no join and no person has named one; its
+    saved read is for another game; a corrected claim agrees with no row the ladder gives it (`_row_probe`); or
+    a join would not bind it over a newer read and that question stands. The send and the worklist's rows and
+    counts ask it. A card the send would match to a new listing is not left. A product kept off or with no price
+    is a fact of the product, not of the card, and is judged where it is priced."""
+    marks = functools.cache(lambda: _claim_marks(snapshot))
+    queues_it = _row_probe(snapshot)
+
+    def of(card) -> bool:
+        if card is None or card.sku:
+            return False
+        mark = marks().get(card.key)
+        if mark is not None and mark.get("cid") != card.cid:
+            mark = None
+        if mark is not None and _claim_emptied(card, mark):
+            return True
+        if _read_for_another_game(card, snapshot.cache.get(card.key)):
+            return True
+        if mark is not None and queues_it(card):
+            return True
+        entry = snapshot.review.entries.get(card.key)
+        return entry is not None and not entry.cleared_by_human and bool(entry.read.get(DECLINED))
+
+    return of
+
+
+def claim_changed_entry(card: master.Card) -> queues.QueueEntry:
+    """A card whose listing a corrected claim took off, as a queue entry. It offers no row: the one it
+    had disagrees with the claim, so the next join or a search names the new one."""
+    reading = card_reading(card)
+    return queues.QueueEntry(
+        position=card.key,
+        box=card.box,
+        index=card.index,
+        label=join.place_text(card.game or games.DEFAULT_GAME, join.Position(box=card.box, index=card.index)),
+        photo=card.photo,
+        read={
+            "name": reading.name,
+            "number": reading.number,
+            "printed_total": reading.printed_total,
+            "set_hint": card.set_hint,
+            "metadata_finish": card.metadata_finish,
+            "rarity_claim": card.rarity_claim,
+        },
+        confidence=card.confidence,
+        reason=routing.CLAIM_CHANGED,
+        candidates=[],
+        market=None,
     )
 
 
