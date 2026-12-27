@@ -38,7 +38,7 @@ import { count } from './kit/dataRules'
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, Ref } from 'react'
 import { Button, Count, Icon, IconButton, Money, MONEY_CLASS, Notice, Pill, Refusal, Retry, ServerSaid, useOverlayLayer } from './kit'
-import { fetchStoppedSays, LIVE_STOPPED, SignInNotice, SignInPress, useSignIn, type SignIn } from './SignIn'
+import { fetchStoppedSays, LIVE_STOPPED, pageSavedSince, SignInNotice, SignInPress, useSavedSince, useSaysSignIn, useSignIn, type SignIn } from './SignIn'
 import { absoluteDate, atClockTime, clockTime, dayMonth } from './dates'
 import { afterWrite, sendKind, useRereadOnWrite } from './afterWrite'
 import { PRICES_LOST_CODE, PRICES_LOST_LINE, UNCONFIRMED_SAVE_CODE, cardAim, closeOrders, describeFailure, dismissSendWarning, getOwedTakeOffs, gotNoAnswer, ingestOrders, isSignInExpired, needsSignIn, nameOrders, noAnswerToast, releaseUnreadableClaim, restoreUnreadableClaim, runStep, sendCopies, sendFileUrl, sendSuggestions, takeBackSend, unconfirmedLine, unconfirmedListUndo, unconfirmedPriceSaveAtSend, unconfirmedStandDown } from './server'
@@ -656,22 +656,37 @@ function OwedTakeOffsLine({
     setSeen(owed)
     setShown(keepAnswered(shown, owed, answers))
   }
-  /* A READ THAT IS NOT THE PRESS'S OWN CLEARS THE ANSWERS OF THE ENTRIES IT LISTS: it is the store as it is now. An entry it drops keeps its kept answer. */
+  /* A READ THAT IS NOT THE PRESS'S OWN CLEARS THE ANSWERS OF THE ENTRIES IT LISTS: it is the store as it is now. An entry it drops keeps its kept
+     answer. So does a sign-in refusal that a save on this page answered: the read says nothing of the sign-in, and Undo says the refusal again. */
   const [handled, setHandled] = useState(lastRead)
   if (handled !== lastRead) {
     setHandled(lastRead)
     if (!lastRead.own) {
       const listed = new Set(owed.map(entryKey))
-      setAnswers((held) => Object.fromEntries(Object.entries(held).filter(([key]) => !listed.has(key))))
+      setAnswers((held) =>
+        Object.fromEntries(
+          Object.entries(held).filter(
+            ([key, answer]) => !listed.has(key) || (answer.view === 'nosession' && answer.failure !== null && pageSavedSince(answer.failure)),
+          ),
+        ),
+      )
     }
   }
 
-  const viewOfEntry = (entry: OwedTakeOff): TakeOffView => answers[entryKey(entry)]?.view ?? viewOf(entry.state)
+  const savedSince = useSavedSince()
+  /* A PRESS THE SIGN-IN STOPPED IS DRAWN ONLY WHILE NO SAVE STANDS AFTER IT. */
+  const viewOfEntry = (entry: OwedTakeOff): TakeOffView => {
+    const answer = answers[entryKey(entry)]
+    if (answer === undefined || (answer.view === 'nosession' && answer.failure !== null && savedSince(answer.failure))) return viewOf(entry.state)
+    return answer.view
+  }
   const off = taking !== null || locked
   /* A LINE THAT WAITED ON THE SIGN-IN KEEPS WHAT ITS PRESS ANSWERED. The press reads the list again, so an entry
      may draw its take-off press while a refusal still offers the profiles, or a save still warns. */
   const [waited, setWaited] = useState(false)
-  if (!waited && shown.some((entry) => viewOfEntry(entry) === 'nosession')) setWaited(true)
+  const waits = shown.some((entry) => viewOfEntry(entry) === 'nosession')
+  if (!waited && waits) setWaited(true)
+  useSaysSignIn(waits)
   /* AN ENTRY THE LIST NO LONGER HOLDS TAKES NO SECOND PRESS. */
   const stillOwed = new Set(owed.map(entryKey))
 
@@ -745,7 +760,7 @@ function OwedTakeOffsLine({
               matches: <>TCGplayer already lists only the copies of {name} you hold. Nothing was sent.</>,
               onway: <>The take-off of {name} is on its way. This list drops it after the check.</>,
               nosession: (
-                <>TCGplayer is not signed in, so {name} stays listed. Sign in, then press Refresh.</>
+                <>TCGplayer is not signed in, so {name} stays listed. Sign in to take it off.</>
               ),
               unconfirmed: <>TCGplayer did not confirm the take-off of {name}, so it may have gone.</>,
             }}
@@ -800,7 +815,7 @@ function OwedTakeOffsLine({
             several: [`TCGplayer still lists ${count(left, 'copy', 'copies')} from your master set.`, saidAccepted, saidUnsure].filter(Boolean).join(' '),
             /* What a press answered joins this sentence only while it is shown: a hidden state that grew on a press would grow the bar. */
             nosession: [
-              `TCGplayer is not signed in, so ${left === 1 ? '1 copy stays' : `these ${count(left, 'copy', 'copies')} stay`} listed. Sign in, then press Refresh.`,
+              `TCGplayer is not signed in, so ${left === 1 ? '1 copy stays' : `these ${count(left, 'copy', 'copies')} stay`} listed. Sign in to take ${left === 1 ? 'it' : 'them'} off.`,
               ...(mode === 'nosession' ? [saidAccepted, saidUnsure] : []),
             ]
               .filter(Boolean)
@@ -2366,7 +2381,10 @@ export function SendCard({
   onReread,
   onReadAfresh,
   onPress,
+  readSaysIt = false,
 }: {
+  /** The screen already says that the sign-in stopped a live read, so this card's stopped live check is not said again. */
+  readonly readSaysIt?: boolean
   /** The runs whose copies this send carries: the worklist's own list. */
   readonly runs: readonly string[]
   /** Copies the worklist says are ready, for the button's words. Null when not known. */
@@ -2484,7 +2502,7 @@ export function SendCard({
   const signIn = useSignIn(stopped ?? owedStopped, stopped !== null || takeOffStopped || owedStopped !== null)
   const expired = sendStopped !== null && !signIn.answeredElsewhere(sendStopped) ? sendStopped : null
   const fetchExpired = fetchStops.filter((one) => !signIn.answeredElsewhere(one.failure))[0]
-  const liveAnswered = liveExpired !== null && (expired !== null || fetchExpired !== undefined || signIn.answeredElsewhere(liveExpired))
+  const liveAnswered = liveExpired !== null && (readSaysIt || expired !== null || fetchExpired !== undefined || signIn.answeredElsewhere(liveExpired))
   const [sent, setSent] = useState<SendSummary | null>(null)
   /* WHAT THE PRESS DID TO THE KEPT SUGGESTIONS (a price that moved, one left out), answered with this visit's own press. */
   const [answered, setAnswered] = useState<SendAnswer | null>(null)

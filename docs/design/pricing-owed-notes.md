@@ -59,8 +59,9 @@ bar is a plain stand-in.
     one press for six cards writes one receipt or six is the builder's question to settle in the
     spec.
 11. **No TCGplayer sign-in (`#s=nosession`): no take-off press, as the spec says for the
-    receipt.** The sentence names the fix: "Sign in, then press Refresh." Refresh is the card's
-    own door, one row above. The list still opens, without presses.
+    receipt.** The sentence names the fix: "Sign in to take it off." The line carries the sign-in
+    press, and the take-off press comes back once a sign-in is saved. The list still opens, without
+    presses.
 12. **No sign-in as a failed press (option N1).** `SendCard` already treats a lapsed sign-in as a
     retryable failure: the press stays, and "Try again" answers. Gain: the same shape as a lapsed
     sign-in on a send. Loss: the press is offered when it cannot pass. Pick: no. **Owner grant:
