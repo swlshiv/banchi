@@ -395,9 +395,8 @@ tests-page:
 # scripts/markdown-spelling-allow.json is a shrinking offender list over the `identifier
 # spelling` row's markdown half (D280).
 #
-# NOT A PREREQUISITE OF ANYTHING, never wired to a hook, and its self-test is not in
-# `make check`, on `map-fix`'s precedent above: the rows that read these lists already run on
-# every commit.
+# NOT A PREREQUISITE OF ANYTHING and never wired to a hook, on `map-fix`'s precedent above: the
+# rows that read these lists already run on every commit. `make check` runs its self-test.
 offenders-prune:
 	@python3 scripts/offenders-prune.py $(ARGS)
 

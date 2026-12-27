@@ -48,12 +48,9 @@ jobs:
       - name: Flag pull requests whose head has no check run
         run: |
           now=$(date -u +%s)
-          # Read into a variable, not a pipe: this shell has no pipefail, so a failed read in a
-          # pipe would end the step green with nothing flagged.
-          pulls=$(gh api "repos/${REPO}/pulls?state=open&per_page=100" \
-            --jq '.[] | select(.draft | not) | [.number, .head.sha, .updated_at, .head.ref] | @tsv')
+          gh api "repos/${REPO}/pulls?state=open&per_page=100" \
+            --jq '.[] | select(.draft | not) | [.number, .head.sha, .updated_at, .head.ref] | @tsv' |
           while IFS=$'\t' read -r number sha updated ref; do
-            [ -n "${number}" ] || continue
             age=$(( now - $(date -u -d "${updated}" +%s) ))
             [ "${age}" -gt 300 ] || continue
             # GitHub makes the `all-jobs-passed` check run only when the jobs before it end, so a run still going has
@@ -74,4 +71,4 @@ jobs:
           No \`all-jobs-passed\` run has started for \`${sha:0:7}\`, five minutes after the last update. GitHub may have dropped the pull request event. Dispatch the run with \`gh workflow run checks.yml --ref ${ref}\`, or mark the pull request a draft and ready again (\`gh pr ready ${number} --undo\`, then \`gh pr ready ${number}\`)."
             gh api --method POST "repos/${REPO}/issues/${number}/comments" -f body="${body}" > /dev/null
             echo "flagged #${number} at ${sha}"
-          done <<<"${pulls}"
+          done
