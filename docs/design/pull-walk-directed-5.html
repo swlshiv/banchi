@@ -242,7 +242,7 @@ main.long{height:auto;padding-bottom:40px}
 .later-at{font-size:18px;font-weight:700;display:grid;grid-template-columns:11px 1fr;column-gap:9px;align-items:start;line-height:1.25;margin-top:4px}
 .later-at::before{content:"";width:11px;height:17px;margin-top:3px;border:2px solid var(--ink3);border-radius:3px;grid-row:1/3}
 .moved{display:flex;flex-direction:column;font-size:18px;line-height:1.25;background:var(--press-tint);border-radius:8px;padding:5px 8px;margin-top:6px}
-.moved b,.moved span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.moved b,.moved span{text-wrap:balance}
 .moved b{font-weight:800}
 .moved span{font-weight:700;color:var(--ink2)}
 
@@ -281,6 +281,9 @@ main.long{height:auto;padding-bottom:40px}
 .gapbox.crowd img{margin-top:10px}
 .gapbox.crowd .who2{display:grid;grid-template-columns:1fr 1fr}
 .gapbox.crowd .who2 button{height:50px;padding:0 8px;gap:6px;text-align:left;line-height:1.1;font-size:17px}
+.gapbox.crowd .ask .swap{min-height:2.5em}
+/* the chosen one has a thicker border; its name keeps the same room */
+.gapbox.crowd .who2 button[aria-pressed=true]{padding:0 7px}
 .back .nb img{box-shadow:0 0 0 4px var(--press),var(--photo-shadow)}
 
 .acts{display:flex;flex-direction:column;gap:10px;padding-top:calc(var(--hh) * .27 + 18px)}
@@ -735,7 +738,9 @@ function rackNames(){
   var gap = S.gap, k = gap ? KEY[gap.key] : cur();
   var names = k ? feeders(k.cid).slice(0,4).map(function(f){ return f.buyer; }) : [];
   var last = lastKey() ? S.sold[lastKey()] : null;
-  [gap && gap.short, last].forEach(function(n){
+  /* the buyer who the move line names keeps an envelope at the gap */
+  var moved = gap && S.short.filter(function(x){ return x.key===gap.key && x.swap; })[0];
+  [gap && gap.short, moved && moved.swap.to, last].forEach(function(n){
     if(n && names.indexOf(n)<0){ if(names.length>=5) names.splice(1,1); names.push(n); }
   });
   return names;
@@ -970,7 +975,7 @@ function andList(a){ return a.length<2 ? a.join('') : a.slice(0,-1).join(', ')+'
 function movedHtml(k){
   if(!S.note) return '';
   var o=KEY[S.note.to]; if(!free(o)) return '';
-  var name=esc(CARD[S.note.cid].name), head='Take '+name+' Later', line='at '+esc(place(o));
+  var name=esc(CARD[S.note.cid].name), head='Take '+name+' Later', line='at '+esc(place(o)).replace(/([^,]) /g,'$1&nbsp;');
   if(k && k.key===o.key){ head=name+' Is Here Now'; line='Section '+KEY[S.note.from].sec+' is done'; }
   else if(S.view==='box' && o.at===S.next){ head=name+' Is in This Section'; line='at Card '+o.pos; }
   return '<div class="moved" role="status" title="'+head+' '+line+'"><b>'+head+'</b><span>'+line+'</span></div>';
@@ -1046,7 +1051,7 @@ function walkView(W){
       var s = S.short.filter(function(x){ return x.key===k.key; })[0];
       var who = shortChoices(s); crowd = who.length>2;
       body = '<div class="ask"><h3>'+(crowd?'Who Goes Without?':'No Spare Copy. Who Goes Without?')+'</h3><div class="who2">'+who.map(function(name,i){
-        return '<button data-a="without" data-v="'+i+'" aria-pressed="'+(name===s.buyer)+'">'+esc(name)+'<kbd>'+(i+1)+'</kbd></button>'; }).join('')+'</div>'+swapLine(s)+'</div>';
+        return '<button data-a="without" data-v="'+i+'" aria-pressed="'+(name===s.buyer)+'">'+esc(name)+'<kbd>'+(i+1)+'</kbd></button>'; }).join('')+'</div>'+(swapLine(s) || (crowd?'<p class="swap"></p>':''))+'</div>';
     } else {
       body = '<p class="why">'+(gap.moved ? 'Taken later from '+esc(secName(gap.moved))+'.' : 'Taken from Card '+gap.here+' instead.')+'</p>';
     }
