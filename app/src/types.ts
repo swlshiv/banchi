@@ -5279,6 +5279,8 @@ export type TrendsPreloadNote = {
   unreadable: number
   failed: number
   message: string
+  /** The export of live listings was there and could not be read. It counts as one of `failed`. */
+  live_unread?: boolean
 }
 
 /** `GET /pipeline/trends-saved`: a local read, no market request. */
@@ -5311,6 +5313,8 @@ export type PriceMoversPayload = {
   unmeasured: number
   movers: PriceMover[]
   refresh: PriceRefreshNote | null
+  /** The export of live listings is there and cannot be read, so a `listed` of 0 is not "none listed". */
+  live_unread?: boolean
 }
 
 /** One day's read of a slab (D320). Money is text; a value Card Ladder did not give is null. A slab

@@ -220,6 +220,19 @@ def run(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
     return note
 
 
+def live_read_again() -> None:
+    """The live listings read again, with nothing else to ask about: the saved Trends note stops saying that
+    they could not be read, and counts that failed step no more. What it says of the rest stands."""
+    with _locked(status_path()):
+        status = read_status() or {}
+        trends = status.get("trends") or {}
+        if not trends.get("live_unread"):
+            return
+        failed = trends["failed"] - 1
+        trends = {**trends, "live_unread": False, "failed": failed, "ok": not failed, "message": trends["message"] if failed else ""}
+        _write(status_path(), {**status, "trends": trends})
+
+
 def save_strips(strips: dict, at: Optional[int] = None, keep: Optional[set] = None, extras: Optional[dict] = None) -> None:
     """THE ONE SAVE for a strip, used by the overnight preload and by the Trends press alike.
 
@@ -243,7 +256,8 @@ def preload(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
 
     `fetch` answers `{"asked": n, "skus": {sku: ranges}, "refused": {sku: why}, "failed":
     [sentence], "current": [every SKU still listed or on the worklist], or None to prune nothing,
-    "partial": True when only some SKUs were asked}`. The note carries two times. `read_at` is this
+    "partial": True when only some SKUs were asked, "live_unread": True when the export of live
+    listings cannot be read}`. The note keeps `live_unread`, and carries two times. `read_at` is this
     read's own, and the screen dates the note's words with it. `at` is what a strip's age is judged
     against, so a partial read, or a read that saved no strip, keeps the earlier `at`. A partial read
     that asked about nothing leaves the saved note as it was. The note returned always carries this
@@ -274,6 +288,7 @@ def preload(fetch: Callable[[], dict], now: Optional[int] = None) -> dict:
             "unreadable": len(refused) - no_product,
             "failed": len(failed),
             "message": failed[0] if failed else "",
+            "live_unread": bool(answer.get("live_unread")),
         }
     except Exception as caught:
         note = {

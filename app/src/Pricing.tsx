@@ -498,13 +498,14 @@ function withRestored(
   return { ...book, skus }
 }
 
-/** What one key of the price file says. An answer is its value and channel: the server dates it, and a hold's kept
- *  answer (`before`) too. The file is written with its keys in order, so the order a key was built in says nothing. */
+/** What one key of the price file says. An answer is its value, its channel and whether it is a sent suggestion
+ *  (`source`), so a figure typed over one is a change. The server dates an answer, and a hold's kept answer
+ *  (`before`) too. The file is written with its keys in order, so the order a key was built in says nothing. */
 function saidBy(one: unknown): string {
   if (one === undefined || one === null) return ''
   if (typeof one === 'object' && Object.keys(one).length === 0) return ''
   const answer = typeof one === 'object' && 'value' in one ? (one as CorpusAnswer) : null
-  return JSON.stringify(answer === null ? one : [answer.value, answer.channel ?? 'price'], (key, held: unknown) => {
+  return JSON.stringify(answer === null ? one : [answer.value, answer.channel ?? 'price', answer.source ?? null], (key, held: unknown) => {
     if (held === null || typeof held !== 'object' || Array.isArray(held)) return held
     const said = Object.entries(held).filter(([name]) => key !== 'before' || name !== 'at')
     return Object.fromEntries(said.sort())
@@ -604,7 +605,8 @@ function sayLost(
     kind: 'refusal',
     title: `Your change to ${what[0]} was not saved`,
     body:
-      typed !== null && theirs !== null
+      /* TWO EQUAL FIGURES ARE NAMED FOR NEITHER: there the other writer kept the price as a sent suggestion. */
+      typed !== null && theirs !== null && typed !== theirs
         ? `You typed ${typed}. Somewhere else saved ${theirs} first, and the list shows that. Type yours again to use it.`
         : 'It was changed somewhere else first, and the list shows that change. Make yours again to keep it.',
   })
@@ -1261,6 +1263,7 @@ export function Pricing() {
      is said in words, and "Refresh now" reads it again once it ends. */
   const [saved, setSaved] = useState<SavedTrendsPayload | null>(null)
   const [savedFailed, setSavedFailed] = useState(false)
+  const [refreshed, setRefreshed] = useState(0)
   const savedAlive = useRef(true)
   const savedTimer = useRef<number | undefined>(undefined)
   const readSaved = useCallback((attempt = 0) => {
@@ -1609,11 +1612,12 @@ export function Pricing() {
   }, [readView, picked])
   useRereadOnWrite(rereadTicks)
 
-  /* "Refresh now" brings the rows and the saved strips current; when a run ends both are read again.
+  /* "Refresh now" brings the rows, the saved strips and the price moves current; when a run ends all are read again.
      A visit only reads where it is, and presses nothing. */
   const refresh = usePricesRefresh(() => {
     reload()
     readSaved()
+    setRefreshed((ends) => ends + 1)
   }, !readView && work !== null && (saved !== null || savedFailed)) /* NOT AT MOUNT: the worklist and the saved strips are read first, so the mount holds no more reads open at once than it did. */
   const asOf = asOfOf(refresh.state)
 
@@ -4682,6 +4686,7 @@ export function Pricing() {
               trendsLoading={readView || (saved === null && !savedFailed)}
               trendsFailed={savedFailed}
               narrow={narrow}
+              refreshed={refreshed}
             />
           )
           return readView ? moves : <PricesAsOf state={refresh.state} refused={refresh.refused} onPress={refresh.press}>{moves}</PricesAsOf>
@@ -5012,6 +5017,7 @@ function fieldState(
   unsent: boolean,
   sent: boolean,
   unpriced: string | null,
+  sentSuggestion: boolean,
 ): { text: ReactNode; tone: 'quiet' | 'ok' | 'warn'; title?: string } | null {
   if (isWithheld(standing)) {
     // The human label is drawn; the machine string it stands for travels in the title (D86).
@@ -5021,13 +5027,15 @@ function fieldState(
     return label === '' ? null : { text: label, tone: 'quiet', title: `withheld: ${reason}` }
   }
   if (sent) return { text: 'Sent', tone: 'quiet', title: 'This price was sent. TCGplayer has not shown it yet.' }
-  if (unsent) return { text: 'Not sent. Retype it.', tone: 'quiet', title: 'Type the saved price again to send it.' }
+  /* A SENT SUGGESTION WAS SENT AND HE DID NOT TYPE IT, so it is never "Not sent" and asks for no typing. It reads
+     against TCGplayer's price as a typed figure does, and says nothing where the two agree. */
+  if (unsent && !sentSuggestion) return { text: 'Not sent. Retype it.', tone: 'quiet', title: 'Type the saved price again to send it.' }
   if (asking !== undefined && asking !== null && typeof standing === 'string') {
     const now = Number(standing)
     const was = Number(asking)
     if (!Number.isNaN(now) && !Number.isNaN(was)) {
       if (now > was) return { text: 'Above the live price', tone: 'warn' }
-      if (now === was) return { text: 'Unchanged', tone: 'quiet' }
+      if (now === was) return sentSuggestion ? null : { text: 'Unchanged', tone: 'quiet' }
       return {
         text: (
           <>
@@ -5335,7 +5343,7 @@ function PricingRow({
   const why = withheld && standing !== 'unlisted' && standing.note ? standing.note : null
   const first = sku.positions[0] ?? null
   /* A locked row draws no field, so it gets no line about typing the price again. */
-  const state = fieldState(sku, standing, asking, unsent && lockedWhy === null, sent && lockedWhy === null, unpriced)
+  const state = fieldState(sku, standing, asking, unsent && lockedWhy === null, sent && lockedWhy === null, unpriced, sentSuggestion)
   /* A ROW HAS ONE REASON LINE: an unpriced row's own words, else the listing's or the new copy's reason. A card held
      for a disputed read says so after it, and a row whose new price goes without that copy says that too. */
   const own = behind !== null ? behind.words : listed !== undefined ? (listed.reason === '' ? null : listed.reason) : (fresh?.reason ?? null)

@@ -30,9 +30,8 @@ function summary(read: PriceMoversPayload | null | 'failed'): string {
   const gone = read.movers.length
   const cut = Math.round(Number(read.threshold) * 100)
   if (gone === 0) {
-    return read.listed === 0
-      ? 'No live listings have been read yet.'
-      : `No live price has moved more than ${cut}% since it was first seen.`
+    if (read.listed > 0) return `No live price has moved more than ${cut}% since it was first seen.`
+    return read.live_unread ? 'Your live listings could not be read.' : 'No live listings have been read yet.'
   }
   return `${count(gone, 'live item')} moved more than ${cut}% since ${gone === 1 ? 'it was' : 'they were'} first seen.`
 }
@@ -54,10 +53,17 @@ function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; f
   return { text: `Prices were read ${when}.${unchecked}`, failed: false }
 }
 
-/** How the overnight Trends read ended, clamped to one line, or two below the wide desk. A partial
- *  read says how many of how many, a failed one carries its sentence, and the date is relative. Empty
- *  while loading and on the live lens, so the line holds its height in every state. */
-function trendsLine(note: TrendsPreloadNote | null, loading: boolean, failed: boolean, narrow: boolean): { text: string; failed: boolean } {
+/** How the overnight Trends read ended, clamped to one line. A partial read says how many of how many,
+ *  and a failed step's own message waits behind "What the server said". The date is relative. Empty
+ *  while loading and on the live lens, so the line holds its height in every state. `saidAbove` is that
+ *  the line over this one already says that the live listings could not be read. */
+function trendsLine(
+  note: TrendsPreloadNote | null,
+  loading: boolean,
+  failed: boolean,
+  narrow: boolean,
+  saidAbove: boolean,
+): { text: string; failed: boolean; said?: string } {
   if (failed) return { text: 'Could not read the saved trend strips. Reload the page to try again.', failed: true }
   if (loading) return { text: '\u00a0', failed: false }
   /* A PAGE TOO NARROW FOR THE TREND COLUMN SAYS WHERE THE STRIP IS NOW, unless the read itself failed. */
@@ -65,6 +71,14 @@ function trendsLine(note: TrendsPreloadNote | null, loading: boolean, failed: bo
     return { text: "Press T on a card to see its trend strip.", failed: false }
   }
   if (note === null) return { text: 'No overnight trends read has run yet. Press Refresh now to read them.', failed: false }
+  /* THE LIVE LISTINGS THAT COULD NOT BE READ ARE SAID ALONE, in one short sentence. It is one of `failed`, and the
+     note's message is another step's only where one failed too. */
+  if (note.live_unread) {
+    const text = saidAbove
+      ? 'The trends of your live listings were not read. Press Refresh Now.'
+      : 'Your live listings could not be read, so their trends were not read. Press Refresh Now.'
+    return { text, failed: true, said: note.failed > 1 ? note.message : undefined }
+  }
   const when = relativeDate((note.read_at ?? note.at) * 1000)
   const partial = !note.ok || note.unreadable > 0
   const counts = [
@@ -74,8 +88,9 @@ function trendsLine(note: TrendsPreloadNote | null, loading: boolean, failed: bo
   if (!partial) {
     return { text: `Trends were read ${when} for ${count(note.read, 'card')}. ${counts}`.trim(), failed: false }
   }
-  const failure = note.failed > 0 ? ` ${count(note.failed, 'step')} failed: ${note.message}` : ''
-  return { text: `Trends were read ${when} for ${note.read} of ${note.asked} cards. ${counts}${failure}`, failed: true }
+  const failure = note.failed > 0 ? ` ${count(note.failed, 'step')} failed.` : ''
+  const text = `Trends were read ${when} for ${note.read} of ${note.asked} cards. ${counts}${failure}`
+  return { text, failed: true, said: note.failed > 0 ? note.message : undefined }
 }
 
 function MoverRow({ row }: { row: PriceMover }) {
@@ -107,6 +122,7 @@ export function PriceMovers({
   trendsLoading,
   trendsFailed,
   narrow,
+  refreshed,
   bare = false,
 }: {
   readonly bare?: boolean
@@ -114,10 +130,13 @@ export function PriceMovers({
   readonly trendsLoading: boolean
   readonly trendsFailed: boolean
   readonly narrow: boolean
+  /** How many refreshes have ended on this visit. Each one is read again, so these lines do not say what it mended. */
+  readonly refreshed: number
 }) {
   const [read, setRead] = useState<PriceMoversPayload | null | 'failed'>(null)
   const [open, setOpen] = useState(false)
 
+  /* A READ AGAIN THAT FAILS KEEPS THE ONE ON HAND, so a drawn list does not turn into an error. */
   useEffect(() => {
     let alive = true
     getPriceMovers()
@@ -125,16 +144,17 @@ export function PriceMovers({
         if (alive) setRead(payload)
       })
       .catch(() => {
-        if (alive) setRead('failed')
+        if (alive) setRead((held) => held ?? 'failed')
       })
     return () => {
       alive = false
     }
-  }, [])
+  }, [refreshed])
 
   const moved = read !== null && read !== 'failed' ? read.movers : []
   const line = readLine(read)
-  const trends = trendsLine(trendsNote, trendsLoading, trendsFailed, narrow)
+  const saidAbove = read !== null && read !== 'failed' && read.listed === 0 && read.live_unread === true
+  const trends = trendsLine(trendsNote, trendsLoading, trendsFailed, narrow, saidAbove)
   return (
     <section className={bare ? 'pricemovers pricemovers-bare' : 'pricemovers'} aria-label="Price moves since first seen">
       <div className="pricemovers-head">
@@ -150,10 +170,11 @@ export function PriceMovers({
         <span className="pricemovers-read-text">{line.text}</span>
         <ServerSaid className="bn-said-alone" detail={line.said} />
       </div>
-      <p className="pricemovers-read pricemovers-read-trends" data-failed={trends.failed ? 'true' : undefined} title={trends.text.trim() === '' ? undefined : trends.text}>
+      <div className="pricemovers-read" data-failed={trends.failed ? 'true' : undefined} title={trends.text.trim() === '' ? undefined : trends.text}>
         {trends.failed ? <Icon name="alert" size={14} /> : null}
         <span className="pricemovers-read-text">{trends.text}</span>
-      </p>
+        <ServerSaid className="bn-said-alone" detail={trends.said} />
+      </div>
       {open && moved.length > 0 ? (
         <ul className="pricemovers-list">
           {moved.map((row) => (

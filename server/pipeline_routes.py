@@ -5718,7 +5718,8 @@ def do_pipeline_movers() -> dict:
     the person decides. THEN is the archive bucket covering the SKU's `first_seen_live` day (not its listing day)
     (D219), NOW is the `readings` table (D189). A SKU with neither is counted in `unmeasured`,
     never dropped. `refresh` is `pipeline/pricerefresh.py`'s note, or null if no scheduled read
-    has ever run.
+    has ever run. `live_unread` says that the export of live listings is there and cannot be read,
+    so a `listed` of 0 then does not mean that nothing is listed.
     """
     try:
         snapshot = Store().read()
@@ -5766,6 +5767,7 @@ def do_pipeline_movers() -> dict:
     return {
         "threshold": str(price_movers.THRESHOLD),
         "listed": len(live_skus),
+        "live_unread": not live_skus and _live_unread(_live_rows_for_trends()),
         "unmeasured": unmeasured + len(live_skus) - len(listed),
         "movers": rows,
         "refresh": pricerefresh.read_status(),
@@ -9103,7 +9105,7 @@ TREND_HOST_WAITS = "The price host asked for a long wait, so this card's history
 
 #: What the note says in place of all being well where the live export is there and cannot be read.
 TREND_LIVE_UNREADABLE = (
-    "Banchi could not read your saved live listings, so their sales history was not read. Try again."
+    "Banchi could not read your saved live listings, so their sales history was not read. Press Refresh Now."
 )
 
 
@@ -9131,7 +9133,8 @@ def do_price_trends_preload() -> dict:
     spends, sweeps or writes a price. The test for that reads this function's own calls.
 
     A failed step is named, never dropped: a refused run lands in `failed` and its rows in
-    `refused`, and the caller's note says how many of how many were read.
+    `refused`, and the caller's note says how many of how many were read. A live export that cannot be
+    read is `live_unread`, which the screen says in words of its own.
 
     A HOST THAT ASKS FOR A LONG WAIT ENDS THE WALK once a step read nothing: asking every card
     would hold the refresh for hours. The rows left are counted as not read. So the walk asks the
@@ -9142,9 +9145,10 @@ def do_price_trends_preload() -> dict:
     """
     only, progress = _PRELOAD_ONLY.get(), _PRELOAD_PROGRESS.get()
     work = do_pipeline_worklist([])
-    listed, walk, failed = _walk_order(_run_doors(work), only)
+    listed, walk = _walk_order(_run_doors(work), only)
     read: Dict[str, list] = {}
     refused: Dict[str, str] = {}
+    failed: List[str] = []
     total = sum(len(skus) for _door, skus in walk)
     waits = False
     for door, skus in walk:
@@ -9162,8 +9166,14 @@ def do_price_trends_preload() -> dict:
         read.update({sku: found["ranges"] for sku, found in answer["skus"].items()})
         refused.update(answer["refused"])
         waits = bool(answer.get("host_waits"))
+    # A LIVE EXPORT THAT IS THERE AND CANNOT BE READ leaves its cards in no step, so the read is not ok.
+    # It is named LAST, so the note's one message is another step's where one failed too.
+    live_unread = _live_unread(listed)
+    if live_unread:
+        failed.append(TREND_LIVE_UNREADABLE)
     current = [str(row["sku"]) for row in work["skus"]]
     return {
+        "live_unread": live_unread,
         "asked": total,
         "skus": read,
         "refused": refused,
@@ -9177,17 +9187,15 @@ def do_price_trends_preload() -> dict:
 
 def _walk_order(
     doors: Dict[str, str], only: Optional[Set[str]]
-) -> Tuple[Optional[Dict[str, dict]], List[Tuple[Optional[str], List[str]]], List[str]]:
-    """The overnight walk's steps: `(listed, walk, failed)`. Each step is `(run, skus)`, or `(None, skus)` for
+) -> Tuple[Optional[Dict[str, dict]], List[Tuple[Optional[str], List[str]]]]:
+    """The overnight walk's steps: `(listed, walk)`. Each step is `(run, skus)`, or `(None, skus)` for
     listed cards that no run reads (no run in `doors`): one reader, `TREND_PRELOAD_CHUNK` SKUs at most.
 
     THE CARDS NEVER READ GO FIRST, THEN THE OLDEST SAVED HISTORY (`_history_ages`), over both readers, so a
     price host that ends the walk early does not leave the same cards unread night after night.
 
-    `listed` is `_live_rows_for_trends`. `failed` names a live export that is there and cannot be read: its
-    cards are in no step, so the note must not say that all is well."""
+    `listed` is `_live_rows_for_trends`."""
     listed = _live_rows_for_trends()
-    failed = [TREND_LIVE_UNREADABLE] if _live_unread(listed) else []
     readers: Dict[Optional[str], List[str]] = {}
     for sku, door in doors.items():
         readers.setdefault(door, []).append(sku)
@@ -9198,7 +9206,7 @@ def _walk_order(
         skus = sorted((sku for sku in held if only is None or sku in only), key=lambda sku: ages.get(sku, ""))
         walk.extend((door, skus[at:at + TREND_PRELOAD_CHUNK]) for at in range(0, len(skus), TREND_PRELOAD_CHUNK))
     walk.sort(key=lambda step: ages.get(step[1][0], ""))
-    return listed, walk, failed
+    return listed, walk
 
 
 def _history_ages() -> Dict[str, str]:
@@ -9428,6 +9436,7 @@ def _prices_refresh_steps(
         only = _stale_history(do_pipeline_worklist([])) if history == "stale" else None
         # A live export that cannot be read hides its stale cards from `only`, so the walk still runs and names it.
         if only is not None and not only and not _live_unread(_live_rows_for_trends()):
+            pricerefresh.live_read_again()
             pricerefresh.note_step("history", True, read=0, asked=0, message="")
         else:
             tell("history")
