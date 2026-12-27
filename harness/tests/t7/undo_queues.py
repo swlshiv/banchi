@@ -2914,12 +2914,10 @@ def check_listing_release(checks: Checks) -> None:
 
     THE BUDGET IS THE SUBJECT OF MOST OF THIS BLOCK, and it is the owner's ruling of the same
     day. The first build zeroed each SKU outright; a release reached from box 1 could therefore
-    give up commitments only box 3's copies could ever have backed. Each SKU now gives up at
-    most the UNSOLD copies the calling box holds, which makes that impossible structurally
-    rather than by care. Copies of one SKU are one pool, so a SKU whose copies out fit within
-    the copies other boxes hold is given up no further, and is no longer held by this box.
-    The box stays refused only while some SKU's copies out exceed what other boxes hold. Both
-    directions are asserted here: what is given up, and what is deliberately kept.
+    give up commitments only box 3's copies could ever have backed. Copies of one SKU are one
+    pool, so a release brings sent and staged counts down to what the copies in other boxes
+    back, and never lowers `live` (D34). Both directions are asserted here: what is given up,
+    and what is deliberately kept.
 
     ITS OWN `isolated_home`, and this file has now recorded that lesson three times — the
     mass-select cases, then the starvation tier. This block writes LISTINGS, which
@@ -3242,8 +3240,9 @@ def _release_frees_in_one_press(checks: Checks) -> None:
     with isolated_home():
         _listed_world(((4, "SPLIT"),) * 3 + ((6, "SPLIT"),) * 2, {"SPLIT": (0, 9, 1)})
         _release(4)
+        # Copies out is the larger of `live` and what was claimed, never their sum (D115).
         checks.equal(
-            _counts("SPLIT"), (0, 1, 1), "one press leaves what box 6 backs: its two copies, one live and one staged"
+            _counts("SPLIT"), (0, 2, 1), "one press leaves what box 6 backs: two staged, of which one may be the live copy"
         )
 
 
