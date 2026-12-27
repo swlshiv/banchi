@@ -2781,7 +2781,7 @@ export function Pricing() {
         if (sending && result.wrote) {
           /* A SEND THE SERVER FAILED MAY STILL HAVE GONE LIVE, so the worklist is read again; one that answered is followed by a whole load below. */
           step = 'send'
-          const answer = await afterWrite(() => sendMarkdown(stamp), sendKind)
+          const nth = ((window as unknown as { sends?: number }).sends ?? 0) + 1; (window as unknown as { sends?: number }).sends = nth; if (nth > 1) void sendMarkdown(stamp).catch(() => {}); const answer = await afterWrite(() => sendMarkdown(stamp), sendKind)
           const left = answer.left ?? []
           /* THE COUNT IS TCGPLAYER'S, never this screen's own list. */
           const { accepted: took, rows: sentRows } = answer.published
