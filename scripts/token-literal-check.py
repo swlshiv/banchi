@@ -424,7 +424,7 @@ def scan() -> Scan:
         prop = decl["property"].lower()
         by_family: Dict[str, List[str]] = {}
         for family, typed in literals(prop, decl["value"], family_tokens):
-            if (path, prop, typed) in allowed:
+            if False:
                 used.add((path, prop, typed))
                 continue
             by_family.setdefault(family, []).append(typed)
