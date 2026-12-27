@@ -969,17 +969,19 @@ test('a picked divider that another window took out: no Keep is offered, and the
   await expect(halted(page).locator('.capture-halt-text'), 'the stop does not say that the section is gone').toContainText(/\bis gone\b/)
 })
 
-/* THE STORE READS THE SAME NUMBER OF DIVIDERS AS THE SAME DIVIDERS MOVED: only a box with one fewer lost one. */
+/* A LATER READ CALLS THE SECTION GONE ONLY WHERE HIS DIVIDER WAS TAKEN OUT. A moved divider has another key, also
+ * when another divider was taken out. The stop keeps the number that the first read found. */
 test('a later read that moves the divider Keep offered does not call the section gone, and one that takes it out does', async ({
   page,
 }) => {
   const wire = await open(page, { spans: namedAt(threeSections()) })
   await sectionRow(page).click()
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
-  wire.bumpToken()
+  // Another window put a divider in front, so his section, keyed "6", is number 3 of four.
+  wire.otherWindow(namedAt(sectionsHolding([2, 3, 5, 0])))
   await page.keyboard.press('c')
   const keep = halted(page).getByRole('button', { name: /^Keep / })
-  await expect(keep, 'control: the stop offers the picked section').toHaveText('Keep section 2')
+  await expect(keep, 'control: the stop offers the picked section under its number now').toHaveText('Keep section 3')
   const said = halted(page).locator('.capture-halt-text')
   const readAgain = async (spans: Span[]) => {
     wire.otherWindow(spans)
@@ -989,13 +991,25 @@ test('a later read that moves the divider Keep offered does not call the section
     await page.keyboard.press('Escape')
   }
 
-  // Three sections still, and no divider is keyed "6": it moved one card toward the front.
-  await readAgain(namedAt(sectionsHolding([4, 6, 0])))
+  // Four sections still, and no divider is keyed "6": it moved one card toward the front.
+  await readAgain(namedAt(sectionsHolding([2, 2, 6, 0])))
   await expect(keep, 'control: the read shows that the offered key is not there').toHaveCount(0)
   await expect.soft(said, 'a moved divider is called gone').not.toContainText(/\bis gone\b/)
-  await expect.soft(said).toContainText('section 2 changed after a re-space')
+  await expect.soft(said, 'the stop goes back to the number from before').toContainText('section 3 changed after a re-space')
 
-  await readAgain(namedAt(sectionsHolding([10, 0])))
+  // The divider keyed "3" is taken out, and his has moved: one divider fewer, and his under another key.
+  await readAgain(namedAt(sectionsHolding([4, 6, 0])))
+  await sectionRow(page).click()
+  await expect(
+    page.locator('.capture-opt').filter({ hasText: /Section 1 of 3/ }),
+    'control: the screen shows the read with one divider fewer',
+  ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect.soft(said, 'a section that only moved is called gone').not.toContainText(/\bis gone\b/)
+  await expect.soft(said, 'the stop does not say that the section changed').toContainText('section 3 changed after a re-space')
+
+  // Only his divider is taken out.
+  await readAgain(namedAt(sectionsHolding([2, 8, 0])))
   await expect(said, 'the stop does not say that the section is gone').toContainText(/\bis gone\b/)
 })
 
