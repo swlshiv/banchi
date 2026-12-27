@@ -4068,14 +4068,17 @@ def _live_asked(sku: str, price: str, after: int, until: Optional[int]) -> bool:
     return False
 
 
-def _price_stood(record: dict, sku: str) -> bool:
-    """Did this send's price for `sku` stand at TCGplayer? The press published it, or a live check found it: a
-    downloaded file, and a press TCGplayer did not answer, say nothing until one does. A check that did not find
-    the new price says it did not stand, over the publish too."""
+def _price_stood(record: dict, sku: str, replaced_at: Optional[int]) -> bool:
+    """Does this send's receipt say its price for `sku` stood at TCGplayer? The press published it, or a live check
+    found it: a downloaded file, and a press TCGplayer did not answer, say nothing until one does. A check that did
+    not find the new price says it did not stand, over the publish too. It says nothing about a published price
+    where it read TCGplayer after `replaced_at`, when the next price that stood was posted."""
     priced = record.get("price_check")
     checked = priced if isinstance(priced, dict) else {}
     if sku in {str(row.get("sku")) for row in checked.get("missing") or []}:
-        return False
+        read = store_clock.parse((record.get("check") or {}).get("read_at") or record.get("checked_at"))
+        replaced = replaced_at is not None and read is not None and read.timestamp() > replaced_at
+        return replaced and bool(record.get("published_at"))
     if record.get("published_at"):
         return True
     if sku in (record.get("prices") or {}) and isinstance(priced, dict):
@@ -4088,10 +4091,10 @@ def stood_postings(sku: str, rows: Sequence[dict]) -> List[dict]:
     """`rows`, the postings of one SKU, less each that a send or a mark-down wrote and never took to TCGplayer.
 
     A MARK-DOWN'S stands where its sent file carries that price and it was published, or a live export read
-    before the next price was posted asks it: a downloaded file is uploaded by hand, with no receipt. A SEND'S is
-    the newest press before it, inside the time `emit` may run, whose file carries that price, and stands as
-    `_price_stood` says. A posting that no receipt answers for stays (`emit` by hand), and so does a take-off's,
-    which keeps the live price."""
+    before the next price that stood was posted asks it: a downloaded file is uploaded by hand, with no receipt. A
+    SEND'S is the newest press before it, inside the time `emit` may run, whose file carries that price, and stands
+    as `_price_stood` says, or where such an export asks it, whatever a later check says. A posting that no receipt
+    answers for stays (`emit` by hand), and so does a take-off's, which keeps the live price."""
     if not rows:
         return []
     receipts = _receipts()
@@ -4113,16 +4116,16 @@ def stood_postings(sku: str, rows: Sequence[dict]) -> List[dict]:
             directory = sends_dir() / stamp
             names = record.get("files") or [path.name for path in directory.glob("import*.csv")]
             if any(_file_carries(directory / name, sku, price) for name in names):
-                return _price_stood(record, sku)
+                return _price_stood(record, sku, until) or _live_asked(sku, price, at, until)
         return True
 
     kept: List[dict] = []
-    until: Optional[int] = None  # when the next price was posted
+    until: Optional[int] = None  # when the next price that stood was posted
     for row in reversed(rows):
         if stood(row, until):
             kept.append(row)
-        if row["source"] != postings.TAKE_OFF:
-            until = int(row["at"])
+            if row["source"] != postings.TAKE_OFF:
+                until = int(row["at"])
     return kept[::-1]
 
 
