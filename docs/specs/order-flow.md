@@ -256,7 +256,8 @@ unidentified card is not the one being looked for when a real match is on the sc
 A move's record of the old place has no SKU and is not an unidentified card. When the card it
 leads to is in a matched group, the record goes last in that group's `copies`. It has no
 photograph. It adds nothing to the group's fields, counts or rank. The old place's pane finds its
-group by the record's key. When no matched group holds that card, the record stays under `null`.
+group by the record's key and draws only the record's row. When no matched group holds that card,
+the record stays under `null`.
 
 A copy whose position will not render still appears, with a null `place`. `has_photo` comes
 from `photo_for`, the lookup that the photo route serves from. It is not `bool(card.photo)`.
