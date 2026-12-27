@@ -750,7 +750,7 @@ const DEPARTED = {
 
 /* A notice that names a card links to it: `#/review?position=<card>`. */
 test('a link that names a card opens Review on it, and the queue goes on in its own order', async ({ page }) => {
-  const sent = await open(page, REVIEW, [], CATALOG_ROWS, () => null, () => false, `${VIEW_ROUTE}?position=2%2F3`)
+  const sent = await open(page, REVIEW, [], CATALOG_ROWS, () => null, () => false, '.review-card', `${VIEW_ROUTE}?position=2%2F3`)
   const writes = () => sent.filter((s) => s.method === 'POST')
 
   await page.locator('.review-candidate').first().click()
