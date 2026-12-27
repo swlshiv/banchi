@@ -4952,6 +4952,7 @@ _MODEL_SKU = "1001"
 _MODEL_STEPS = 4  # every order of up to four events, all of them
 _MODEL_OLD_STEPS = 5  # and up to five of the first eleven
 _MODEL_COPIES = 3
+_MODEL_ROW_COPIES = 5  # a named row may capture more than the walk does
 _MODEL_OPEN, _MODEL_SHIPPED = "Pending", "Shipped - In Transit"
 _MODEL_OLD_EVENTS = (
     "capture", "list outside", "send", "send one", "read", "order", "order, no time", "ship", "pull", "mark", "close",
@@ -4963,7 +4964,7 @@ _MODEL_EVENTS = _MODEL_OLD_EVENTS + (
 _MODEL_SEEN = ("send", "check")
 _MODEL_SEEN_STEPS = len(_MODEL_SEEN) + 3
 #: (label, copies captured, events) for each fault that the random hunt found. The walk plays no
-#: `reopen`, `fill`, `unpull`, `unmark` or mistaken fill, so only a row does.
+#: `reopen`, `fill`, `unfill`, `unpull`, `unmark` or mistaken fill, so only a row does.
 _MODEL_ROWS = (
     (
         "a hand sale after Already Shipped is not that line's card", 2,
@@ -5103,7 +5104,62 @@ _MODEL_ROWS = (
         "the offer holds the order's copy once a mistaken fill is undone", 2,
         ("list outside", "order", "read", "fill by mistake", "mark", "undo fill", "ship"),
     ),
+    (
+        "a fill recorded again after its undo is the same copy, and takes no second place", 3,
+        (
+            "send", "check", "order two", "mark", "check", "already shipped", "reopen", "fill", "mark", "unfill",
+            "fill", "fill",
+        ),
+    ),
+    # Both sent copies were bought: by the order, and by the sale that the mark records. The store cannot
+    # tell that mark from the filled line's card, so Take Back takes the smaller figure and the offer holds.
+    (
+        "Take Back counts no copy of a hand mark made while a mistaken fill stands", 2,
+        ("send", "read", "order", "fill by mistake", "mark", "check"),
+    ),
+    (
+        "Take Back counts no copy of a hand mark made while a shipped order and a later one owed", 3,
+        ("send", "read", "order", "ship", "order", "mark", "already shipped", "mark", "check"),
+    ),
+    (
+        "a hand mark recorded as one line's fill is not also a later shipped order's card", 5,
+        (
+            "send", "read", "order two", "order", "mark", "order two", "already shipped", "check", "mark", "fill",
+            "ship",
+        ),
+    ),
+    (
+        "a hand mark recorded as a shipped line's fill is not also that line's other card", 4,
+        (
+            "send", "mark", "check", "unmark", "order two", "order two", "ship", "ship", "mark", "already shipped",
+            "send", "mark", "fill",
+        ),
+    ),
+    (
+        "a dateless order canceled and reopened never lets a sent copy be offered again", 4,
+        (
+            "send one", "send one", "order, no time", "close", "mark", "mark", "send", "reopen", "mark", "fill",
+            "capture",
+        ),
+    ),
     # NAMED LOW HOLDS, each with the events that end it.
+    (
+        "a fill recorded again ends the low offer that an undone fill left", 3,
+        (
+            "send", "read", "order two", "mark", "take off", "fill", "ship", "mark", "unfill", "fill", "check",
+        ),
+    ),
+    (
+        "a send, a check and Take Back free a copy that an earlier Take Back moved and left counted", 3,
+        (
+            "send one", "send", "lost", "remove", "check", "mark", "take back", "check", "take back", "check", "send",
+            "read", "check", "take back", "read",
+        ),
+    ),
+    (
+        "undoing a mistaken fill ends the low offer it left beside a shipped order", 2,
+        ("send", "check", "order two", "fill by mistake", "ship", "mark", "check", "undo fill", "read"),
+    ),
     (
         "a check and Take Back free the copy of an order that the feed canceled", 1,
         ("send", "read", "order", "feed cancel", "check", "take back", "read"),
@@ -5146,8 +5202,9 @@ class _ModelShelf:
     """The store (`inventory`, `ledger`, `send_claims`) as the send routes read it, the receipts of
     its sends, and beside them THE TRUTH: where each copy really is."""
 
-    def __init__(self, captured: int) -> None:
+    def __init__(self, captured: int, room=None) -> None:
         self.step = 0
+        self.room = room or _MODEL_COPIES  # the most cards this shelf captures
         self.inventory = master.Inventory()
         self.ledger = order_store.Ledger()
         self.send_claims = SimpleNamespace(get=lambda _stamp: None, release=lambda *_a: None)
@@ -5161,6 +5218,7 @@ class _ModelShelf:
         self.canceled = 0  # copies whose order was canceled or refunded: free again
         self.taking = 0  # copies a take-off removed that no check has settled
         self.either = 0  # hand marks made while two lines owed: nothing says which line each was
+        self.beside_mistake: dict = {}  # card key to the mistaken order that stood at its hand mark
         self.listed_outside = False  # the one copy listed by hand
         self.pulls: list = []  # (card key, order) for each pull, the newest last
         self.sales_by_hand: list = []  # (card key, order, two lines owed, took a listed copy, step) each
@@ -5201,7 +5259,8 @@ class _ModelShelf:
         """The copies the offer may stay under the truth by. Each hold, and the event that ends it:
         an order with NO READABLE TIME holds what it asks for (nothing ends it: D147); a hand mark
         beside an OPEN order may or may not be its card (`ship` or `pull`); a hand mark made while
-        TWO LINES owed may be either's (the other line's `pull` or stand-down); a LOST copy and a
+        TWO LINES owed may be either's (the other line's `pull` or stand-down); a hand mark made
+        while a MISTAKEN FILL stands may be that line's card (`undo fill`); a LOST copy and a
         TAKE-OFF are still counted out until a `check` (then `take back`); a copy REMOVED by hand,
         and each copy a check HOLDS as removed (R-S4), until `unhold`."""
         undated = sum(order.quantity for order in self.orders if order.placed_at is None)
@@ -5210,7 +5269,9 @@ class _ModelShelf:
         )
         entry = self.inventory.listings.get(_MODEL_SKU)
         held = entry.held_copies if entry is not None else 0
-        return undated + marked + self.either + self.lost + max(self.removed, held) + self.taking
+        # NO READING TELLS A MARK AFTER A TRUE FILL FROM ONE AFTER A MISTAKEN FILL, so a low offer may stand.
+        beside = len({order.number for order in self.beside_mistake.values() if order.mistaken})
+        return undated + marked + self.either + beside + self.lost + max(self.removed, held) + self.taking
 
     def bound(self) -> int:
         """The most Take Back may offer: the sent copies TCGplayer does not show and nobody has."""
@@ -5296,7 +5357,7 @@ class _ModelShelf:
         entry = self.inventory.listings.get(_MODEL_SKU)
         owing = [order for order in self.orders if order.owed]
         if event == "capture":
-            if self.cards_made >= _MODEL_COPIES:
+            if self.cards_made >= self.room:
                 return False
             self._capture()
         elif event == "list outside":
@@ -5409,6 +5470,9 @@ class _ModelShelf:
             open_to = [order for order in owing if order.owed > order.mistaken]  # a mistaken fill looks full
             order = open_to[0] if open_to else None
             either, listed = len(open_to) > 1, order is None and self.listed > 0
+            mistaken = [each for each in owing if each.mistaken]
+            if order is None and mistaken:
+                self.beside_mistake[self.boxed()[0]] = mistaken[0]
             self.sales_by_hand.append((self.boxed()[0], order, either, listed, self.step))
             self.either += either
             self.listed -= listed
@@ -5426,6 +5490,7 @@ class _ModelShelf:
             if order is not None and (order.stood or order.marked <= order.filled):
                 return False
             self.sales_by_hand.pop()
+            self.beside_mistake.pop(key, None)
             marked_at = card.state_at
             self.inventory.set_state(key, master.IDENTIFIED)
             if entry is not None:
@@ -5448,6 +5513,12 @@ class _ModelShelf:
                 return False
             mistaken[0].mistaken = 0
             self.ledger.forget_fill(order_store.order_key("TCGplayer", mistaken[0].number), _MODEL_SKU, 1)
+        elif event == "unfill":  # the undo of a fill that was true: the card stays sold, and `fill` records it again
+            recorded = [order for order in self.orders if order.filled]
+            if not recorded:
+                return False
+            recorded[-1].filled -= 1
+            self.ledger.forget_fill(order_store.order_key("TCGplayer", recorded[-1].number), _MODEL_SKU, 1)
         elif event == "delete box":
             gone = [(key, card) for key, card in self.inventory.cards.items() if card.state == master.SOLD]
             if not gone:
@@ -5552,8 +5623,8 @@ def _model_time():
         yield playing
 
 
-def _model_replay(playing: list, captured: int, events: tuple):
-    shelf = _ModelShelf(captured)
+def _model_replay(playing: list, captured: int, events: tuple, room=None):
+    shelf = _ModelShelf(captured, room)
     playing[:] = [shelf]
     for event in events:
         if not shelf.play(event):
@@ -5648,7 +5719,7 @@ The holds, where the offer may stay under the truth, are `_ModelShelf.holds`.
     with _model_time() as playing:
         for label, captured, events in _MODEL_ROWS:
             with _case(checks, f"the model: {label}"):
-                shelf = _model_replay(playing, captured, events)
+                shelf = _model_replay(playing, captured, events, _MODEL_ROW_COPIES)
                 last_is_read = events[-1] in ("read", "check")
                 broken = None if shelf is None else [
                     f"{said}, {true}" for _kind, said, true in _model_broken(shelf, last_is_read)
