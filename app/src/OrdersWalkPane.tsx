@@ -2341,7 +2341,7 @@ export function takeBuyersOwed(
     const sold = unread.filter((receipt) => receipt.orderKey === ref.key && receipt.sku === take.sku).length
     buyers.set(name, {
       owed: before.owed + Math.max(0, ref.owed - (waiting.get(ref.key) ?? 0)),
-      picked: before.picked && row !== undefined && row.outstanding <= sold,
+      picked: before.picked && row !== undefined && row.outstanding <= 0,
     })
   }
   return [...buyers].map(([name, buyer]) => ({ name, ...buyer }))
