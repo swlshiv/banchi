@@ -83,7 +83,7 @@ The press follows D100's phantom take-off exactly:
 
 - **It reads live first**, through `server/tcg_export.fetch_live`, and sizes the row as live
   minus on hand, less copies sold since that read, never above live. A stood-down card is not
-  counted on hand (D37). At 0 or below it sends
+  counted on hand (D37), and the answer gives the number of such copies (`closed_on_hand`). At 0 or below it sends
   nothing and says the listing already matches.
 - **One row**: `Add to Quantity` minus that excess, price unchanged, through
   `server/tcg_import.push_to_staged` with `listing=True` and a `take_off` mapping of exactly that
@@ -104,7 +104,8 @@ The press follows D100's phantom take-off exactly:
 The press reaches TCGplayer, so it needs the seller session the sends already use. With none, or
 with one that has expired, the receipt says so and offers Use Chrome's Sign-in. The take-off press
 is offered once a sign-in is saved. On a device that is not the Mac the receipt draws no press and
-says that the sign-in is made on the Mac.
+says that the sign-in is made on the Mac. On the send card, while the owed line waits for the sign-in,
+each waiting row says so in a small pill and no row offers its press.
 
 ## 6. Later: cards the store has never held
 

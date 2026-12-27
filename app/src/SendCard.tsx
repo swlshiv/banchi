@@ -266,7 +266,8 @@ export function refusalTitle(code: string, data?: unknown, noAnswer = false, pre
     case 'prices_stale':
       return 'These prices are from an earlier day and could not be refreshed, so nothing was sent.'
     case 'readings_stale':
-      return 'The market prices behind some suggestions are from an earlier day, so nothing was sent.'
+      /* TRUE FOR A TYPED PRICE AS FOR A KEPT SUGGESTION: the refusal stops either. */
+      return `The market prices behind some cards on this list are from an earlier day, so nothing was ${press?.download ? 'written' : 'sent'}.`
     case 'corpus_moved':
       return `The file with your typed prices changed since this screen read it, so nothing was ${press?.download ? 'written' : 'sent'}.`
     case 'suggestion_changed':
@@ -817,6 +818,13 @@ function OwedTakeOffsLine({
     unsure > 0 ? `TCGplayer did not confirm the take-off of ${count(unsure, 'copy', 'copies')}, so ${unsure === 1 ? 'it' : 'they'} may have gone.` : ''
   /* ONE ENTRY STOPPED BY THE SIGN-IN STOPS THEM ALL, so the head says so and draws the press. */
   const mode = left === 0 ? 'done' : shown.some((entry) => viewOfEntry(entry) === 'nosession') ? 'nosession' : 'several'
+  /* While the line waits for the sign-in, no row offers its press, as that press stops the same way. */
+  const waitsSignIn = mode === 'nosession'
+  const needsPill = (
+    <Pill size="sm" tone="warn">
+      Needs sign-in
+    </Pill>
+  )
   const cards = count(shown.length, 'Card')
   return (
     <>
@@ -849,7 +857,7 @@ function OwedTakeOffsLine({
               <span aria-hidden={open ? 'true' : undefined} data-hidden={open ? 'true' : undefined}>{`Show ${cards}`}</span>
             </span>
           </Button>
-          {mode === 'nosession' ? signInPress : null}
+          {waitsSignIn ? signInPress : null}
           {said}
         </>
       }
@@ -865,15 +873,16 @@ function OwedTakeOffsLine({
                 {entry.set_name === '' ? null : <span className="send-owed-set">{entry.set_name}</span>}
               </span>
               <span className="send-figure">{count(answer !== undefined && answer.taken > 0 ? answer.taken : ownedCopies(entry), 'copy', 'copies')}</span>
-              {view === 'offer' ? press(entry, 'Take It Off') : null}
-              {view === 'failed' ? press(entry, 'Try again', true) : null}
+              {waitsSignIn && (view === 'offer' || view === 'failed' || view === 'nosession') ? needsPill : null}
+              {!waitsSignIn && view === 'offer' ? press(entry, 'Take It Off') : null}
+              {!waitsSignIn && view === 'failed' ? press(entry, 'Try again', true) : null}
               {view === 'sent' ? <Pill tone="ok">Taken off</Pill> : null}
               {view === 'matches' ? <Pill tone="ok">Already matches</Pill> : null}
               {view === 'onway' ? <Pill>On its way</Pill> : null}
               {view === 'unconfirmed' ? (
                 <>
                   <Pill tone="warn">Not confirmed</Pill>
-                  {stillOwed.has(entryKey(entry)) ? press(entry, 'Try again', true) : null}
+                  {!waitsSignIn && stillOwed.has(entryKey(entry)) ? press(entry, 'Try again', true) : null}
                 </>
               ) : null}
               {view === 'failed' ? <ServerSaid detail={answer?.failure?.message || entry.failure} /> : null}
@@ -2891,6 +2900,14 @@ export function SendCard({
     onPress()
     void live.checkNow()
   }
+  /* ON A SEND REFUSED FOR AN OLD MARKET READING the live check writes today's readings, and the list is read again: a
+     read of the list alone leaves the old reading in place. A check that fails keeps the refusal and says why below. */
+  const refreshPrices = async () => {
+    onPress()
+    if ((await live.checkNow()) === null) return
+    setFailure((now) => (now?.code === 'readings_stale' ? null : now))
+    onReread()
+  }
 
   const takeBack = async (stamp: string) => {
     setTakingBack(true)
@@ -3179,6 +3196,19 @@ export function SendCard({
           {/* SAID BEFORE HE TYPES: every save after this refusal is refused too, and the read drops what it did not save. */}
           {failure.code === 'corpus_moved' ? 'Reading the prices again drops each price that could not be saved.' : null}
         </Refusal>
+      ) : failure.code === 'readings_stale' ? (
+        <Refusal
+          compact
+          className="send-failure"
+          title={refusalTitle(failure.code, failure.data, failure.noAnswer, failure.press)}
+          code={failure.code}
+          detail={failure.message}
+          action={
+            <Button size="sm" icon="refresh" busy={live.checking} disabled={busy || live.checking} onClick={() => void refreshPrices()}>
+              Refresh Prices
+            </Button>
+          }
+        />
       ) : sendStopped !== null && expired === null ? null : expired !== null ? (
         <SignInNotice
           signIn={signIn}
@@ -3383,12 +3413,12 @@ export function SendCard({
           detail={liveExpired.message}
           beside={
             <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={checkNow}>
-              Try again
+              Try Again
             </Button>
           }
           again={
             <Button size="sm" icon="refresh" busy={live.checking} disabled={live.checking} onClick={checkNow}>
-              Try again
+              Try Again
             </Button>
           }
         />
