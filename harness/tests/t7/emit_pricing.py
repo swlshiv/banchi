@@ -2658,6 +2658,37 @@ def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> N
                 f"the row whose only copy waits stays only where a press can take it up: {label}",
             )
 
+    # UNDER A HEADING THE COUNT OF HELD COPIES IS DRAWN IN PLACE OF THE ROW'S LINE, so a row whose line also
+    # names a waiting card gives no count, and the line is drawn whole.
+    with isolated_home():
+        run_dir, _ = seam_run(checks, cards)
+        _as_read(run_dir)
+        with Store().write() as snapshot:
+            snapshot.inventory.record_identification(
+                "3/1", name="Pikachu", number="025", printed_total="159", confidence="high", run="t7-newer",
+                detected_finish="normal",
+            )
+
+        def held_row() -> tuple:
+            rows = pipeline_routes.do_pipeline_worklist([])["skus"]
+            row = next((r for r in rows if r["sku"] == DUNSPARCE_SKU), {})
+            line = row.get("held_for_read") or ""
+            return (
+                (row.get("nothing_to_add") or "").startswith("Held back: a name read from a photo"),
+                row.get("held_for_read_copies"),
+                ("held back: the name read" in line, "waits for Join Again" in line),
+            )
+
+        checks.equal(
+            held_row(), (True, 1, (True, False)),
+            "control: a row under the held heading counts its copy held for its read",
+        )
+        capture_server.do_put_card(3, 2, {"variant": "reverse_holo", "cid": cid_at(3, 2)})
+        checks.equal(
+            held_row(), (True, 0, (True, True)),
+            "under that heading, a row whose line also names a waiting card gives no count in place of the line",
+        )
+
     # A CARD THAT HAS LEFT ITS BOX WAITS FOR NOTHING.
     with isolated_home():
         run_dir = corrected()

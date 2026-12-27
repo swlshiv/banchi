@@ -5315,7 +5315,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             # A row under a heading draws this count in place of its line, so where that line also says another
             # thing the count is 0. A row under no heading draws its whole line and keeps its count.
             more_than_heading = bool(unlisted_said) and row["nothing_to_add"] is not None
-            row["held_for_read_copies"] = 0 if hold is None or covered or more_than_heading else len(disputed_keys)
+            row["held_for_read_copies"] = 0 if hold is None or covered or (unlisted_said and row["nothing_to_add"] is None) else len(disputed_keys)
             entry = snapshot.inventory.listings.get(sku) if snapshot is not None else None
             if entry is not None:
                 row["listing"] = {
