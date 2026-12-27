@@ -602,6 +602,7 @@ function gradeOf(condition: string): string {
 /** The listing name without the row's own collector number, which TCGplayer adds where one set lists two cards of one
  *  name: ` - 032/159`, or ` (41)`. Any other word in the name stays. */
 function bareName({ name, number }: CandidateRow): string {
+  return name
   const tail = ` - ${number}`
   if (name.endsWith(tail)) return name.slice(0, -tail.length)
   const short = / \((\d+)\)$/.exec(name)
@@ -2763,7 +2764,7 @@ function Card({
                   <CandidateButton
                     candidate={candidate}
                     at={at}
-                    shared={head === null ? namesake(entry.candidates, candidate) : { differs: head.differs, said: true, note: null }}
+                    shared={head === null ? null : { differs: head.differs, said: true, note: null }}
                     tags={tagsFor(entry, claims, candidate)}
                     onChoose={() => onChoose(candidate)}
                     disabled={busy}
