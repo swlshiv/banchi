@@ -965,7 +965,7 @@ test('a copy that left by the sale door can be recorded, and a line that will no
      close lines nobody answered for. */
   await stand.getByRole('button', { name: /isn.t shipping/i }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
-  await expect(page.locator('.bn-toast-receipt'), 'the receipt of one closed line says its hold ended').toContainText('Its copies are no longer held for this order.')
+  await expect(page.locator('.bn-toast-receipt', { hasText: 'Closed Volcanion' }), 'the receipt of one closed line says its hold ended').toContainText('Its copies are no longer held for this order.')
   expect(wire.find((one) => one.path === '/orders/close')?.body).toEqual({
     lines: [{ source: 'TCGplayer', number: ORDER_NUMBER, sku: SKU }],
     reason: 'not_shipping',
