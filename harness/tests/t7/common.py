@@ -275,6 +275,18 @@ if held:
 """
 
 
+#: The product's own child environment, taken before any check holds a day.
+_PRODUCT_ENV = pipeline_routes._env
+
+
+@contextmanager
+def children_on_the_real_clock():
+    """Inside `hermetic`, a `banchi` child gets only what the product hands it: it is not told the
+    parent's held instant, so a case can see the parent and the child judge two different days."""
+    with mock.patch.object(pipeline_routes, "_env", _PRODUCT_ENV):
+        yield
+
+
 @contextmanager
 def _children_read_the_held_day():
     """Every `banchi` child spawned inside reads the parent's `clock._current` as its own."""
@@ -297,7 +309,7 @@ def hermetic():
     """One check's process-global state, put back on the way out, and the owner's `.env`
     kept out of it.
 
-    Four things leak across checks or across midnight, and each is held or restored here:
+    Five things leak across checks or across midnight, and each is held or restored here:
     - `os.environ`. `check_history_route` ran a CLI `join`, which `envfile.load`ed the
       owner's `.env` (API keys, the store cookie) into the process for every later check.
     - `envfile`'s own state (`ENV_FILE`, `_loaded`, `_from_file`).
