@@ -284,8 +284,10 @@ A card that passes is recorded, or the screen says why not:
   it waits while that step stands.
 - The step has its own `Done` press, because the screen cannot tell which saved card was the one
   it asks for. `Done`, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
-  later divider keeps it, and the cards from before the earlier `S` are still asked for. Each box
-  keeps its own step. A box change or `Clear` keeps it, and it then names each section by its number.
+  later divider keeps it, and the cards from before the earlier `S` are still asked for. A divider
+  is a later one where a card of the box was already owed when its `S` landed, as after a box change
+  took the first divider out. Each box keeps its own step. A box change or `Clear` keeps it, and it
+  then names each section by its number.
 - A box left after an `S` with no answer drops that note. Back there, the line for a card from
   before that `S` names its section, and every other card of that line is then named with its own.
 - While the kept step stands, a card counted behind an `S` may be the one that step asks for.

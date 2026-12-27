@@ -1,0 +1,1 @@
+- removed-card-start-too-high: after a remove of the newest card, an empty last section's `start` is one too high on Manage box. `pipeline/join.py` `Position`'s `_divider` cannot tell it from a layout typed one card ahead. A mend has the remove move the divider down, which changes I11 in `docs/specs/subbox-capture.md`.

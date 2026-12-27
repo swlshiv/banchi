@@ -900,7 +900,8 @@ const leftLanded = (landed: Landed): Landed => ({ ...landed, left: true, earlier
  *  behind a divider not yet written. With no `olds`, `Set aside` was pressed with another box on screen. `to` is
  *  the new section of the first S that any of them is from before, null until it lands: only `U` on that
  *  divider drops the step. `next` is the newest new section. `later`: an S came after the first, or the box was
- *  left, so each section goes by its number. `refused`: a card fed into one of these sections was refused. */
+ *  left, so each section goes by its number. `refused`: a card fed into one of these sections was refused.
+ *  `owedBefore`: a card was already owed when `to` landed, so `U` on `to` drops nothing. */
 type Kept = {
   box: number
   olds: Spot[]
@@ -910,6 +911,7 @@ type Kept = {
   next: Spot | null
   later: boolean
   refused?: boolean
+  owedBefore?: boolean
 }
 /** One box's entry of a map by box, stepped. A null answer takes the box out. */
 const inBox = <T,>(held: Readonly<Record<number, T>>, of: number, next: (was: T | null) => T | null): Readonly<Record<number, T>> => {
@@ -2112,8 +2114,9 @@ export function CaptureScreen() {
       if (prev === null) return null
       const after = prev.after.map((spot) => spot && gone(spot))
       if (prev.to?.div !== div) return { ...prev, next: prev.next && gone(prev.next), after }
-      // `U` takes the S back, and the step of the cards from before it goes with it.
-      if (undone && prev.olds.length > 0) return null
+      // `U` takes the first S back, and the step of the cards from before it goes with it. Under a later S, a card
+      // was owed before that S, so the step stays.
+      if (undone && prev.olds.length > 0 && prev.owedBefore !== true) return null
       // Else each card is still owed in its section, and no words may name the S that went.
       return { ...prev, olds: [], after: [...prev.olds, ...after], to: null, next: null, later: true }
     })
@@ -5288,7 +5291,12 @@ export function CaptureScreen() {
           setKept(box, (prev) =>
             prev === null
               ? null
-              : { ...prev, ...(prev.to === null ? { from, to } : {}), next: to, after: prev.after.map((spot) => spot ?? to) },
+              : {
+                  ...prev,
+                  ...(prev.to === null ? { from, to, owedBefore: prev.after.some((spot) => spot !== null) } : {}),
+                  next: to,
+                  after: prev.after.map((spot) => spot ?? to),
+                },
           )
         }
         setSectionNote({
@@ -7551,6 +7559,7 @@ export function CaptureScreen() {
                         next: chain?.to ?? keptHere?.next ?? null,
                         later: keptHere?.later === true || chain?.left === true || (to !== null && (owed !== null || to.div !== chain?.to.div)),
                         refused: keptHere?.refused,
+                        owedBefore: keptHere?.owedBefore,
                       }))
                     }
                     /* A card of another box stays owed there: this press puts it by, and that box's note asks for
@@ -7571,6 +7580,7 @@ export function CaptureScreen() {
                         next: there?.to ?? was?.next ?? null,
                         later: true,
                         refused: was?.refused,
+                        owedBefore: was?.owedBefore,
                       }))
                     }
                     setLandedIn({})
