@@ -1421,11 +1421,14 @@ export function PricesList({
   moves,
   cards,
   pending = false,
+  afterReload = 0,
 }: {
   readonly prices: readonly PriceChange[]
   readonly moves: readonly LiveMove[]
   readonly cards: PriceCards
   readonly pending?: boolean
+  /** Price changes a reload would add to this press. */
+  readonly afterReload?: number
 }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
@@ -1440,7 +1443,14 @@ export function PricesList({
       tone="info"
       compact
       className={`send-moves send-live-moves send-prices${pending ? ' send-prices-pending' : ''}`}
-      title={off && !pending ? 'This press changes no live price.' : 'Live prices this press changes.'}
+      /* WHAT A RELOAD ADDS TAKES THIS LINE'S OWN WORDS, so the bar gains no line (D313). */
+      title={
+        afterReload > 0
+          ? `${prices.length === 0 ? 'No price change' : count(prices.length, 'price change', 'price changes')} here, ${afterReload} more after a reload.`
+          : off && !pending
+            ? 'This press changes no live price.'
+            : 'Live prices this press changes.'
+      }
       action={
         <Button
           ref={floating.press}
@@ -2437,6 +2447,7 @@ export function SendCard({
   carries,
   oneList,
   onNoFile,
+  afterReload = 0,
   cards,
   carried = [],
   heldToQueue = false,
@@ -2469,6 +2480,8 @@ export function SendCard({
   readonly oneList: boolean
   /** A press or its receipt named these price changes as having no file to ride in: the screen takes them off its counts. */
   readonly onNoFile: (skus: readonly string[]) => void
+  /** Price changes a reload would add to this press: the price list's line says them. */
+  readonly afterReload?: number
   /** The names and facts the lists of cards draw. */
   readonly cards: PriceCards
   /** Kept suggestions on cards whose new copies go in this press. They travel with it and are counted nowhere. */
@@ -3136,7 +3149,7 @@ export function SendCard({
         </div>
       )}
 
-      <PricesList prices={priceChanges} moves={liveMoves} cards={cards} />
+      <PricesList prices={priceChanges} moves={liveMoves} cards={cards} afterReload={afterReload} />
 
       {offered.length > 0 ? (
         <ResendPrices rows={offered} busy={busy} held={unread || held || stale || unreadable} onSend={() => resend(offered)} />

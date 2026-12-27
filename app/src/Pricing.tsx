@@ -1232,8 +1232,8 @@ export function Pricing() {
   /** WHETHER THE DRAWN FIGURES ARE AT THE SAVED RULE AND FLOOR: `reading` from a save that moves one until the rows are
    *  read again, `unread` when that read failed. The send is off while it is not `read`. */
   const [pricesRead, setPricesRead] = useState<PricesRead>('read')
-  /** Price changes a reload would add: listings this load filed at the rule, whose suggestion a re-read now gives (`rereadTicks`). */
-  const [afterReload, setAfterReload] = useState<ReadonlySet<string>>(() => new Set())
+  /** Listings this load filed at the rule, each as a re-read now gives it with a suggestion (`rereadTicks`). */
+  const [afterReload, setAfterReload] = useState<readonly LiveListing[]>([])
   /** Price changes a press or its receipt named as having no file to ride in: this screen counts and names them no more. */
   const [noFile, setNoFile] = useState<ReadonlySet<string>>(() => new Set())
   const noteNoFile = useCallback((skus: readonly string[]) => {
@@ -1557,7 +1557,7 @@ export function Pricing() {
       setWork(answer)
       setLanded(mine)
       setRepriced(null)
-      setAfterReload(new Set())
+      setAfterReload([])
       if (answeredSaves === figureSaves.current.sent) setPricesRead('read')
       setSheet(table)
       setSheetFor(markdown)
@@ -1692,12 +1692,11 @@ export function Pricing() {
     const waits = new Map(fresh.runs.map((one) => [one.run, one.in_review]))
     const waitsInAll = fresh.unreachable?.in_review
     const recounts = kind === 'other' && walk === loadWalk.current
-    /* A LISTING FILED AT THE RULE STAYS AS IT IS (D313), so the suggestion it now has is counted and said. One whose card
-       adds copies goes with those copies, so it is no price change of its own. */
+    /* A LISTING FILED AT THE RULE STAYS AS IT IS (D313), so the suggestion it now has is kept here to be counted and said.
+       One whose card adds copies goes with those copies, so it is no price change of its own. */
     if (recounts) {
       const adds = new Set(fresh.skus.filter((one) => !one.at_cap).map((one) => one.sku))
-      const waiting = (fresh.live ?? []).filter((one) => filed?.get(one.sku) === 'at_rule' && one.group === 'suggested' && !adds.has(one.sku))
-      setAfterReload(new Set(waiting.map((one) => one.sku)))
+      setAfterReload((fresh.live ?? []).filter((one) => filed?.get(one.sku) === 'at_rule' && one.group === 'suggested' && !adds.has(one.sku)))
     }
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival nor the stored holds, which key
        on the load (`loadKey`), so no row moves (D313). */
@@ -1707,8 +1706,9 @@ export function Pricing() {
       const listings = live !== undefined && live.some((one, at) => one !== held.live?.[at])
       const copies = held.skus.some((one) => heldMoved(one) || queuedNow(one))
       const byBatch = recounts && held.runs.some((one) => waits.has(one.run) && waits.get(one.run) !== one.in_review)
+      const ofLoaded = recounts && fresh.in_review !== held.in_review
       const inAll = recounts && held.unreachable !== undefined && waitsInAll !== undefined && waitsInAll !== held.unreachable.in_review
-      if (!listings && !copies && !byBatch && !inAll) return held
+      if (!listings && !copies && !byBatch && !ofLoaded && !inAll) return held
       const relaid = (one: MergedSku): MergedSku => {
         const counted = heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one
         const next = freshBy.get(one.sku)
@@ -1719,6 +1719,7 @@ export function Pricing() {
         ...(listings ? { live } : {}),
         ...(copies ? { skus: held.skus.map(relaid) } : {}),
         ...(byBatch ? { runs: held.runs.map((one) => (waits.has(one.run) ? { ...one, in_review: waits.get(one.run) } : one)) } : {}),
+        ...(ofLoaded ? { in_review: fresh.in_review } : {}),
         ...(inAll && held.unreachable !== undefined ? { unreachable: { ...held.unreachable, in_review: waitsInAll } } : {}),
       }
     })
@@ -1931,8 +1932,9 @@ export function Pricing() {
   /* The worklist gives that count, so a worklist with no answer is the screen's own failure. One that answers with the
      store unread carries no count, and that is said rather than drawn as none waiting. */
   const queuedUnread = (work?.runs ?? []).some((one) => one.in_review === undefined)
-  /* EVERY LOADED BATCH'S CARDS ARE LEFT OUT OF THE SEND, so they are added up. A part of the sum is not the sum. */
-  const queued = queuedUnread ? 0 : (work?.runs ?? []).reduce((sum, one) => sum + (one.in_review ?? 0), 0)
+  /* EVERY LOADED BATCH'S CARDS ARE LEFT OUT OF THE SEND. Batches share cards, so the server counts each card once; a
+     recorded bundle carries each batch's count alone, and those are added up. A part of the count is not the count. */
+  const queued = queuedUnread ? 0 : (work?.in_review ?? (work?.runs ?? []).reduce((sum, one) => sum + (one.in_review ?? 0), 0))
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
@@ -2262,15 +2264,15 @@ export function Pricing() {
   )
 
   /* A SAVED PRICE THE LIST WOULD HIDE: on a listed card a run holds, neither TCGplayer's price nor the suggestion. */
-  const listWouldHide = useCallback(
-    (sku: string, price: unknown): price is string => {
-      const one = listed.get(sku)
-      if (one === undefined || !backed.has(sku) || typeof price !== 'string' || isWithheld(price)) return false
+  const hidesUnder = useCallback(
+    (one: LiveListing | undefined, price: unknown): price is string => {
+      if (one === undefined || !backed.has(one.sku) || typeof price !== 'string' || isWithheld(price)) return false
       const figure = centsOf(price)
       return figure !== centsOf(one.asking) && figure !== centsOf(one.price)
     },
-    [listed, backed],
+    [backed],
   )
+  const listWouldHide = useCallback((sku: string, price: unknown): price is string => hidesUnder(listed.get(sku), price), [listed, hidesUnder])
   /* The rows that held one at load, a price a hold replaced included: a release puts that back. */
   const savedAtLoad = useMemo(
     () =>
@@ -4644,8 +4646,14 @@ export function Pricing() {
     ...[...owedTakeOffs.held, ...owedTakeOffs.unfiled].map((card) => card.sku),
   ]).size
   const takeOnly = heldForSale > 0 && carries.copies === 0 && carries.prices.length === 0 && carries.moves.length === 0
-  /* A RELOAD ADDS ONLY WHAT THE PRESS DOES NOT CARRY ALREADY: a price he typed on one is carried. */
-  const moreAfterReload = [...afterReload].filter((sku) => !carries.prices.some((change) => change.sku === sku)).length
+  /* A RELOAD ADDS ONLY WHAT IT WOULD DRAW TICKED, AND THE PRESS DOES NOT CARRY ALREADY: not a card kept off, a price he
+     typed, a kept untick, or a saved price, which starts its box unticked (`tickedOf`). */
+  const moreAfterReload = afterReload.filter((now) => {
+    const stored = answers[now.sku] ?? unpriced[now.sku]
+    if (isWithheld(stored) || listedTyped[now.sku] !== undefined || source.locked(now.sku) !== null) return false
+    if (carries.prices.some((change) => change.sku === now.sku)) return false
+    return now.ticked ?? !hidesUnder(now, stored)
+  }).length
   /* A HELD CARD THAT DOES NOT READ AS SETTLED OFF says why, else it is only not in this send. */
   const keptWords =
     [
@@ -4961,11 +4969,6 @@ export function Pricing() {
                     Price Them
                   </Button>
                 </span>
-                {moreAfterReload === 0 ? null : (
-                  <span>
-                    <b>{countText(moreAfterReload)}</b> more {moreAfterReload === 1 ? 'price change shows' : 'price changes show'} after a reload
-                  </span>
-                )}
               </p>
               <div className="pricing-figures-most" aria-hidden="true">
                 {[
@@ -4975,7 +4978,6 @@ export function Pricing() {
                   `${ROOM_COUNT} typed by you, listing for ${ROOM_MONEY}`,
                   `${ROOM_COUNT} kept off TCGplayer, this send takes off ${ROOM_COUNT} copies Show Them`,
                   `${ROOM_COUNT} cards need a price, not in this send Price Them`,
-                  `${ROOM_COUNT} more price changes show after a reload`,
                 ].map((longest) => (
                   <span key={longest} data-room={longest} />
                 ))}
@@ -5009,6 +5011,7 @@ export function Pricing() {
             carries={carries}
             oneList={figures !== null}
             onNoFile={noteNoFile}
+            afterReload={moreAfterReload}
             cards={cards}
             carried={carried}
             heldToQueue={rows.some((row) => row.held_to_queue === true)}

@@ -50,9 +50,11 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   headline, the figures, the tiles, the press and its lists draw it, and the press posts it. The press counts
   copies and price changes, never SKUs, and names the copies that come off. "Show Them" lists them by card.
   A take-off that is not confirmed, or was turned away, reads as copies that may still be for sale. A price
-  change named as having no file leaves the counts. After a rule press, the bar says how many more price
-  changes show after a reload. The Review warning adds up every loaded batch. Send is off while a send record
-  cannot be read. A typed price on a live listing outside the loaded batches goes with the send.
+  change named as having no file leaves the counts. After a rule press, the price list's line says how many more
+  price changes show after a reload: not a card kept off, an unticked listing or a saved price. The Review warning
+  counts each card of the loaded batches once. Send is off while a send record cannot be read. A typed price on a
+  live listing outside the loaded batches goes with the send, and a published send saves it as the card's price
+  where a copy of the card is still in a box.
 - **A kept suggestion drifts a few cents between the draw and the press** (TCGplayer's market moved 45 of
   1409 rows in 16 minutes). The press rebuilds each one. Within the larger of 5% or $0.05 of the drawn price
   (`sendguard.SUGGESTION_DRIFT_FRACTION`, `SUGGESTION_DRIFT_DOLLARS`) it goes at the fresh price and the answer
@@ -91,7 +93,7 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   load, whatever a saved floor does to the price. A send forgets the ticks of the SKUs it priced, and clearing the price
   typed over a suggestion forgets that SKU's tick. Departs from: the screen's comment that "only a hold is ever
   stored" for a live listing, a code comment and no decision record. It stays true of a price typed on a listing
-  that no run holds. One typed on a card a run holds is saved with that card. A later visit draws it in the field,
+  with no copy in a box. One typed on a card a run holds is saved with that card. A later visit draws it in the field,
   says "Not sent. Retype it." under it and sends nothing for it: the suggestion starts unticked unless a tick is kept, and its figure is on the reason line. A sent suggestion drawn that way never says so and asks for no typing: it says "Down from" or "Above the live price" against TCGplayer's price, and nothing where the two agree. A price that a send or mark-down took says
   "Sent" there instead (`sent_price`, off the press's receipt), also after a reload and on another device, until TCGplayer
   is read after its publish wait and still does not show that price (`sent_read`). So

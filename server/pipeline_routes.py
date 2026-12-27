@@ -5235,11 +5235,17 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     # EACH LOADED BATCH SAYS HOW MANY OF ITS CARDS REVIEW HOLDS NOW. `counts.queued_main` is what its last
     # join queued, and a claim change or an answer since moves this and not that. Unknown with no store.
+    # `in_review_loaded` counts each card once: batches share cards, so their figures do not add up.
+    in_review_loaded: Optional[int] = None
     if snapshot is not None:
         waiting = _held_by_review(snapshot.inventory, owed)
+        held_in_loaded: Set[str] = set()
         for row in summaries:
             directory = Path(row["path"])
-            row["in_review"] = len(waiting & _run_card_ids(directory, _manifest(directory))) if waiting else 0
+            mine = waiting & _run_card_ids(directory, _manifest(directory)) if waiting else set()
+            row["in_review"] = len(mine)
+            held_in_loaded |= mine
+        in_review_loaded = len(held_in_loaded)
 
     # EACH NEW COPY'S GROUP, THE ENGINE'S OWN: `suggest.review` for a listing that is not live.
     groups = worklist.new_copy_groups(
@@ -5276,6 +5282,7 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
 
     return {
         "runs": summaries,
+        **({} if in_review_loaded is None else {"in_review": in_review_loaded}),
         "skus": list(merged.values()),
         # NO PER-RUN `decisions` AND NO PER-RUN `defaults` (D86, amended 2026-09-02). Both
         # were served for a screen that seeded and wrote one document per run; the answer is

@@ -2856,6 +2856,9 @@ export type PricingRestoreResult = {
 export type PricingWorklist = {
   /** The loaded runs, each with its `in_review`; that is absent where the store could not be read. */
   runs: RunSummary[]
+  /** Cards of the loaded runs that Review holds, each counted once, since runs share cards. Absent where the store
+   *  could not be read, and on a recorded demo bundle that predates it. */
+  in_review?: number
   /** EVERY joined run and what it still owes — the picker's list, not the worklist's. The
    *  picker has to draw runs that are not loaded (that is what makes it a picker) and say
    *  which are worth loading, so this is deliberately wider than `runs` above. */

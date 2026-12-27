@@ -2271,9 +2271,10 @@ def _send(
     moved = [row for row in moved if row["sku"] not in held]
     # NO PRICE WAIT (removed in round 4). A mark-down's `reprice apply --write` writes its new
     # price into the price file, so a listing row carries the new price, never the old one.
-    # WHAT THE PRESS MAY SAVE ONCE IT IS LIVE: each kept suggestion, and the answer it would replace.
+    # WHAT THE PRESS MAY SAVE ONCE IT IS LIVE: each kept suggestion and typed price, and the answer it would replace.
     kept = {row["sku"]: row["price"] for row in payload["prices"] if row.get("source") == postings.SUGGESTED}
-    answers = _saved_answers(kept)
+    typed = {row["sku"]: row["price"] for row in payload["prices"] if not row.get("source")}
+    answers = _saved_answers({**typed, **kept})
 
     # 3. THE WRITE, INTO THIS PRESS'S OWN DIRECTORY, BEHIND THE GUARD AND THE CLAIM.
     stamp = _new_stamp()
@@ -2313,6 +2314,7 @@ def _send(
         moved = [row for row in moved if row["sku"] not in unsent]
         notes = {key: value for key, value in (("held", held), ("moved", moved), ("left_out", left_out)) if value}
         if not download and record.get("phase") == PHASE_DONE:
+            _keep_typed_prices(typed, answers, record)
             _forget_sent_ticks(record, _keep_suggested_prices(kept, answers, record))
         return dict(answer, **notes)
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
@@ -2342,24 +2344,52 @@ def _keep_suggested_prices(kept: Dict[str, str], before: Optional[dict], record:
 
     IT IS MARKED AS A SUGGESTION (`corpus.Answer.source`), never a price the owner typed. A price he typed at
     the same figure stays his."""
-    went = set(record.get("prices") or {}) | set(record.get("copies") or {})
-    went |= {str(note.get("sku")) for note in record.get("prices_left") or [] if note.get("why") == sendguard.LEFT_ALREADY}
-    went &= set(kept)
+    went = _went(record) & set(kept)
+    if went and before is not None:
+        _save_sent({sku: kept[sku] for sku in went}, before, postings.SUGGESTED)
+    return sorted(went)
+
+
+def _keep_typed_prices(typed: Dict[str, str], before: Optional[dict], record: dict) -> None:
+    """A TYPED PRICE THAT WENT LIVE IS SAVED, where a copy of the card is still in a box: a later send of its batch
+    would else write the old saved price, or the rule's, over it. The screen saves a price only for a card of the
+    batches it has loaded, so a price on any other card reaches the store here. A listing with no copy in a box saves
+    nothing."""
+    went = _went(record) & set(typed)
     if not went or before is None:
-        return sorted(went)
+        return
+    try:
+        inventory = Store().read().inventory
+        went = {sku for sku in went if inventory.copies_on_hand(sku)}
+    except Exception as exc:  # noqa: BLE001 — the send is already made, so no failure here may fail it
+        files.log_cause("saving the typed prices", exc)
+        return
+    if went:
+        _save_sent({sku: typed[sku] for sku in went}, before, None)
+
+
+def _went(record: dict) -> Set[str]:
+    """The SKUs whose price a published send put at TCGplayer, or found there already."""
+    already = {str(note.get("sku")) for note in record.get("prices_left") or [] if note.get("why") == sendguard.LEFT_ALREADY}
+    return set(record.get("prices") or {}) | set(record.get("copies") or {}) | already
+
+
+def _save_sent(prices: Dict[str, str], before: dict, source: Optional[str]) -> None:
+    """Saves each sent price as its card's answer, marked with `source`. A hold is never written over, nor an answer
+    somebody saved while the press ran, nor a price the owner typed at the same figure. A failure to save never fails
+    a send that is already made."""
     try:
         with files.exclusive(files.inventory_dir()):
             previous, book = corpus.Corpus.read(), corpus.Corpus.read()
-            for sku in sorted(went):
+            for sku, price in sorted(prices.items()):
                 held = book.answers.get(sku)
-                typed = held is not None and held.source is None and (held.channel, held.value) == ("price", kept[sku])
-                if held == before.get(sku) and not typed and not (held is not None and held.is_hold):
-                    book.answers[sku] = corpus.Answer(value=kept[sku], source=postings.SUGGESTED)
+                his = held is not None and held.source is None and held.value == price
+                if held == before.get(sku) and not his and not (held is not None and held.is_hold):
+                    book.answers[sku] = corpus.Answer(value=price, source=source)
             corpus.stamp_answers(previous, book, master.now())
             book.write()
     except Exception as exc:  # noqa: BLE001 — the send is already made, so no failure here may fail it
-        files.log_cause("saving the kept suggestions", exc)
-    return sorted(went)
+        files.log_cause("saving the sent prices", exc)
 
 
 def _forget_sent_ticks(record: dict, went: Sequence[str] = ()) -> None:
