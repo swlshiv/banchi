@@ -15,7 +15,7 @@ import {
 } from './kit'
 import { MARKS } from './kit/markPalettes'
 import { ICON_MEANINGS, ICON_NAMES } from './kit/Icon'
-import { BoxLabel, CardLine, CardThumb, FilterCount, OrderLink, PickPanel, ProductLink, SortControl, type SortValue } from './kit/data'
+import { BoxLabel, CardLine, CardThumb, ClearAll, FilterCount, OrderLink, PickPanel, ProductLink, SortControl, type SortValue } from './kit/data'
 import { DataSpecimens } from './kit/data.specimens'
 import { Dialog } from './kit/overlay'
 import { FilterBar, HideToggle, SortHeader } from './kit/filters'
@@ -348,7 +348,7 @@ function SlotSpecimen() {
 /* A HELD SPECIMEN TAKES THE KIT'S OWN HOVER AND FOCUS RULES, so no rule is copied here and none can drift. Each
  * loaded rule that names a pointer or focus state also matches inside a `data-force-state` wrapper, with the same
  * weight and in the same place in the cascade. Focus lands on one control only, the wrapper's first. */
-const HELD_FOCUS = '[data-force-state="focus"] :where(button, input, a[href], summary):where(:first-of-type)'
+const HELD_FOCUS = '[data-force-state="focus"] :where(button, input, textarea, a[href], summary):where(:first-of-type)'
 const HELD: Readonly<Record<string, string>> = {
   hover: '[data-force-state="hover"] *',
   focus: HELD_FOCUS,
@@ -399,12 +399,12 @@ function Spec({ name, label, says, wide, forcePressed, children }: { name?: stri
   )
 }
 
-/** One part held under the pointer, then in keyboard focus. */
-function HeldSpec({ name, label, says, children }: { name: string; label: string; says: string; children: ReactNode }) {
+/** One part held under the pointer, then in keyboard focus. `only` is for a part that has one of the two. */
+function HeldSpec({ name, label, says, only, children }: { name: string; label: string; says: string; only?: 'hover' | 'focus'; children: ReactNode }) {
   return (
     <Spec name={name} label={label} says={says}>
-      <div data-force-state="hover">{children}</div>
-      <div data-force-state="focus">{children}</div>
+      {only === 'focus' ? null : <div data-force-state="hover">{children}</div>}
+      {only === 'hover' ? null : <div data-force-state="focus">{children}</div>}
     </Spec>
   )
 }
@@ -632,22 +632,36 @@ function OpeningStat() {
   )
 }
 
-/* EVERY PART THAT ANSWERS THE POINTER OR THE KEYBOARD, held still in each. */
+/* Keyed by every variant, so a new one does not type-check until it is held here. */
+const HELD_BUTTONS: Readonly<Record<ButtonVariant, string>> = {
+  default: 'Reload',
+  primary: 'Save',
+  ghost: 'Dismiss',
+  quiet: 'Cancel',
+  danger: 'Remove',
+  'danger-solid': 'Delete',
+  ok: 'Approve',
+  tint: 'Price Them',
+}
+
+/* THE PARTS THAT ANSWER THE POINTER OR THE KEYBOARD, held still in each. */
 function HeldSpecimens() {
   const [sort, setSort] = useState<SortValue<'name' | 'price'>>({ key: 'name', dir: 'asc' })
   return (
     <div className="kit-grid">
-      <HeldSpec name="held-button" label="button" says="Three buttons held in hover, then in focus.">
+      <HeldSpec name="held-button" label="page undo" says="The page Undo button held in hover, then in focus.">
         <PageUndo onPress={noop} />
       </HeldSpec>
-      <HeldSpec name="held-button-default" label="button, default" says="A default button held in hover, then in focus.">
-        <Button>Reload</Button>
-      </HeldSpec>
-      <HeldSpec name="held-button-primary" label="button, primary" says="A primary button held in hover, then in focus.">
-        <Button variant="primary">Save</Button>
-      </HeldSpec>
+      {VARIANTS.map((v) => (
+        <HeldSpec key={v} name={`held-button-${v}`} label={`button, ${v}`} says={`The ${v} button held in hover, then in focus.`}>
+          <Button variant={v}>{HELD_BUTTONS[v]}</Button>
+        </HeldSpec>
+      ))}
       <HeldSpec name="held-icon-button" label="icon button" says="An icon button held in hover, then in focus.">
         <IconButton icon="sold" label="Mark Sold" />
+      </HeldSpec>
+      <HeldSpec name="held-icon-button-danger" label="icon button, danger" says="A danger icon button held in hover, then in focus.">
+        <IconButton icon="trash" label="Delete" tone="danger" />
       </HeldSpec>
       <HeldSpec name="held-chip" label="chip" says="A chip held in hover, then in focus.">
         <Chip>Sold</Chip>
@@ -698,6 +712,15 @@ function HeldSpecimens() {
           </thead>
         </table>
       </HeldSpec>
+      <HeldSpec name="held-sort-header-grid" label="sort header, grid" says="A grid column head held in hover, then in focus.">
+        <div role="table" aria-label="Held columns">
+          <div role="row">
+            <SortHeader grid sortKey="name" value={sort} onChange={setSort}>
+              Name
+            </SortHeader>
+          </div>
+        </div>
+      </HeldSpec>
       <HeldSpec name="held-product-link" label="product link" says="A product link held in hover, then in focus.">
         <ProductLink sku="8607411">Charizard ex</ProductLink>
       </HeldSpec>
@@ -725,6 +748,87 @@ function HeldSpecimens() {
         <div className="bn-toast">
           <ToastPress onPress={noop}>Open Listing</ToastPress>
         </div>
+      </HeldSpec>
+      <HeldSpec name="held-toast-close" label="toast close" says="The close press of a toast held in hover, then in focus.">
+        <div className="bn-toast">
+          <IconButton icon="x" label="Dismiss" size="sm" className="bn-toast-close" />
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-receipt" label="receipt press" says="The press in a receipt held in hover, then in focus.">
+        <div className="bn-receipt">
+          <span className="bn-grow">Marked sold</span>
+          <Button size="sm" icon="undo">
+            Undo
+          </Button>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-textarea" label="text area" says="A text area held in hover, then in focus.">
+        <textarea name="section-note" className="bn-textarea" defaultValue="Held back for now." aria-label="Held note" />
+      </HeldSpec>
+      <HeldSpec name="held-checkbox" label="checkbox" says="A checkbox held in focus." only="focus">
+        <label className="bn-check">
+          <input type="checkbox" /> Listed only
+        </label>
+      </HeldSpec>
+      <HeldSpec name="held-card-picker" label="card picker" says="A picker of some cards, its presses and row held in hover." only="hover">
+        <CardPicker whole="Whole shelf" sections={[{ key: 'a', title: 'Section 1', cards: [{ index: 1, label: 'Card 1' }] }]} picked={[1]} onChange={noop} />
+      </HeldSpec>
+      <HeldSpec name="held-tab" label="tab" says="An unpicked tab held in hover, then in focus.">
+        <div className="bn-tabs" role="tablist" aria-label="Held queue">
+          <button type="button" role="tab" className="bn-tab" aria-selected="false">
+            Parked
+          </button>
+          <button type="button" role="tab" className="bn-tab" aria-selected="true">
+            Review
+          </button>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-menu-item" label="menu row" says="A menu row held in hover, then in focus.">
+        <div className="bn-menu kit-menu-inline">
+          <button type="button" className="bn-menu-item">
+            <Icon name="tag" size={16} /> Set hint
+          </button>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-menu-item-danger" label="menu row, danger" says="A danger menu row held in hover, then in focus.">
+        <div className="bn-menu kit-menu-inline">
+          <button type="button" className="bn-menu-item bn-menu-item-danger">
+            <Icon name="trash" size={16} /> Delete this box
+          </button>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-list-row" label="list row" says="A list row held in hover, then in focus.">
+        <div className="bn-panel bn-list">
+          <button type="button" className="bn-list-row">
+            <Icon name="box" size={16} /> <span className="bn-grow">Box 3, RB Epics</span>
+          </button>
+        </div>
+      </HeldSpec>
+      <HeldSpec name="held-table-row" label="table row" says="A table row held in hover." only="hover">
+        <table className="bn-table">
+          <tbody>
+            <tr>
+              <td>Snorlax</td>
+              <td>Near Mint Holofoil</td>
+            </tr>
+          </tbody>
+        </table>
+      </HeldSpec>
+      <HeldSpec name="held-tile-act" label="tile press" says="The press in a tile held in hover, then in focus.">
+        <Tile icon="alert" title="12 need a price" tone="warn" room="Price Them">
+          <Button size="sm" variant="ghost" className="bn-tile-act">
+            Price Them
+          </Button>
+        </Tile>
+      </HeldSpec>
+      <HeldSpec name="held-setting-row-danger" label="setting row, danger" says="A danger setting row held in hover, then in focus.">
+        <SettingsOp icon="trash" label="Delete" detail="Shelf A" danger busy={false} onClick={noop} />
+      </HeldSpec>
+      <HeldSpec name="held-clear-all" label="clear all" says="The Clear all press held in hover, then in focus.">
+        <ClearAll on onClick={noop} />
+      </HeldSpec>
+      <HeldSpec name="held-unread-line" label="unread line" says="The press of an unread line held in hover, then in focus.">
+        <UnreadLine words="Your sales could not be read" onRetry={noop} />
       </HeldSpec>
     </div>
   )
@@ -1167,7 +1271,7 @@ export function Gallery() {
                   </div>
                 ))}
               </dl>
-              <p className="kit-spec-note" data-specimen-says>Each icon with the one thing it means.</p>
+              <p className="kit-spec-note" data-specimen-says>{Object.keys(ICON_MEANINGS).length} of these icons have a written meaning, listed here.</p>
             </div>
           </Section>
 
@@ -1945,7 +2049,7 @@ export function Gallery() {
             </Spec>
           </Section>
 
-          <Section id="kit-held" data-kit-section="held" className="kit-section" title="Hover and focus" lede="Each part that answers the pointer or the keyboard, held still: hover first, then focus.">
+          <Section id="kit-held" data-kit-section="held" className="kit-section" title="Hover and focus" lede="Parts that answer the pointer or the keyboard, held still: hover first, then focus.">
             <HeldSpecimens />
           </Section>
 
