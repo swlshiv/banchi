@@ -465,7 +465,7 @@ function cellValue(cell: FacetCell, key: string): string {
   return raw ? raw : UNCLASSIFIED
 }
 
-function cardFacetValue(card: InventoryCard, key: FacetKey): string {
+function cardFacetValue(card: Pick<InventoryCard, 'game' | 'set_name' | 'rarity'>, key: FacetKey): string {
   const raw = key === 'game' ? card.game : key === 'set' ? card.set_name : card.rarity
   return raw ? raw : UNCLASSIFIED
 }
@@ -490,7 +490,7 @@ function facetsOf(cells: readonly FacetCell[]): FilterFacet[] {
 
 /* Does this card pass every facet with a pick? Several picks in one facet are OR, the facets
  * are AND (`kit/facets.ts`'s rule). */
-function passesFacets(card: InventoryCard, value: FilterValue): boolean {
+function passesFacets(card: Pick<InventoryCard, 'game' | 'set_name' | 'rarity'>, value: FilterValue): boolean {
   for (const key of FACET_KEYS) {
     const picked = value[key]
     if (picked !== undefined && picked.length > 0 && !picked.includes(cardFacetValue(card, key))) return false
@@ -1481,6 +1481,23 @@ export function BoxBrowse({
   const filterHoldsNone = facetActive && reachableCount === 0
   const filterHidesGone =
     filterHoldsNone && hideSold && filterRows(facetCells, facetDefs, facetValue, cellValue).some((cell) => cell.gone)
+  /* THE SEARCH'S FORM OF THE SAME RULE: no match is in stock and some have left. A group carries the game, set and
+   * rarity that the filter picks by, so a match the filter leaves out is not counted. */
+  const searchMatches =
+    filtered && hideSold
+      ? activeGroups
+          .filter((group) => passesFacets({ game: group.game ?? null, set_name: group.set, rarity: group.rarity }, facetValue))
+          .flatMap((group) => group.copies)
+      : []
+  const searchHidesGone = searchMatches.length > 0 && searchMatches.every(copyDeparted)
+  const hidesGone = filtered ? searchHidesGone : filterHidesGone
+  /* A printing or a card picked out of the answer narrows "every match" to that pick. */
+  const pickedWord =
+    !filtered || results === null || activeGroups.length === results.groups.length
+      ? null
+      : resolvedVariant !== null && (searchGroups?.length ?? 0) > 1
+        ? 'printing'
+        : 'card'
 
   const onShelf = useMemo(() => {
     if (shelf === null) return NO_ROWS
@@ -1520,6 +1537,8 @@ export function BoxBrowse({
      is filtered yet. Measured on the owner's screenshot: `departedHere` (the old count) read 6,
      one just-sold row stayed drawn under the selection exception, and only 5 left the shelf. */
   const hiddenBySold = useMemo(() => onShelf.length - visible.length, [onShelf, visible])
+  /* A move's record of the old place is no match. The box list's counts leave it out through Hide sold. */
+  const matchCount = inQuery.filter((row) => !(hideSold && row.card.state === 'moved')).length
 
   const sections = useMemo(() => sectionsOf(visible), [visible])
 
@@ -2925,9 +2944,9 @@ export function BoxBrowse({
                 search besides. Two "no matches" strings stacked for one empty result was
                 the actual defect; the count line stays for the case this box DOES have
                 matches, which the EmptyState never covers. */}
-            {searching && !loading && results !== null && inQuery.length > 0 ? (
+            {searching && !loading && results !== null && matchCount > 0 ? (
               <span className="browse-status-text bn-facts">
-                <span>{visible.length} here</span> <span>{inQuery.length} of {rows?.length ?? 0} match</span>
+                <span>{visible.length} here</span> <span>{matchCount} of {rows?.length ?? 0} match</span>
               </span>
             ) : null}
 
@@ -2965,14 +2984,24 @@ export function BoxBrowse({
               the card pane says so once. */}
           {visible.length === 0 && !awaitingRows && !filtered && facetActive && !filterHoldsNone ? (
             <div className="browse-empty">
+              {/* Matches on this box that Hide sold folded away (`onShelf` holds them) are not "no card". */}
               <EmptyState
                 icon="filter"
-                title="Nothing here matches the filter"
-                body={`No card in ${shelfLabel(shelf, shelfName)} matches the game, set or rarity chosen.`}
+                title={onShelf.length > 0 ? 'Nothing that matches is in stock' : 'Nothing here matches the filter'}
+                body={
+                  onShelf.length > 0
+                    ? `Every card in ${shelfLabel(shelf, shelfName)} of the game, set or rarity chosen is sold, retired or moved.`
+                    : `No card in ${shelfLabel(shelf, shelfName)} matches the game, set or rarity chosen.`
+                }
                 actions={
-                  <Button size="sm" icon="x" words="only-primary" onClick={() => setFacetValue({})}>
-                    Clear the filter
-                  </Button>
+                  <>
+                    {onShelf.length > 0 && onHideSold !== undefined ? (
+                      <Button size="sm" onClick={onHideSold}>Show sold cards</Button>
+                    ) : null}
+                    <Button size="sm" icon="x" words="only-primary" onClick={() => setFacetValue({})}>
+                      Clear the filter
+                    </Button>
+                  </>
                 }
               />
             </div>
@@ -3317,7 +3346,30 @@ export function BoxBrowse({
                       already non-null and this branch does not run at all (owner's ruling,
                       2026-09-19: dimmed, not blank — see `dimPanel` above). This branch is
                       left for the one case `held` cannot cover: the very first box a session
-                      opens, where there is no previous row to dim. */ : filtered ? (
+                      opens, where there is no previous row to dim. */ : hidesGone ? (
+                    /* ONE RULE FOR A SEARCH AND A FILTER: Hide sold folded every match away, which is not "no match". */
+                    <EmptyState
+                      icon={filtered ? 'search' : 'filter'}
+                      title={pickedWord === null ? 'Nothing that matches is in stock' : `The ${pickedWord} chosen is not in stock`}
+                      body={
+                        !filtered
+                          ? 'Every card of the game, set or rarity chosen is sold, retired or moved.'
+                          : pickedWord !== null
+                            ? 'Every copy of it is sold, retired or moved.'
+                            : facetActive
+                              ? 'Every card that matches the search and the filter is sold, retired or moved.'
+                              : `Every card that matches “${query.trim()}” is sold, retired or moved.`
+                      }
+                      actions={
+                        <>
+                          {onHideSold !== undefined ? <Button onClick={onHideSold}>Show sold cards</Button> : null}
+                          <Button icon="x" words="only-primary" onClick={() => (filtered ? setQuery('') : setFacetValue({}))}>
+                            {filtered ? 'Clear the search' : 'Clear the filter'}
+                          </Button>
+                        </>
+                      }
+                    />
+                  ) : filtered ? (
                     <EmptyState
                       icon="search"
                       title={`Nothing matches “${query.trim()}”`}
@@ -3332,29 +3384,25 @@ export function BoxBrowse({
                   ) : filterHoldsNone ? (
                     <EmptyState
                       icon="filter"
-                      title={filterHidesGone ? 'Nothing that matches is in stock' : 'Nothing matches the filter'}
-                      body={
-                        filterHidesGone
-                          ? 'Every card of the game, set or rarity chosen is sold, retired or moved.'
-                          : 'No card matches the game, set or rarity chosen.'
-                      }
+                      title="Nothing matches the filter"
+                      body="No card matches the game, set or rarity chosen."
                       actions={
-                        <>
-                          {filterHidesGone && onHideSold !== undefined ? (
-                            <Button onClick={onHideSold}>Show sold cards</Button>
-                          ) : null}
-                          <Button icon="x" words="only-primary" onClick={() => setFacetValue({})}>
-                            Clear the filter
-                          </Button>
-                        </>
+                        <Button icon="x" words="only-primary" onClick={() => setFacetValue({})}>
+                          Clear the filter
+                        </Button>
                       }
                     />
                   ) : (
                     <EmptyState
                       icon="box"
-                      /* Under a filter an open box with nothing drawn is not an empty box. */
+                      /* Under a filter an open box with nothing drawn is not an empty box. Under "Pick a box" no box is
+                         named, so the sentence has no "this one". */
                       title={shelf === null || facetActive ? 'Pick a box' : `Nothing in ${shelfLabel(shelf, shelfName)} yet`}
-                      body="Choose a box on the left, or capture a card into this one."
+                      body={
+                        shelf === null || facetActive
+                          ? 'Choose a box on the left.'
+                          : 'Choose a box on the left, or capture a card into this one.'
+                      }
                       actions={
                         <Button icon="camera" onClick={() => (window.location.hash = '#/capture')}>
                           Capture a card
