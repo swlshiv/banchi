@@ -54,6 +54,7 @@ import { figureWrittenAt, readingAgo, readingBound, staleReading } from './cardS
 import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
+  SaidRegion, ServerSaid,
 } from './kit'
 import { boxTitle, UNNAMED_BOX } from './kit/data'
 import { clearToastAction, dismissToast, toast } from './kit/toast'
@@ -331,8 +332,9 @@ type BoxOpsProps = {
   record: BoxRecord
   /** The cards a Move from this sheet took. */
   onMoved?: (taken: readonly MovedCard[]) => void
-  /** A Move refused because one of its `picked` cards was sold, retired or moved: the screen names it and leads there. */
-  onCardLeft?: (left: LeftCard, picked: number) => void
+  /** A Move refused because one of its `picked` cards was sold, retired or moved: the screen names it and leads there.
+   *  `box` names the box the Move was pressed on. */
+  onCardLeft?: (left: LeftCard, picked: number, box: string) => void
   /** The box's on-hand cards by section, for narrowing a Move or a Claims write inside its own
    *  sheet. The default is the whole box; the scope sentence on the control says which. */
   cards?: readonly PickGroup[]
@@ -418,8 +420,9 @@ const NOTHING_WRITTEN: Written = { out: null, claimed: null, moved: null, releas
 const writtenByBox = new Map<string, Written>()
 const writtenWatchers = new Set<() => void>()
 
-/** The key a box's writes are held under. A deleted box's number is given to the next box, and its `bid` never is. */
-const heldAs = (record: BoxRecord): string => (typeof record.bid === 'number' ? `bid ${record.bid}` : `number ${record.box}`)
+/** The key a box's writes and its open sheet are held under. A deleted box's number is given to the next box, and its
+ *  `bid` never is. */
+export const heldAs = (record: BoxRecord): string => (typeof record.bid === 'number' ? `bid ${record.bid}` : `number ${record.box}`)
 
 function writtenFor(held: string): Written {
   return writtenByBox.get(held) ?? NOTHING_WRITTEN
@@ -435,6 +438,12 @@ function watchWritten(watch: () => void): () => void {
   return () => void writtenWatchers.delete(watch)
 }
 
+/** The refusals whose server sentence lists cards and their SKUs. A toast says this line in its place and holds the
+ *  server's behind "What the server said". */
+const AWAY_LINES: Readonly<Record<string, string>> = {
+  box_not_empty_of_commitments: 'Some of its cards are still listed. Press Release under Manage on that box, or wait until the listings clear.',
+}
+
 /** A write of this box that failed with no sheet left to say it on: a toast that names the box. */
 function sayFailedAway(
   record: BoxRecord,
@@ -443,10 +452,25 @@ function sayFailedAway(
   next = 'Open Manage on that box to see what it holds.',
 ): void {
   const name = boxTitle(record.name, record.box)
+  if (gotNoAnswer(err)) {
+    toast(noAnswerToast(err, () => unconfirmedWrite(`${thing} ${name}`, next)))
+    return
+  }
+  const said = describeFailure(err)
+  const line = AWAY_LINES[said.code]
+  const refusal = refusalToast(err, `${name} was not changed`)
   toast(
-    gotNoAnswer(err)
-      ? noAnswerToast(err, () => unconfirmedWrite(`${thing} ${name}`, next))
-      : refusalToast(err, `${name} was not changed`),
+    line === undefined
+      ? refusal
+      : {
+          ...refusal,
+          body: line,
+          extra: (
+            <SaidRegion.Provider value>
+              <ServerSaid className="bn-said-alone" code={said.code} detail={said.message} />
+            </SaidRegion.Provider>
+          ),
+        },
   )
 }
 
@@ -526,8 +550,12 @@ function BoxSheet({
       return done
     } catch (err) {
       if (describeFailure(err).code !== BOX_CHANGED) {
-        /* With its sheet gone the failure has nowhere to stand, and a sheet opened since is not its place. */
-        if (!sheetStands()) sayFailedAway(record, err)
+        /* With its sheet gone the failure has nowhere to stand, and a sheet opened since is not its place. A Delete
+           with no answer may have taken the box, so its sentence does not send the person to it. */
+        if (!sheetStands()) {
+          if (press === 'delete') sayFailedAway(record, err, 'Delete of', 'If that box is still there, press Delete on it again.')
+          else sayFailedAway(record, err)
+        }
         throw err
       }
       if (sheetStands()) onStale(record)
@@ -769,7 +797,7 @@ function BoxSheet({
         closeEdit()
         onClose()
       }
-      onCardLeft?.(result.left, selection.length)
+      onCardLeft?.(result.left, selection.length, record.name ?? UNNAMED_BOX)
     } else if (result !== null) {
       onMoved?.(result.cards.map((card) => ({ key: card.moved, cid: ticks?.get(card.index) ?? onScreen.get(card.index) ?? '' })))
       note({ moved: { result, section: movedSection } })
@@ -1932,7 +1960,7 @@ function ReleaseListings({
       setPlan(null)
     } catch (err) {
       if (stillOpen(pressedOn)) setTrouble(describeFailure(err))
-      else sayFailedAway(record, err)
+      else sayFailedAway(record, err, 'Release of', 'Check the Listing-held count on that box.')
     } finally {
       note({ out: null })
     }
