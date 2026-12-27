@@ -163,7 +163,7 @@ export function runCards(row: RunSummary): number | null {
 /** `1 Card`, `41 Cards`: the count as a run's name says it. */
 export function runCardsSaid(row: RunSummary): string {
   const n = runCards(row)
-  return n === null ? 'Card Count Unknown' : count(n, 'Card')
+  return n === null ? 'Card Count Unknown' : count(n, 'card')
 }
 
 /** What the capture screen calls the drawer in front of the operator: its NAME, and its number
