@@ -3583,7 +3583,7 @@ def _price_check(
     (`_price_stood`). `read_at` is this read. `before` is the read of the check in `record`, for a
     row written with no `since`."""
     first = {
-        str(row.get("sku")): row.get("since") or before
+        str(row.get("sku")): row.get("since")
         for row in (record.get("price_check") or {}).get("missing") or []
     }
     missing = []
@@ -3602,7 +3602,7 @@ def _price_check(
                     "name": (record.get("names") or {}).get(sku, ""),
                     "price": (entry or {}).get("price"),
                     "live": live or None,
-                    "since": first.get(sku) or read_at,
+                    "since": first.get(sku) or before or read_at,
                 }
             )
     return {
