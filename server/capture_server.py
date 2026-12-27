@@ -5815,6 +5815,7 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
         #
         # WHAT IS LEFT IS THE TARGET'S OWN TWO FILES. Photo before sidecar, the money rule,
         # so any partial failure left behind is a cheap one.
+        top_before = inventory.box_order(box).top
         target_photo, target_sidecar = _own_files(inventory, card)
         photo_deleted = _unlink(target_photo)
         sidecar_deleted = _unlink(target_sidecar)
@@ -5916,6 +5917,14 @@ def do_remove_card(box: int, index: int, payload: dict) -> dict:
                     run=other.run,
                     renumbered_from=old_key,
                 )
+        fell = top_before - inventory.box_order(box).top
+        layout = list(inventory.box(box).layout())
+        if fell > 0 and layout and layout[-1] > top_before:
+            moved = []
+            for at in layout:
+                down = master.as_order(at - fell) if at > top_before else at
+                moved.append(down if not moved or down > moved[-1] else at)
+            inventory.set_sections(box, moved)
         released = inventory.next_index(box)
         # D58, THE R1D FIX — see `do_delete_card`'s own note. A remove changes the box's
         # on-hand count exactly as an undo does, and the app cannot derive it from what it
