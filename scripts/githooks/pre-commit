@@ -390,6 +390,11 @@ if [ "${BANCHI_DOCS:-}" != "off" ] && [ -f scripts/docs-audit.py ] && [ -n "$hoo
   esac
 fi
 
+# A NOTE, NOT A RULE: a staged new code file with no map line is named here, and the commit goes through (D17).
+if [ -f scripts/map-added.py ] && [ -f map.config.json ] && [ -n "$hook_py" ]; then
+  "$hook_py" scripts/map-added.py </dev/null || echo "WARNING: scripts/map-added.py did not run, so no map note." >&2
+fi
+
 # Fifth rule, and the second that is not about opsec: the sigil check (D92).
 #
 # A bare `#` on an owner-side screen is D58's COUNT of the cards in a box, and three

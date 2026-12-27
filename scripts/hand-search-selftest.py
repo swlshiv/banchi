@@ -226,7 +226,7 @@ def self_test() -> int:
         got_finding = count > 0
         ok = got_finding == expect_finding
         bad += 0 if ok else 1
-        print(f"  {'ok  ' if ok else 'FAIL'}  {name}: expected finding={expect_finding}, got {count}")
+        print(f"{'  ok  ' if ok else 'FAIL  '}  {name}: expected finding={expect_finding}, got {count}")
         if not ok:
             print(f"          snippet: {snippet.strip()!r} (as {filename})")
     print()
