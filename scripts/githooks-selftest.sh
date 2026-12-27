@@ -899,6 +899,51 @@ else
   bad "fixture (record branch): could not build the repo"
 fi
 
+# A NEW CODE FILE WITH NO MAP LINE IS NAMED, AND THE COMMIT GOES THROUGH (D17). The repo is its own, on a branch, with the
+# hook armed after the seed commit.
+map="$tmp/maprepo"
+if git init -q -b feature "$map" && mkdir -p "$map/scripts" "$map/docs/map" "$map/notes"; then
+  git -C "$map" config user.email selftest@example.com
+  git -C "$map" config user.name selftest
+  git -C "$map" config commit.gpgsign false
+  cp "$REPO_ROOT/scripts/map-added.py" "$REPO_ROOT/scripts/decision-context.py" "$map/scripts/" 2>/dev/null
+  printf '{"codeExtensions": ["py"], "mapPaths": ["scripts/"]}\n' > "$map/map.config.json"
+  printf -- '- `scripts/mapped.py` \xe2\x80\x94 has its line.\n' > "$map/docs/map/scripts.md"
+  printf 'X = 1\n' > "$map/scripts/old.py"
+  git -C "$map" add -A
+  git -C "$map" commit -qm seed
+  git -C "$map" config core.hooksPath "$HOOKS_DIR"
+  map_commit() { map_out="$(git -C "$map" commit -qm "$1" 2>&1)"; map_status=$?; }
+
+  printf 'X = 1\n' > "$map/scripts/fresh.py"
+  git -C "$map" add scripts/fresh.py
+  map_commit "a new file with no map line"
+  if [ "$map_status" -eq 0 ]; then ok "a new code file with no map line does not stop the commit"
+  else bad "a new code file with no map line stopped the commit"; printf '%s\n' "$map_out" | sed 's/^/         /'; fi
+  case "$map_out" in
+    *"docs/map/"*"scripts/fresh.py"*) ok "and the hook names the file and docs/map/" ;;
+    *) bad "the hook says nothing about a new code file with no map line"; printf '%s\n' "$map_out" | sed 's/^/         /' ;;
+  esac
+
+  printf 'X = 1\n' > "$map/scripts/mapped.py"
+  printf 'X = 2\n' > "$map/scripts/old.py"
+  printf 'text\n' > "$map/notes/plain.py"
+  git -C "$map" add -A
+  map_commit "a mapped file, an edit of an unmapped one, and a file outside the map"
+  if [ "$map_status" -eq 0 ] && [ -z "$map_out" ]; then
+    ok "a mapped new file, an edit of an old one and a file outside mapPaths draw no note"
+  else bad "the map note fired with nothing new and unmapped"; printf '%s\n' "$map_out" | sed 's/^/         /'; fi
+
+  git -C "$map" mv scripts/old.py scripts/moved.py
+  map_commit "a moved file with no map line at its new path"
+  case "$map_status:$map_out" in
+    0:*"scripts/moved.py"*) ok "a moved code file with no map line at its new path is named" ;;
+    *) bad "a moved code file with no map line at its new path is not named"; printf '%s\n' "$map_out" | sed 's/^/         /' ;;
+  esac
+else
+  bad "fixture (map note): could not build the repo"
+fi
+
 echo
 if [ "$fail" -eq 0 ]; then
   echo "githooks self-test: $pass passed"

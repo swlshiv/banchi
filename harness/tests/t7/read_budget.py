@@ -95,7 +95,6 @@ Three checks hold what parsed price files (`tcgcsv.read_export`) cost:
 
 from __future__ import annotations
 
-import ast
 import copy
 import csv
 import itertools
@@ -108,6 +107,7 @@ from pathlib import Path
 
 from harness.tests import Checks
 from harness.tests.home import run_folder
+from harness.tests.t7 import server_routes
 from harness.tests.t7.common import (
     ARTICUNO_SKU,
     DUNSPARCE_SKU,
@@ -463,29 +463,8 @@ SCAN_ALLOWED = frozenset({
 # --------------------------------------------------------------------------- the routes
 
 def get_routes(method: str = "do_GET") -> list:
-    """The route keys `method` (`do_GET` or `do_POST`) serves: a `path == "..."` literal, or a `_NAME_RE.match(path)`."""
-    source = Path(capture_server.__file__).read_text("utf-8")
-    tree = ast.parse(source)
-    handler = next(
-        n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == "CaptureHandler"
-    )
-    do_get = next(n for n in handler.body if isinstance(n, ast.FunctionDef) and n.name == method)
-    keys: list = []
-    for node in ast.walk(do_get):
-        if (
-            isinstance(node, ast.Compare)
-            and isinstance(node.left, ast.Name) and node.left.id == "path"
-            and len(node.ops) == 1 and isinstance(node.ops[0], ast.Eq)
-            and isinstance(node.comparators[0], ast.Constant)
-        ):
-            keys.append(node.comparators[0].value)
-        elif (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute) and node.func.attr == "match"
-            and isinstance(node.func.value, ast.Name) and node.func.value.id.endswith("_RE")
-        ):
-            keys.append(node.func.value.id)
-    return sorted(set(keys), key=keys.index)
+    """The route keys `method` (`do_GET` or `do_POST`) serves (`harness/tests/t7/server_routes.py`)."""
+    return server_routes.Server(Path(capture_server.__file__).parent).read(method[len("do_"):])[0]
 
 
 # --------------------------------------------------------------------------- the counters
