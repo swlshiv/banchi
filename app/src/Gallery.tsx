@@ -619,6 +619,19 @@ function EmptyPickSpecimen() {
   )
 }
 
+/* A figure that opens something tells a screen reader so, and its press opens a real layer. */
+function OpeningStat() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Stat value="4" label="held back" press={{ onPress: () => setOpen(true), expanded: open }} />
+      <Modal open={open} onClose={() => setOpen(false)} title="Held back">
+        <p className="bn-read">Four copies are held back.</p>
+      </Modal>
+    </>
+  )
+}
+
 /* EVERY PART THAT ANSWERS THE POINTER OR THE KEYBOARD, held still in each. */
 function HeldSpecimens() {
   const [sort, setSort] = useState<SortValue<'name' | 'price'>>({ key: 'name', dir: 'asc' })
@@ -695,7 +708,7 @@ function HeldSpecimens() {
         <FilterCount shown={37} total={122} filters={['Riftbound']} onClear={noop} />
       </HeldSpec>
       <HeldSpec name="held-stat" label="figure that opens" says="A pressable figure held in hover, then in focus.">
-        <Stat value="12" label="held back" press={{ onPress: noop, expanded: false }} />
+        <OpeningStat />
       </HeldSpec>
       <HeldSpec name="held-setting-row" label="setting row" says="A setting row held in hover, then in focus.">
         <SettingsOp icon="pencil" label="Rename" detail="Shelf A" busy={false} onClick={noop} />
@@ -764,10 +777,11 @@ function OverlaySpecimens() {
             Open a bare dialog
           </Button>
         </div>
-        {/* The page header is drawn here: the page itself already holds the one h1. */}
+        {/* The page header is drawn here: the page itself already holds the one h1. Its `header` sits in a
+            `section`, so a screen reader does not hear a second page banner. */}
         {bare ? (
           <Dialog kind="dialog" label="A page header" onClose={() => setBare(false)}>
-            <div className="inv-dialog-head">
+            <section className="inv-dialog-head">
               <PageHeader
                 title="A page header"
                 icon="grid"
@@ -778,7 +792,7 @@ function OverlaySpecimens() {
                   </Button>
                 }
               />
-            </div>
+            </section>
             <div className="inv-dialog-body">
               <p className="bn-read">A bare dialog draws its own head and foot.</p>
             </div>
@@ -1751,7 +1765,7 @@ export function Gallery() {
                 <div className="kit-row kit-row-wrap">
                   <Stat value={null} label="no figure" />
                   <Stat value="12" label="still coming" pending />
-                  <Stat value="4" label="held back" press={{ onPress: noop, expanded: false }} />
+                  <OpeningStat />
                 </div>
               </Spec>
             </div>
