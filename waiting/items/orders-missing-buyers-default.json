@@ -1,8 +1,14 @@
 {
   "added": "2026-12-22T04:09:40-06:00",
+  "closed": "2026-12-27T20:19:56Z",
   "context": "Goal: you never overlook a buyer whose cards are all missing.\nProblem (goal): Orders hides buyers with nothing on hand to pull when it opens, so a buyer whose whole order is missing is out of sight until you turn that filter off.\nBased on (notes): a search of the Orders screen code on main shows the hiding filter is on when the screen opens plainly.\nDeparts from: buyers with nothing to pull are hidden with no notice \u2014 either they show by default, or a line says how many are hidden.\nWaiting on: nothing stopped; the review session makes the change after your answer.",
   "home": "step orders-missing-buyers-default",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T20:10:50.661Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 296,
   "options": [
     {
@@ -41,7 +47,7 @@
       "label": "Keep hiding them, with a count"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a buyer whose whole order is missing show on Orders without changing a filter?",
   "why": "A missing order is the one you most need to see."
 }

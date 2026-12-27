@@ -1,6 +1,7 @@
 {
   "added": "2026-12-27T05:37:20Z",
   "alone": true,
+  "closed": "2026-12-27T20:19:56Z",
   "context": "Goal: every word can be read, in each of your four looks.\nProblem (goal): in Carnival Midway and Abyssal Bloom a red word on the row you have chosen is hard to read, and only you can say which color you like there.\nBased on (measured): a red word on a chosen row reads 3.4 to 1 in Carnival Midway and 3.3 to 1 in Abyssal Bloom today, and small words need 4.5 to 1 (app/src/tokens.css).\nBased on (measured): with option A and with option B every red word there reads 4.5 to 1 or more (docs/design/chosen-row-and-reds/).\nDeparts from: the colors of these two looks on main \u2014 the chosen row takes less of the gold or the blue, or the red of words gets lighter.\nWaiting on: nothing stopped; I land option A when its review passes, and I change it the day you pick another.\nMore pictures, from your own screens: https://claude.ai/artifact/V6xcK7RVe3MmjabCaKBZkz\nThe same step makes faint words readable in the light and the dark look, and gives every press its desk size in a half-width window. It comes with each of the three options.",
   "designs": [
     {
@@ -39,6 +40,11 @@
   ],
   "home": "step design-pass",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T20:10:50.661Z",
+    "choice": "a",
+    "note": ""
+  },
   "look": true,
   "n": 311,
   "options": [
@@ -109,7 +115,7 @@
       "label": "Both as they are today"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Which red words and chosen row do you want in your two dark looks with color?",
   "why": "It makes every red word readable and keeps the red closest to the one you know."
 }

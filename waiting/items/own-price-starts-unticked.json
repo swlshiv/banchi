@@ -1,9 +1,15 @@
 {
   "added": "2026-12-26T18:00:48-06:00",
   "alone": true,
+  "closed": "2026-12-27T20:19:56Z",
   "context": "Goal: No price that you typed changes without your press.\nProblem (money): a card whose price you typed and sent can come back later as a ticked suggestion, so one Send changes your own price with the rest.\nBased on (read): docs/specs/pricing-suggest.md:85 says that a suggestion inside your limit is ticked by default.\nDeparts from: a suggestion inside your limit starts ticked \u2014 on a card whose price you typed it starts without the tick.\nWaiting on: nothing stopped; the review session builds it after your answer.",
   "home": "step suggested-price-lifecycle",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T20:10:50.661Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 307,
   "options": [
     {
@@ -44,7 +50,7 @@
       "label": "With the tick, as today"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a card that you priced yourself start without the tick when a new price is suggested?",
   "why": "A typed price is your word, and a suggestion is only a sum."
 }

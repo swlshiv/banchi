@@ -5,6 +5,12 @@
   "holds": "The fix pulled-card-is-not-lost waits for this answer.",
   "home": "step pulled-card-is-not-lost",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T20:10:50.661Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "\"a written rule of Banchi makes a closed page forget the card that was pulled and not yet marked sold, so it lies outside its box and stays for sale,\" can you explain the logic behind the rule?"
+  },
   "n": 305,
   "options": [
     {
@@ -28,9 +34,11 @@
   ],
   "port": false,
   "rank": 1,
-  "rankAt": "2026-12-27T00:00:48Z",
-  "rankWhy": "One fix waits for this answer.",
+  "rankAt": "2026-12-27T20:20:21Z",
+  "rankWhy": "One finished fix waits for this answer.",
   "recommended": "a",
+  "replied": "2026-12-27T20:20:21Z",
+  "reply": "The rule was written for Capture. A page that you close and open again starts clean there, because a photo that was still being saved yesterday must not ask you today for a card that nobody holds. So whatever belongs to one sitting is forgotten when its page closes.\nOn December 23 a session, not you, put Cards to Pull under the same rule. There the logic does not hold: when the page closes, the card is still in your hand, and it stays for sale until it is marked sold. You set the rule aside once already, for Capture's own settings, because closing a browser does not end your work.\nSo nothing speaks for it here, and I still recommend option A.",
   "repo": "swlshiv/banchi",
   "short": "Remember a pulled card",
   "shown": [

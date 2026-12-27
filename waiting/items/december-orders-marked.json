@@ -1,9 +1,13 @@
 {
   "added": "2026-12-26T18:00:48-06:00",
   "alone": true,
-  "context": "Goal: Banchi never offers a card that has left the house.\nWhy yours: only you know which copies left.\n20 orders since December 6 are shipped at TCGplayer, and Banchi still counts 138 of their cards as on hand (counted in your store on December 26, 2026, read only).\nUntil then, do not press Take Copies Back on Pricing for such a card: it would list a sold card again.",
+  "context": "Goal: Banchi stops asking you for the cards of orders that went out long ago.\nWhy yours: only you know that the cards in the boxes are really there, as you wrote on December 27.\nCounted in your store at 14:17 CST on December 27, read only: 48 orders that TCGplayer calls shipped still owe cards here, and 964 older ones that are completed and paid have nothing recorded.\nNothing is marked sold, and each card stays in its box and for sale. Each press has an Undo.",
   "home": "step december-orders-marked",
   "kind": "task",
+  "lastAnswer": {
+    "at": "2026-12-27T20:10:50.661Z",
+    "note": "The inventory on Banchi is real so it's more of a stand done than a mark sold no? -- Let me know if any questions."
+  },
   "links": [
     {
       "label": "Orders in Banchi, on this Mac",
@@ -13,15 +17,17 @@
   "n": 309,
   "port": false,
   "rank": 2,
-  "rankAt": "2026-12-27T00:00:48Z",
-  "rankWhy": "Cards that left the house can be offered again until this is done.",
+  "rankAt": "2026-12-27T20:20:21Z",
+  "rankWhy": "Two presses clear a thousand old orders that still count as owed.",
+  "replied": "2026-12-27T20:20:21Z",
+  "reply": "Yes, a stand-down is right. It closes the orders here and marks nothing sold, so your 138 cards stay in their boxes and stay for sale.\nI changed the steps to that: two presses, each with an Undo. The second one clears 964 older orders that are completed and paid, and that Banchi still counts as owed.",
   "repo": "swlshiv/banchi",
-  "short": "Mark shipped orders",
+  "short": "Stand shipped orders down",
   "status": "open",
   "steps": [
-    "Open Orders in Banchi.",
-    "Open each shipped order that still shows cards to pull.",
-    "Press Mark Sold on each card that left the house."
+    "Open Orders in Banchi and press the plus at the top, Add Orders.",
+    "Press Stand down 48 shipped orders.",
+    "Under Stand down old orders, leave the date as it stands and press its button. It closes the older orders that are completed and paid."
   ],
-  "title": "Mark the shipped orders since December 6 as pulled"
+  "title": "Stand down the orders that already shipped"
 }

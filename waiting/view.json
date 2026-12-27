@@ -15,6 +15,15 @@
       "n": 120,
       "note": "can it be upon hover of cards or somethign im able to see what the cards were that were ordered? also in general not the most aesthetic.. "
     },
+    "sales-chart-empty-weeks": {
+      "at": "2026-12-27T20:10:50.661Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "sales-chart-empty-weeks",
+      "label": "comment",
+      "n": 304,
+      "note": "Show me how this would look visually for my options"
+    },
     "w-other-meanings": {
       "at": "2026-12-06T05:19:23.890Z",
       "choice": "c",
@@ -407,9 +416,13 @@
     "december-orders-marked": {
       "added": "2026-12-26T18:00:48-06:00",
       "alone": true,
-      "context": "Goal: Banchi never offers a card that has left the house.\nWhy yours: only you know which copies left.\n20 orders since December 6 are shipped at TCGplayer, and Banchi still counts 138 of their cards as on hand (counted in your store on December 26, 2026, read only).\nUntil then, do not press Take Copies Back on Pricing for such a card: it would list a sold card again.",
+      "context": "Goal: Banchi stops asking you for the cards of orders that went out long ago.\nWhy yours: only you know that the cards in the boxes are really there, as you wrote on December 27.\nCounted in your store at 14:17 CST on December 27, read only: 48 orders that TCGplayer calls shipped still owe cards here, and 964 older ones that are completed and paid have nothing recorded.\nNothing is marked sold, and each card stays in its box and for sale. Each press has an Undo.",
       "home": "step december-orders-marked",
       "kind": "task",
+      "lastAnswer": {
+        "at": "2026-12-27T20:10:50.661Z",
+        "note": "The inventory on Banchi is real so it's more of a stand done than a mark sold no? -- Let me know if any questions."
+      },
       "links": [
         {
           "label": "Orders in Banchi, on this Mac",
@@ -419,17 +432,19 @@
       "n": 309,
       "port": false,
       "rank": 2,
-      "rankAt": "2026-12-27T00:00:48Z",
-      "rankWhy": "Cards that left the house can be offered again until this is done.",
+      "rankAt": "2026-12-27T20:20:21Z",
+      "rankWhy": "Two presses clear a thousand old orders that still count as owed.",
+      "replied": "2026-12-27T20:20:21Z",
+      "reply": "Yes, a stand-down is right. It closes the orders here and marks nothing sold, so your 138 cards stay in their boxes and stay for sale.\nI changed the steps to that: two presses, each with an Undo. The second one clears 964 older orders that are completed and paid, and that Banchi still counts as owed.",
       "repo": "swlshiv/banchi",
-      "short": "Mark shipped orders",
+      "short": "Stand shipped orders down",
       "status": "open",
       "steps": [
-        "Open Orders in Banchi.",
-        "Open each shipped order that still shows cards to pull.",
-        "Press Mark Sold on each card that left the house."
+        "Open Orders in Banchi and press the plus at the top, Add Orders.",
+        "Press Stand down 48 shipped orders.",
+        "Under Stand down old orders, leave the date as it stands and press its button. It closes the older orders that are completed and paid."
       ],
-      "title": "Mark the shipped orders since December 6 as pulled"
+      "title": "Stand down the orders that already shipped"
     },
     "design-away-case": {
       "added": "2026-12-02T21:28:31-06:00",
@@ -6672,6 +6687,12 @@
       "holds": "The fix pulled-card-is-not-lost waits for this answer.",
       "home": "step pulled-card-is-not-lost",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-27T20:10:50.661Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "\"a written rule of Banchi makes a closed page forget the card that was pulled and not yet marked sold, so it lies outside its box and stays for sale,\" can you explain the logic behind the rule?"
+      },
       "n": 305,
       "options": [
         {
@@ -6695,9 +6716,11 @@
       ],
       "port": false,
       "rank": 1,
-      "rankAt": "2026-12-27T00:00:48Z",
-      "rankWhy": "One fix waits for this answer.",
+      "rankAt": "2026-12-27T20:20:21Z",
+      "rankWhy": "One finished fix waits for this answer.",
       "recommended": "a",
+      "replied": "2026-12-27T20:20:21Z",
+      "reply": "The rule was written for Capture. A page that you close and open again starts clean there, because a photo that was still being saved yesterday must not ask you today for a card that nobody holds. So whatever belongs to one sitting is forgotten when its page closes.\nOn December 23 a session, not you, put Cards to Pull under the same rule. There the logic does not hold: when the page closes, the card is still in your hand, and it stays for sale until it is marked sold. You set the rule aside once already, for Capture's own settings, because closing a browser does not end your work.\nSo nothing speaks for it here, and I still recommend option A.",
       "repo": "swlshiv/banchi",
       "short": "Remember a pulled card",
       "shown": [
@@ -6907,103 +6930,6 @@
       "status": "open",
       "title": "Approve the shipping label screen design?",
       "why": "It answers your note and works on screens that cannot hover."
-    },
-    "orders-missing-buyers-default": {
-      "added": "2026-12-22T04:09:40-06:00",
-      "context": "Goal: you never overlook a buyer whose cards are all missing.\nProblem (goal): Orders hides buyers with nothing on hand to pull when it opens, so a buyer whose whole order is missing is out of sight until you turn that filter off.\nBased on (notes): a search of the Orders screen code on main shows the hiding filter is on when the screen opens plainly.\nDeparts from: buyers with nothing to pull are hidden with no notice \u2014 either they show by default, or a line says how many are hidden.\nWaiting on: nothing stopped; the review session makes the change after your answer.",
-      "home": "step orders-missing-buyers-default",
-      "kind": "decision",
-      "n": 296,
-      "options": [
-        {
-          "gain": "No buyer is out of sight.",
-          "how": "Every open buyer shows when Orders opens, and Start Walk still ticks only buyers with something to pick.",
-          "id": "show-by-default",
-          "key": "a",
-          "label": "Show them by default",
-          "lose": "The list is longer, with buyers you cannot pull for now."
-        },
-        {
-          "gain": "The list stays short and tells you something is hidden.",
-          "how": "Orders opens as it does now, with a line such as 2 buyers hidden and a Show button.",
-          "id": "keep-hidden-with-count",
-          "key": "b",
-          "label": "Keep hiding them, with a count",
-          "lose": "Seeing those buyers takes one more press."
-        }
-      ],
-      "port": false,
-      "rank": 7,
-      "rankAt": "2026-12-26T23:58:04Z",
-      "rankWhy": "A buyer with a missing order can stay unseen until this is settled.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Missing buyers on Orders",
-      "shown": [
-        {
-          "id": "show-by-default",
-          "key": "a",
-          "label": "Show them by default"
-        },
-        {
-          "id": "keep-hidden-with-count",
-          "key": "b",
-          "label": "Keep hiding them, with a count"
-        }
-      ],
-      "status": "open",
-      "title": "Should a buyer whose whole order is missing show on Orders without changing a filter?",
-      "why": "A missing order is the one you most need to see."
-    },
-    "own-price-starts-unticked": {
-      "added": "2026-12-26T18:00:48-06:00",
-      "alone": true,
-      "context": "Goal: No price that you typed changes without your press.\nProblem (money): a card whose price you typed and sent can come back later as a ticked suggestion, so one Send changes your own price with the rest.\nBased on (read): docs/specs/pricing-suggest.md:85 says that a suggestion inside your limit is ticked by default.\nDeparts from: a suggestion inside your limit starts ticked \u2014 on a card whose price you typed it starts without the tick.\nWaiting on: nothing stopped; the review session builds it after your answer.",
-      "home": "step suggested-price-lifecycle",
-      "kind": "decision",
-      "n": 307,
-      "options": [
-        {
-          "gain": "Your own price stays until you change it.",
-          "how": "The card shows the suggested price beside yours, and it goes only when you tick it.",
-          "id": "without-the-tick",
-          "key": "a",
-          "label": "Without the tick",
-          "lose": "You press once more for each such card that you want to change.",
-          "source": "docs/specs/pricing-suggest.md"
-        },
-        {
-          "gain": "One Send brings every card to the suggested price.",
-          "how": "Nothing changes.",
-          "id": "with-the-tick",
-          "key": "b",
-          "label": "With the tick, as today",
-          "lose": "A price that you set on purpose can go with the rest unseen.",
-          "source": "docs/specs/pricing-suggest.md"
-        }
-      ],
-      "port": false,
-      "rank": 4,
-      "rankAt": "2026-12-27T00:00:48Z",
-      "rankWhy": "It is about money, and nothing waits for it.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Own prices start unticked",
-      "shown": [
-        {
-          "id": "without-the-tick",
-          "key": "a",
-          "label": "Without the tick"
-        },
-        {
-          "id": "with-the-tick",
-          "key": "b",
-          "label": "With the tick, as today"
-        }
-      ],
-      "status": "open",
-      "title": "Should a card that you priced yourself start without the tick when a new price is suggested?",
-      "why": "A typed price is your word, and a suggestion is only a sum."
     },
     "pick-a-direction": {
       "added": "2026-12-27T01:47:51Z",
@@ -7220,170 +7146,6 @@
       "title": "What should fill the outside-signal slot on the pricing list?",
       "why": "You asked to fill it, and this is the one source on main: cheap, honest about what it says, and easy to remove."
     },
-    "reds-and-chosen-row": {
-      "added": "2026-12-27T05:37:20Z",
-      "alone": true,
-      "context": "Goal: every word can be read, in each of your four looks.\nProblem (goal): in Carnival Midway and Abyssal Bloom a red word on the row you have chosen is hard to read, and only you can say which color you like there.\nBased on (measured): a red word on a chosen row reads 3.4 to 1 in Carnival Midway and 3.3 to 1 in Abyssal Bloom today, and small words need 4.5 to 1 (app/src/tokens.css).\nBased on (measured): with option A and with option B every red word there reads 4.5 to 1 or more (docs/design/chosen-row-and-reds/).\nDeparts from: the colors of these two looks on main \u2014 the chosen row takes less of the gold or the blue, or the red of words gets lighter.\nWaiting on: nothing stopped; I land option A when its review passes, and I change it the day you pick another.\nMore pictures, from your own screens: https://claude.ai/artifact/V6xcK7RVe3MmjabCaKBZkz\nThe same step makes faint words readable in the light and the dark look, and gives every press its desk size in a half-width window. It comes with each of the three options.",
-      "designs": [
-        {
-          "commit": "8be87515e2bb3e7d9364bde058c808de23472570",
-          "file": "docs/design/chosen-row-and-reds/quieter-row.html",
-          "label": "A quieter chosen row",
-          "option": "a",
-          "size": {
-            "h": 480,
-            "w": 390
-          },
-          "slug": "quieter-row"
-        },
-        {
-          "commit": "8be87515e2bb3e7d9364bde058c808de23472570",
-          "file": "docs/design/chosen-row-and-reds/lighter-red.html",
-          "label": "A lighter red",
-          "option": "b",
-          "size": {
-            "h": 480,
-            "w": 390
-          },
-          "slug": "lighter-red"
-        },
-        {
-          "commit": "8be87515e2bb3e7d9364bde058c808de23472570",
-          "file": "docs/design/chosen-row-and-reds/as-today.html",
-          "label": "As it is today",
-          "option": "c",
-          "size": {
-            "h": 480,
-            "w": 390
-          },
-          "slug": "as-today"
-        }
-      ],
-      "home": "step design-pass",
-      "kind": "decision",
-      "look": true,
-      "n": 311,
-      "options": [
-        {
-          "design": "quieter-row",
-          "differs": [
-            "picture",
-            "how"
-          ],
-          "gain": "Every red word can be read, and the red stays close to the red of today.",
-          "how": "The ground of the chosen row takes 10 parts in 100 of the gold or the blue instead of 16, and red and orange state words move one small step lighter.",
-          "id": "quieter-row",
-          "key": "a",
-          "label": "A quieter chosen row, and the red a little lighter",
-          "lose": "The chosen row stands out a little less, and red words are a touch pinker than the icon beside them.",
-          "source": "docs/design/chosen-row-and-reds/quieter-row.html"
-        },
-        {
-          "design": "lighter-red",
-          "differs": [
-            "picture",
-            "how"
-          ],
-          "gain": "The chosen row stands out as much as it does today.",
-          "how": "The chosen row keeps its ground, and red and orange state words turn lighter, toward pink.",
-          "id": "lighter-red",
-          "key": "b",
-          "label": "The chosen row of today, and a lighter red",
-          "lose": "Red words look clearly pinker on every screen of these two looks, so a warning looks softer.",
-          "source": "docs/design/chosen-row-and-reds/lighter-red.html"
-        },
-        {
-          "design": "as-today",
-          "differs": [
-            "picture",
-            "how"
-          ],
-          "gain": "Nothing that you know changes in these two looks.",
-          "how": "These two looks keep both colors, and the rest of the step lands.",
-          "id": "as-today",
-          "key": "c",
-          "label": "Both as they are today",
-          "lose": "A red word stays hard to read on a chosen row and on a red tag.",
-          "source": "(measured 2026-12-26, 3.4 and 3.3 to 1 on a chosen row, 4.2 to 1 on a red tag, computed from app/src/tokens.css)"
-        }
-      ],
-      "port": false,
-      "rank": 3,
-      "rankAt": "2026-12-27T05:51:26Z",
-      "rankWhy": "Nothing waits for it: option A lands, and a later pick changes two colors.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Red words, chosen row",
-      "shown": [
-        {
-          "id": "quieter-row",
-          "key": "a",
-          "label": "A quieter chosen row, and the red a little lighter"
-        },
-        {
-          "id": "lighter-red",
-          "key": "b",
-          "label": "The chosen row of today, and a lighter red"
-        },
-        {
-          "id": "as-today",
-          "key": "c",
-          "label": "Both as they are today"
-        }
-      ],
-      "status": "open",
-      "title": "Which red words and chosen row do you want in your two dark looks with color?",
-      "why": "It makes every red word readable and keeps the red closest to the one you know."
-    },
-    "review-clarify-control": {
-      "added": "2026-12-20T13:50:00-06:00",
-      "context": "Goal: Review cards get answered in fewer presses, with no wrong answer.\nProblem (goal): on December 20 there were 38 cards in Review and 18 of them were tied to promo sets, so one fact you state could decide many at once, but that changes how Review answers groups and needs your word.\nBased on (notes): the Review session counted the queue at 13:40 CST Dec 20 and drew a mockup on a branch; this session read neither.\nDeparts from: Review answers identical entries together and every other card alone \u2014 adds a Clarify control where you state a fact, and each card it decides is answered together after a count-and-check step with undo.\nWaiting on: nothing stopped; the review session builds it after your answer.",
-      "home": "step review-clarify-control",
-      "kind": "decision",
-      "n": 293,
-      "options": [
-        {
-          "gain": "Many cards are answered in one press, and undo is there.",
-          "how": "You state a fact such as Not Promo, check the count, and every card it decides is answered together, for one sitting.",
-          "id": "build-clarify",
-          "key": "a",
-          "label": "Build Clarify",
-          "lose": "A fact you state wrongly answers many cards wrongly until you undo it.",
-          "source": "unmeasured: checked the count of the queue on December 20; nobody has used such a control yet"
-        },
-        {
-          "gain": "Nothing new can answer a card wrongly.",
-          "how": "Each card keeps its own answer.",
-          "id": "leave-review-as-is",
-          "key": "b",
-          "label": "Leave Review as it is",
-          "lose": "You answer each card of such a set one by one.",
-          "source": "app/src/ReviewQueue.tsx"
-        }
-      ],
-      "port": false,
-      "rank": 10,
-      "rankAt": "2026-12-26T23:58:04Z",
-      "rankWhy": "It saves presses each time that a promo set waits in Review.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Review Clarify control",
-      "shown": [
-        {
-          "id": "build-clarify",
-          "key": "a",
-          "label": "Build Clarify"
-        },
-        {
-          "id": "leave-review-as-is",
-          "key": "b",
-          "label": "Leave Review as it is"
-        }
-      ],
-      "status": "open",
-      "title": "Build a Clarify control on Review?",
-      "why": "The count-and-check step and undo cover the wrong-fact risk."
-    },
     "review-rune-reread": {
       "added": "2026-12-20T13:50:00-06:00",
       "context": "Goal: Every Showcase rune card gets the right set.\nProblem (money): 19 Showcase rune cards fit four sets, and the paid read now reports the printed set code, but it costs money and the real price is unmeasured, so can it be run?\nBased on (notes): the Review session says the dry run priced it at $0.00 only because it skips cards the free reader answered; this session did not read the run.\nDeparts from: the 19 rune cards wait for you to pick a set \u2014 adds a paid re-read that reports each printed set code.\nWaiting on: nothing stopped; the review session runs nothing until your answer and a measured price.",
@@ -7479,116 +7241,6 @@
       "status": "open",
       "title": "May the Sales chart draw a week or month with no sales?",
       "why": "The reason for leaving them out was a word limit that has since been removed."
-    },
-    "scheduled-orders-pull": {
-      "added": "2026-12-22T23:51:10-06:00",
-      "context": "Goal: your orders are already in Banchi when you sit down, without pressing Fetch.\nProblem (goal): no scheduled orders pull exists, and your earlier rule says an unattended fetch needs its own ruling, so it needs your word.\nBased on (notes): a session reports that the fetch-and-save loop lives in the Orders screen, so a scheduled pull first moves it into the server.\nDeparts from: orders come in only by a press of Fetch \u2014 adds a pull that needs no press.\nWaiting on: nothing stopped; the sign-in that renews itself comes first, and the review session builds that.",
-      "home": "step scheduled-orders-pull",
-      "kind": "decision",
-      "n": 299,
-      "options": [
-        {
-          "gain": "Orders are fresh each morning with no new background job.",
-          "how": "The daily price job also pulls orders.",
-          "id": "daily-price-job",
-          "key": "a",
-          "label": "Add it to the daily price job",
-          "lose": "They update once a day only."
-        },
-        {
-          "gain": "Orders stay fresher during the day.",
-          "how": "A new background job pulls orders several times a day.",
-          "id": "own-job",
-          "key": "b",
-          "label": "A separate job a few times a day",
-          "lose": "A second background job must be installed and watched."
-        },
-        {
-          "gain": "Nothing runs unattended.",
-          "how": "The Fetch press stays, and the Orders screen also pulls when it opens and the last pull is old.",
-          "id": "on-open",
-          "key": "c",
-          "label": "Pull when Orders opens",
-          "lose": "Nothing arrives until you open the screen."
-        }
-      ],
-      "port": false,
-      "rank": 9,
-      "rankAt": "2026-12-26T23:58:04Z",
-      "rankWhy": "No build starts before the answer.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Scheduled orders pull",
-      "shown": [
-        {
-          "id": "daily-price-job",
-          "key": "a",
-          "label": "Add it to the daily price job"
-        },
-        {
-          "id": "own-job",
-          "key": "b",
-          "label": "A separate job a few times a day"
-        },
-        {
-          "id": "on-open",
-          "key": "c",
-          "label": "Pull when Orders opens"
-        }
-      ],
-      "status": "open",
-      "title": "How should Banchi pull orders on a schedule?",
-      "why": "It gives fresh orders each morning without a new background job."
-    },
-    "sent-suggestion-stays": {
-      "added": "2026-12-26T18:00:48-06:00",
-      "alone": true,
-      "context": "Goal: A card that comes back lists at the price that you would set today.\nProblem (money): a suggested price that you sent stays that card's own price, also long after its last copy sold, and a rule on your prices changes only by your word.\nBased on (read): docs/specs/pricing-suggest.md:55 says that the price that went is saved as the card's price.\nDeparts from: a sent suggestion stays for good \u2014 once the last copy has sold, the card follows your price rule again.\nWaiting on: nothing stopped; the review session builds it after your answer.",
-      "home": "step suggested-price-lifecycle",
-      "kind": "decision",
-      "n": 306,
-      "options": [
-        {
-          "gain": "A new copy never lists at an old price.",
-          "how": "When no copy is left here and none is for sale, the saved price goes, and a new copy takes the price of your rule.",
-          "id": "back-to-the-rule",
-          "key": "a",
-          "label": "Back to your rule once it is sold out",
-          "lose": "A price that you liked must be picked again when the card comes back.",
-          "source": "docs/decisions/D168-typed-prices-clear-by-press.md"
-        },
-        {
-          "gain": "A price that you sent is always kept.",
-          "how": "Nothing changes.",
-          "id": "stay-for-good",
-          "key": "b",
-          "label": "Stay for good, as today",
-          "lose": "A card that comes back months later lists at the old price.",
-          "source": "docs/specs/pricing-suggest.md"
-        }
-      ],
-      "port": false,
-      "rank": 3,
-      "rankAt": "2026-12-27T00:00:48Z",
-      "rankWhy": "It is about money, and nothing waits for it.",
-      "recommended": "a",
-      "repo": "swlshiv/banchi",
-      "short": "Sent suggestion stays",
-      "shown": [
-        {
-          "id": "back-to-the-rule",
-          "key": "a",
-          "label": "Back to your rule once it is sold out"
-        },
-        {
-          "id": "stay-for-good",
-          "key": "b",
-          "label": "Stay for good, as today"
-        }
-      ],
-      "status": "open",
-      "title": "Should a suggested price that you sent stay that card's price for good?",
-      "why": "A price is a judgment of its day, and a card that sold out has had its day."
     },
     "slabs-daily-read": {
       "added": "2026-12-26T18:00:48-06:00",
@@ -8141,7 +7793,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-06T05:19:23.890Z",
+    "lastSend": "2026-12-27T20:10:50.661Z",
     "page": {
       "checked": "Brought to the state of origin/roadmap 3535e82d6 at 13:48 CST on 2026-12-27, after the change of account. The page's code is that of claude-settings main (754fa6ee).",
       "identity": {
@@ -8159,6 +7811,12 @@
   "receipts": {
     "cp-speed-enough": {
       "read": "2026-12-06T05:21:40Z"
+    },
+    "december-orders-marked": {
+      "read": "2026-12-27T20:20:21Z"
+    },
+    "hand-kept-on-device": {
+      "read": "2026-12-27T20:20:21Z"
     },
     "label-screen-design": {
       "read": "2026-12-06T00:30:10Z"

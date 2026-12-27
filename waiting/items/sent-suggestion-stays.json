@@ -1,9 +1,15 @@
 {
   "added": "2026-12-26T18:00:48-06:00",
   "alone": true,
+  "closed": "2026-12-27T20:19:56Z",
   "context": "Goal: A card that comes back lists at the price that you would set today.\nProblem (money): a suggested price that you sent stays that card's own price, also long after its last copy sold, and a rule on your prices changes only by your word.\nBased on (read): docs/specs/pricing-suggest.md:55 says that the price that went is saved as the card's price.\nDeparts from: a sent suggestion stays for good \u2014 once the last copy has sold, the card follows your price rule again.\nWaiting on: nothing stopped; the review session builds it after your answer.",
   "home": "step suggested-price-lifecycle",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T20:10:50.661Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 306,
   "options": [
     {
@@ -44,7 +50,7 @@
       "label": "Stay for good, as today"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a suggested price that you sent stay that card's price for good?",
   "why": "A price is a judgment of its day, and a card that sold out has had its day."
 }

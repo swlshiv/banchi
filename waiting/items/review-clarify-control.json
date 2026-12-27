@@ -1,8 +1,14 @@
 {
   "added": "2026-12-20T13:50:00-06:00",
+  "closed": "2026-12-27T20:19:56Z",
   "context": "Goal: Review cards get answered in fewer presses, with no wrong answer.\nProblem (goal): on December 20 there were 38 cards in Review and 18 of them were tied to promo sets, so one fact you state could decide many at once, but that changes how Review answers groups and needs your word.\nBased on (notes): the Review session counted the queue at 13:40 CST Dec 20 and drew a mockup on a branch; this session read neither.\nDeparts from: Review answers identical entries together and every other card alone \u2014 adds a Clarify control where you state a fact, and each card it decides is answered together after a count-and-check step with undo.\nWaiting on: nothing stopped; the review session builds it after your answer.",
   "home": "step review-clarify-control",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T20:10:50.661Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 293,
   "options": [
     {
@@ -43,7 +49,7 @@
       "label": "Leave Review as it is"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Build a Clarify control on Review?",
   "why": "The count-and-check step and undo cover the wrong-fact risk."
 }

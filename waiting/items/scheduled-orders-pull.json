@@ -1,8 +1,14 @@
 {
   "added": "2026-12-22T23:51:10-06:00",
+  "closed": "2026-12-27T20:19:56Z",
   "context": "Goal: your orders are already in Banchi when you sit down, without pressing Fetch.\nProblem (goal): no scheduled orders pull exists, and your earlier rule says an unattended fetch needs its own ruling, so it needs your word.\nBased on (notes): a session reports that the fetch-and-save loop lives in the Orders screen, so a scheduled pull first moves it into the server.\nDeparts from: orders come in only by a press of Fetch \u2014 adds a pull that needs no press.\nWaiting on: nothing stopped; the sign-in that renews itself comes first, and the review session builds that.",
   "home": "step scheduled-orders-pull",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-27T20:10:50.661Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 299,
   "options": [
     {
@@ -54,7 +60,7 @@
       "label": "Pull when Orders opens"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should Banchi pull orders on a schedule?",
   "why": "It gives fresh orders each morning without a new background job."
 }
