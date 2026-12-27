@@ -1103,9 +1103,13 @@ def _price_changes(args, guarded, candidates, going, floor, say, no_run=False, l
     # once it is live, so the candidate price is the named one. A SKU TCGplayer does not list stays out of
     # `candidates` and is refused `not_in_send`.
     live_rows = {tcgcsv.sku_cell(row): row for row in export.rows}
-    # A PRESS WITH NO RUN HAS NO PLAN ROW FOR ANY NAMED PRICE: a typed one is judged on the live
-    # row as a suggestion is, and still posts as a typed price.
-    suggested = {sku: live_rows[sku] for sku in (named if no_run else kept) if sku in live_rows and sku not in going}
+    # SO IS A TYPED PRICE ON A LISTING THIS PRESS HAS NO PLAN ROW FOR (no run, or a card outside the runs named): it is
+    # judged on the live row, and still posts as a typed price.
+    suggested = {
+        sku: live_rows[sku]
+        for sku in named
+        if sku in live_rows and sku not in going and (no_run or sku in kept or sku not in candidates)
+    }
     candidates = dict(candidates)
     for sku, row in suggested.items():
         candidates[sku] = (row.get(tcgcsv.NAME_COLUMN), named[sku][0])

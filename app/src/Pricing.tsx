@@ -159,7 +159,7 @@ import { HistoryFloat } from './HistoryFloat'
 import { fillsFor } from './ProductHistory'
 import './Pricing.css'
 import { boxTitle, count } from './kit/dataRules'
-import { PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, type PricesRead } from './SendCard'
+import { copiesTaken, HeldOffList, PricesList, receiptWaiting, refusalTitle, RestingLabel, SendCard, UnreadSlot, useOwedTakeOffs, type PressCarries, type PricesRead } from './SendCard'
 import { MarkdownCheckEnd, markdownCheckClass, MarkdownCheckLine, PressResultLine, useMarkdownCheck, why as whyNotSent, type PressResult, type PriceRow } from './markdownResult'
 import { current as liveState, markdownOutcome, refresh as refreshLive, run as runLiveCheck, sendGotNoAnswer, useSendState, type LiveCheckState } from './liveCheck'
 import { useHoldUnsavedWork, useLeaveWarning } from './useLeaveWarning'
@@ -1232,6 +1232,13 @@ export function Pricing() {
   /** WHETHER THE DRAWN FIGURES ARE AT THE SAVED RULE AND FLOOR: `reading` from a save that moves one until the rows are
    *  read again, `unread` when that read failed. The send is off while it is not `read`. */
   const [pricesRead, setPricesRead] = useState<PricesRead>('read')
+  /** Price changes a reload would add: listings this load filed at the rule, whose suggestion a re-read now gives (`rereadTicks`). */
+  const [afterReload, setAfterReload] = useState<ReadonlySet<string>>(() => new Set())
+  /** Price changes a press or its receipt named as having no file to ride in: this screen counts and names them no more. */
+  const [noFile, setNoFile] = useState<ReadonlySet<string>>(() => new Set())
+  const noteNoFile = useCallback((skus: readonly string[]) => {
+    if (skus.length > 0) setNoFile((was) => new Set([...was, ...skus]))
+  }, [])
   /** The saves that move a rule or a floor, sent and answered. A read is current only when it began after the last answered. */
   const figureSaves = useRef({ sent: 0, answered: 0 })
   /** THE MARKDOWN STAMP ON THE HASH, and the table it names (D103). Null is the one list, which reads no
@@ -1550,6 +1557,7 @@ export function Pricing() {
       setWork(answer)
       setLanded(mine)
       setRepriced(null)
+      setAfterReload(new Set())
       if (answeredSaves === figureSaves.current.sent) setPricesRead('read')
       setSheet(table)
       setSheetFor(markdown)
@@ -1618,6 +1626,8 @@ export function Pricing() {
       /* The list of reads says whether this one is held, and a read of it that failed left the old answer. */
       void refreshList()
     }
+    /* His own read asks again whether each card has a file. */
+    setNoFile(new Set())
     void load(picked, hashStamp, true)
   }, [hashStamp, load, picked, refreshList])
 
@@ -1682,6 +1692,13 @@ export function Pricing() {
     const waits = new Map(fresh.runs.map((one) => [one.run, one.in_review]))
     const waitsInAll = fresh.unreachable?.in_review
     const recounts = kind === 'other' && walk === loadWalk.current
+    /* A LISTING FILED AT THE RULE STAYS AS IT IS (D313), so the suggestion it now has is counted and said. One whose card
+       adds copies goes with those copies, so it is no price change of its own. */
+    if (recounts) {
+      const adds = new Set(fresh.skus.filter((one) => !one.at_cap).map((one) => one.sku))
+      const waiting = (fresh.live ?? []).filter((one) => filed?.get(one.sku) === 'at_rule' && one.group === 'suggested' && !adds.has(one.sku))
+      setAfterReload(new Set(waiting.map((one) => one.sku)))
+    }
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival nor the stored holds, which key
        on the load (`loadKey`), so no row moves (D313). */
     setWork((held) => {
@@ -1911,10 +1928,11 @@ export function Pricing() {
   /* So does a price typed on a listing that no run holds: the store is given it only by the send. */
   useHoldUnsavedWork(Object.keys(listedTyped).some((sku) => !backed.has(sku)))
 
-  const queued = run === null ? 0 : (work?.runs[0]?.in_review ?? 0)
   /* The worklist gives that count, so a worklist with no answer is the screen's own failure. One that answers with the
      store unread carries no count, and that is said rather than drawn as none waiting. */
-  const queuedUnread = run !== null && work !== null && work.runs[0]?.in_review === undefined
+  const queuedUnread = (work?.runs ?? []).some((one) => one.in_review === undefined)
+  /* EVERY LOADED BATCH'S CARDS ARE LEFT OUT OF THE SEND, so they are added up. A part of the sum is not the sum. */
+  const queued = queuedUnread ? 0 : (work?.runs ?? []).reduce((sum, one) => sum + (one.in_review ?? 0), 0)
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
@@ -3032,22 +3050,16 @@ export function Pricing() {
 
   /** The bar's figures: what a write would put in the file, and what stays back. */
   const progress = useMemo(() => {
-    let heldCount = 0
     let closed = 0
-    let outRows = 0
     let outCopies = 0
     let byHand = 0
     for (const row of rows) {
       const standing = answerFor(row)
-      /* A HOLD IS A FACT ABOUT THE ROW, SENT OR NOT: counted before the cap branch, so this figure
-         and the "Kept off" press (`held`, above) read the same rows (F3). */
-      const isHeld = isWithheld(standing)
-      if (isHeld) heldCount += 1
       if (row.at_cap) {
         closed += 1
         continue
       }
-      if (isHeld) continue
+      if (isWithheld(standing)) continue
       /* THE ONE ROW RULE HOME ALSO READS (`standing.ts:rowShare`): a row with no price and no
          answer is left out of the send, so it is never among the ready copies (Q3). */
       const share = shareOf(row, standing)
@@ -3056,10 +3068,9 @@ export function Pricing() {
       if (asked !== undefined) byHand += 1
       const going = asked === undefined ? share.ready : Math.min(asked, share.ready)
       if (going === 0) continue
-      outRows += 1
       outCopies += going
     }
-    return { held: heldCount, closed, outRows, outCopies, byHand }
+    return { closed, outCopies, byHand }
   }, [rows, answerFor, askedFor, shareOf])
 
   /* ROWS WITH NO MARKET PRICE AND NO ANSWER: they stay on the list and stay out of a send (Q3,
@@ -3142,6 +3153,9 @@ export function Pricing() {
     latestRows.current = rows
   }, [rows])
 
+  /* EVERY PRICE CHANGE THE PRESS NAMES: the run rows' and the live listings'. One named as having no file is not among them. */
+  const changes = useMemo(() => [...priceChanges, ...listedChanges].filter((change) => !noFile.has(change.sku)), [priceChanges, listedChanges, noFile])
+
   /* THE SEND BAR'S FIGURES, as the mockup's `tally` counts them, in whole cents: new copies at their price,
      live prices that rise or fall, and new copies at a price the owner typed. A copy waiting on a tick, a kept-off
      copy and a copy with no price are not in it. Only the one list has them. */
@@ -3170,7 +3184,7 @@ export function Pricing() {
     }
     /* EVERY PRICE CHANGE IS A RISE OR A FALL, typed or suggested, so the parts add up to the headline. One with no
        live price to compare counts as a rise and adds no dollars. */
-    for (const change of [...priceChanges, ...listedChanges]) {
+    for (const change of changes) {
       const price = centsOf(change.price) ?? 0
       const before = centsOf(change.was)
       if (before !== null && price < before) {
@@ -3181,8 +3195,8 @@ export function Pricing() {
         if (before !== null) t.upCents += price - before
       }
     }
-    return { ...t, copies: t.fresh + t.typed, changes: t.up + t.down }
-  }, [source.kind, oneList, listed, rows, answerFor, offerPrice, askedFor, shareOf, suggestionFor, priceChanges, listedChanges, typedHere])
+    return t
+  }, [source.kind, oneList, listed, rows, answerFor, offerPrice, askedFor, shareOf, suggestionFor, changes, typedHere])
 
   /* THE LIVE COPIES A LISTING ROW MOVES (the owner's ruling, round 7): a new copy of a card
      already live carries the stored price, and the live copies move with it. */
@@ -4597,15 +4611,51 @@ export function Pricing() {
     }
   }, [])
 
-  const cards = useMemo(() => new Map(rows.map((row) => [row.sku, { name: row.name, set: row.set_name }])), [rows])
+  /* A ROW MADE FROM A LIVE LISTING ALONE HOLDS NO NUMBER OR CONDITION: the listing itself does. */
+  const cards = useMemo(
+    () =>
+      new Map(
+        rows.map((row) => {
+          const live = liveBySku.get(row.sku)
+          const number = row.row['Number'] || live?.number || undefined
+          return [row.sku, { name: row.name, set: row.set_name, number, condition: row.condition || live?.condition || undefined }]
+        }),
+      ),
+    [rows, liveBySku],
+  )
+
+  /* WHAT THE PRESS DOES AT TCGPLAYER, made once: the headline, figures, tiles, press and lists draw it, and the press posts it. */
+  const carries: PressCarries = { copies: progress.outCopies, prices: changes, moves: liveMoves, takes: owedTakeOffs.held }
 
   /* THE HELD CARDS STILL FOR SALE (D100), off the server: one of a game with no loaded batch draws no
      row, and is counted all the same. */
-  const heldForSale = owedTakeOffs.held.reduce((sum, card) => sum + card.copies, 0)
+  const heldForSale = copiesTaken(carries.takes)
   /* A HELD CARD NO SEND CAN TAKE OFF is kept off and still for sale all the same; the card names it. */
-  const allForSale = owedTakeOffs.unfiled.reduce((sum, card) => sum + card.copies, heldForSale)
-  const drawnHeld = new Set(rows.filter((row) => isWithheld(answerFor(row))).map((row) => row.sku))
-  const keptOff = progress.held + [...owedTakeOffs.held, ...owedTakeOffs.unfiled].filter((card) => !drawnHeld.has(card.sku)).length
+  const unfiledForSale = copiesTaken(owedTakeOffs.unfiled)
+  /* A TAKE-OFF NOT CONFIRMED, OR TURNED AWAY, IS OWED NO SECOND ONE (`server/send_routes.py` `_held_take_offs`), so only
+     its receipt says that those copies may still be for sale. */
+  const mayBeForSale = (sends.status?.sends ?? [])
+    .filter((send) => send.state === 'sending' || send.state === 'unknown' || send.state === 'written' || (send.state === 'waiting' && send.turned_away > 0))
+    .reduce((sum, send) => (send.master_set_pull ? sum : sum + send.taken_off), 0)
+  /* KEPT OFF IS EVERY SAVED HOLD, with a row here or not and a live copy or not, and every held card the server names. */
+  const keptOff = new Set([
+    ...Object.entries(book?.skus ?? {}).flatMap(([sku, answer]) => (isWithheld(answer?.value) ? [sku] : [])),
+    ...rows.filter((row) => isWithheld(answerFor(row))).map((row) => row.sku),
+    ...[...owedTakeOffs.held, ...owedTakeOffs.unfiled].map((card) => card.sku),
+  ]).size
+  const takeOnly = heldForSale > 0 && carries.copies === 0 && carries.prices.length === 0 && carries.moves.length === 0
+  /* A RELOAD ADDS ONLY WHAT THE PRESS DOES NOT CARRY ALREADY: a price he typed on one is carried. */
+  const moreAfterReload = [...afterReload].filter((sku) => !carries.prices.some((change) => change.sku === sku)).length
+  /* A HELD CARD THAT DOES NOT READ AS SETTLED OFF says why, else it is only not in this send. */
+  const keptWords =
+    [
+      heldForSale > 0 ? `this send takes off ${count(heldForSale, 'copy', 'copies')}` : null,
+      unfiledForSale > 0 ? `${count(unfiledForSale, 'copy', 'copies')} still for sale` : null,
+      keptOff > 0 && mayBeForSale > 0 ? `${count(mayBeForSale, 'copy', 'copies')} may still be for sale` : null,
+    ]
+      .filter((part): part is string => part !== null)
+      .join(', ') || 'not in this send'
+  const heldOff = <HeldOffList takes={carries.takes} cards={cards} />
 
   /* THE SEND BAR'S THREE TILES (the owner's Preflight pick): where pricing stands before the one
      press, from the same figures the line said. Each link shows the rows its tile counts, so it
@@ -4621,9 +4671,9 @@ export function Pricing() {
     rows.filter((row) => {
       /* A HELD 'unlisted' ANSWER IS A STRING AND A HOLD, not a typed price: the held tile counts it. */
       const answer = answerFor(row)
-      if (readsAsSuggestion(row.sku) || isWithheld(answer)) return false
+      if (readsAsSuggestion(row.sku) || isWithheld(answer) || noFile.has(row.sku)) return false
       return (listed.has(row.sku) || !addsNoCopy(row)) && offerPrice(row) === null && typeof answer === 'string'
-    }).length + priceChanges.filter((change) => change.source !== 'suggested').length
+    }).length + priceChanges.filter((change) => change.source !== 'suggested' && !noFile.has(change.sku)).length
   const showRows = (picks: typeof facetPicks, held: boolean) => {
     setQuery('')
     setFilterHeld(held)
@@ -4662,30 +4712,30 @@ export function Pricing() {
   const tally = (
     <div className="pricing-tally">
       {pricedTile}
-      <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${keptOff} kept off TCGplayer`} room={`This send takes off ${ROOM_COUNT} copies.`}>
-        {/* WHAT THE PRESS DOES, not what is for sale: a card no send can take off is for sale too. */}
-        {heldForSale > 0
-          ? `This send takes off ${count(heldForSale, 'copy', 'copies')}.`
-          : keptOff > 0
-            ? 'Not in this send.'
-            : 'None kept off.'}
+      <Tile data-tile="held" pending={barLoading} icon="lock" tone="info" title={`${keptOff} kept off TCGplayer`} room={`This send takes off ${ROOM_COUNT} copies. Show Them`}>
+        {/* WHAT THE PRESS DOES, and what may still be for sale that it does not settle. */}
+        {heldForSale > 0 ? (
+          <>
+            {`This send takes off ${count(heldForSale, 'copy', 'copies')}.`}
+            {mayBeForSale > 0 ? ` ${count(mayBeForSale, 'more copy', 'more copies')} may still be for sale.` : null} {heldOff}
+          </>
+        ) : keptOff === 0 ? (
+          'None kept off.'
+        ) : mayBeForSale > 0 ? (
+          `${count(mayBeForSale, 'copy', 'copies')} may still be for sale.`
+        ) : (
+          'Not in this send.'
+        )}
       </Tile>
       <Tile
         data-tile="ready"
         pending={barLoading}
         icon="send"
-        tone={progress.outCopies > 0 ? 'accent' : 'idle'}
-        title={progress.outCopies > 0 ? `${progress.outCopies} ready to go` : 'Nothing ready yet'}
-        room={`Copies on ${ROOM_COUNT} SKUs. Joins ${ROOM_COUNT} listings in your store.`}
+        tone={carries.copies > 0 ? 'accent' : 'idle'}
+        title={carries.copies > 0 ? `${carries.copies} ready to go` : 'Nothing ready yet'}
+        room={`Joins ${ROOM_COUNT} listings in your store.`}
       >
-        {/* THE PRESS COUNTS SKUS (`progress.outRows`, the value `SendCard` gets) and the title counts the copies
-            on them, so the unit is named; the cap rows are listings. */}
-        {[
-          progress.outCopies > 0 ? `Copies on ${progress.outRows} ${progress.outRows === 1 ? 'SKU' : 'SKUs'}.` : null,
-          progress.closed > 0 ? `${progress.outCopies > 0 ? 'Joins ' : ''}${progress.closed} listings in your store.` : null,
-        ]
-          .filter((part): part is string => part !== null)
-          .join(' ')}
+        {progress.closed > 0 ? `${carries.copies > 0 ? 'Joins ' : ''}${progress.closed} listings in your store.` : null}
       </Tile>
     </div>
   )
@@ -4871,13 +4921,19 @@ export function Pricing() {
           <div className="pricing-figures" role="complementary" aria-label="Send to TCGplayer">
             {/* COPIES AND PRICE CHANGES ARE COUNTED APART. A SEND THAT HOLDS NO NEW COPY NEVER SPEAKS OF COPIES. */}
             <p className="pricing-figures-head">
-              {[
-                figures.copies > 0 || figures.changes === 0 ? count(figures.copies, 'copy', 'copies') : null,
-                figures.changes > 0 ? count(figures.changes, 'price change', 'price changes') : null,
-              ]
-                .filter((part): part is string => part !== null)
-                .join(' and ')}{' '}
-              ready to send.
+              {takeOnly ? (
+                `${count(heldForSale, 'copy', 'copies')} ready to come off.`
+              ) : (
+                <>
+                  {[
+                    carries.copies > 0 || carries.prices.length === 0 ? count(carries.copies, 'copy', 'copies') : null,
+                    carries.prices.length > 0 ? count(carries.prices.length, 'price change', 'price changes') : null,
+                  ]
+                    .filter((part): part is string => part !== null)
+                    .join(' and ')}{' '}
+                  ready to send.
+                </>
+              )}
             </p>
             {/* THE LINE KEEPS THE HEIGHT OF ITS LONGEST TEXT (D313) and its parts sit close: an unseen copy of it, every part
                 at its longest, shares the one cell (`.bn-room`). A floor save or a rule press changes the counts, and the list
@@ -4897,7 +4953,7 @@ export function Pricing() {
                   <b>{countText(figures.typed)}</b> typed by you, listing for <Money value={figures.typedCents / 100} />
                 </span>
                 <span>
-                  <b>{countText(keptOff)}</b> kept off TCGplayer, {allForSale > 0 ? `${count(allForSale, 'copy', 'copies')} still for sale` : 'not in this send'}
+                  <b>{countText(keptOff)}</b> kept off TCGplayer, {keptWords} {heldOff}
                 </span>
                 <span data-tone={behind.length > 0 ? 'warn' : undefined}>
                   <b>{countText(behind.length)}</b> {behind.length === 1 ? 'card needs' : 'cards need'} a price, not in this send{' '}
@@ -4905,6 +4961,11 @@ export function Pricing() {
                     Price Them
                   </Button>
                 </span>
+                {moreAfterReload === 0 ? null : (
+                  <span>
+                    <b>{countText(moreAfterReload)}</b> more {moreAfterReload === 1 ? 'price change shows' : 'price changes show'} after a reload
+                  </span>
+                )}
               </p>
               <div className="pricing-figures-most" aria-hidden="true">
                 {[
@@ -4912,8 +4973,9 @@ export function Pricing() {
                   `${ROOM_COUNT} rises, up ${ROOM_MONEY} in all`,
                   `${ROOM_COUNT} falls, down ${ROOM_MONEY} in all`,
                   `${ROOM_COUNT} typed by you, listing for ${ROOM_MONEY}`,
-                  `${ROOM_COUNT} kept off TCGplayer, ${ROOM_COUNT} copies still for sale`,
+                  `${ROOM_COUNT} kept off TCGplayer, this send takes off ${ROOM_COUNT} copies Show Them`,
                   `${ROOM_COUNT} cards need a price, not in this send Price Them`,
+                  `${ROOM_COUNT} more price changes show after a reload`,
                 ].map((longest) => (
                   <span key={longest} data-room={longest} />
                 ))}
@@ -4944,12 +5006,9 @@ export function Pricing() {
           <SendCard
             readSaysIt={readSaysIt}
             runs={loaded}
-            copies={progress.outCopies}
-            skus={progress.outRows}
-            priceChanges={priceChanges}
-            units={figures?.copies}
-            listed={listedChanges}
-            liveMoves={liveMoves}
+            carries={carries}
+            oneList={figures !== null}
+            onNoFile={noteNoFile}
             cards={cards}
             carried={carried}
             heldToQueue={rows.some((row) => row.held_to_queue === true)}
@@ -5041,7 +5100,7 @@ export function Pricing() {
               aria-describedby={sendHeld ? troubleId : undefined}
               onClick={() => startPress('sending')}
             >
-              {`Send ${going.length} ${going.length === 1 ? 'Price' : 'Prices'} to TCGplayer`}
+              {going.length === 0 ? 'Send to TCGplayer' : `Send ${going.length} ${going.length === 1 ? 'Price' : 'Prices'} to TCGplayer`}
             </Button>
             <span className="bn-sr" role="status">
               {push === 'sending' ? 'Checking TCGplayer, then sending…' : push === 'writing' ? 'Writing the file…' : ''}
@@ -5083,7 +5142,15 @@ export function Pricing() {
       )}
       {(work?.skipped ?? []).length === 0 ? null : <SkippedNotice skipped={work?.skipped ?? []} runs={runs} />}
       {queued === 0 ? null : (
-        <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card of this batch waits' : 'cards of this batch wait'} in Review.`} />
+        <Notice
+          tone="warn"
+          compact
+          title={
+            loaded.length === 1
+              ? `${queued} ${queued === 1 ? 'card of this batch waits' : 'cards of this batch wait'} in Review.`
+              : `${count(queued, 'card waits', 'cards wait')} in Review.`
+          }
+        />
       )}
       {!readSaysIt || liveExpired === null ? null : (
         <SignInNotice

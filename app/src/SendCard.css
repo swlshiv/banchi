@@ -489,3 +489,22 @@
 }
 /* The Take Back answer may run to many lines of names, and its Close stands on the row of its first words. */
 .send-took-back.bn-notice-compact .bn-notice-action { align-self: start; }
+
+/* THE CARD OF A LIST LINE: the name whole, then its set, number and condition on a line of their own, so two printings or
+   two conditions of one card never read alike. CSS draws the dots. */
+.send-card-id { display: grid; min-width: 0; }
+.send-names li > .send-card-id > .send-name { max-width: 100%; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.send-names [role='listitem'] > .send-card-id > .send-name { white-space: normal; overflow-wrap: anywhere; }
+.send-card-facts { display: flex; flex-wrap: wrap; font-size: var(--bn-fs-sm); color: var(--bn-ink-2); }
+.send-card-facts > span + span::before { content: '\00b7'; margin-inline: var(--bn-1-5); }
+.send-prices-left .send-card-facts { color: inherit; }
+.send-prices-left .send-names li { flex-wrap: wrap; }
+
+/* THE COPIES THAT COME OFF, a press inside a sentence of the bar (`HeldOffList`). Its list hangs under the whole bar, so it
+   covers no press. A phone's bar is pinned to the bottom, so there it opens above. */
+.send-moves.send-held-off { position: static; }
+.send-held-off.send-moves .send-names { right: auto; width: min(36rem, 100%); color: var(--bn-ink); font-size: var(--bn-fs-md); font-weight: 400; text-align: left; }
+.send-held-off .send-names [role='listitem'] { display: flex; justify-content: space-between; align-items: baseline; gap: var(--bn-3); }
+@media (max-width: 639px) {
+  .send-held-off.send-moves .send-names { inset: auto 0 100% 0; margin: 0 0 var(--bn-1); }
+}

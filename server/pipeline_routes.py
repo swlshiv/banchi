@@ -4596,7 +4596,7 @@ def _live_wire(
     the sales a box delete keeps. A store that would not open answers no rows.
 
     Each row also carries the card's `name`, `set_name`, `market` and `low`, off that same `readings`
-    row, and `image_url`: the resolver's answer for the reading's set and the export row's game and
+    row, the export row's `number` and `condition`, and `image_url`: the resolver's answer for the reading's set and the export row's game and
     number (`None` with no `images`, as on the unsent rows).
 
     `market_listed`, the market on the day it went live, is the price archive's bucket that holds
@@ -4636,13 +4636,15 @@ def _live_wire(
         kept = snapshot.inventory.listings.get(sku)
         sold = _day_of(last_sold.get(sku))
         first_seen = _day_of(getattr(kept, "first_seen_live", None))
-        line, number = cells.get(sku, ("", ""))
+        line, number, condition = cells.get(sku, ("", "", ""))
         set_name = reading.set_name if reading else None
         listings.append(
             {
                 "sku": sku,
                 "name": reading.name if reading else None,
                 "set_name": set_name,
+                "number": number,
+                "condition": condition,
                 "image_url": stock_image_url(
                     images, game_registry.game_for_product_line(line), set_name, number,
                     product_name=reading.name if reading else None,
@@ -6890,12 +6892,15 @@ def _newest_live_listing() -> Tuple[Optional[str], Dict[str, Tuple[Optional[str]
         except ValueError:
             header_ok = False
         listing: Dict[str, Tuple[Optional[str], Optional[int]]] = {}
-        cells: Dict[str, Tuple[str, str]] = {}
+        cells: Dict[str, Tuple[str, str, str]] = {}
         for row in rows:
             sku = tcgcsv.sku_cell(row)
             if not sku:
                 continue
-            cells.setdefault(sku, (row.get(tcgcsv.PRODUCT_LINE_COLUMN, ""), row.get(tcgcsv.NUMBER_COLUMN, "")))
+            cells.setdefault(
+                sku,
+                (row.get(tcgcsv.PRODUCT_LINE_COLUMN, ""), row.get(tcgcsv.NUMBER_COLUMN, ""), row.get(tcgcsv.CONDITION_COLUMN, "")),
+            )
             try:
                 price = tcgcsv.parse_price(str(row.get(tcgcsv.PRICE_COLUMN) or ""))
             except ArithmeticError:

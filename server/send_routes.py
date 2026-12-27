@@ -1650,7 +1650,8 @@ def _nothing_held_refusal(console: str, payload: dict, offered: bool, trimmed: l
 
 
 def _held_take_offs(snapshot, receipts) -> Tuple[List[dict], List[dict]]:
-    """`(takes, unfiled)`, each `[{sku, name, copies}]`: the held SKUs with copies live, by the
+    """`(takes, unfiled)`, each `[{sku, name, copies, set, number, condition}]` (the last three where the store's SKU list
+    holds the SKU): the held SKUs with copies live, by the
     store's reckoning (D100). `takes` are the ones the next press takes off, for the send card's
     count and for a press with no run. `unfiled` are of a Product Line Banchi files no list for,
     so no send takes them off (`cli/cmd_emit.py:_takeoffs`) and the card says so. A SKU the
@@ -1686,7 +1687,9 @@ def _held_take_offs(snapshot, receipts) -> Tuple[List[dict], List[dict]]:
         listed = snapshot.skus.entries.get(sku)
         filed = listed is None or games.game_for_product_line(listed.product_line) is not None
         name = names.get(sku) or (listed.product_name if listed is not None else None) or sku
-        (takes if filed else unfiled).append({"sku": sku, "name": name, "copies": copies})
+        # THE LINE THAT NAMES IT BEFORE THE PRESS tells two printings or conditions of one card apart.
+        facts = {} if listed is None else {"set": listed.set_name, "number": listed.number, "condition": listed.condition}
+        (takes if filed else unfiled).append({"sku": sku, "name": name, "copies": copies, **facts})
     return takes, unfiled
 
 

@@ -235,7 +235,7 @@ must fail on today's `main` at S2, S3, S4, S8, S9, S11 and S12 before any fix la
 **Built.** Each fixed row has its own case in `app/tests/stability.spec.ts`, red before the fix and green after.
 - Fixed: S1 and the Fulfiller's Today block, S2–S7, S12–S15, S17–S20, the S16 arrival and expiry, and Home's read order.
 - S8 and the 820 "All" row: the list carries no ticks (D314).
-- S10 (Sales "All" period): the comparison folds into the order line. S9 and S11 (the filter notes): the notes move to the act. The Send button counts SKUs, and the chosen month carries its own clear in the chart. Their cases live in `pricing.spec.ts` and `revenue.spec.ts`.
+- S10 (Sales "All" period): the comparison folds into the order line. S9 and S11 (the filter notes): the notes move to the act. The Send button counts what the press sends, and the chosen month carries its own clear in the chart. Their cases live in `pricing.spec.ts` and `revenue.spec.ts`.
 - Open:
   - The Pick list still moves the Fulfiller's boxes once when more than one card is owed (DEBT82).
   - The S16 receipt growth did not reproduce.

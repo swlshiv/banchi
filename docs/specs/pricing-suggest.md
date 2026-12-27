@@ -45,6 +45,14 @@ was typed. Old live listings drift from market and nothing says so. The owner ca
   (`app/src/SendCard.tsx` `ResendPrices`). A row that adds copies gets no button, because it cannot go
   without its run. A press with nothing else to send refuses `price_refused` and asks per card
   ("TCGplayer shows $X now. Send $Y?").
+- **The bar says what the press does before it.** One value (`app/src/SendCard.tsx` `PressCarries`) holds the
+  copies that go, the prices that change, the live copies that move and the held copies that come off. The
+  headline, the figures, the tiles, the press and its lists draw it, and the press posts it. The press counts
+  copies and price changes, never SKUs, and names the copies that come off. "Show Them" lists them by card.
+  A take-off that is not confirmed, or was turned away, reads as copies that may still be for sale. A price
+  change named as having no file leaves the counts. After a rule press, the bar says how many more price
+  changes show after a reload. The Review warning adds up every loaded batch. Send is off while a send record
+  cannot be read. A typed price on a live listing outside the loaded batches goes with the send.
 - **A kept suggestion drifts a few cents between the draw and the press** (TCGplayer's market moved 45 of
   1409 rows in 16 minutes). The press rebuilds each one. Within the larger of 5% or $0.05 of the drawn price
   (`sendguard.SUGGESTION_DRIFT_FRACTION`, `SUGGESTION_DRIFT_DOLLARS`) it goes at the fresh price and the answer
