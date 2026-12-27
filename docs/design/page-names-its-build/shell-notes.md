@@ -21,7 +21,7 @@ sheets are the app's own.
    offer lies over nothing for longer than a receipt does.
    An offer posted on the screen before goes on arrival at Capture, its build counts as not offered yet, and the next
    screen offers it.
-   Loss: he can miss it, and unless Capture took it down, it does not come back for that build.
+   Loss: he can miss it. Only an offer that Capture took down comes back for that build.
    Refused: the offline banner (its red says a fault) and a sidebar row (an icon alone at 820).
    Pick: the toast.
 
