@@ -283,7 +283,8 @@ panel, and asked that it open by itself when a price field takes focus. Mockup:
 - **The asking line is every price he set that stood at TCGplayer** (D243), so the legend says "Price you set". A price
   that a send or a mark-down wrote and never took there is not on it. A live export that asks a price, read before the
   next price that stood, proves that it stood: that is how a downloaded mark-down, uploaded by hand, gets on the line.
-  A live check that read TCGplayer after a later price stood does not take a published price off. Where the live price
+  A live check takes a published price off only where a read before the next price that stood did not find it. It
+  counts the first such read, however often it reads again. Where the live price
   differs from the last one, the legend names it beside the line. The live price is the newest live export's. The legend
   names none where the card is not listed in it, or where it was read before a publish could show in it (D273).
 - **No range ends past the history.** A coarse bucket's last day is cut at the newest day the whole history reaches, in
