@@ -601,6 +601,8 @@ def build_parser() -> argparse.ArgumentParser:
     emit.add_argument("--claim-holder", type=int, metavar="PID", help=argparse.SUPPRESS)
     emit.add_argument("--take-outstanding", metavar="SKUS", help=argparse.SUPPRESS)
     emit.add_argument("--typed-prices", metavar="DIGEST", help=argparse.SUPPRESS)
+    # THE PRESS'S OWN INSTANT: "today" here is the day the server's send judged by, not this child's.
+    emit.add_argument("--judged-at", metavar="MOMENT", help=argparse.SUPPRESS)
     _pricing_arguments(emit)
 
     # ------------------------------------------------------------------------ reconcile
