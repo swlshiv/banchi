@@ -200,7 +200,7 @@ TYPE ROLES                      aliases onto the scale, never new sizes (UX-067,
 --bn-fs-label                   = --bn-fs-xs (11)   a caps label, a pill. Never a sentence
 ```
 
-**A stylesheet types no number where a token belongs.** `make token-literal-check` refuses any typed number for a weight, a layer, a line height, a corner and a ring, and a size, a spacing, a tracking or a duration that equals a token (D256).
+**A stylesheet types no number where a token belongs.** `make token-literal-check` refuses a typed number for a weight, a layer, a line height, a corner and a ring, and a size, a spacing, a tracking or a duration that equals a token. 0, a line height of 1 and a corner of 50% pass. A size inside the `font` shorthand passes too (D256).
 
 **Three registers, and the third one is two colors rather than one**, because a color that means two things means neither. `--bn-accent` is indigo and means *press this*. `--bn-live` is vermilion and marks live work: a camera that is open, a capture landing, a run going. A recent listing read also draws a still vermilion dot (`app/src/CardHero.tsx`), and the Home deck art uses vermilion as decoration.
 

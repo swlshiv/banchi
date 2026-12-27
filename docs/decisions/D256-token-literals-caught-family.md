@@ -29,16 +29,16 @@ height of 1, and everything inside `@font-face`. `tokens.css` is the definition.
 last declaration with no semicolon, and reads no comment or string as a declaration. It holds no
 rule of this check, so another check can read it.
 
-### A list of offences, never a count
+### A list of offenses, never a count
 
 `scripts/token-literal-check.json` holds one entry for each offending declaration: file, family,
 `<at-rule> <selector> { property: value }`, once for each copy and with no line number (D280).
-An offence the list does not name fails, and so does an entry with no offence.
+An offense the list does not name fails, and so does an entry with no offense.
 
 The list only shrinks (D275). `scripts/only_shrinks.py` compares it with the merge base. What it
 counts is the family with `property: typed value`, over all sheets. So a renamed selector, a
 moved rule or a declaration with one number fewer is no growth. A family born on a branch may
-list its first offences.
+list its first offenses.
 
 `scripts/token-literal-allow.json` excuses a number that only looks like a token's. An entry
 that matches nothing fails.
@@ -47,7 +47,8 @@ that matches nothing fails.
 
 A TSX inline style is counted and printed, never gated. A number built in a template string is
 not seen. A near miss, such as `17px` beside a `16px` size, is not a duplicate, so a size,
-spacing, tracking or duration near its token passes. A keyword such as `bold` passes.
+spacing, tracking or duration near its token passes. A keyword such as `bold` passes. A size
+inside the `font` shorthand is not read, so `font: 600 22px/1` passes its `22px`.
 
 Color, font family, shadow and easing tokens are not read: a hex is the `raw color` row's, and
 the rest are no single value. Page and control dimensions are not read either.

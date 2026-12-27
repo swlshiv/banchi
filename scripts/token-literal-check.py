@@ -21,8 +21,8 @@ everything inside `@font-face`. `tokens.css` is the definition and is not judged
 
 THE LIST (`scripts/token-literal-check.json`) holds one entry for each offending declaration:
 file, family, then `<at-rule> <selector> { property: value }`, once for each copy and with no
-line number. The check fails on an offence the list does not name and on an entry that matches no
-offence. `scripts/only_shrinks.py` compares the list with the merge base, counted by family and
+line number. The check fails on an offense the list does not name and on an entry that matches no
+offense. `scripts/only_shrinks.py` compares the list with the merge base, counted by family and
 `property: typed value` over all sheets, so a renamed selector, a moved rule or a declaration
 with one number fewer is no growth. `scripts/token-literal-check-pin.py --pin` writes the list;
 this file never writes (D18).
@@ -65,7 +65,7 @@ HATCH = "BANCHI_TOKEN_LITERALS"
 
 # Every family, and what to write instead of the number. A LITERAL: the check reads this name
 # from its own source at the merge base, so a family born on a branch may list its first
-# offences and a removed or renamed one allows no growth.
+# offenses and a removed or renamed one allows no growth.
 FAMILIES = {
     "fs": "a --bn-fs-* token",
     "tracking": "a --bn-tracking-* token",
@@ -350,7 +350,7 @@ def _allow_key(entry: AllowEntry) -> Tuple[str, str, str]:
 # ------------------------------------------------------------------------- the scan
 
 
-class Offence(NamedTuple):
+class Offense(NamedTuple):
     path: str
     line: int
     family: str
@@ -359,7 +359,7 @@ class Offence(NamedTuple):
 
 
 class Scan(NamedTuple):
-    offences: List[Offence]
+    offenses: List[Offense]
     family_tokens: FamilyTokens
     stale_allow: List[AllowEntry]
     allowed: Set[Tuple[str, str, str]]
@@ -416,7 +416,7 @@ def scan() -> Scan:
     allow = load_allow_list()
     allowed = {_allow_key(a) for a in allow}
     used: Set[Tuple[str, str, str]] = set()
-    offences: List[Offence] = []
+    offenses: List[Offense] = []
     for decl in declarations:
         path = decl["file"]
         if path == TOKENS_FILE or any(a.lower() == "@font-face" for a in decl["atRules"]):
@@ -429,7 +429,7 @@ def scan() -> Scan:
                 continue
             by_family.setdefault(family, []).append(typed)
         for family, found in by_family.items():
-            offences.append(Offence(path, decl["line"], family, _entry(decl), tuple(found)))
+            offenses.append(Offense(path, decl["line"], family, _entry(decl), tuple(found)))
 
     tsx_count = 0
     ts_files = 0
@@ -440,7 +440,7 @@ def scan() -> Scan:
         cleaned = strip_ts_comments((ROOT / rel).read_text(encoding="utf-8"))
         tsx_count += tsx_measurement(cleaned, family_tokens)
 
-    return Scan(offences, family_tokens, [a for a in allow if _allow_key(a) not in used],
+    return Scan(offenses, family_tokens, [a for a in allow if _allow_key(a) not in used],
                 allowed, len(sheets), tsx_count, ts_files)
 
 
@@ -512,20 +512,20 @@ Key = Tuple[str, str, str]  # (file, family, entry)
 _ENTRY_RE = re.compile(r"^.*\{ ([^\s:{}]+): (.*) \}$", re.DOTALL)
 
 
-def list_document(offences: Sequence[Offence]) -> dict:
+def list_document(offenses: Sequence[Offense]) -> dict:
     by_file: Dict[str, Dict[str, List[str]]] = {}
-    for offence in sorted(offences, key=lambda o: (o.path, o.family, o.entry)):
-        by_file.setdefault(offence.path, {}).setdefault(offence.family, []).append(offence.entry)
-    return {"offences": by_file}
+    for offense in sorted(offenses, key=lambda o: (o.path, o.family, o.entry)):
+        by_file.setdefault(offense.path, {}).setdefault(offense.family, []).append(offense.entry)
+    return {"offenses": by_file}
 
 
 def list_entries(document: object) -> Optional["Counter[Key]"]:
     """The entries of a list document, or None where it is not one."""
-    if not isinstance(document, dict) or not isinstance(document.get("offences"), dict):
+    if not isinstance(document, dict) or not isinstance(document.get("offenses"), dict):
         return None
     return Counter(
         (path, family, entry)
-        for path, families in document["offences"].items()
+        for path, families in document["offenses"].items()
         for family, entries in families.items()
         for entry in entries
     )
@@ -592,7 +592,7 @@ def main(argv: Sequence[str]) -> int:
         return 1
     listed = list_entries(document) or Counter()
 
-    now: "Counter[Key]" = Counter((o.path, o.family, o.entry) for o in held.offences)
+    now: "Counter[Key]" = Counter((o.path, o.family, o.entry) for o in held.offenses)
     unnamed = now - listed
     gone = listed - now
     refused, not_compared = growth_against_base(listed, held)
@@ -606,18 +606,18 @@ def main(argv: Sequence[str]) -> int:
         left = Counter(unnamed)
         # The last copies in source order: an added one stands there more often than not.
         shown = []
-        for offence in reversed(held.offences):
-            key = (offence.path, offence.family, offence.entry)
+        for offense in reversed(held.offenses):
+            key = (offense.path, offense.family, offense.entry)
             if left[key]:
                 left[key] -= 1
-                shown.append(offence)
+                shown.append(offense)
         for o in reversed(shown):
             print(f"  {o.path}:{o.line}  [{o.family}]  {o.entry}\n"
                   f"      typed {', '.join(o.typed)}: write {FAMILIES[o.family]}")
         print()
 
     if gone:
-        print(f"token-literal-check: an entry of {LIST} matches no offence. A fixed offence "
+        print(f"token-literal-check: an entry of {LIST} matches no offense. A fixed offense "
               "leaves the list with it: `python3 scripts/token-literal-check-pin.py --pin`.\n")
         for (path, family, entry), copies in sorted(gone.items()):
             print(f"  {path}  [{family}]  {entry}" + (f"  (x{copies})" if copies > 1 else ""))
@@ -627,7 +627,7 @@ def main(argv: Sequence[str]) -> int:
         print(f"token-literal-check: {LIST} holds more than it did at the merge-base. It only "
               "shrinks: write the token in the stylesheet, then take the entry out.\n")
         for g in refused:
-            holders = sorted({o.path for o in held.offences if o.family == g.rule
+            holders = sorted({o.path for o in held.offenses if o.family == g.rule
                               and any(f"{_ENTRY_RE.match(o.entry).group(1)}: {t}" == g.identity
                                       for t in o.typed)})
             print(f"  [{g.rule}]  {g.identity}  (+{g.extra})  in {', '.join(holders)}")
@@ -645,8 +645,8 @@ def main(argv: Sequence[str]) -> int:
         return 1
 
     print(
-        f"token-literal-check: {held.sheets} stylesheet(s), {len(held.offences)} listed "
-        f"offence(s), 0 unnamed. TSX inline-style literals measured (never gated): "
+        f"token-literal-check: {held.sheets} stylesheet(s), {len(held.offenses)} listed "
+        f"offense(s), 0 unnamed. TSX inline-style literals measured (never gated): "
         f"{held.tsx_count} over {held.ts_files} TS/TSX file(s)."
     )
     return 0
