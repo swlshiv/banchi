@@ -3330,6 +3330,9 @@ def _summary(directory: Path, names: Optional[Dict[int, str]] = None) -> dict:
         "photographed": (
             len(manifest["submitted"]) if isinstance(manifest.get("submitted"), list) else None
         ),
+        # The cards `photographed` leaves out because their answers were saved before the run: a run that is
+        # not matched yet holds both.
+        "already_answered": _already_answered(directory, manifest),
         # THE RUN PICKER'S COUNT: what picking this run selects. `counts.cards_in` leaves out a card that
         # failed before the join, and `photographed` a card answered from the store.
         "answered": None if answers is None else answers[0],
@@ -3425,7 +3428,6 @@ def do_pipeline_run(name: str) -> dict:
     body["console"] = _console_tail(directory)
     body["files"] = _artifacts(directory)
     body["manifest"] = _manifest(directory)
-    body["already_answered"] = _already_answered(directory, body["manifest"])
     # PRICING'S COUNT OF THIS RUN'S CARDS THAT REVIEW HOLDS NOW (`do_pipeline_worklist`), so the two screens say
     # one number. Absent where the store cannot be read: the page draws the last join's.
     if body["joined"] and names:

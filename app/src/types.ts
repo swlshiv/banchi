@@ -3072,6 +3072,9 @@ export type RunSummary = {
   /** Cards identify submitted for this run, known before any join; null on a run written before it
    *  recorded them. */
   photographed?: number | null
+  /** Cards of this run it did not send, because their answers were saved before it. Null where the run
+   *  cannot say. */
+  already_answered?: number | null
   /** How many boxes the run's cards stand in now, sent for a run with no scope box where that is more
    *  than one. */
   boxes?: number
@@ -3169,9 +3172,6 @@ export type RunDetail = RunSummary & {
   manifest: Record<string, unknown>
   /** With `nothing_written`: a capture sitting is open and a card of this run stands outside it. */
   outside_sitting?: boolean
-  /** Cards of this run it did not send, because their answers were saved before it. Null where the run
-   *  cannot say. */
-  already_answered?: number | null
 }
 
 /** What a run WOULD cost. Free, and creates no run directory at all — `identify --dry-run`
