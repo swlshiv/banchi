@@ -56,7 +56,7 @@ for (const route of ROUTE_TABLE) {
  * whose ground is asked for (`data-probe`) and the words measured on it (`data-word`). A canvas composites the
  * backgrounds, the opacity of each element and the word's own color, so the number is the pixel that is drawn. */
 type Rgb = readonly number[]
-type Drawn = { ground: Rgb; words: { name: string; ink: Rgb; ground: Rgb }[] }
+type Drawn = { ground: Rgb; words: { name: string; ink: Rgb; ground: Rgb; weight: number }[] }
 
 /* Two grounds no token holds: an opaque ground reads the same on both. */
 const SENTINELS = ['rgb(255, 0, 255)', 'rgb(0, 255, 0)'] as const
@@ -111,10 +111,12 @@ async function drawn(page: Page, under: string): Promise<Drawn> {
     const probe = box.querySelector('[data-probe]')!
     return {
       ground: under(probe).ground,
-      words: Array.from(box.querySelectorAll<HTMLElement>('[data-word]')).map((el) => {
+      words: Array.from(box.querySelectorAll<HTMLElement | SVGElement>('[data-word]')).map((el) => {
         const { alpha, ground } = under(el)
-        fill(getComputedStyle(el).color, alpha)
-        return { name: el.dataset.word ?? '', ink: pixel(), ground }
+        const style = getComputedStyle(el)
+        /* a drawn line has no `color` of its own: its ink is its stroke */
+        fill(el instanceof SVGElement ? style.stroke : style.color, alpha)
+        return { name: el.dataset.word ?? '', ink: pixel(), ground, weight: Number(style.fontWeight) }
       }),
     }
   }, under)
@@ -311,8 +313,9 @@ test('a tag and a notice stand on an opaque tint of their tone in every theme, a
   expect.soft(faint, 'words too faint on a tag or a notice').toEqual([])
 })
 
-/* The text colors of each look. `word-*` is a state word that stands alone; `danger` and `live` are the fills and
- * marks, which keep their reds, and money keeps its color. */
+/* The text colors of each look. `word-*` is a state word that stands alone: the plain tone where that reads on
+ * every ground of the look, else the ink a tag of that tone has. `danger` and `live` are the fills and marks,
+ * which keep their reds, and money keeps its color. */
 const COLORS: Record<string, Record<string, string>> = {
   light: { 'word-ok': '#11733a', 'word-warn': '#a14b09', 'word-danger': '#b91c1c', 'word-live': '#a53f12', 'ink-3': '#666c76', danger: '#b91c1c', live: '#d63d2b', money: '#0f1217' },
   dark: { 'word-ok': '#3ddc84', 'word-warn': '#f5a524', 'word-danger': '#ff5c5c', 'word-live': '#ff6a58', 'ink-3': '#88909d', danger: '#ff5c5c', live: '#ff6a58', money: '#eef0f4' },
@@ -388,7 +391,9 @@ const strips = (stale: boolean) =>
   `<div data-probe>${['up', 'down', 'flat']
     .map(
       (direction) =>
-        `<span class="pricetrend"${stale ? ' data-stale="true"' : ''}><span class="pricetrend-mini" data-direction="${direction}">${word(`the ${direction} figure`, 'class="pricetrend-figure"')}</span></span>`,
+        `<span class="pricetrend"${stale ? ' data-stale="true"' : ''}><span class="pricetrend-mini" data-direction="${direction}">` +
+        `<svg class="pricetrend-spark" viewBox="0 0 56 18"><polyline data-word="the ${direction} line" points="0,14 56,4" pathLength="1" /></svg>` +
+        `${word(`the ${direction} figure`, 'class="pricetrend-figure"')}</span></span>`,
     )
     .join('')}</div>`
 
@@ -420,11 +425,22 @@ test('a finished Pricing row and an old trend strip are quieter, and their words
 
     for (const ground of ['var(--bn-surface)', 'var(--bn-row-stripe)', 'var(--bn-hover)']) {
       const old = await shoot(`<div style="background:${ground}">${strips(true)}</div>`)
-      expect(old.words, 'control: the three strips drew their figures').toHaveLength(3)
-      faint.push(...faintWords(`${id} on ${ground}, an old strip`, old))
+      expect(old.words, 'control: the three strips drew their lines and figures').toHaveLength(6)
       const fresh = await shoot(`<div style="background:${ground}">${strips(false)}</div>`)
-      for (const at of [0, 1]) {
-        if (hex(old.words[at]!.ink) === hex(fresh.words[at]!.ink)) loud.push(`${id} on ${ground}: ${old.words[at]!.name} of an old strip is not muted`)
+      const freshOf = (name: string) => fresh.words.find((w) => w.name === name)!
+      faint.push(...faintWords(`${id} on ${ground}, an old strip`, { ...old, words: old.words.filter((w) => w.name.endsWith('figure')) }))
+      for (const w of old.words) {
+        const at = `${id} on ${ground}: ${w.name} of an old strip`
+        const now = freshOf(w.name)
+        if (w.name.endsWith('line')) {
+          if (hex(w.ink) === hex(now.ink)) loud.push(`${at} is not muted`)
+          /* a line is a mark: 3 to 1 */
+          if (ratio(w.ink, w.ground) < 3) faint.push(`${at}: ${ratio(w.ink, w.ground).toFixed(2)} to 1, under 3`)
+          continue
+        }
+        /* a flat figure already wears the quiet ink, so only its weight can say that it is old */
+        if (w.weight >= now.weight) loud.push(`${at} is as heavy as a fresh one`)
+        if (w.name !== 'the flat figure' && hex(w.ink) === hex(now.ink)) loud.push(`${at} is not muted`)
       }
     }
   }
