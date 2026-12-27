@@ -38,12 +38,14 @@ this layout is recorded only in a comment in `BoxShelf.css`. No decision entry h
 - **The box head** shows its name and its cards on hand. No box number shows.
 - **One block per section.** Its width follows its count against the fullest section on the shelf,
   from 7rem to 16rem. A row that is short of room shrinks its blocks. A block is never narrower than
-  4.5rem, its card count, or its two presses in Layout. It carries the section name (or "Section 2")
-  and its count. A name that does not fit is cut, and shows whole on hover. Cards are drawn as a CSS
-  pattern. They are never one element per card.
+  4.5rem, its card count, its section number, or its two presses in Layout. It carries the section
+  name (or "Section 2") and its count. A name the operator typed that does not fit is cut, and shows
+  whole on hover. A section number is never cut. Cards are drawn as a CSS pattern. They are never one
+  element per card.
 - **A row that cannot hold every section** draws equal slots of 5.5rem or more. At each end that has
   more sections, one slot counts them and their cards ("+3 Sections, 214 Cards"). Pressing it draws
-  the next sections that way. A box keeps its page until the map is left.
+  the next sections that way. A box keeps its page until the map is left. Where the pressed slot is
+  gone, the keyboard's focus moves to the other one.
 - **Departed cards leave no holes** (D58, a card's number counts the cards).
 - **An empty section** (a divider with no card) is a thin dashed block, because the plastic is still in
   the box.
@@ -59,6 +61,7 @@ writes nothing. The map redraws as the draft would leave it. "Cancel" throws the
 "Confirm" stays disabled until one move is queued. "Cancel", "Confirm" and the line that counts the
 queued changes stand in one bar, which stays at the top of the window while the boxes scroll. Beside
 the notice that the map may be out of date, that line holds the count alone, so the bar stays one row.
+A refused or unanswered press says so under the bar, not in it, so the notice scrolls with the boxes.
 
 A new box that the draft makes does not exist until Confirm, so its sections carry no grip and no
 arrow. Its head says "Confirm before you move these again."
@@ -84,7 +87,9 @@ There are two ways to queue the same move:
   path needs no drag, which is the path for touch and for the keyboard.
 
 "Some Cards" moves one card or a range of cards in one section, with a gap in front of every card of the
-destination and one at each section's end. A range moves no divider. A range can only be picked up
+destination and one at each section's end. Each card's name stands beside its gap, in a column of 11rem
+or more. A row with no room for every column counts sections (5.2), and its "Back", "Front" and counts
+stand at its top. A range moves no divider. A range can only be picked up
 from, or aimed at, a box the draft has not touched yet, because the real card list it reads would
 disagree with an earlier queued move. It cannot go to "New Box".
 

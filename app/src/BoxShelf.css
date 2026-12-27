@@ -165,7 +165,16 @@
 .shelf-row[data-crowded] > .shelf-box-body { flex: 1 1 0; }
 .shelf-row[data-crowded] > .shelf-box-body > .shelf-slot:not(.shelf-tail) { flex: 1 1 0; min-width: 0; max-width: none; }
 .shelf-row[data-crowded] .shelf-block { min-width: 0; }
-.shelf-row[data-crowded] .shelf-card-gaps { overflow-wrap: anywhere; }
+
+/* A MOVE OF CARDS draws each card's name beside its own gap, in a column wide enough to read it, so no name is read
+   against the gap below. A row with no room for every such column counts sections instead. */
+.shelf-card-gaps { display: flex; flex-direction: column; gap: var(--bn-1); min-width: 11rem; }
+.shelf-card-row { display: flex; align-items: center; gap: var(--bn-2); }
+.shelf-card-line { min-width: 0; overflow-wrap: anywhere; }
+.shelf-row[data-crowded] .shelf-card-gaps { min-width: 0; }
+/* That row is as high as its cards, so Back, Front and the word for the rest stand at its top, in sight. */
+.shelf-row:has(.shelf-card-gaps) { align-items: flex-start; }
+.shelf-row:has(.shelf-card-gaps) .shelf-more > .bn-btn { flex: 0 0 auto; min-height: var(--bn-8); }
 
 /* The slot that counts the sections out of sight, as high as they are. */
 .shelf-more > .bn-btn {
@@ -259,13 +268,15 @@
   overflow-wrap: anywhere;
 }
 
-/* In a block the name stays on one line and is cut where it does not fit, so it never sets the block's width. */
+/* In a block the name stays on one line. */
 .shelf-block .shelf-block-name {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.shelf-block:not([data-empty]) .shelf-block-name { contain: inline-size; }
+/* A name the person typed is cut where it does not fit, so it never sets the block's width. A section number does set
+   it: cut, it would not say which section it is, so a row with no room for it counts the section instead. */
+.shelf-block:not([data-empty]) .shelf-block-name[data-typed] { contain: inline-size; }
 
 .shelf-block-count {
   font-size: var(--bn-fs-sm);
@@ -393,11 +404,18 @@
 .shelf-drop-mark[data-edge='end'] { inset-inline-end: 0; }
 
 /* A refusal under a receipt's presses opens over the page (the kit's "what the server said" does the
-   same), so it takes no row, moves nothing (D313) and covers none of the work list. In the toolbar it
-   stands beside the presses, or under them where they leave it no room, and the map makes room for it:
-   lying over the page, it covered the first box. */
+   same), so it takes no row, moves nothing (D313) and covers none of the work list. At the toolbar it
+   stands under the presses, and the map makes room for it: lying over the page, it covered the first
+   box. */
 .shelf-receipt-actions { position: relative; }
 .shelf-mode-bar .shelf-answer { position: static; flex-basis: 100%; max-inline-size: 36rem; }
+/* A refused press's notice stands under the bar and scrolls with the boxes. Brought into view, it lands below the bar. */
+.shelf-mode-bar + .shelf-answer {
+  position: static;
+  max-inline-size: 36rem;
+  margin-bottom: var(--bn-3);
+  scroll-margin-block-start: calc(var(--bn-topbar-h) + var(--bn-9) + var(--bn-2));
+}
 /* THE NOTICE OF A FAILED RE-READ ALONE is one line beside the presses, as high as the bar: the sentence, "What the
    server said" and Try Again share a row at every width but a phone's. What to do about a full disk or a damaged
    store comes with it, and may wrap. */

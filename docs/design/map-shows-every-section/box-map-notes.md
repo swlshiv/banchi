@@ -63,8 +63,8 @@ No item needs an owner grant: the lane brief names each change and `docs/specs/b
    (measured under the frame). Gain: the change can be ended from any box. Loss: 48px of the window. Pick: this.
    Departs from: `app/src/BoxShelf.tsx` `BoxShelf`, which passes that line to `Page` as `verdict`, above the bar.
    Set `background-color` and `background-image` apart: the shorthand is dropped with the three gradients of two themes,
-   and the bar turns clear. A refused Confirm still opens on its own row inside the bar, as today, so the bar is higher
-   than 52px only while a refusal stands. The one-line notice of a failed re-read shares the first row. Neither is drawn.
+   and the bar turns clear. A refused Confirm opens on its own row under the bar, not inside it, so it scrolls with the
+   boxes. The one-line notice of a failed re-read shares the bar's row. Neither is drawn.
    The edge scroll of a drag works over the bar, and a drop on the bar queues nothing.
    Owner grant: no.
 8. **The view switch is not visible in this mode, and keeps its box.** `app/src/BoxShelf.tsx` `ShelfSwitch` stays in the

@@ -141,8 +141,8 @@ function blockStyle(count: number, fullest: number): CSSProperties {
 const SLOT_REM = 5.5
 
 /** How many equal slots a row that cannot hold every section at its narrowest has room for, or 0 where it holds them
- *  all. Read while every section is drawn, so an overflow means each one is already as narrow as its card count and
- *  its presses let it be. Three is the fewest a middle page needs: one section between two words. */
+ *  all. Read while every section is drawn, so an overflow means each one is already as narrow as its number, its card
+ *  count and its presses let it be. Three is the fewest a middle page needs: one section between two words. */
 function slotsFor(list: HTMLElement): number {
   if (list.scrollWidth <= list.clientWidth + 1) return 0
   const gap = parseFloat(getComputedStyle(list).columnGap) || 0
@@ -822,21 +822,21 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
             Layout
           </Button>
         )}
-        {failure === null && (mapUnread === null || unreadInReceipt) ? null : (
-          <Answer oneLine={failure === null}>
-            {/* A refused Confirm leaves the layout open, so a failure outside it is the press that opens it. It takes
-                a row above the first box, so it closes. */}
-            {failure === null ? null : (
-              <Answered
-                failure={failure}
-                title={failure.unsaved ? unsavedLayoutTitle(failure) : failure.unconfirmed ? unconfirmedLayoutTitle(failure, readFailure === null) : failureTitle(failure, editing ? 'confirm' : 'layout', readFailure === null)}
-                action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
-              />
-            )}
-            {unreadInReceipt ? null : mapUnread}
-          </Answer>
-        )}
+        {failure !== null || mapUnread === null || unreadInReceipt ? null : <Answer oneLine>{mapUnread}</Answer>}
       </div>
+      {/* A refused or unanswered press answers under the bar, not in it: the bar stays at the top of the window, and a
+          notice of several lines in it would cover the boxes. A refused Confirm leaves the layout open, so a failure
+          outside it is the press that opens it. It takes a row above the first box, so it closes. */}
+      {failure === null ? null : (
+        <Answer>
+          <Answered
+            failure={failure}
+            title={failure.unsaved ? unsavedLayoutTitle(failure) : failure.unconfirmed ? unconfirmedLayoutTitle(failure, readFailure === null) : failureTitle(failure, editing ? 'confirm' : 'layout', readFailure === null)}
+            action={<IconButton size="sm" icon="x" label="Close" onClick={() => setFailure(null)} />}
+          />
+          {unreadInReceipt ? null : mapUnread}
+        </Answer>
+      )}
 
       {/* A move's two boxes stand source first, whichever was used last, so the words are hidden there. They keep
           their line, so nothing under them shifts. */}
@@ -1280,8 +1280,8 @@ function BoxRow({
       onPointerCancel={editing && inRange(d.section) && dragHandlers ? dragHandlers.onDragEnd : undefined}
     >
       <span className="shelf-block-text">
-        {/* A narrow row cuts the name short, so the whole name shows on hover. */}
-        <span className="shelf-block-name" title={sectionName(d)}>{sectionName(d)}</span>
+        {/* A narrow row cuts a name the person typed, so the whole name shows on hover. */}
+        <span className="shelf-block-name" title={sectionName(d)} data-typed={d.name === null ? undefined : ''}>{sectionName(d)}</span>
         <span className="shelf-block-count">{cards(d.count)}</span>
       </span>
       {editing && onLift && !gaps && d.count > 0 ? (
@@ -1436,6 +1436,19 @@ function BoxSections({
   const before = sections.slice(0, start)
   const after = sections.slice(end)
 
+  /* A press on a word that the next page does not draw would leave the keyboard on nothing, so it moves to the word
+     that is drawn. */
+  const turned = useRef(false)
+  const turn = (to: number) => {
+    turned.current = row.current?.contains(document.activeElement) ?? false
+    onPage(to)
+  }
+  useLayoutEffect(() => {
+    if (!turned.current) return
+    turned.current = false
+    if (document.activeElement === document.body) row.current?.querySelector<HTMLElement>('[data-shelf-word] button')?.focus({ preventScroll: true })
+  }, [at])
+
   return (
     <div className="shelf-row" data-crowded={slots > 0 ? 'true' : undefined} ref={row}>
       <span className="shelf-end" aria-hidden="true">Back</span>
@@ -1443,14 +1456,14 @@ function BoxSections({
         {sections.length === 0 && mark !== undefined ? <span className="shelf-drop-mark" data-edge="start" aria-hidden="true" /> : null}
         {before.length === 0 ? null : (
           /* A drop here lands before the first section shown. */
-          <MoreSections key="back" sections={before} toward="back" before={sections[start]?.section} onPress={() => onPage(at - 1)} />
+          <MoreSections key="back" sections={before} toward="back" before={sections[start]?.section} onPress={() => turn(at - 1)} />
         )}
         {sections.slice(start, end).map((d, i) => slot(d, start + i))}
         {after.length === 0 ? (
           tail
         ) : (
           /* A drop here lands before the first section it stands for. */
-          <MoreSections key="front" sections={after} toward="front" before={after[0]?.section} mark={mark} onPress={() => onPage(at + 1)} />
+          <MoreSections key="front" sections={after} toward="front" before={after[0]?.section} mark={mark} onPress={() => turn(at + 1)} />
         )}
       </ol>
       <span className="shelf-end" aria-hidden="true">Front</span>
@@ -1491,7 +1504,7 @@ function MoreSections({
 }
 
 /** A REFUSAL ANSWERS THE PRESS WHERE IT WAS MADE (D313). Under a receipt's presses it lies over the
- *  page and moves nothing; in the toolbar it stands beside the presses, so it covers no box. It
+ *  page and moves nothing; under the toolbar it takes its own row, so it covers no box. It
  *  scrolls itself into view so it cannot land off screen. `onRoom` hears its height, for a caller
  *  that keeps room under it inside the page. `oneLine`: the notice of a failed re-read alone, which
  *  the toolbar holds the height of, so it moves nothing there. */
