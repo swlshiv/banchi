@@ -2795,7 +2795,7 @@ def do_pipeline_identify(payload: dict) -> Tuple[HTTPStatus, dict]:
             # since its release is refused, and a starting read holds no claim to unlock.
             collected = [run for run in conflict["runs"] if _claim_collect(run)["collecting"]]
             way = ""
-            if len(conflict["receipts"]) > len(collected):
+            if len(conflict["receipts"]) <= len(collected):
                 way = ", or unlock its cards on this screen if its holder is gone"
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
