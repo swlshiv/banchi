@@ -668,7 +668,7 @@ export function Toaster() {
           className="bn-toasts"
           aria-live="polite"
           onMouseDown={(event) => {
-            if ((event.target as Element).closest('button, a[href], [data-guard]') !== null) event.preventDefault()
+            if ((event.target as Element).closest('button, a[href]') !== null) event.preventDefault()
           }}
         >
           {list.map((t) => (
