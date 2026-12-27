@@ -4650,7 +4650,7 @@ export function Pricing() {
      typed, a kept untick, or a saved price, which starts its box unticked (`tickedOf`). */
   const moreAfterReload = afterReload.filter((now) => {
     const stored = answers[now.sku] ?? unpriced[now.sku]
-    if (isWithheld(stored) || listedTyped[now.sku] !== undefined || source.locked(now.sku) !== null) return false
+    if (stored !== null) return true
     if (carries.prices.some((change) => change.sku === now.sku)) return false
     return now.ticked ?? !hidesUnder(now, stored)
   }).length
