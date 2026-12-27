@@ -2141,7 +2141,7 @@ img.bn-crop[data-cropped='true'] {
   text-transform: uppercase;
   color: var(--bn-ink-2);
 }
-.bn-set-picker-card { display: flex; padding: var(--bn-1-5) var(--bn-3) var(--bn-1-5) var(--bn-6); font-variant-numeric: tabular-nums; }
+.bn-set-picker-card { display: flex; padding: var(--bn-1-5) var(--bn-3) var(--bn-1-5) var(--bn-6); font-variant-numeric: tabular-nums; transition: background-color var(--bn-t-fast) var(--bn-ease); }
 .bn-set-picker-card:hover { background: var(--bn-hover); }
 
 /* the phone: thumb sizes */
