@@ -1178,7 +1178,6 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
     setReviewBelow('low')
     setScopeGame(null)
     setScopeChoice('rule')
-    setScopeTicked([])
     setScopeFailed(null)
     setTrouble(null)
     setRunDown(null)
