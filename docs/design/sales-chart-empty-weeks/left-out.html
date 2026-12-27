@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=640">
+<title>A week with no sales is left out</title>
+<style>
+* { box-sizing: border-box }
+:root {
+  color-scheme: light;
+  --bn-surface: #ffffff; --bn-bg: #f4f5f8; --bn-surface-2: #eceef2; --bn-hover: rgba(15, 18, 23, 0.03);
+  --bn-ink: #0f1217; --bn-ink-2: #3b414b; --bn-ink-3: #666c76; --bn-ink-4: #7f8791;
+  --bn-line-strong: rgba(15, 18, 23, 0.16); --bn-accent: #3d5af1;
+  --bn-font-ui: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --bn-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --bn-fs-xs: 11px; --bn-1: 4px; --bn-2: 8px; --bn-r-sm: 6px; --bn-r-full: 999px;
+}
+body { margin: 0; width: 640px; background: var(--bn-surface); color: var(--bn-ink); font: 14px/1.5 var(--bn-font-ui); -webkit-font-smoothing: antialiased }
+/* The frame of the picture: not part of the app. */
+[data-sample] { margin: 0; padding: 6px 16px; background: var(--bn-surface-2); font-size: 12px; line-height: 16px }
+section { padding: 16px 16px 12px }
+h2 { margin: 0; font-size: 13px; line-height: 20px; font-weight: 600 }
+.tag { position: relative; display: block; width: max-content; margin: 8px auto 42px; padding: 3px 8px; border: 1px dashed var(--bn-ink-4); border-radius: 6px; font-size: 12px; line-height: 16px; color: var(--bn-ink-2) }
+#months .revenue-months { margin-top: 12px }
+.pointer { position: absolute; left: 50%; bottom: 72px; margin-left: 2px }
+/* The chart as it is today: app/src/Revenue.css. */
+.revenue-months { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(76px, 1fr); gap: var(--bn-2); align-items: end; height: 160px }
+.revenue-month-col { position: relative; display: grid; grid-template-rows: 1fr auto; height: 100%; min-height: 0; gap: var(--bn-1); text-align: center; border-radius: var(--bn-r-sm) }
+.revenue-month-col.hovered { background: var(--bn-hover) }
+.revenue-month-barwrap { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: var(--bn-1); min-height: 0 }
+.revenue-month-bar { width: 100%; max-width: 40px; border-radius: var(--bn-r-sm) var(--bn-r-sm) 0 0; background: var(--bn-accent) }
+.revenue-month-bar[data-zero] { height: 2px; background: var(--bn-line-strong); border-radius: var(--bn-r-full) }
+.revenue-month-v { font: 600 var(--bn-fs-xs)/1 var(--bn-font-mono); white-space: nowrap }
+.revenue-month-label { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap }
+/* The app's own tip: .bn-icon-tip in app/src/kit.css. */
+.bn-icon-tip { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); padding: var(--bn-1) var(--bn-2); border-radius: var(--bn-r-sm); background: var(--bn-ink); color: var(--bn-bg); font-size: var(--bn-fs-xs); font-weight: 500; white-space: nowrap }
+</style>
+</head>
+<body>
+<p data-sample>Sample: every figure here is made up</p>
+<section id="weeks">
+<h2>Weeks, October 19 to November 22. No sale November 2 to 8.</h2>
+<p class="tag">Today: November 2 to 8 is missing between these two bars</p>
+<div class="revenue-months">
+  <div class="revenue-month-col"><span class="revenue-month-barwrap"><span class="revenue-month-v">$214.50</span><span class="revenue-month-bar" style="height: max(6px, calc((100% - 24px) * 0.6258))"></span></span><span class="revenue-month-label">Oct 19–25</span></div>
+  <div class="revenue-month-col"><span class="revenue-month-barwrap"><span class="revenue-month-v">$342.75</span><span class="revenue-month-bar" style="height: max(6px, calc((100% - 24px) * 1.0000))"></span></span><span class="revenue-month-label">Oct 26–Nov 1</span></div>
+  <div class="revenue-month-col"><span class="revenue-month-barwrap"><span class="revenue-month-v">$168.20</span><span class="revenue-month-bar" style="height: max(6px, calc((100% - 24px) * 0.4907))"></span></span><span class="revenue-month-label">Nov 9–15</span></div>
+  <div class="revenue-month-col"><span class="revenue-month-barwrap"><span class="revenue-month-v">$287.40</span><span class="revenue-month-bar" style="height: max(6px, calc((100% - 24px) * 0.8385))"></span></span><span class="revenue-month-label">Nov 16–22</span></div>
+</div>
+</section>
+<section id="months">
+<h2>Months, June to December. No sale in September.</h2>
+<div class="revenue-months">
+  <div class="revenue-month-col"><span class="revenue-month-barwrap"><span class="revenue-month-v">$612.30</span><span class="revenue-month-bar" style="height: max(6px, calc((100% - 24px) * 0.5534))"></span></span><span class="revenue-month-label">Jun 2026</span></div>
+  <div class="revenue-month-col"><span class="revenue-month-barwrap"><span class="revenue-month-v">$845.10</span><span class="revenue-month-bar" style="height: max(6px, calc((100% - 24px) * 0.7638))"></span></span><span class="revenue-month-label">Jul 2026</span></div>
+  <div class="revenue-month-col"><span class="revenue-month-barwrap"><span class="revenue-month-v">$538.65</span><span class="revenue-month-bar" style="height: max(6px, calc((100% - 24px) * 0.4868))"></span></span><span class="revenue-month-label">Aug 2026</span></div>
+  <div class="revenue-month-col"><span class="revenue-month-barwrap"><span class="revenue-month-v">$934.80</span><span class="revenue-month-bar" style="height: max(6px, calc((100% - 24px) * 0.8449))"></span></span><span class="revenue-month-label">Oct 2026</span></div>
+  <div class="revenue-month-col"><span class="revenue-month-barwrap"><span class="revenue-month-v">$724.90</span><span class="revenue-month-bar" style="height: max(6px, calc((100% - 24px) * 0.6552))"></span></span><span class="revenue-month-label">Nov 2026</span></div>
+  <div class="revenue-month-col"><span class="revenue-month-barwrap"><span class="revenue-month-v">$1,106.45</span><span class="revenue-month-bar" style="height: max(6px, calc((100% - 24px) * 1.0000))"></span></span><span class="revenue-month-label">Dec 2026</span></div>
+</div>
+</section>
+</body>
+</html>
