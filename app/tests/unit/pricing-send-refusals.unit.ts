@@ -17,11 +17,12 @@ import { lifted } from './lifted'
  * reaches outside itself are lifted by the same parser from the file that declares them, so a case
  * runs the product's own code and words: the save and lost-file codes and sentences come from server.ts.
  * `emptySendTitle` is the one name stubbed: no case here passes `data`, so the stub is never
- * called. Any other outside name throws a ReferenceError when a case calls the function. */
-function functionNamed(source: string, name: string, outside: string[] = []): (code: string, data?: unknown) => string {
+ * called. `noCopyTitle` is lifted for the cases that pass a press, which holds a copy, so it answers null. Any other outside name throws a ReferenceError when a case calls the function. */
+type Title = (code: string, data?: unknown, noAnswer?: boolean, press?: { copies: number; prices: number; takeOff: number; download: boolean }) => string
+function functionNamed(source: string, name: string, outside: string[] = []): Title {
   const js = lifted(source, name, 'function')
   const emptySendTitle = (): never => { throw new Error('emptySendTitle is outside this check') }
-  return runInNewContext(`${outside.join('\n')}\n${js}\n${name}`, { emptySendTitle }) as (code: string, data?: unknown) => string
+  return runInNewContext(`${outside.join('\n')}\n${js}\n${name}`, { emptySendTitle }) as Title
 }
 
 const SERVER = readFileSync(new URL('../../src/server.ts', import.meta.url), 'utf8')
@@ -30,10 +31,11 @@ const SAVE_SENTENCE_JS = [lifted(SERVER, 'unconfirmedLine', 'function'), lifted(
 const SAVE_CODE = runInNewContext(`${SAVE_CODE_JS}\nUNCONFIRMED_SAVE_CODE`) as string
 const LOST_JS = [lifted(SERVER, 'PRICES_LOST_CODE', 'const'), lifted(SERVER, 'PRICES_LOST_LINE', 'const')]
 
+const SEND_CARD = readFileSync(new URL('../../src/SendCard.tsx', import.meta.url), 'utf8')
 const refusalTitle = functionNamed(
-  readFileSync(new URL('../../src/SendCard.tsx', import.meta.url), 'utf8'),
+  SEND_CARD,
   'refusalTitle',
-  [SAVE_CODE_JS, ...SAVE_SENTENCE_JS, ...LOST_JS],
+  [SAVE_CODE_JS, ...SAVE_SENTENCE_JS, ...LOST_JS, lifted(SEND_CARD, 'noCopyTitle', 'function')],
 )
 
 const TCG_LINE = 'TCGplayer did not take the send'
@@ -118,6 +120,17 @@ test('every refusal the press raises before TCGplayer has its own sentence, and 
     expect.soft(title, `${code} reads as the TCGplayer line`).not.toContain(TCG_LINE)
     expect.soft(title, `${code} falls through to the default`).not.toBe(fallback)
     if (!SAYS_ANOTHER_THING.has(code)) expect.soft(title, `${code} does not say nothing was sent`).toMatch(/nothing was (priced or )?sent/i)
+  }
+})
+
+test('a batch with no prices file says to match it again, then to send or to write the file', () => {
+  const press = { copies: 1, prices: 0, takeOff: 0 }
+  for (const code of ['pricing_not_written', 'pricing_unreadable']) {
+    for (const [download, done, next] of [[false, 'sent', 'send'], [true, 'written', 'write the file']] as const) {
+      expect.soft(refusalTitle(code, undefined, false, { ...press, download }), `${code}, ${next}`).toBe(
+        `A batch on this list has no prices file that can be read, so nothing was ${done}. Match that batch again, then ${next}.`,
+      )
+    }
   }
 })
 
