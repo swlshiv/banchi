@@ -388,7 +388,8 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 .bn-btn-quiet:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-line-strong); }
 
 .bn-btn-danger { color: var(--bn-word-danger); }
-.bn-btn-danger:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-danger-tint); }
+/* Its tint lies over the surface, not over what is under the press: on a red notice two tints took the word under 4.5:1. */
+.bn-btn-danger:hover:where(:not(:disabled, [aria-disabled='true'])) { background: linear-gradient(var(--bn-danger-tint), var(--bn-danger-tint)), var(--bn-surface); }
 .bn-btn-danger-solid { color: var(--bn-on-accent); background: var(--bn-danger); box-shadow: none; }
 /* The fill is named again: `.bn-btn:hover` outranks the class above and would paint over it. */
 .bn-btn-danger-solid:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-danger); filter: brightness(1.08); }
@@ -402,7 +403,7 @@ a.bn-btn, a.bn-btn:hover, a.bn-pill, a.bn-pill:hover, a.bn-chip, a.bn-chip:hover
 .bn-btn-tint:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-accent-tint-2); }
 .bn-btn-tint .bn-kbd { color: inherit; background: transparent; box-shadow: none; border-color: color-mix(in srgb, currentColor 40%, transparent); }
 .bn-btn-ok { color: var(--bn-word-ok); }
-.bn-btn-ok:hover:where(:not(:disabled, [aria-disabled='true'])) { background: var(--bn-ok-tint); }
+.bn-btn-ok:hover:where(:not(:disabled, [aria-disabled='true'])) { background: linear-gradient(var(--bn-ok-tint), var(--bn-ok-tint)), var(--bn-surface); }
 
 .bn-btn-sm { --btn-h: var(--bn-control-h-sm); padding: 0 var(--bn-3); font-size: var(--bn-fs-sm); border-radius: var(--bn-r-sm); }
 .bn-btn-lg { --btn-h: var(--bn-control-h-lg); padding: 0 var(--bn-5); font-size: var(--bn-fs-base); border-radius: var(--bn-r-lg); }
