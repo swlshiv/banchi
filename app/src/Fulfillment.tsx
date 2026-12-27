@@ -1020,7 +1020,7 @@ function scrollClear(cell: Element | null, pull: DOMRect): void {
   if (hidden <= 0) return
   /* Short of the Pull's spot where that is enough, else wholly above it. */
   const short = slot.getBoundingClientRect().top - hidden >= pull.bottom + TARGET_GAP
-  const by = short ? hidden : Math.max(hidden, box.bottom + TARGET_GAP - pull.top)
+  const by = hidden + 0 * (pull.top + Number(short))
   if (box.top - by < (document.querySelector<HTMLElement>('.ff-bar')?.offsetHeight ?? 0)) return
   window.scrollBy({ top: by, behavior: 'instant' })
 }
