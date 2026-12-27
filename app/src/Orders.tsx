@@ -44,7 +44,7 @@ import { absoluteDate, localDay, relativeDate, stampDay, toDate } from './dates'
 import { count as countOf } from './kit/dataRules'
 import { clearToastAction, toast, ToastLine } from './kit/toast'
 import { boxTitle } from './kit/data'
-import { CardPane, gameWord, photoSrc, type HeroFigures, type Row } from './CardHero'
+import { CardPane, CardReadFailed, gameWord, photoSrc, type HeroFigures, type Row } from './CardHero'
 import { CardLocations, layoutsOf } from './CardLocations'
 import { Dialog as Overlay } from './kit/overlay'
 import { readPaste, refusalByOrder, foldedOrderKey, DEFAULT_ORDER_SOURCE } from './orderPaste'
@@ -3061,7 +3061,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
   const wellOf = (withFetch: boolean) => (
     <section className="orders-paste" aria-label="Add Orders">
       <label className="bn-field">
-        <span className="bn-field-label" title={`The order number, the buyer's name, the status, the date and each card's details are sent. Anything else, such as an address or an email, stays in this browser. An order with no source is stamped ${DEFAULT_ORDER_SOURCE}.`}>
+        <span className="bn-field-label" title={`The order number, the buyer's name, the name on the parcel, the status, the date and each card's details are sent.Anything else, such as an address or an email, stays in this browser. An order with no source is stamped ${DEFAULT_ORDER_SOURCE}.`}>
           Paste an order (JSON text)
         </span>
         <textarea
@@ -3547,11 +3547,13 @@ function isReadyToShip(row: OrderRow): boolean {
  *  pooled copy, which never resolves one at all (D24). Filled from the take's own wire fields,
  *  the same ones the deleted `WalkCardPane` read directly rather than through a card. Every
  *  field this pane's own render path does not read is a plain, inert default: `photo: null`
- *  keeps this from ever composing a photo URL for a card it does not really have. */
-function syntheticCard(row: WalkRow): InventoryCard {
+ *  keeps this from ever composing a photo URL for a card it does not really have, and
+ *  `stand_in` keeps the photo panel from reading that as a card with no photo. */
+function syntheticCard(row: WalkRow): Row['card'] {
   const { take, copy } = row
   return {
-    box: copy.place.located === false ? 0 : copy.place.box,
+    stand_in: copy.place.located === false ? 'unplaced' : 'unread',
+    box:copy.place.located === false ? 0 : copy.place.box,
     index: copy.place.located === false ? 0 : copy.place.index,
     photo: null,
     set_hint: null,
@@ -5184,7 +5186,9 @@ function PullStage({
           <div className="orders-cardcol" ref={cardcolRef} aria-busy={walkHeld ? 'true' : undefined} inert={walkHeld}>
             <WalkStrip walk={walk} notInBoxes={notInBoxes} holds={holdsStrip} />
             {missingInPane ? <MissingCards cards={missing} late={latePictures} place="pane" /> : null}
-            <OrderPickPane walk={walk} owedBySku={owedBySku} shortBySku={shortBySku} foldedPicks={hideSold ? pickedFold.picks : undefined} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
+            <CardReadFailed.Provider value={storeFailed}>
+              <OrderPickPane walk={walk} owedBySku={owedBySku} shortBySku={shortBySku} foldedPicks={hideSold ? pickedFold.picks : undefined} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
+            </CardReadFailed.Provider>
           </div>
         </div>
       </div>
@@ -5194,7 +5198,9 @@ function PullStage({
         title={walk.currentRow?.take.name ?? 'The card'}
         className="orders-card-sheet"
       >
-        <OrderPickPane walk={walk} owedBySku={owedBySku} shortBySku={shortBySku} foldedPicks={hideSold ? pickedFold.picks : undefined} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
+        <CardReadFailed.Provider value={storeFailed}>
+          <OrderPickPane walk={walk} owedBySku={owedBySku} shortBySku={shortBySku} foldedPicks={hideSold ? pickedFold.picks : undefined} showBuyers={walkedGroups.length > 1} boxes={boxRecords} sections={sections} />
+        </CardReadFailed.Provider>
       </Sheet>
 
       <Sheet open={buyersOpen} onClose={() => setBuyersOpen(false)} title="Buyers" icon="list" className="orders-buyers-sheet">
