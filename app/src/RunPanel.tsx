@@ -1815,7 +1815,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         detail={lost.message}
         action={
           <Button size="sm" icon="refresh" busy={busy === 'match'} disabled={busy !== null} onClick={() => void retryMatch()}>
-            Try again
+            Try Again
           </Button>
         }
       />
