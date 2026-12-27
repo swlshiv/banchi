@@ -1123,7 +1123,7 @@ for (const width of [1440, 820]) {
       // The drop's own note, as the screen draws it: a quiet line, its box name, and the S sentence.
       slot.innerHTML =
         '<p class="capture-quiet">Removed empty <span class="capture-inline-label"><span class="capture-list-part">Section 3</span>' +
-        '<span class="capture-list-part" data-typed>Sub-box test</span></span>. <kbd class="bn-kbd">S</kbd> there puts it back. Pull its divider.</p>'
+        '<span class="capture-list-part" data-typed>Sub-box test</span></span>. Press Section there to put it back. Pull its divider.</p>'
     })
     await afterPaint(page)
     expect(await boxes(page, parts), 'the Section and Review buttons, with the note filled').toEqual(empty)
