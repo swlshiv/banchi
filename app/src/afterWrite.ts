@@ -48,6 +48,14 @@ export function rereading(): boolean {
   return inFlight
 }
 
+const doneListeners = new Set<() => void>()
+
+/** Hear each time `rereading` turns false, which a screen's own state may not say. Answers the way to stop hearing. */
+export function onRereadDone(listener: () => void): () => void {
+  doneListeners.add(listener)
+  return () => void doneListeners.delete(listener)
+}
+
 /** Start the registered re-reads, now, without waiting. A round already out takes this as one pending round. */
 export function rereadNow(kind: WriteKind = 'other'): void {
   if (inFlight) {
@@ -74,6 +82,7 @@ export function rereadNow(kind: WriteKind = 'other'): void {
       }
     } finally {
       inFlight = false
+      for (const listener of doneListeners) listener()
     }
   })()
 }

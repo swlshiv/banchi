@@ -779,7 +779,8 @@ Inventory never has to: what does this buyer get.
   Mark Sold press the walk column keeps its height and scrolls in place, so the buyer list under it holds still
   (`HoldWalkHeight`, D313), through the Done state of a finished walk. For as long, the card column keeps at least the
   height it had at each press, so a finished walk makes the page no shorter. Both take their own height again when the
-  person changes what he sees, or undoes every sale. While a plan is read, the figures and the missing cards say the orders as
+  person changes what he sees, or undoes every sale. After the last Undo they do so only once the reads that follow it
+  have ended and the walk they give is drawn. While a plan is read, the figures and the missing cards say the orders as
   they were before, and "sold" also counts the walk's own sales that read does not yet count (`aheadOfRead`), so "to
   pick", "not in boxes" and "sold" add up.
 - **The pane never scrolls inside itself.** Its band keeps Inventory's height as a floor and grows past it. From 1000px the

@@ -1,6 +1,7 @@
 /* app/src/OrdersMissing.tsx — the walked orders' cards that no box holds, each with its picture
  * (`docs/specs/order-walk-plan.md` §13). `Orders.tsx` picks where it stands. */
 import { Component, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { onRereadDone, rereading } from './afterWrite'
 import { lineReason, liveLinesOf, type BuyerGroup, type CopyCounts } from './orderBuyers'
 import { missingReason } from './orderReasons'
 import { WalkGroupHead } from './OrdersWalkPane'
@@ -276,6 +277,16 @@ export class HoldWalkHeight extends Component<HoldProps> {
   private finished = false
   /** A sale of the walk stood at the last update. */
   private stood = false
+  private stopHearing: (() => void) | null = null
+
+  /* The hold waits for the re-reads after a write, and their end may change no prop. */
+  componentDidMount() {
+    this.stopHearing = onRereadDone(() => this.forceUpdate())
+  }
+
+  componentWillUnmount() {
+    this.stopHearing?.()
+  }
 
   getSnapshotBeforeUpdate(): Heights {
     const tall = (ref: RefObject<HTMLElement | null>) => ref.current?.getBoundingClientRect().height ?? 0
@@ -324,11 +335,12 @@ export class HoldWalkHeight extends Component<HoldProps> {
     const stands = this.props.sales > 0 || (this.finished && [...this.sold].some((cid) => this.props.standing.has(cid)))
     /* Every sale undone lets the hold go, once the orders the sales closed are back: the press's, and that of a card a
        sale made missing, which another screen's sale may keep listed. A finished walk forgets its sales too and is no
-       Undo, so it keeps the height (`done`). */
+       Undo, so it keeps the height (`done`). Until the re-reads after the Undo end (`rereading`), the walk on screen
+       may lack an order the Undo reopens: a finished walk keeps no list of the orders its sales closed. */
     if (stands || this.props.done) this.undone = false
     else if (this.stood) this.undone = true
     this.stood = stands
-    if (!stands && this.props.settled && !this.props.done) {
+    if (!stands && this.props.settled && !rereading() && !this.props.done) {
       this.pressed = false
       if (this.undone) this.arrived.clear()
       this.undone = false
