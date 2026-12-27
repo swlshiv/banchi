@@ -91,7 +91,7 @@ a.home-standing-row:hover .home-standing-go { color: var(--bn-accent); translate
 /* A line behind that leads somewhere is underlined. Its ring is drawn inside, where the cut line cannot clip it. */
 a.home-standing-behind-lab { text-decoration: underline; text-underline-offset: 2px; }
 a.home-standing-behind-lab:hover { color: var(--bn-ink); }
-a.home-standing-behind-lab:focus-visible { outline-offset: -2px; }
+a.home-standing-behind-lab:focus-visible { outline-offset: calc(-1 * var(--bn-ring-w)); }
 /* THE THUMB FLOOR (D117) WITHOUT A LAYOUT CHANGE: the line gives the link room above and below, and its margin takes it back. */
 @media (max-width: 767px), (hover: none) and (pointer: coarse) {
   .home-standing-behind:has(a) { padding-block: var(--bn-3); margin-block: calc(-1 * var(--bn-3)); }
