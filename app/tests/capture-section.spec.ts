@@ -615,7 +615,7 @@ test('leaving a box drops an empty last section no card was ever in, and says S 
   // The note names the box by its name. A box number is never shown on this screen.
   const note = page.locator('.capture-section-note')
   await expect(note).toContainText('Sub-box test')
-  await expect(note).toContainText('S there puts it back')
+  await expect(note).toContainText('Press Section there to put it back')
 })
 
 test('leaving a box whose new last section is empty too does not say S there puts it back', async ({ page }) => {
@@ -634,7 +634,7 @@ test('leaving a box whose new last section is empty too does not say S there put
   const note = page.locator('.capture-section-note')
   await expect(note).toContainText('Sub-box test')
   await afterPaint(page)
-  await expect(note).not.toContainText('S there puts it back')
+  await expect(note).not.toContainText('Press Section there to put it back')
 })
 
 test('leaving a box keeps a named last section, and drops an unnamed one', async ({ page }) => {
@@ -718,7 +718,7 @@ async function leaveWithSectionPicked(page: Page, section: 1 | 2): Promise<void>
   const note = page.locator('.capture-section-note')
   await expect(note).toContainText('Sub-box test')
   await afterPaint(page)
-  await expect(note).not.toContainText('S there puts it back')
+  await expect(note).not.toContainText('Press Section there to put it back')
   // The pick is still good: it stays the same section of the three that remain.
   await pickBox(page, 5)
   await expect(sectionRow(page)).toContainText(`Section ${section} of 3`)
@@ -954,6 +954,47 @@ test('a picked divider that another window took out: no Keep is offered, and the
   await expect(halted(page).locator('.capture-halt-text'), 'the stop does not say that the section is gone').toContainText(/\bis gone\b/)
 })
 
+/* A RE-SPACE GIVES EVERY DIVIDER A NEW KEY, and an old key can then name another section. */
+const respacedTo = (spans: Span[], keys: readonly string[]): Span[] => spans.map((s, i) => ({ ...s, div: keys[i]! }))
+
+test('a re-space that moves only the keys: Keep stays on the section he picked, though its old key now names another', async ({ page }) => {
+  const wire = await open(page, { spans: namedAt(threeSections()) })
+  const posts = capturePosts(page) as Posted[]
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+
+  // The picked key "6" is now the key of section 1.
+  wire.otherWindow(respacedTo(namedAt(threeSections()), ['6', '12', '22']))
+  await page.keyboard.press('c')
+
+  const keep = halted(page).getByRole('button', { name: /^Keep / })
+  await expect(keep, 'Keep names another section than the one he picked').toHaveText('Keep section 2')
+  await keep.click()
+  await expect(sectionRow(page)).toContainText('Section 2 of 3')
+  await page.keyboard.press('c')
+  await expect.poll(() => posts.length).toBe(2)
+  expect(posts[1], 'the next card goes into another section than the one he picked').toMatchObject({
+    section: '12',
+    layout_token: 'tok2',
+  })
+})
+
+test('a re-space with other counts in the sections: no Keep is offered, and the stop does not say the section is gone', async ({ page }) => {
+  const wire = await open(page, { spans: namedAt(threeSections()) })
+  await sectionRow(page).click()
+  await page.locator('.capture-opt').filter({ hasText: /Section 2 of 3/ }).click()
+
+  // Every key is new, and a card has moved from section 1 to section 2: nothing says which section is which.
+  wire.otherWindow(respacedTo(namedAt(sectionsHolding([4, 6, 0])), ['2', '14', '24']))
+  await page.keyboard.press('c')
+
+  await expect(halted(page)).toContainText('Nothing was written')
+  await expect(useLast(page)).toBeVisible()
+  await expect(halted(page).getByRole('button', { name: 'Checking the box' })).toHaveCount(0)
+  await expect.soft(halted(page).getByRole('button', { name: /^Keep / }), 'Keep is offered for a section the screen cannot tell').toHaveCount(0)
+  await expect(halted(page).locator('.capture-halt-text'), 'the stop says a section that stands is gone').not.toContainText(/\bis gone\b/)
+})
+
 /* A CARD IN AN EARLIER SECTION MOVES EVERY LATER SECTION'S START, so the next card at the back moves with it. */
 test('a card saved into an earlier section and removed again moves the next card of the last section with it', async ({ page }) => {
   const wire = await open(page, { spans: sectionsHolding([5, 5, 3]) })
@@ -1020,6 +1061,8 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   const wire = await open(page)
   await page.keyboard.press('[')
   await expect(sectionRow(page)).toContainText('Section 2 of 3')
+  await mockRemovals(page)
+  await captureLands(page, capturePosts(page))
   // The store holds one card more in that section than this screen has read.
   wire.otherDeviceCard('6')
 
@@ -1029,13 +1072,30 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   // The section just closed, with the store's own count, to hold against the pile in the hand.
   await expect
     .soft(page.locator('.capture-section-note'), 'the note does not say how many cards the closed section holds')
-    .toContainText(/\b6 cards\b/)
+    .toContainText('Section 2 has 7 cards.')
   await expect(page.locator('.capture-refused, .capture-note-ok').first()).toContainText('Section')
   await expect(page.locator('.capture-quiet').filter({ hasText: 'Section 3 is now 4' })).toBeVisible()
   // The note says the word once: the place already names the section.
   await expect(page.locator('.capture-section-note')).not.toContainText(/Section\s*Section/)
   // The screen picks the new section.
   await expect(sectionRow(page)).toContainText('Section 3 of 4')
+
+  // A card removed from the closed section, which is what its count is there to prompt.
+  await page.getByRole('button', { name: /^Remove just this card/ }).first().click()
+  await page.getByRole('button', { name: 'Remove this card' }).click()
+  await expect(page.locator('.capture-undo-row')).toHaveCount(0)
+  await expect.soft(sectionNoteLine(page), 'the note still reads the count from the time of the S').toContainText('Section 2 has 6 cards.')
+
+  // Another window puts a divider in front, so the closed section is number 3 now.
+  const front = sectionsHolding([2, 3, 6, 0, 0])
+  const keys = ['1', '3', '6', '12', '11']
+  wire.otherWindow(front.map((s, i) => ({ ...s, div: keys[i]! })))
+  const read = page.waitForResponse(/\/boxes$/)
+  await page.keyboard.press('b')
+  await read
+  await page.keyboard.press('Escape')
+  await expect(sectionRow(page), 'control: the read shows the five sections').toContainText('of 5')
+  await expect(sectionNoteLine(page), 'the note names the closed section by its old number').toContainText('Section 3 has 6 cards.')
 })
 
 test('S at the back is the ordinary S, and sends no `after`', async ({ page }) => {
@@ -2321,6 +2381,8 @@ test('a card of one box landing late leaves the other box\'s dropped-pick warnin
 test('S on a pick from before another window changed the dividers writes no divider, and says the pick is gone', async ({ page }) => {
   const wire = await open(page)
   await pickRares(page)
+  await motionOn(page)
+  const posts = capturePosts(page)
   wire.otherWindow(namedAt(sectionsHolding([2, 3, 5, 0]), 3))
   const read = page.waitForResponse(/\/boxes$/)
   await page.keyboard.press('b')
@@ -2331,6 +2393,16 @@ test('S on a pick from before another window changed the dividers writes no divi
   await page.keyboard.press('s')
   await expect.soft(sectionRow(page), 'S does not say that the pick is gone').toContainText('Your pick is gone.')
   expect(wire.opens, 'S sent the old pick under the new layout token').toEqual([])
+  await expect
+    .soft(sectionNoteLine(page), 'the note does not say to choose a section before the next S')
+    .toContainText('No section was started. Choose a section in the Section row, then press Section.')
+  // The row has fallen back to the last section, so the next card fed must take no photo.
+  await feed(page, CARD)
+  await expect.soft(stageWarn(page), 'the first card after that S was photographed into the last section').toContainText('1 card passed')
+  expect(posts).toEqual([])
+  // Declined once: the card after it is photographed.
+  await feed(page, CARD - 40)
+  await expect.poll(() => posts.length, 'every later card is declined too').toBe(1)
 })
 
 /* A HELD PHOTO IS NAMED BY THE BOX'S NAME AND THE CARD NUMBER THE SCREEN SHOWED. */
@@ -2602,7 +2674,7 @@ test('the motion fire that trips the expired-pick stop is counted at the stop', 
   await expect(passedLine(page), 'the card that tripped the stop is not counted').toContainText('1 card')
   await page.keyboard.press('s')
   await expect(sectionNoteLine(page), 'S is asked for in front of the card set aside').toContainText(
-    'No section was started. Choose a section above, capture the card from before S, then press Section.',
+    'No section was started. Choose a section above, capture the card from before you pressed Section, then press Section.',
   )
 })
 
@@ -2752,10 +2824,10 @@ test('key mode: a card refused at a section stop is asked for in front of the S 
   await expect(halted(page)).toContainText('Nothing was written')
   await page.keyboard.press('s')
   const note = sectionNoteLine(page)
-  await expect.soft(note, 'the note under the stop does not ask for the refused card').toContainText('card from before S')
+  await expect.soft(note, 'the note under the stop does not ask for the refused card').toContainText('card from before you pressed Section')
   await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
   await expect(halted(page)).toHaveCount(0)
-  await expect(note, 'after Keep the note does not ask for the refused card').toContainText(/card from before S|passed before S/)
+  await expect(note, 'after Keep the note does not ask for the refused card').toContainText(/card from before you pressed Section|passed before you pressed Section/)
 })
 
 test('a fire declined while the refused card was saving means that card is counted, not taken again', async ({ page }) => {
@@ -2875,12 +2947,12 @@ test('a change of trigger with the section stop up keeps the count of cards that
   await expect(sectionNoteLine(page)).toContainText('No section was started. Choose a section above, then press Section.')
   await feed(page, CARD - 40)
   // No card stands on the viewfinder, and the refused card passed before the stop: neither is "while stopped".
-  await expect(passedLine(page), 'the stop names a resume it does not have, or leaves out the card from before S').toContainText(
-    '2 cards were not saved. Set them aside and choose a section. 1 of them passed before S. Feed that one first, then do what the note under Section says for the rest.',
+  await expect(passedLine(page), 'the stop names a resume it does not have, or leaves out the card from before you pressed Section').toContainText(
+    '2 cards were not saved. Set them aside and choose a section. 1 of them passed before you pressed Section. Feed that one first, then do what the note under Section says for the rest.',
   )
   await page.keyboard.press('s')
   await expect(sectionNoteLine(page), 'S is asked for in front of the cards set aside').toContainText(
-    'No section was started. Choose a section above, capture the card from before S, then press Section. The next card was not saved. Capture it after that S.',
+    'No section was started. Choose a section above, capture the card from before you pressed Section, then press Section. The next card was not saved. Capture it after you press Section.',
   )
   await page.getByRole('button', { name: /Trigger/ }).click()
   await page.getByRole('button', { name: 'key', exact: true }).click()
@@ -2910,9 +2982,9 @@ test('the cards set aside before a stopped S are asked for first, and one taken 
   await mockRemovals(page)
   const posts = capturePosts(page)
   const note = sectionNoteLine(page)
-  const asksTwo = 'No section was started. Capture the cards from before S, then press Section.'
+  const asksTwo = 'No section was started. Capture the cards from before you pressed Section, then press Section.'
   // After a saved card the screen cannot name a number, so the ask holds for either card.
-  const asksEither = 'No section was started. If a card that passed before S is not captured yet, capture it first. Then press Section.'
+  const asksEither = 'No section was started. If a card that passed before you pressed Section is not captured yet, capture it first. Then press Section.'
   wire.bumpToken()
   await feed(page, CARD)
   await expect(halted(page)).toContainText('Nothing was written')
@@ -2920,16 +2992,16 @@ test('the cards set aside before a stopped S are asked for first, and one taken 
   await feed(page, CARD - 40)
   await expect(passedLine(page)).toContainText('2 cards')
   await page.keyboard.press('s')
-  await expect(note).toContainText('No section was started. Choose a section above, capture the cards from before S, then press Section.')
+  await expect(note).toContainText('No section was started. Choose a section above, capture the cards from before you pressed Section, then press Section.')
   // One more passes, behind the S. The refused card is in the stop's count at the press already.
   await feed(page, CARD - 80)
   await expect(passedLine(page)).toContainText('3 cards')
-  await expect(note, 'the card fed after S is not counted behind it').toContainText('The next card was not saved. Capture it after that S.')
+  await expect(note, 'the card fed after S is not counted behind it').toContainText('The next card was not saved. Capture it after you press Section.')
   await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
   await expect(halted(page)).toHaveCount(0)
   await expect(note, 'the answered stop forgot the cards set aside').toContainText(asksTwo)
   const line = stageWarn(page)
-  const counted = '3 cards passed and were not saved. Set them aside. 2 of them passed before S.'
+  const counted = '3 cards passed and were not saved. Set them aside. 2 of them passed before you pressed Section.'
   const unfed = `${counted} Feed those first if you have not`
   await expect(line).toContainText(counted)
 
@@ -2944,7 +3016,7 @@ test('the cards set aside before a stopped S are asked for first, and one taken 
   await expect(note, 'the screen cannot know which card it saved, and does not say so').toContainText(asksEither)
   await expect.soft(line, 'a card the screen cannot name left the counts').toContainText(unfed)
   await captured(CARD, sent + 2)
-  await expect(note, 'the card from before S is not named ahead of the press').toContainText(asksEither)
+  await expect(note, 'the card from before you pressed Section is not named ahead of the press').toContainText(asksEither)
   await expect.soft(line, 'a saved card left the counts, or the line asks for cards that may be fed').toContainText(unfed)
   // A stop's banner states the same count.
   await failGrab(true)
@@ -2983,7 +3055,7 @@ async function twoSetAsideAtStoppedS(page: Page, behind = true): Promise<Awaited
   }
   await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
   await expect(halted(page)).toHaveCount(0)
-  await expect(stageWarn(page)).toContainText(behind ? '2 of them passed before S.' : '2 cards passed')
+  await expect(stageWarn(page)).toContainText(behind ? '2 of them passed before you pressed Section.' : '2 cards passed')
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   return wire
 }
@@ -2996,16 +3068,16 @@ test('a second stop with both set-aside cards still out takes no photo, and the 
   await expect(halted(page)).toContainText('Nothing was written')
   await expect.soft(halted(page), 'a card pressed after the S would be photographed in front of it').not.toContainText('photographed again')
   await expect.soft(passedLine(page), 'the banner does not count the card').toContainText('4 cards')
-  await expect.soft(passedLine(page), 'the banner lost the cards from before S').toContainText('2 of them passed before S')
+  await expect.soft(passedLine(page), 'the banner lost the cards from before you pressed Section').toContainText('2 of them passed before you pressed Section')
   await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
   await expect(halted(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   await afterPaint(page)
   expect(posts, 'a photo was taken of the card at the lens').toHaveLength(1)
   await expect.soft(sectionNoteLine(page), 'the note asks for fewer cards than the banner').toContainText(
-    'Capture the cards from before S, then press Section.',
+    'Capture the cards from before you pressed Section, then press Section.',
   )
-  await expect.soft(stageWarn(page)).toContainText('4 cards passed and were not saved. Set them aside. 2 of them passed before S.')
+  await expect.soft(stageWarn(page)).toContainText('4 cards passed and were not saved. Set them aside. 2 of them passed before you pressed Section.')
 })
 
 test('two cards saved with no card behind the S: the note names the card from before S ahead of the press', async ({ page }) => {
@@ -3018,7 +3090,7 @@ test('two cards saved with no card behind the S: the note names the card from be
   }
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   await expect(sectionNoteLine(page), 'the press is read before the condition that changes it').toContainText(
-    'No section was started. If a card that passed before S is not captured yet, capture it first. Then press Section.',
+    'No section was started. If a card that passed before you pressed Section is not captured yet, capture it first. Then press Section.',
   )
 })
 
@@ -3029,9 +3101,9 @@ test('a card of the stack saved before the set-aside ones leaves no sentence tha
   await feed(page, CARD + 40)
   await expect.poll(() => posts.length).toBe(1)
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
-  await expect(sectionNoteLine(page)).toContainText('If a card that passed before S is not captured yet, capture it first.')
-  await expect(stageWarn(page), 'the line states one card from before S, and two are not saved').toContainText(
-    /2 of them passed before S|not captured yet/,
+  await expect(sectionNoteLine(page)).toContainText('If a card that passed before you pressed Section is not captured yet, capture it first.')
+  await expect(stageWarn(page), 'the line states one card from before you pressed Section, and two are not saved').toContainText(
+    /2 of them passed before you pressed Section|not captured yet/,
   )
 })
 
@@ -3129,8 +3201,8 @@ test('an S behind a card that was not recorded says that no section was started'
   await expect(halted(page)).toHaveCount(0)
   const posts = capturePosts(page)
   await captureLands(page, posts)
-  await expect(sectionNoteLine(page), 'the card from before S is not named ahead of the press').toContainText(
-    'No section was started. If a card that passed before S is not captured yet, capture it first. Then press Section.',
+  await expect(sectionNoteLine(page), 'the card from before you pressed Section is not named ahead of the press').toContainText(
+    'No section was started. If a card that passed before you pressed Section is not captured yet, capture it first. Then press Section.',
   )
   await expect.soft(sectionNoteLine(page), 'the note asks for the card that was just captured').not.toContainText('Capture that card')
   await captureLands(page, posts)
@@ -3636,7 +3708,7 @@ test('a refused card that cannot be taken again is counted before the S that was
   await halted(page).getByRole('button', { name: 'Keep Rares' }).click()
   await expect(halted(page)).toHaveCount(0)
   await expect(stageWarn(page), 'the refused card is not asked for before S').toContainText(
-    '2 cards passed and were not saved. Set them aside. 1 of them passed before S.',
+    '2 cards passed and were not saved. Set them aside. 1 of them passed before you pressed Section.',
   )
   // A card is saved. The screen cannot know that it is that one, so both numbers stay.
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
@@ -3644,7 +3716,7 @@ test('a refused card that cannot be taken again is counted before the S that was
   await expect.poll(() => posts.length).toBe(2)
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   await expect(stageWarn(page), 'a card the screen cannot name left the counts').toContainText(
-    '2 cards passed and were not saved. Set them aside. 1 of them passed before S. Feed that one first if you have not',
+    '2 cards passed and were not saved. Set them aside. 1 of them passed before you pressed Section. Feed that one first if you have not',
   )
 })
 
@@ -3678,7 +3750,7 @@ test('two cards behind one refused S are both counted by the note and the viewfi
   await expect(page.locator('.capture-motion-hud')).toContainText('fires 5')
   await again()
   await expect(stageWarn(page), 'cards fed again already are asked for first').toContainText(
-    '2 of them passed before S. Feed those first if you have not, then press Section again and feed the rest.',
+    '2 of them passed before you pressed Section. Feed those first if you have not, then press Section again and feed the rest.',
   )
   await page.getByRole('button', { name: 'Set aside', exact: true }).click()
   await expect(stageWarn(page)).toHaveCount(0)
@@ -3710,7 +3782,7 @@ test('motion cards declined before an S, behind it and after it failed are told 
   release()
   await expect(sectionNoteLine(page)).toContainText('The next card was not saved. Press Section, then capture that card.')
   await expect(stageWarn(page), 'both cards are asked for on one side of the divider').toContainText(
-    '1 of them passed before S. Feed that one first, then press Section again and feed the rest.',
+    '1 of them passed before you pressed Section. Feed that one first, then press Section again and feed the rest.',
   )
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   // A fire declined after the failed S is behind the divider too.
@@ -3727,7 +3799,7 @@ test('motion cards declined before an S, behind it and after it failed are told 
   await expect.poll(() => posts.length).toBe(2)
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   await expect(sectionNoteLine(page)).toContainText(SINCE_REFUSED)
-  const counted = '3 cards passed and were not saved. Set them aside. 1 of them passed before S.'
+  const counted = '3 cards passed and were not saved. Set them aside. 1 of them passed before you pressed Section.'
   await expect.soft(stageWarn(page), 'a card the screen cannot name left the counts').toContainText(
     `${counted} Feed that one first if you have not`,
   )
@@ -3904,12 +3976,12 @@ test('a card that stalled before the S is counted in front of its divider', asyn
   await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
   await release()
   await expect(stageWarn(page), 'the stalled card is asked for behind the divider').toContainText(
-    '1 of them passed before S. Feed that one first, then press Section again and feed the rest.',
+    '1 of them passed before you pressed Section. Feed that one first, then press Section again and feed the rest.',
   )
   await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
   await expect(stageWarn(page)).toHaveCount(0)
   await expect(page.locator('.capture-section'), 'Set aside dropped the step for the card from before the S').toContainText(
-    'Feed the card from before S if you have not, before you press Section.',
+    'Feed the card from before you pressed Section if you have not, before you press Section again.',
   )
 })
 
@@ -3941,7 +4013,7 @@ test('a card counted in one box is not asked for in another without naming its b
   // An S under that stop, on box 6, is owed by no card of box 5.
   await page.keyboard.press('s')
   await expect(sectionNoteLine(page)).toContainText('No section was started. Choose a section above, then press Section.')
-  await expect(sectionNoteLine(page), 'the S on box 6 asks for the cards of box 5').not.toContainText('from before S')
+  await expect(sectionNoteLine(page), 'the S on box 6 asks for the cards of box 5').not.toContainText('from before you pressed Section')
 })
 
 const NEW_AFTER = 'Then pick the new section if it is there, or press Section if it is not'
@@ -3978,7 +4050,7 @@ for (const how of ['gets no answer', 'lands'] as const) {
     )
     await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
     await expect(stageWarn(page)).toHaveCount(0)
-    await expect(page.locator('.capture-section'), 'the note asks box 6 for the card of box 5').not.toContainText('from before S')
+    await expect(page.locator('.capture-section'), 'the note asks box 6 for the card of box 5').not.toContainText('from before you pressed Section')
   })
 
   test(`an S that ${how} asks for its own box's card alone when another box's card is counted too`, async ({ page }) => {
@@ -3999,8 +4071,8 @@ for (const how of ['gets no answer', 'lands'] as const) {
       '2 cards never settled at the lens and were not photographed. ' +
         (how === 'lands' ? '' : APART_SUB_BOX) +
         (how === 'lands'
-          ? 'Set them aside. 1 of them passed before S. Pick the section you were in and feed that one first. Then pick the new section.'
-          : `Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}.`) +
+          ? 'Set them aside. 1 of them passed before you pressed Section. Pick the section you were in and feed that one first. Then pick the new section.'
+          : `Set them aside. 1 of them passed before you pressed Section. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}.`) +
         ' 1 of them passed in Section 2 of Sub-box test, so pick that box and section before you feed that one.',
     )
     // One more card of box 6 passes behind that S. The words to feed after it name box 6's cards alone.
@@ -4009,9 +4081,9 @@ for (const how of ['gets no answer', 'lands'] as const) {
       '3 cards never settled at the lens and were not photographed. ' +
         (how === 'lands' ? '' : APART_SUB_BOX) +
         (how === 'lands'
-          ? 'Set them aside. 1 of them passed before S. Pick the section you were in and feed that one first. ' +
+          ? 'Set them aside. 1 of them passed before you pressed Section. Pick the section you were in and feed that one first. ' +
             'Then pick the new section and feed the rest that passed in Second drawer.'
-          : 'Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ' +
+          : 'Set them aside. 1 of them passed before you pressed Section. Reload the page, pick the section you were in, and feed that one. ' +
             'Then pick the new section if it is there, or press Section in Second drawer if it is not, and feed the rest that passed there.') +
         ' 1 of them passed in Section 2 of Sub-box test, so pick that box and section before you feed that one.',
     )
@@ -4043,7 +4115,7 @@ for (const before of [0, 1] as const) {
       `${2 + before} cards never settled at the lens and were not photographed. ` +
         (before === 0
           ? 'Set them aside. Press Section again in Second drawer first, then feed the card that passed in Second drawer again.'
-          : 'Set them aside. 1 of them passed before S. Feed that one first, then press Section again in Second drawer and feed the rest that passed there.') +
+          : 'Set them aside. 1 of them passed before you pressed Section. Feed that one first, then press Section again in Second drawer and feed the rest that passed there.') +
         ' 1 of them passed in Section 2 of Sub-box test, so pick that box and section before you feed that one.',
     )
     // A stop's banner covers that warning and counts the same cards.
@@ -4104,7 +4176,7 @@ for (const lands of ['before the box changes', 'after the box changes'] as const
     await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
     await expect.soft(line, 'back on its box, the card is fed into the new section').toHaveText(
       '1 card never settled at the lens and was not photographed. ' +
-        'Set it aside. It passed before S. Pick Section 2 and feed it. Then pick Section 3.',
+        'Set it aside. It passed before you pressed Section. Pick Section 2 and feed it. Then pick Section 3.',
     )
     // The steps as worded. The store receives the card in the section they name. The box change took its empty last section out.
     await sectionRow(page).click()
@@ -4114,7 +4186,7 @@ for (const lands of ['before the box changes', 'after the box changes'] as const
     expect(posts[0]?.section, 'the card did not go to the section it passed in').toBe('6')
     await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
     await expect(sectionNoteLine(page), 'the kept step names a section that he was not in last').toContainText(
-      'Pick Section 2 and feed the card from before S if you have not. Then pick Section 3.',
+      'Pick Section 2 and feed the card from before you pressed Section if you have not. Then pick Section 3.',
     )
   })
 }
@@ -4166,11 +4238,31 @@ test('a box change that takes the newest of two new sections out leaves the step
   await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
   await expect.soft(stageWarn(page).locator('.capture-refused'), 'the box opens on Section 3, so the section he was in is not that of the card').toHaveText(
     '1 card never settled at the lens and was not photographed. ' +
-      'Set it aside. It passed before S. Pick Section 2 and feed it. Then pick Section 3.',
+      'Set it aside. It passed before you pressed Section. Pick Section 2 and feed it. Then pick Section 3.',
   )
   await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
   await expect(sectionNoteLine(page), 'the kept step names them by number too').toContainText(
-    'Pick Section 2 and feed the card from before S if you have not. Then pick Section 3.',
+    'Pick Section 2 and feed the card from before you pressed Section if you have not. Then pick Section 3.',
+  )
+})
+
+/* THE SECOND S IS IN THE MIDDLE, so the section the box change takes out has been renumbered since the card passed. */
+test('a card that stalled in the last section keeps to the section before it after an S farther back renumbers it', async ({ page }) => {
+  const wire = await open(page, { spans: sectionsHolding([5, 5]), six: 'undeclared' })
+  await motionOn(page)
+  await page.keyboard.press('s')
+  await expect(sectionRow(page), 'control: the first S made a third section').toContainText('Section 3 of 3')
+  await stallOne(page)
+  await page.keyboard.press('[')
+  await expect(sectionRow(page)).toContainText('Section 2 of 3')
+  await page.keyboard.press('s')
+  await expect(sectionRow(page), 'control: the second S made a section in the middle').toContainText('Section 3 of 4')
+  await pickBox(page, 6)
+  await expect.poll(() => wire.closes, 'control: the box change takes the empty last section out').toEqual([{ box: '5', div: '11', leaving: '1' }])
+  await expect(sectionNoteLine(page)).toContainText('Removed empty')
+  await expect(stageWarn(page).locator('.capture-refused'), 'the card is sent to a section that is not before the removed one').toHaveText(
+    '1 card never settled at the lens and was not photographed. ' +
+      'It passed in Section 3 of Sub-box test, so pick that box and section before you feed it. Set it aside and feed it again.',
   )
 })
 
@@ -4233,7 +4325,7 @@ test('a step kept on this box stands when the box left before it drops a section
   await page.keyboard.press('s')
   await expect(sectionNoteLine(page)).toContainText('from card')
   await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
-  const step = 'feed the card from before S if you have not'
+  const step = 'feed the card from before you pressed Section if you have not'
   await expect(sectionNoteLine(page), 'control: the note keeps the step').toContainText(step)
   release()
   await expect.poll(() => wire.closes, 'control: box 5 drops its section of the same key').toEqual([{ box: '5', div: '4', leaving: '1' }])
@@ -4255,7 +4347,7 @@ test('Clear keeps the step of a card from before an S for when its box is picked
   await expect(page.locator('.capture-foot-box')).toContainText('Sub-box test')
   await expect(stageWarn(page).locator('.capture-refused'), 'back on its box, the card is fed into the new section').toHaveText(
     '1 card never settled at the lens and was not photographed. ' +
-      'Set it aside. It passed before S. Pick Section 2 and feed it. Then pick Section 3.',
+      'Set it aside. It passed before you pressed Section. Pick Section 2 and feed it. Then pick Section 3.',
   )
 })
 
@@ -4363,9 +4455,9 @@ test('an S with no card behind it is pressed, or its note is done, before anothe
 
 /* An S with no answer may have written its divider, and a reload drops the screen's lines. So each line gives
  * every step, with the card from before S fed in the old section before the new one is picked. */
-const OLD_FIRST = `Reload the page. Pick the section you were in and feed the card from before S. ${NEW_AFTER}.`
+const OLD_FIRST = `Reload the page. Pick the section you were in and feed the card from before you pressed Section. ${NEW_AFTER}.`
 const ONE_OF_SEVERAL =
-  `Set them aside. 1 of them passed before S. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}, and feed the rest.`
+  `Set them aside. 1 of them passed before you pressed Section. Reload the page, pick the section you were in, and feed that one. ${NEW_AFTER}, and feed the rest.`
 
 test('an S with no answer after a stall, with a card behind it: the lines feed the card from before S in the old section', async ({ page }) => {
   const wire = await open(page)
@@ -4376,14 +4468,14 @@ test('an S with no answer after a stall, with a card behind it: the lines feed t
   await feed(page, CARD)
   await expect(page.locator('.capture-motion-hud')).toContainText('fires 1')
   await release()
-  await expect.soft(stageWarn(page), 'the viewfinder feeds the card from before S after the new section').toContainText(ONE_OF_SEVERAL)
-  await expect.soft(sectionNoteLine(page), 'the note takes the new section before the card from before S').toContainText(
-    `The next card was not saved. ${OLD_FIRST} Then capture the card that passed after S.`,
+  await expect.soft(stageWarn(page), 'the viewfinder feeds the card from before you pressed Section after the new section').toContainText(ONE_OF_SEVERAL)
+  await expect.soft(sectionNoteLine(page), 'the note takes the new section before the card from before you pressed Section').toContainText(
+    `The next card was not saved. ${OLD_FIRST} Then capture the card that passed after you pressed Section.`,
   )
   wire.bumpToken()
   await feed(page, CARD - 40)
   await expect(halted(page)).toContainText('Nothing was written')
-  await expect(passedLine(page), 'the stop feeds the card from before S after the new section').toContainText(ONE_OF_SEVERAL)
+  await expect(passedLine(page), 'the stop feeds the card from before you pressed Section after the new section').toContainText(ONE_OF_SEVERAL)
 })
 
 test('an S with no answer after a stall, with no card behind it: the old section comes first, and Set aside keeps the step', async ({ page }) => {
@@ -4395,19 +4487,19 @@ test('an S with no answer after a stall, with no card behind it: the old section
   const release = await failS(page, 'unanswered')
   await release()
   await expect.soft(stageWarn(page), 'the viewfinder does not give the old section first').toContainText(
-    `Set it aside. It passed before S. Reload the page, pick the section you were in, and feed it. ${NEW_AFTER}.`,
+    `Set it aside. It passed before you pressed Section. Reload the page, pick the section you were in, and feed it. ${NEW_AFTER}.`,
   )
-  await expect.soft(sectionNoteLine(page), 'the note takes the new section before the card from before S').toContainText(OLD_FIRST)
+  await expect.soft(sectionNoteLine(page), 'the note takes the new section before the card from before you pressed Section').toContainText(OLD_FIRST)
   await feed(page, CARD)
   await expect.poll(() => posts.length).toBe(1)
   // The saved card may be the one from before S or another, so the ask holds for either.
   const kept =
     'Cards saved since may be in the old section. Reload the page. ' +
-    `Pick the section you were in and feed the card from before S if you have not. ${NEW_AFTER}.`
-  await expect.soft(sectionNoteLine(page), 'after a saved card the note drops the card from before S').toContainText(kept)
+    `Pick the section you were in and feed the card from before you pressed Section if you have not. ${NEW_AFTER}.`
+  await expect.soft(sectionNoteLine(page), 'after a saved card the note drops the card from before you pressed Section').toContainText(kept)
   await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
   await expect(stageWarn(page)).toHaveCount(0)
-  await expect(sectionNoteLine(page), 'Set aside dropped the step for the card from before S').toContainText(kept)
+  await expect(sectionNoteLine(page), 'Set aside dropped the step for the card from before you pressed Section').toContainText(kept)
 })
 
 test('an S that lands after a stall does not say to feed the stalled card behind its divider', async ({ page }) => {
@@ -4418,8 +4510,8 @@ test('an S that lands after a stall does not say to feed the stalled card behind
   await stallOne(page)
   await page.keyboard.press('s')
   await expect(sectionNoteLine(page)).toContainText('from card')
-  await expect(stageWarn(page), 'the card from before S is fed into the new section').toContainText(
-    'Set it aside. It passed before S. Pick the section you were in and feed it. Then pick the new section.',
+  await expect(stageWarn(page), 'the card from before you pressed Section is fed into the new section').toContainText(
+    'Set it aside. It passed before you pressed Section. Pick the section you were in and feed it. Then pick the new section.',
   )
   const under = await stageWarn(page).evaluate(
     (warn) => warn.querySelector('button')!.getBoundingClientRect().top - warn.querySelector('p')!.getBoundingClientRect().bottom,
@@ -4427,14 +4519,14 @@ test('an S that lands after a stall does not say to feed the stalled card behind
   expect.soft(under, 'Set aside stands beside the sentence, not under it').toBeGreaterThanOrEqual(-1)
   // The steps as worded. The store receives each card in the section they name.
   await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
-  await expect.soft(sectionNoteLine(page), 'Set aside dropped the step for the card from before S').toContainText(
-    'Pick the section you were in and feed the card from before S if you have not. Then pick the new section.',
+  await expect.soft(sectionNoteLine(page), 'Set aside dropped the step for the card from before you pressed Section').toContainText(
+    'Pick the section you were in and feed the card from before you pressed Section if you have not. Then pick the new section.',
   )
   await sectionRow(page).click()
   await page.locator('.capture-opt').filter({ hasText: /Section 2 of 4/ }).click()
   await feed(page, CARD)
   await expect.poll(() => posts.length).toBe(1)
-  expect(posts[0]?.section, 'the card from before S did not go to the section it passed in').toBe('6')
+  expect(posts[0]?.section, 'the card from before you pressed Section did not go to the section it passed in').toBe('6')
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
   await sectionRow(page).click()
   await page.locator('.capture-opt').filter({ hasText: /Section 3 of 4/ }).click()
@@ -4446,9 +4538,9 @@ test('an S that lands after a stall does not say to feed the stalled card behind
 for (const [which, said] of [
   [
     'one of two cards',
-    '1 of them passed before S. Pick the section you were in and feed that one first. Then pick the new section and feed the rest.',
+    '1 of them passed before you pressed Section. Pick the section you were in and feed that one first. Then pick the new section and feed the rest.',
   ],
-  ['both cards', 'They passed before S. Pick the section you were in and feed them. Then pick the new section.'],
+  ['both cards', 'They passed before you pressed Section. Pick the section you were in and feed them. Then pick the new section.'],
 ] as const) {
   test(`an S that lands with ${which} from before it says which section each is fed in`, async ({ page }) => {
     await open(page)
@@ -4489,21 +4581,21 @@ test('a second S with no answer after a landed one names the section the stalled
   // Section 3 is the one the first S opened, so `the section you were in` would name it.
   const after = 'Then pick the new section if it is there, or pick Section 3 and press Section if it is not.'
   await expect.soft(stageWarn(page), 'the viewfinder does not name the section before the first S').toContainText(
-    `Set it aside. It passed before S. Reload the page, pick Section 2, and feed it. ${after}`,
+    `Set it aside. It passed before you pressed Section. Reload the page, pick Section 2, and feed it. ${after}`,
   )
   await expect.soft(sectionNoteLine(page), 'the note does not name the section before the first S').toContainText(
-    `Reload the page. Pick Section 2 and feed the card from before S. ${after}`,
+    `Reload the page. Pick Section 2 and feed the card from before you pressed Section. ${after}`,
   )
   await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
   await expect(stageWarn(page)).toHaveCount(0)
   await expect(sectionNoteLine(page), 'Set aside before the feed dropped the old section').toContainText(
-    `Reload the page. Pick Section 2 and feed the card from before S if you have not. ${after}`,
+    `Reload the page. Pick Section 2 and feed the card from before you pressed Section if you have not. ${after}`,
   )
 })
 
 /* ---- a card set aside stays tied to the section it passed in, through a later S ---- */
 
-const KEPT_OLD = 'Pick Section 2 and feed the card from before S if you have not.'
+const KEPT_OLD = 'Pick Section 2 and feed the card from before you pressed Section if you have not.'
 const KEPT_PASSED = 'Then pick Section 3 and feed the card that passed there, if you have not.'
 
 /** S on a box that holds `of - 1` sections, up to the new section being on the row. */
@@ -4534,7 +4626,7 @@ async function keptAfterLandedS(page: Page): Promise<void> {
   await stallOne(page)
   await sLands(page, 4)
   await oneSavedOneDropped(page, posts)
-  await expect(stageWarn(page)).toContainText('2 cards passed and were not saved. Set them aside. 1 of them passed before S.')
+  await expect(stageWarn(page)).toContainText('2 cards passed and were not saved. Set them aside. 1 of them passed before you pressed Section.')
   await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
   await expect(stageWarn(page)).toHaveCount(0)
   await feed(page, CARD - 80)
@@ -4561,7 +4653,7 @@ test('a card set aside keeps its step in view when the pause would ask for a new
   await afterPaint(page) // the question the pause brings is drawn by now
   await expect(page.getByText('Start a new section?'), 'the question covers the step for the card set aside').toBeHidden()
   await expect(sectionNoteLine(page)).toBeVisible()
-  await expect(sectionNoteLine(page)).toContainText('the card from before S if you have not')
+  await expect(sectionNoteLine(page)).toContainText('the card from before you pressed Section if you have not')
   // The card is fed, and the last step is still to do: to pick the new section.
   await feed(page, CARD - 80)
   await expect.poll(() => posts.length).toBe(2)
@@ -4592,7 +4684,7 @@ test('a card set aside keeps its step in view when the pause would ask for a new
 test('a later S leaves each set-aside card its own section, and U on that divider keeps them', async ({ page }) => {
   await keptAfterLandedS(page)
   await expect.soft(sectionNoteLine(page), 'the kept line does not hold the ask for the card after S to a card not fed').toContainText(
-    'Then pick the new section and feed the card that passed after S, if you have not.',
+    'Then pick the new section and feed the card that passed after you pressed Section, if you have not.',
   )
   await sLands(page, 5)
   await expect.soft(sectionNoteLine(page), 'a later S moved a set-aside card to another section').toContainText(
@@ -4626,9 +4718,9 @@ test('with a card already set aside, an unanswered S puts every step in the note
   const release = await failS(page, 'unanswered')
   await release()
   await expect.soft(stageWarn(page), 'the viewfinder gives steps that leave out the card set aside').toContainText(
-    'Set it aside. It passed before S. Do what the note under Section says.',
+    'Set it aside. It passed before you pressed Section. Do what the note under Section says.',
   )
-  await expect.soft(sectionNoteLine(page), 'the note leaves out one of the two cards from before S').toContainText(
+  await expect.soft(sectionNoteLine(page), 'the note leaves out one of the two cards from before you pressed Section').toContainText(
     'Reload the page. Pick Section 2 and feed the card that passed there if you have not, ' +
       'then pick Section 3 and feed the card that passed there if you have not. ' +
       'Then pick the new section if it is there, or press Section if it is not.',
@@ -4655,7 +4747,7 @@ test('U on a second divider brings back the section a card from before the first
   await page.keyboard.press('u')
   await expect(sectionRow(page)).toContainText('of 4')
   await expect(stageWarn(page), 'the viewfinder forgot the S before the one U took out').toContainText(
-    'Set it aside. It passed before S. Pick the section you were in and feed it. Then pick the new section.',
+    'Set it aside. It passed before you pressed Section. Pick the section you were in and feed it. Then pick the new section.',
   )
 })
 
@@ -4670,18 +4762,18 @@ test('Set aside after a refused S, with no card behind it, keeps the step for th
   await stageWarn(page).getByRole('button', { name: 'Set aside' }).click()
   await expect(stageWarn(page)).toHaveCount(0)
   await expect(sectionNoteLine(page), 'Set aside dropped the step for the card in front of the S').toContainText(
-    'Feed the card from before S if you have not, before you press Section.',
+    'Feed the card from before you pressed Section if you have not, before you press Section again.',
   )
   // The card is fed. The screen cannot know that it is the one asked for, so only the person's press ends the step.
   const posts = capturePosts(page)
   await feed(page, CARD - 40)
   await expect.poll(() => posts.length).toBe(1)
   await expect(page.getByRole('button', { name: 'Capture', exact: true })).toBeEnabled()
-  await expect(sectionNoteLine(page)).toContainText('card from before S')
+  await expect(sectionNoteLine(page)).toContainText('card from before you pressed Section')
   const done = page.locator('.capture-section-cell').getByRole('button', { name: 'Done', exact: true })
   await expect(done, 'the kept step has no press that ends it').toBeVisible()
   await done.click()
-  await expect(sectionNoteLine(page), 'the finished step stays on screen').not.toContainText('card from before S')
+  await expect(sectionNoteLine(page), 'the finished step stays on screen').not.toContainText('card from before you pressed Section')
 })
 
 /** A card stalled on each side of a refused S, then `Set aside`. */
@@ -4732,12 +4824,12 @@ const heldRoom = (page: Page): Promise<number> =>
 test('after Set aside with a card stalled on each side of a refused S, the kept step is read before Press S', async ({ page }) => {
   await setAsideBothSidesOfRefusedS(page)
   const note = sectionNoteLine(page)
-  await expect(note, 'the kept step is gone').toContainText('Feed the card from before S if you have not')
+  await expect(note, 'the kept step is gone').toContainText('Feed the card from before you pressed Section if you have not')
   await expect(note, 'the note no longer asks for S, or asks for a counted card that may be the set-aside one').toContainText(
-    'Press Section, then capture any card that passed after S.',
+    'Press Section, then capture any card that passed after you pressed Section.',
   )
   await expect(note, 'S is asked for ahead of the card that is to be fed before it').toContainText(
-    /Feed the card from before S if you have not, before you press Section\.[\s\S]*Press Section, then capture any card that passed after S\./,
+    /Feed the card from before you pressed Section if you have not, before you press Section again\.[\s\S]*Press Section, then capture any card that passed after you pressed Section\./,
   )
   // One more card is counted behind the S. It may be the set-aside one, fed as asked, so the note gives the order.
   await stallOne(page, 1, 1)
@@ -5041,7 +5133,7 @@ test('a held card ahead of an S keeps the word that no section was started after
   await expect(page.locator('.capture-unsaved')).toHaveCount(0)
   await expect(halted(page)).toHaveCount(0)
   await expect.soft(sectionNoteLine(page), 'the saved card leaves the note with no reason').toContainText(
-    'No section was started, because a card before it was still unsaved when you pressed S. Press Section again.',
+    'No section was started, because a card before it was still unsaved when you pressed Section. Press Section again.',
   )
   await captureLands(page, posts)
   await expect(sectionNoteLine(page), 'the word about the S went with a saved card').toContainText(SINCE_REFUSED)
@@ -5073,7 +5165,7 @@ test('cards passed on both sides of an S wait for the held photo to be saved, un
   release()
   await expect(page.getByRole('button', { name: 'Retry saving' })).toBeVisible()
   const lines =
-    'Set them aside. 1 of them passed before S. After the held photo is saved, feed that one first, then do what the note under Section says for the rest.'
+    'Set them aside. 1 of them passed before you pressed Section. After the held photo is saved, feed that one first, then do what the note under Section says for the rest.'
   await expect(stageWarn(page), 'the line asks for a card that cannot be taken yet').toContainText(lines)
   // In Motion the server's stop draws no banner over a held photo. By key it does, over the same cards.
   await page.getByRole('button', { name: /Trigger/ }).click()
@@ -5117,13 +5209,13 @@ test('an S pressed under a camera stop does not put the cards that stop holds af
   // One more passes, behind the S: the two are told apart.
   await feed(page, CARD - 80)
   await expect(passedLine(page)).toContainText(
-    'Set them aside. 1 of them passed before S. After you resume, feed that one first, then press Section again and feed the rest.',
+    'Set them aside. 1 of them passed before you pressed Section. After you resume, feed that one first, then press Section again and feed the rest.',
   )
   await expect(sectionNoteLine(page)).toContainText('The next card was not saved')
   await page.getByRole('button', { name: /^Resume captures/ }).click()
   await expect(halted(page)).toHaveCount(0)
   await expect(stageWarn(page), 'the answered stop forgot which card passed first').toContainText(
-    '2 cards passed and were not saved. Set them aside. 1 of them passed before S.',
+    '2 cards passed and were not saved. Set them aside. 1 of them passed before you pressed Section.',
   )
   await expect(sectionNoteLine(page)).toContainText('The next card was not saved')
 })
