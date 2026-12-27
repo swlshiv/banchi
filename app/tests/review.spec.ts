@@ -4731,7 +4731,7 @@ test.describe('the Review band sheets', () => {
         await loaded(page)
         await openCount(page, /3 matched but not filed$/i)
         await sheet(page).getByRole('button', { name: 'Fetch Pokémon Price List', exact: true }).click()
-        await expect(sheet(page)).toContainText('No TCGplayer sign-in is saved, so the Pokémon price list was not fetched.')
+        await expect(sheet(page)).toContainText('No usable TCGplayer sign-in is saved, so the Pokémon price list was not fetched.')
         await expect(sheet(page).getByRole('button', { name: /Use Chrome.s Sign-in/i })).toBeVisible()
       })
 

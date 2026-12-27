@@ -2500,9 +2500,9 @@ export function SendCard({
   /* A take-off press that the sign-in stopped: the owed list may still draw its entry as offered. */
   const [takeOffStopped, setTakeOffStopped] = useState(false)
   const signIn = useSignIn(stopped ?? owedStopped, stopped !== null || takeOffStopped || owedStopped !== null)
-  const expired = sendStopped !== null && !signIn.answeredElsewhere(sendStopped) ? sendStopped : null
-  const fetchExpired = fetchStops.filter((one) => !signIn.answeredElsewhere(one.failure))[0]
-  const liveAnswered = liveExpired !== null && (readSaysIt || expired !== null || fetchExpired !== undefined || signIn.answeredElsewhere(liveExpired))
+  const expired = sendStopped
+  const fetchExpired = fetchStops[0]
+  const liveAnswered = liveExpired !== null && (readSaysIt || expired !== null || fetchExpired !== undefined)
   const [sent, setSent] = useState<SendSummary | null>(null)
   /* WHAT THE PRESS DID TO THE KEPT SUGGESTIONS (a price that moved, one left out), answered with this visit's own press. */
   const [answered, setAnswered] = useState<SendAnswer | null>(null)
