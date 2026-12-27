@@ -1023,6 +1023,29 @@ def _search_uses_the_newest_export(checks: Checks) -> None:
         run_with("2026-08-31-box1-01", {"joined": True, "exports": {"riftbound": {"path": str(gone)}}})
 
         source = tcgcsv.read_export(RIFTBOUND_EXPORT)
+        # A run whose folder holds its export while the manifest names the path from before the store moved.
+        stands = home / "runs" / "2026-09-01-box1-01" / "export.csv"
+        stands.parent.mkdir(parents=True)
+        own = dict(next(r for r in source.rows if str(r["Condition"]) in games.near_mint_conditions("riftbound")))
+        own.update(
+            {"TCGplayer Id": "5555555", "Set Name": "T7 Moved Set", "Product Name": "Lux, Moved Set", "Number": "997/999"}
+        )
+        tcgcsv.write_csv(stands, source.header, [own])
+        os.utime(stands, (now - 7_000, now - 7_000))
+        (stands.parent / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-09-01T22:37:47+00:00",
+                    "joined": True,
+                    "exports": {
+                        "riftbound": {
+                            "path": str(home / "pkmnscan" / "runs" / "2026-09-01-box1-01" / "export.csv"),
+                            "sha256": hashlib.sha256(stands.read_bytes()).hexdigest(),
+                        }
+                    },
+                }
+            )
+        )
         # A row the search offers: it drops a condition the game does not list as Near Mint.
         offered = [r for r in source.rows if str(r["Condition"]) in games.near_mint_conditions("riftbound")]
         checks.ok(bool(offered), "(scope) the Riftbound export holds a Near Mint row to copy")
@@ -1077,6 +1100,39 @@ def _search_uses_the_newest_export(checks: Checks) -> None:
                 ["Ahri, Older Set"],
                 "and finds it: each set is read from the newest export that holds it",
             )
+        checks.ok(
+            stands in pipeline_routes.game_exports("riftbound"),
+            "an export that moved with its run's folder is still one of the game's exports",
+            f"{pipeline_routes.game_exports('riftbound')!r}",
+        )
+        moved_set = answers(
+            checks,
+            lambda: capture_server.do_review_catalog(1, 2, "Moved Set"),
+            "a card searches for a set only a moved export holds",
+        )
+        if moved_set is not None:
+            checks.equal(
+                [str(row["name"]) for row in moved_set["rows"]], ["Lux, Moved Set"],
+                "and finds it in the file that stands in for the recorded one",
+            )
+        # A narrow export made by hand, newer than every other: one row of a set that older files hold whole.
+        kept_name = str(offered[0]["Product Name"])
+
+        def named() -> list:
+            found = answers(
+                checks, lambda: capture_server.do_review_catalog(1, 2, kept_name), "a search by a row's own name answers"
+            )
+            return [str(row["name"]) for row in (found or {}).get("rows", [])]
+
+        checks.ok(kept_name in named(), "control: the row is found before the narrow file is saved", f"{named()!r}")
+        narrow = held / "riftbound" / "export-tcgplayer-t7-narrow.csv"
+        tcgcsv.write_csv(narrow, source.header, [newer])
+        os.utime(narrow, (now - 10, now - 10))
+        checks.ok(
+            kept_name in named(),
+            "a newer one-row export does not hide the other rows of its set",
+            f"{named()!r}",
+        )
         with Store().write() as snapshot:
             snapshot.review.upsert(entry(1, 2, candidates=[], reason="no_catalog_row"))
             # The fetch that saved the file put its rows in the SKU table.
@@ -2741,7 +2797,27 @@ def check_identity_binding(checks: Checks) -> None:
         # Made at 6:16 PM Central on Dec 14: the run's name holds the next day.
         made = files.runs_dir() / "2026-12-15-box60-01"
         made.mkdir(parents=True)
-        (made / "manifest.json").write_text(json.dumps({"created_at": "2026-12-15T00:16:00+00:00"}))
+        (made / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-12-15T00:16:00+00:00",
+                    "scope": {"box": 60},
+                    "submitted": [f"60/{n}" for n in range(1, 13)],
+                }
+            )
+        )
+        # A second run of that same Central day, over another box and fewer cards.
+        other = files.runs_dir() / "2026-12-14-box61-01"
+        other.mkdir(parents=True)
+        (other / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "created_at": "2026-12-14T20:00:00+00:00",
+                    "scope": {"box": 61},
+                    "submitted": [f"61/{n}" for n in range(1, 4)],
+                }
+            )
+        )
 
         picked = CANDIDATES[0]
 
@@ -2785,7 +2861,7 @@ def check_identity_binding(checks: Checks) -> None:
             sentence,
         )
         checks.ok(
-            "pick the card's run of Dec 14," in sentence,
+            "pick the card's run of Dec 14" in sentence,
             "and the run by the Central day of its own stamp, the day Past Runs says of it",
             sentence,
         )
@@ -2793,6 +2869,35 @@ def check_identity_binding(checks: Checks) -> None:
             "Details" not in sentence,
             "and, with the day said, it does not point at Details for the run's name",
             sentence,
+        )
+
+        def refused_for(run_name: str) -> tuple:
+            """The sentence and the data of the refusal, with the card in `run_name`."""
+            with Store().write() as snapshot:
+                snapshot.inventory.cards["60/1"].run = run_name
+            try:
+                capture_server.do_review_answer(
+                    60, 1, {"sku": picked["sku"], "condition": picked["condition"], "cid": cid_at(60, 1)}
+                )
+            except capture_server.BadRequest as caught:
+                return (str(caught), caught.data)
+            return ("", None)
+
+        first, second = refused_for(made.name), refused_for(other.name)
+        checks.ok(
+            "Dec 14" in first[0] and "Dec 14" in second[0],
+            "control: two runs of one day are both said by that day",
+            f"{first[0]!r} / {second[0]!r}",
+        )
+        checks.ok(
+            first != second,
+            "and the refusal tells the two apart: by box and card count, or by the run it opens",
+            f"{first!r} / {second!r}",
+        )
+        checks.ok(
+            made.name not in first[0] and other.name not in second[0],
+            "control: neither sentence shows a run's folder name",
+            f"{first[0]!r} / {second[0]!r}",
         )
         with Store().write() as snapshot:
             snapshot.inventory.cards["60/1"].run = None

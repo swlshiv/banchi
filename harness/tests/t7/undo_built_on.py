@@ -1127,6 +1127,24 @@ def check_undo_until_built_on(checks: Checks) -> None:
             "UN-14: a sale in the old box builds on the move, and its undo refuses",
         )
 
+        def refused_words() -> str:
+            said = _refusal_text(lambda: capture_server.do_move_card(6, 1, {"cid": cid_at(6, 1), "undo": True}))
+            return said[1] if said else ""
+
+        one = refused_words()
+        checks.ok(
+            re.search(r"\b1 (later )?change\b", one) is not None and "(s)" not in one,
+            "one later change is said in the singular",
+            one,
+        )
+        capture_server.do_mark_sold(7, 1, {"cid": cid_at(7, 1)})
+        two = refused_words()
+        checks.ok(
+            re.search(r"\b([2-9]|\d\d+) (later )?changes\b", two) is not None and "(s)" not in two,
+            "and more than one in the plural",
+            two,
+        )
+
     # ---------------------- UN-14: the store's own guards, under the route's history read
     with isolated_home():
         capture_server.do_capture(capture_payload(6))
