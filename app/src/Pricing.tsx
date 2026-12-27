@@ -2924,7 +2924,7 @@ export function Pricing() {
       /* IT LEAVES BY ITSELF: a later hold would make it false. */
       if (outcome === 'not_live') {
         /* OVER THE ONE LIST (`stamp` null) no Send was ever off, and "these prices" would name its own. */
-        if (stamp === null) continue
+        
         /* A CHECK THAT COULD NOT READ WHAT WAS SENT proved nothing about these prices. */
         const unread = sends.status?.markdown_outcomes?.some((one) => one.stamp === hold.stamp && one.unread) === true
         toast(
