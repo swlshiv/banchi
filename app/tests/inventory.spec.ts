@@ -7638,7 +7638,9 @@ for (const late of [
     press: (page: Page) => pressDanger(page, 'Release'),
     url: DANGER.Release.url,
     answer: 'lost',
-    said: ['The store did not confirm the Release of ME01 commons', 'Open Release on that box to see'],
+    said: ['The store did not confirm the Release of ME01 commons', 'Open Manage on that box and check its Listing-held count.'],
+    /* The server wrote it before the answer was lost, so the box now reads listed 0 and draws no Release row. */
+    wrote: true,
   },
   {
     what: 'a Delete',
@@ -7661,7 +7663,8 @@ for (const late of [
   },
 ] as const) {
   test(`${late.what} that ${late.how} after its sheet closed is said in a toast that names the box`, async ({ page }) => {
-    await open(page, STOCKED, ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
+    let written = false
+    await open(page, () => (written ? AIMED : STOCKED), ACROSS, () => PRICING, SALE, { route: '/#/inventory?box=2' })
     let held = false
     let release = () => {}
     const gate = new Promise<void>((resolve) => (release = resolve))
@@ -7669,6 +7672,7 @@ for (const late of [
       if (route.request().method() === 'GET') return route.fallback()
       held = true
       await gate
+      written = 'wrote' in late
       if (late.answer === 'lost') return route.abort('failed')
       const refusal = ('refusal' in late ? late.refusal : undefined) ?? { code: 'name_taken', message: 'Another box already has that name.' }
       await route.fulfill({ status: 409, json: { error: refusal } })
@@ -7682,6 +7686,13 @@ for (const late of [
     release()
 
     for (const words of late.said) await expect(toastSaying(page, words), 'no toast says what became of the write').toBeVisible()
+    if ('wrote' in late) {
+      /* What the toast sends the person to is there on a box that reads listed 0. */
+      await openBoxOps(page)
+      const figure = sheet.locator('.bn-set-census-cell', { hasText: 'Listing-held' }).locator('dd')
+      await expect(figure, 'the figure the toast names is not on the sheet').toHaveText('0')
+      await expect(sheet.getByRole('button', { name: DANGER.Release.row }), 'the box still offers a Release').toHaveCount(0)
+    }
     const listed = 'refusal' in late ? late.refusal : undefined
     if (listed === undefined) return
     /* The server's sentence lists cards and SKUs, so it waits behind its own press. */
