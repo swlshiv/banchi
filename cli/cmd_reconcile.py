@@ -283,8 +283,10 @@ def run_live(args, say) -> int:
         say("`cli/resolve.py:_copies_out` already corrects a stuck one against the physical")
         say("ceiling. Re-run with --write.")
         if getattr(args, "json", False):
-            # The counts for the screen, so it never reads the prose above.
-            say(json.dumps({"counts": {"copies": sum(adopt.values()), "recorded": would_record}}, sort_keys=True))
+            # The counts for the screen, so it never reads the prose above. `caught_up` counts the sales
+            # a match stops taking off: it corrects no copy, and it can still raise what is for sale.
+            say(json.dumps({"counts": {"copies": sum(adopt.values()), "recorded": would_record,
+                                       "caught_up": sum(covered for _, covered in caught_up)}}, sort_keys=True))
         return 0
 
     moved = 0

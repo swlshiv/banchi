@@ -230,7 +230,12 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
               ) : (
                 <Notice tone="info" title="Preview — nothing written yet">
                   {counts !== null && counts.copies === 0 && counts.recorded === 0 ? (
-                    'Nothing would change in your live copies, and there is no new listing to record. Press Match the store below to record this check.'
+                    /* A sale the export already shows is still taken off here, so a match can raise what is for sale. */
+                    counts.caught_up ? (
+                      `No live copy would be corrected, and there is no new listing to record. This export already shows ${count(counts.caught_up, 'sale')} that the store still takes off, so the copies for sale may go up. Press Match the store below to write it.`
+                    ) : (
+                      'Nothing would change in your live copies, and there is no new listing to record. Press Match the store below to record this check.'
+                    )
                   ) : (
                     <>
                       {counts === null
