@@ -158,7 +158,7 @@ const NUMBERED: BoxRecord[] = [12, 13, 14].flatMap((total, i) =>
   ),
 )
 /* A name the person typed is cut where it does not fit, and takes no room from the row for that. */
-const TYPED = box(30, 'Typed', Array.from({ length: 3 }, (_, k) => section(k + 1, `A very long name that the person typed for divider number ${k + 1}, which no row has room for`, 5)))
+const TYPED = box(30, 'Typed', Array.from({ length: 6 }, (_, k) => section(k + 1, `A very long name that the person typed for divider number ${k + 1}, which no row has room for`, 5)))
 
 /** The sections of one box that are drawn whole and in sight: inside every frame that clips them and inside the window.
  *  `squeezed` names those too narrow for their own card count, and `cut` those too narrow for their name. */
@@ -240,7 +240,7 @@ for (const width of WIDTHS) {
       }, { message: 'a section number is cut, or a section is out of sight that no word counts' })
       .toEqual([])
     const typed = await inSight(page, 'Typed')
-    expect({ seen: typed.seen, cut: typed.cut }, 'a long typed name is cut in its block, and hides no section').toEqual({ seen: [1, 2, 3], cut: [1, 2, 3] })
+    expect({ seen: typed.seen, cut: typed.cut }, 'a long typed name is cut in its block, and hides no section').toEqual({ seen: [1, 2, 3, 4, 5, 6], cut: [1, 2, 3, 4, 5, 6] })
     for (const entry of [LONG, LONGEST]) {
       await expect
         .poll(async () => {
@@ -1551,15 +1551,15 @@ test('a lifted section shows its cards, and a range queues into the draft (no wr
 })
 
 /* A MOVE OF CARDS INTO A LONG BOX. Names that take two lines, and more sections than any width draws in one row. */
-const DEST = box(2, 'Mixed Singles', Array.from({ length: 24 }, (_, i) => section(i + 1, null, 6)))
+const DEST = box(2, 'Mixed Singles', Array.from({ length: 24 }, (_, i) => section(i + 1, null, 16)))
 
 /** A card lifted out of RB Origins with the long box picked for it, so that box draws its cards and their gaps. */
 async function openCardDestination(page: Page, width: number) {
   await setViewport(page, { width, height: 700 })
   await stubCards(page)
   const rows = DEST.sections_detail.flatMap((d) =>
-    Array.from({ length: 6 }, (_, i): [number, string, number, number] => {
-      const index = (d.section - 1) * 6 + i + 1
+    Array.from({ length: 16 }, (_, i): [number, string, number, number] => {
+      const index = (d.section - 1) * 16 + i + 1
       return [index, `Ahri, Nine-Tailed Fox Alternate Art ${index}`, d.section, index]
     }),
   )
