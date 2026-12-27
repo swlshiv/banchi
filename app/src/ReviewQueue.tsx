@@ -2905,6 +2905,9 @@ function AnswerWords({ candidate, shared }: { candidate: CandidateRow; shared: S
   const said = shared?.said ?? false
   const placed = differs !== undefined && (differs.set || differs.number)
   const printing = [differs?.condition ? candidate.condition : '', differs?.rarity ? (candidate.rarity ?? '') : ''].filter((word) => word !== '')
+  /* A row that only its missing rarity sets apart would have no words. It says what the file lacks: a blank cell does
+     not say that the card has no rarity. */
+  if (differs?.rarity && !placed && printing.length === 0) printing.push('No rarity on file')
   const first = placed ? undefined : printing.shift()
   if (differs === undefined || (!said && !placed && first === undefined)) {
     return (
