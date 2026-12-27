@@ -608,7 +608,7 @@ for (const width of [1440, 820]) {
     gate.on = false
 
     await expect(page.locator('main.orders'), 'the read for Grace failed').toContainText('Could not read where the copies are')
-    await expect.soft(sell,'the pane still offers the last buyer\u2019s card for sale').toHaveCount(0, { timeout: 1000 })
+    await expect.soft(sell, 'the pane still offers the last buyer\u2019s card for sale').toHaveCount(0, { timeout: 1000 })
     await expect.soft(strip, 'the strip still draws the last buyer\u2019s cards').toHaveCount(0, { timeout: 1000 })
     await page.keyboard.press('1')
     await expect.soft(pane.getByRole('button', { name: /^Undo sale/ }), 'key 1 marked the last buyer\u2019s copy sold').toHaveCount(0, { timeout: 1000 })
