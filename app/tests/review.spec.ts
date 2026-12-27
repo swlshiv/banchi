@@ -2759,6 +2759,7 @@ for (const [what, cards, countFails, held] of [
       await expect(screen).toContainText('All caught up.')
       await expect(screen.locator('.review-progress-text')).toContainText('Nothing is waiting.')
       await expect(price).toBeVisible()
+      await expect(screen.locator('.review-done').getByRole('button', { name: 'Run Another Box' }), 'no way to read another box when nothing waits').toBeVisible()
       return
     }
     if (!countFails) {
@@ -2776,15 +2777,24 @@ for (const [what, cards, countFails, held] of [
     const primary = card.locator('.bn-btn-primary')
     const holds = held === cards ? 'They are' : '1 of them is'
     await expect(card, 'the card does not say how many waiting cards a read holds').toContainText(`${holds} in a read that has not ended.`)
-    await expect(card.getByRole('button', { name: 'Run Another Box' }), 'no way to read another box while a read holds cards').toBeVisible()
+    /* ONE PRESS TO THE RUNS SHEET, named as the body names it. */
+    const toRuns = card.getByRole('button', { name: 'Past Runs' })
+    await expect(toRuns, 'the card has no press named Past Runs, the name its body uses').toHaveCount(1)
+    await expect(card.getByRole('button', { name: 'Run Another Box' }), 'the card has a second name for the runs sheet').toHaveCount(0)
+    const sheet = page.locator('.review-runs-sheet')
     if (held === cards) {
       await expect(card.getByRole('button', { name: 'Check the Cost to Read' }), 'a read is offered that the start refuses').toHaveCount(0)
       await expect(primary, 'the press does not lead to the runs').toHaveText(/Past Runs/)
       await primary.click()
-      await expect(page.locator('.review-runs-sheet'), 'Past Runs opens no runs sheet').toBeVisible()
+      await expect(sheet, 'Past Runs opens no runs sheet').toBeVisible()
       return
     }
     await expect(primary).toHaveText(/Check the Cost to Read/)
+    await expect(toRuns, 'Past Runs stands as a second primary press').not.toHaveClass(/bn-btn-primary/)
+    await toRuns.click()
+    await expect(sheet, 'Past Runs opens no runs sheet').toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(sheet).toHaveCount(0)
     await primary.click()
     const quoted = () => asked.filter((row) => row.path === '/pipeline/preflight').at(-1)?.body?.keys
     await expect.poll(quoted, { message: 'the cost check is not over the free cards alone' }).toEqual(keysOf(cards).slice(held))
