@@ -347,7 +347,7 @@ Part of `spec.md`, made from it and from the sheets in `sheets/`. A builder of a
 - Each box row keeps a big count that reads at arm's length. (inventory.md Must survive) Changed on purpose: each count has its unit, and the meter its scale in words.
 - Search across boxes keeps a match count on each box and the chooser for several printings or cards. (app/src/BoxBrowse.tsx `chooserActive`, `PickPanel`)
 - The box list stays three and a half boxes tall, then scrolls, so the card list is the tallest thing there. (D289) Changed on purpose: A rail also says how many rows are below
-- Move on each copy keeps today's bare icon beside Retire unless ruled otherwise; D288's icon list does not name Move. (D288; inventory.md Ruled (he has not named Move))
+- Move on each copy stays today's bare icon beside Retire. D288's list of icons does not name Move. (D288; inventory.md Ruled (he has not named Move))
 
 ### States to draw
 
@@ -460,7 +460,7 @@ Part of `spec.md`, made from it and from the sheets in `sheets/`. A builder of a
 - box map: Confirm with no answer (`Notice`): Result not known and what to check; Confirm off until the boxes are read.
 - box map: no answer, and the boxes read unchanged (`Notice`): Nothing was moved; the changes are still queued.
 - box map: move receipt (`Receipt (move)`): Numbered hand steps, owed-orders line, Undo (U) and Done.
-- box map: undone, already undone, undo refused or unanswered (`Receipt (move), Notice`): Put moved cards back; or not undone, or check the boxes first.
+- box map: undone, already undone, undo refused or unanswered (`Receipt (move), Notice`): It says that the cards are back, that the move stands, or to check the boxes first.
 - box map: re-read failed with old map shown (`Loaded (old)`): Map may be out of date, Try Again; data and receipt stay.
 - box map: newer build or server gone while a draft is open (`Notice, toast`): Says so; reload asks first and keeps the draft.
 - product: searching, no match, Did You Mean (`Field (search), Loaded`): Old results stay while searching; no match offers Did You Mean.

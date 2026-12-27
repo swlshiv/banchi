@@ -126,7 +126,7 @@ Read on main 4bf1b311d. 20 points stand, 6 lines are done, 3 are ruled, 0 rest o
 - The position words and the position mark agree, or each names what it measures.
 - Each neighbor can be told as the Back one or the Front one.
 - Every card photo shows the card at one size with no side bars, at least 320 px on its short side when shown large.
-- One click on any card photo opens it bigger, and Escape closes it.
+- One press on any card photo opens it bigger, and Escape closes it.
 - Each copy has an act to say the card is not there.
 - The line for cards that cannot be found says how many and what to do next.
 - The first view says how many cards the list shows and gives a way to the rest and to the boxes.
@@ -134,7 +134,7 @@ Read on main 4bf1b311d. 20 points stand, 6 lines are done, 3 are ruled, 0 rest o
 - There is clearly more space above a card's heading than below it.
 - The pinned bar shows no hard edge at the top of the page at 1440 and 820.
 - The bar's track reaches 3 to 1 against its card in light, dark and both color themes.
-- The second press of a double-click on Pull does not sell the card.
+- The second press of a double press of Pull does not sell the card.
 - With the orders read failed, the screen shows no all-done message and gives Try Again.
 - Every control is at least 40 px (D117; today's test holds 44 px and 12 px apart), with no sideways scroll at 820.
 - No price, listing count, system word or link to an owner screen appears.

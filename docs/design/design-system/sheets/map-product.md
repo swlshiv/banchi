@@ -75,7 +75,7 @@ Read on main 4bf1b311d. 35 points stand, 2 lines are done, 1 are ruled, 6 rest o
 | box map | confirm with no answer, nothing saved | failure.unsaved | unsavedLayoutTitle | Nothing was moved, changes still queued |
 | box map | done: receipt | receipt | MoveReceipt | steps for the hands below every box, Undo (U) and Done |
 | box map | undone or already undone | undone | MoveReceipt | Undone. If you moved any cards, put them back |
-| box map | undo refused or unanswered | undoFailure | Answer under the receipt presses | not undone, or check the boxes first |
+| box map | undo refused or unanswered | undoFailure | Answer under the receipt presses | the move stands, or check the boxes first |
 | box map | newer build offered or server lost while a draft is open | shell; test 'a queued move holds the page' | shell banner and toast | Reload asks first and keeps the draft |
 | product | nothing looked up | sku empty, no query | EmptyState | Search for a card to see its history |
 | product | searching | state.loading | Loading | skeleton rows |
