@@ -13,6 +13,9 @@ export function holdUnload(): () => void {
   if (typeof window === 'undefined') return () => {}
   const warn = (event: BeforeUnloadEvent) => {
     if (!answered) event.preventDefault()
+    /* The answer covers this one unload. Every hold hears the event before the timer runs, and a reload that is
+     * then stopped by hand leaves the next unload to ask. No event says that a reload was stopped. */
+    else window.setTimeout(() => (answered = false))
   }
   window.addEventListener('beforeunload', warn)
   holds += 1
