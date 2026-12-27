@@ -2193,7 +2193,7 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
             HTTPStatus.CONFLICT,
             "suggestion_past_cap",
             f"{said}. Nothing was {step}.",
-            data={"refused": [note.as_dict() for note in over], **({"left_out": left} if left else {})},
+            data={"refused": [note.as_dict() for note in over]},
         )
     if unticked:
         rest = _leave_out(payload, unticked)

@@ -1299,7 +1299,7 @@ def check_price_trends_preload(checks: Checks) -> None:
                 write_export()
                 pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=7000)
                 good = pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=7500)
-                checks.ok(good["ok"] and "live" not in good["message"].lower(),
+                checks.ok(good["ok"] and not good.get("live_unread") and "live" not in good["message"].lower(),
                           f"control: with a good live export the note says nothing of the live listings ({label} run)", str(good))
                 if body is None:
                     export_path().unlink()
@@ -1310,9 +1310,39 @@ def check_price_trends_preload(checks: Checks) -> None:
                     # The screen draws a note's message only for a read that is not ok and counts a failed step.
                     checks.ok(
                         said["ok"] is False and said["failed"] > 0 and said["message"]
-                        == "Banchi could not read your saved live listings, so their sales history was not read. Try again.",
+                        == "Banchi could not read your saved live listings, so their sales history was not read. Press Refresh Now.",
                         "a live export that cannot be read is named in a note that does not say all is well", str(said),
                     )
+                    checks.equal(said.get("live_unread"), True, "and the note marks the live listings unread for the screen")
+                checks.equal(
+                    bool(pipeline_routes.do_pipeline_movers().get("live_unread")), body is not None,
+                    f"the price moves read says the live listings could not be read only for an export that is there ({label} run)",
+                )
+                if body is not None:
+                    mode["raise_on"] = len(asked) + 1
+                    both = pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=8100)
+                    mode["raise_on"] = None
+                    checks.ok(
+                        both["failed"] == 2 and "connection reset" in both["message"],
+                        "beside another failed step the note's one message is that step's", str(both),
+                    )
+                    # A Refresh Now with nothing stale runs no walk, and the live listings have now read again.
+                    for others, want in ((0, (False, True, 0, "")), (1, (False, False, 1, "connection reset"))):
+                        export_path().write_bytes(body)
+                        mode["raise_on"] = len(asked) + 1 if others else None
+                        pricerefresh.preload(pipeline_routes.do_price_trends_preload, now=8200)
+                        mode["raise_on"] = None
+                        write_export()
+                        with mock.patch.object(pipeline_routes, "do_live_export", return_value={"live_rows": 2}), \
+                                mock.patch.object(pipeline_routes, "_open_runs", return_value=({}, [])), \
+                                mock.patch.object(pipeline_routes, "_waiting_runs", return_value=[]), \
+                                mock.patch.object(pipeline_routes, "_stale_history", return_value=set()):
+                            pipeline_routes._prices_refresh_steps(None, "stale")
+                        now_note = pipeline_routes.do_pipeline_saved_trends()["note"]
+                        checks.equal(
+                            (bool(now_note.get("live_unread")), now_note["ok"], now_note["failed"], now_note["message"]), want,
+                            f"a refresh with nothing stale stops saying the live listings are unread, and keeps {others} other failed step(s)",
+                        )
                 kept = pipeline_routes.do_pipeline_saved_trends()["skus"]
                 checks.ok("LIVEONLY" in kept, f"a full read with {label} live export prunes no listed card's strip", str(sorted(kept)))
     finally:
