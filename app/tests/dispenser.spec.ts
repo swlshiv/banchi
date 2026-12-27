@@ -1211,7 +1211,7 @@ for (const behind of [true, false]) {
     )
     const warn = page.locator('.capture-stage-warn')
     await expect(warn, 'the viewfinder does not put the lost card and the S first').toContainText(order)
-    await expect(warn, 'the card can be fed before the lost one').not.toContainText('Press S again first')
+    await expect(warn, 'the card can be fed before the lost one').not.toContainText('Press Section again first')
     expect(wire.posts(), 'card 2 was sent').toBe(2)
     expect(writesMade.opened()).toBe(0)
   })
