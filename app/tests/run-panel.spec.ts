@@ -1956,7 +1956,20 @@ test('this run\'s own receipts download here; the import CSVs do not', async ({ 
 /* A row leads with its box, then its count of cards, its day and its clock time. A free run says so at the end. */
 const NEVER_SAID = /[Ff]ree [Rr]eader|no box on record|\(deleted\)|\b1 [Cc]ards\b/
 
-for (const kind of NAMED_RUNS) {
+/* A run that waits for its match has no counts yet. Its cards are those it sent and those answered from the store. */
+const UNMATCHED_RUNS = [
+  { what: 'with every card answered from the store', photographed: 0, already_answered: 5 },
+  { what: 'with some cards answered from the store', photographed: 2, already_answered: 3 },
+].map(({ what, ...sent }) => ({
+  kind: `not matched yet ${what}`,
+  row: runRow({ created_at: '2026-08-24T14:05:00Z', box_name: 'WB1 R2', box_former: false, answered: 5, no_answer: [], ...sent }),
+  name: 'WB1 R2',
+  count: /(?<!\d)5 Cards\b/,
+  boxes: ['WB1 R2'],
+  free: false,
+}))
+
+for (const kind of [...NAMED_RUNS, ...UNMATCHED_RUNS]) {
   test(`a row and the head of Past Runs name a run ${kind.kind}`, async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
     await open(page, { runs: [kind.row], detail: kind.row })
@@ -6770,8 +6783,10 @@ for (const late of [
     path: 'join',
     status: 503,
     said: /did not confirm the match/,
-    ran: { run: '2026-08-24-box9-01' },
+    /* Not matched yet, and every card was answered from the store: none was sent. */
+    ran: { run: '2026-08-24-box9-01', photographed: 0, already_answered: 5, answered: 5, no_answer: [] },
     heading: 'Box 9',
+    cards: '5 Cards',
   },
 ]) {
   test(`a ${late.press} that fails after another run is opened is said, and names its run`, async ({ page }) => {
