@@ -789,6 +789,10 @@ rule survives it**: the fill means "exactly one thing to do". D29's eligibility 
 Photo as large as the viewport allows, then one sentence naming what the system found, then
 the candidate rows with their prices. Answering advances immediately.
 
+**Answers that share a card name lead with what differs.** The name and each shared fact are said once, on one line above
+the rows. A row then leads with the set and number, and the finish follows. The word Market stands over the prices. The
+line is on every card, so the first row does not move between cards.
+
 **"NO LEFT/RIGHT SPLIT" WAS THIS SECTION'S RULE AND IS REVERSED ABOVE 900px, ON THE OWNER'S
 APPROVAL OF 2026-08-24 AND ON A MEASUREMENT THIS FILE NEVER HAD.** The sentence that stood
 here — *"No left/right split, so the same layout works on a laptop and a phone"* — bought one

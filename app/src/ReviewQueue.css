@@ -576,10 +576,20 @@
 }
 .review-value { font-family: var(--bn-font-mono); font-size: 0.9em; font-weight: 600; color: var(--bn-ink); }
 
-.review-shared { display: flex; align-items: baseline; gap: var(--bn-3); flex-wrap: wrap; margin-bottom: calc(-1 * var(--bn-2)); }
-.review-shared-name { font-family: var(--bn-font-display); font-size: var(--bn-fs-xl); font-weight: 700; letter-spacing: var(--bn-tracking-tight); color: var(--bn-ink); }
-.review-shared-meta { font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); color: var(--bn-ink-3); }
+/* One line above the answers, on every card: the name they share (empty where they share none) and the word for their
+   prices. It is two text lines high by construction, so the first answer starts at the same height on each card. */
+.review-shared { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: var(--bn-3); margin-bottom: calc(-1 * var(--bn-2)); }
+.review-shared-card { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: calc(var(--bn-fs-xl) * 1.25 + var(--bn-fs-sm) * 1.5); }
+.review-shared-name { font-family: var(--bn-font-display); font-size: var(--bn-fs-xl); font-weight: 700; line-height: 1.25; letter-spacing: var(--bn-tracking-tight); color: var(--bn-ink); overflow-wrap: anywhere; }
+.review-shared-meta { font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); line-height: 1.5; color: var(--bn-ink-3); overflow-wrap: anywhere; }
+/* Each word sits inside the line's own height, so two faces on one line do not make it taller. */
+.review-shared-meta > span { line-height: 1; }
 .review-shared-meta > span + span::before { content: '·'; margin: 0 var(--bn-1-5); color: var(--bn-ink-4); }
+.review-shared-word { font-family: var(--bn-font-ui); }
+.review-shared-note { margin-left: var(--bn-3); font-family: var(--bn-font-ui); color: var(--bn-ink-2); }
+.review-shared-meta > .review-shared-note::before { content: none; }
+/* The word stands over the prices: a row's own right padding lines the two up. */
+.review-price-word { padding-right: var(--bn-4); font-size: var(--bn-fs-sm); font-weight: 600; line-height: 1.5; color: var(--bn-ink-3); text-align: right; }
 
 /* ---- candidate rows ----------------------------------------------------------- */
 .review-candidates { list-style: none; display: flex; flex-direction: column; gap: var(--bn-2); }
@@ -611,7 +621,10 @@
 .review-candidate:disabled { opacity: 0.55; }
 .review-candidate-main { display: flex; flex-direction: column; gap: var(--bn-0-5); min-width: 0; }
 .review-candidate-name { font-size: var(--bn-fs-lg); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.review-candidate-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Wraps: a long set name is never cut. */
+.review-candidate-meta { font-size: var(--bn-fs-sm); color: var(--bn-ink-3); overflow-wrap: anywhere; }
+/* The first line of an answer under a shared name: the set and the number, or the finish alone. */
+.review-candidate-lead { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--bn-3); }
 .review-candidate-number { font-family: var(--bn-font-mono); }
 .review-candidate-meta > span + span::before { content: '·'; margin: 0 var(--bn-1); color: var(--bn-ink-4); }
 .review-candidate-tags { display: flex; gap: var(--bn-1); }
@@ -636,6 +649,8 @@
 .review-tag-name { background: var(--bn-surface-3); color: var(--bn-ink-2); }
 .review-tag-number { background: transparent; box-shadow: inset 0 0 0 1px var(--bn-line); color: var(--bn-ink-3); }
 .review-candidate-price {
+  /* The last column, with tags or without, so the prices and their word stand in one line. */
+  grid-column: -2 / -1;
   font-family: var(--bn-font-mono);
   font-size: var(--bn-fs-xl);
   font-weight: 800;
@@ -1150,6 +1165,7 @@
   .review-question-title { font-size: var(--bn-fs-xl); }
   .review-candidate { min-height: 56px; padding: var(--bn-3) var(--bn-3); gap: var(--bn-3); }
   .review-candidate-price { font-size: var(--bn-fs-lg); min-width: 0; }
+  .review-price-word { padding-right: var(--bn-3); }
   /* One row: the two labelled actions share the width and the icon-only Close sits at the
      end of it, so nothing wraps into an orphan. */
   .review-actions .bn-btn { flex: 1 1 0; min-width: 0; }
