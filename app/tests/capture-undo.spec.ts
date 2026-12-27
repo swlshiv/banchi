@@ -1079,6 +1079,10 @@ test('under a refusal that says to press Undo Move first, Undo Move stands above
   await expect
     .soft(page.locator('.capture-undo-note'), 'the note does not say to delete the card on Inventory')
     .toContainText(/delet[\s\S]*Inventory|Inventory[\s\S]*delet/i)
+  // A later card sold or retired blocks that delete, and this screen cannot tell whether one stands.
+  await expect
+    .soft(page.locator('.capture-undo-note'), 'the note says to delete with no word of a later sale or retirement')
+    .toContainText(/sold or retired by mistake, undo that first\..*delete this card on Inventory\..*was right, this card stays/i)
   // A second press on the same point must not land on another press.
   await afterPaint(page)
   const next = (await open_.boundingBox())!
