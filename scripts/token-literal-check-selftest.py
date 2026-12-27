@@ -298,6 +298,17 @@ class TheList(CheckCase):
         repo.pin()
         self.assertGreen(repo, "a renamed selector or a rule that moved is counted as growth")
 
+    def test_an_allow_entry_excuses_its_number_alone_and_is_red_once_it_matches_nothing(self):
+        repo = self.pinned({})
+        repo.write("scripts/token-literal-allow.json", json.dumps({"entries": [
+            {"file": "app/src/a.css", "property": "z-index", "value": "63", "reason": "the case's one-off"}]}))
+        repo.write("app/src/a.css", ".a { z-index: 63; }\n")
+        self.assertGreen(repo, "a number the allow-list excuses is refused")
+        repo.write("app/src/a.css", ".a { z-index: 63; }\n.b { z-index: 64; }\n")
+        self.assertRed(repo, "an allow entry excuses a number it does not name", "app/src/a.css", "64")
+        repo.write("app/src/a.css", ".a { z-index: var(--bn-z-top); }\n")
+        self.assertRed(repo, "an allow entry that matches nothing is kept", "allow-list", "app/src/a.css")
+
     def test_a_list_that_grew_is_red(self):
         # A second copy of a listed declaration, and the first of a family the base list holds none of.
         for name, decl in (("another copy", "font-size: 22px"), ("first ring", "outline-width: 3px")):

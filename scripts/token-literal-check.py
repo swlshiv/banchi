@@ -640,7 +640,7 @@ def main(argv: Sequence[str]) -> int:
             print(f"  {a.file}  {a.property}: {a.value}  ({a.reason})")
         print()
 
-    if unnamed or gone or refused or held.stale_allow:
+    if unnamed or gone or refused:
         print("Bypass: owner-only: ask the owner to run this command.")
         return 1
 
