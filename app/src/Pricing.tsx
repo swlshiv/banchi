@@ -606,7 +606,7 @@ function sayLost(
     title: `Your change to ${what[0]} was not saved`,
     body:
       /* TWO EQUAL FIGURES ARE NAMED FOR NEITHER: there the other writer kept the price as a sent suggestion. */
-      typed !== null && theirs !== null && typed !== theirs
+      typed !== null && theirs !== null
         ? `You typed ${typed}. Somewhere else saved ${theirs} first, and the list shows that. Type yours again to use it.`
         : 'It was changed somewhere else first, and the list shows that change. Make yours again to keep it.',
   })
