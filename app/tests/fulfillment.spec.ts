@@ -41,6 +41,7 @@ const PHOTO_FLOOR = 320 // "Card photo in pull modal  >= 320px on the short edge
 const TARGET_FLOOR = 44 // "Tap targets  >= 44 x 44 px"
 const GAP_FLOOR = 12 // "...  >= 12px apart"
 const CONTRAST_FLOOR = 7 // "Contrast  >= 7:1 for body text (WCAG AAA)"
+const SOLD_AT = '2026-09-20T10:00:01.000+00:00'
 const UNDO_FLOOR_MS = 10_000 // "Undo  present on every mark-sold, >= 10s window"
 
 /* THE ROUTE THIS VIEW IS MOUNTED AT, and the one thing in this file a compiler cannot check.
@@ -246,7 +247,7 @@ const PHOTO_SVG =
  *  `{"undo": true}` reverses one, on the same route in both directions. Recorded off the
  *  request body rather than off the method, because the method is `POST` either way and a
  *  test that read only the method would pass while the screen sold a card twice. */
-type Wire = { method: string; url: string; undo: boolean; number?: string }
+type Wire = { method: string; url: string; undo: boolean; number?: string; stateAt?: string }
 
 /** One answer from the mark-sold route. */
 type Sold = { status: number; body: unknown }
@@ -449,6 +450,8 @@ type Mood = {
   /** Every photo 404s, which is the other screen the card panel can be. */
   noPhoto?: boolean
   sold?: SoldAnswer
+  /** The time of the sale an order pull answers with, on the card (`state_at`). */
+  soldAt?: string
   /** A sold write held in flight. The stub records the call at once, then waits on the promise before it answers, so a case
    *  can press on the screen while that write is out (D329). Null for a write that is not held. */
   holdSold?: (undo: boolean, key: string) => Promise<void> | null
@@ -880,7 +883,8 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}, states: Sto
     const undo = (sent as { undo?: unknown } | null)?.undo === true
     const found = /\/inventory\/(\d+)\/(\d+)\/sold$/.exec(new URL(request.url()).pathname)
     const key = found === null ? '' : `${found[1] ?? ''}/${found[2] ?? ''}`
-    wire.push({ method: request.method(), url: request.url(), undo })
+    const stateAt = (sent as { state_at?: string } | null)?.state_at
+    wire.push({ method: request.method(), url: request.url(), undo, stateAt })
 
     const held = mood.holdSold?.(undo, key) ?? null
     if (held !== null) await held
@@ -905,12 +909,12 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}, states: Sto
     const sent = request.postDataJSON() as {
       undo?: unknown
       number?: string
-      targets?: { box: number; index: number; cid: string }[]
+      targets?: { box: number; index: number; cid: string; state_at?: string }[]
     } | null
     const undo = sent?.undo === true
     const target = sent?.targets?.[0]
     const key = target === undefined ? '' : `${target.box}/${target.index}`
-    wire.push({ method: request.method(), url: request.url(), undo, number: sent?.number })
+    wire.push({ method: request.method(), url: request.url(), undo, number: sent?.number, stateAt: target?.state_at })
     const held = (undo ? mood.holdPullUndo?.() : mood.holdPull?.()) ?? null
     if (held !== null) await held
     const refused = mood.pull?.(undo, key, states, sent?.number ?? '') ?? null
@@ -933,7 +937,7 @@ async function stubServer(page: Page, wire: Wire[], mood: Mood = {}, states: Sto
         sales:
           target === undefined
             ? []
-            : [{ position: key, undone: undo, restores_to: undo ? null : 'identified', order_released: null }],
+            : [{ position: key, undone: undo, restores_to: undo ? null : 'identified', order_released: null, ...(mood.soldAt === undefined ? {} : { card: { state_at: mood.soldAt } }) }],
       }),
     })
   })
@@ -3551,7 +3555,12 @@ test(`undo is offered on every mark-sold and stays for at least ${UNDO_FLOOR_MS 
 }) => {
   await page.clock.install()   // before the first navigation; see the note at the wait below
   const wire: Wire[] = []
-  await openList(page, wire)
+  /* The sale's answer carries the card with the time of this sale (`state_at`). */
+  const sold: SoldAnswer = (undo, key, states) => {
+    const answer = soldModel(undo, key, states)
+    return undo || answer.status >= 400 ? answer : { ...answer, body: { ...(answer.body as object), card: { state: 'sold', state_at: SOLD_AT } } }
+  }
+  await openList(page, wire, { sold })
 
   await openCard(page, 'Charizard ex')
   await page.getByRole('button', { name: 'Pull' }).click()
@@ -3589,6 +3598,7 @@ test(`undo is offered on every mark-sold and stays for at least ${UNDO_FLOOR_MS 
   await expect(page.getByRole('button', { name: 'Charizard ex' })).toBeVisible()
   // A sale then a reversal, in that order, on the one route that takes both.
   expect(wire.map((call) => call.undo), 'the withdrawal reached the server').toEqual([false, true])
+  expect(wire[1]!.stateAt, 'the Undo names the sale it takes back').toBe(SOLD_AT)
   // Back in box-walk order rather than appended: he walks the boxes in this order.
   await expectWalk(page, WALK)
 })
@@ -6412,6 +6422,7 @@ test('a 5xx on the Undo of a sale through an order re-reads the list', async ({ 
   const mood: Mood = {
     orders: ONE_OPEN_ORDER,
     plan: ONE_OPEN_ORDER_PLAN,
+    soldAt: SOLD_AT,
     pull: (undo) => (undo ? fails('store_unavailable', SERVER_FAILED) : null),
   }
   await openList(page, wire, mood)
@@ -6422,6 +6433,7 @@ test('a 5xx on the Undo of a sale through an order re-reads the list', async ({ 
   await view(page).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => wire.length, 'the undo reaches the server').toBe(2)
   expect(wire.map((call) => call.undo), 'the second write reversed the pull').toEqual([false, true])
+  expect(wire[1]!.stateAt, 'the Undo names the sale it takes back').toBe(SOLD_AT)
   await expect
     .poll(() => listReadsAfter(mood, 1), {
       message: 'the 5xx undo of a pull is followed by a list read: no GET /inventory reached the server after the undo',
@@ -7139,6 +7151,59 @@ test('a card in hand opens on its own page though he scrolled before the orders 
   await expectPutBack(tab, wire)
   await doneWith(tab)
 })
+
+/* The other side of the same jump: a card he opens or a search he types before the orders are read stays on screen,
+ * and nothing there sells the card in hand. */
+const CHOSEN: readonly {
+  readonly what: string
+  readonly choose: (tab: Page) => Promise<void>
+  readonly stays: (tab: Page) => Promise<void>
+}[] = [
+  {
+    what: 'a card he opened',
+    choose: (tab) => openCard(tab, 'Charizard ex'),
+    stays: async (tab) => {
+      // The order line of the card he opened: the orders are read and drawn.
+      await expect(view(tab), 'the card he opened was swapped, or its order was never read').toContainText(ORDER_NUMBER)
+      await expect(view(tab).getByRole('heading', { name: 'Charizard ex' }), 'the card he opened was swapped').toBeVisible()
+    },
+  },
+  {
+    what: 'a search he typed',
+    choose: async (tab) => {
+      await searchBox(tab).fill('Pidgeot')
+      await expect(view(tab).locator('.card-locations-copy').first()).toContainText('Box 3, Section 2')
+    },
+    stays: async (tab) => {
+      await expect(searchBox(tab), 'his search was swapped for a card page').toHaveValue('Pidgeot')
+      await expect(view(tab).locator('.card-locations-copy').first()).toContainText('Box 3, Section 2')
+    },
+  },
+]
+
+for (const { what, choose, stays } of CHOSEN) {
+  test(`the card in hand does not take the place of ${what} before the orders were read`, async ({ page }) => {
+    const wire: Wire[] = []
+    const mood = twoOrders({ [FIRST_ORDER]: 1 })
+    const first = await newTab(page)
+    const states = await openList(first, wire, mood)
+    await copyCard(first, PAIR_FIRST).getByRole('button', { name: 'Pull' }).click()
+    await expect(copyCard(first, PAIR_FIRST)).toContainText('Pulled.')
+    const held = gate()
+    Object.assign(mood, OWING, { ordersHeld: held.promise })
+
+    const tab = await returnTo(first, 'the tab was closed', wire, mood, states)
+    await choose(tab)
+    const planned = tab.waitForResponse(/\/orders\/walk-plan$/)
+    held.release()
+    await planned
+    await settleLayout(tab)
+    await stays(tab)
+    await expect(view(tab).getByRole('button', { name: 'Mark it sold' }), 'a sale of the card in hand is offered').toHaveCount(0)
+    expect(wire, 'coming back sent a write').toHaveLength(0)
+    await doneWith(tab)
+  })
+}
 
 /* The order is read after the Pull: the card in hand learns it then, so its end is said too. */
 test('a card pulled before the orders were read, then canceled, says so and goes back', async ({ page }) => {
@@ -8090,7 +8155,9 @@ for (const where of ['on Cards to Pull', 'on the card'] as const) {
     expect(await pressable(pull), 'the fixture covered Pull itself').toBe(true)
     // Both boxes are in window coordinates: a second tap lands on the same spot of the screen, scrolled page or not.
     const spot = (await pull.boundingBox())!
-    await pull.click()
+    // Press that spot itself. A locator click waits for Pull to stand still (a resting pointer makes it lift) and its
+    // retries scroll the page, so Pull would be pressed somewhere other than the box read above.
+    await page.mouse.click(spot.x + spot.width / 2, spot.y + spot.height / 2)
     await expect(place).toContainText('Pulled.')
     const sale = place.getByRole('button', { name: 'Mark it sold' })
     await expect.poll(() => pressable(sale), 'Mark it sold is behind the receipt sheet').toBe(true)
