@@ -7,15 +7,16 @@ Designer kind: directed. Started from pricing-informed-1. Later passes finish th
 States: `#s=first`, `one`, `history`, `typed`, `many`, `ready`, `sent`, `review`, each with `&t=dark` or `&t=light`. At 820 the chart drops under the facts, the Lowest column goes, and the opened card puts its choices two by two.
 
 **Choices.**
-1. The row in hand is 296 px and every other row 124 px, so five whole cards show. Gain: less paging. Loss: a waiting picture not in hand is 80 px wide.
+1. The row in hand is 296 px and every other row 124 px, so five whole cards show. Gain: less paging. Loss: a waiting picture not in hand is 80 px wide. Under a group receipt the row in hand is 288 px, so the view still ends on a whole row.
 2. The hand always moves to the same place under the bars. After the last waiting card the page goes to the top.
-3. A group press reads "See N More First" until the last card has been on screen. It leaves out a price that still asks. 24 group presses settle all 95.
-4. K, R, L, O and Return settle the card in hand and move to the next. The No Market group press keeps the live prices and leaves the unlisted card off.
+3. A group press reads "See N More First" until the last card has been on screen. It leaves out a price that still asks. 22 group presses settle all 95.
+4. K keeps the price he typed, and the figure it replaced is named Earlier (or Live). K, R, L, O and Return settle the card in hand and move to the next. The No Market group press keeps the live prices and leaves the unlisted card off.
 5. One band holds the group name, the column heads and the group press.
 6. A price that still asks does not post. Before You Post names it and shows every card that stays back.
 7. Before You Post and Nothing Waits show the cards kept off. Nothing Waits also shows the 18 dearest cards going out, whole.
+8. A settled group leaves a 132 px strip: cards 90 px wide with name and prices, so four rows stay under it. Gain: the work stays on screen. Loss: the receipt's pictures are small.
 
-**Gives up.** A group of 29 takes five presses before its group press works. The receipt draws only the seven largest changes until "+N More". After a post, a card is changed only from the list again.
+**Gives up.** A group of 29 takes five presses before its group press works. The receipt draws only the five largest changes until "+N More". After a post, a card is changed only from the list again.
 
 **Three least sure.**
 1. 80 px waiting pictures: two prints with the same art look alike.
@@ -38,5 +39,7 @@ States: `#s=first`, `one`, `history`, `typed`, `many`, `ready`, `sent`, `review`
 - Which physical copies to leave: the price data holds no box or section.
 - Stock art: the data has none.
 - AI proposals, theses and a live price change after post: not drawn.
+
+**Left as it was.** Picture width in other rows, how waiting rows differ from the rest, long names in the row in hand, the price line behind a tag, the failed card's narrow column, the bare-digit keys, the small Largest Single Change picture and the light look.
 
 **Not from data.** The two refusals in `sent` are invented. Which photos are cut was judged by eye. Only Moonfall has day-by-day sales, so other opened cards draw no volume bars.

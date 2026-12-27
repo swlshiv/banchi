@@ -113,6 +113,8 @@ main{margin-left:64px;min-width:0}
 .btn.pri kbd{color:var(--on-accent);border-color:currentColor}
 .btn.lead{border-color:var(--accent);color:var(--accent)}
 .heads .btn{padding:0 9px;gap:6px}
+/* the one long press stands on two lines, so the band never covers the column heads */
+.heads .btn .two{font-size:13px;line-height:15px}
 
 /* rows: one is in hand and large, every other is short */
 .row{height:124px;border-bottom:1px solid var(--line);position:relative;background:var(--desk);scroll-margin-top:108px}
@@ -190,7 +192,6 @@ main{margin-left:64px;min-width:0}
 .metfill{fill:var(--met);stroke:none}
 .line{fill:none;stroke:var(--accent);stroke-width:2.4;filter:var(--glow);pointer-events:stroke;cursor:text}
 .line.prop{stroke:var(--ink-2);stroke-width:1.4;stroke-dasharray:7 5;filter:none}
-.line.pinned{stroke-dasharray:2 5;stroke-linecap:round}
 .row:not(.cur) .line{stroke-width:1.4;filter:none}
 .row.cur .line.prop{stroke-width:1.7}
 .dim:not(.cur) .line{stroke:var(--ink-4)}
@@ -210,7 +211,7 @@ button.tag:hover{border-color:var(--accent);background:var(--paper-2)}
 .wait .tag.on{border:1.5px dashed var(--ink-2)}
 .tag.own{grid-template-columns:1fr auto;padding-left:8px}
 .nomkt{position:absolute;left:0;top:42px;font-size:13px;color:var(--ink-3)}
-.cur .nomkt{top:126px;font-size:18px}
+.cur .nomkt{top:138px;font-size:18px}
 .tie{stroke:var(--ink-3);stroke-width:1;fill:none}
 
 /* the price field: a proposed price is thin and dashed, a price that posts is solid and heavy */
@@ -277,6 +278,7 @@ button.tag:hover{border-color:var(--accent);background:var(--paper-2)}
 .pick .v{font-family:var(--mono);font-weight:700;font-size:19px;letter-spacing:-.03em}
 .pick.on{border:2px solid var(--accent)}
 .wait .pick.on{border:1.5px dashed var(--ink-2)}
+.side.tight .pick{height:52px}
 .side .price,.open .side .price{padding:0;height:auto;margin-top:auto}
 .side .field{width:100%}
 .side .changes{position:static;width:auto;min-height:44px;margin-top:4px}
@@ -332,33 +334,40 @@ body.review #list,body.review .heads{display:none}
 .stay .thumb small{font-size:13px;color:var(--ink-3);margin-top:3px}
 .stay .more{height:167px;justify-content:center;border:1px solid var(--line-2);border-radius:8px;font-family:var(--display);font-weight:800;font-size:22px}
 
-/* a group settled with one press */
-.receipt{height:248px;display:grid;grid-template-columns:300px minmax(0,1fr);column-gap:20px;padding:6px 16px 6px 24px;border-bottom:1px solid var(--line-2);background:var(--paper);align-items:center;position:relative;z-index:21;overflow:hidden}
-.receipt.all{height:auto;min-height:248px;align-items:start;padding-top:16px;padding-bottom:16px}
-.receipt h2{font-family:var(--display);font-weight:800;font-size:30px;letter-spacing:-.02em;line-height:1.1;text-wrap:balance}
-.receipt .rtext p{font-size:18px;color:var(--ink-2);margin-top:8px}
+/* a group settled with one press: a low strip, so the card in hand and three rows still stand under it */
+.receipt{height:132px;display:grid;grid-template-columns:288px minmax(0,1fr);column-gap:20px;padding:0 16px 0 24px;border-bottom:1px solid var(--line-2);background:var(--paper);align-items:center;position:relative;z-index:21;overflow:hidden}
+.receipt.all{height:auto;min-height:132px;align-items:start;padding-top:16px;padding-bottom:16px}
+.receipt h2{font-family:var(--display);font-weight:800;font-size:21px;letter-spacing:-.02em;line-height:1.15;text-wrap:balance}
+.receipt .rtext p{font-size:16px;line-height:1.3;color:var(--ink-2);margin-top:2px}
 .receipt p b{font-family:var(--mono)}
-.receipt .rtext p.apart{font-size:14px;line-height:1.35;border-top:1px solid var(--line-2);padding-top:6px;color:var(--ink)}
+.receipt .rtext p.apart{font-size:13px;line-height:16px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .receipt .rtext p.apart b{font-family:var(--ui)}
-.receipt .btn{margin-top:12px;height:42px;font-size:16px;min-width:180px}
-.thumbs{display:flex;flex-wrap:wrap;gap:10px 12px;align-content:center;align-items:flex-start}
+.receipt .btn{margin-top:6px;height:32px;min-width:140px}
+.thumbs{display:flex;gap:12px;align-items:center;min-width:0}
 .thumb{text-align:center;line-height:1.2}
 .thumb img{display:block;aspect-ratio:330/461;border-radius:5px;box-shadow:var(--card);margin:0 auto}
 .thumb b{display:block;font-family:var(--mono);font-size:14px;margin-top:2px}
 .thumb s{display:block;font-family:var(--mono);font-size:13px;color:var(--ink-3)}
-.receipt .thumb{width:112px;cursor:zoom-in}
-.receipt .thumb img{width:100px;height:140px}
-.receipt .thumb span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;line-height:15px;color:var(--ink-3);margin-top:5px;min-height:30px}
-.receipt .thumb b{font-size:18px;margin-top:2px}
-.receipt .thumb em{display:block;font-style:normal;font-size:13px;color:var(--down);font-weight:600}
-.receipt .thumb.more{height:140px;width:100px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line-2);border-radius:8px;font-family:var(--display);font-weight:800;font-size:19px;cursor:pointer}
+.receipt .thumb{display:grid;grid-template-columns:90px 80px;grid-template-rows:max-content max-content 1fr;column-gap:8px;height:126px;text-align:left;cursor:zoom-in}
+.receipt .thumb img{grid-row:1/span 3;width:90px;height:126px;margin:0}
+.receipt .thumb span{grid-column:2;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;line-height:16px;color:var(--ink-3);margin-top:14px}
+.receipt .thumb b{grid-column:2;font-size:19px;margin-top:6px}
+.receipt .thumb s,.receipt .thumb em{grid-column:2;margin-top:2px}
+.receipt .thumb em{display:block;font-style:normal;font-size:13px;line-height:16px;color:var(--down);font-weight:600}
+.receipt .thumb.more{height:126px;width:72px;display:flex;align-items:center;justify-content:center;text-align:center;border:1px solid var(--line-2);border-radius:8px;font-family:var(--display);font-weight:800;font-size:17px;cursor:pointer}
 .receipt .thumb.more:hover{border-color:var(--accent);background:var(--accent-tint)}
-.thumbs.few{gap:0 40px}
-.thumbs.few .thumb{width:auto;display:grid;grid-template-columns:154px 190px;column-gap:14px;grid-template-rows:auto auto auto auto 1fr;text-align:left;align-content:start}
-.thumbs.few .thumb img{grid-row:1/span 5;width:154px;height:215px;margin:0;border-radius:8px}
-.thumbs.few .thumb span{grid-column:2;font-size:16px;font-weight:700;color:var(--ink);margin-top:24px;min-height:0}
-.thumbs.few .thumb b{grid-column:2;font-size:34px;margin-top:8px}
-.thumbs.few .thumb s,.thumbs.few .thumb em{grid-column:2;font-size:16px;margin-top:4px}
+.thumbs.few{gap:32px}
+.thumbs.few .thumb{grid-template-columns:90px 180px;column-gap:12px}
+.thumbs.few .thumb span{font-size:16px;font-weight:700;color:var(--ink);margin-top:18px}
+.thumbs.few .thumb b{font-size:28px;margin-top:4px}
+.thumbs.few .thumb s,.thumbs.few .thumb em{font-size:15px}
+/* every card of the group, once he asks for all of them */
+.receipt.all .thumbs{flex-wrap:wrap;gap:10px 12px;align-items:flex-start}
+.receipt.all .thumb{display:block;width:112px;height:auto;text-align:center}
+.receipt.all .thumb img{width:100px;height:140px;margin:0 auto}
+.receipt.all .thumb span{margin-top:5px;min-height:30px}
+/* under the strip the card in hand gives 8px, so the first view still ends on a whole row */
+@media (min-width:1181px){.receipt + .row.cur:not(.open){height:288px}}
 
 /* after the press */
 .sentboard{min-height:836px;display:grid;grid-template-rows:504px 332px}
@@ -437,6 +446,9 @@ body.review #list,body.review .heads{display:none}
   .open .verdict{flex-wrap:wrap}.open .verdict p{white-space:normal}.open .facts{flex-wrap:wrap;row-gap:6px;column-gap:18px}
   .row.cur:not(.open) .chart{margin-top:28px}
   .ledger,.arrive,.receipt{grid-template-columns:1fr;height:auto}
+  .receipt{padding-top:10px;padding-bottom:10px}
+  .thumbs{flex-wrap:wrap}
+  .row:not(.cur) .print{white-space:normal}
   .sentboard{display:block}
   .stay,.going{height:auto}.stay .wall,.wall9{grid-template-columns:repeat(5,1fr)}
   .held .five{grid-template-columns:1fr 1fr}
@@ -590,10 +602,16 @@ const order = () => SECS.flatMap(s => s.rows.map(r => r.i));
 /* ---------- choices ---------- */
 function choices(r){
   const out = [], rule = ruleOf(r);
-  if (r.price != null) out.push({k:'K', n:'Live', v:r.price, a:'keep'});
-  else if (r.how === 'typed' && r.val0 != null) out.push({k:'K', n:'Yours', v:r.val0, a:'keep'});
+  const old = r.price != null ? {n:'Live', v:r.price, a:'live'}
+    : r.how === 'typed' && r.val0 != null ? {n:'Yours', v:r.val0, a:'earlier'} : null;
+  /* K keeps his price: the one he typed here, else the one the card came with */
+  if (r.mine != null) out.push({k:'K', n:'Yours', v:r.mine, a:'keep'});
+  else if (old) out.push({...old, k:'K', a:'keep'});
   if (rule != null) out.push({k:'R', n:'Rule', v:rule, a:'rule'});
   if (r.low != null) out.push({k:'L', n:'Lowest', v:r.low, a:'low'});
+  /* what his typed price replaced stays a press with no key; an earlier price of his only while the card says Earlier for it */
+  if (r.mine != null && old && Math.abs(old.v - r.mine) > .001 && (r.price != null || (r.val != null && Math.abs(r.val - r.mine) < .001)))
+    out.push({...old, k:'', n: r.price != null ? 'Live' : 'Earlier'});
   return out;
 }
 const PICKOF = {rule:'rule', low:'low', live:'keep', typed:'keep'};
@@ -601,7 +619,7 @@ function litKey(r){
   if (r.val == null || r.off) return null;
   const same = choices(r).filter(c => Math.abs(c.v - r.val) < .001);
   if (!same.length) return null;
-  return (same.find(c => c.a === PICKOF[r.src]) || same[0]).k;
+  return (same.find(c => c.a === PICKOF[r.src]) || same[0]).a;
 }
 
 const hasSales = r => !!STK && STK.card.name === r.name && STK.card.number === r.number;
@@ -648,7 +666,7 @@ function chartHTML(r, hand){
   const lit = litKey(r);
   let tags = [];
   if (hand){
-    tags = choices(r).map(c => ({...c, y:y(c.v), on: c.k === lit}));
+    tags = choices(r).map(c => ({...c, y:y(c.v), on: c.a === lit}));
     if (price && !lit) tags.push({k:'', n:'Typed', v:r.val, y:price.y, on:true, own:true});
     for (const g of tags) if (!g.own) svg += `<path class="rung" d="M0,${g.y.toFixed(1)} H${pw}"/>`;
     tags.sort((a,b) => a.y - b.y || b.v - a.v);
@@ -687,10 +705,10 @@ function chartHTML(r, hand){
   let html = svg;
   if (!t.length) html += `<div class="nomkt">No market price in 60 days</div>`;
   for (const g of tags){
-    const cls = `tag${g.on?' on':''}${g.own?' own':''}`, st = `left:${tx}px;top:${g.top.toFixed(1)}px`;
+    const cls = `tag${g.on?' on':''}${g.k && !S.sent?'':' own'}`, st = `left:${tx}px;top:${g.top.toFixed(1)}px`;
     html += g.own || S.sent
       ? `<span class="${cls}" style="${st}"><span>${g.n}</span><b>${money(g.v)}</b></span>`
-      : `<button class="${cls}" style="${st}" data-act="${g.a}" tabindex="-1"><kbd>${g.k}</kbd><span>${g.n}</span><b>${money(g.v)}</b></button>`;
+      : `<button class="${cls}" style="${st}" data-act="${g.a}" tabindex="-1">${g.k?`<kbd>${g.k}</kbd>`:''}<span>${g.n}</span><b>${money(g.v)}</b></button>`;
   }
   if (hand) html += `<div class="cap">${capText(r)}</div>`;
   return html;
@@ -700,7 +718,7 @@ function capText(r, t = r.trend){
   const hit = t.filter(v => v >= r.val - .001).length;
   const f = v => `<span class="fg">${money(v)}</span>`;
   return hit ? `Market reached <b>${f(r.val)}</b> on <b>${hit} of ${t.length} days</b>`
-    : `Market <b>never</b> reached <b>${f(r.val)}</b>, high was <b>${f(Math.max(...t))}</b>`;
+    : `Market <b>never</b> reached <b>${f(r.val)}</b> in ${t.length} days, high was <b>${f(Math.max(...t))}</b>`;
 }
 
 /* ---------- the price column ---------- */
@@ -739,7 +757,8 @@ function stepper(r){
   return `<div class="step" role="group" aria-label="Copies to add"><button data-act="less" tabindex="-1" aria-label="One copy fewer"${r.add<=0?' disabled':''}>−</button><b>${n0(r.add)}</b><button data-act="more" tabindex="-1" aria-label="One copy more"${r.add>=capOf(r)?' disabled':''}>+</button></div>`;
 }
 function addHTML(r, hand){
-  const top = S.sent ? `<span class="fig zero">${n0(r.res ? r.res.added : r.add)}</span>`
+  /* after the post, Add is what is still to add: what arrived already stands under Live */
+  const top = S.sent ? `<span class="fig${r.add && !r.off ? '' : ' zero'}">${n0(r.off ? 0 : r.add)}</span>`
     : r.off || !capOf(r) ? '<span class="fig zero">0</span>' : stepper(r);
   const back = Math.max(0, r.add0 - r.add);
   const word = r.off ? '' : back ? `<span>${back + r.kept} Kept Off</span>` : r.live && hand && !S.sent ? `<span>Off Takes ${r.live} Down</span>`
@@ -780,7 +799,7 @@ function rowClass(r, s){
 function rowInner(r, s){
   if (S.open && S.cur === r.i) return openHTML(r);
   const hand = S.cur === r.i;
-  const first = !hand && S.firsts.has(r.i) ? (s.k === 'rest' ? 'Cards That Need Nothing' : TITLE[s.k]) : '';
+  const first = !hand && S.firsts.has(r.i) ? (s.k !== 'rest' ? TITLE[s.k] : S.sent || !waitN() ? '' : 'Cards That Need Nothing') : '';
   return `<div class="card"><button class="ph" data-act="zoom" tabindex="-1" aria-label="Enlarge ${esc(r.name)}"><img loading="${EAGER.has(r.i)?'eager':'lazy'}" src="${pic(r)}" alt="${esc(r.name)}">${hand ? cutNote(r) : ''}</button>
       <div class="ident">${identHTML(r, hand, first)}</div></div>
     <div class="fig${r.onHand?'':' zero'}">${n0(r.onHand)}</div>
@@ -797,8 +816,9 @@ const rowHTML = (r, s) => `<article class="${rowClass(r, s)}" data-i="${r.i}">${
 function openHTML(r){
   const v = verdict(r), t = daysOf(r), lit = litKey(r);
   const days = c => !t.length ? '' : `Met on ${t.filter(x => x >= c - .001).length} of ${t.length} days`;
-  const word = c => c.a === 'rule' ? 'Use the Rule' : c.a === 'low' ? 'Match the Lowest' : r.price != null ? 'Keep Live Price' : 'Keep My Price';
-  const picks = S.sent ? '' : choices(r).map(c => `<button class="pick${c.k===lit?' on':''}" data-act="${c.a}"><kbd>${c.k}</kbd><span class="w">${word(c)}<small>${days(c.v)}</small></span><span class="v">${money(c.v)}</span></button>`).join('')
+  const word = c => c.a === 'rule' ? 'Use the Rule' : c.a === 'low' ? 'Match the Lowest' : c.a === 'live' ? 'Back to Live Price'
+    : c.a === 'earlier' ? 'Back to Earlier' : r.mine == null && r.price != null ? 'Keep Live Price' : 'Keep My Price';
+  const picks = S.sent ? '' : choices(r).map(c => `<button class="pick${c.a===lit?' on':''}" data-act="${c.a}">${c.k?`<kbd>${c.k}</kbd>`:'<span></span>'}<span class="w">${word(c)}<small>${days(c.v)}</small></span><span class="v">${money(c.v)}</span></button>`).join('')
     + `<button class="pick" data-act="off"><kbd>O</kbd><span class="w">${r.off?'Put It Back':'Keep Off'}<small>${r.off?'Kept off now':r.live?`Takes ${many(r.live,'live copy','live copies')} down`:'Nothing goes up'}</small></span><span class="v"></span></button>`;
   const fact = (k, val) => `<div>${k}<b>${val}</b></div>`;
   const copies = S.sent ? '' : `<div class="copies"><span>Add</span>${capOf(r) && !r.off ? stepper(r) : '<span class="fig zero">0</span>'}<button class="koff" data-act="open">Close <kbd>H</kbd></button></div>`;
@@ -806,11 +826,11 @@ function openHTML(r){
     <div class="mid">
       <div class="who"><span class="name">${esc(r.name)}</span><span class="print">${esc(r.set)} ${r.number}, ${r.rarity}${r.foil?' Foil':''}</span></div>
       <div class="verdict"><h3>${v.h}</h3><p>${v.s}</p></div>
-      <div class="facts">${fact('Market', r.market==null?'None':money(r.market))}${fact('Lowest', money(r.low))}${fact('Sold in 30 Days', n0(r.sold30))}${fact('On Hand', n0(r.onHand))}${fact('Live', n0(r.live))}${r.kept?fact('Kept Off', r.kept):''}</div>
+      <div class="facts">${fact('Market', r.market==null?'None':money(r.market))}${fact('Lowest', money(r.low))}${fact('Sold in 30 Days', n0(r.sold30))}${fact('On Hand', n0(r.onHand))}${fact('Live', n0(r.live))}${backOf(r)?fact('Kept Off', backOf(r)):''}</div>
       <div class="big" data-hist></div>
       <div class="cap">${capText(r, t)}</div>
     </div>
-    <div class="side">${picks}<div class="price">${priceHTML(r)}</div>${copies}</div>`;
+    <div class="side${!S.sent && choices(r).length > 3 ? ' tight' : ''}">${picks}<div class="price">${priceHTML(r)}</div>${copies}</div>`;
 }
 function drawBig(r){
   const el = document.querySelector(`.row.open[data-i="${r.i}"] [data-hist]`);
@@ -836,7 +856,8 @@ function drawBig(r){
   } else s += `<text x="0" y="${ph/2}">No market price in 60 days</text>`;
   const tags = [];
   if (yv != null) tags.push({v:r.val, t:r.src==='typed' || r.ans ? 'Yours' : 'Proposed', mine:true});
-  for (const c of choices(r)) if (r.val == null || Math.abs(c.v - r.val) > .001) tags.push({v:c.v, t:c.n});
+  /* one Yours, the line: any other figure of his is the earlier one */
+  for (const c of choices(r)) if (r.val == null || Math.abs(c.v - r.val) > .001) tags.push({v:c.v, t:c.n === 'Yours' && yv != null ? 'Earlier' : c.n});
   tags.forEach(g => g.y = y(g.v)); tags.sort((a,b) => a.y - b.y);
   tags.forEach((g,i) => g.ty = Math.max(g.y + 4, i ? tags[i-1].ty + 17 : 12));
   for (let i = tags.length-1, max = ph; i >= 0; i--, max -= 17){ tags[i].ty = Math.min(tags[i].ty, max); max = tags[i].ty; }
@@ -932,7 +953,7 @@ function headsHTML(){
 const GROUPPRESS = {far:n=>n === 1 ? ['Keep My Price','Use the Rule'] : [`Keep My ${n} Prices`,`Rule for All ${n}`], up:n=>[`Raise ${n} to Rule`,'Keep Live Prices'], down:n=>[`Lower ${n} to Rule`,'Keep Live Prices'],
   slow:n=>[`Lower ${n} to Rule`,'Keep Live Prices'], thin:n=>[`Set ${n} to Rule`,'Keep Live Prices'],
   /* no market: nothing is priced for him. A live price stays, a card not listed stays off, or all come off */
-  none:(n, live, on) => [on ? `Keep ${on} Live${n > on ? `, ${n-on} Off` : ''}` : `Keep All ${n} Off`, live ? `All ${n} Off, ${live} Come Down` : '']};
+  none:(n, live, on) => [on ? `Keep ${on} Live${n > on ? `, ${n-on} Off` : ''}` : `Keep All ${n} Off`, live ? `<span class="two">All ${n} Off,<br>${live} Come Down</span>` : '']};
 const unseen = s => s.rows.filter(r => waiting(r) && !r.ask && !S.seen.has(r.i));
 const undoBtn = () => S.undo.length && !S.sent ? '<button class="btn" data-act="undo">Undo <kbd>U</kbd></button>' : '';
 function bandHTML(s){
@@ -1011,7 +1032,7 @@ function receiptHTML(){
   /* the largest changes first, each large enough to know */
   const size = r => r.off || r.val == null || was(r) == null ? 0 : Math.abs(r.val - was(r));
   const ranked = [...rows].sort((a,b) => size(b) - size(a));
-  const show = S.allThumbs || ranked.length <= 8 ? ranked : ranked.slice(0, 7);
+  const show = S.allThumbs || ranked.length <= 5 ? ranked : ranked.slice(0, 5);
   return `<section class="receipt${S.allThumbs?' all':''}" aria-label="Settled">
     <div class="rtext"><h2>${c.text}</h2><p>${sub}</p>${asks}${yours}<button class="btn" data-act="undo">Undo <kbd>U</kbd></button></div>
     <div class="thumbs${ranked.length <= 3 ? ' few' : ''}">${show.map(r => { const w = was(r);
@@ -1166,7 +1187,9 @@ function ensure(i){ while (!rowEl(i) && shown < ITEMS.length) more(); }
 function scrollToRow(i){
   ensure(i);
   const o = order(); ensure(o[Math.min(o.length-1, o.indexOf(i) + 8)]);
-  const el = rowEl(i); if (!el) return;
+  let el = rowEl(i); if (!el) return;
+  /* on the first card under a receipt the strip stays over it, so the view still ends on a whole row */
+  if (!S.open && el.previousElementSibling?.classList.contains('receipt')) el = el.previousElementSibling;
   window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - TOP));
 }
 /* the card in hand always stands in one place */
@@ -1229,8 +1252,10 @@ function take(r, a){
   if (a === 'less'){ if (r.off || r.add <= 0) return false; r.add--; return true; }
   const c = choices(r).find(c => c.a === a); if (!c) return false;
   if (r.off){ r.off = false; r.add = r.held; }
+  /* going back to his earlier price swaps the two: it is his price again, and the one he leaves is Earlier */
+  if (a === 'earlier'){ r.val0 = r.mine; r.mine = c.v; }
   r.val = c.v;
-  r.src = a === 'rule' ? 'rule' : a === 'low' ? 'low' : r.price != null ? 'live' : 'typed';
+  r.src = a === 'rule' ? 'rule' : a === 'low' ? 'low' : a === 'live' || (a === 'keep' && r.mine == null && r.price != null) ? 'live' : 'typed';
   r.ask = false; r.ans = a;
   return true;
 }
@@ -1360,7 +1385,8 @@ function commit(input, byEnter){
 function preview(input){
   const row = input.closest('.row'), r = ROWS[+row.dataset.i];
   const v = parseFloat(input.value.replace(/[$,]/g,'')); if (!(v > 0)) return;
-  const tmp = {...r, val: cents(v), src:'typed', ask:false};
+  const typed = input.dataset.was === '' || +input.dataset.was !== cents(v);
+  const tmp = {...r, val: cents(v), src:'typed', ask:false, mine: typed ? cents(v) : r.mine};
   const ch = row.querySelector('.changes'); if (ch) ch.innerHTML = changesHTML(tmp) + (row.classList.contains('cur') ? ruleNote(tmp) : '') + (held(r) ? '<br><kbd>↵</kbd> Settle' : '');
   const c = row.querySelector('.chart');
   if (c) c.innerHTML = chartHTML(tmp, true);
