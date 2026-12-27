@@ -5432,8 +5432,9 @@ def check_emit_buried_box(checks: Checks) -> None:
         said = command(checks, "emit", str(run_dir.directory), exits=1)
         sentence = owner_sentence(said)
         checks.ok(
-            "Box 3, card 1" in sentence and "3/1" not in sentence and "nothing was sent" in sentence,
-            "a position with no card refuses, named as a place ('Box 3, card 1'), never a key",
+            "(Box 3)" in sentence and "card 1" not in sentence.lower() and "3/1" not in sentence
+            and "nothing was sent" in sentence,
+            "a position with no card refuses, named by its box alone ('(Box 3)'), never a key or a store index",
             sentence,
         )
         checks.ok(run_dir.name not in sentence and run_dir.name in server_said(said),
