@@ -267,8 +267,8 @@ let demoModule: Promise<typeof import('./demoServer')> | null = null
 export class ServerError extends Error {
   /** The server's own code (`box_invalid`, `store_busy`, `card_not_found`, …), or one this
    *  client invents when there is no server code to quote: `unreachable`, `origin_blocked`,
-   *  `bad_response` and `no_server_address`, and the live read's `refresh_skipped`, `live_read_failed`
-   *  and `live_read_slow`. Codes are stable strings and are worth branching on; messages are worth showing.
+   *  `bad_response` and `no_server_address`, and the live read's `refresh_skipped`, `live_read_failed`,
+   *  `live_read_slow` and `live_read_restarted`. Codes are stable strings and are worth branching on; messages are worth showing.
    *
    *  `origin_blocked` is the newest and the only one that is a CLAIM ABOUT THE SERVER rather
    *  than about this client: it is raised when a request was refused by the browser before it
@@ -3292,6 +3292,15 @@ export async function sendSuggestions(prices: readonly PriceChange[], revision?:
   return sendCopies([], { prices: prices.map((price) => ({ ...price, source: 'suggested' as const })), revision })
 }
 
+/** The owner has read what the check after the wait found of one mark-down. */
+export async function dismissMarkdownCheck(stamp: string): Promise<void> {
+  await request(`/pipeline/markdowns/${encodeURIComponent(stamp)}/dismiss`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+}
+
 /** Every send's receipt, what is written and not confirmed, and whether the live check is due. */
 export async function sendsStatus(): Promise<SendsStatus> {
   return (await request('/pipeline/sends')) as SendsStatus
@@ -3400,6 +3409,8 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
     await new Promise((resolve) => setTimeout(resolve, LIVE_READ_POLL_MS))
     const now = await getPricesRefresh()
     if (now.state === 'running') continue
+    /* AN `idle` SERVER RESTARTED and holds no run of this press: its whole note is an earlier run's. */
+    if (now.state === 'idle') throw liveReadFailure('live_read_restarted', 'The server restarted during the read.')
     /* Whether this press's run wrote the note: its stamp changed since the read above (two server stamps,
        never this device's clock), or the press joined a run already under way (`started: false`). */
     const ours = (at: number | undefined, was: number | undefined): boolean =>
@@ -3442,13 +3453,19 @@ export async function fetchLiveExport(): Promise<LiveExportFetched> {
 
 /** The codes the live read makes up. No server sent them, so a screen draws such a failure with no
  *  "What the server said". */
-export const LIVE_READ_CODES: ReadonlySet<string> = new Set(['refresh_skipped', 'live_read_failed', 'live_read_slow'])
+export const LIVE_READ_CODES: ReadonlySet<string> = new Set([
+  'refresh_skipped',
+  'live_read_failed',
+  'live_read_slow',
+  'live_read_restarted',
+])
 
 /* A refused read keeps the server's own code, so a screen can answer an expired sign-in with its press.
  * The status is 200: the refusal came inside an answer. Always a `ServerError`: `describeFailure` reads a
- * plain Error as a bug in the app, and the sentence would be lost. */
+ * plain Error as a bug in the app, and the sentence would be lost. The message is empty where nothing says
+ * why, and each screen words that case itself. */
 function liveReadFailure(code: string | undefined, message: string | undefined): ServerError {
-  return new ServerError(code ?? 'live_read_failed', message || 'The live listings could not be read.', 200)
+  return new ServerError(code ?? 'live_read_failed', message ?? '', 200)
 }
 
 const LIVE_READ_POLL_MS = 1000
