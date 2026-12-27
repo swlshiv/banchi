@@ -1512,7 +1512,7 @@ function undoFromReceipt(target: PullTarget, place: string, name: string): void 
     : newest !== undefined && hubState().pulls.some((one) => one.target.cid === target.cid)
       ? `Only the newest sale can be undone. Undo the sale of ${newest.name} first.`
       : 'That sale can no longer be undone from here.'
-  toastOnce({ kind: 'refusal', title: 'Nothing was sent', body: `${name}, ${place}. ${why}`, about: saleAbout(target.cid) })
+  toastOnce({ kind: 'refusal', title: 'Nothing was sent', body: `${name}, ${place}. ${why}`, about: `unfiled/${target.cid}` })
 }
 
 /** The undo, pressed on a toast after the hub may have unmounted. It sends the target and

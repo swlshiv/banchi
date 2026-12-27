@@ -180,7 +180,7 @@ export function toast(input: ToastInput): number {
  *  it would take, that one goes too and the new toast is posted at the end. A refusal that offers no Undo leaves a
  *  receipt standing: what the receipt says was done still stands, and its Undo may be the only one on screen. */
 export function toastOnce(input: ToastInput & { readonly about: string }): number {
-  const sparesReceipt = input.kind === 'refusal' && input.action?.label !== 'Undo'
+  const sparesReceipt = false
   const said = toasts.filter((t) => !t.leaving && t.about === input.about && !(sparesReceipt && t.kind === 'receipt'))
   const newest = said.at(-1)
   const buried = input.action?.label === 'Undo' && newest !== undefined && toasts.slice(toasts.indexOf(newest) + 1).some((t) => !t.leaving)

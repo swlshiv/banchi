@@ -615,6 +615,7 @@ test('the newest pull stays undoable well past the old twenty-second window', as
 test('undoing the newest pull returns it to Mark sold, and the older copy stays Sold', async ({ page }) => {
   const sales = followSales()
   let undone = false
+  let refusing = false
   await page.clock.install()
   const wire = await open(page, {
     plan: () => (undone ? renamedBoxes(twoCopyPlan(sales.sold)) : twoCopyPlan(sales.sold)),
@@ -623,6 +624,7 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
       sales.hooks.onUndo(body)
       undone = true
     },
+    refuse: (body) => (refusing && body.undo !== true ? { status: 409, code: 'copy_not_available', message: 'That copy is not available.' } : null),
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
 
@@ -672,6 +674,15 @@ test('undoing the newest pull returns it to Mark sold, and the older copy stays 
   await expect(aboutCopy, 'sold, undone, sold and undone leaves more than one message about the card').toHaveCount(1, { timeout: 3000 })
   await expect(aboutCopy, 'the one message says the sale was undone').toContainText('Pull undone')
   await expect(sold.filter({ hasText: 'Card 17' }), 'the sale that stands keeps its message after the second Undo').toHaveCount(1)
+
+  /* A SALE THAT DID NOT COME BACK MARKED is filed with the copy's other words too. */
+  refusing = true
+  await rows.nth(1).getByRole('button', { name: /^Mark Sold/ }).click()
+  await expect(page.locator('.bn-toast', { hasText: 'Not marked sold' }), 'control: the refusal is said').toBeVisible()
+  await expect(
+    page.locator('.bn-toast:not([data-leaving])', { hasText: 'Pull undone' }),
+    '"Not marked sold" leaves the older "Pull undone" of that copy standing beside it',
+  ).toHaveCount(0, { timeout: 3000 })
 })
 
 /* A FAILED UNDO IS FILED WITH THE COPY'S OTHER MESSAGES, and a new "Undo" stands last, so the newest words are the only
@@ -1721,6 +1732,9 @@ test('the order panel shows no Done pill while a shipped order still owes copies
   const panel = page.locator('.orders-panel-facts')
   await expect(panel, 'the order panel is drawn').toHaveCount(1)
   await expect(panel, 'the status is not Done').not.toContainText('Done')
+  /* The one copy sold is on an order the feed has shipped, so there is no parcel to send. */
+  await expect(panel.locator('.bn-pill'), 'a buyer of shipped orders only reads Shipped').toContainText('Shipped')
+  await expect(page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' }), 'nothing of theirs is to send').toHaveCount(0)
 })
 
 test('a shipped order that still owes copies is never added to "to pick": its panel says only what was sold, and its rows say shipped', async ({ page }) => {
@@ -3785,16 +3799,16 @@ const NOT_CONFIRMED_SALE_TITLE = 'The store did not confirm the sale'
 const NOT_CONFIRMED_SALE_BODY =
   'Volcanion, Box 3, Section 2, Card 17. If the $ button is still on its row, press it again. If the sale went through, the second press says so.'
 
-test('an undo the server fails with a 5xx keeps the pull: the next U retries the same copy, and its receipt keeps Undo', async ({ page }) => {
+test('an undo the server fails with a 5xx keeps the pull: each next U retries the same copy, and one failure message about it keeps Undo', async ({ page }) => {
   /* `app/src/server.ts` `isFinalUndoRefusal`: only a 4xx answer takes the pull off the list. A 5xx is a retry kind, so the
      same press can clear it, and the next U reaches the same copy again. */
-  let failed = false
+  let failures = 0
   const wire = await open(page, {
     plan: renumberPlan(),
     refreshed: renumbered,
     refuse: (body) => {
-      if (body.undo !== true || body.targets?.[0]?.cid !== CID_B || failed) return null
-      failed = true
+      if (body.undo !== true || body.targets?.[0]?.cid !== CID_B || failures === 2) return null
+      failures += 1
       return { status: 503, code: 'store_unavailable', message: 'The store did not answer. Try again.' }
     },
   })
@@ -3811,10 +3825,11 @@ test('an undo the server fails with a 5xx keeps the pull: the next U retries the
   const failedToast = page.locator('.bn-toast-refusal', { has: page.locator('.bn-toast-title', { hasText: NOT_CONFIRMED_UNDO_TITLE }) })
   await expect(failedToast.locator('.bn-toast-title'), 'a 5xx may have reversed the copy, so the toast says the store did not confirm the undo').toHaveText(NOT_CONFIRMED_UNDO_TITLE)
   await expect(failedToast.locator('.bn-toast-body'), 'the body names the card and its place, and the press to make again').toHaveText(NOT_CONFIRMED_UNDO_BODY)
-  await expect(
-    page.locator('.bn-toast-receipt', { hasText: 'Card 15' }).locator('button.bn-toast-action'),
-    'the receipt keeps its Undo after a 5xx',
-  ).toHaveCount(1)
+  await expect(failedToast.locator('button.bn-toast-action'), 'the failure message offers the Undo again').toHaveText('Undo')
+  await expect.soft(
+    page.locator('.bn-toast-receipt:not([data-leaving])', { hasText: 'Card 15' }),
+    'the failure message takes the place of the copy\u2019s receipt',
+  ).toHaveCount(0, { timeout: 3000 })
 
   await page.getByRole('heading', { name: 'Orders' }).click()
   await page.keyboard.press('u')
@@ -3823,6 +3838,11 @@ test('an undo the server fails with a 5xx keeps the pull: the next U retries the
     (undosOf(wire)[1]?.body as { targets: PullTarget[] }).targets[0]?.cid,
     'the next U retries the same copy, copy B',
   ).toBe(CID_B)
+  await expect(rows.nth(1).getByRole('button', { name: 'Undo' }), 'control: the second failed Undo has ended').toBeEnabled()
+  await expect(
+    page.locator('.bn-toast:not([data-leaving])'),
+    'two failed presses stack messages about one card: only copy A\u2019s receipt and one failure stand',
+  ).toHaveCount(2, { timeout: 3000 })
 })
 
 test('an undo the server fails with a 5xx is followed by a store re-read, as a refused undo is', async ({ page }) => {
@@ -4647,6 +4667,31 @@ for (const { who, openOne, beside } of [
     })
   }
 }
+
+test('after the open order\u2019s card is picked and a shipped order still owes, the head reads Done and offers Go to Shipping', async ({ page }) => {
+  const before = wanting([OLD_SHIPPED, ADA], 2)
+  /* The reads after the sale: the open order is filled, and its copy has left the plan. */
+  const after = wanting([OLD_SHIPPED, { ...ADA, recorded: 1 }], 2)
+  const filled: OrdersPayload = { ...after.orders, orders: after.orders.orders.map((one) => (one.number === ADA.number ? { ...one, open: false } : one)) }
+  const left = after.plan.stops[0]!.takes[0]!
+  let sold = false
+  const wire = await open(page, {
+    orders: () => (sold ? filled : before.orders),
+    plan: () => (sold ? walkPlanOf([walkPlanStop({ takes: [{ ...left, wanted: 1, copies: left.copies.slice(1) }] })]) : before.plan),
+    cards: before.cards,
+    onPull: () => {
+      sold = true
+    },
+  })
+  const pill = page.locator('.orders-panel-facts .bn-pill')
+  await expect(pill, 'control: with the open order owing, the head is not Done').not.toContainText('Done')
+
+  await page.locator(`${CURRENT_PICK} .card-locations-row`).getByRole('button', { name: /^Mark Sold/ }).first().click()
+  await expect.poll(() => pullsOf(wire).length, 'the sale reaches the server').toBe(1)
+
+  await expect.soft(pill, 'the buyer has a parcel to send, so the head reads Done').toContainText('Done')
+  await expect.soft(page.locator('.orders-walk').getByRole('link', { name: 'Go to Shipping' }), 'the press to Shipping stands under the walk').toHaveAttribute('href', /shipping$/)
+})
 
 const headline = (page: Page) => page.locator(`${VIEW} .bn-verdict .bn-stat-value`)
 const panelFigure = (page: Page, label: string) =>
