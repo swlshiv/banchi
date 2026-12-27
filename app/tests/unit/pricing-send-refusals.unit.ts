@@ -97,6 +97,7 @@ const UNREAD = [
   '_rollback_then: code', // the same
   '_push_and_publish: failed.code', // TCGplayer's own tcg_* code
   '_push_and_publish: refusal.code', // the same
+  '_push_and_publish: code', // the nested `refused`'s parameter: every caller passes TCGplayer's own tcg_* code
   "_fetch_live: refusal.code if refusal.code in tcg_session.SIGN_IN_CODES else 'live_check_failed'", // a sign-in code, or live_check_failed
   'refresh_before_send: signed_out', // a sign-in code of the refresh's failed step
 ]

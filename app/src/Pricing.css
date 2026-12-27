@@ -98,7 +98,7 @@
 /* A phone's bar is fixed to the bottom, so there the line of an unsent read takes no room. A failure, and what a sent read
    says (`.pricing-bar-next` is drawn on one only), take a row of their own above the Send card, so the card never lies over it. */
 @media (max-width: 639px) {
-  .pricing-says-slot:not(:has(.pricing-send-trouble, .pricing-bar-next)) { display: none; }
+  .pricing-says-slot:not(:has(.pricing-send-trouble, .pricing-line-trouble, .pricing-bar-next)) { display: none; }
   .pricing-bar:has(.pricing-send-trouble, .pricing-bar-next) { flex-wrap: wrap; }
 }
 
@@ -122,6 +122,31 @@
   font-size: var(--bn-fs-sm);
   color: var(--bn-ink-3);
 }
+
+/* ---- what a price change says (`docs/design/markdown-says-what-it-sent/`) ------------------- */
+.pricing-send-trouble.send-moves .send-names { left: 0; right: 0; }
+.pricing-send-trouble .bn-notice-action { display: flex; gap: var(--bn-2); }
+/* The read view's press keeps one width from 0 to 999 prices, so a closed read turning open moves nothing. */
+.send-act > .send-press.pricing-press-read { min-width: 17rem; }
+/* The read line: its words and a failed read share one cell, sized by the words alone (D313). A failure longer than the
+   words wraps inside the cell, never over the presses beside it. */
+.pricing-line-cell { display: grid; align-items: center; min-width: 0; }
+.pricing-line-cell > * { grid-area: 1 / 1; min-width: 0; }
+.pricing-line-cell > [data-off] { visibility: hidden; }
+.pricing-line-trouble { contain: inline-size; display: flex; align-items: center; gap: var(--bn-2); line-height: var(--bn-lh-snug); color: var(--bn-ink); }
+.pricing-line-trouble > .bn-icon { flex: none; color: var(--bn-warn); }
+.pricing-line-trouble .bn-notice-said { flex: 0 0 auto; order: 0; position: relative; padding: 0; margin: 0; }
+.pricing-line-trouble .bn-notice-said-body { position: absolute; z-index: 30; left: 0; top: calc(100% + var(--bn-1)); width: max-content; max-width: 20rem; white-space: normal; padding: var(--bn-2) var(--bn-3); background: var(--bn-surface); border: 1px solid var(--bn-line); border-radius: var(--bn-r); box-shadow: var(--bn-shadow-2); }
+/* The settings sheet: its first line and a failed read share one two-line cell, so no field moves. */
+.pricing-sheet-slot { display: grid; align-items: start; min-height: calc(var(--bn-5) + var(--bn-control-h-sm)); margin-bottom: var(--bn-3); }
+.pricing-sheet-slot > * { grid-area: 1 / 1; min-width: 0; }
+.pricing-sheet-slot > [data-off] { visibility: hidden; }
+.pricing-sheet-slot > .pricing-sheet-says { margin: 0; }
+.pricing-sheet-trouble { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--bn-2); align-items: center; font-size: var(--bn-fs-md); line-height: var(--bn-5); color: var(--bn-ink); }
+.pricing-sheet-trouble > .bn-icon { color: var(--bn-warn); }
+.pricing-sheet-trouble > b { font-weight: 600; }
+.pricing-sheet-trouble .bn-notice-said { grid-column: 2; position: relative; padding: 0; margin: 0; }
+.pricing-sheet-trouble .bn-notice-said-body { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + var(--bn-1)); padding: var(--bn-2) var(--bn-3); background: var(--bn-surface); border: 1px solid var(--bn-line); border-radius: var(--bn-r); box-shadow: var(--bn-shadow-2); }
 
 /* ---- the list ------------------------------------------------------------------------------ */
 .pricing-list {
@@ -471,6 +496,8 @@ span.pricing-thumb { cursor: default; }
 .pricing-state { font-size: var(--bn-fs-xs); color: var(--bn-ink-3); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pricing-state-ok { color: var(--bn-ok); }
 .pricing-state-warn { color: var(--bn-warn); }
+/* A SEND'S REASON TAKES TWO LINES under the field: the second runs into the row's own foot, so no row grows (D313). */
+.pricing-stayed { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; flex: none; margin-top: calc(-1 * var(--bn-0-5)); line-height: var(--bn-lh-tight); white-space: normal; }
 /* ONE LOCK TREATMENT IN EITHER STATE (the owner's review, 2026-09-26: "the lock is a tinted
    square in one state and bare in the other"). `IconButton`'s shared `aria-pressed` style
    (kit.css) tints a toggle's pressed state everywhere else in the app, and that reads fine on

@@ -3265,6 +3265,7 @@ for (const theme of ['light', 'dark'] as const) {
     for (const [answer, take, says] of [
       ['sent', ACCEPTED, 'TCGplayer accepted: 2 copies'],
       ['failed', { status: 200, body: { take_off: TAKE('failed', { failure: 'TCGplayer refused the push.' }) } }, 'TCGplayer did not take it'],
+      ['unconfirmed', { status: 409, body: { error: { code: 'send_unknown', message: 'TCGplayer did not answer.' } } }, 'TCGplayer did not confirm the take-off, so it may have gone.'],
     ] as const) {
       test(`the receipt's toast and its Undo keep still through offer, a held press, and ${answer}, at ${width} in ${theme}`, async ({
         page,

@@ -1,12 +1,14 @@
+import { sendGotNoAnswer } from './liveCheck'
 import { describeFailure, masterTakeOff, needsSignIn, type Failure } from './server'
 import type { CardAim, MasterTakeOff } from './types'
 
 /* THE MASTER-SET TAKE-OFF'S ONE VOCABULARY (`docs/specs/master-set.md`, section 5), read by the
  * retire receipt (`TakeOffLine.tsx`) and the owed list on the send card (`SendCard.tsx`). A
- * press has one answer in the same six words wherever it was pressed. */
+ * press has one answer in the same words wherever it was pressed. */
 
-/** Where a take-off stands, as the screens say it. `offer` is the press, before it is pressed. */
-export type TakeOffView = 'offer' | 'sent' | 'failed' | 'matches' | 'onway' | 'nosession'
+/** Where a take-off stands, as the screens say it. `offer` is the press, before it is pressed.
+ *  `unconfirmed` is a press that got no answer, which may have gone. */
+export type TakeOffView = 'offer' | 'sent' | 'failed' | 'matches' | 'onway' | 'nosession' | 'unconfirmed'
 
 /** What one press came to. `taken` is the copies the take-off row removes; `checkAfter` is when
  *  the live check can settle it, known only for a press made through the card's own route. */
@@ -38,11 +40,14 @@ function afterPress(take: MasterTakeOff, checkAfter: string | null): TakeOffOutc
   return { view: view === 'offer' ? 'failed' : view, taken: take.taken_off, checkAfter, failure: null }
 }
 
-/** A refusal or a failed push, as a view. A take-off already on its way and a sign-in that is
- *  missing or expired are states of their own; any other refusal leaves the take-off owed, with the press again. */
+/** A refusal or a failed push, as a view. A take-off already on its way, a sign-in that is missing or expired and a press
+ *  that got no answer are states of their own; any other refusal leaves the take-off owed, with the press again. */
 export function refused(failure: Failure): TakeOffOutcome {
   if (failure.code === 'take_off_outstanding') return { view: 'onway', taken: 0, checkAfter: null, failure }
   if (failure.code === 'take_off_no_session' || needsSignIn(failure.code)) return { view: 'nosession', taken: 0, checkAfter: null, failure }
+  /* A take-off goes by the send's own route out, so the send's reading of "no answer" is its reading too. `send_unknown`
+     is the server saying TCGplayer did not answer. */
+  if (failure.code === 'send_unknown' || sendGotNoAnswer(failure)) return { view: 'unconfirmed', taken: 0, checkAfter: null, failure }
   return { view: 'failed', taken: 0, checkAfter: null, failure }
 }
 
