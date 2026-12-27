@@ -1361,7 +1361,7 @@ def check_product_history_asking_postings(checks: Checks) -> None:
             directory = send_routes.sends_dir() / stamp
             pressed = clock.now()
 
-            def read(hours: int, asks: str) -> None:
+            def read(hours: int, asks: str, label=label, portal=portal, stamp=stamp, pressed=pressed) -> None:
                 portal["live"] = _live_export_priced(
                     {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1}, {ARTICUNO_SKU: asks, DUNSPARCE_SKU: "2.50"}
                 )
