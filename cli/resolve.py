@@ -1054,45 +1054,57 @@ def _claim_out(
     if seen is not None and seen > start and not nothing_live:
         events.append((seen, _READ, (newest,)))
 
-    # A PULL FOR AN ORDER THE READING CANNOT SHOW STILL HOLDS ITS LISTED COPY until its own sale.
-    unseen = bought.unseen + sum(1 for _at, rank, figures in events if rank == _SOLD and not figures[0])
-    fills = bought.undated_fills
-    out = max(0, int(live_then))
-    shown = out  # the copies the latest reading showed live that no sale has taken since
-    for moment, rank, figures in sorted(events, key=lambda event: (event[0], event[1])):
-        if rank == _SENT:
-            floor, added = figures
-            out = max(0, max(out, floor) + added)
-            shown = max(shown, floor)
-        elif rank == _READ:
-            out, shown = max(out, figures[0]), figures[0]
-        elif rank == _ORDERED:
-            quantity, cardless = figures
-            out, shown = max(0, out - quantity), shown - quantity
-            waiting += cardless
-        else:
-            by_hand, read_since, inside = figures
-            unseen -= 0 if by_hand else 1
+    turns = sorted(events, key=lambda event: (event[0], event[1]))
+    # WHICH LINE TAKES EACH HAND MARK. A mark that a line takes is its card and takes nothing off.
+    cards: Set[int] = set()
+    loose: List[int] = []  # the hand marks since the first reading that no line takes
+    for n, (moment, rank, figures) in enumerate(turns):
+        if rank == _ORDERED:
+            waiting += figures[1]
+        elif rank == _SOLD and figures[0]:
             fits = [
-                n
-                for n, (line, closed, took) in enumerate(waiting)
-                if by_hand
-                and order_store.stands_for(moment, line.placed_at, closed, line.idle, line.quantity, took)
+                each
+                for each, (line, closed, took) in enumerate(waiting)
+                if order_store.stands_for(moment, line.placed_at, closed, line.idle, line.quantity, took)
             ]
             # THE LINE THAT CLOSES FIRST TAKES IT, so a later mark still finds a line that can.
-            holder = min(fits, key=lambda n: (waiting[n][1] is None, waiting[n][1] or ""), default=None)
+            holder = min(fits, key=lambda each: (waiting[each][1] is None, waiting[each][1] or ""), default=None)
             if holder is not None:
                 waiting.pop(holder)[2].append(moment)
-            elif inside:
-                continue
-            elif by_hand and fills:
-                fills -= 1
-            elif not by_hand or read_since or shown > unseen:
-                # A HAND SALE TAKES A COPY OFF ONLY WHERE ONE CAN HAVE BEEN LIVE (D59, D150): the
-                # latest reading left one that no order it cannot show holds, or a reading since
-                # holds the sale.
-                out, shown = max(0, out - 1), shown - 1
-    return out
+                cards.add(n)
+            elif not figures[2]:
+                loose.append(n)
+
+    def counted(cards: Set[int]) -> int:
+        """The claim after every event, where the sales `cards` take nothing off."""
+        # A PULL FOR AN ORDER THE READING CANNOT SHOW STILL HOLDS ITS LISTED COPY until its own sale.
+        unseen = bought.unseen + sum(1 for _at, rank, figures in turns if rank == _SOLD and not figures[0])
+        out = max(0, int(live_then))
+        shown = out  # the copies the latest reading showed live that no sale has taken since
+        for n, (_moment, rank, figures) in enumerate(turns):
+            if rank == _SENT:
+                floor, added = figures
+                out = max(0, max(out, floor) + added)
+                shown = max(shown, floor)
+            elif rank == _READ:
+                out, shown = max(out, figures[0]), figures[0]
+            elif rank == _ORDERED:
+                out, shown = max(0, out - figures[0]), shown - figures[0]
+            else:
+                by_hand, read_since, inside = figures
+                unseen -= 0 if by_hand else 1
+                if n not in cards and not inside and (not by_hand or read_since or shown > unseen):
+                    # A HAND SALE TAKES A COPY OFF ONLY WHERE ONE CAN HAVE BEEN LIVE (D59, D150): the
+                    # latest reading left one that no order it cannot show holds, or a reading since
+                    # holds the sale.
+                    out, shown = max(0, out - 1), shown - 1
+        return out
+
+    # AN ORDER WITH NO READABLE TIME THAT WAS FILLED BY HAND HAS ITS CARD AMONG THE MARKS NO LINE TAKES.
+    # Nothing says which, so each such copy is given the mark that leaves the most out.
+    for _ in range(min(bought.undated_fills, len(loose))):
+        cards.add(max((n for n in loose if n not in cards), key=lambda n: counted(cards | {n})))
+    return counted(cards)
 
 
 def _out_for(
