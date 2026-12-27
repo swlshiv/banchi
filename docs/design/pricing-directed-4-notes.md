@@ -8,21 +8,25 @@ States on `pricing-directed-4.html`: `#s=first`, `one`, `typed`, `many`, `ready`
 
 1. Each card shows once. A click or an arrow moves it into the hand and swaps places with the card that was there.
 2. The hand names the verdict large. Each price choice says on how many of 60 days the market met it.
-3. A dealt card shows its price, "Adds 1", "1 Back" when a copy is held, and "Cut Photo" when the camera cut it.
+3. A dealt card shows its price, "Adds 1", "1 Back" when a copy is held, and "Cut Photo" when the camera cut it. A far card that still waits also shows its 15% price. A replaced typed price stays as "was" on its strip, on the wall and on a refused card.
 4. A solid price is in the Post. A dashed price is not. A far typed price asks at the field.
-5. Strip Undo takes back the group press only. Choices made card by card stay.
-6. Before the post: six lines beside a wall of what goes out, dearest first, and what stays back with its reason. A line opens its cards.
-7. After: the live count, what this send did, the three refused cards ringed, then the card that stayed behind and the copies held. No Undo on what is posted.
+5. Strip Undo takes back the group press only. Choices made card by card stay, and each one leads its card's choices. In a lowered group whose card he kept, `N` takes the new price again. The second press for the far group moves only cards that are not at 15% over and that he did not retype.
+6. Before the post: the six receipts one to a line, each with its film of cards. Under them six lines beside a wall of what goes out, dearest first, and what stays back with its reason. A line opens its cards, with the earlier price beside the new one.
+7. After: the live count, what this send did and how many cards still wait, the three refused cards ringed, then the waiting cards or the card that stayed behind, and the copies held. No Undo on what is posted.
 8. Every Other Card folds sold-out cards behind one press.
 9. Keys: arrows, digits, `-` `=`, ⏎, ⇧⏎ (group), `K` `R` `L` `O` `H` `U`, `⇧1` to `⇧6`, `P`, `/`. ⏎ never posts. Fourteen ⇧⏎ settle the day as drawn.
 
 **Folds at 820.** The hand lies above its group, strips take two lines in one column, the six lines and Post stand above the wall, the page scrolls, and list rows drop Lowest, 60 Days, On Hand and Live.
+
+**Sizes.** While a group is in hand, three or more strips stand in two columns, and a group with two or more replaced prices takes a whole line. Four or five dealt cards stand two above and the rest below.
 
 **Gives up**
 
 - A group of 34 takes four presses of ⇧⏎.
 - On hand and live show only under the card in hand.
 - The ready screen is dense.
+- The film on the six receipts costs height: the wall cards are about 97 and 90 px wide, where they were about 136 and 112.
+- The wall and Stays Back cards carry no name: a name line does not fit under the film.
 
 **Least sure**
 
@@ -50,4 +54,4 @@ States on `pricing-directed-4.html`: `#s=first`, `one`, `typed`, `many`, `ready`
 
 **Sample state.** On `ready`, `big`, `sent`, `arrived` and `posted`, one far price is at 15% over, Switcheroo is kept off, and one copy each of Vi and Blue Sentinel is held. On `typed`, Kha'Zix is typed at 6.50. The three refusals are made up.
 
-**Critique.** DEGRADED: single-context. 31 of 40. Mended: a copy figure that read as a price. Open: the cut Vilemaw photo is still large in its group; on the far group the two dealt cards are near the size of the card in hand. The detector flags only Inter, the app's own face.
+**Critique.** DEGRADED: single-context. 32 of 40. Open: the cut Vilemaw photo is still large in its group; a far card's caption holds two dashed prices on one line; four or five dealt cards leave side margins. The detector flags only Inter, the app's own face.

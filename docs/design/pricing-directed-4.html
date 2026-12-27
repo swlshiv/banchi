@@ -23,7 +23,7 @@
   --sheet:0 1px 2px rgba(20,28,48,.07),0 18px 40px -28px rgba(20,28,48,.35);
   --lamp:radial-gradient(760px 620px at 300px 250px,rgba(255,255,255,.9),rgba(255,255,255,0) 72%);
   /* how strongly the card in hand colors the desk around it */
-  --amb:.38;
+  --amb:.28;
   --ambf:saturate(2.1) brightness(1.15);
   --ring:0 0 0 3px var(--accent);
   --display:'Manrope',system-ui,sans-serif;--ui:'Inter',system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
@@ -138,6 +138,12 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .receipts .done .strip,.receipts .done{min-width:0}
 .receipts .done .strip{height:40px}
 .receipts .done .strip img{width:27px;height:37px}
+/* before and after the Post the receipts stand one to a line, so each shows its film of cards */
+.film .done{height:40px}
+.film .done .strip{height:39px}
+.film .done .strip img{width:27px;height:37px}
+/* a group with two or more replaced figures takes the whole line, so every one stays in sight */
+.strips.across .done{height:42px}
 
 /* the stage: the card in hand at the left, the rest of its group dealt beside it */
 .stage{flex:1;min-height:0;display:grid;grid-template-columns:568px minmax(0,1fr);column-gap:28px;margin-top:8px}
@@ -147,6 +153,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .big img{display:block;width:100%;height:100%;border-radius:14px;box-shadow:var(--lift);position:relative}
 /* the desk takes the card's own color */
 .big .glow{position:absolute;inset:-6px -30px -30px;background-size:cover;background-position:center;filter:blur(46px) var(--ambf);opacity:var(--amb);z-index:-1;pointer-events:none;border-radius:80px}
+:root:not([data-theme="dark"]) .big .glow{right:8px}
 .side{flex:1;min-width:0;display:flex;flex-direction:column}
 .side h1{font:800 21px/1.14 var(--display);letter-spacing:-.022em;text-wrap:balance}
 .head{min-height:114px;flex:none}
@@ -213,6 +220,11 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .gbody{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding-top:4px}
 .row{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));column-gap:14px;align-items:start;flex:none}
 .tile{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0;border-radius:10px;cursor:pointer}
+.tile .offer{font-size:13px;font-weight:600;color:var(--ink-2);white-space:nowrap;margin-left:12px}
+.tile .offer .price{font-size:18px;margin-left:2px}
+/* dealt rows share their outer edges */
+.row.flush{grid-template-columns:repeat(var(--n),var(--w));justify-content:space-between;width:100%;margin:0 auto}
+.row.flush .pl,.row.flush .chg{max-width:none}
 .tile .pic{height:var(--h);width:var(--w);border-radius:10px;box-shadow:var(--rest);transition:transform .18s cubic-bezier(.3,1.3,.5,1);display:block;position:relative;flex:none}
 .tile .pic img{display:block;width:100%;height:100%;border-radius:10px;object-fit:cover}
 .tile:hover .pic{transform:translateY(-3px)}
@@ -264,7 +276,9 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .find{display:flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 12px;border-radius:8px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line-2);color:var(--ink-3);width:260px}
 .find input{flex:1;min-width:0;outline:0}
 .find:focus-within{box-shadow:inset 0 0 0 2px var(--accent)}
-.cols,.lr{display:grid;grid-template-columns:44px minmax(270px,1fr) 80px 80px 130px 64px 48px 100px 190px 124px;column-gap:14px;align-items:center}
+.cols,.lr{display:grid;grid-template-columns:44px minmax(240px,1fr) 80px 80px 130px 64px 48px 100px 190px 68px 124px;column-gap:13px;align-items:center}
+.lr .was{font:500 15px var(--mono);letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:var(--ink-3);text-align:right;white-space:nowrap}
+.lr .was.same,.lr .was.none{font:400 13px var(--ui);letter-spacing:0}
 .cols{height:36px;flex:none;border-bottom:1px solid var(--line-2);font-size:13px;font-weight:600;color:var(--ink-3)}
 .cols .r,.lr .r{text-align:right}
 .cols .sort{color:var(--accent);font-weight:600;text-align:right;white-space:nowrap}
@@ -326,7 +340,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .fig{display:flex;flex-direction:column;align-items:center;min-width:0;border-radius:8px;text-align:center}
 .fig img{width:var(--w);height:var(--h);border-radius:8px;box-shadow:var(--rest);display:block}
 .fig .p{font:800 17px/1 var(--mono);letter-spacing:-.04em;margin-top:6px;white-space:nowrap}
-.fig .p i{font:600 13px var(--ui);letter-spacing:0;font-style:normal;margin-left:6px}
+.fig .p i{font:600 13px var(--ui);letter-spacing:0;font-style:normal;margin-left:4px}
 .fig .s{font-size:13px;line-height:17px;color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums;margin-top:1px}
 .fig .s.you{color:var(--ink);font-weight:700}
 button.fig:hover img{transform:translateY(-2px)}
@@ -334,7 +348,7 @@ button.fig:hover img{transform:translateY(-2px)}
 
 /* sent */
 .sent{flex:1;min-height:0;display:flex;flex-direction:column}
-.sent-h{display:flex;align-items:flex-end;gap:28px;flex:none;margin-top:14px}
+.sent-h{display:flex;align-items:flex-end;gap:28px;flex:none;margin-top:14px;margin-bottom:8px}
 .sent-h .huge{font:800 132px/.82 var(--display);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .sent-h .words strong{display:block;font:800 32px/1.05 var(--display);letter-spacing:-.025em}
 .sent-h .words span{display:block;font-size:19px;color:var(--ink-2);margin-top:6px;font-variant-numeric:tabular-nums}
@@ -386,13 +400,13 @@ button.fig:hover img{transform:translateY(-2px)}
   .ref>div:last-child{height:300px;flex:1}
   .done .tail{width:auto;min-width:58px}
   /* a strip takes two lines: the words, then its cards */
-  .done,.receipts .done{flex-wrap:wrap;height:auto;row-gap:4px;padding:5px 0}
+  .done,.receipts .done,.film .done,.strips.across .done{flex-wrap:wrap;height:auto;row-gap:4px;padding:5px 0}
   .done .txt,.receipts .txt{flex:1;width:auto;flex-direction:row;gap:10px;align-items:baseline;min-width:0}
   .done h2{width:170px}
   .done .what,.receipts .what{width:auto;flex:1;min-width:0;max-width:none;white-space:normal;line-height:17px}
   .done .tail{order:1}
-  .done .strip,.receipts .done .strip{order:2;flex:1 0 100%;padding-left:30px}
-  .cols,.lr{grid-template-columns:44px minmax(120px,1fr) 66px 88px 180px 96px;column-gap:8px}
+  .done .strip,.receipts .done .strip,.film .done .strip{order:2;flex:1 0 100%;padding-left:30px}
+  .cols,.lr{grid-template-columns:44px minmax(100px,1fr) 66px 88px 180px 62px 96px;column-gap:8px}
   .c-low,.c-spark,.c-hand,.c-live{display:none}
   .lr .who{overflow:hidden}
   .list{height:900px}
@@ -588,9 +602,11 @@ function copyMarks(r){
   const hb = held && !isOff(r) ? `<span class="hb" title="${copies(held)} held back">${held} Back</span>` : '';
   return add + hb + (CUT.has(r.photo)?'<span class="tag" title="Photo cut by the camera">Cut Photo</span>':'');
 }
+/* a far figure that still stands shows the price that 15% over would put in its place */
+const offer = r => view==='desk' && r.why==='far' && !r.s && !isOff(r) && priceOf(r)===r.mine ? `<span class="offer">15% Over <span class="price">${$m(rule(r))}</span></span>` : '';
 const tile = r => `<div class="tile" data-act="hold" data-id="${r.id}" role="button" tabindex="0" aria-label="${esc(r.name)}">
   <span class="pic"><img src="${PHOTO(r)}" alt="${esc(r.name)}"${CUT.has(r.photo)?' title="Photo cut by the camera"':''}></span>
-  <div class="pl">${priceEl(r)}${copyMarks(r)}${tag(r)}</div>
+  <div class="pl">${priceEl(r)}${copyMarks(r)}${tag(r)}${offer(r)}</div>
   <div class="chg">${change(r)}</div>
   <div class="nm" title="${esc(r.name)}">${esc(r.name)}</div></div>`;
 /* ---------- pages: the card in hand and seven dealt beside it, then eight ---------- */
@@ -612,13 +628,21 @@ function unseenPage(k){
   const rs=order(k), i=rs.findIndex(r=>!r.s && !seen.has(r.id));
   return i<0 ? -1 : pageOf(i);
 }
+/* a far card that the header's second press would move: not off, not typed in this sitting, not at the rule */
+const takesRule = r => !r.s && !isOff(r) && !(r.d && r.d.ch==='typed') && priceOf(r)!==rule(r);
 /* what the group press will do, in the button's own words */
 const comes = c => `${n(c)} ${plural(c,'Comes','Come')} Down`;
 const downWords = c => c ? `, ${comes(c)}` : '';
 function pressWords(k){
   const rs=order(k).filter(r=>!r.s), mine=rs.filter(r=>r.d), rest=rs.length-mine.length;
   const own = mine.length ? `, Keep Your ${mine.length}` : '';
-  if(k==='far') return mine.length ? [`Settle ${rs.length}`,`15% Over for ${rest}`] : ['Keep My Prices',`15% Over for All ${rs.length}`];
+  if(k==='far'){
+    const can=rs.filter(takesRule);
+    const alt = !can.length ? null : can.length===1 ? `15% Over for ${can[0].name}` : can.length===order(k).length ? `15% Over for All ${can.length}` : `15% Over for ${can.length}`;
+    return [mine.length ? `Settle ${rs.length}` : `Keep My ${plural(rs.length,'Price')}`, alt];
+  }
+  /* every card already holds his choice, so one press settles them as they read */
+  if(mine.length && !rest) return [`Settle ${rs.length}`, null];
   if(k==='up') return [`Raise ${rest} ${plural(rest,'Price')}${own}`,'Keep Old Prices'];
   if(k==='down'||k==='slow') return [`Lower ${rest} ${plural(rest,'Price')}${own}`,'Keep Old Prices'];
   if(k==='thin') return [`Keep ${rest} ${plural(rest,'Price')}${own}`,'Take New Prices'];
@@ -648,7 +672,7 @@ function groupHead(k){
   const pager = pages.length>1 ? `<span class="pager"><button data-act="page" data-v="-1" ${page?'':'disabled'} aria-label="Earlier cards">${PREV}</button>${a+1}–${b} of ${N}<button data-act="page" data-v="1" ${page<pages.length-1?'':'disabled'} aria-label="Later cards">${NEXT}</button></span>` : '';
   const press = next>=0
     ? `<button class="act go" data-act="group" title="${esc(lead)} comes after the last card">Next ${pages[next][1]-pages[next][0]} Cards <kbd>⇧⏎</kbd></button>`
-    : `<button class="act bare" data-act="alt">${alt}</button><button class="act go" data-act="group">${lead} <kbd>⇧⏎</kbd></button>`;
+    : `${alt?`<button class="act bare" data-act="alt">${alt}</button>`:''}<button class="act go" data-act="group">${lead} <kbd>⇧⏎</kbd></button>`;
   return `<div class="gh"><div class="t"><h2>${b0.title}</h2><div class="sub">${groupSub(k)}</div></div>${pager}${press}</div>`;
 }
 /* the page a group press shows next: one that holds a card not yet on the screen, other than this one */
@@ -663,7 +687,9 @@ function groupBody(k){
   const rs=order(k), [a,b]=slices(rs.length)[page], list=rs.slice(a,b);
   list.forEach(r=>seen.add(r.id));
   const d=dealt(k+':'+page, list.map(r=>r.id)).map(byId);
-  const rows = page===0 ? row(d.slice(0,3),d.length<3?Math.max(1,d.length):3,'large')+row(d.slice(3),4,'small') : row(d.slice(0,4),4,'small')+row(d.slice(4),4,'small');
+  const short = d.length===4 || d.length===5;
+  const rows = short ? row(d.slice(0,2),2,'large short')+row(d.slice(2),d.length-2,'small short')
+    : page===0 ? row(d.slice(0,3),d.length<3?Math.max(1,d.length):3,d.length<3?'large':'large flush')+row(d.slice(3),4,'small flush') : row(d.slice(0,4),4,'small flush')+row(d.slice(4),4,'small flush');
   const nextK = openBlocks().map(x=>x.k).filter(x=>x!==k)[0];
   let peek='';
   if(page===0 && d.length<=3 && nextK){
@@ -690,6 +716,18 @@ function choices(r){
   const p=priceOf(r), list=[];
   const add=(act,label,price,key,lead,why)=>list.push(pick(act,label,price,key,lead,why===undefined?met(r,price):why));
   const typed = r.d && r.d.ch==='typed';
+  /* a choice that he made and that differs from the group's first one leads, so Enter and the field agree */
+  const made = r.d && !isOff(r) && !typed && (r.d.ch==='rule' || r.d.ch==='low' || (r.d.ch==='keep' && BY[r.why].lead==='take'));
+  if(made){
+    const ch=r.d.ch, far=r.why==='far', np=choicePrice(r,'take');
+    add('enter', ch==='rule'?'15% Over':ch==='low'?'Match Lowest':'Keep', p, '⏎', true);
+    if(far) add('keep','Keep Yours',r.mine,'K');
+    else { if(np!=null) add('take', r.price==null?'List At':np>r.price?'Raise To':np<r.price?'Lower To':'Stay At', np, 'N'); if(r.price!=null && ch!=='keep') add('keep','Keep',r.price,'K'); }
+    if(ch!=='rule' && rule(r)!=null && (far || r.why==='thin')) add('rule','15% Over',rule(r),'R');
+    if(ch!=='low' && r.low!=null) add('low','Match Lowest',r.low,'L');
+    add('off',offWords(r),null,'O',false,offWhy(r));
+    return list;
+  }
   if(isOff(r)) add('back1','Put Back',null,'O',true,r.off?`${r.off} ${r.off===1?'stays':'stay'} back`:'');
   else if(typed) add('enter','Settle Yours',r.d.price,'⏎',true);
   if(typed){
@@ -811,10 +849,10 @@ function chartSvg(r,w,h,big){
   let prev=-99; labs.forEach(l=>{ l.ty=Math.max(l.y+4.5,prev+15); prev=l.ty; });
   let over=prev-(h-4); if(over>0){ for(let i=labs.length-1, lim=h-4; i>=0; i--){ labs[i].ty=Math.min(labs[i].ty,lim); lim=labs[i].ty-15; } }
   const hiI=t.indexOf(Math.max(...t)), hx=Math.min(W-46,Math.max(46,X(hiI)));
-  /* the High label steps aside when a price line runs through its place */
+  /* the High label only ever climbs: the price line is all below its high, and a mark in the way is stepped over */
   let hy=Math.max(12,Y(t[hiI])-9);
-  const crosses = y => marks.some(x=>Y(x.v)>y-12 && Y(x.v)<y+5);
-  if(crosses(hy)){ const under=Y(t[hiI])+20; if(!crosses(under) && under<h-bot) hy=under; else { const up=Math.min(...marks.map(x=>Y(x.v)).filter(v=>v>hy-14 && v<hy+8))-6; hy=Math.max(12,up); } }
+  const crosses = y => marks.some(x=>Y(x.v)>y-13 && Y(x.v)<y+5);
+  while(hy>12 && crosses(hy)) hy=Math.max(12,hy-2);
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="Market over ${L} days, ${esc(r.name)}" font-family="var(--ui)" font-size="13">
     <path d="${path(t,0)}L${W} ${h-bot}L0 ${h-bot}Z" fill="var(--ink-3)" opacity=".10"/>
     ${marks.map(x=>`<line x1="0" x2="${W}" y1="${Y(x.v)}" y2="${Y(x.v)}" stroke="${x.col}" stroke-width="${x.w}" stroke-dasharray="${x.dash}"/>`).join('')}
@@ -842,21 +880,24 @@ function history(){
 /* ---------- settled groups ---------- */
 const TICK='<svg viewBox="0 0 12 12"><path d="M2 6.5l2.6 2.5L10 3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 const undoes = k => { const t=undoStack[undoStack.length-1]; return !!t && t.settled===k; };
-function doneLine(k,compact){
+/* the figures of his that no longer stand */
+const replaced = k => order(k).filter(r=>!isOff(r) && r.mine!=null && priceOf(r)!==r.mine);
+function doneLine(k,compact,left){
   const b=BY[k], rs=order(k);
   const by={}; rs.forEach(r=>{ const ch=r.d?r.d.ch:b.lead; by[ch]=(by[ch]||0)+1; });
   const word = ch => ch==='off'?'kept off':ch==='typed'?'at your price':ch==='low'?'at lowest':ch==='rule'?'at 15% over':ch==='take'?(k==='up'?'raised':k==='thin'?'changed':'lowered'):'kept';
   const down=sum(rs.filter(isOff),r=>r.live);
-  const what=Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([ch,c])=>`${c} ${word(ch)}`).join(', ') + (down?`, ${n(down)} down`:'');
+  /* "down" alone reads as a price, so it says copies */
+  const what=Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([ch,c])=>`${c} ${compact&&down&&ch==='off'?'off':word(ch)}`).join(', ') + (down?`, ${n(down)} ${plural(down,'copy','copies')} down`:'');
   let s=0; for(const r of rs){ const from=earlier(r), p=priceOf(r); if(from!=null && p!=null && !isOff(r)) s+=(p-from)*(r.live+r.addSel); }
   s=cents(s);
   /* a figure of his that changed, and a card that the press left off, keep their words on the strip */
-  const marked=rs.filter(r=>isOff(r) || (r.mine!=null && priceOf(r)!==r.mine)).slice(0,compact?1:2), others=rs.filter(r=>!marked.includes(r));
+  const gone=replaced(k), marked=gone.concat(rs.filter(r=>isOff(r))).slice(0,Math.max(gone.length,compact?1:2)), others=rs.filter(r=>!marked.includes(r));
   const title = r => `${r.name}: ${isOff(r)||priceOf(r)==null?'Kept Off':$m(priceOf(r))+(e2(r)?', earlier '+$m(earlier(r)):'')}`;
   const img = r => `<img src="${PHOTO(r)}" alt="${esc(r.name)}" title="${esc(title(r))}">`;
-  const chips=marked.map(r=>`<span class="chip">${img(r)}<span><b>${isOff(r)?'Kept Off':$m(priceOf(r))}</b><small>${isOff(r)?(r.price==null&&r.why==='none'?'No market price':esc(r.name)):'Earlier '+$m(r.mine)}</small></span></span>`).join('');
+  const chips=marked.map(r=>`<span class="chip">${img(r)}<span><b>${isOff(r)?'Kept Off':$m(priceOf(r))}</b><small>${isOff(r)?(r.mine!=null?'Earlier '+$m(r.mine):r.price==null&&r.why==='none'?'No market price':esc(r.name)):'Earlier '+$m(r.mine)}</small></span></span>`).join('');
   const wide=innerWidth<=1100;
-  const col = wide ? innerWidth-64-32-30 : compact ? (BLOCKS.filter(x=>groupDone(x.k)).findIndex(x=>x.k===k) < Math.ceil(BLOCKS.filter(x=>groupDone(x.k)).length/2) ? 568 : innerWidth-64-48-568-28) - 20-196-70-58-4*10 : innerWidth-64-48-20-188-270-80-58-5*14;
+  const col = wide ? innerWidth-64-32-30 : compact ? (left ? 568 : innerWidth-64-48-568-28) - 20-196-70-58-4*10 : innerWidth-64-48-20-188-270-80-58-5*14;
   const room=Math.max(0,Math.floor((col-marked.length*(compact?150:170))/31));
   const thumbs=others.length>room?others.slice(0,Math.max(0,room-1)):others;
   const tail = posted.has(k) ? '<span class="posted">Posted</span>' : `<button class="act" data-act="reopen" data-k="${k}">Undo${undoes(k)?' <kbd>U</kbd>':''}</button>`;
@@ -870,8 +911,11 @@ function doneLine(k,compact){
 function strips(){
   const done=BLOCKS.filter(b=>groupDone(b.k));
   if(!done.length) return '';
-  if(done.length<3) return `<div class="strips">${done.map(b=>doneLine(b.k,false)).join('')}</div>`;
-  return `<div class="strips receipts" style="grid-template-rows:repeat(${Math.ceil(done.length/2)},auto)">${done.map(b=>doneLine(b.k,true)).join('')}</div>`;
+  const film = view==='ready' || view==='posted';
+  if(film || done.length<3) return `<div class="strips${film?' film':''}">${done.map(b=>doneLine(b.k,false)).join('')}</div>`;
+  const wide = done.filter(b=>replaced(b.k).length>1), two = done.filter(b=>!wide.includes(b)), half=Math.ceil(two.length/2);
+  return (wide.length?`<div class="strips across">${wide.map(b=>doneLine(b.k,false)).join('')}</div>`:'')
+    + `<div class="strips receipts" style="grid-template-rows:repeat(${half},auto)">${two.map((b,i)=>doneLine(b.k,true,i<half)).join('')}</div>`;
 }
 /* ---------- the top line ---------- */
 function top(){
@@ -882,7 +926,7 @@ function top(){
   const c=postCopies(), down=comesDown();
   const anything=unsent();
   let post;
-  if(view==='ready') post=`<button class="act" data-act="back">Back <kbd>Esc</kbd></button>`;
+  if(view==='ready') post=openBlocks().length?`<button class="act" data-act="back">Back <kbd>Esc</kbd></button>`:'';
   else if(view==='sent') post=`<button class="act" data-act="back">Back to Pricing <kbd>Esc</kbd></button>`;
   else if(receipt && !anything) post=`<button class="act" data-act="result">${Copies(receipt.added)} Posted</button>`;
   else post=`<button class="post${wait?' wait':''}" data-act="ready" title="${wait?wait+' cards still wait':'Nothing waits'}" ${anything?'':'disabled'}><span class="lbl">${anything?`Post ${n(c)} ${plural(c,'Copy','Copies')}`:'Nothing to Post'}${down?`<small>${comes(down)}</small>`:''}</span><kbd>P</kbd></button>`;
@@ -914,6 +958,13 @@ function spark(r){
   const from=Math.max(0,L-15), c=L>14?t[L-1]/t[L-15]-1:0;
   return `<svg viewBox="0 0 130 34" aria-label="Market, ${L} days"><path d="M${t.map(pt).join('L')}" fill="none" stroke="var(--ink-3)" stroke-width="1.4"/><path d="M${t.slice(from).map((v,i)=>pt(v,i+from)).join('L')}" fill="none" stroke="${c>=.03?'var(--up)':c<=-.03?'var(--down)':'var(--ink-2)'}" stroke-width="2.6" stroke-linecap="round"/></svg>`;
 }
+function wasCell(r){
+  const e=earlier(r), p=priceOf(r);
+  /* never listed, and no figure of his was replaced */
+  if(e==null || (r.was==null && (r.mine==null || p===r.mine))) return '<span class="was r none">New</span>';
+  if(!isOff(r) && p===e) return '<span class="was r same">Same</span>';
+  return `<span class="was r">${isOff(r)?$m(e):`<s>${$m(e)}</s>`}</span>`;
+}
 function lrow(r){
   const off=isOff(r)||(r.off>0&&r.addSel===0&&r.live===0);
   return `<div class="lr" data-row="${r.id}">
@@ -926,6 +977,7 @@ function lrow(r){
     <span class="v r c-live">${r.live}</span>
     <span class="st"><button data-act="rstep" data-v="-1" data-id="${r.id}" ${r.addSel?'':'disabled'} aria-label="One less copy">−</button><b>${r.addSel}</b><button data-act="rstep" data-v="1" data-id="${r.id}" ${r.addSel+r.live<r.onHand?'':'disabled'} aria-label="One more copy">+</button></span>
     <button class="off${off?' on':''}" data-act="roff" data-id="${r.id}" aria-pressed="${off}">${isOff(r)&&r.live?comes(r.live):off?'Kept Off':r.live?'Keep Off, '+comes(r.live):r.off?r.off+' Kept Off':'Keep Off'}</button>
+    ${wasCell(r)}
     <label class="pf${isSet(r)?'':' prop'}"><i>$</i><input data-price="${r.id}" inputmode="decimal" autocomplete="off" value="${isOff(r)?'':m(priceOf(r))}" placeholder="${isOff(r)?'Off':'Price'}" aria-label="Price of ${esc(r.name)}"></label>
   </div>`;
 }
@@ -937,7 +989,7 @@ function list(){
     <span class="sold">${sold?`<button class="act" data-act="sold" aria-pressed="${showSold}">${showSold?'Hide':'Show'} ${n(sold)} Sold Out</button>`:''}</span>
     <label class="find"><input id="find" value="${esc(find)}" placeholder="Name, set or number" aria-label="Find a card"><kbd>/</kbd></label>
     <button class="act" data-act="desk">Back <kbd>Esc</kbd></button></div>
-    <div class="cols"><span></span><span>Card</span>${sortHead('market','Market')}${sortHead('low','Lowest','c-low')}<span class="c-spark">60 Days</span><span class="r c-hand">On Hand</span><span class="r c-live">Live</span><span>To Add</span><span></span>${sortHead('price','Price')}</div>
+    <div class="cols"><span></span><span>Card</span>${sortHead('market','Market')}${sortHead('low','Lowest','c-low')}<span class="c-spark">60 Days</span><span class="r c-hand">On Hand</span><span class="r c-live">Live</span><span>To Add</span><span></span><span class="r">Earlier</span>${sortHead('price','Price')}</div>
     <div class="scroller" id="scroller">${rs.slice(0,shown).map(lrow).join('')}</div></section>`;
 }
 /* ---------- before the Post: six plain lines, and the cards that go and stay ---------- */
@@ -952,22 +1004,26 @@ const largest = () => listedChanges()[0];
 function figure(r, top, sub, cls){
   return `<button class="fig" data-act="look" data-id="${r.id}" aria-label="${esc(r.name)}" title="${esc(r.name)}${CUT.has(r.photo)?', photo cut by the camera':''}"><img src="${PHOTO(r)}" alt=""><span class="p">${top}</span>${sub?`<span class="s${cls?' '+cls:''}">${sub}</span>`:''}</button>`;
 }
-const wasLine = r => r.price==null ? 'New' : priceOf(r)===r.price ? 'Same price' : `was <s>${$m(r.price)}</s>`;
+const wasLine = r => r.mine!=null && priceOf(r)!==r.mine ? `was <s>${$m(r.mine)}</s>` : r.price==null ? 'New' : priceOf(r)===r.price ? 'Same price' : `was <s>${$m(r.price)}</s>`;
 /* the cards that stay back: his own holds of this sitting first */
 function stayers(){
   return ROWS.filter(r=>r.off>0||isOff(r)).sort((a,b)=>(todayBack(b)>0)-(todayBack(a)>0) || (b.market||0)-(a.market||0));
 }
+/* on the result, "held" leaves out the copies that this post took down */
+const heldNotSent = r => r.off - ((receipt && receipt.downN[r.id]) || 0);
 function stayWhy(r){
   if(isOff(r) && r.why==='none' && r.price==null) return ['No Price','no market',true];
+  if(view==='sent' && receipt && receipt.downIds.includes(r.id)) return [`${heldNotSent(r)} Back`,'as before',false];
   if(receipt && receipt.downIds.includes(r.id)) return [`${receipt.downN[r.id]} Down`,'came down',true];
   if(isOff(r) && r.live>0) return [`${r.live} Down`,'you kept off',true];
   if(todayBack(r)) return [`${todayBack(r)} Back`,'you held',true];
   return [`${backOf(r)} Back`,'as before',false];
 }
+const backCards = () => view==='sent' ? stayers().filter(r=>heldNotSent(r)>0) : stayers();
 function backsHtml(title){
-  const held=stayers();
+  const held=backCards();
   if(!held.length) return '';
-  return `<div class="backs"><div class="wh"><h3>${title}</h3><span>${Copies(keptBack())} on ${Cards(held.length).toLowerCase()}</span><button class="link" data-act="filter" data-f="off">See All</button></div><div class="wrows"><div class="row" style="--n:7" data-wall="back"></div></div></div>`;
+  return `<div class="backs"><div class="wh"><h3>${title}</h3><span>${Copies(view==='sent'?sum(held,heldNotSent):keptBack())} on ${Cards(held.length).toLowerCase()}</span><button class="link" data-act="filter" data-f="off">See All</button></div><div class="wrows"><div class="row flush" style="--n:7" data-wall="back"></div></div></div>`;
 }
 function wallHtml(title, sub, f){
   return `<div class="wall"><div class="wh"><h3>${title}</h3><span>${sub}</span><button class="link" data-act="filter" data-f="${f}">See All</button></div>
@@ -978,8 +1034,9 @@ function fillWall(){
   const box=$('[data-wall="add"],[data-wall="went"]');
   const back=$('[data-wall="back"]');
   if(back){
-    const alone=view==='sent'?noPrice():[];
-    const held=stayers().filter(r=>!alone.includes(r)), w=Math.floor((back.clientWidth-6*12)/7), h=Math.min(100,Math.floor(w/RATIO));
+    /* the card that the block at the left shows is not drawn twice */
+    const alone=view==='sent' && !ROWS.some(waiting)?noPrice():[];
+    const held=backCards().filter(r=>!alone.includes(r)), w=Math.floor((back.clientWidth-6*12)/7), h=Math.min(100,Math.floor(w/RATIO));
     back.style.setProperty('--w',Math.floor(h*RATIO)+'px'); back.style.setProperty('--h',h+'px');
     back.innerHTML=held.slice(0,7).map(r=>{ const [a,b,you]=stayWhy(r); return figure(r, a, b, you?'you':''); }).join('');
   }
@@ -993,17 +1050,23 @@ function fillWall(){
   let a=5, b=6;
   const need = () => fit(a)/RATIO + fit(b)/RATIO + 2*cap + 8;
   while(need()>H && a<9){ a++; b++; }
-  let at=0; box.innerHTML=[a,b].map(cols=>{
-    const w=Math.min(fit(cols), Math.floor((H-2*cap-8)/2*RATIO*1.12));
+  const plain=cols=>Math.min(fit(cols), Math.floor((H-2*cap-8)/2*RATIO*1.12));
+  let rows=[[a,plain(a)],[b,plain(b)]];
+  /* too short for both rows at that count: seven cards of 90 px below, and larger ones above */
+  if(rows[1][1]<90){
+    const space=box.parentNode.clientHeight-(below?below.offsetHeight:0)-4, h1=space-4-2*41-8-Math.ceil(90/RATIO);
+    rows = h1>=Math.ceil(90/RATIO) ? [[6,Math.min(fit(6),Math.floor(h1*RATIO))],[7,90]] : [[6,Math.min(fit(6),Math.floor((space-45)*RATIO))]];
+  }
+  let at=0; box.innerHTML=rows.map(([cols,w])=>{
     const take=cards.slice(at,at+cols); at+=cols;
-    return `<div class="row" style="--n:${cols};--w:${w}px;--h:${Math.floor(w/RATIO)}px;column-gap:12px">${take.map(x=>figure(x.r, `${$m(priceOf(x.r))}<i>Adds ${x.add}</i>`, wasLine(went?Object.assign({},x.r,{price:receipt.was[x.r.id]}):x.r))).join('')}</div>`;
+    return `<div class="row flush" style="--n:${cols};--w:${w}px;--h:${Math.floor(w/RATIO)}px;column-gap:12px">${take.map(x=>figure(x.r, `${$m(priceOf(x.r))}<i>Adds ${x.add}</i>`, wasLine(went?Object.assign({},x.r,{price:receipt.was[x.r.id]}):x.r))).join('')}</div>`;
   }).join('');
 }
 const line=(label,sub,fig,act,f,cls,extra)=>`<button data-act="${act}" data-f="${f}">${extra||''}<span>${label}<small>${sub}</small></span><b class="${cls||''}">${fig}</b><em>${NEXT}</em></button>`;
 function ready(){
   const L=largest(), add=postCopies(), down=comesDown(), back=keptBack(), wait=ROWS.filter(waiting).length;
   const today=sum(ROWS,todayBack), downs=ROWS.filter(MATCH.come);
-  const big = L ? line('Largest Single Change', `${esc(L.r.name)}, was ${$m(L.r.price)}`, `<span class="${L.d>0?'up':'down'}" style="font:inherit">${signed(L.d)}</span>`, 'look', '', '', `<img src="${PHOTO(L.r)}" alt="">`).replace('data-act="look"',`data-act="look" data-id="${L.r.id}"`) : line('Largest Single Change','none','$0.00','filter','rises','none');
+  const big = L ? line('Largest Change to a Listed Price', `${esc(L.r.name)}, was ${$m(L.r.price)}`, `<span class="${L.d>0?'up':'down'}" style="font:inherit">${signed(L.d)}</span>`, 'look', '', '', `<img src="${PHOTO(L.r)}" alt="">`).replace('data-act="look"',`data-act="look" data-id="${L.r.id}"`) : line('Largest Change to a Listed Price','none','$0.00','filter','rises','none');
   return `<div class="ready">
     <div class="ledger">
       <div class="six">
@@ -1051,9 +1114,9 @@ function look(id){
 }
 function lookBody(){
   const rs=dealt('look', lookIds).map(byId), changed=listedChanges().some(x=>x.r.id===lookIds[0]);
-  return `<div class="gh"><div class="t"><h2>${changed?'Largest Changes':'Stayed Behind'}</h2><div class="sub"><span>${changed?'In the Post, biggest change first':'Give it a price, or leave it off'}</span></div></div>
+  return `<div class="gh"><div class="t"><h2>${changed?'Largest Changes':'Stayed Behind'}</h2><div class="sub"><span>${changed?'Listed prices in the Post, biggest change first':'Give it a price, or leave it off'}</span></div></div>
       <button class="act" data-act="desk">${lookFrom==='ready'?'Back to the Post':'Back'} <kbd>Esc</kbd></button></div>
-    <div class="gbody">${row(rs.slice(0,3),3,'large')}${row(rs.slice(3),4,'small')}</div>`;
+    <div class="gbody">${row(rs.slice(0,3),3,'large flush')}${row(rs.slice(3),4,'small flush')}</div>`;
 }
 /* ---------- after the post ---------- */
 function doPost(all){
@@ -1080,6 +1143,11 @@ function send(r,rc){
 }
 /* cards with no market price that the Post left behind */
 const noPrice = () => ROWS.filter(r=>r.why==='none' && r.price==null && (isOff(r) || !r.s));
+function waitingBlock(wait){
+  const w=ROWS.filter(waiting).sort((a,b)=>(b.market||0)-(a.market||0))[0];
+  const bare=noPrice().length;
+  return `<img src="${PHOTO(w)}" alt="${esc(w.name)}" title="${esc(w.name)}"><div><strong>${Cards(wait)} Still ${plural(wait,'Waits','Wait')}</strong><p>${wait===1?'It stays as it is':'They stay as they are'} on TCGplayer.${bare?` ${n(bare)} ${plural(bare,'has','have')} no market price.`:''}</p><button class="act" data-act="back">Settle Them</button></div>`;
+}
 function sent(){
   const rc=receipt, liveNow=sum(ROWS,r=>r.live);
   const wait=ROWS.filter(waiting).length, held=sum(ROWS,r=>r.off), stayed=noPrice();
@@ -1087,20 +1155,19 @@ function sent(){
   const s=stayed[0];
   return `<section class="sent">
     <div class="sent-h"><span class="huge">${n(liveNow)}</span><div class="words"><strong>Copies Live</strong>
-      <span><b>${n(rc.added)} of ${n(rc.wanted)}</b> went up just now${rc.down?`, <b>${n(rc.down)}</b> came down`:''}${R.length?`, <b class="down">${R.length}</b> ${plural(R.length,'card')} did not arrive`:''}</span></div>
-      <div class="day"><div><b>${n(rc.settled)}</b>cards settled</div>${rc.typed?`<div><b>${n(rc.typed)}</b>${plural(rc.typed,'price')} typed</div>`:''}<div><b>${n(rc.today)}</b>${plural(rc.today,'copy','copies')} held back by you</div></div></div>
+      <span><b>${n(rc.added)} of ${n(rc.wanted)}</b> went up just now${rc.down?`, <b>${n(rc.down)}</b> came down`:''}${R.length?`, <b class="down">${R.length}</b> ${plural(R.length,'card')} did not arrive`:''}${wait?`, <b>${Cards(wait)} Still ${plural(wait,'Waits','Wait')}</b>`:''}</span></div>
+      <div class="day">${rc.settled?`<div><b>${n(rc.settled)}</b>cards settled</div>`:''}${rc.typed?`<div><b>${n(rc.typed)}</b>${plural(rc.typed,'price')} typed</div>`:''}${rc.today?`<div><b>${n(rc.today)}</b>${plural(rc.today,'copy','copies')} held back by you</div>`:''}</div></div>
     ${R.length?`<h2><b class="down">${R.length}</b> ${plural(R.length,'Card')} Did Not Arrive</h2><div class="refused">${R.map(o=>{ const r=byId(o.id);
       const what=o.x.what || `It still shows ${$m(o.was)}, not ${$m(o.p)}.`;
       const lost=[o.add?copies(o.add):'', o.was!=null&&o.was!==o.p?'the '+$m(o.p)+' price':o.add?'at '+$m(o.p):''].filter(Boolean);
       return `<div class="ref"><div class="big"><img src="${PHOTO(r)}" alt="${esc(r.name)}"></div><div>
         <h3>${esc(r.name)}</h3><div class="print">${esc(r.set)} ${r.number}${r.foil?' Foil':''}</div>
         <div class="why">${o.x.why}</div><div class="what">${what}</div>
-        <div class="lost">Not there: ${lost.join(o.was!=null&&o.was!==o.p?' and ':' ')}</div>
+        <div class="lost">Not there: ${lost.join(o.was!=null&&o.was!==o.p?' and ':' ')}${r.mine!=null&&o.p!==r.mine?`<br>was <s>${$m(r.mine)}</s>`:''}</div>
         ${o.queued?`<div class="queued">Goes with the next post</div>`:`<button class="act" data-act="fix" data-id="${r.id}">${o.x.act}</button>`}</div></div>`; }).join('')}</div>`
       : `<div class="arrived-wall"><div class="wh"><h3>All Arrived</h3><span>${Cards(rc.went.length)}, dearest first</span><button class="link" data-act="filter" data-f="went">See All</button></div><div class="wbody"><div class="wrows" data-wall="went"></div></div></div>`}
     <div class="foot2">
-      <div class="stayed">${s?`<img src="${PHOTO(s)}" alt="${esc(s.name)}"><div><strong>${Cards(stayed.length)} Stayed Behind</strong><p>${esc(s.name)} has no market price.</p><button class="act" data-act="look" data-id="${s.id}">Type Its Price</button></div>`
-        : wait?`<div><strong>${Cards(wait)} Still Wait</strong><p>They stay as they are on TCGplayer.</p><button class="act" data-act="back">Settle Them</button></div>`
+      <div class="stayed">${wait?waitingBlock(wait):s?`<img src="${PHOTO(s)}" alt="${esc(s.name)}"><div><strong>${Cards(stayed.length)} Stayed Behind</strong><p>${esc(s.name)} has no market price.</p><button class="act" data-act="look" data-id="${s.id}">Type Its Price</button></div>`
         : `<div><strong>Nothing Stayed Behind</strong><p>Every card has a price.</p></div>`}</div>
       <div>${backsHtml('Held, Not Sent').replace('class="backs"','class="backs" style="border:0;padding:0"')}</div>
     </div>
@@ -1146,12 +1213,20 @@ function size(){
     let lines=2, hl, hs;
     const fit=()=>{ const cap=53+17*lines;
       if(large && smalls.length){ const a=H-12-2*cap; hs=Math.min(maxS,a/2.36); hl=Math.min(maxL,a-hs); }
-      else if(large){ hl=Math.min(large.children.length<3 && nx ? 382 : maxL, H-cap-(nx?42+150:0)); hs=Math.min(maxS,H-hl-cap-12-42); }
+      else if(large){ hl=Math.min(large.children.length<3 && nx ? 340 : maxL, H-cap-(nx?42+150:0)); hs=Math.min(maxS,H-hl-cap-12-42); }
       else { hs=Math.min(maxS,(H-(smalls.length-1)*12-smalls.length*cap)/Math.max(1,smalls.length)); hl=hs; } };
     fit(); if(smalls.length && hs<190){ lines=1; fit(); }
     gb.style.setProperty('--lines',lines);
     if(large) setCard(large,hl);
     smalls.forEach(s=>setCard(s,hs));
+    if(large && large.classList.contains('short')){
+      /* four or five dealt: two above and the rest below fill the height, in one width with shared edges */
+      const low=smalls[0], k=low.children.length, a=H-12-2*(53+17*lines);
+      const w2 = k===2 ? Math.min((W-80)/2, a/2*RATIO) : Math.min(maxS*RATIO, (a*RATIO-7)/2.5);
+      const w1 = k===2 ? w2 : 1.5*w2+7;
+      const block=Math.min(W, Math.max(k*w2+(k-1)*48, 2*w1+64));
+      for(const [el,cw] of [[large,w1],[low,w2]]){ setCard(el,cw/RATIO); el.classList.add('flush'); el.style.width=px(block); }
+    }
     if(nx){
       const room=large ? Math.min(maxS, H-hl-(53+17*lines)-12-42-(smalls.length?hs+53+17*lines+12:0)) : 0;
       if(room<120) nx.remove();
@@ -1263,7 +1338,7 @@ function groupPress(ch){
   pressed[k]=order(k).filter(r=>!r.s).map(r=>({id:r.id,d:r.d,addSel:r.addSel,off:r.off,mine:r.mine}));
   for(const r of order(k)){
     if(r.s) continue;
-    if(!r.d){ const c=ch||BY[k].lead, price=c==='off'?null:choicePrice(r,c);
+    if(!r.d || (k==='far' && ch==='rule' && takesRule(r))){ const c=ch||BY[k].lead, price=c==='off'?null:choicePrice(r,c);
       if(price==null) keepOff(r); else r.d={ch:c,price}; }
     r.s=true;
   }
@@ -1357,6 +1432,7 @@ document.addEventListener('keydown',e=>{
     if(key==='k') settleOne(view==='look'?'earlier':'keep');
     else if(key==='o') toggleOff();
     else if(key==='l') settleOne('low');
+    else if(key==='n' && view==='desk' && byId(cur).d && BY[byId(cur).why]?.lead==='take') settleOne('take');
     else if(key==='r' && rule(byId(cur))!=null) settleOne('rule');
     else if(key==='h'){ hist=!hist; render(); }
     else if(key==='escape'){ if(hist){ hist=false; render(); } else if(view==='look') back(); }
@@ -1408,7 +1484,7 @@ document.addEventListener('click',e=>{
   else if(act==='group') groupPress();
   else if(act==='alt') groupPress(BY[G].alt);
   else if(act==='enter') settleOne();
-  else if(act==='keep'||act==='rule'||act==='low'||act==='earlier') settleOne(act);
+  else if(act==='keep'||act==='rule'||act==='low'||act==='earlier'||act==='take') settleOne(act);
   else if(act==='off'||act==='back1') toggleOff();
   else if(act==='type'){ $('[data-hand]').focus(); }
   else if(act==='step'){ if(step(byId(cur),+v)){ if(editing){ undoStack.pop(); editing.before.addSel=byId(cur).addSel; editing.before.off=byId(cur).off; } render(); } }
