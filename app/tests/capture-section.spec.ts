@@ -1125,7 +1125,7 @@ test('S in the middle inserts after the pick, renumbers later sections, and coun
   await page.keyboard.press('b')
   await again
   await page.keyboard.press('Escape')
-  await expect(sectionRow(page), 'control: the read shows four sections').toContainText('of 4')
+  await expect(sectionRow(page), 'control: the read shows the picked divider gone').toContainText('Your pick is gone.')
   await expect.soft(sectionNoteLine(page), 'the note still numbers a section that is gone').not.toContainText('from card')
   await expect
     .soft(page.locator('.capture-quiet').filter({ hasText: /is now/ }), 'the note still renumbers around a section that is gone')
