@@ -1874,6 +1874,49 @@ def check_queue_read_flat(checks: Checks) -> None:
     checks.ok(not problems, "13. /queues makes the same number of statements at S and 2S, while its queued entries double")
 
 
+# --------------------------------------------------------------------------- the box list's digests, statements
+
+
+def _digest_read(size: int) -> dict:
+    """What the digests add to `do_boxes` at one store size, in SQL statements, and whether a write over each box
+    accepts the digest that the list of all boxes gave. The boxes hold a sold card and a second section."""
+    with isolated_home():
+        _walk_world(size)
+        with Store().write() as snapshot:
+            snapshot.inventory.set_state(f"{BOXES[1]}/1", master.SOLD)
+        capture_server.do_put_box(BOXES[1], {"sections": [1, 5]})
+        capture_server.do_boxes(with_digest=True)  # warm the process memos, so the two reads differ by the digests alone
+        counts = {}
+        answered = {}
+        for with_digest in (False, True):
+            with _Meter() as meter:
+                answered = capture_server.do_boxes(with_digest=with_digest)
+            counts[with_digest] = meter.counts["sql"]
+        digests = {row["box"]: row.get("content_digest") for row in answered["boxes"]}
+        refused = []
+        for box in BOXES:
+            try:
+                capture_server.do_put_box(box, {"section_names": {"1": "Front"}, "content_digest": digests.get(box)}, wire=True)
+            except capture_server.BadRequest as exc:
+                refused.append((box, exc.code))
+    return {"sql": counts[False], "added": counts[True] - counts[False], "boxes": len(digests), "refused": refused}
+
+
+def check_box_digest_reads(checks: Checks) -> None:
+    """The box list with `content_digest` adds the same number of SQL statements at S and at 2S cards, never one for
+    each card. The digest that the list gives for a box is the one a write over that box holds it to."""
+    checks.note("")
+    checks.note("BOX LIST DIGESTS — statements added per request, at S and 2S")
+    small, big = _digest_read(SIZES[0]), _digest_read(SIZES[1])
+    checks.equal((small["boxes"], big["boxes"]), (len(BOXES), len(BOXES)), "the list holds every box at both sizes")
+    checks.ok(small["sql"] > 0, "the meter sees the box list's statements")
+    checks.equal(big["added"], small["added"], "the digests add no statement for each card (S, then 2S)")
+    checks.equal(
+        (small["refused"], big["refused"]), ([], []),
+        "control: a write over each box accepts the digest that the list of all boxes gave",
+    )
+
+
 # --------------------------------------------------------------------------- the live wire, statements
 
 LIVE_STAMP = "20260102-000100"  # the one live export the live-wire fixture fetched
@@ -2700,6 +2743,7 @@ CHECKS = (
     check_box_walk_json_flat,
     check_box_walk_equivalence,
     check_queue_read_flat,
+    check_box_digest_reads,
     check_live_wire_flat,
     check_memo_run_files_rereads,
     check_memo_sends_and_trends_rereads,

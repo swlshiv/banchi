@@ -51,6 +51,7 @@ from harness.tests.t7.common import (
     fake_cid,
     isolated_home,
     photo_of,
+    reclaim_press,
     refusal,
     sent_image,
     stored_label,
@@ -1510,9 +1511,10 @@ def check_photo_reclaim(checks: Checks) -> None:
             "a box nothing names refuses",
         )
 
+        press = reclaim_press(3, plan)
         receipt = answers(
             checks,
-            lambda: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+            lambda: capture_server.do_reclaim_box_photos(3, press),
             "the reclaim answers",
         )
         if receipt is not None:
@@ -1567,7 +1569,7 @@ def check_photo_reclaim(checks: Checks) -> None:
         # The second press.
         refusal(
             checks,
-            lambda: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+            lambda: capture_server.do_reclaim_box_photos(3, press),
             "nothing_to_reclaim",
             "a second press finds nothing left and says so — the operation is idempotent by "
             "refusal rather than by a silent zero",
@@ -1610,6 +1612,54 @@ def check_photo_reclaim(checks: Checks) -> None:
             ({}, ["3/1"], []),
             "D36's realign reads the reclaimed card as departed — the digest on the record is "
             "still comparable, and the box's other photographs are still there to check",
+        )
+
+    # A SHEET THAT STOOD OPEN deletes no photograph that its count did not name.
+    with isolated_home():
+        for at in range(1, 6):
+            capture_server.do_capture(capture_payload(
+                3, capture_id=f"old{at}", image=base64.b64encode(b"\xff\xd8\xff" + bytes([at]) * 64).decode("ascii"),
+            ))
+        for at in (1, 3):
+            capture_server.do_mark_sold(3, at, {"cid": cid_at(3, at)})
+        counted = capture_server.do_box_photos(3)
+        checks.equal(
+            sorted(counted["reclaimable"].get("cids") or []),
+            sorted([cid_at(3, 1), cid_at(3, 3)]),
+            "the free count names each card that it counted, by cid",
+        )
+        # Since the count: one sale is undone, and two other cards are sold.
+        capture_server.do_mark_sold(3, 1, {"cid": cid_at(3, 1), "undo": True})
+        for at in (4, 5):
+            capture_server.do_mark_sold(3, at, {"cid": cid_at(3, at)})
+        receipt = answers(
+            checks,
+            lambda: capture_server.do_reclaim_box_photos(3, reclaim_press(3, counted)),
+            "the press with the old count answers",
+        )
+        checks.ok(
+            photo_of(3, 4).is_file() and photo_of(3, 5).is_file(),
+            "a card sold after the count keeps its photograph",
+        )
+        checks.ok(photo_of(3, 1).is_file(), "a counted card that is back on hand keeps its photograph")
+        checks.ok(not photo_of(3, 3).is_file(), "control: a counted card that is still sold gives up its photograph")
+        if receipt is not None:
+            checks.equal(
+                (receipt["reclaimed"], receipt["keys"], receipt.get("left_sold_since")),
+                (1, ["3/3"], 2),
+                "the receipt names what went, and how many were left because they sold after the count",
+            )
+
+        # A press that does not say which cards were counted.
+        try:
+            capture_server.do_reclaim_box_photos(3, {"confirm": True})
+            refused = False
+        except capture_server.BadRequest:
+            refused = True
+        checks.ok(refused, "a press that names no counted card is refused")
+        checks.ok(
+            photo_of(3, 4).is_file() and photo_of(3, 5).is_file(),
+            "and a press that names no counted card deletes no photograph",
         )
 
     def _sold_box() -> list:
