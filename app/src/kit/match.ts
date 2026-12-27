@@ -24,6 +24,9 @@
  *     removed, and the zeros in front of its first digit run are removed. `054/132` is
  *     `54/132`, `SWSH050` is `swsh50`, `OP01-001` is `op1001`.
  *      - A token with a `/` matches a card number with the same canonical form.
+ *      - A set code's number (a letter, and a hyphen between two digits) typed with its hyphen
+ *        matches with the hyphen kept: `OP1-001` finds `OP01-001`, and `OP10-01` does not.
+ *        Typed with no hyphen, `op1001` finds it too.
  *      - A token with no `/` matches the whole number, or its first part: `54` finds `054/132`.
  *      - A hyphen between two digits may also stand for the `/`: `054-132` finds `054/132`.
  *      - A token that starts with `/` matches the second part: `/132` finds every `N/132`.
@@ -106,6 +109,20 @@ export function canonicalNumber(value: string): string {
     .join('/')
 }
 
+const HYPHEN_BETWEEN_DIGITS = /\d-(?=\d)/u
+
+/** `canonicalNumber` with a set code's printed hyphen kept: `OP01-001` is `op1-001`. Null without
+ *  both a letter and a hyphen between two digits. The hyphen keeps the set and the card apart, so
+ *  `OP10-01` never reads as `OP01-001`. */
+function hyphenedNumber(value: string): string | null {
+  const text = value.normalize('NFKC')
+  if (!HAS_LETTER.test(text) || !HYPHEN_BETWEEN_DIGITS.test(text)) return null
+  return text
+    .split('/')
+    .map((part) => dropLeadingZeros(part.split('-').map(compactText).join('-')))
+    .join('/')
+}
+
 /** What a canonical card number may look like: letters, digits, an optional letter, and an
  *  optional second part of the same shape. */
 const NUMBER_SHAPE = /^\p{L}{0,6}\d+\p{L}{0,2}(?:\/\p{L}{0,6}\d+\p{L}{0,2})?$/u
@@ -131,7 +148,12 @@ function present<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined
 }
 
-type NumberParts = { readonly whole: string; readonly first: string; readonly second: string | null }
+type NumberParts = {
+  readonly whole: string
+  readonly first: string
+  readonly second: string | null
+  readonly hyphened: string | null
+}
 
 /** A row, prepared once for many tokens. */
 type Prepared = {
@@ -159,12 +181,12 @@ function prepare(fields: MatchFields): Prepared {
     words,
     numbers: (fields.numbers ?? [])
       .filter(present)
-      .map(canonicalNumber)
-      .filter((one) => one !== '')
-      .map((whole) => {
+      .map((printed) => {
+        const whole = canonicalNumber(printed)
         const [first = '', second] = whole.split('/')
-        return { whole, first, second: second ?? null }
-      }),
+        return { whole, first, second: second ?? null, hyphened: hyphenedNumber(printed) }
+      })
+      .filter((one) => one.whole !== ''),
     skus: (fields.skus ?? []).filter(present).map((sku) => String(sku).trim()),
     rawCompact: (fields.raw ?? []).filter(present).map(compactText).filter((one) => one !== ''),
   }
@@ -187,17 +209,23 @@ function numberMatch(raw: string, row: Prepared): boolean {
   // `bare` itself must NEVER also be read as one plain joined number —
   // `canonicalNumber` does not split on `-`, so `002-64` canonicalized whole was
   // `264`, joining two digit runs a hyphen deliberately kept apart. Only when there is
-  // NO such hyphen (`hyphenForm === bare`) does the plain form apply at all, OR when the
-  // token carries a letter (the PR 3 integration): a set code such as `OP01-001` prints
-  // its hyphen as part of the card's own identifier, which canonicalizes whole (`op1001`),
-  // so the typed code must still find its card. `002-64`, all digits, still never joins.
+  // NO such hyphen (`hyphenForm === bare`) does the plain form apply at all. In a token
+  // with a letter it may also be a set code's own printed hyphen (`OP01-001`), which
+  // stays in the form, so the set's digits never run into the card's.
   const hyphenForm = bare.replace(/(\d)-(?=\d)/gu, '$1/')
   const forms = new Set([canonicalNumber(hyphenForm)])
-  if (hyphenForm === bare || HAS_LETTER.test(bare)) forms.add(canonicalNumber(bare))
+  if (hyphenForm === bare) forms.add(canonicalNumber(bare))
+  for (const form of forms) if (!NUMBER_SHAPE.test(form)) forms.delete(form)
+  const hyphened = hyphenedNumber(bare)
+  if (hyphened !== null && NUMBER_SHAPE.test(canonicalNumber(bare))) forms.add(hyphened)
   for (const form of forms) {
-    if (!NUMBER_SHAPE.test(form)) continue
     const whole = form.includes('/')
-    if (row.numbers.some((number) => number.whole === form || (!whole && number.first === form))) return true
+    if (
+      row.numbers.some(
+        (number) => number.whole === form || number.hyphened === form || (!whole && number.first === form),
+      )
+    )
+      return true
   }
   return false
 }
