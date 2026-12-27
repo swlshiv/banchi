@@ -305,8 +305,18 @@ for (const width of WIDTHS) {
       /* eslint-disable-next-line no-restricted-syntax -- SEEDING THE KEY UNDER TEST (D132). */
       window.localStorage.setItem('banchi.box-recency', JSON.stringify({ '9': '2026-09-30T10:00:00.000Z' }))
     })
-    await queueOneMove(page)
+    /* A move's two boxes stand source first. RB Origins is the older of the two, so the words would be false there. */
+    const words = page.getByText('Most recent first', { exact: true })
+    const line = () => page.locator('.shelf-order').evaluate((el) => el.getBoundingClientRect().height)
+    expect(entered.indexOf('Mixed Singles'), 'control: the source is the older box').toBeLessThan(entered.indexOf('RB Origins'))
+    const held = await line()
+    await queueOneMove(page, async () => {
+      expect(await order(), 'control: the two boxes of the move stand source first').toEqual(['RB Origins', 'Mixed Singles'])
+      await expect(words, 'the words stand over two boxes that are not in that order').toBeHidden()
+      expect(await line(), 'the hidden words gave up their line').toBe(held)
+    })
     await expect(page.getByText(/\b1 change\b/i).first()).toBeVisible()
+    await expect(words, 'the words did not come back over all the boxes').toBeVisible()
     expect(await order(), 'a box moved under the pointer in the mode for changes').toEqual(entered)
   })
 }
@@ -354,10 +364,12 @@ async function draftOneMove(page: Page): Promise<void> {
   await queueOneMove(page)
 }
 
-/** The move itself, in a mode for changes that is already open. */
-async function queueOneMove(page: Page): Promise<void> {
+/** The move itself, in a mode for changes that is already open. `overTwoBoxes` looks while the destination is picked
+ *  and the move is not yet queued. */
+async function queueOneMove(page: Page, overTwoBoxes?: () => Promise<void>): Promise<void> {
   await page.getByRole('button', { name: 'Move section Uncommons of RB Origins' }).click()
   await page.getByRole('button', { name: 'Mixed Singles', exact: true }).click()
+  await overTwoBoxes?.()
   await page.getByRole('button', { name: /Put Uncommons just on the far side of Promos/ }).click()
 }
 
