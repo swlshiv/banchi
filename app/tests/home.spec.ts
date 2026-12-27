@@ -851,20 +851,21 @@ test('ux-wave1: an unjoined Home run row still shows its card count from scope.c
    `counts` (empty before the join), `scope` (`cards` is null for a whole box) and nothing that holds the
    identified total. The manifest keeps `submitted` (the keys sent to identify) and `matched` (the read
    count), and neither is in the summary. The case is written against the field a builder should add:
-   `photographed`, an integer on each run summary, set from the number of cards identify submitted. */
+   `photographed`, an integer on each run summary, set from the number of cards identify submitted. A card
+   answered from the store is not submitted: `already_answered` counts those, and the row adds the two. */
 test('ux-wave1: an unjoined whole-box run row shows how many cards it photographed', async ({ page }) => {
   const at = '2026-09-18T14:05:00Z'
   await page.route(/\/orders$/, (route) => json(route, { summary: '', orders: [], resolution: { orders: [], counts: {} } }))
   await page.route(/\/pipeline\/runs$/, (route) =>
     json(route, {
-      runs: [runRow({ updated_at: at, created_at: at, joined: false, counts: {}, scope: { box: 9, whole_box: true, cards: null }, photographed: 12 })],
+      runs: [runRow({ updated_at: at, created_at: at, joined: false, counts: {}, scope: { box: 9, whole_box: true, cards: null }, photographed: 9, already_answered: 3 })],
     }),
   )
   await page.goto('/#/')
   await expect(page.locator('main.home')).toBeVisible()
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the whole-box run row').toBeVisible()
-  expect(await row.innerText(), 'the whole-box row shows its photographed count').toMatch(/\b12\s+Cards\b/)
+  expect(await row.innerText(), 'the whole-box row counts the cards it sent and those answered from the store').toMatch(/\b12\s+Cards\b/)
 })
 
 /* ONE COPY THAT SEVERAL ORDERS WANT. The resolver offers it to each of them, so no line is short: the shortage is the

@@ -4109,6 +4109,10 @@ def check_identify_preflight_stage(checks: Checks) -> None:
                 listed_runs[run_dirs[-1].name].get("no_answer"), ["4/3", "4/4"],
                 "NO ANSWER: and so does each row of the run list, which Home counts from",
             )
+            checks.equal(
+                [listed_runs[d.name].get("already_answered") for d in (run_dirs[0], run_dirs[-1])], [0, 2],
+                "ALREADY ANSWERED: and so does each row of the run list, which counts a run's cards before its match",
+            )
             checks.equal(answered_before(run_dirs[0]), 0, "ALREADY ANSWERED: the run that paid for both cards skipped none")
             checks.equal(answered_before(run_dirs[-1]), 2, "ALREADY ANSWERED: the second press sent neither card, so both")
             second_run = runs.open_run(run_dirs[-1])
