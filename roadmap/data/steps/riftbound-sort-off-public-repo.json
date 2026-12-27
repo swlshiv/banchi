@@ -3,8 +3,8 @@
   "status": "todo",
   "phase": "Audit: needs owner call",
   "why": "The Riftbound session reports that artifacts/riftbound-card-sort/page/page.html (commit 5acec8277) matches the sort page that stays a private Artifact, and the repo is public.",
-  "note": "Waiting page item 274 asks the owner. If he picks delete: remove the file on the roadmap branch and drop the riftbound-card-sort export entry in .claude/layout-extras.json by pull request, since the copy step exports it each wake. History keeps the old file unless he rewrites the branch.",
+  "note": "Waiting page item 274 asks the owner. If he picks delete: remove the file on the roadmap branch and drop the riftbound-card-sort export entry in .claude/layout-extras.json by pull request, since the copy step exports it each wake. History keeps the old file unless he rewrites the branch. Asked again on 2026-12-27 as page item 313, for both sorts.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-16T22:19:31-06:00"
+  "updatedAt": "2026-12-27T15:05:47-06:00"
 }

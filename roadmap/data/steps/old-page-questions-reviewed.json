@@ -1,10 +1,10 @@
 {
   "title": "The questions page holds only real questions, each true today",
-  "status": "doing",
+  "status": "done",
   "phase": "Audit: to do",
   "why": "The owner asked on 2026-12-27 at 14:11 CST for a full review of every question older than 36 hours: close all of them, and ask afresh what is still open.",
-  "note": "A workflow of the review session judges 118 old questions (ten readers, ten checkers, an editor and a critic). Then every old item is closed with its reason, and only what passes the five tests of a real question goes back on the page as a new item.",
+  "note": "120 questions older than 36 hours were judged and closed on 2026-12-27, and eight were asked afresh (page items 312 to 319). The list with a reason for each stands in briefs/old-page-questions-reviewed.md. Read against main at 206caa7b7. Done check green on main: 206caa7b7",
   "ask": null,
   "order": 36,
-  "updatedAt": "2026-12-27T14:19:13-06:00"
+  "updatedAt": "2026-12-27T15:05:47-06:00"
 }

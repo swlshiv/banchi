@@ -3,8 +3,8 @@
   "status": "todo",
   "phase": "In flight (open PRs)",
   "why": "One glossary on main, then a full rename of retired terms across screens, docs, records, CLI and code. Owner picked the full rename on page item 94 (2026-12-05 18:28 CST, typed to the coordinator).",
-  "note": "An Opus plan and a question workflow run in the coordinator. Blocked on page item 95, the replacement words.",
+  "note": "Blocked on page item 314 (the words for run and box) and page item 315 (five screen words). Every other word of the draft list is settled: briefs/old-page-questions-reviewed.md, \"Work that the settled words leave\".",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-05T18:32:02-06:00"
+  "updatedAt": "2026-12-27T15:05:47-06:00"
 }

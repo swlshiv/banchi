@@ -3,8 +3,8 @@
   "status": "todo",
   "phase": "Audit: needs owner call",
   "why": "The paid read now reports the printed set code (merged as swlshiv/banchi#1221), which would settle the 19 Showcase rune cards in Review that fit four sets. The paid read costs money.",
-  "note": "Waiting page item 294 asks the owner for a yes. The dry run priced it at $0.00 only because it skips cards the free reader answered, so the real cost is unmeasured and needs a measured figure first. Asked by the Review-queue lane. Nothing is run.",
+  "note": "Waiting page item 294 asks the owner for a yes. The dry run priced it at $0.00 only because it skips cards the free reader answered, so the real cost is unmeasured and needs a measured figure first. Asked by the Review-queue lane. Nothing is run. Owner asked for this job once, on 2026-12-17: a session sets the cards from the code printed on each photo, free of cost, two readers for each. No question is left.",
   "ask": null,
   "order": 999,
-  "updatedAt": "2026-12-20T13:49:40-06:00"
+  "updatedAt": "2026-12-27T15:05:47-06:00"
 }

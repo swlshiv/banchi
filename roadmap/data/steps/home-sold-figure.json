@@ -3,8 +3,8 @@
   "status": "todo",
   "phase": "Audit: needs owner call",
   "why": "Home's sold number counts the cards marked sold in the boxes that stand (app/src/Home.tsx), and it opens Sales, which counts the copies in buyers' orders (app/src/Revenue.tsx).",
-  "note": "Asked on the page: count the orders for all time and open Sales on All time, or keep the number and call it marked sold.",
+  "note": "Asked on the page: count the orders for all time and open Sales on All time, or keep the number and call it marked sold. Page item 317.",
   "ask": null,
   "order": 147,
-  "updatedAt": "2026-12-27T14:54:59-06:00"
+  "updatedAt": "2026-12-27T15:05:47-06:00"
 }
