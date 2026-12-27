@@ -5455,6 +5455,10 @@ test('the reclaim names the count and the bytes, sends confirm, and both presses
   await expect(panel).toContainText('2 photographs, 3.4 MB, would go')
   await expect(panel).toContainText('the 3 photographs of cards still on hand')
   await expect(panel).toContainText("every retired card's")
+  /* The press deletes the counted photographs alone, so the sentence may not name every sold card. */
+  await expect(panel.locator('.boxops-confirm-text'), 'the confirm names more than the count below it').toContainText(
+    'Deletes the photographs counted below, of sold cards in ME01 commons; records stay.',
+  )
 
   const read = wire.find((sent) => sent.path === '/boxes/2/photos')
   expect(read?.method).toBe('GET')
