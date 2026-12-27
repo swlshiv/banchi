@@ -3882,9 +3882,11 @@ def check_order_screen(checks: Checks) -> None:
     with isolated_home():
         first_reading()
         order("BEFORE-THE-RELEASE", 2)
+        # A stored row that an earlier release lowered: no release lowers `live` now.
         with at(3), Store().write() as snapshot:
-            gave = snapshot.inventory.listings[sku].release(1)
-        checks.equal((gave, for_sale()), ({"live": 1}, 2), "control: the release reached `live`")
+            listing = snapshot.inventory.listings[sku]
+            listing.live, listing.released_at = 2, stamp_of(3)
+        checks.equal(for_sale(), 2, "control: the stored release took one off `live`")
         pull("BEFORE-THE-RELEASE", 1, 4)
         checks.equal(
             for_sale(), 1,
