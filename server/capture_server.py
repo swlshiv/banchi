@@ -4275,7 +4275,7 @@ def _unbind_join_match(
             "rarity": row.rarity, "condition": row.condition,
         },
     }
-    for queue in (snapshot.review, snapshot.parked):
+    for queue in (snapshot.review,):
         warned = queue.entries.get(key)
         if warned is not None and not warned.cleared_by_human and warned.reason in routing.NO_JOIN_ASKS:
             warned.claim_off = entry.claim_off
@@ -10867,10 +10867,7 @@ def do_correct_answer(box: int, index: int, payload: dict) -> dict:
         from cli import cmd_join
 
         audited = key in cmd_join.standing_audit(snapshot)
-        stands = tuple(
-            queue.name for queue in (snapshot.review, snapshot.parked)
-            if audited and (held := queue.entries.get(key)) is not None and held.reason in routing.NO_JOIN_ASKS
-        )
+        stands = (snapshot.review.name,) if audited else ()
 
         _history(
             snapshot.inventory,

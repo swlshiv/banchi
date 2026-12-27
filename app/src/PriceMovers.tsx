@@ -47,7 +47,7 @@ function readLine(
   const unchecked =
     read.unmeasured === 0 ? '' : ` ${read.unmeasured} could not be checked for want of an earlier price.`
   const older = read.unmeasured === 0 ? '' : ` ${count(read.unmeasured, 'has', 'have')} no earlier price.`
-  const unpriced = read.unpriced ? ` ${count(read.unpriced, 'has', 'have')} no current price.` : ''
+  const unpriced = read.unpriced ? ` ${count(read.unpriced, 'has', 'have')} no price today.` : ''
   const note = read.refresh
   if (note === null) return { text: `No daily price read has run yet.${unchecked}${unpriced}`, failed: false }
   const when = relativeDate(note.at * 1000)
