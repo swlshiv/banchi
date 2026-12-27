@@ -1719,7 +1719,7 @@ export function Pricing() {
         ...(listings ? { live } : {}),
         ...(copies ? { skus: held.skus.map(relaid) } : {}),
         ...(byBatch ? { runs: held.runs.map((one) => (waits.has(one.run) ? { ...one, in_review: waits.get(one.run) } : one)) } : {}),
-        ...(ofLoaded ? { in_review: fresh.in_review } : {}),
+        
         ...(inAll && held.unreachable !== undefined ? { unreachable: { ...held.unreachable, in_review: waitsInAll } } : {}),
       }
     })
@@ -4652,7 +4652,7 @@ export function Pricing() {
     const stored = answers[now.sku] ?? unpriced[now.sku]
     if (isWithheld(stored) || listedTyped[now.sku] !== undefined || source.locked(now.sku) !== null) return false
     if (carries.prices.some((change) => change.sku === now.sku)) return false
-    return now.ticked ?? !hidesUnder(now, stored)
+    return now.ticked ?? true
   }).length
   /* A HELD CARD THAT DOES NOT READ AS SETTLED OFF says why, else it is only not in this send. The words and their press
      are no wider than the room the line holds, so the bar is no taller for them. */

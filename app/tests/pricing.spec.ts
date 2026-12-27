@@ -283,6 +283,9 @@ async function open(
     /** How many cards of each batch the worklist says wait in Review, asked at each read. `undefined`: the store was not
      *  read, so the worklist carries no count. Absent: none wait. */
     queued?: () => number | undefined
+    /** The loaded batches' Review cards, each counted once, as the server sends them. Default: the batches share none.
+     *  `absent`: a recorded demo bundle, which carries each batch's count alone. */
+    inReview?: number | 'absent'
     /** What `GET .../history` answers. `'refuse'` answers a named refusal, so the panel's
      *  failure arm is exercised against the same shape a real server sends. */
     history?: unknown | 'refuse'
@@ -875,6 +878,11 @@ async function open(
       contentType: 'application/json',
       body: JSON.stringify({
         runs: options.noRun === true && listed.length === 0 ? [] : listed.map(summary),
+        ...(() => {
+          const each = options.queued === undefined ? 0 : options.queued()
+          if (options.inReview === 'absent' || each === undefined) return {}
+          return { in_review: options.inReview ?? each * (options.noRun === true && listed.length === 0 ? 0 : listed.length) }
+        })(),
         roster: listed.map((row) => ({
           ...summary(row),
           owes: options.owes?.[row.run] ?? (options.emitted === true ? [] : ['never emitted']),
@@ -1295,6 +1303,8 @@ test('an emitted run with copies still unsent stays open, and the chip counts th
     emitted: true,
     /* Each of the two batches holds cards in Review, and no one batch's figure speaks for the list. */
     queued: () => 2,
+    /* The two batches share a card, so 3 cards wait, not 4. */
+    inReview: 3,
     runs: [
       { run: '2026-08-24-box2-01', box: 2, box_name: 'Pokemon bulk', skus: 148, created_at: '2026-08-24T18:00:00+00:00' },
       { run: '2026-09-02-box6-01', box: 6, box_name: 'Riftbound rares', skus: 40, created_at: '2026-09-02T18:00:00+00:00' },
@@ -1337,8 +1347,8 @@ test('an emitted run with copies still unsent stays open, and the chip counts th
   await expect(line).not.toContainText('2 readings wait on a re-link')
   await expect(line.getByRole('link', { name: '1 in Review' })).toHaveAttribute('href', '#/review')
   await expect(page.getByText(/of this batch waits? in Review/), 'several batches: no notice names one batch').toHaveCount(0)
-  /* BOTH LOADED BATCHES' CARDS ARE LEFT OUT OF THE SEND, so the warning counts them together: 2 and 2. */
-  await expect(page.getByText(/(?<!\d)4( cards?)? wait\b[^.]*\bReview\b|(?<!\d)4 cards\b[^.]*\bReview\b/).first(), 'the warning adds up every loaded batch').toBeVisible()
+  /* BOTH LOADED BATCHES' CARDS ARE LEFT OUT OF THE SEND, so the warning counts them together, each card once. */
+  await expect(page.getByText('3 cards wait in Review.'), 'a card of two batches is said once').toBeVisible()
 })
 
 /* THE REVIEWER'S CASE (the delta review, R4 F2): a run that WAS sent and still owes a price
@@ -15787,7 +15797,8 @@ test('a Review count that could not be read with two batches loaded is said, and
   ]
   let waiting: number | undefined
   const worklist = page.waitForResponse((res) => /\/pipeline\/pricing/.test(res.url()))
-  await open(page, { runs: two, noRun: true, queued: () => waiting })
+  /* A recorded demo bundle carries no count of the loaded batches together, so the screen adds them up. */
+  await open(page, { runs: two, noRun: true, queued: () => waiting, inReview: 'absent' })
   const loaded = ((await (await worklist).json()) as { runs: object[] }).runs
   expect(loaded, 'precondition: two batches are loaded').toHaveLength(2)
   expect(loaded.filter((row) => 'in_review' in row), 'precondition: neither batch carries a count').toEqual([])
@@ -17420,6 +17431,8 @@ test('press says: one send of copies, a price change and a take-off, and the bar
   await expect(headOf(page)).toHaveText('3 copies and 1 price change ready to send.')
   await expect(page.getByText(/(?<!\d)1( card)?( of this batch)? waits? in Review/).first(), 'the card left out is warned about').toBeVisible()
   await expect.soft(barOf(page), 'the bar says the copies that come off').toContainText(takesOff(2), { useInnerText: true })
+  await expect.soft(barOf(page), 'in these words').toContainText('2 copies come off', { useInnerText: true })
+  await expect.soft(barOf(page).getByRole('button', { name: 'Show Copies That Come Off', exact: true }), 'the press beside them says what it shows').toBeVisible()
   await openBarListNaming(page, barOf(page).getByText('Sleeper'))
   await expect.soft(barOf(page).getByText('Sleeper').first(), 'and names them').toBeVisible()
   await expect.soft(barOf(page), 'he counts copies and prices, never SKUs').not.toContainText(/\bSKUs?\b/, { useInnerText: true })
@@ -17444,7 +17457,7 @@ for (const [when, held] of [
       await expect(barOf(page), 'a send that takes nothing off says no take-off').not.toContainText(/takes? off|comes? off/i, { useInnerText: true })
       return
     }
-    await expect.soft(barOf(page), 'the bar says how many copies come off').toContainText(takesOff(1), { useInnerText: true })
+    await expect.soft(barOf(page), 'the bar says how many copies come off, one copy in the singular').toContainText('1 copy comes off', { useInnerText: true })
     await openBarListNaming(page, barOf(page).getByText('Black Lotus'))
     await expect.soft(barOf(page).getByText('Black Lotus').first(), 'and which card').toBeVisible()
   })
@@ -17487,21 +17500,29 @@ for (const [what, moved] of [
   test(`press says: a rule press after which ${what} says whether more price changes show after a reload`, async ({ page }) => {
     await setViewport(page, { width: 1440, height: 900 })
     const wire = await open(page, {
-      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: {} },
-      skus: [sku()],
-      live: (seen) => [
-        listing('9000102', 'Zed', 'suggested', '3.40', underUndercut(seen) ? '3.70' : '3.90'),
-        moved && underUndercut(seen)
-          ? listing('9000103', 'Ahri', 'suggested', '3.60', '3.20')
-          : listing('9000103', 'Ahri', 'at_rule', '3.60', '3.60'),
-      ],
+      decisions: { rule: 'match', basis: 'market', sub_threshold: null, overrides: { '9000104': { withheld: 'bullish' }, '9000106': '9.99' } },
+      /* Jinx has a saved price, and a run holds it, so a reload draws its box unticked. */
+      skus: [sku(), liveSku('9000106', 'Jinx')],
+      live: (seen) => {
+        /* After the press each of these has a suggestion, or none does. */
+        const then = (id: string, name: string) =>
+          moved && underUndercut(seen) ? listing(id, name, 'suggested', '3.60', '3.20') : listing(id, name, 'at_rule', '3.60', '3.60')
+        return [
+          listing('9000102', 'Zed', 'suggested', '3.40', underUndercut(seen) ? '3.70' : '3.90'),
+          then('9000103', 'Ahri'),
+          then('9000104', 'Garen'),
+          { ...then('9000105', 'Lux'), ticked: false },
+          then('9000106', 'Jinx'),
+        ]
+      },
     })
     await answerSavedCorpus(page, wire)
     const more = /price changes?[^.\n]*\breload|\breload[^.\n]*price changes?/i
     await expect(page.getByRole('textbox', { name: 'Price for Zed', exact: true })).toHaveValue('3.90')
     await expect(barOf(page), 'no such line before the press').not.toContainText(more, { useInnerText: true })
     await pressUndercut(page, { field: 'Zed', value: '3.70' })
-    if (moved) await expect(barOf(page), 'the bar says more price changes show after a reload').toContainText(more, { useInnerText: true })
+    /* Ahri alone: Garen is kept off, Lux has its untick kept, and Jinx its saved price. */
+    if (moved) await expect(barOf(page), 'the bar counts only what a reload draws ticked').toContainText('1 price change here, 1 more after a reload.', { useInnerText: true })
     else await expect(barOf(page), 'and says nothing of it where none waits').not.toContainText(more, { useInnerText: true })
   })
 }
