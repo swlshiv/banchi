@@ -5422,6 +5422,36 @@ test('two answers that differ in price alone say so in words', async ({ page }) 
   )
 })
 
+test('where only the rarity differs, the row with none on file says so, and no other row does', async ({ page }) => {
+  const missing = 'No rarity on file'
+  await open(page, [
+    sharing(81, [row(28, '7.72', { rarity: 'Rare' }), row(29, '195.21')]),
+    sharing(82, [row(30, '7.72', { rarity: 'Rare' }), row(31, '195.21'), row(32, '3.00', { name: 'Dunsparce' })]),
+    sharing(83, [row(33, '7.72', { rarity: 'Rare', number: '011/102' }), row(34, '195.21', { number: '027/064' })]),
+    sharing(84, [row(35, '7.72', { rarity: 'Rare' }), row(36, '195.21', { condition: 'Near Mint Holofoil' })]),
+  ])
+  const shown = async (sku: string) => {
+    await expect(page.locator(`.review-candidate[title="SKU ${sku}"]`)).toBeVisible()
+    return (await seen(page)).answers
+  }
+  const skip = () => page.locator('.review-action', { hasText: 'Skip' }).click()
+
+  const two = await shown('87100028')
+  expect.soft(two[0], 'under a shared name, the row with a rarity does not lead with it').toBe('Rare')
+  expect.soft(two[1], 'under a shared name, the row with no rarity does not say so').toBe(missing)
+  await skip()
+
+  const pair = await shown('87100030')
+  expect.soft(pair[1], 'in a longer list, the row with no rarity does not lead with that').toMatch(new RegExp(`^${missing}`))
+  await skip()
+
+  for (const [sku, told] of [['87100033', 'number'], ['87100035', 'finish']] as const) {
+    const answers = await shown(sku)
+    expect(answers.join(' | '), `the ${told} tells the rows apart, yet a row speaks of its missing rarity`).not.toContain(missing)
+    await skip()
+  }
+})
+
 test('control: two answers with two names still lead with the name', async ({ page }) => {
   await open(page, [TWO_NAMES, OTHER_BRACKET])
   const { answers } = await seen(page)
