@@ -115,6 +115,10 @@ const RETRYABLE = new Set(['live_check_failed', 'prices_stale', 'tcg_write_refus
  *  or speaks of a press that was running or unconfirmed then, which the read no longer shows as such. */
 const ANSWERED_BY_A_READ = new Set(['corpus_moved', 'suggestion_changed', 'suggestion_unticked', 'run_name_invalid', 'no_such_run', 'answers_not_saved', 'send_in_progress', 'price_change_held', UNCONFIRMED_SAVE_CODE])
 
+/** The refusals whose line sends him to Refresh: once it has read the send status again, the card's receipts say what
+ *  stands, and the line goes. */
+const ANSWERED_BY_A_REFRESH = new Set(['send_in_progress', 'send_held', 'price_change_held'])
+
 /** The refusals whose own cause still stands after them: the same press is refused again, or must not be made. */
 const CAUSE_STANDS = new Set(['send_unknown', 'suggestion_past_cap', 'not_sendable', 'send_held', 'price_change_held', 'send_rolled_back'])
 
@@ -2183,8 +2187,11 @@ function SendStanding({
       const oneOff = send.taken_off === 1
       const lead = kind === 'takes' ? [before, `${oneOff ? 'It' : 'They'} may still be for sale.`].filter(Boolean).join(' ') : (before ?? maybe)
       const out = kind === 'takes' ? `no send takes ${oneOff ? 'it' : 'them'} off again.` : kind === 'none' ? 'its cards stay out of every send.' : oneCard ? 'this card stays out of every send.' : 'they stay out of every send.'
+      /* Where Banchi's own record is what failed, TCGplayer is not named for it. */
+      const ours = send.unknown?.silent === 'banchi'
+      const who = ours ? 'Banchi could not record' : 'TCGplayer has not confirmed'
       const title =
-        kind === 'takes' ? <>TCGplayer has not confirmed that {tookOf} came off.</> : kind === 'none' ? 'TCGplayer has not confirmed this send.' : `TCGplayer has not confirmed ${copies}.`
+        kind === 'takes' ? <>{who} that {tookOf} came off.</> : kind === 'none' ? `${who} this send.` : `${who} ${ours ? 'the send of ' : ''}${copies}.`
       return (
         <Notice tone="warn" compact className="send-standing send-unknown" title={title}>
           {lead}{' '}
@@ -2831,7 +2838,11 @@ export function SendCard({
   /* A CHECK CAN SETTLE THE RECEIPT THE BAR STANDS ON, so it is a press: its answer stays on screen. */
   const checkNow = () => {
     onPress()
-    void live.checkNow()
+    /* Only the line that stood at this press goes, and only where the status could be read. */
+    const standing = failure !== null && ANSWERED_BY_A_REFRESH.has(failure.code) ? failure : null
+    void live.checkNow().then(() => {
+      if (standing !== null && liveState().unread === null) setFailure((was) => (was === standing ? null : was))
+    })
   }
 
   const takeBack = async (stamp: string) => {

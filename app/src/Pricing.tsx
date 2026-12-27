@@ -1634,6 +1634,8 @@ export function Pricing() {
   useEffect(() => {
     reloadLatest.current = reload
   }, [reload])
+  /* The typed set that already started its read, or whose send was refused: it starts no other. */
+  const readFor = useRef<ReadonlySet<string> | null>(null)
   /* The digest of the typed prices this screen holds, as a press carries it. */
   const readRevision = useCallback(() => revision.current, [])
   /* THE PERSON'S OWN RELOAD drops this read's failed press, its file's link and what is not saved. No other load does. */
@@ -2872,6 +2874,8 @@ export function Pricing() {
         if (step === 'send' && !onHold) void refreshLive()
         /* ANOTHER PAGE PUBLISHED THIS READ: the list of reads and the table are read again, so Send goes off with no reload. */
         if (step === 'send' && (failed.code === 'already_published' || (lost && published))) {
+          /* NO NEW READ STARTS OVER THE REFUSAL: these typed prices are kept, and the next one typed starts it. */
+          readFor.current = typedHere
           void refreshList()
           reloadLatest.current()
         }
@@ -2948,7 +2952,8 @@ export function Pricing() {
 
   const sendHold = stamp === null ? null : (holds.get(stamp) ?? null)
   const sendHeld = sendHold !== null
-  const unrecorded = saysBanchi(sendHold?.failure)
+  /* THIS VISIT'S HELD PRESS SAYS IT, AND SO DOES THE READ'S OWN RECEIPT AFTER A RELOAD. */
+  const unrecorded = saysBanchi(sendHold?.failure) || readPushed?.unknown?.silent === 'banchi'
   /* WHAT THE PRESS WOULD CARRY: nothing of a read that was sent, whatever is typed since. The apply is still asked about a
      price it will refuse, so that the refusal is written down and named; the count leaves it out (`staysOut`). */
   const going = wasSent ? [] : pushable.filter((edit) => staysOut(edit.sku) === null)
@@ -2999,7 +3004,7 @@ export function Pricing() {
     }
     if (now.failure !== null) stays('Banchi could not check what is live at TCGplayer.', 'Send stays off.')
     else if (now.unread !== null) stays('Could not read your last sends, so Send stays off.')
-    else if (markdownOutcome(now.status, sendHold.stamp) === null) stays('TCGplayer has not confirmed these prices yet.', 'Send stays off until it does.')
+    else if (markdownOutcome(now.status, sendHold.stamp) === null) stays(unrecorded ? 'The check has not settled these prices yet.' : 'TCGplayer has not confirmed these prices yet.', 'Send stays off until it does.')
   }
 
   /* A NEW WRITE IS OWED THE MOMENT A PRICE MOVES, so a read offers its file only while a write now would hold the same. */
@@ -4490,7 +4495,6 @@ export function Pricing() {
     </Button>
   )
   /* A PRICE TYPED ON A CLOSED, PUBLISHED READ STARTS A NEW READ BY ITSELF, once its save has landed. */
-  const readFor = useRef<ReadonlySet<string> | null>(null)
   useEffect(() => {
     if (typedHere.size === 0 || closed !== 'published' || liveBusy || dirty || saving || readFor.current === typedHere) return
     readFor.current = typedHere

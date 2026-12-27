@@ -2975,6 +2975,9 @@ def _unknown(
     # THE UPLOAD MAY STILL WAIT IN STAGED whenever one was opened and its rollback was not
     # answered — after an unclear publish too, if the publish did not in fact happen.
     waits = (bool(upload_id) and not rolled_back) if staged is None else bool(staged)
+    # BANCHI IS THE SILENT ONE where TCGplayer was never asked, or had already said the upload is live. The receipt
+    # keeps the word, so no later read of it blames TCGplayer.
+    ours = stage == "deciding" or getattr(_ASKED, "answered", False)
     record["unknown"] = {
         "stage": stage,
         "upload_id": upload_id,
@@ -2983,6 +2986,7 @@ def _unknown(
         "file": (record.get("files") or [None])[0],
         "cause": cause,
         "at": store_clock.iso(now),
+        **({"silent": "banchi"} if ours else {}),
     }
     record["check_after"] = store_clock.iso(now + _lag())
     record["phase"] = PHASE_DONE
@@ -3008,8 +3012,6 @@ def _unknown(
     }[carries]
     # A PRESS WHOSE FILE COULD NOT BE READ NAMES NOTHING, so no sentence says what it held.
     named = any(record.get(key) for key in ("copies", "taken_off", "prices"))
-    # BANCHI IS THE SILENT ONE where TCGplayer was never asked, or had already said the upload is live.
-    ours = stage == "deciding" or getattr(_ASKED, "answered", False)
     first = (
         "Banchi could not finish recording this send, so it may be live."
         if getattr(_ASKED, "answered", False)
@@ -4608,6 +4610,9 @@ def _markdown_hold(
     record = dict(record)
     record.setdefault("published_at", None)
     staged = pipeline_routes.upload_may_wait(record.get("upload_id"), rolled_back)
+    # TCGPLAYER HAD SAID THE UPLOAD IS LIVE: Banchi's own record is what failed, and the receipt keeps that word.
+    ours = getattr(_ASKED, "answered", False)
+    silent = {"silent": "banchi"} if ours else {}
     record["unknown"] = {
         "stage": stage,
         "upload_id": record.get("upload_id"),
@@ -4615,6 +4620,7 @@ def _markdown_hold(
         "staged": staged,
         "cause": cause,
         "at": store_clock.iso(now),
+        **silent,
     }
     record.pop("outcome", None)
     record["check_after"] = store_clock.iso(now + _lag())
@@ -4624,7 +4630,6 @@ def _markdown_hold(
         if staged
         else ""
     )
-    ours = getattr(_ASKED, "answered", False)
     first = (
         "Banchi could not finish recording this send, so it may be live."
         if ours
@@ -4635,7 +4640,7 @@ def _markdown_hold(
         "send_unknown",
         f"{first}{warning} Do not send them again: "
         f"Banchi checks what is live after {clock(now + _lag())} and says what happened.",
-        data={"left": list(record.get("left") or []), **({"silent": "banchi"} if ours else {})},
+        data={"left": list(record.get("left") or []), **silent},
     )
 
 
