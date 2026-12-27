@@ -3545,6 +3545,7 @@ for (const [state, takeable, orders] of [
     const card = page.locator('.send-standing')
     const line = unpulledLine(page, copies)
     await expect(line, 'the card says how many copies were sold and are not pulled').toBeVisible()
+    await expect(line, 'and what a stand-down does to them').toContainText('Standing down ends the hold on them.')
     await expect(card.getByRole('button', { name: /^Take .* back$/i }), 'only the missing copies can come back').toHaveCount(
       takeable === 0 ? 0 : 1,
     )
@@ -3993,6 +3994,7 @@ test('send card: Stand Down 2 Orders closes both orders as already shipped, and 
   })
   const toast = page.locator('.bn-toast', { hasText: 'Stood down 2 orders' })
   await expect(toast, 'the receipt says that nothing was sold').toContainText('Nothing was marked sold.')
+  await expect(toast, 'the receipt says what the press freed').toContainText('Their copies are no longer held for these orders.')
   await toast.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => bodies().length, { message: 'the Undo reached the server' }).toBe(2)
   expect(bodies()[1], 'the Undo sends back the lines the press closed').toEqual({ lines: closed, undo: true })
@@ -4008,7 +4010,7 @@ for (const [what, answered, title, body, undo] of [
   ['both already closed', { moved: 0 }, 'Nothing to stand down', 'Those orders are already closed.', null],
   ['both pulled', { moved: 0, pulled: [PULLED_1, { ...PULLED_1, ...LINE_2 }], said: [LINE_1, LINE_2] }, 'Nothing to stand down', 'Those orders are already pulled or closed. The orders are noted as already shipped.', [LINE_1, LINE_2]],
   ['one marked as sent, one closed', { moved: 0, filled: [SENT_2] }, 'Nothing to stand down', 'Those orders are already pulled, sent or closed.', null],
-  ['one stood down, one pulled', { moved: 1, closed: [LINE_2], pulled: [PULLED_1], said: [LINE_1] }, 'Stood down 1 order', 'Nothing was marked sold. 1 order was already pulled or closed, and was left as it is.', [LINE_2, LINE_1]],
+  ['one stood down, one pulled', { moved: 1, closed: [LINE_2], pulled: [PULLED_1], said: [LINE_1] }, 'Stood down 1 order', 'Nothing was marked sold. Its copies are no longer held for this order. 1 order was already pulled or closed, and was left as it is.', [LINE_2, LINE_1]],
   ['its one order already closed', { moved: 0 }, 'Nothing to stand down', 'That order is already closed.', null],
   ['its one order already pulled', { moved: 0, pulled: [PULLED_1] }, 'Nothing to stand down', 'That order is already pulled or closed.', null],
 ] as const) {
@@ -12784,6 +12786,47 @@ for (const [what, code, data, title] of [
   })
 }
 
+/* A TYPED PRICE OVER AN OLD MARKET READING (`server/send_routes.py` `_refuse_stale_readings`): a price change with no run and no
+ * kept suggestion, refused `readings_stale`. The words speak of no suggestion, and the refusal has a press that reads the prices
+ * from TCGplayer: a read of this screen's own list leaves the old reading in place, so the next Send is refused again. */
+test('send: a typed price refused for an old market reading names no suggestion and offers a press that reads the prices', async ({ page }) => {
+  await setViewport(page, { width: 1440, height: 900 })
+  const wire = await open(page, {
+    noRun: true,
+    worklist: { runs: [], skus: [] },
+    live: ONE_LIST_LIVE.filter((row) => row.sku === '9000003'),
+    send: () => ({
+      status: 409,
+      code: 'readings_stale',
+      message: "The market prices behind Pecharunt ex are from an earlier day, and a send needs today's. Nothing was sent.",
+      data: { stale: ['9000003'] },
+    }),
+  })
+  const typed = page.getByRole('textbox', { name: 'Price for Pecharunt ex' })
+  await typed.fill('3.10')
+  await typed.press('Tab')
+  await oneListSend(page).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  const body = sentBody(wire)
+  expect(body.runs, 'scope: the press names no run').toEqual([])
+  expect((body.prices ?? []).map((one) => [one.sku, one.price, one.source === 'suggested']), 'scope: the press holds the typed price and no suggestion').toEqual([['9000003', '3.10', false]])
+
+  const refusal = page.locator('.send-failure')
+  await expect(refusal, 'the refusal says that nothing was sent').toContainText(/nothing was sent/i)
+  await expect.soft(refusal, 'a press with typed prices alone never speaks of a suggestion').not.toContainText(/suggest/i)
+  const again = refusal.getByRole('button', { name: /again|refresh|read/i })
+  await expect(again, 'the refusal has a press that reads the prices again').toHaveCount(1)
+
+  /* The three routes that read TCGplayer's prices into the store. */
+  const reads: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (request.method() === 'POST' && /\/pipeline\/(prices\/refresh|live-export|live-check)$/.test(path)) reads.push(path)
+  })
+  await again.click()
+  await expect.poll(() => reads.length, { message: 'the press asks the server to read the prices from TCGplayer' }).toBeGreaterThan(0)
+})
+
 /* THE READ AFTER A REFUSED TICK OR SUGGESTION KEEPS A PRICE THAT COULD NOT BE SAVED. Only the refusal for a moved price file
  * drops it, and that one says so above its press. */
 for (const code of ['suggestion_unticked', 'suggestion_changed'] as const) {
@@ -16185,6 +16228,7 @@ test('send card: the answer to a Take Back of one copy says the next send offers
   const answer = page.locator('.send-took-back')
   await expect(answer).toContainText('1 copy back on the list')
   await expect(answer, 'one copy is “it”').toContainText('The next send offers it, unless the card is held.')
+  await expect(answer, 'and when the one copy may wait').toContainText('After a sale since the check, it may wait for the next check.')
 })
 
 test('send card: a file with copies still held says that some of them are back', async ({ page }) => {
@@ -16335,6 +16379,7 @@ test('send card: after a later send the answer of a Take Back promises nothing o
   }
   await page.getByRole('button', { name: /^Take 1 copy back$/i }).click()
   await expect(answer).toContainText('The next send offers them')
+  await expect(answer, 'and when a copy may wait').toContainText('After a sale since the check, a copy may wait for the next check.')
   await reread()
   await twoFrames(page)
   await expect(answer, 'control: a read that lists no later send keeps the words').toContainText('The next send offers them')

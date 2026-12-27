@@ -1075,7 +1075,8 @@ test('an order the marketplace already shipped is proposed for stand-down, and t
      never published, so a screen that said "shipped orders" while matching something else would
      be the guess `order_transport.py` refuses to make, one layer up. */
   await expect(prompt).toContainText('Shipped - In Transit')
-  await expect.soft(prompt, 'the panel says what the press frees').toContainText('Its copies are no longer held for this order.')
+  await expect.soft(prompt, 'the panel says what the press will do').toContainText('Ends the hold on its copies.')
+  await expect.soft(prompt, 'a shipped order says when to use it').toContainText('Use this only if the card is still in the box.')
 
   await prompt.getByRole('button', { name: /Stand down/ }).click()
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
@@ -4917,7 +4918,7 @@ test('the reconcile press sends the cutoff shown on screen, and the receipt carr
   await openStore(page)
 
   const panel = page.locator('.orders-reconcile')
-  await expect.soft(panel, 'the panel says what the press frees').toContainText('Their copies are no longer held for these orders.')
+  await expect.soft(panel, 'the panel says what the press will do').toContainText('Ends the hold on their copies.')
   await panel.getByRole('button', { name: /Stand down 2 orders/ }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/reconcile-backlog').length).toBe(1)
@@ -5399,7 +5400,8 @@ test('Stand down this order stands down only that order, with a receipt and an U
   const group = sheet.locator('.bn-set-group-danger')
   await expect(group).toContainText('Stand down this order')
   await expect(group).toContainText('Can be undone')
-  await expect(group, 'an open order that owes a copy says that the press frees it').toContainText('Its copies are no longer held for this order.')
+  await expect(group, 'an open order that owes a copy says that the press ends its hold').toContainText('Ends the hold on its copies.')
+  await expect(group, 'control: an open order takes no boxed warning').not.toContainText('still in the box')
   await group.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
 
   await expect.poll(() => wire.filter((one) => one.path === '/orders/close').length).toBe(1)
@@ -5428,7 +5430,7 @@ test('an open order with every copy pulled says nothing about copies held', asyn
   await openManage(page)
   const group = page.locator('.orders-manage-sheet .bn-set-group-danger')
   await expect(group, 'precondition: the stand-down is offered').toContainText('Marks nothing sold')
-  await expect(group, 'the note ends no hold').not.toContainText('no longer held')
+  await expect(group, 'the note ends no hold').not.toContainText('Ends the hold')
   await group.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }).click()
   const receipt = page.locator('.bn-toast-receipt')
   await expect(receipt).toContainText('Nothing was marked sold')
@@ -5487,7 +5489,9 @@ test('a shipped order that still owes a copy takes Already Shipped under This Or
   await expect(sheet.getByRole('button', { name: 'Stand down this order: cancelled or refunded' }), 'a shipped order is not cancelled from here').toHaveCount(0)
   const press = sheet.getByRole('button', { name: 'Stand down this order: already shipped' })
   await expect(press, 'a shipped order that owes a copy takes Already Shipped').toBeVisible()
-  await expect.soft(sheet.locator('.bn-set-group-danger'), 'the note says what the press frees').toContainText('Its copies are no longer held for this order.')
+  await expect
+    .soft(sheet.locator('.bn-set-group-danger'), 'the note says what the press will do, and when to use it')
+    .toContainText('Ends the hold on its copies. Use this only if the card is still in the box.')
   await press.click()
   await expect.poll(() => closes().length).toBe(1)
   await expect.soft(page.locator('.bn-toast-receipt'), 'the receipt says what the press freed').toContainText('Its copies are no longer held for this order.')
