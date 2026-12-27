@@ -7449,12 +7449,15 @@ async function loseSales(
     if (at > 0) await page.getByRole('button', { name: 'Back to the cards' }).click()
     await openCard(page, name)
     mood.fail = true
+    if (at === names.length - 1) mood.slow = true
     await sellOpenCard(page)
     // An earlier card's words stay said, so only the open card's own are asked for here.
     await expect(view(page).locator('.ff-action'), `the lost sale of ${name} is not said on its card`).toContainText(NOT_CONFIRMED)
   }
   for (const key of sold) states[key] = 'sold'
   mood.fail = false
+  await page.waitForTimeout(3000)
+  mood.slow = false
   if (reload) await reloadScreen(page)
   else await page.getByRole('button', { name: 'Back to the cards' }).click()
   return { states, mood }
