@@ -2227,6 +2227,34 @@ def check_a_check_holds_one_central_day(checks: Checks) -> None:
             repr(outcome[1:])[:300],
         )
 
+    from datetime import time as _time
+    mid = datetime.combine(clock.central_day(clock.now()), _time(), clock.CENTRAL).timestamp()
+    for label, held, sets, typed in (
+        ("parent and child after midnight (press 00:01), sets named", 60, True, None),
+        ("parent and child after midnight (press 00:01), sets named, typed price 12.34", 60, True, "12.34"),
+        ("parent and child after midnight (press 00:01), refresh cannot run", 60, False, None),
+        ("gate at 23:59 and child after midnight, sets named", -60, True, None),
+        ("gate at 23:59 and child after midnight, refresh cannot run", -60, False, None),
+    ):
+        with send_portal() as portal, synced_home() as home:
+            run, _ = seam_run(checks, [(3, 1, "Dunsparce", "120/159", "normal")], market={DUNSPARCE_SKU: THEN, ARTICUNO_SKU: ARTICUNO_THEN})
+            if sets:
+                _name_sets(run)
+            os.utime(run.directory / "export.csv", (mid - 60, mid - 60))
+            portal["catalog"] = write_export(home / "catalog-now.csv", market={DUNSPARCE_SKU: NOW, ARTICUNO_SKU: ARTICUNO_NOW}).read_bytes()
+            portal["live"] = _live_export_bytes({DUNSPARCE_SKU: 0})
+            if typed:
+                book = corpus.Corpus.read()
+                book.answers[DUNSPARCE_SKU] = corpus.Answer(value=typed)
+                book.write()
+            with mock.patch.object(clock, "_current", lambda held=held: datetime.fromtimestamp(mid + held, timezone.utc)):
+                outcome = _send_now(run)
+            if outcome[0] == "answer":
+                said = f"went; uploaded {_uploaded(portal).get(DUNSPARCE_SKU)} (export THEN {THEN}, NOW {NOW}); receipt refresh {outcome[1]['send'].get('refresh')}"
+            else:
+                said = "refused " + " | ".join(str(part) for part in _refused(outcome))
+            checks.ok(False, f"ZZ {label} :: " + said.replace(chr(10), " ")[:700])
+
 
 def _presets(rows: list, sku: str):
     """The row's three preset figures as Decimals. `None` where the row or the figure is absent."""
