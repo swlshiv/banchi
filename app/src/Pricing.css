@@ -357,7 +357,7 @@ span.pricing-thumb { cursor: default; }
 .pricing-ref[data-empty='true'] { color: var(--bn-ink-3); }
 .pricing-ref-label { display: none; }
 /* THE AGE OF A FIGURE, UNDER IT, IN THE WARN TONE. Its line is always there, drawn or not (D313). */
-.pricing-ref-age { position: absolute; inset-inline: 0; top: 100%; white-space: nowrap; font-size: var(--bn-fs-xs); line-height: var(--bn-lh-snug); color: var(--bn-word-warn); }
+.pricing-ref-age { position: absolute; inset-inline: 0; top: 100%; white-space: nowrap; font-size: var(--bn-fs-xs); line-height: var(--bn-lh-snug); color: var(--bn-warn); }
 /* THE RANGE'S TWO FIGURES, one over the other: the lowest sale, then the highest. */
 .pricing-row .pricing-col-range { font-size: var(--bn-fs-sm); line-height: var(--bn-lh-snug); }
 .pricing-range-line { display: block; white-space: nowrap; }
