@@ -1956,11 +1956,12 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
   }, [open, box])
 
   const run = async () => {
-    if (busy) return
+    if (busy || plan === null) return
     setBusy(true)
     setTrouble(null)
     try {
-      const result = await afterWrite(() => reclaimBoxPhotos(box))
+      /* The cards of the count on screen: the sheet may have stood open while another device sold more. */
+      const result = await afterWrite(() => reclaimBoxPhotos(box, plan.reclaimable.cids))
       setReceipt(result)
       setOpen(false)
       setPlan(null)
@@ -1986,10 +1987,11 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
 
   if (receipt !== null) {
     const kept = receipt.unreadable?.length ?? 0
+    const since = receipt.left_sold_since
     return (
       <div className="boxops-receipt">
         <Notice
-          tone={kept > 0 ? 'warn' : 'ok'}
+          tone={kept > 0 || since > 0 ? 'warn' : 'ok'}
           title={`Reclaimed ${count(receipt.reclaimed, 'photograph', 'photographs')} from ${record.name ?? UNNAMED_BOX}, ${byteSize(receipt.bytes)}.`}
           code={receipt.keys.join(', ')}
         >
@@ -1999,6 +2001,9 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
             : ''}
           {kept > 0
             ? ` ${count(kept, 'photograph', 'photographs')} could not be read, so ${kept === 1 ? 'it was' : 'they were'} kept.`
+            : ''}
+          {since > 0
+            ? ` ${count(since, 'photograph', 'photographs')} ${since === 1 ? 'was kept: its card' : 'were kept: their cards'} sold after the count. To delete ${since === 1 ? 'it' : 'them'} too, close this and open Reclaim again.`
             : ''}
         </Notice>
       </div>
@@ -2022,8 +2027,8 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
       {!open ? null : (
         <div className="boxops-confirm">
           <p className="boxops-confirm-text">
-            Deletes the <strong>photograph</strong> of every sold card in {record.name ?? UNNAMED_BOX}; records
-            stay.{' '}
+            Deletes the <strong>photographs</strong> counted below, of sold cards in {record.name ?? UNNAMED_BOX};
+            records stay.{' '}
             <strong>No undo</strong> — a photograph can't be regenerated.
           </p>
 
