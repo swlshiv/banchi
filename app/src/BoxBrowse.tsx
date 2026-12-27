@@ -498,6 +498,11 @@ function passesFacets(card: Pick<InventoryCard, 'game' | 'set_name' | 'rarity'>,
   return true
 }
 
+/* The same test for a search group, which carries the game, set and rarity its copies agree on. */
+function groupPasses(group: SearchGroup, value: FilterValue): boolean {
+  return passesFacets({ game: group.game ?? null, set_name: group.set, rarity: group.rarity }, value)
+}
+
 /* Which stretch of one shelf's walk a row belongs to, worded as its header will say it.
  * Composed from the server's own decorations — no position arithmetic here beyond
  * `sectionCountOf`'s own (`position.ts`), which this shares with `sectionDepthOf`. */
@@ -1303,10 +1308,11 @@ export function BoxBrowse({
   /* SAY WHEN THE BEST MATCH IS SOLD (the owner, 2026-09-27, F8): this asks about the TOP
    * tier specifically, never mind which tier `rankedGroups` fell through to for ranking. */
   const topTier = searchTiers[0] ?? EMPTY_GROUPS
-  const topTierSoldOut = filtered && topTier.length > 0 && !tierHasLive(topTier, frozen)
-  const topTierLabel = topTier.map((group) => group.names[0] ?? 'This card').join(', ')
-  /* A move's record of its old place is no copy. */
-  const topTierCopyCount = topTier.reduce((sum, group) => sum + group.copies.filter((copy) => copy.state !== 'moved').length, 0)
+  /* A move's record of its old place is no copy, so a group of records alone is no sold-out card. */
+  const topTierCards = topTier.filter((group) => group.copies.some((copy) => copy.state !== 'moved'))
+  const topTierSoldOut = filtered && topTierCards.length > 0 && !tierHasLive(topTier, frozen)
+  const topTierLabel = topTierCards.map((group) => group.names[0] ?? 'This card').join(', ')
+  const topTierCopyCount = topTierCards.reduce((sum, group) => sum + group.copies.filter((copy) => copy.state !== 'moved').length, 0)
 
   /* THE RAIL'S ORDER IS THE HAND'S (D132): the box opened most recently on this browser first,
      then its own true index (`bid`, newest box first), then the number — `kit/dataRules.ts:
@@ -1485,12 +1491,13 @@ export function BoxBrowse({
    * rarity that the filter picks by, so a match the filter leaves out is not counted. */
   const searchMatches =
     filtered && hideSold
-      ? activeGroups
-          .filter((group) => passesFacets({ game: group.game ?? null, set_name: group.set, rarity: group.rarity }, facetValue))
-          .flatMap((group) => group.copies)
+      ? activeGroups.filter((group) => groupPasses(group, facetValue)).flatMap((group) => group.copies)
       : []
   const searchHidesGone = searchMatches.length > 0 && searchMatches.every(copyDeparted)
   const hidesGone = filtered ? searchHidesGone : filterHidesGone
+  /* The text the answer on screen is for. While a newer text is being read, a sentence about this answer names this
+   * one. An answer that echoes no text is named by the field. */
+  const answeredText = results?.query || query.trim()
   /* A printing or a card picked out of the answer narrows "every match" to that pick. */
   const pickedWord =
     !filtered || results === null || activeGroups.length === results.groups.length
@@ -1537,8 +1544,11 @@ export function BoxBrowse({
      is filtered yet. Measured on the owner's screenshot: `departedHere` (the old count) read 6,
      one just-sold row stayed drawn under the selection exception, and only 5 left the shelf. */
   const hiddenBySold = useMemo(() => onShelf.length - visible.length, [onShelf, visible])
-  /* A move's record of the old place is no match. The box list's counts leave it out through Hide sold. */
-  const matchCount = inQuery.filter((row) => !(hideSold && row.card.state === 'moved')).length
+  /* A move's record of the old place is no match, and the card is not here. The box list's counts leave it out
+   * through Hide sold, so the open box's two figures do too. */
+  const counted = (row: Row) => !(hideSold && row.card.state === 'moved')
+  const matchCount = inQuery.filter(counted).length
+  const hereCount = visible.filter(counted).length
 
   const sections = useMemo(() => sectionsOf(visible), [visible])
 
@@ -1586,6 +1596,24 @@ export function BoxBrowse({
     }
     return out
   }, [chooserActive, searchGroups, hideSold])
+
+  /* THE BOXES WHOSE MATCHES HIDE SOLD FOLDED AWAY, so their row in the box list does not read "No match". A search
+   * asks its own groups, and the chooser's while it waits for a pick. A filter alone asks the cells. */
+  const goneShelves = useMemo(() => {
+    const out = new Set<Shelf>()
+    if (!hideSold) return out
+    if (filtered) {
+      for (const group of (chooserActive ? searchGroups : activeGroups) ?? []) {
+        if (!groupPasses(group, facetValue)) continue
+        for (const copy of group.copies) if (copyDeparted(copy)) out.add(copyShelf(copy))
+      }
+    } else if (facetActive) {
+      for (const cell of filterRows(facetCells, facetDefs, facetValue, cellValue)) {
+        if (cell.gone && cell.box !== null) out.add(cell.box)
+      }
+    }
+    return out
+  }, [hideSold, filtered, chooserActive, searchGroups, activeGroups, facetActive, facetCells, facetDefs, facetValue])
 
   /* Every position with an open question, for the row badges. */
   const queuedKeys = useMemo(() => {
@@ -2654,6 +2682,10 @@ export function BoxBrowse({
 
   // ---------------------------------------------------------------------------- the rail
 
+  /* The card pane says that nothing that matches is in stock, with its own press to show sold cards, so the warning in
+   * the rail keeps its sentence and drops the second press. On a phone the two are never both on screen. */
+  const paneOffersSold = !phone && hidesGone && !onDeleted && !chooserActive && panelRow === null
+
   const rail = (
     <RailFrame ref={mapRef} className="browse-map bn-narrow-column">
       {/* THE KIT'S FILTER BAR (FLT-09): the search, the three facets in any order and the one
@@ -2765,7 +2797,7 @@ export function BoxBrowse({
           className="browse-topsold"
           title={`${topTierLabel}: ${count(topTierCopyCount, 'copy', 'copies')}, all sold`}
           action={
-            !hideSold || onHideSold === undefined ? undefined : (
+            !hideSold || onHideSold === undefined || paneOffersSold ? undefined : (
               <Button size="sm" onClick={onHideSold}>
                 Show sold cards
               </Button>
@@ -2843,13 +2875,14 @@ export function BoxBrowse({
                   {/* The lock beside the row already says sealed; the meta keeps to the count. */}
                   <span className="browse-boxcell-meta">
                     {/* ONE LABEL FOR "NO MATCH HERE" (UX-261), whether a search or a filter
-                        left the box out. Sorted by value and not searching, the meta is the
+                        left the box out. A box whose matches Hide sold folded away says so instead
+                        (`goneShelves`). Sorted by value and not searching, the meta is the
                         one figure that sort is actually about (D221: `Money`, never a plain
                         string, or this dollar sign sits in the wrong face). */}
                     {!reachable
                       ? pending !== undefined
                         ? `${count(pending, 'match', 'matches')}, ${multiGroup ? 'pick a printing' : 'pick one'}`
-                        : 'No match'
+                        : goneShelves.has(cell) ? 'None in stock' : 'No match'
                       : matches !== undefined
                       ? `${count(matches, 'match', 'matches')}`
                       : record && sort.key === 'value' && typeof cell === 'number'
@@ -2946,7 +2979,7 @@ export function BoxBrowse({
                 matches, which the EmptyState never covers. */}
             {searching && !loading && results !== null && matchCount > 0 ? (
               <span className="browse-status-text bn-facts">
-                <span>{visible.length} here</span> <span>{matchCount} of {rows?.length ?? 0} match</span>
+                <span>{hereCount} here</span> <span>{matchCount} of {rows?.length ?? 0} match</span>
               </span>
             ) : null}
 
@@ -2990,7 +3023,7 @@ export function BoxBrowse({
                 title={onShelf.length > 0 ? 'Nothing that matches is in stock' : 'Nothing here matches the filter'}
                 body={
                   onShelf.length > 0
-                    ? `Every card in ${shelfLabel(shelf, shelfName)} of the game, set or rarity chosen is sold, retired or moved.`
+                    ? `Every card in ${shelfLabel(shelf, shelfName)} that matches the filter is sold, retired or moved.`
                     : `No card in ${shelfLabel(shelf, shelfName)} matches the game, set or rarity chosen.`
                 }
                 actions={
@@ -3353,12 +3386,12 @@ export function BoxBrowse({
                       title={pickedWord === null ? 'Nothing that matches is in stock' : `The ${pickedWord} chosen is not in stock`}
                       body={
                         !filtered
-                          ? 'Every card of the game, set or rarity chosen is sold, retired or moved.'
+                          ? 'Every card that matches the filter is sold, retired or moved.'
                           : pickedWord !== null
                             ? 'Every copy of it is sold, retired or moved.'
                             : facetActive
-                              ? 'Every card that matches the search and the filter is sold, retired or moved.'
-                              : `Every card that matches “${query.trim()}” is sold, retired or moved.`
+                              ? 'Every match is sold, retired or moved.'
+                              : `Every card that matches “${answeredText}” is sold, retired or moved.`
                       }
                       actions={
                         <>
@@ -3372,7 +3405,7 @@ export function BoxBrowse({
                   ) : filtered ? (
                     <EmptyState
                       icon="search"
-                      title={`Nothing matches “${query.trim()}”`}
+                      title={`Nothing matches “${answeredText}”`}
                       body="Searches name, number, SKU, set, note."
                       didYouMean={{ name: results?.did_you_mean, onPick: setQuery }}
                       actions={
@@ -3395,13 +3428,16 @@ export function BoxBrowse({
                   ) : (
                     <EmptyState
                       icon="box"
-                      /* Under a filter an open box with nothing drawn is not an empty box. Under "Pick a box" no box is
-                         named, so the sentence has no "this one". */
-                      title={shelf === null || facetActive ? 'Pick a box' : `Nothing in ${shelfLabel(shelf, shelfName)} yet`}
+                      /* Under a filter an open box with nothing drawn is not an empty box, and it is picked already, so
+                         the pane asks for another one. Under "Pick a box" no box is named, so the sentence has no
+                         "this one". */
+                      title={shelf === null ? 'Pick a box' : facetActive ? 'Choose another box' : `Nothing in ${shelfLabel(shelf, shelfName)} yet`}
                       body={
-                        shelf === null || facetActive
+                        shelf === null
                           ? 'Choose a box on the left.'
-                          : 'Choose a box on the left, or capture a card into this one.'
+                          : facetActive
+                            ? 'Choose another box on the left.'
+                            : 'Choose a box on the left, or capture a card into this one.'
                       }
                       actions={
                         <Button icon="camera" onClick={() => (window.location.hash = '#/capture')}>

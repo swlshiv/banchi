@@ -1698,13 +1698,15 @@ function CopiesPanel({
   }, [reloadToken, reload, row.card])
   const outdated = beforeWrite === row.card
 
-  /* Matched by key, not by SKU: this row's own store key is in exactly one group. A moved record's group is that of
-     the card it leads to, and its pane is about the card that left: only its own row is drawn, so no other copy is
-     offered for a press there. */
+  /* Matched by key, not by SKU: this row's own store key is in exactly one group. A move's record of an old place rides
+     in that group and is no copy, so only its own pane draws it: a card's pane counts and lists no record. A record's
+     pane is about the card that left, so it draws that one row and offers no other copy for a press. */
   const movedRecord = row.card.state === 'moved'
   const group = useMemo(() => {
     const found = results?.groups.find((candidate) => candidate.copies.some((copy) => copy.key === row.key)) ?? null
-    return found === null || !movedRecord ? found : { ...found, copies: found.copies.filter((copy) => copy.key === row.key) }
+    return found === null
+      ? null
+      : { ...found, copies: found.copies.filter((copy) => (movedRecord ? copy.key === row.key : copy.state !== 'moved')) }
   }, [results, row.key, movedRecord])
 
   const settled = results !== null && results.query === (handle ?? '')
