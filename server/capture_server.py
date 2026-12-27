@@ -1106,9 +1106,9 @@ def _section_slots(inventory: master.Inventory, to_box: int, aim: Tuple[str, str
 # this route asserts a fact about a system this process cannot see, so a request that did
 # not say so deliberately must not be able to make the assertion by accident.
 RELEASE_FIELDS = ("confirm",)
-# D89's reclaim takes the same one field, for the same reason: the route's whole content is
-# a person's decision that these photographs are disposable, and a request that did not say
-# so on purpose must not make it by accident. `cids` is the cards that the free count named.
+# D89's reclaim takes it too, for the same reason: the route's whole content is a person's
+# decision that these photographs are disposable, and a request that did not say so on
+# purpose must not make it by accident. Beside it, `cids` is the cards the free count named.
 RECLAIM_FIELDS = ("confirm", "cids")
 
 # `PUT /inventory/<box>` accepts the claims plus ONE non-claim field. `indices` narrows the
