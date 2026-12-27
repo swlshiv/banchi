@@ -36,6 +36,9 @@ THE REACH RULES DECIDED HERE (the builder implements them; each rule has a case 
 - A file a group reaches only inside a check body selects that group alone, plus `t7_store_and_seams.py`.
 - A `tN_*.py` module with no top-level `run` is not a suite. `t7_box_map.py` is one: its checks run inside
   `t7_store_and_seams.py`, so a file it reaches prints `t7_store_and_seams.py`.
+- When every group the aggregator runs is printed, `t7_box_map.py` takes the aggregator's line: the consumer runs it as
+  a group, so each check runs once and none is lost. The aggregator stays when one group is missing, when the changed
+  file is the aggregator, and when it runs a check that no printed file holds.
 - A unit test's dynamic `import('../../src/x.ts')` loads that module, so the module's unit test is selected.
 - A suite that runs `./banchi` reaches the `cli/` package the shim execs (`python3 -m cli`), and a suite that runs
   `sys.executable -m cli` reaches it too.
@@ -60,6 +63,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -74,6 +78,8 @@ sys.path.insert(0, str(ROOT))
 from harness.tests.home import run_folder  # noqa: E402  the one home of a run folder (test-temp-standard)
 
 SELECTOR = ROOT / "scripts" / "tests-for.py"
+_AGG = "harness/tests/t7_store_and_seams.py"
+_BOX = "harness/tests/t7_box_map.py"
 TIMEOUT = 120
 UNIT_TIMEOUT = 300
 # The kinds the real-tree cases compare exactly, then the browser specs and script self-tests.
@@ -397,7 +403,7 @@ def real_walkplan_reaches_t11_and_every_group() -> None:
     ]
     if not all(scope) or not require_selector():
         return
-    want = ["harness/tests/t11_walk_plan.py", "harness/tests/t7_store_and_seams.py"] + real_groups()
+    want = ["harness/tests/t11_walk_plan.py", _BOX] + real_groups()
     select_expect("pipeline/walkplan.py", ["pipeline/walkplan.py"], ROOT, want, old_kinds=True)
     code, lines, _ = run_selector(["pipeline/walkplan.py"], ROOT)
     if code == 0:
@@ -423,7 +429,7 @@ def real_rows_reaches_every_python_suite_through_the_package_init() -> None:
     if not all(scope) or not require_selector():
         return
     # slab-graders.unit.ts runs `from store import slabs` in a subprocess, and store/slabs.py imports store.rows.
-    want = sorted(set(registered_tests()) | set(real_groups()) | {"app/tests/unit/slab-graders.unit.ts"})
+    want = sorted((set(registered_tests()) - {_AGG}) | set(real_groups()) | {_BOX, "app/tests/unit/slab-graders.unit.ts"})
     select_expect("store/rows.py", ["store/rows.py"], ROOT, want, old_kinds=True)
 
 
@@ -443,7 +449,7 @@ def real_pipeline_routes_reaches_groups_that_never_import_the_hermetic_setup() -
                             f"scope: {name}.py now imports the hermetic setup, so it no longer tests inheritance"))
     if not all(scope) or not require_selector():
         return
-    want = real_groups() + ["harness/tests/t7_store_and_seams.py"]
+    want = real_groups() + [_BOX]
     code, lines, err = run_selector(["server/pipeline_routes.py"], ROOT)
     if code is None or code != 0:
         expect(False, f"server/pipeline_routes.py: the selector exited {code}, expected 0 ({err.strip()[-200:]})")
@@ -454,7 +460,7 @@ def real_pipeline_routes_reaches_groups_that_never_import_the_hermetic_setup() -
     for group in real_groups():
         if group.split("/")[-1][:-3] in non_importers:
             expect(group in lines, f"inheritance: {group} never imports the hermetic setup but is not printed")
-    expect("harness/tests/t7_store_and_seams.py" in lines, "server/pipeline_routes.py: the aggregator is not printed")
+    expect(_AGG not in lines, "server/pipeline_routes.py: whole T7 is printed beside each of its groups, so each check runs twice")
     for far in ["harness/tests/t2_round_trip.py", "harness/tests/t8_codes.py", "harness/tests/t9_traces.py"]:
         expect(far not in lines, f"server/pipeline_routes.py: {far} is printed, though no import or read reaches it")
 
@@ -483,13 +489,13 @@ def real_unreached_file_prints_nothing_and_exits_zero() -> None:
 @case
 def real_registry_is_the_full_python_set() -> None:
     """Class 6's other end, full-size on a real file: harness/tests/__init__.py. Every registered module and every
-    group reaches it, and t7_box_map.py is not a suite."""
+    group reaches it, and t7_box_map.py stands in for whole T7."""
     CURRENT[0] = "real_registry_is_the_full_python_set"
     scope = [expect(len(registered_tests()) > 0, "scope: harness/run.py names no TESTS modules")]
     if not all(scope) or not require_selector():
         return
-    want = real_python_suites()
-    expect("harness/tests/t7_box_map.py" not in want, "scope: t7_box_map.py is listed as a suite")
+    want = sorted(set(real_python_suites()) - {_AGG} | {_BOX})
+    expect(_BOX not in real_python_suites(), "scope: t7_box_map.py is listed as a suite")
     select_expect("harness/tests/__init__.py", ["harness/tests/__init__.py"], ROOT, want, old_kinds=True)
 
 
@@ -875,12 +881,98 @@ def group_aggregator_module_import_is_inherited_by_every_group() -> None:
                   ["harness/tests/t7/g_a.py", "harness/tests/t7/g_b.py", "harness/tests/t7_store_and_seams.py"])
 
 
+# --------------------------------------------------------------------------------- whole T7, or its parts
+
+_ORDER_HEAD = "from harness.tests.t7 import g_a, g_b\nfrom harness.tests.t7.common import helper_hermetic\n\n\n"
+_ORDER_RUN = (
+    "\n\ndef run(order=None):\n"
+    "    from harness.tests import t7_box_map\n"
+    "    return list(CHECK_ORDER) + list(t7_box_map.CHECKS), helper_hermetic\n")
+
+
+def order_tree(run: Path, name: str, order: str, tail: str = _ORDER_RUN) -> Path:
+    """The group tree with an aggregator that holds a `CHECK_ORDER`, as the real one does."""
+    return write_tree(run / name, {**GROUP_TREE, _AGG: f"{_ORDER_HEAD}CHECK_ORDER = {order}\n{tail}"})
+
+
+@case
+def whole_t7_gives_way_to_the_box_map_when_every_group_is_printed() -> None:
+    """common.py's import reaches both groups, so the box map stands in for the aggregator. A file that misses a group,
+    the box map's own file and the aggregator itself keep the aggregator."""
+    CURRENT[0] = "whole_t7_gives_way_to_the_box_map_when_every_group_is_printed"
+    if not require_selector():
+        return
+    tree = order_tree(_current_run(), "order", "(\n    *g_a.CHECKS,\n    *g_b.CHECKS,\n)")
+    groups = ["harness/tests/t7/g_a.py", "harness/tests/t7/g_b.py"]
+    for rel, want in {"store/shared.py": groups + [_BOX],
+                      "pipeline/only_a.py": [groups[0], _AGG],
+                      "pipeline/boxmap_leaf.py": [_AGG],
+                      _BOX: [_AGG],
+                      _AGG: groups + [_AGG]}.items():
+        select_expect(rel, [rel], tree, want)
+
+
+@case
+def whole_t7_stays_when_it_runs_a_check_no_printed_file_holds() -> None:
+    """A lone check in CHECK_ORDER, a group whose file is gone, a second module beside the box map, a CHECK_ORDER
+    that is no plain tuple of groups, and none at all: the parts are not known to cover it, so it stays."""
+    CURRENT[0] = "whole_t7_stays_when_it_runs_a_check_no_printed_file_holds"
+    if not require_selector():
+        return
+    run = _current_run()
+    both = "*g_a.CHECKS, *g_b.CHECKS"
+    more = _ORDER_RUN.replace("import t7_box_map", "import t7_box_map, t7_more").replace(
+        "list(t7_box_map.CHECKS)", "list(t7_box_map.CHECKS) + list(t7_more.CHECKS)")
+    trees = {
+        "lone": order_tree(run, "order-lone", f"({both}, helper_hermetic)"),
+        "gone": order_tree(run, "order-gone", f"({both}, *g_gone.CHECKS)"),
+        "more": order_tree(run, "order-more", f"({both})", more),
+        "sum": order_tree(run, "order-sum", "g_a.CHECKS + g_b.CHECKS"),
+        "none": group_tree(run),
+    }
+    write_tree(trees["more"], {"harness/tests/t7_more.py": "CHECKS = ()\n"})
+    for name, tree in trees.items():
+        code, lines, err = run_selector(["store/shared.py"], tree)
+        expect(code == 0 and _AGG in lines, f"{name}: the aggregator is not printed (exit {code}): {lines} {err.strip()[-200:]}")
+
+
+COVER = """
+import importlib, json, os, sys
+sys.path.insert(0, os.getcwd())
+from harness.tests.home import isolated_home
+with isolated_home():
+    t7 = importlib.import_module("harness.tests.t7_store_and_seams")
+    whole = []
+    t7.run(order=lambda todo: whole.extend(todo) or [])
+    parts = [check for rel in sys.argv[1:] for check in importlib.import_module(rel[:-3].replace("/", ".")).CHECKS]
+print(json.dumps([sorted({c.__name__ for c in set(whole) ^ set(parts)}), len(whole), len(parts)]))
+"""
+
+
+@case
+def real_printed_groups_hold_every_check_whole_t7_runs() -> None:
+    """The real aggregator lists what it would run, and the files printed in its place hold those checks, each once."""
+    CURRENT[0] = "real_printed_groups_hold_every_check_whole_t7_runs"
+    if not require_selector():
+        return
+    code, lines, err = run_selector(["store/rows.py"], ROOT)
+    parts = [line for line in lines if line.startswith("harness/tests/t7/") or line == _BOX]
+    if not expect(code == 0 and _AGG not in lines and _BOX in lines,
+                  f"store/rows.py: whole T7 is not replaced by the box map (exit {code}): {err.strip()[-200:]}"):
+        return
+    done = subprocess.run([sys.executable, "-c", COVER, *parts], cwd=str(ROOT), capture_output=True, text=True, timeout=TIMEOUT)
+    if not expect(done.returncode == 0, f"the harness did not load: {done.stderr.strip()[-300:]}"):
+        return
+    differ, whole, held = json.loads(done.stdout.splitlines()[-1])
+    expect(not differ, f"a check is in whole T7 or in the printed files, not in both: {differ[:5]}")
+    expect(whole > 0 and whole == held, f"whole T7 runs {whole} checks and the printed files hold {held}")
+
+
 # --------------------------------------------------------------------------------- T7: a group is reached by its name
 
 # The aggregator imports every group at module level, as the real one does. g_a is named by four other groups, each
 # in one import form, and by one plain suite. g_e and g_f share a product module. g_r imports the aggregator and
 # names no group.
-_AGG = "harness/tests/t7_store_and_seams.py"
 _NAMED_GROUPS = ("a", "b", "c", "d", "e", "f", "h", "r")
 _NAMES_G_A = ["harness/tests/t7/g_a.py", "harness/tests/t7/g_b.py", "harness/tests/t7/g_c.py",
               "harness/tests/t7/g_d.py", "harness/tests/t7/g_h.py", "harness/tests/t3_named.py", _AGG]

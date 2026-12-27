@@ -32,7 +32,7 @@ import { ownsAWalkableBody, shippedShareOf, type CopyCounts } from './orderBuyer
 import { SectionTitle } from './SectionTitle'
 import { cancel, lineDrained, queueWrite, sayQueued, writesAnswered, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
-import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, SALE_BUILT_ON, describeFailure, failureGotNoAnswer, failureTone, getInventoryBox, getInventoryCopies, photoUrl, unconfirmedSaid, unconfirmedSale, walkPlan } from './server'
+import { cardAim, ALREADY_SOLD, COPY_ALREADY_PULLED, describeFailure, failureGotNoAnswer, failureTone, getInventoryBox, getInventoryCopies, isFinalUndoRefusal, photoUrl, unconfirmedSaid, unconfirmedSale, walkPlan } from './server'
 import type { Failure } from './server'
 import type {
   InventoryCard,
@@ -427,8 +427,8 @@ function groupOf(
  *  draws sold before the server has heard of it: `sending` while its write is the one in flight,
  *  `recorded` once the server has it, `undoing` while its reversal waits or is out. A refusal that leaves the copy sold
  *  ends in a phase of its own, and the row draws Sold with no button: `elsewhere` when another tab sold or pulled the
- *  copy first (`already_sold`, `copy_already_pulled`), `spent` when the order has moved on and the sale cannot be
- *  reversed (`sale_built_on`). */
+ *  copy first (`already_sold`, `copy_already_pulled`), `spent` when the store refused the reversal for good
+ *  (`isFinalUndoRefusal`). */
 type Receipt = {
   readonly at: number
   readonly target: PullTarget
@@ -636,8 +636,9 @@ async function runUndo(job: Extract<LineWrite, { kind: 'undo' }>): Promise<void>
   if (lineSales.get(sale.copyKey) === sale) lineSales.delete(sale.copyKey)
   if (outcome.ok) {
     dropLineSale(sale, outcome.refreshed, outcome.moved === false ? undefined : { owed: outcome.owed })
-  } else if (outcome.failure?.code === SALE_BUILT_ON) {
-    /* THE ORDER HAS MOVED ON: no control here can undo this sale, so its row keeps no Undo (undo.md §3). */
+  } else if (outcome.failure !== undefined && isFinalUndoRefusal(outcome.failure)) {
+    /* THE STORE SAID NO FOR GOOD (the order has moved on, the card was sold again since): the hub has dropped the pull, and
+       a second press could not name the sale. So the row keeps no Undo (undo.md §3). */
     strandLineSale(sale, 'spent')
   } else {
     sale.undoAfter = false

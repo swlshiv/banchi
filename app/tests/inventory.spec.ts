@@ -1,9 +1,10 @@
 // Protects: Every Inventory capability (walk, search, copies, box operations, claims, sold) is reachable from a screen and sends the right request.
 // Governs: D10
+import { wear } from './themeAttrs'
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { GameRegistry } from '../src/types'
 import { settleFonts } from './fontsReady'
-import { sealEveryTest, canBeScrolledClear, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, unloadPrevented, type Control } from './shell'
+import { sealEveryTest, canBeScrolledClear, contrastOf, covered, dismissToasts, everyStackHidesNothingItNeedNot, expectSizedPhoto, expectWholePhoto, placesOf, raiseReceipt, raiseRefusal, settleAnimations, toastsComeAndKeepClear, unloadPrevented, type Control } from './shell'
 import { runRow } from './routeFixtures'
 import { ordersBody, owedByTwo, TWO_BUYERS_SAID, unreadableWords, type OwedOrder } from './inventoryWire'
 import { afterPaint, sameBox, settleMotion, settled, whatMoved } from './motionSettled'
@@ -2605,13 +2606,20 @@ test('the card panel holds one height for the whole walk', async ({ page }) => {
     .toHaveLength(1)
 })
 
+const SOLD_AT = '2026-09-20T10:00:01.000+00:00'
+
 test('the row that sold the copy becomes the way to take it back', async ({ page }) => {
   const { store, sell, unsell } = sellableStore()
   /* BOTH DIRECTIONS MOVE INSIDE THE SALE (see `movesOnSale`), and the REVERSAL is the half that
      measurably needed it: the undo's own re-read, answered by a stub still holding the card
      sold, leaves the row offering `Undo` forever and `Mark sold` never comes back. */
+  /* The sale's answer carries the card as it was written, with the time of this sale (`state_at`). */
+  const answered: SaleStub = (box, index, undo) => {
+    const plain = SALE(box, index, undo)
+    return { ...plain, body: { ...(plain.body as object), card: { ...store.cards['2/1'], state: undo ? 'identified' : 'sold', state_at: SOLD_AT } } }
+  }
   const wire = await open(page, BOXES, store, () => PRICING,
-    movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1'))))
+    movesOnSale((undo) => (undo ? unsell('2/1') : sell('2/1')), answered))
 
   const row = copyRow(page, CARD_1)
   await row.getByRole('button', { name: /^Mark Sold/ }).click()
@@ -2636,7 +2644,7 @@ test('the row that sold the copy becomes the way to take it back', async ({ page
 
   await rowUndo.click()
   const sales = wire.filter((call) => call.path.endsWith('/sold'))
-  expect(sales.map((call) => call.body)).toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true }])
+  expect(sales.map((call) => call.body), 'the Undo names the sale it takes back').toEqual([{ cid: NO_CID }, { cid: NO_CID, undo: true, state_at: SOLD_AT }])
 
   // And the copy is sellable again, which is what a reversal means on this screen.
   await expect(row.getByRole('button', { name: /^Mark Sold/ })).toBeVisible()
@@ -5370,6 +5378,20 @@ test('the whole-box delete takes two presses, and both of them name the box', as
   await expect(page.locator('.bn-toast')).toContainText('There is no undo')
 })
 
+for (const theme of ['light', 'dark'] as const) {
+  test(`the whole-box delete keeps its label readable under the pointer in ${theme}`, async ({ page }) => {
+    await setViewport(page, { width: 1440, height: 900 })
+    await open(page)
+    await openBoxOps(page)
+    await wear(page, theme)
+    await page.getByRole('button', { name: /^Delete$/ }).click()
+    const fire = page.getByRole('button', { name: 'Delete this box permanently' })
+    await fire.hover()
+    expect(await fire.evaluate((node) => node.matches(':hover')), 'control: the pointer is on the press').toBe(true)
+    expect(await contrastOf(page, '.boxops-confirm .bn-btn-danger-solid'), 'the label against its fill').toBeGreaterThanOrEqual(4.5)
+  })
+}
+
 // -------------------------------------------------------------- the listing release (D34)
 
 /** The same box, holding a listing. `listed` is what draws the release control, and no other
@@ -6295,7 +6317,8 @@ test('S1 — bringing a card back names the box, never its number', async ({ pag
   /* `BoxBrowse.tsx:CardOps`'s resurrect toast used to say `B2 #4 is back in its box` off
    * `storeKeyText` — the server's own machine spelling of the store key, a raw box number,
    * on the owner's screen. The box's own name, off `place.box_name`, is what the fix reads. */
-  const wire = await open(page)
+  const cards: Cards = { ...CARDS, '2/4': { ...CARDS['2/4']!, state_at: SOLD_AT } }
+  const wire = await open(page, BOXES, { cards, search: (query) => searchAnswer(query, cards) })
   await expandAll(page)
   await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
   await page.getByRole('button', { name: 'Actions' }).click()
@@ -6310,7 +6333,7 @@ test('S1 — bringing a card back names the box, never its number', async ({ pag
   await expect(toast).not.toContainText('B2 #4')
 
   const sent = wire.find((entry) => entry.path === '/inventory/2/4/sold')
-  expect(sent?.body).toEqual({ cid: NO_CID, undo: true })
+  expect(sent?.body, 'the Undo names the sale the screen shows').toEqual({ cid: NO_CID, undo: true, state_at: SOLD_AT })
 })
 
 test('the card Actions menu takes focus, moves by arrow keys, and Escape returns it', async ({ page }) => {
@@ -6392,8 +6415,9 @@ test('UN-7 — a sale built on is refused, and "This card is still here" is a di
 
   const calls = wire.filter((entry) => entry.path === '/inventory/2/4/sold')
   expect(calls).toHaveLength(2)
-  expect(calls[0]?.body).toEqual({ cid: NO_CID, undo: true })
-  expect(calls[1]?.body).toEqual({ cid: NO_CID, still_here: true })
+  const state_at = CARDS['2/4']!.state_at
+  expect(calls[0]?.body).toEqual({ cid: NO_CID, undo: true, state_at })
+  expect(calls[1]?.body).toEqual({ cid: NO_CID, still_here: true, state_at })
 })
 
 test('UN-7 finding #4 — "still here" reads the server\'s own order_effect, never one guessed sentence for all three facts', async ({
@@ -7341,9 +7365,11 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6 })
   await builtOnMoves(page, cards, { token: 'tok-2-a', section: '6', back })
   let down = false
+  let failed = 0
   await page.route(/\/inventory\/2$/, async (route) => {
     if (!down || route.request().method() !== 'GET') return route.fallback()
     await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The store did not answer.' } }) })
+    failed += 1
   })
   await answerMoves(page, (path) => {
     if (path === '/inventory/2/6/move') down = true
@@ -7355,6 +7381,9 @@ test('UN-14 back — after an outage in the middle of a move back, the walk foll
   await expect(page.locator('.browse-row')).toHaveCount(0)
   await moved.getByRole('button', { name: 'Undo' }).click()
   await expect(toastSaying(page, 'Move undone')).toBeVisible()
+  /* The move, the refused undo and the move back each read the box again. A read still on its way when the store
+     comes back is answered well and takes the notice away, so the press would not be the way back. */
+  await expect.poll(() => failed, { message: 'the move and its undo have not had their three failed box reads' }).toBe(3)
 
   down = false
   await outage.getByRole('button', { name: 'Try again' }).click()
@@ -13744,6 +13773,35 @@ for (const [door, row, path, code, message] of [
     await expect(page.locator('.browse-menu-note', { hasText: /by hand/i }), 'the menu names a remedy the app has no control for').toHaveCount(0)
   })
 }
+
+test('a menu item that a refusal has disabled is muted and takes no hover fill', async ({ page }) => {
+  await open(page)
+  await page.route(/\/inventory\/2\/4\/sold$/, (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'sale_changed', message: 'The card was sold again.' } }) }),
+  )
+  await expandAll(page)
+  await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
+  await page.getByRole('button', { name: 'Actions' }).click()
+  const bring = page.getByRole('menuitem', { name: 'Bring this card back' })
+  await bring.click()
+  await expect(bring, 'control: the refusal disables the press').toBeDisabled()
+
+  const fillOf = async (item: typeof bring) => {
+    await settleAnimations(page)
+    return item.evaluate((node) => getComputedStyle(node).backgroundColor)
+  }
+  /* The press left the pointer on the item, so the resting fill is read with the pointer elsewhere. */
+  await page.mouse.move(0, 0)
+  const reread = page.getByRole('menuitem', { name: 'Reread' })
+  const rereadAtRest = await fillOf(reread)
+  await reread.hover()
+  expect(await fillOf(reread), 'control: an enabled item takes a fill under the pointer').not.toBe(rereadAtRest)
+  await page.mouse.move(0, 0)
+  const atRest = await fillOf(bring)
+  await bring.hover()
+  expect.soft(await fillOf(bring), 'a disabled item takes no fill under the pointer').toBe(atRest)
+  expect(Number(await bring.evaluate((node) => getComputedStyle(node).opacity)), 'a disabled item is muted').toBeLessThan(1)
+})
 
 test('a failed game list read in Claims says so with Try Again, and the press reads it again', async ({ page }) => {
   await open(page)

@@ -26,6 +26,9 @@ export const DECK_POOL = 64
  *
  * A POST read is `POST <path> <body>`, the body re-serialized with its keys sorted — the
  * string `demo-record.py:post_key` writes, re-derived here rather than trusted byte for byte.
+ *
+ * `with_digest` is dropped: the demo writes nothing, so a box's `content_digest` names nothing there
+ * and the plain recording answers.
  */
 export function canonical(key: string): string {
   if (key.startsWith('POST ')) {
@@ -40,7 +43,8 @@ export function canonical(key: string): string {
   }
   const mark = key.indexOf('?')
   if (mark < 0) return key
-  const pairs = [...new URLSearchParams(key.slice(mark + 1)).entries()].sort((a, b) =>
+  const asked = [...new URLSearchParams(key.slice(mark + 1)).entries()].filter(([name]) => name !== 'with_digest')
+  const pairs = asked.sort((a, b) =>
     a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1,
   )
   const query = new URLSearchParams(pairs).toString()

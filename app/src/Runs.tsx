@@ -124,6 +124,7 @@ export function perCardRate(runs: readonly RunSummary[]): number | null {
 export function RunsContent({
   compose = false,
   run = null,
+  keys = null,
   onLeave,
 }: {
   /** A run to open on arrival: the one Review's "Identify now" just started, so its progress
@@ -132,6 +133,8 @@ export function RunsContent({
   /** Open straight onto the composer: Review's Identify strip pressed through to the money
    *  gate (D291), rather than the past-runs link. */
   readonly compose?: boolean
+  /** The only cards that composer opens over: Review's waiting cards that no read holds. */
+  readonly keys?: readonly string[] | null
   /** Called when a composer opened by `compose` closes with no run started, so the press
    *  leaves nothing behind it: the operator is back on Review, not in the run list. */
   readonly onLeave?: () => void
@@ -149,9 +152,9 @@ export function RunsContent({
 
   /** The cards handed over from `#/inventory`'s mass-select, as position keys. */
   const [carried, setCarried] = useState<CarriedScope | null>(null)
-  /** The cards a run's Identify Again named. They stand in for the ticked cards while that composer is open,
-   *  and are never stored, so the inventory's own handoff is left as it was. */
-  const [named, setNamed] = useState<CarriedScope | null>(null)
+  /** The cards a run's Identify Again named, or the free ones Review named. They stand in for the ticked cards while
+   *  that composer is open, and are never stored, so the inventory's own handoff is left as it was. */
+  const [named, setNamed] = useState<CarriedScope | null>(() => (keys === null || keys.length === 0 ? null : { keys, unheld: true }))
   const shownCarried = named ?? carried
   const shownDraft = useMemo<SelectionDraft>(() => (named === null ? draft : { ...draft, start: 'ticked' }), [named, draft])
 
@@ -258,7 +261,7 @@ export function RunsContent({
     (patch: Partial<SelectionDraft>) => {
       setDraft((held) => ({ ...held, ...patch }))
       if (patch.start === undefined || patch.start === 'ticked') return
-      /* Leaving a run's named cards lets those go, and leaves the inventory's handoff alone. */
+      /* Leaving the named cards lets those go, and leaves the inventory's handoff alone. */
       if (named !== null) setNamed(null)
       else dropCarried()
     },

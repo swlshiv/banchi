@@ -50,13 +50,18 @@ from harness.tests.t7.one_list_wire import (  # noqa: E402
     _one_copy_live,
     _outcome,
     _past_cap_row,
+    _postings,
     _past_cap_world,
+    _rows,
     _seed_send_suggestions,
     _set_listing,
+    _typed,
     _write_live,
 )
 from harness.tests.t7.send_markdown import _case, _live_export_priced, _seed_sync, send_portal  # noqa: E402
+from pipeline import corpus  # noqa: E402
 from server import capture_server, pipeline_routes, send_routes  # noqa: E402
+from server.pipeline_routes import PipelineRefusal  # noqa: E402
 from store import files  # noqa: E402
 
 NAME = "T7 pricing ticks"
@@ -403,16 +408,18 @@ BOTH_TICKS = {
 }
 
 
-def _send_world(checks: Checks, portal, port) -> None:
+def _send_world(checks: Checks, portal, port) -> Path:
     """Articuno is sent once and live at 22.03, Dunsparce is live at 2.50, and both carry a suggestion
-    (`_seed_send_suggestions`: Dunsparce 2.06, Articuno 24.00). Both suggestions are ticked on the server."""
-    _one_copy_live(checks, portal)
+    (`_seed_send_suggestions`: Dunsparce 2.06, Articuno 24.00). Both suggestions are ticked on the server. Returns
+    the run."""
+    run_dir = _one_copy_live(checks, portal)
     _seed_send_suggestions()
     _only_live_export({DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1}, {DUNSPARCE_SKU: "2.50", ARTICUNO_SKU: "22.03"})
     status, _ = _press(port, BOTH_TICKS)
     checks.equal(status, 200, "precondition: both suggestions are ticked, so the press answers 200")
     checks.equal((_ticked(port, DUNSPARCE_SKU), _ticked(port, ARTICUNO_SKU)), (True, True),
                  "precondition: both ticks read back ticked before any send")
+    return run_dir
 
 
 def check_send_keeps_ticks_when_refused_or_downloaded(checks: Checks) -> None:
@@ -531,8 +538,8 @@ def check_send_ticked_flag_needs_a_kept_tick(checks: Checks) -> None:
             checks.equal(_wire_row(port, DUNSPARCE_SKU).get("group"), NEEDS_YOU,
                          "control: Dunsparce, past the cap at 3.00, is in Needs you")
             outcome = _outcome(lambda: send_routes.do_send({"runs": [], "confirm": True, "prices": [_past_cap_row(ticked=True)]}))
-            checks.equal(outcome, ("refused", "suggestion_past_cap"),
-                         "a ticked:true past-cap row with no kept tick is refused suggestion_past_cap")
+            checks.equal(outcome, ("refused", "suggestion_unticked"),
+                         "a ticked:true past-cap row with no kept tick is refused for its tick")
     with run_folder() as run, isolated_home(run), send_portal() as portal, _served() as port:
         _seed_sync()
         with _case(checks, "send: ticked true with the kept tick in Needs you"):
@@ -558,9 +565,149 @@ def check_send_ticked_flag_needs_a_kept_tick(checks: Checks) -> None:
             portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1}, {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "6.00"})
             outcome = _outcome(lambda: send_routes.do_send(
                 {"runs": [], "confirm": True, "prices": [_past_cap_row(was="6.00", ticked=True)]}))
-            checks.equal(outcome, ("refused", "suggestion_past_cap"),
+            checks.equal(outcome, ("refused", "suggestion_unticked"),
                          "a tick pressed against 3.00 does not send 2.06 over a price he raised to 6.00")
             checks.equal(portal["rows"], [], "and no price goes to TCGplayer")
+
+    # A ROW THE FIRST TAB STILL SHOWS TICKED, WITH NO TICK TO GO ON. Inside the cap the row sits in Needs you by the
+    # value line, or in Suggested. A past-cap row (live at 3.00) is left out for its tick, never for the limit. `why` is what the refusal and the left-out row say:
+    # the tick was taken off (`unticked`), or none is held at this price (`no_tick`). None is a row that goes.
+    ticked = {"ticked": True}
+    for label, value_line, group, then, flag, why in (
+        ("a Needs you row unticked in a second tab", "2.00", NEEDS_YOU, "untick", ticked, "unticked"),
+        ("a Needs you row whose tick the store dropped", "2.00", NEEDS_YOU, "drop", ticked, "unticked"),
+        ("a Suggested row unticked in a second tab", None, SUGGESTED, "untick", {}, "unticked"),
+        ("a Needs you row whose asking price moved since the tick", "2.00", NEEDS_YOU, "asking moved", ticked, "no_tick"),
+        ("a Needs you row whose tick has no asking price", "2.00", NEEDS_YOU, "no asking", ticked, "no_tick"),
+        ("a Needs you row over a ticks file that will not parse", "2.00", NEEDS_YOU, "unreadable", ticked, "no_tick"),
+        ("a Needs you row that was never ticked", "2.00", NEEDS_YOU, "never", ticked, "no_tick"),
+        ("control: a Needs you row whose tick the store keeps", "2.00", NEEDS_YOU, "keep", ticked, None),
+        ("a past-cap row unticked in a second tab", None, NEEDS_YOU, "untick", ticked, "unticked"),
+        ("control: a past-cap row whose tick the store keeps", None, NEEDS_YOU, "keep", ticked, None),
+    ):
+        asked = "3.00" if "past-cap" in label else "2.50"
+        with run_folder() as run, isolated_home(run), send_portal() as portal, _served() as port:
+            _seed_sync()
+            with _case(checks, f"send: {label}"):
+                run_dir = _one_copy_live(checks, portal)
+                _seed_send_suggestions()
+                _only_live_export({DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1}, {DUNSPARCE_SKU: asked, ARTICUNO_SKU: "22.03"})
+                portal["live"] = _live_export_priced({ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1}, {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: asked})
+                if value_line is not None:
+                    book = corpus.Corpus.read()
+                    book.value_line = value_line
+                    book.write()
+                checks.equal(_wire_row(port, DUNSPARCE_SKU).get("group"), group,
+                             f"control ({label}): the row is in {group}")
+                kept = {"price": "2.06", "asking": asked, "on": True, "group": group}
+                if then == "no asking":
+                    del kept["asking"]
+                if then != "never":
+                    status, _ = _press(port, {DUNSPARCE_SKU: kept})
+                    checks.equal(status, 200, f"precondition ({label}): the tick is pressed: 200")
+                    checks.equal(_ticked(port, DUNSPARCE_SKU), None if then == "no asking" else True,
+                                 f"precondition ({label}): the tick reads as held only with its asking price")
+                was = asked
+                if then == "drop":
+                    _press(port, drop=[DUNSPARCE_SKU])
+                elif then == "untick":
+                    _press(port, {DUNSPARCE_SKU: {**kept, "on": False}})
+                elif then == "unreadable":
+                    _ticks_file().write_text("{not json", "utf-8")
+                elif then == "asking moved":
+                    # He raises the price by hand on TCGplayer, past the drift and inside the cap.
+                    was = "2.65"
+                    portal["live"] = _live_export_priced(
+                        {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1}, {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: was})
+                row = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": was, "source": "suggested", **flag}
+                code, refusal = _sent_or_refused([row])
+                checks.equal(DUNSPARCE_SKU in _rows(portal), why is None,
+                             f"{label}: its price {'reaches' if why is None else 'does not reach'} TCGplayer")
+                if why is None:
+                    continue
+                said = (why == "unticked", why == "no_tick")
+                checks.equal(code, "suggestion_unticked", f"{label}: a press left with nothing is refused")
+                checks.equal(("was taken off" in str(refusal), "holds no tick" in str(refusal)), said,
+                             f"{label}: the refusal says (taken off, no tick held)")
+                checks.equal((getattr(refusal, "data", None) or {}).get("no_tick"), [DUNSPARCE_SKU] if said[1] else [],
+                             f"{label}: the refusal names under no_tick the rows with no tick held")
+                checks.equal((portal["rows"], _postings(DUNSPARCE_SKU), corpus.Corpus.read().answers.get(DUNSPARCE_SKU)),
+                             ([], [], None), f"{label}: nothing is written and no price moves")
+
+                # BESIDE A RUN WITH NOTHING LEFT TO SEND, so the press is left empty at the write and names the row.
+                code, refusal = _sent_or_refused([row], runs=[run_dir.name])
+                checks.equal((code != "answered", "had its tick taken off" in str(refusal), "holds no tick" in str(refusal)),
+                             (True, *said), f"{label}: the refusal of an empty run press says (refused, taken off, no tick held)")
+                checks.ok("the suggested price stayed out" in str(refusal), f"{label}: one card reads as one price", str(refusal))
+
+                # AND BESIDE A CARD THAT GOES: the answer says why this one stayed out.
+                code, answer = _sent_or_refused([row, {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03"}])
+                left = answer.get("left_out") or [] if code == "answered" else []
+                checks.equal((code, [(one["sku"], one.get("why")) for one in left]), ("answered", [(DUNSPARCE_SKU, why)]),
+                             f"{label}: the send that goes names the row left out, and why")
+                checks.equal((DUNSPARCE_SKU in _rows(portal), ARTICUNO_SKU in _rows(portal)), (False, True),
+                             f"{label}: the other card goes and this one does not")
+
+
+def check_send_refusal_after_a_lapsed_tick_names_the_card(checks: Checks) -> None:
+    """A press that left a card out for its tick, and was then refused for another card, names the one left out under
+    `left_out`. The next read unticks its box, and nothing else would say so."""
+    checks.note("")
+    checks.note("SEND, REFUSED AFTER A LAPSED TICK — the refusal of another card still names the one left out")
+    dunsparce = {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}
+    articuno = {"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03", "source": "suggested"}
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _served() as port:
+        _seed_sync()
+        with _case(checks, "send: past the cap beside a lapsed tick"):
+            _past_cap_world(checks, portal)
+            _seed_send_suggestions()
+            _only_live_export({DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1}, {DUNSPARCE_SKU: "3.00", ARTICUNO_SKU: "22.03"})
+            status, _ = _press(port, {ARTICUNO_SKU: {"price": "24.00", "asking": "22.03", "on": False, "group": SUGGESTED}})
+            checks.equal(status, 200, "precondition: Articuno's untick is kept")
+            code, refusal = _sent_or_refused([_past_cap_row(), articuno])
+            checks.equal(code, "suggestion_past_cap", "control: Dunsparce, past the cap, refuses the press")
+            left = (getattr(refusal, "data", None) or {}).get("left_out") or []
+            checks.equal([(one["sku"], one.get("why")) for one in left], [(ARTICUNO_SKU, "unticked")],
+                         "the cap's refusal names Articuno under left_out")
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _served() as port:
+        _seed_sync()
+        with _case(checks, "send: a moved price beside a lapsed tick"):
+            run_dir = _one_copy_live(checks, portal)
+            _seed_send_suggestions()
+            _only_live_export({DUNSPARCE_SKU: 1, ARTICUNO_SKU: 1}, {DUNSPARCE_SKU: "2.50", ARTICUNO_SKU: "22.03"})
+            status, _ = _press(port, {DUNSPARCE_SKU: {"price": "2.06", "asking": "2.50", "on": False, "group": SUGGESTED}})
+            checks.equal(status, 200, "precondition: Dunsparce's untick is kept")
+            _typed(ARTICUNO_SKU, "30.00")
+            moved = {"sku": ARTICUNO_SKU, "price": "30.00", "was": "25.99"}
+            code, refusal = _sent_or_refused([moved, dunsparce], runs=[run_dir.name])
+            checks.equal(code, "price_refused", "control: Articuno's price, moved at TCGplayer, refuses the press")
+            left = (getattr(refusal, "data", None) or {}).get("left_out") or []
+            checks.equal([(one["sku"], one.get("why")) for one in left], [(DUNSPARCE_SKU, "unticked")],
+                         "the price refusal names Dunsparce under left_out")
+    with run_folder() as run, isolated_home(run), send_portal() as portal, _served() as port:
+        _seed_sync()
+        with _case(checks, "send: two lapsed ticks"):
+            run_dir = _send_world(checks, portal, port)
+            status, _ = _press(port, {sku: {**tick, "on": False} for sku, tick in BOTH_TICKS.items()})
+            checks.equal(status, 200, "precondition: both unticks are kept")
+            code, refusal = _sent_or_refused([dunsparce, articuno])
+            said = str(refusal)
+            checks.equal((code, "The ticks on " in said, " were taken off since you loaded this list." in said),
+                         ("suggestion_unticked", True, True), "two cards: the refusal is worded for two ticks")
+            # The first press's fetch rewrote the readings from the export, so the market is seeded again.
+            _seed_send_suggestions()
+            code, refusal = _sent_or_refused([dunsparce, articuno], runs=[run_dir.name])
+            said = str(refusal)
+            checks.ok(code != "answered" and "had their ticks taken off, so the suggested prices stayed out" in said,
+                      "two cards: the refusal of an empty run press is worded for two", said)
+
+
+def _sent_or_refused(prices: list, runs: tuple = ()) -> tuple:
+    """`("answered", answer)`, or the refusal's code with the refusal itself, so a case reads its words and its data."""
+    try:
+        return "answered", send_routes.do_send({"runs": list(runs), "confirm": True, "prices": prices})
+    except PipelineRefusal as caught:
+        return caught.code, caught
 
 
 def check_send_drops_a_tick_whose_suggestion_is_gone(checks: Checks) -> None:
@@ -588,6 +735,7 @@ CHECKS = (
     check_group_flip_does_not_carry_a_tick,
     check_send_ticked_flag_needs_a_kept_tick,
     check_send_drops_a_tick_whose_suggestion_is_gone,
+    check_send_refusal_after_a_lapsed_tick_names_the_card,
     check_ticks_are_kept_and_read_back,
     check_ticks_drop_removes_and_empty_file_goes,
     check_ticks_corrupt_file_reads_as_none,

@@ -190,7 +190,7 @@ async function open(
       body: JSON.stringify({ cards: 0, next_index: options.nextIndex ?? {} }),
     }),
   )
-  await page.route(/\/boxes$/, (route) =>
+  await page.route(/\/boxes(\?.*)?$/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -700,7 +700,8 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
     section: 1,
     card: index,
     new_box: index === 1,
-    created: true,
+    // As `GET /capture/sitting` sends every row, a card that this browser never took among them.
+    created: false,
     photo: `/tmp/3-${index}.jpg`,
     capture_id: null,
     place: { box_total: index },
@@ -743,6 +744,8 @@ test('a reload rebuilds the strip from the store (UN-2), and never a moved card'
   await expect(rows(page)).toHaveCount(2)
   await expect(rows(page).first()).toHaveAttribute('aria-label', /Card 2$/)
   await expect(rows(page).last()).toHaveAttribute('aria-label', /Card 1$/)
+  // He has pressed nothing, so no card was recorded twice.
+  await expect(page.locator('.capture-last'), 'a restored card reads as a replay').not.toContainText('Already recorded')
 
   // And the undo reaches the hydrated identified card — a hydrated row is not a read-only picture.
   await page.keyboard.press('u')
@@ -934,7 +937,7 @@ for (const read of ['shows the divider', 'fails', 'shows it gone'] as const) {
       read === 'fails' ? asked.abort() : asked.fulfill({ json: { open: true, gap_minutes: 30, cards: [] } }),
     )
     const spans = (read === 'shows it gone' ? ['1'] : ['1', '3']).map((div, at) => ({ section: at + 1, start: Number(div), end: Number(div), count: 1, name: null, div }))
-    await page.route(/\/boxes$/, (asked) => asked.fulfill({ json: { boxes: [{ ...BOX, sections_detail: spans }, BOX4] } }))
+    await page.route(/\/boxes(\?.*)?$/, (asked) => asked.fulfill({ json: { boxes: [{ ...BOX, sections_detail: spans }, BOX4] } }))
 
     await page.keyboard.press('u')
     const note = page.locator('.capture-undo-note')
@@ -2661,6 +2664,31 @@ for (const save of ['lands', 'fails'] as const) test(`C pressed while a photo is
   }
   await expect(rows(page)).toHaveCount(1)
   expect(wire.captures).toBe(1)
+})
+
+/* An undo holds the camera too, and the card at the lens is not photographed. A remove keeps its dialog over the screen. */
+test('C pressed while the undo of a card is still saving says why it took no photo', async ({ page }) => {
+  const wire = await open(page)
+  await shoot(page, 2)
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route(/\/inventory\/\d+\/\d+(\?.*)?$/, async (route) => {
+    if (route.request().method() === 'DELETE') await gate
+    return route.fallback()
+  })
+  const sent = page.waitForRequest((r) => r.method() === 'DELETE' && /\/inventory\/3\/\d+/.test(r.url()))
+  await page.keyboard.press('u')
+  await sent
+  const line = page.getByText('No photo taken: the last change was still saving. Press Capture again.', { exact: true })
+  await page.keyboard.press('c')
+  await expect(line, 'the press was swallowed in silence').toBeVisible()
+  release()
+  await expect(rows(page)).toHaveCount(1)
+  expect(wire.captures, 'the press took a photo once the change was saved').toBe(2)
+  await expect(shutter(page)).toBeEnabled()
+  await page.keyboard.press('c')
+  await expect(rows(page)).toHaveCount(2)
+  await expect(line, 'the line outlives the next photo').toHaveCount(0)
 })
 
 const READ_FAILED = /could ?n[o\u2019']t (be )?(read|load)|not (be )?(read|loaded)|(read|load)[a-z]* failed|did ?n[o\u2019']t (answer|load)/i

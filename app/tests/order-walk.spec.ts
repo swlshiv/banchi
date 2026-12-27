@@ -337,6 +337,8 @@ async function open(
     onUndo?: (body: unknown) => void
     /** `PullResult.refreshed` for the cards a press asked the server to refresh (`body.refresh`). Absent: the answer has none. */
     refreshed?: (refresh: readonly PullRefresh[], undone: boolean) => Place[]
+    /** `PullResult.sales`: one entry per target, the card as the write left it. */
+    sales?: readonly object[]
     /** A refusal the server gives this pull or undo, as `{ error: { code, message } }` at `status`. Null: the write goes through. */
     refuse?: (body: { undo?: boolean; targets?: PullTarget[] }) => { status: number; code: string; message: string } | null
     /** Holds the two re-reads a write ends with (`GET /orders`, `GET /inventory/copies`) until the promise it returns resolves. */
@@ -379,6 +381,7 @@ async function open(
     const answer = {
       ...places,
       refreshed: options.refreshed?.(body.refresh ?? [], body.undo === true),
+      ...(options.sales === undefined ? {} : { sales: options.sales }),
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) })
   })
@@ -2905,7 +2908,7 @@ function renumbered(refresh: readonly PullRefresh[], undone: boolean): Place[] {
 
 const pullsOf = (wire: Wire[]) => wire.filter((one) => one.path.endsWith('/orders/pull'))
 
-test('the walk row’s own Undo puts the next copy back at its own place (control)', async ({ page }) => {
+test('the walk row’s own Undo puts the next copy back at its own place and names the sale', async ({ page }) => {
   /* The plan read after the Undo lists no copy sold by then, as the server answers it. */
   const gone = new Set<string>()
   const keyOf = (body: unknown) => `3/${(body as { targets: PullTarget[] }).targets[0]!.index}`
@@ -2914,6 +2917,7 @@ test('the walk row’s own Undo puts the next copy back at its own place (contro
     refreshed: renumbered,
     onPull: (body) => gone.add(keyOf(body)),
     onUndo: (body) => gone.delete(keyOf(body)),
+    sales: [{ card: { state_at: '2026-09-20T10:00:01.000+00:00' } }],
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
   const slot = page.locator('.orders-walk-slot')
@@ -2932,6 +2936,7 @@ test('the walk row’s own Undo puts the next copy back at its own place (contro
 
   await rows.nth(0).getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => pullsOf(wire).length).toBe(2)
+  expect(pullsOf(wire)[1]?.body, 'the row’s Undo names the sale it takes back').toMatchObject({ targets: [{ ...COPY_A, state_at: '2026-09-20T10:00:01.000+00:00' }] })
   await expect(rows.nth(1), 'the row’s own Undo sends the refresh list, so the next copy reads its restored place').toContainText('Card 15')
   await expect(slot, 'after the Undo the list prints both numbers again').toHaveText('#14, #15')
   await expect(title, 'after the Undo the section holds 34 again').toContainText('34 cards')
@@ -3966,10 +3971,14 @@ test('a Mark sold refused as already sold leaves the row Sold with no Mark sold,
   await expect(rows.nth(0), 'focus lands on the copy’s own row, the button it began from being gone').toBeFocused()
 })
 
-test('an Undo refused as built on takes the row’s Undo away and leaves focus on the row, not the body', async ({ page }) => {
-  /* undo.md §3: a sale built on has no Undo on any row, so the row's button is gone and focus lands on the row. */
+/* undo.md §3: a sale whose Undo is refused for good has no Undo on any row, so the row's button is gone and focus lands on the
+ * row. A second press could not say which sale it means, because the refusal drops the pull. */
+for (const [why, code, message] of [
+  ['as built on', 'sale_built_on', BUILT_ON],
+  ['for a card that has changed', 'pull_entry_refused', '1 of 1 positions were refused, so the whole pull was refused and nothing was written.'],
+] as const) test(`an Undo refused ${why} takes the row’s Undo away and leaves focus on the row, not the body`, async ({ page }) => {
   const wire = await open(page, {
-    refuse: (body) => (body.undo === true ? { status: 409, code: 'sale_built_on', message: BUILT_ON } : null),
+    refuse: (body) => (body.undo === true ? { status: 409, code, message } : null),
   })
   const rows = page.locator(`${CURRENT_PICK} .card-locations-row`)
 
@@ -3982,7 +3991,7 @@ test('an Undo refused as built on takes the row’s Undo away and leaves focus o
   await undo.click()
   await expect.poll(() => pullsOf(wire).length, 'the refused undo reaches the server').toBe(2)
   await expect(page.locator('.bn-toast', { hasText: 'The card was not put back' }), 'the refusal says the undo did not stand').toBeVisible()
-  await expect(undo, 'the row’s Undo is gone once the refusal lands: the sale is built on, so no control here can undo it').toHaveCount(0)
+  await expect(undo, 'the row’s Undo is gone once the refusal lands: no control here can undo the sale').toHaveCount(0)
 
   await expect(rows.nth(0), 'focus lands on the copy’s own row, the Undo it began from being gone').toBeFocused()
 })

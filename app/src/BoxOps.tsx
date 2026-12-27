@@ -22,9 +22,12 @@ import type {
   ProductEntry,
   SectionDetail,
 } from './types'
-import type { Failure } from './server'
+import type { BoxPress, Failure } from './server'
 import {
+  BOX_CHANGED,
   applyBoxClaims,
+  boxChangedSaid,
+  getBoxes,
   deleteBox,
   describeFailure,
   getBoxListings,
@@ -50,9 +53,9 @@ import {
   Button, CardPicker, type PickOption, FailureNotice, Icon, IconButton, Notice, Pill, Select, SectionPicker, SettingsCensus, SettingsEditor, SettingsFigures, SettingsGroup, SettingsOp,
   SettingsTrouble, Stat, boxesMostRecentFirst, count, useSheetWrite, type PickGroup,
 } from './kit'
-import { UNNAMED_BOX } from './kit/data'
-import { toast } from './kit/toast'
-import { Dialog as Overlay } from './kit/overlay'
+import { boxTitle, UNNAMED_BOX } from './kit/data'
+import { clearToastAction, dismissToast, toast } from './kit/toast'
+import { Dialog as Overlay, Popover } from './kit/overlay'
 import { useHoldUnsavedWork } from './useLeaveWarning'
 import './BoxOps.css'
 
@@ -302,6 +305,32 @@ const NO_CARDS: readonly PickGroup[] = []
 
 type Editing = 'name' | 'sections' | 'section-names' | 'claims' | 'move' | null
 
+/** Run one write over the whole box. A refusal because the box changed answers null and is said at the press. */
+type Guarded = <T,>(press: BoxPress, run: () => Promise<T>) => Promise<T | null>
+
+/** The refusal toast that stands for each box, by box number. It has no clock and it states counts, so it leaves when a
+ *  later answer on that box lands or its sheet opens again. It lives here because the toast outlives the screen. */
+const refusalToasts = new Map<number, number>()
+
+function dismissRefusal(box: number): void {
+  const id = refusalToasts.get(box)
+  if (id !== undefined) dismissToast(id)
+  refusalToasts.delete(box)
+}
+
+/** The typed section names, moved with their dividers from one read of the box to the next. A field the person did not
+ *  type takes the stored name. A typed name whose divider is gone stays on its section number. */
+function rekeyNames(was: BoxRecord, now: BoxRecord, drafts: Readonly<Record<number, string>>): Record<number, string> {
+  const key = (detail: SectionDetail) => detail.div ?? String(detail.section)
+  const typed = was.sections_detail.filter((detail) => (drafts[detail.section] ?? '') !== (detail.name ?? ''))
+  const byDivider = new Map(typed.map((detail) => [key(detail), drafts[detail.section] ?? '']))
+  const stands = new Set(now.sections_detail.map(key))
+  const orphaned = new Map(typed.filter((detail) => !stands.has(key(detail))).map((detail) => [detail.section, drafts[detail.section] ?? '']))
+  return Object.fromEntries(
+    now.sections_detail.map((detail) => [detail.section, byDivider.get(key(detail)) ?? orphaned.get(detail.section) ?? detail.name ?? '']),
+  )
+}
+
 export function BoxOps({
   record,
   cards = NO_CARDS,
@@ -310,6 +339,8 @@ export function BoxOps({
   open,
   onClose,
   onMoved,
+  onStale,
+  onShowAgain,
   onCardLeft,
 }: {
   record: BoxRecord
@@ -327,13 +358,85 @@ export function BoxOps({
   listings?: Readonly<Record<string, Listing>>
   open: boolean
   onClose: () => void
+  /** A press was refused because the box changed: keep handing this sheet `read`, not the newer read. */
+  onStale: (read: BoxRecord) => void
+  /** Show It Again: hand the sheet the box as it is now. */
+  onShowAgain: () => void
 }) {
   const { busy, trouble, write } = useSheetWrite()
-  const onWrite = (patch: {
-    name?: string
-    sections?: number[]
-    section_names?: Record<number, string>
-  }) => write(() => afterWrite(() => updateBox(record.box, patch)))
+  /* A PRESS FROM A SHEET ANOTHER DEVICE HAS PASSED (`box_changed`). Each whole-box write names the box by the
+   * `content_digest` this sheet drew. Refused, the sheet stays as it was read, and the answer stands at the pressed
+   * button (nothing on the sheet moves) until Show It Again. `now` is the box read after the refusal, for the count.
+   * A button the person has closed before the answer lands anchors nothing, so that answer is a toast. */
+  const [stale, setStale] = useState<{ press: BoxPress; read: BoxRecord; now: BoxRecord | null | undefined; open: boolean } | null>(null)
+  const clicked = useRef<HTMLElement | null>(null)
+  const pressed = useRef<HTMLElement | null>(null)
+  /* The opening of the sheet that stands now, null while it is closed. An answer that lands later asks whether the one
+   * its press was made on still stands. `offers` are the toasts whose Show It Again belongs to that opening: the press
+   * goes with it, because a closed sheet holds nothing to show again. */
+  const opening = useRef<{ readonly offers: number[] } | null>(null)
+  useEffect(() => {
+    if (!open) return
+    const standing = { offers: [] as number[] }
+    opening.current = standing
+    return () => {
+      opening.current = null
+      standing.offers.forEach(clearToastAction)
+    }
+  }, [open])
+  useEffect(() => {
+    if (open) dismissRefusal(record.box)
+  }, [open, record.box])
+  const takeNewRead = (gone: boolean) => {
+    setStale(null)
+    onShowAgain()
+    if (gone) onClose()
+  }
+  const guarded: Guarded = async (press, run) => {
+    /* The button that sent this write, read before the request goes out: it takes no pointer while busy, so a second
+       press of it, or one on plain text, lands on no button and would leave the answer with nowhere to stand. */
+    const button = clicked.current
+    const pressedOn = opening.current
+    const sheetStands = () => pressedOn !== null && opening.current === pressedOn
+    setStale(null)
+    try {
+      const done = await run()
+      dismissRefusal(record.box)
+      return done
+    } catch (err) {
+      if (describeFailure(err).code !== BOX_CHANGED) throw err
+      if (sheetStands()) onStale(record)
+      const now = await getBoxes(undefined, { withDigest: true })
+        .then((summary) => summary.boxes.find((one) => one.box === record.box) ?? null)
+        .catch(() => undefined)
+      dismissRefusal(record.box)
+      if (sheetStands() && button?.isConnected === true) {
+        pressed.current = button
+        setStale({ press, read: record, now, open: true })
+        return null
+      }
+      const refusal = { kind: 'refusal', tone: 'warn', ...boxChangedSaid(press, record, now, boxTitle(record.name, record.box)) } as const
+      if (sheetStands()) {
+        const offer = toast({ ...refusal, action: { label: 'Show It Again', onPress: () => takeNewRead(now === null) } })
+        pressedOn?.offers.push(offer)
+        refusalToasts.set(record.box, offer)
+      } else {
+        /* With no sheet up, nothing drawn is the old read, so the box screen takes the new one now. A sheet opened
+           since the press keeps its own read. */
+        if (opening.current === null) onShowAgain()
+        refusalToasts.set(record.box, toast(refusal))
+      }
+      return null
+    }
+  }
+  const onWrite = (
+    press: BoxPress,
+    patch: {
+      name?: string
+      sections?: number[]
+      section_names?: Record<number, string>
+    },
+  ) => write(() => guarded(press, () => afterWrite(() => updateBox(record.box, { ...patch, content_digest: record.content_digest }))))
   /* D132 — one draft per section, keyed by ordinal, seeded from what the wire says now. */
   const [sectionNames, setSectionNames] = useState<Record<number, string>>({})
   const [editing, setEditing] = useState<Editing>(null)
@@ -487,7 +590,9 @@ export function BoxOps({
       return
     }
     const result = await write(() =>
-      afterWrite(() => applyBoxClaims(record.box, patch, selection.length > 0 ? picked() : undefined)),
+      guarded('claims', () =>
+        afterWrite(() => applyBoxClaims(record.box, patch, selection.length > 0 ? picked() : undefined, record.content_digest)),
+      ),
     )
     if (result !== null) {
       setClaimed(result)
@@ -520,18 +625,23 @@ export function BoxOps({
     setRefused(null)
     setSectionTrouble(null)
     const result = await write(() =>
-      afterWrite(async () => {
-        try {
-          return await moveCards(record.box, selection.length > 0 ? picked() : null, toBox, {
-            div: sectionDiv as string,
-            layoutToken: moveTargetToken as string,
-          })
-        } catch (err) {
-          const left = cardThatLeft(err)
-          if (left === null || onCardLeft === undefined) throw err
-          return { left }
-        }
-      }),
+      guarded('move', () =>
+        afterWrite(async () => {
+          try {
+            return await moveCards(
+              record.box,
+              selection.length > 0 ? picked() : null,
+              toBox,
+              { div: sectionDiv as string, layoutToken: moveTargetToken as string },
+              record.content_digest,
+            )
+          } catch (err) {
+            const left = cardThatLeft(err)
+            if (left === null || onCardLeft === undefined) throw err
+            return { left }
+          }
+        }),
+      ),
     )
     if (result !== null && 'left' in result) {
       /* Only the card that left drops out of a hand pick. A moved card is named at its new place, so its cid finds it. */
@@ -600,6 +710,17 @@ export function BoxOps({
       : (editing === 'name' || editing === 'sections') && draft !== filled.draft,
   )
 
+  /* The drafts are keyed by section number, and a newer read may number the dividers anew. A field he did not type takes that
+   * read's name, so it is what the editor was filled with from then on. */
+  const keyedTo = useRef(record)
+  useEffect(() => {
+    const was = keyedTo.current
+    keyedTo.current = record
+    if (was === record || editing !== 'section-names') return
+    setSectionNames((held) => rekeyNames(was, record, held))
+    setFilled((held) => ({ ...held, names: Object.fromEntries(record.sections_detail.map((detail) => [detail.section, detail.name ?? ''])) }))
+  }, [record, editing])
+
   const startEdit = (which: Exclude<Editing, null>) => {
     setRefused(null)
     setProposed(null)
@@ -624,7 +745,7 @@ export function BoxOps({
   /* Every section's name goes in one PUT, blanks included — a blank CLEARS, which is how a
      name is taken off again, and the server refuses nothing for a section left unnamed. */
   const saveSectionNames = async () => {
-    if (await onWrite({ section_names: sectionNames })) closeEdit()
+    if (await onWrite('names', { section_names: sectionNames })) closeEdit()
   }
 
   const closeEdit = () => {
@@ -634,7 +755,7 @@ export function BoxOps({
   }
 
   const saveName = async () => {
-    if (await onWrite({ name: draft.trim() })) closeEdit()
+    if (await onWrite('names', { name: draft.trim() })) closeEdit()
   }
 
   const proposeSections = () => {
@@ -651,22 +772,35 @@ export function BoxOps({
 
   const saveSections = async () => {
     if (proposed === null) return
-    if (await onWrite({ sections: proposed })) closeEdit()
+    if (await onWrite('sections', { sections: proposed })) closeEdit()
   }
+
+  const close = () => {
+    setStale(null)
+    onClose()
+  }
+  const showAgain = () => takeNewRead(stale?.now === null)
+  const said = stale === null ? null : boxChangedSaid(stale.press, stale.read, stale.now)
 
   if (!open) return null
 
   return (
-    <Overlay kind="sheet" label={`Manage ${record.name ?? UNNAMED_BOX}`} onClose={onClose} className="boxops-sheet">
+    <Overlay kind="sheet" label={`Manage ${record.name ?? UNNAMED_BOX}`} onClose={close} className="boxops-sheet">
       <header className="inv-sheet-head">
         <div className="inv-sheet-head-text">
           <span className="bn-eyebrow">Box</span>
           <h2 className="inv-sheet-title">{record.name ?? UNNAMED_BOX}</h2>
         </div>
-        <IconButton icon="x" label="Close" onClick={onClose} />
+        <IconButton icon="x" label="Close" onClick={close} />
       </header>
 
-      <div className="inv-sheet-body boxops-body">
+      <div
+        className="inv-sheet-body boxops-body"
+        /* Where the answer to a refused press stands. Safari gives a clicked button no focus, so it is read here. */
+        onClickCapture={(event) => {
+          clicked.current = (event.target as Element).closest('button')
+        }}
+      >
         {editing === null ? (
           <>
             <SettingsFigures title="Overview">
@@ -788,7 +922,7 @@ export function BoxOps({
             <SettingsGroup title="Danger" danger>
               <ReleaseListings record={record} boxes={boxes} listings={listings} />
               <ReclaimPhotos record={record} />
-              <DeleteBox record={record} onDeleted={onClose} />
+              <DeleteBox record={record} onDeleted={close} guarded={guarded} />
             </SettingsGroup>
           </>
         ) : editing === 'claims' ? (
@@ -975,6 +1109,27 @@ export function BoxOps({
           </SettingsEditor>
         )}
       </div>
+      {stale === null || said === null ? null : (
+        <Popover
+          open={stale.open}
+          onClose={() => setStale((held) => (held === null ? held : { ...held, open: false }))}
+          anchor={pressed}
+          label={said.title}
+          className="boxops-stale"
+        >
+          <Notice
+            tone="warn"
+            title={said.title}
+            action={
+              <Button size="sm" onClick={showAgain} data-autofocus="">
+                Show It Again
+              </Button>
+            }
+          >
+            {said.body}
+          </Notice>
+        </Popover>
+      )}
     </Overlay>
   )
 }
@@ -1915,9 +2070,11 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
 function DeleteBox({
   record,
   onDeleted,
+  guarded,
 }: {
   record: BoxRecord
   onDeleted: () => void
+  guarded: Guarded
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -1928,7 +2085,8 @@ function DeleteBox({
     setBusy(true)
     setTrouble(null)
     try {
-      const result: BoxDeleteResult = await afterWrite(() => deleteBox(record.box))
+      const result: BoxDeleteResult | null = await guarded('delete', () => afterWrite(() => deleteBox(record.box, record.content_digest)))
+      if (result === null) return
       setOpen(false)
       toast({
         kind: 'ok',

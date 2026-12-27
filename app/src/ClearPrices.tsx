@@ -256,10 +256,13 @@ export function ClearPrices({
       </Notice>
 
       {unsaved ? <Notice tone="warn" title="Wait for your last price to save first." /> : null}
-      <SettingsTrouble failure={failure}>
-        {/* This sheet lies over the press that reads the prices again. */}
-        {failure?.code === 'corpus_moved' ? 'Nothing was cleared. Close this, press Reload, then clear again.' : null}
-      </SettingsTrouble>
+      {/* ONE INSTRUCTION. This sheet lies over the press that reads the prices again, so the refusal's own screen line, which asks
+          for that read, is not drawn above the way to it. */}
+      {failure?.code === 'corpus_moved' ? (
+        <Notice tone="warn" title="Nothing was cleared. Close this, press Reload, then clear again." code={failure.code} detail={failure.message} />
+      ) : (
+        <SettingsTrouble failure={failure} />
+      )}
     </Sheet>
   )
 }

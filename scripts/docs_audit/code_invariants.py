@@ -1115,9 +1115,10 @@ def check_claim_decode(report: Report) -> None:
 _CLAIM_CLIENTS = {"do_put_card": "updateCard", "do_put_box_claims": "applyBoxClaims"}
 
 # Keys a client sends that are SCOPE rather than a claim. `indices` says which positions in
-# the box the claim applies to; it is not something a card can carry, and the server reads it
-# outside the decode table this row compares against.
-_CLIENT_SCOPE_KEYS = {"indices"}
+# the box the claim applies to, and `content_digest` names the whole box as the screen read it;
+# neither is something a card can carry, and the server reads both outside the decode table this
+# row compares against.
+_CLIENT_SCOPE_KEYS = {"indices", "content_digest"}
 
 _PAYLOAD_ASSIGN_RE = re.compile(r"payload\.([a-z_][a-z0-9_]*)\s*=")
 

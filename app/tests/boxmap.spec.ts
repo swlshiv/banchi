@@ -306,6 +306,10 @@ test('a map Undo with no answer, whose read fails too, offers to read the boxes 
   await expect(undo, 'the page left the press that was made').toBeInViewport()
   await expect(again).toBeInViewport()
   release()
+  /* Undo takes a press again only when the failed read is over. Before that, the two lines below describe the screen as
+     it was, and Try Again would join the read that is still out. */
+  await expect(undo).toBeEnabled()
+  await afterPaint(page)
   await expect(page.locator('.shelf-receipt')).toContainText('did not confirm the undo')
   await expect(again, 'the second refusal pushed the notice out of view').toBeInViewport()
 
@@ -577,10 +581,12 @@ test('a Confirm with no answer, where the boxes read unchanged, keeps the draft 
   await expect(confirm).toBeEnabled()
   await expect(cancel).toBeEnabled()
 
-  /* The same, where the read shows that the boxes changed: the draft goes. */
+  /* The same, where the read shows that the boxes changed: the draft goes. The server comes back only once the read that
+     follows the Confirm has failed too: let through, that read would show the change itself, and Try Again would never come. */
   down = true
   await confirm.click()
   await expect(confirm).toBeDisabled()
+  await expect(again).toBeVisible()
   down = false
   moved = true
   await again.click()
