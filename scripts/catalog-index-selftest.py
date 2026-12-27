@@ -20,7 +20,8 @@ Cases:
   - the composed join_key matches `number_index_key` applied by hand, so the two paths this
     entry's decision argues can never drift are asserted to agree rather than assumed to
 
-Never in the git hook (D18 — it writes a temp tree). Not wired into `make check` (D15).
+Never in the git hook (D18 — it writes a temp tree). `make check` runs it
+(`scripts/checks.py`).
 """
 
 from __future__ import annotations

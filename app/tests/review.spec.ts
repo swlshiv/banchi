@@ -98,6 +98,8 @@ type Entry = {
   reason: string
   candidates: Candidate[]
   market: string | null
+  listing_off?: { name: string; number: string; set: string; rarity: string; condition: string }
+  claim_beside_game?: boolean
   read: {
     name: string
     number: string
@@ -245,6 +247,7 @@ async function open(
   catalogFails: () => boolean | { status: number; code: string; message: string } = () => false,
   /* What says the screen has drawn. A case with empty queues names what it draws in place of a card. */
   shows = '.review-card',
+  route: string = VIEW_ROUTE,
 ): Promise<Sent[]> {
   const sent: Sent[] = []
 
@@ -319,7 +322,7 @@ async function open(
   })
 
   await setViewport(page, DESK)
-  await page.goto(VIEW_ROUTE)
+  await page.goto(route)
   await expect(page.locator(VIEW)).toBeVisible()
   /* THE FACES BEFORE THE RULER. Every geometry case in this file measures type, and
      `index.html` fetches its faces with `display=swap` — so a rect read inside the swap window
@@ -744,6 +747,20 @@ const DEPARTED = {
     },
   }),
 }
+
+/* A notice that names a card links to it: `#/review?position=<card>`. */
+test('a link that names a card opens Review on it, and the queue goes on in its own order', async ({ page }) => {
+  const sent = await open(page, REVIEW, [], CATALOG_ROWS, () => null, () => false, '.review-card', `${VIEW_ROUTE}?position=2%2F3`)
+  const writes = () => sent.filter((s) => s.method === 'POST')
+
+  await page.locator('.review-candidate').first().click()
+  await expect.poll(() => writes().length).toBe(1)
+  expect(writes()[0]?.url, 'the first answer is for the card the link named').toContain('/review/2/3/answer')
+
+  await page.locator('.review-candidate').first().click()
+  await expect.poll(() => writes().length).toBe(2)
+  expect(writes()[1]?.url, 'the next is the card the queue had first').toContain('/review/2/14/answer')
+})
 
 test('an answer refused because the card has left says so, and the card is not offered again', async ({ page }) => {
   const sent = await open(page)
@@ -1978,6 +1995,87 @@ test('a disputed name says which two readings disagree', async ({ page }) => {
   await expect(page.locator('.review-question-title')).toContainText('Mismatch?')
 })
 
+test('a card whose game changed after its read says so, not that the read returned nothing', async ({ page }) => {
+  await open(page, [entry(14, 'game_changed', null, [])], [], [])
+
+  await expect(page.locator('.review-sentence')).toContainText(
+    'The game on this card changed after it was read, so that answer is not used. Search for its listing here.',
+  )
+  await expect(page.locator('.review-question-title')).toHaveText('What is this card?')
+  await expect(page.locator('.review-question-sub')).toHaveText('The game changed after the read')
+})
+
+/* The game is the card's own question, so only another claim is said to have changed too. */
+for (const [beside, also] of [
+  [false, ''],
+  [true, 'A claim on this card also changed. '],
+] as const) {
+  test(`a game-changed card names the listing that came off${beside ? ', and that another claim changed' : ''}`, async ({ page }) => {
+    const off = { name: 'Dunsparce', number: '120/159', set: 'SV09: Journey Together', rarity: 'Common', condition: 'Near Mint' }
+    await open(page, [{ ...entry(14, 'game_changed', null, []), listing_off: off, ...(beside ? { claim_beside_game: true } : {}) }], [], [])
+
+    await expect(page.locator('.review-sentence')).toContainText(
+      `The game on this card changed after it was read, so that answer is not used and its listing came off: Dunsparce 120/159, SV09: Journey Together, Common, Near Mint. ${also}Search for its listing here.`,
+    )
+    if (!beside) await expect(page.locator('.review-sentence')).not.toContainText('also changed')
+  })
+}
+
+test('a card whose claim took its listing off says so, and names the press that ends it', async ({ page }) => {
+  await open(page, [entry(14, 'claim_changed', null, [])])
+
+  await expect.soft(page.locator('.review-sentence')).toContainText(
+    'A claim on this card changed, so its listing came off. Pick the listing here.',
+  )
+  await expect.soft(page.locator('.review-sentence')).not.toContainText('Join Again')
+  await expect(page.locator('.review-question-title')).toHaveText('Which listing is this card?')
+  await expect(page.locator('.review-question-sub')).toHaveText('A claim changed')
+  /* The card came with no rows by design, so the search rows do not say that none matched. */
+  await expect(page.locator('.review-catalog')).toContainText('Export rows matched on what was read.')
+  await expect(page.locator('.review-catalog')).not.toContainText('No matching row')
+  await expect(page.locator('.review-catalog-mode'), 'over rows, the line that speaks of them is drawn').toBeVisible()
+})
+
+test('a card with no rows by design says nothing of rows over an empty search', async ({ page }) => {
+  const sent = await open(page, [entry(14, 'claim_changed', null, [])], [], [])
+
+  await expect.poll(() => sent.filter((s) => s.url.includes('/catalog?')).length, { message: 'the search ran' }).toBeGreaterThan(0)
+  await expect(page.locator('.review-catalog-mode')).toBeHidden()
+})
+
+test('a card the export holds no row for, with an empty search, claims no rows', async ({ page }) => {
+  await open(page, [entry(14, 'no_catalog_row', null, [])], [], [])
+
+  await expect(page.locator('.review-catalog-mode')).toHaveText('No matching row.')
+  /* No head line names an export here, so the empty search does not point back at one. */
+  await expect(page.locator('.review-catalog-empty')).toContainText('Nothing in the export matches')
+})
+
+test('a card whose claim took its listing off names that listing, with its rarity', async ({ page }) => {
+  const off = { name: 'Dunsparce', number: '120/159', set: 'SV09: Journey Together', rarity: 'Common', condition: 'Near Mint' }
+  await open(page, [{ ...entry(14, 'claim_changed', null, []), listing_off: off }])
+
+  await expect(page.locator('.review-sentence')).toContainText(
+    'A claim on this card changed, so its listing came off: Dunsparce 120/159, SV09: Journey Together, Common, Near Mint. Pick the listing here.',
+  )
+})
+
+/* A claim can take the listing off a card that already waits for a warning, and that question stays. */
+for (const reason of ['free_reader_disagrees', 'listing_disputed']) {
+  test(`a ${reason} card whose claim took its listing off says that too`, async ({ page }) => {
+    const off = { name: 'Dunsparce', number: '120/159', set: 'SV09: Journey Together', rarity: 'Common', condition: 'Near Mint' }
+    await open(page, [{ ...entry(14, reason, '0.31', []), listing_off: off }])
+
+    await expect(page.locator('.review-sentence')).toContainText('A claim on this card also changed, so its listing came off.')
+  })
+}
+
+test('a card the export holds no row for says that none matched', async ({ page }) => {
+  await open(page, [entry(14, 'no_catalog_row', null, [])])
+
+  await expect(page.locator('.review-catalog')).toContainText('No matching row. These are export rows matched on what was read.')
+})
+
 /* ------------------------------------------------- the group press, and what suppresses it */
 
 /* BOX 1'S PARKED QUEUE, IN MINIATURE: entries that share one reason, one row and one
@@ -2914,17 +3012,84 @@ test('the press names the waiting count and this store’s own past cost per car
   await expect(press(page).locator('.bn-money')).toHaveText('$0.04')
 })
 
-test('a store with no recorded spend draws the press with no figure rather than a guess', async ({ page }) => {
-  await waiting(page, 1)
-  await runsReads(
+/* NO RUN OF THE MODEL IN USE HAS A RECORDED SPEND, as after a change of model. The press still names its cost:
+ * the free check's figure over the same cards the press then sends (`identify/cost.py`, the model's own rates). */
+test('with no recorded spend on the model in use, the press takes the free check’s figure', async ({ page }) => {
+  await waiting(page, 12)
+  const { asked } = await runsReads(
     page,
     [runRow({ photographed: 100, usage: {} }), runRow({ run: 'old', current_model: false, photographed: 100, usage: { cost_usd: 3 } })],
-    keysOf(1),
+    keysOf(12),
   )
-  await paidWait(page, keysOf(1))
+  let release = () => {}
+  const held = new Promise<void>((done) => {
+    release = done
+  })
+  await page.route(/\/pipeline\/preflight$/, async (route) => {
+    asked.push({ path: '/pipeline/preflight', body: route.request().postDataJSON() as Record<string, unknown> })
+    await held
+    return route.fulfill(
+      routeJson({
+        ok: true,
+        exit_code: 0,
+        selection: { keys: keysOf(12) },
+        sentence: '12 cards',
+        scope: null,
+        capture_dirs: ['/tmp/captures/cards'],
+        console: 'estimated cost $0.07\n',
+        claimed: null,
+        total: { photographs: 12, cache_hits: 0, to_send: 12, estimate_usd: 0.07, cards: 12, ...NO_FREE_FIELDS },
+      }),
+    )
+  })
+  const spends = await spendRoute(page, { cards: 12 })
+  await paidWait(page, keysOf(12))
   await open(page)
-  await expect(press(page)).toHaveText(/^Read the 1 left$/i)
+  /* While the figure is out, the band says so in words and draws no spend press. */
+  await expect.soft(page.locator('.review-band-slot')).toHaveText('Reading the cost of the 12 left')
+  await expect.soft(press(page)).toHaveCount(0)
+  release()
+  await expect(press(page), 'the press names a price, and says it is an estimate').toHaveText(/^Read the 12 left, about \$0\.07$/i)
+  await expect(press(page).locator('.bn-money')).toHaveText('$0.07')
   await expect(page.getByRole('button', { name: /try again/i }), 'an answered run list with no rate offers a retry').toHaveCount(0)
+  expect(spends, 'a price is read with no spend').toHaveLength(0)
+  const checked = asked.filter((call) => call.path === '/pipeline/preflight').at(-1)
+  await press(page).click()
+  await expect.poll(() => spends.length).toBe(1)
+  expect(checked?.body?.keys, 'the figure is for the cards the press sends').toEqual(spends[0]?.body.keys)
+})
+
+/* NEITHER FIGURE CAN BE READ: the run list fails, then the free check. No press spends with no named cost. */
+test('a run list and a cost check that fail leave a press that checks again and spends nothing', async ({ page }) => {
+  await waiting(page, 12)
+  await runsReads(page, [], keysOf(12))
+  await page.route(/\/pipeline\/runs$/, (route) => route.fulfill({ status: 500, body: 'no run list' }))
+  let checks = 0
+  await page.route(/\/pipeline\/preflight$/, (route) => {
+    checks += 1
+    if (checks === 1) return route.fulfill({ status: 500, body: 'no check' })
+    return route.fulfill(
+      routeJson({
+        ok: true,
+        exit_code: 0,
+        selection: { keys: keysOf(12) },
+        sentence: '12 cards',
+        scope: null,
+        capture_dirs: ['/tmp/captures/cards'],
+        console: 'estimated cost $0.07\n',
+        claimed: null,
+        total: { photographs: 12, cache_hits: 0, to_send: 12, estimate_usd: 0.07, cards: 12, ...NO_FREE_FIELDS },
+      }),
+    )
+  })
+  const spends = await spendRoute(page, { cards: 12 })
+  await paidWait(page, keysOf(12))
+  await open(page)
+  await expect(press(page), 'with no cost, the press offers the check again').toHaveText(/^Check the Cost Again$/i)
+  await expect(page.locator('.review-band-health'), 'and the health line says that the read failed').toContainText('The cost could not be read')
+  await press(page).click()
+  await expect(press(page), 'a second check prices the press').toHaveText(/^Read the 12 left, about \$0\.07$/i)
+  expect(spends, 'checking the cost spends nothing').toHaveLength(0)
 })
 
 /* A REFUSED COUNT IS SAID, NOT SWALLOWED. The server refuses `/pipeline/waiting` over a claim it

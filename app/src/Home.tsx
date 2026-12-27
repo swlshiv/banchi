@@ -34,7 +34,7 @@ import { dayMonth, weekdayDate } from './dates'
 import { missingCopies, openCopiesOwed } from './orderBuyers'
 import { isUnreadNote, pricingTileNote, runsOwingPrice, sendCounts, standing, type Standing } from './standing'
 import { photographed, ribbon, sittings, type Ribbon } from './storeHistory'
-import { runMade, RunPlaceName, StagePill, stageOf, whenLabel } from './RunsStage'
+import { cardsRead, runMade, RunPlaceName, StagePill, stageOf, whenLabel } from './RunsStage'
 import { placeWordsOf } from './position'
 import { FREE_READ, isFreeReaderRun, runBoxList, runCardsSaid, runPlaceLabel } from './runScope'
 import { hubState } from './OrdersHubStore'
@@ -535,6 +535,14 @@ function Ribbon({ plot, live }: { readonly plot: Ribbon; readonly live: boolean 
       </g>
     </svg>
   )
+}
+
+/** The cards a run holds, as the wire says: of a joined run the figure its own page says (`cardsRead`), else the
+ *  selection that ran (`scope.cards`, null for a whole box). Null where the run has neither (a whole box not yet
+ *  joined), so the row falls to `runCardsSaid`. */
+function runCards(run: RunSummary): number | null {
+  const n = (run.counts.cards_in === undefined ? undefined : cardsRead(run)) ?? run.scope?.cards ?? run.photographed
+  return typeof n === 'number' ? n : null
 }
 
 /** What the standing line may rank on. A read whose last ask failed is no reading, though the panels keep what it drew.
@@ -1084,6 +1092,7 @@ export function Home() {
             ) : (
               runs.value.slice(0, 6).map((run) => {
                 const made = runMade(run, runs.value)
+                const cards = runCards(run)
                 return (
                   /* The run's directory name rides a tooltip only (D196), as the Runs sheet's does:
                      the box, cards, day and time already tell two runs apart. */
@@ -1092,10 +1101,11 @@ export function Home() {
                       <span className="home-run-box" title={runBoxList(run) ?? runPlaceLabel(run)}>
                         <RunPlaceName row={run} />
                       </span>
-                      {/* The name Past Runs gives the run: cards, day, time, and that a read was free.
+                      {/* The name Past Runs gives the run: cards, day, time, and that a read was free. The number is
+                          `runCards`: the run page's own count for a joined run.
                           The spaces keep the facts apart for a reader that skips the CSS seam. */}
                       <span className="home-run-meta" title="When this run was made">
-                        <span>{runCardsSaid(run)}</span>{' '}
+                        <span>{cards === null ? runCardsSaid(run) : count(cards, 'Card')}</span>{' '}
                         <span>{made.day}</span>
                         {made.time === null ? null : (
                           <>

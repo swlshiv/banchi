@@ -18,6 +18,7 @@ import type {
   PricingSku,
   TrendRange,
   TrendsPayload,
+  Unreachable,
 } from '../src/types'
 import { setViewport } from './phoneSwitch'
 import { expectPressesReach, expectPressesUnder } from './noticePresses'
@@ -269,6 +270,9 @@ async function open(
     /** Land with NO run selected, which is the only state the picker is drawn in. The default
      *  route carries `?run=` and goes straight to the table. */
     noRun?: boolean
+    /** How many cards of each batch the worklist says wait in Review, asked at each read. `undefined`: the store was not
+     *  read, so the worklist carries no count. Absent: none wait. */
+    queued?: () => number | undefined
     /** What `GET .../history` answers. `'refuse'` answers a named refusal, so the panel's
      *  failure arm is exercised against the same shape a real server sends. */
     history?: unknown | 'refuse'
@@ -305,8 +309,8 @@ async function open(
     owes?: Record<string, string[]>
     /** The machine code for each of those reasons, in the same order. */
     owed?: Record<string, { code: string; count: number | null }[]>
-    /** What no worklist can send, as the server names it. */
-    unreachable?: { captured: number; in_review: number; unjoined: { run: string; cards: number }[]; reallocated: { run: string; box: number | null; cards: number | null }[] }
+    /** What no worklist can send, as the server names it. A function is asked at each read. */
+    unreachable?: Unreachable | (() => Unreachable)
     /** WHICH ANSWERS A MASS-CLEAR MAY REMOVE, as the server names them — SKU to age in whole
      *  days, or `null` for one carrying no readable date
      *  (D168). It rides the ENVELOPE of `GET /pricing`, so a
@@ -388,8 +392,6 @@ async function open(
     /** Answers `POST /pricing/ticks`, one tick's press. Default: the server keeps it. A refusal names its code and message,
      *  and may wait on a promise, so a case can look at the row before the server answers. */
     ticks?: (body: Record<string, unknown>) => TickAnswer | Promise<TickAnswer>
-    /** Fails `GET /pipeline/runs` with a 503 once this settles, so a case can draw the screen before the failure lands. */
-    runsFailure?: Promise<unknown>
     /** `GET /pipeline/runs` answers a 503 while this says true. */
     runsDown?: () => boolean
     /** `GET /pricing` answers the save's own revision, `rev-2`, once a `PUT /pricing` is in the wire, as the server does.
@@ -404,6 +406,8 @@ async function open(
     held?: {
       unhold?: { status: number; code: string; committed?: boolean }
       hold?: { status: number; code: string; committed?: boolean }
+      /** The copies an answered unhold reports, 2 by default. */
+      copies?: number
     }
   } = {},
 ): Promise<Wire[]> {
@@ -495,7 +499,7 @@ async function open(
       await route.fulfill({ status: failure.status, contentType: 'application/json', body: JSON.stringify({ error: { code: failure.code, message: 'The server said no.' } }) })
       return
     }
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unhold ? { sku, moved: 2, unheld: 2, pushed: 0 } : { sku, held: 2 }) })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(unhold ? { sku, moved: options.held?.copies ?? 2, unheld: options.held?.copies ?? 2, pushed: 0 } : { sku, held: 2 }) })
   })
   await page.route(/\/inventory\/\d+\/\d+\/take-off$/, async (route) => {
     const request = route.request()
@@ -844,7 +848,9 @@ async function open(
       phase: options.emitted === true ? 'reconcile' : 'emit',
       joined: true,
       collected: true,
+      /* The last join queued none, so only the row's Review figure can say that a card waits. */
       counts: { skus: row.skus, cards_in: 3, queued_main: 0, queued_parked: 0 },
+      in_review: options.queued === undefined ? 0 : options.queued(),
       batch_ids: [],
       usage: {},
     })
@@ -866,7 +872,7 @@ async function open(
         asked: [],
         threshold: '0.40',
         floor: '0.40',
-        ...(options.unreachable === undefined ? {} : { unreachable: options.unreachable }),
+        ...(options.unreachable === undefined ? {} : { unreachable: typeof options.unreachable === 'function' ? options.unreachable() : options.unreachable }),
         ...(options.live === undefined ? {} : { live: typeof options.live === 'function' ? options.live(wire) : options.live }),
       }),
     })
@@ -939,8 +945,7 @@ async function open(
   })
 
   await page.route(/\/pipeline\/runs$/, async (route) => {
-    if (options.runsFailure !== undefined || options.runsDown?.() === true) {
-      await options.runsFailure
+    if (options.runsDown?.() === true) {
       return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: { code: 'store_unavailable', message: 'The server said no.' } }) })
     }
     const listed = options.runs ?? [
@@ -1274,6 +1279,8 @@ test('an emitted run with copies still unsent stays open, and the chip counts th
   await open(page, {
     noRun: true,
     emitted: true,
+    /* Each of the two batches holds cards in Review, and no one batch's figure speaks for the list. */
+    queued: () => 2,
     runs: [
       { run: '2026-08-24-box2-01', box: 2, box_name: 'Pokemon bulk', skus: 148, created_at: '2026-08-24T18:00:00+00:00' },
       { run: '2026-09-02-box6-01', box: 6, box_name: 'Riftbound rares', skus: 40, created_at: '2026-09-02T18:00:00+00:00' },
@@ -1315,6 +1322,7 @@ test('an emitted run with copies still unsent stays open, and the chip counts th
   await expect(line).not.toContainText('not matched')
   await expect(line).not.toContainText('2 readings wait on a re-link')
   await expect(line.getByRole('link', { name: '1 in Review' })).toHaveAttribute('href', '#/review')
+  await expect(page.getByText(/of this batch waits? in Review/), 'several batches: no batch notice').toHaveCount(0)
 })
 
 /* THE REVIEWER'S CASE (the delta review, R4 F2): a run that WAS sent and still owes a price
@@ -1549,13 +1557,253 @@ test('a Send the server fails with a 5xx re-reads the owed take-offs', async ({ 
 })
 
 test('a refused Send re-reads the owed take-offs', async ({ page }) => {
-  await open(page, { send: () => ({ status: 409, code: 'send_busy' }) })
+  /* Another tab put a card of the batch in Review before the press. */
+  let refused = false
+  await open(page, {
+    send: () => {
+      refused = true
+      return { status: 409, code: 'send_busy' }
+    },
+    queued: () => (refused ? 1 : 0),
+  })
+  const waits = page.getByText('1 card of this batch waits in Review.', { exact: true })
+  await expect(waits, 'no card waits before the press (control)').toHaveCount(0)
   const sent = recordSent(page)
   await sendPress(page).click()
   await expect.poll(() => sent.some((r) => r.method === 'POST' && r.path === '/pipeline/send'), { message: 'the Send reached the server' }).toBe(true)
   await expect.poll(() => readAfterPost(sent, '/pipeline/send', '/pipeline/sends/owed'), {
     message: 'a refused Send is followed by a read of the owed take-offs: no GET /pipeline/sends/owed reached the server after it',
   }).toBe(true)
+  await expect(waits, 'the list is read again, so the count of cards in Review is the new one').toBeVisible()
+  await expect(page.locator('.send-failure'), 'and the refusal stays on screen').toBeVisible()
+})
+
+/* OVER TWO BATCHES THE LINE UNDER THE LIST IS THE ONLY COUNT OF CARDS IN REVIEW. */
+test('a refused Send of two batches counts the cards in Review again, with one read of the list', async ({ page }) => {
+  let refused = false
+  await open(page, {
+    runs: [
+      { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
+      { run: '2026-08-30-box8-01', box: 8, box_name: 'Riftbound rares', skus: 1 },
+    ],
+    send: () => {
+      refused = true
+      return { status: 409, code: 'send_busy' }
+    },
+    unreachable: () => ({ captured: 0, in_review: refused ? 3 : 2, unjoined: [], reallocated: [] }),
+  })
+  const line = page.getByTestId('pricing-unreachable')
+  await expect(line, 'two cards wait before the press (control)').toContainText('2 in Review')
+  const sent = recordSent(page)
+  await sendPress(page).click()
+  await expect(page.locator('.send-failure'), 'control: the send was refused').toBeVisible()
+  await expect(line, 'the line under the list kept the count from before the send').toContainText('3 in Review')
+  expect(sent.filter((r) => r.method === 'GET' && r.path === '/pipeline/pricing'), 'one read of the list follows a refused send').toHaveLength(1)
+})
+
+/* A SEND STOPPED BECAUSE CARDS CHANGED AFTER THEIR BATCH WAS JOINED (`join_first`): the Send line names the cards and the
+   batch in sight, and Join Again posts that batch's join. The stamp is weeks old, so it prints as a date on any day. */
+const JOIN_OWED = { run: RUN, places: ['Box 7, section 1, card 2', 'Box 7, section 1, card 5'], more: 3, created_at: '2026-08-30T18:00:00Z' }
+const OWED_CARDS = 'Box 7, section 1, card 2; Box 7, section 1, card 5; and 3 more'
+
+/** Refuses the send with `join_first`, and answers each join press in turn: 'lost' drops the request. A join the
+ *  server answers prints three lines: the cause stands above the closing line. A join that works puts the named
+ *  card in Review, so the worklist read after it holds one SKU of the two. -> the joins posted. */
+async function openJoinOwed(page: Page, joins: ('lost' | 'refused' | 'joined')[], owed: Record<string, unknown> = {}, queuedBefore = 0, next: Record<string, unknown> = {}) {
+  let joined = false
+  const wire = await open(page, {
+    send: () => ({ status: 409, code: 'join_first', data: { join: { ...JOIN_OWED, ...owed } } }),
+    skus: () => (joined ? [sku()] : [sku(), sku({ sku: '8608860', name: 'Mew ex' })]),
+    queued: () => (joined ? 2 : queuedBefore),
+  })
+  const posted: string[] = []
+  const named: unknown[] = []
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
+    posted.push(new URL(route.request().url()).pathname)
+    named.push((route.request().postDataJSON() as { cards?: unknown }).cards)
+    const answer = joins[posted.length - 1]
+    if (answer === 'lost') return route.abort()
+    joined = answer === 'joined'
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: joined, console: 'Joining the batch.\nNo export is saved for Pokemon.\nNothing was written.\n', ...next }) })
+  })
+  await sendPress(page).click()
+  return { wire, posted, named }
+}
+
+test('a send that needs a join names the cards and the batch, and Join Again joins it and sends nothing', async ({ page }) => {
+  const { wire, posted } = await openJoinOwed(page, ['lost', 'joined'])
+  const refusal = page.locator('.send-failure')
+  const again = refusal.getByRole('button', { name: 'Join Again', exact: true })
+  await expect(refusal.getByText(`Nothing was sent. Join the batch from Aug 30, 2026 again for ${OWED_CARDS}. The join puts them in Review.`, { exact: true }), 'the next step is in sight, and says where the join puts the cards').toBeVisible()
+  expect(posted, 'nothing joins before the press').toEqual([])
+  const ready = page.locator('[data-tile="ready"]')
+  await expect(ready).toContainText('6 ready to go')
+  await expect(page.getByRole('button', { name: 'Send all 2 SKUs to TCGplayer' })).toBeVisible()
+
+  await again.click()
+  await expect(refusal.getByText(`Banchi got no answer to the join of the batch from Aug 30, 2026. Press Join Again for ${OWED_CARDS}.`, { exact: true }), 'a join that got no answer says so').toBeVisible()
+
+  await again.click()
+  await expect(refusal.getByText(`Joined the batch from Aug 30, 2026 again. ${OWED_CARDS} now wait in Review, and a send leaves them out. Answer them there, or press Send.`, { exact: true }), 'a join that went through says the cards wait in Review').toBeVisible()
+  await expect.soft(refusal.getByRole('link', { name: 'Open Review', exact: true }), 'and links to them').toHaveAttribute('href', '#/review')
+  await expect.soft(refusal.getByText('What the server said', { exact: true }), 'the joined state shows no old refusal').toHaveCount(0)
+  await expect(again, 'no second join is offered').toHaveCount(0)
+  expect(posted.map((path) => path.replace(/^\/api/, '')), "each press posts that batch's join").toEqual([`/pipeline/runs/${RUN}/join`, `/pipeline/runs/${RUN}/join`])
+  expect(sendPosts(wire), 'the join never sends by itself').toHaveLength(1)
+  await expect(ready, 'the count beside the press leaves out the card that now waits in Review, with no reload').toContainText('3 ready to go')
+  await expect(page.getByRole('button', { name: 'Send 1 SKU to TCGplayer' }), 'and so does the press').toBeVisible()
+  await expect(page.getByText('2 cards of this batch wait in Review.', { exact: true }), 'the worklist read after the join counts them, with no reload').toBeVisible()
+})
+
+/* A join matches a card that lost its listing to an emptied claim, so the line does not say Review holds it. */
+for (const [waiting, offered] of [
+  [false, `Nothing was sent. Join the batch from Aug 30, 2026 again for ${OWED_CARDS}.`],
+  [true, `Nothing was sent. ${OWED_CARDS} wait in Review. Answer them there, or join the batch from Aug 30, 2026 again.`],
+] as const) {
+  test(`a send whose cards the join matches again${waiting ? ', already in Review,' : ''} does not say the join leaves them out`, async ({ page }) => {
+    /* Two hours after the batch: the sentences name its date, not its age. */
+    await page.clock.setFixedTime(new Date('2026-08-30T20:00:00Z'))
+    await openJoinOwed(page, ['joined'], { waiting, rematch: true })
+    const refusal = page.locator('.send-failure')
+    await expect(refusal.getByText(offered, { exact: true })).toBeVisible()
+    await refusal.getByRole('button', { name: 'Join Again', exact: true }).click()
+    await expect(refusal.getByText(`Joined the batch from Aug 30, 2026 again for ${OWED_CARDS}. Press Send. A card that has no listing yet waits in Review.`, { exact: true })).toBeVisible()
+    /* The join answer does not say which named card got a listing, so the way to Review stays. */
+    await expect(refusal.getByRole('link', { name: 'Open Review', exact: true })).toHaveAttribute('href', '#/review')
+  })
+}
+
+/* The join answers which named card got a listing, so the notice says it for each. */
+const OWED_KEYS = ['7/2', '7/5', '7/8', '7/9', '7/11']
+/* `waits` is where Open Review leads: the first card the notice says waits there, or null where none does. */
+for (const [label, next, said, waits] of [
+  ['some cards got a listing', { matched: ['7/2'] }, 'Box 7, section 1, card 2 has a listing now and goes in the next send. Box 7, section 1, card 5; and 3 more wait in Review, and a send leaves them out.', '7%2F5'],
+  ['every card got a listing', { matched: OWED_KEYS }, `${OWED_CARDS} have a listing now and go in the next send.`, null],
+  ['no card got a listing', { matched: [] }, `${OWED_CARDS} wait in Review, and a send leaves them out.`, '7%2F2'],
+  [
+    'a listed card is held for its read',
+    { matched: [], held: ['7/2'] },
+    'Box 7, section 1, card 2 has a listing, but the name read from its photo does not match it, so a send leaves it out and puts it in Review. Box 7, section 1, card 5; and 3 more wait in Review, and a send leaves them out.',
+    '7%2F5',
+  ],
+  [
+    'a listing is kept off or has no price yet',
+    { matched: [], kept_off: ['7/2'], unpriced: ['7/5'], listed: ['7/8', '7/9', '7/11'] },
+    'Box 7, section 1, card 2 has a listing, and you keep it off TCGplayer. Box 7, section 1, card 5 has a listing now and waits for a price. 3 other cards have a listing now.',
+    null,
+  ],
+  [
+    'a listing waits for a tick',
+    { matched: [], unticked: ['7/2'], listed: ['7/5', '7/8', '7/9', '7/11'] },
+    'Box 7, section 1, card 2 has a listing now, and nothing goes out for it until you tick it or type a price. Box 7, section 1, card 5; and 3 more have a listing now.',
+    null,
+  ],
+  /* The server names the first five cards only, so a group past them is a count: "other" needs a named card before it. */
+  [
+    'the first group is past the named cards',
+    { matched: [], listed: ['7/8', '7/9', '7/11'] },
+    '3 cards have a listing now. Box 7, section 1, card 2; Box 7, section 1, card 5 wait in Review, and a send leaves them out.',
+    '7%2F2',
+  ],
+] as const) {
+  test(`after Join Again, where ${label}, the notice says which card goes and which waits`, async ({ page }) => {
+    const { named } = await openJoinOwed(page, ['joined'], { keys: OWED_KEYS, rematch: true }, 0, next)
+    const refusal = page.locator('.send-failure')
+    await refusal.getByRole('button', { name: 'Join Again', exact: true }).click()
+    await expect(refusal.getByText(`Joined the batch from Aug 30, 2026 again. ${said} Press Send.`, { exact: true })).toBeVisible()
+    expect(named, 'the press names the cards it asks about').toEqual([OWED_KEYS])
+    const link = refusal.getByRole('link', { name: 'Open Review', exact: true })
+    await expect(link, 'the way to Review is drawn only where a card waits there').toHaveCount(waits === null ? 0 : 1)
+    if (waits !== null) await expect(link, 'and it opens on the first card said to wait').toHaveAttribute('href', `#/review?position=${waits}`)
+  })
+}
+
+test('a send that left cards out until a join names them on its receipt', async ({ page }) => {
+  const unjoined = ['Box 7, section 1, card 2', 'Box 7, section 1, card 5']
+  await open(page, {
+    sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sendSummary({ unjoined })] } : SENDS_NONE),
+  })
+  await sendPress(page).click()
+  /* This receipt names no batch, so the line names none. */
+  await expect(page.locator('.send-not-sent')).toContainText(`Not sent: ${unjoined.join('; ')}. Join the batch again; what then waits in Review needs your answer first.`)
+})
+
+/* The second batch holds a card whose game was corrected. Its join puts the card in Review, so no send is promised. */
+test('a send of two batches names the batch of a card it left out, promises no send and offers Join Again', async ({ page }) => {
+  const second = '2026-08-30-box12-01'
+  const unjoined = ['Box 7, section 1, card 2']
+  const batch = { run: second, places: unjoined, keys: ['7/2'], more: 0, created_at: '2026-08-30T18:00:00Z' }
+  await open(page, {
+    runs: [
+      { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
+      { run: second, box: 12, box_name: 'codes', skus: 1 },
+    ],
+    sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sendSummary({ unjoined, unjoined_batches: [batch] })] } : SENDS_NONE),
+  })
+  const posted: { path: string; cards: unknown }[] = []
+  await page.route(/\/pipeline\/runs\/[^/]+\/join$/, async (route) => {
+    posted.push({ path: new URL(route.request().url()).pathname.replace(/^\/api/, ''), cards: (route.request().postDataJSON() as { cards?: unknown }).cards })
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, console: 'Joined.\n', matched: [] }) })
+  })
+  await sendPress(page).click()
+  const line = page.locator('.send-not-sent')
+  await expect(
+    line.getByText(`Not sent: ${unjoined[0]} of the batch from Aug 30, 2026. Join the batch again; what then waits in Review needs your answer first.`, { exact: true }),
+    'the line names the batch and promises no send',
+  ).toBeVisible()
+  await line.getByRole('button', { name: 'Join Again', exact: true }).click()
+  await expect(
+    line.getByText(`Joined the batch from Aug 30, 2026 again. ${unjoined[0]} waits in Review, and a send leaves it out. Press Send.`, { exact: true }),
+    'the press says what became of the card',
+  ).toBeVisible()
+  expect(posted, "the press joins that card's own batch and names the card").toEqual([{ path: `/pipeline/runs/${second}/join`, cards: ['7/2'] }])
+})
+
+/* The page's zone is America/Chicago (playwright.config.ts). */
+test('two batches of one date are told apart by their time, and a lone date has none', async ({ page }) => {
+  const batch = (run: string, card: number, created_at: string) => ({ run, places: [`Box 7, section 1, card ${card}`], keys: [`7/${card}`], more: 0, created_at })
+  const batches = [
+    batch(RUN, 2, '2026-08-30T18:00:00Z'),
+    batch('2026-08-30-box12-01', 5, '2026-08-30T21:30:00Z'),
+    batch('2026-08-29-box7-01', 8, '2026-08-29T18:00:00Z'),
+  ]
+  const unjoined = batches.flatMap((one) => one.places)
+  await open(page, {
+    sends: (seen) => (sendPosts(seen).length > 0 ? { ...SENDS_NONE, sends: [sendSummary({ unjoined, unjoined_batches: batches })] } : SENDS_NONE),
+  })
+  await sendPress(page).click()
+  for (const [card, when] of [
+    [2, 'Aug 30, 2026 at 1:00 PM'],
+    [5, 'Aug 30, 2026 at 4:30 PM'],
+    [8, 'Aug 29, 2026'],
+  ] as const) {
+    await expect.soft(
+      page.locator('.send-not-sent').getByText(`Not sent: Box 7, section 1, card ${card} of the batch from ${when}. Join the batch again; what then waits in Review needs your answer first.`, { exact: true }),
+      `the notice for card ${card} names its batch`,
+    ).toBeVisible()
+  }
+})
+
+/* The notice counts the batch's cards in Review and says nothing of what a send does with them. */
+test('a send whose cards already wait in Review says so, and still offers the join', async ({ page }) => {
+  await openJoinOwed(page, [], { waiting: true }, 1)
+  await expect(page.getByText('1 card of this batch waits in Review.', { exact: true }), 'one waiting card of the batch').toBeVisible()
+  const refusal = page.locator('.send-failure')
+  await expect(refusal.getByText(`Nothing was sent. ${OWED_CARDS} wait in Review. Answer them there, or join the batch from Aug 30, 2026 again so a send leaves them out.`, { exact: true })).toBeVisible()
+  await expect(refusal.getByRole('button', { name: 'Join Again', exact: true })).toBeVisible()
+})
+
+test('a join the server turns down offers the batch itself', async ({ page }) => {
+  await openJoinOwed(page, ['refused'])
+  const refusal = page.locator('.send-failure')
+  const again = refusal.getByRole('button', { name: 'Join Again', exact: true })
+  await expect(again, 'the send refusal offers the join').toBeVisible()
+  await again.click()
+  await expect(refusal.getByText(`Nothing was sent, and Banchi could not join the batch from Aug 30, 2026 for ${OWED_CARDS}.`, { exact: true })).toBeVisible()
+  await refusal.getByText('What the server said', { exact: true }).click()
+  await expect(refusal.getByText('No export is saved for Pokemon.', { exact: true }), 'what the server said holds the cause, above the closing line').toBeVisible()
+  await expect(refusal.getByText('join_first'), 'and not the send refusal that came before it').toHaveCount(0)
+  await expect(refusal.getByRole('link', { name: 'Open the Batch', exact: true })).toHaveAttribute('href', `#/runs?run=${RUN}`)
 })
 
 test('a Send the server fails with a 5xx re-reads the prices worklist', async ({ page }) => {
@@ -2178,6 +2426,42 @@ test('r7: undo takes a typed price off the button', async ({ page }) => {
   await dunsparce.focus()
   await page.keyboard.press('u')
   await expect(page.getByRole('button', { name: 'Send 1 SKU to TCGplayer' })).toBeVisible()
+})
+
+/* A REFUSED SEND LEAVES A TYPED PRICE ITS UNDO: the count of cards in Review is read again, and not the whole list. */
+test('after a refused send, undo still takes the typed price back', async ({ page }) => {
+  const priced = (price: string) => ({ rule: 'match', basis: 'market', sub_threshold: null, overrides: { '8608459': price } })
+  let refused = false
+  const wire = await open(page, {
+    skus: [sku({ sku: '8608859', name: 'Articuno' }),
+      sku({
+        sku: '8608459',
+        name: 'Dunsparce',
+        at_cap: true,
+        add_to_quantity: 0,
+        live_before: 2,
+        nothing_to_add: 'Every copy in this run is already listed or has left the box.',
+        listing: { pushed: 2, staged: 0, live: 2 },
+        live_now: { export: 'live-tcgplayer-20260924-120000.csv', copies: 2, price: '9.99' },
+      }),
+    ],
+    decisions: (seen) => priced(seen.some((call) => call.method === 'PUT') ? '13.00' : '12.50'),
+    send: () => {
+      refused = true
+      return { status: 409, code: 'send_busy' }
+    },
+    queued: () => (refused ? 1 : 0),
+  })
+  const dunsparce = page.getByLabel('Price for Dunsparce')
+  await dunsparce.fill('13.00')
+  await dunsparce.press('Tab')
+  await page.getByRole('button', { name: 'Send 1 SKU and 1 price change' }).click()
+  await expect.poll(() => sendPosts(wire).length).toBe(1)
+  await expect(page.locator('.send-failure'), 'control: the send was refused').toBeVisible()
+  await expect(page.getByText('1 card of this batch waits in Review.', { exact: true }), 'control: the count was read again').toBeVisible()
+  await dunsparce.focus()
+  await page.keyboard.press('u')
+  await expect(dunsparce, 'the refusal took the Undo of the typed price away').toHaveValue('12.50')
 })
 
 /* ROUND 8, R7-2: THE OWNER'S RULING NAMES THE COPIES THAT MOVE AND THEIR PRICE. When a press moves
@@ -5959,12 +6243,14 @@ test('a refresh that ends after another writer moved the file takes the digest i
      the digest that read answered, and the server takes the write. The server is modeled: a write names the digest it
      read, and a write that names an old one is refused with `corpus_moved`. The refresh state answers `running` from the
      press until the test ends the run. */
-  const wire = await open(page)
+  let waiting = 2
+  const wire = await open(page, { queued: () => waiting })
   let serverRevision = 'rev-1'
   let overwrites = 0
   let refusals = 0
   let running = false
   let kept = 49
+  await expect(page.getByText('2 cards of this batch wait in Review.', { exact: true }), 'two cards of the batch wait at load').toBeVisible()
   await page.route(/\/pipeline\/prices\/refresh$/, async (route) => {
     const post = route.request().method() === 'POST'
     if (!post && route.request().method() !== 'GET') return route.fallback()
@@ -6024,8 +6310,10 @@ test('a refresh that ends after another writer moved the file takes the digest i
   /* ANOTHER WRITER MOVES THE FILE WHILE THE RUN GOES ON, and the run then ends. */
   serverRevision = 'rev-2'
   kept = 48
+  waiting = 1
   running = false
   await expect(page.locator('.pricing-restore-clear'), 'the end of the run read the moved file').toContainText('Restore 48 cleared,')
+  await expect(page.getByText('1 card of this batch waits in Review.', { exact: true }), 'the end of Refresh Now reads the count again, with no reload').toBeVisible()
 
   await field(page).fill('19.99')
   await field(page).press('Enter')
@@ -7943,7 +8231,7 @@ type OpenOptions = NonNullable<Parameters<typeof open>[1]>
  *  one list is opened here with one read of the rows `read` names (one listing by default). The read is taken a minute ago, so the
  *  chips carry their counts. `open` is the options of `open` above, for a case that needs a worklist of its own. The read lands
  *  beside the worklist because the hash changes after the first load, which is how a visit comes back to the screen. */
-async function openLiveWithRead(page: Page, options: { open?: OpenOptions; read?: Record<string, unknown>[] } = {}): Promise<Wire[]> {
+async function openLiveWithRead(page: Page, options: { open?: OpenOptions; read?: Record<string, unknown>[]; stamped?: boolean } = {}): Promise<Wire[]> {
   const wire = await open(page, options.open)
   const read = options.read ?? [readRow()]
   const offered = read.filter((one) => one['standing'] === 'offered').length
@@ -7970,12 +8258,48 @@ async function openLiveWithRead(page: Page, options: { open?: OpenOptions; read?
     ),
   )
   await page.route(/\/pipeline\/trends-saved$/, (route) => route.fulfill(json({ skus: {}, note: null })))
-  await page.goto('/#/pricing')
+  /* `stamped` opens the read itself, by its stamp: the live listings alone, with no price proposed in a field. */
+  await page.goto(options.stamped === true ? '/#/pricing?markdown=20260924-093000' : '/#/pricing')
   /* ONE LIST, NO TAB BAR: the read's rows are rows of the list the screen opened on. */
   await expect(page.locator('.pricing-tabs')).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Which live listings to show' })).toBeVisible()
   return wire
 }
+
+/* A PRESET NAMES THE ROWS IT HAD NO PRICE FOR, in words that agree with the count. */
+for (const at of [
+  { without: 1, says: '1 has no price in that column.' },
+  { without: 2, says: '2 have no price in that column.' },
+]) test(`a preset on a read opened by its stamp counts the listings with no price, ${at.without} missing`, async ({ page }) => {
+  const bare = { market_match: '22.03', market_undercut_5: null, low_undercut_1: '19.79' }
+  const read = [
+    readRow(),
+    ...Array.from({ length: at.without }, (_, n) => readRow({ sku: `900000${n}`, name: `Bare ${n}`, presets: bare })),
+  ]
+  await openLiveWithRead(page, { read, stamped: true })
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  await page.getByRole('dialog', { name: 'What to mark down' }).getByRole('button', { name: 'Market −5%', exact: true }).click()
+  const toast = page.locator('.bn-toast:not([data-leaving])', { hasText: '1 row priced, Market −5%' })
+  await expect(toast.getByText(at.says, { exact: true })).toBeVisible()
+})
+
+/* THE SAME PRESS ON THE ONE LIST CHANGES THE RULE, and the rule sheet counts the cards that the rule has no price for. */
+for (const at of [
+  { without: 1, of: 3, says: '1 card has no price under this rule and is not in the next send.' },
+  { without: 2, of: 3, says: '2 cards have no price under this rule and are not in the next send.' },
+  { without: 1, of: 1, says: '1 card has no price under this rule and is not in the next send.' },
+]) test(`a rule change counts the cards it has no price for, ${at.without} missing of ${at.of}`, async ({ page }) => {
+  const bare = { market_match: '0.41', market_undercut_5: null, low_undercut_1: '0.40' }
+  await open(page, {
+    skus: Array.from({ length: at.of }, (_, n) =>
+      sku({ sku: `800000${n}`, name: `Card ${n}`, ...(n < at.without ? { presets: bare } : {}) }),
+    ),
+  })
+  await page.getByRole('button', { name: 'Change', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Pricing rule' })
+  await sheet.getByRole('button', { name: 'Market −5%', exact: true }).click()
+  await expect(sheet.locator('.pricing-sheet-bad')).toHaveText(at.says)
+})
 
 /** The Market −5% example line in the rule panel, read from the one list's rule line, then the panel closed. */
 async function ruleExample(page: Page): Promise<string> {
@@ -12460,18 +12784,24 @@ test('refusal copy control: Unhold', async ({ page }) => {
   await expect(toast, 'the server said no').toContainText('The server said no.')
 })
 
-test('5xx copy: Undo of Unhold names its row', async ({ page }) => {
-  await open(page, { skus: [UNHOLD_ROW], held: { hold: { status: 503, code: 'store_unavailable' } } })
-  await page.getByRole('button', { name: 'Unhold', exact: true }).click()
-  const receipt = page.locator('.bn-toast', { hasText: 'Unheld 2 copies of Articuno' })
-  await expect(receipt.getByRole('button', { name: 'Undo' }), 'precondition: the Unhold answered and offers Undo').toBeVisible()
-  await receipt.getByRole('button', { name: 'Undo' }).click()
-  const toast = page.locator('.bn-toast', { hasText: 'The store did not confirm the Undo for Articuno' })
-  await expect(toast, 'the toast names the Undo the store did not confirm').toBeVisible()
-  await expect(toast, 'the body says what the row shows and where the copies go, true whether or not the write committed').toContainText(
-    'If Articuno shows 2 removed by you, the copies stay off TCGplayer. If not, they go out with the next send.',
-  )
-})
+for (const [copies, unheld, goes, stays] of [
+  [2, 'Unheld 2 copies of Articuno', 'They go out with the next send.', 'the copies stay off TCGplayer. If not, they go out with the next send.'],
+  [1, 'Unheld 1 copy of Articuno', 'It goes out with the next send.', 'the copy stays off TCGplayer. If not, it goes out with the next send.'],
+] as const) {
+  test(`5xx copy: Undo of Unhold names its row${copies === 1 ? ', and speaks of one copy as one' : ''}`, async ({ page }) => {
+    await open(page, { skus: [UNHOLD_ROW], held: { hold: { status: 503, code: 'store_unavailable' }, copies } })
+    await page.getByRole('button', { name: 'Unhold', exact: true }).click()
+    const receipt = page.locator('.bn-toast', { hasText: unheld })
+    await expect.soft(receipt, 'the receipt says what the next send does').toContainText(goes)
+    await expect(receipt.getByRole('button', { name: 'Undo' }), 'precondition: the Unhold answered and offers Undo').toBeVisible()
+    await receipt.getByRole('button', { name: 'Undo' }).click()
+    const toast = page.locator('.bn-toast', { hasText: 'The store did not confirm the Undo for Articuno' })
+    await expect(toast, 'the toast names the Undo the store did not confirm').toBeVisible()
+    await expect(toast, 'the body says what the row shows and where the copies go, true whether or not the write committed').toContainText(
+      `If Articuno shows ${copies} removed by you, ${stays}`,
+    )
+  })
+}
 
 test('refusal copy control: Undo of Unhold', async ({ page }) => {
   await open(page, { skus: [UNHOLD_ROW], held: { hold: { status: 409, code: 'held_after_send' } } })
@@ -14421,58 +14751,63 @@ test('a price save that fails on a row far down the list is said on screen', asy
   await expect(said.first(), 'the failed save is said where he can see it').toBeInViewport()
 })
 
-test('a batch list that could not be read stays said after a price saves', async ({ page }) => {
-  let fail = () => {}
-  const held = new Promise<void>((resolve) => (fail = resolve))
-  await open(page, { runsFailure: held })
-  await expect(field(page), 'precondition: the row is drawn before the batch read fails').toBeVisible()
-  fail()
+/* The warning that cards wait in Review counts off the worklist. A worklist whose store was not read carries no count,
+   and that is said rather than drawn as none waiting. */
+const UNREAD_REVIEW = 'Banchi could not read which cards wait in Review.'
+
+test('a Review count that could not be read stays said after a price saves', async ({ page }) => {
+  await open(page, { queued: () => undefined })
+  await expect(field(page), 'precondition: the row is drawn').toBeVisible()
   const slot = page.locator('.bn-status-slot')
-  await expect(slot, 'precondition: the failed read is said').toHaveText(/\S/)
-  const said = (await slot.innerText()).trim().split('\n')[0] as string
+  await expect(slot, 'a count the worklist does not carry is said').toContainText(UNREAD_REVIEW)
   const saved = page.waitForResponse((res) => res.request().method() === 'PUT')
   await field(page).fill('19.99')
   await field(page).press('Tab')
   await (await saved).finished()
   await twoFrames(page)
-  await expect(slot, 'the save did not read the batches again, so the failure still stands').toContainText(said)
+  await expect(slot, 'the save did not read the count again, so the line still stands').toContainText(UNREAD_REVIEW)
 })
 
-/* The warning that cards wait in Review comes off the batch list. A list that fails before the worklist lands must not
-   be wiped by that later good read. */
-const QUEUED_RUNS = [{ run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1, queued: 3 }]
-
-test('a batch list that failed ahead of the worklist is still said, and Try Again draws the Review warning', async ({ page }) => {
-  let down = true
-  const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
-  await open(page, { runs: QUEUED_RUNS, runsDown: () => down, pricingHold: listFailed })
-  await expect(field(page), 'precondition: the worklist landed after the batch list failed').toBeVisible()
-  const retry = page.locator('main.pricing').getByRole('button', { name: /try again/i })
-  await expect(retry, 'the failed batch list is wiped by the worklist, and the Review warning is lost in silence').toBeVisible()
-  down = false
-  await retry.click()
-  await expect(page.locator('main.pricing'), 'Try Again did not draw the Review warning').toContainText('3 cards wait in Review')
+test('a Review count that could not be read is said, and Try Again draws the Review warning', async ({ page }) => {
+  let waiting: number | undefined
+  await open(page, { queued: () => waiting })
+  await expect(field(page), 'precondition: the worklist landed with no count').toBeVisible()
+  const main = page.locator('main.pricing')
+  await expect(main, 'a count the worklist does not carry is said').toContainText(UNREAD_REVIEW)
+  waiting = 3
+  await main.getByRole('button', { name: /try again/i }).click()
+  await expect(main, 'Try Again did not draw the Review warning').toContainText('3 cards of this batch wait in Review.')
+  await expect(main, 'the line goes once the count is read').not.toContainText(UNREAD_REVIEW)
 })
 
-/* The Review warning is drawn with one batch loaded, so with two the failed batch list has nothing to stand for. */
-test('a batch list that failed with two batches loaded says nothing about Review, and the list stands', async ({ page }) => {
-  const two = [...QUEUED_RUNS, { run: '2026-08-30-box8-01', box: 8, box_name: 'Riftbound rares', skus: 1, queued: 0 }]
-  const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
+/* The Review warning is drawn with one batch loaded, so with two an unread count has nothing to stand for. */
+test('a Review count that could not be read with two batches loaded says nothing, and the list stands', async ({ page }) => {
+  const two = [
+    { run: RUN, box: 7, box_name: 'Riftbound epics', skus: 1 },
+    { run: '2026-08-30-box8-01', box: 8, box_name: 'Riftbound rares', skus: 1 },
+  ]
   const worklist = page.waitForResponse((res) => /\/pipeline\/pricing/.test(res.url()))
-  await open(page, { runs: two, noRun: true, runsDown: () => true, pricingHold: listFailed })
-  expect((await (await worklist).json()).runs, 'precondition: two batches are loaded').toHaveLength(2)
-  await expect(field(page), 'the list stands, drawn after the batch list failed').toBeVisible()
+  await open(page, { runs: two, noRun: true, queued: () => undefined })
+  const loaded = ((await (await worklist).json()) as { runs: object[] }).runs
+  expect(loaded, 'precondition: two batches are loaded').toHaveLength(2)
+  expect(loaded.filter((row) => 'in_review' in row), 'precondition: neither batch carries a count').toEqual([])
+  await expect(field(page), 'the list stands').toBeVisible()
   await twoFrames(page)
   const main = page.locator('main.pricing')
-  await expect(main, 'the Review warning is not drawn with two batches, so its failed read is not said').not.toContainText('could not read which cards wait in Review')
+  await expect(main, 'the Review warning is not drawn with two batches, so its unread count is not said').not.toContainText(UNREAD_REVIEW)
   await expect(main.getByRole('button', { name: /try again/i }), 'no Try Again for a warning that is not drawn').toHaveCount(0)
   await expect(page.locator('.bn-status-slot'), 'no empty band stands above the list').toHaveCount(0)
 })
 
-test('a batch list that answers draws the Review warning with no retry',async ({ page }) => {
-  await open(page, { runs: QUEUED_RUNS })
-  await expect(page.locator('main.pricing')).toContainText('3 cards wait in Review')
-  await expect(page.locator('main.pricing').getByRole('button', { name: /try again/i })).toHaveCount(0)
+test('a batch list that could not be read takes nothing from the Review warning', async ({ page }) => {
+  const listFailed = page.waitForResponse((res) => res.url().endsWith('/pipeline/runs') && res.status() === 503)
+  await open(page, { queued: () => 3, runsDown: () => true })
+  await listFailed
+  await expect(field(page), 'precondition: the row is drawn').toBeVisible()
+  await twoFrames(page)
+  const main = page.locator('main.pricing')
+  await expect(main, 'the warning counts off the worklist').toContainText('3 cards of this batch wait in Review.')
+  await expect(main.getByRole('button', { name: /try again/i }), 'nothing on the screen waits for the batch list').toHaveCount(0)
 })
 
 /* The server refuses a hold whose alert price is not a number only when a send reads it, and then every send of that card is refused. */

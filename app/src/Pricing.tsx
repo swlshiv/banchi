@@ -1111,7 +1111,7 @@ function markdownCap(asked: Record<string, unknown> | undefined): number | null 
 /* ============================================================================== the screen */
 
 export function Pricing() {
-  /* The batch list keeps its own failure: the worklist's later good read must not wipe it, since the Review warning comes off this list. */
+  /* The batch list names the batch where the run's own page has not answered. */
   const runsRead = useRead(getRuns)
   const runs = useMemo<readonly RunSummary[]>(() => runsRead.data ?? [], [runsRead.data])
   /** Which runs the worklist is over; EMPTY means "whatever still has work in it" (D86, D156). */
@@ -1510,9 +1510,9 @@ export function Pricing() {
 
   /** A WRITE'S RE-READ OF THE WORKLIST (`afterWrite`, D73): only what a write can have moved under the rows, each live listing's kept
    *  tick, each row's held copies (an Unhold or its Undo that failed may still have committed), each row's presets and `rule_price` and
-   *  each live listing's suggestion (a floor or a rule saved here moves them), laid on the rows held. It adds and
-   *  drops no row (D313): each stays in the group and the order the load gave it (`Arrival`), and none gains or loses its reason
-   *  line. So a listing the load filed at the rule stays as it was until the next load, and one whose
+   *  each live listing's suggestion (a floor or a rule saved here moves them), laid on the rows held, and how many cards wait in
+   *  Review. It adds and drops no row (D313): each stays in the group and the order the load gave it (`Arrival`), and none gains or
+   *  loses its reason line. So a listing the load filed at the rule stays as it was until the next load, and one whose
    *  suggestion is gone keeps its line with a sentence that says so. It leaves the answers, the undo stack and a
    *  failed save to `load`, which a Reload or a send runs whole. */
   const rereadTicks = useCallback(async (kind: WriteKind) => {
@@ -1555,6 +1555,11 @@ export function Pricing() {
     /* A SEND PUTS A CARD HELD FOR A DISPUTED READ IN REVIEW, even one that is refused: the row's next step changes. */
     const freshBy = new Map(fresh.skus.map((one) => [one.sku, one]))
     const queuedNow = (one: MergedSku) => one.held_to_queue === true && freshBy.get(one.sku)?.held_to_queue === false
+    /* HOW MANY CARDS WAIT IN REVIEW, by batch and over every batch: the send above moves both, and so may another tab before a send
+       that is refused. */
+    const waits = new Map(fresh.runs.map((one) => [one.run, one.in_review]))
+    const waitsInAll = fresh.unreachable?.in_review
+    const recounts = kind === 'other' && walk === loadWalk.current
     /* THE HELD WORKLIST STANDS WHEN NOTHING DIFFERS. A patched one re-takes neither the arrival nor the stored holds, which key
        on the load (`loadKey`), so no row moves (D313). */
     setWork((held) => {
@@ -1562,7 +1567,9 @@ export function Pricing() {
       const live = held.live?.map(laid)
       const listings = live !== undefined && live.some((one, at) => one !== held.live?.[at])
       const copies = held.skus.some((one) => heldMoved(one) || queuedNow(one))
-      if (!listings && !copies) return held
+      const byBatch = recounts && held.runs.some((one) => waits.has(one.run) && waits.get(one.run) !== one.in_review)
+      const inAll = recounts && held.unreachable !== undefined && waitsInAll !== undefined && waitsInAll !== held.unreachable.in_review
+      if (!listings && !copies && !byBatch && !inAll) return held
       const relaid = (one: MergedSku): MergedSku => {
         const counted = heldMoved(one) && one.listing !== null ? { ...one, listing: { ...one.listing, held_copies: heldNow.get(one.sku) } } : one
         const next = freshBy.get(one.sku)
@@ -1572,6 +1579,8 @@ export function Pricing() {
         ...held,
         ...(listings ? { live } : {}),
         ...(copies ? { skus: held.skus.map(relaid) } : {}),
+        ...(byBatch ? { runs: held.runs.map((one) => (waits.has(one.run) ? { ...one, in_review: waits.get(one.run) } : one)) } : {}),
+        ...(inAll && held.unreachable !== undefined ? { unreachable: { ...held.unreachable, in_review: waitsInAll } } : {}),
       }
     })
   }, [readView, picked])
@@ -1771,9 +1780,10 @@ export function Pricing() {
   /* A typed number of copies lives on this screen alone until the send spends it. */
   useHoldUnsavedWork(Object.keys(sendQty).length > 0)
 
-  const queued = runs.find((row) => row.run === run)?.counts?.queued_main ?? 0
-  /* The failed batch list stands for the Review warning alone, which is drawn only with one batch loaded. */
-  const queuedUnread = run === null ? null : runsRead.failure
+  const queued = run === null ? 0 : (work?.runs[0]?.in_review ?? 0)
+  /* The worklist gives that count, so a worklist with no answer is the screen's own failure. One that answers with the
+     store unread carries no count, and that is said rather than drawn as none waiting. */
+  const queuedUnread = run !== null && work !== null && work.runs[0]?.in_review === undefined
 
   /** One write's receipt: an undo entry and the toast whose Undo reverses THIS entry (finding #2). */
   const recordUndo = useCallback((entry: UndoEntry, title: string, body: string) => {
@@ -3101,7 +3111,7 @@ export function Pricing() {
       writeBulk(
         moving.map((row) => ({ row, price: row.presets[key] as string })),
         `${moving.length} ${moving.length === 1 ? 'row' : 'rows'} priced, ${chosen.label}`,
-        missing.length === 0 ? 'Every row you had not answered.' : `${missing.length} have no price in that column.`,
+        missing.length === 0 ? 'Every row you had not answered.' : `${missing.length} ${missing.length === 1 ? 'has' : 'have'} no price in that column.`,
       )
       setNote(null)
     },
@@ -3450,7 +3460,7 @@ export function Pricing() {
         toast({
           kind: 'receipt',
           title: `Unheld ${done.unheld} ${done.unheld === 1 ? 'copy' : 'copies'} of ${sku.name}`,
-          body: 'They go out with the next send.',
+          body: done.unheld === 1 ? 'It goes out with the next send.' : 'They go out with the next send.',
           ttlMs: 8000,
           action: {
             label: 'Undo',
@@ -3467,7 +3477,7 @@ export function Pricing() {
                           kind: 'refusal',
                           tone: failureTone(describeFailure(err)),
                           title: `The store did not confirm the Undo for ${sku.name}`,
-                          body: `If ${sku.name} shows ${done.unheld} removed by you, the copies stay off TCGplayer. If not, they go out with the next send.`,
+                          body: `If ${sku.name} shows ${done.unheld} removed by you, the ${done.unheld === 1 ? 'copy stays' : 'copies stay'} off TCGplayer. If not, ${done.unheld === 1 ? 'it goes' : 'they go'} out with the next send.`,
                         }
                       : { ...refusalToast(err, `Could not hold ${sku.name} again`) },
                   ),
@@ -4495,7 +4505,7 @@ export function Pricing() {
         <Notice tone="warn" compact title={`${(work?.skipped ?? []).length} ${(work?.skipped ?? []).length === 1 ? 'batch' : 'batches'} could not be read, and ${(work?.skipped ?? []).length === 1 ? 'is' : 'are'} left out of this list.`} />
       )}
       {queued === 0 ? null : (
-        <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card waits' : 'cards wait'} in Review, and a send now leaves them out.`} />
+        <Notice tone="warn" compact title={`${queued} ${queued === 1 ? 'card of this batch waits' : 'cards of this batch wait'} in Review.`} />
       )}
       {liveFailure === null ? null : liveExpired !== null ? (
         <SignInNotice
@@ -4523,16 +4533,8 @@ export function Pricing() {
           {LIVE_READ_CODES.has(liveFailure.code) ? liveFailure.message : undefined}
         </Retry>
       )}
-      {queuedUnread === null ? null : (
-        <Retry
-          compact
-          title="Banchi could not read which cards wait in Review."
-          code={queuedUnread.code}
-          detail={queuedUnread.message}
-          busy={runsRead.busy}
-          retryLabel="Try Again"
-          onRetry={runsRead.retry}
-        />
+      {!queuedUnread ? null : (
+        <Retry compact title="Banchi could not read which cards wait in Review." busy={loading} retryLabel="Try Again" onRetry={pressReload} />
       )}
     </>
   )
@@ -4542,7 +4544,7 @@ export function Pricing() {
      preset's note is said in the sheet that was pressed. So an empty slot would only be a band of
      nothing above the list. */
   const hasStatus =
-    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveFailure !== null || queuedUnread !== null
+    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveFailure !== null || queuedUnread
 
   /* ------------------------------------------------------------------------ the empty states */
 

@@ -772,8 +772,20 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
           updated_at: at,
           created_at: at,
           joined: true,
-          counts: { cards_in: 12, skus: 9, queued_main: 0, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
+          phase: 'emit',
+          counts: { cards_in: 12, skus: 9, queued_main: 3, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
           scope: { box: 9, whole_box: true, cards: null },
+        }),
+        /* A run that keeps its answers: 15 saved, one with no answer, and the last match took 12. */
+        runRow({
+          run: '2026-09-18-box9-02',
+          updated_at: at,
+          created_at: at,
+          joined: true,
+          phase: 'emit',
+          counts: { cards_in: 12, skus: 9, queued_main: 3, queued_parked: 0, no_market_data: 0, sub_threshold: 0 },
+          answered: 15,
+          no_answer: ['9/14'],
         }),
         /* A run over no single box, whose cards stand in two boxes now. */
         /* `box_names` is INTERFACE ASSUMED (see `routeFixtures.ts:NAMED_RUNS`). */
@@ -789,12 +801,17 @@ test('ux-wave1: each Home run row shows a date, a time and a quantity', async ({
   ).toHaveText('WB1 R2 and 1 More Box')
   const row = page.locator('a.home-run').first()
   await expect(row, 'Home draws the run row').toBeVisible()
+  await expect(row.locator('.bn-pill'), 'the pill says what the last match did, as a closed row of Past Runs does').toHaveText('3 sent to Review')
   const text = await row.innerText()
   /* The browser runs in America/Chicago (playwright.config.ts), so 14:05 UTC on Sep 18 reads 9:05 AM on Sep 18.
      The expected words are literal: a formatter in this process would follow the machine's zone, not the page's. */
   expect(text, 'the row names the date').toContain('Sep 18, 2026')
   expect(text, 'the row names the clock time').toContain('9:05 AM')
   expect(text, 'the row names the quantity the run holds (counts.cards_in)').toMatch(/\b12\s+Cards\b/)
+  await expect(
+    page.locator('a.home-run[title="2026-09-18-box9-02"]'),
+    'a run that keeps its answers says the cards it read, as its own page does',
+  ).toContainText(/\b14\s+Cards\b/)
 })
 
 /* Home names each kind of run as Past Runs does (`run-panel.spec.ts`, over the same rows). */
