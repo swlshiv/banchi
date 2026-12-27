@@ -184,8 +184,8 @@ def check_match_audit_edges(checks: Checks) -> None:
     checks.note("")
     checks.note("MATCH AUDIT EDGES: already in review, candidate, lock, reasons, retired and moved")
     with isolated_home():
-        keys = [fa._shoot(fa.ARTICUNO) for _ in range(9)]
-        inrev, fresh, retired, moved, nohint, weak, shut_parked, shut_review, shut_agrees = keys
+        keys = [fa._shoot(fa.ARTICUNO) for _ in range(10)]
+        inrev, fresh, retired, moved, nohint, weak, shut_parked, shut_review, shut_agrees, answered = keys
         fa._seed_export()
         fa._sweep(fa._results(keys, {k: fa.ARTICUNO for k in keys}))
         with Store().write() as snap:
@@ -204,8 +204,15 @@ def check_match_audit_edges(checks: Checks) -> None:
                     read={"name": "Seeded", "number": "1"}, confidence="low", reason="name_disputed", market=None,
                     candidates=[], cleared_by_human=True, stood_down="not_listing",
                 ))
+            done = snap.inventory.cards[answered]  # closed as an answer closes it: no stand-down mark
+            snap.review.upsert(QueueEntry(
+                position=answered, box=done.box, index=done.index, label="seeded", photo="p.jpg",
+                read={"name": "Seeded", "number": "1"}, confidence="low", reason="name_disputed", market=None,
+                candidates=[], cleared_by_human=True,
+            ))
         pick = _reader({inrev: DEATH, fresh: DEATH, retired: DEATH, moved: DEATH, shut_parked: DEATH,
-                        shut_review: DEATH, shut_agrees: fa.ARTICUNO},
+                        shut_review: DEATH, shut_agrees: fa.ARTICUNO,
+                        answered: DEATH},
                        {nohint: match.UNREAD_NO_HINT, weak: match.UNREAD_MARGIN})
         seeded = repr(Store().read().review.entries[inrev])
 
@@ -230,6 +237,11 @@ def check_match_audit_edges(checks: Checks) -> None:
                   "1b. the last line counts the two disagreeing cards closed in the parked and the review list", last)
         checks.ok(shut_parked not in entries and Store().read().parked.entries[shut_parked].cleared_by_human,
                   "1b. and a card closed in the parked list is not queued again")
+        # 1c. an answered card is closed too, and it is not "closed on Review": no one stood it down
+        said = _line(lines, answered)
+        checks.ok(said.endswith("; already answered"), "1c. an answered card's line says it was already answered", said)
+        checks.ok("1 already answered" in last and "2 closed on Review" in last,
+                  "1c. the last line counts the answered card apart from the two closed on Review", last)
         # 2. candidate
         got = str(entries[fresh].candidates) if fresh in entries else ""
         checks.ok("Death from Below" in got and "186" in got, "2. a newly queued disagreement carries the free reader's pick as a candidate")
