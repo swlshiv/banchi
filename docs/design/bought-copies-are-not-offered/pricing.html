@@ -3793,9 +3793,12 @@ function list(groups) {
   </div></div>`;
 }
 
+const THEMES = ['light', 'dark', 'abyssal-bloom', 'carnival-midway'];
 function state() {
   const q = new URLSearchParams(location.hash.slice(1));
-  return { s: STATES[q.get('s')] ? q.get('s') : 'some', t: q.get('t'), o: q.get('o') === '1', tags: q.get('tags') !== 'off' };
+  /* Only a value from this page's own lists is used, never the text of the address. */
+  const own = (list, key) => list.find((one) => one === q.get(key));
+  return { s: own(Object.keys(STATES), 's') ?? 'some', t: own(THEMES, 't'), o: q.get('o') === '1', tags: q.get('tags') !== 'off' };
 }
 
 function theme(t) {
@@ -3867,9 +3870,9 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
 function write(next) {
-  const q = new URLSearchParams(location.hash.slice(1));
-  Object.entries(next).forEach(([k, v]) => q.set(k, v));
-  location.hash = q.toString();
+  const h = state();
+  const now = { s: h.s, ...(h.t ? { t: h.t } : {}), ...(h.o ? { o: '1' } : {}), ...(h.tags ? {} : { tags: 'off' }) };
+  location.hash = new URLSearchParams({ ...now, ...next }).toString();
 }
 document.getElementById('mk-s').addEventListener('change', (e) => write({ s: e.target.value }));
 document.getElementById('mk-t').addEventListener('change', (e) => write({ t: e.target.value }));
