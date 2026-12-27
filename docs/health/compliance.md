@@ -49,7 +49,7 @@ Rewritten in place on each run by compliance-check.
 | Test-pick: no-rule | gap | in shape | 5 paths, 3 of them scripts that hold their self-test in the same file | docs/notes/ci-test-pick-gaps.md |
 | Test-pick: shared | partial | in shape | 14 paths pick more than half of 72 suites, wide by nature | docs/notes/ci-test-pick-gaps.md |
 | facts | in shape | in shape | 0 claim(s) checked in 0 record(s) | none cited |
-| hand | in shape | in shape | child ff82ba6c9a7a61e714e83337ba46cf20f4b72ad0, parent 945ea418e5fb9002c0a0b994dfff1ff76874e30f | none cited |
+| hand | in shape | in shape | child e799777074d857cadcfd9883535ec189a7d36e3a, parent 945ea418e5fb9002c0a0b994dfff1ff76874e30f | none cited |
 | hand: ci-rollup-job | pass | in shape | "all-jobs-passed:" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-rollup-needs | pass | in shape | "needs: [scope, ci-check, ci-static, revert-guard, records, checks" | ran git grep -nF "<the quote>" -- .github/workflows/checks.yml |
 | hand: ci-required-checks | pass | in shape | "all-jobs-passed" | ran gh api repos/swlshiv/banchi/rules/branches/main |
@@ -72,7 +72,7 @@ Rewritten in place on each run by compliance-check.
 | hand: ci-queue-narrowing | pass | in shape | n/a: no scope output narrows a queue run, design-check reads merge_group first | none cited |
 | hand: readme-serves-person | pass | in shape | "It is for one seller" | ran git grep -nF "<the quote>" -- README.md |
 | hand: local-rule-checks | gap | in shape | three working rules name no check and no reason: the `Done:` and `Next:` lines, where a design lands, and the fixture facts kept at a compaction | CLAUDE.md |
-| hand: tests-first | gap | in shape | of the newest fixes, d91393bc2, eea8d566f and fc20a81a0 have no Red-run, and each test comes after its fix | commit 6e314c355, e8dd45eae, 1e34bd6a5 |
+| hand: tests-first | gap | in shape | of the newest fixes, d91393bc2, eea8d566f and fc20a81a0 came before their test, so the fix commit names no Red-run | commit 6e314c355, e8dd45eae, 1e34bd6a5 |
 | hand: model-raise | pass | in shape | n/a: no raise | none cited |
 | hand: lane-worktrees | pass | in shape | ".claude/worktrees/" | ran git grep -nF "<the quote>" -- .gitignore |
 | hand: own-ports-data | gap | in shape | the screenshot config fixes the main checkout's port 5173, so a linked checkout shoots the wrong tree | .claude/shoot.json, docs/debts/notes.md |
