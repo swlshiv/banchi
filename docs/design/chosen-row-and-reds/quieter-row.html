@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A quieter chosen row, and the red a little lighter</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; width: 390px; background: #fff; color: #111; font: 14px/1.35 Inter, system-ui, sans-serif }
+[data-sample] { margin: 0; padding: 5px 14px; background: #eceef2; font-size: 11px }
+.tag { margin: 8px 14px; padding: 3px 8px; border: 1px dashed #8a8f99; border-radius: 6px; font-size: 11px }
+section { padding: 10px 14px 12px }
+h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600 }
+.drawn { background: var(--bg); color: var(--ink); font: 14px/1.35 Inter, system-ui, sans-serif }
+.drawn .list { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 4px }
+.drawn .row { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 6px 14px; border-radius: 7px; position: relative }
+.drawn .row.here { background: var(--here) }
+.drawn .row.here::before { content: ""; position: absolute; left: 5px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--accent) }
+.drawn .row small { display: block; font-size: 12px; color: var(--soft) }
+.drawn .row em { font-style: normal; font-weight: 600; font-size: 13px }
+.drawn .ok { color: var(--ok) }
+.drawn .bad, .drawn .line b { color: var(--red) }
+.drawn .line { margin: 9px 0 0; display: flex; align-items: center; gap: 7px }
+.drawn .line i { color: var(--mark); display: inline-flex }
+</style>
+</head>
+<body>
+<p data-sample>Sample: the buyers and counts are made up</p>
+<p class="tag">New: the ground of the chosen row, and the red words</p>
+<section style="background:#0f0817"><h2 style="color:#ad95c6">Carnival Midway</h2><div class="drawn" style="--bg:#0f0817;--surface:#1c0f28;--ink:#f8f1ff;--soft:#ad95c6;--rule:rgba(248,241,255,.10);--accent:#ffcc33;--ok:#4dff9e;--red:#ff4a72;--mark:#ff1a63;--here:color-mix(in srgb, #ffcc33 10%, #1c0f28)"><div class="list"><div class="row"><span><b>Ada Park</b><small>3 cards</small></span><em class="ok">Ready</em></div><div class="row here"><span><b>Sam Rivera</b><small>5 cards</small></span><em class="bad">2 Short</em></div><div class="row"><span><b>Lee Morgan</b><small>1 card</small></span><em class="bad">1 Short</em></div></div><p class="line"><i><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5M12 17.4v.1"/></svg></i><span><b>Unfillable</b>, 4 cards in 2 orders</span></p></div></section><section style="background:#050d14"><h2 style="color:#8bb3c4">Abyssal Bloom</h2><div class="drawn" style="--bg:#050d14;--surface:#0a1c2c;--ink:#eaf7ff;--soft:#8bb3c4;--rule:rgba(234,247,255,.10);--accent:#35e4ff;--ok:#4dffb8;--red:#ff5f81;--mark:#ff2e6d;--here:color-mix(in srgb, #35e4ff 10%, #0a1c2c)"><div class="list"><div class="row"><span><b>Ada Park</b><small>3 cards</small></span><em class="ok">Ready</em></div><div class="row here"><span><b>Sam Rivera</b><small>5 cards</small></span><em class="bad">2 Short</em></div><div class="row"><span><b>Lee Morgan</b><small>1 card</small></span><em class="bad">1 Short</em></div></div><p class="line"><i><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.8 20h18.4L12 4Z"/><path d="M12 10v4.5M12 17.4v.1"/></svg></i><span><b>Unfillable</b>, 4 cards in 2 orders</span></p></div></section>
+</body>
+</html>
