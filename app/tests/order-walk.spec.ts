@@ -5304,12 +5304,16 @@ for (const width of [820, 1440]) {
     await setViewport(page, { width, height: 1000 })
     const sold = new Set<string>()
     const skuOf = (body: unknown) => ((body as { targets: PullTarget[] }).targets[0]!.box === 3 ? SKU : SKU_B)
-    const both = twoStopTwoSkuPlan()
+    /* Two orders of one buyer, a card each: the last Undo reopens an order the walk no longer holds, so only the orders
+       read after it brings that row back. */
+    const secondOrder = 'ORD-SECOND'
+    const [volcanion, tentacles] = twoStopTwoSkuPlan().stops
+    const both = [volcanion!, { ...tentacles!, takes: [{ ...tentacles!.takes[0]!, for: [{ ...tentacles!.takes[0]!.for[0]!, key: `TCGplayer:${secondOrder}`, number: secondOrder }] }] }]
     let held: ReturnType<typeof gate> | null = null
     const wire = await open(page, {
       holdReads: () => held?.promise ?? null,
-      plan: () => walkPlanOf(both.stops.filter((stop) => !sold.has(stop.takes[0]!.sku))),
-      orders: () => ordersSold([{ number: ORDER_NUMBER, cards: [[SKU, 'Volcanion'], [SKU_B, 'Tricksy Tentacles']] }], sold),
+      plan: (keys) => walkPlanOf(both.filter((stop) => !sold.has(stop.takes[0]!.sku) && keys.includes(stop.takes[0]!.for[0]!.key))),
+      orders: () => ordersSold([{ number: ORDER_NUMBER, cards: [[SKU, 'Volcanion']] }, { number: secondOrder, cards: [[SKU_B, 'Tricksy Tentacles']] }], sold),
       cards: (): Record<string, object> => (sold.has(SKU) ? {} : { '3/21': WALK_CARD }),
       onPull: (body) => sold.add(skuOf(body)),
       onUndo: (body) => sold.delete(skuOf(body)),
