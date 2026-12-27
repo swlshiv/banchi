@@ -8079,7 +8079,7 @@ export function CaptureScreen() {
                   )}
                   {sectionNote.closed == null
                     ? null
-                    : `. Section ${sectionNote.closed.section} has ${count(sectionNote.closed.count, 'card')}.`}
+                    : null}
                   {sectionNote.times === undefined ? null : ` Pressed ${sectionNote.times} times.`}
                   {sectionNote.removed === undefined ? null : (
                     <>
