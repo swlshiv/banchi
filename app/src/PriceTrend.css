@@ -76,13 +76,6 @@
 
 .pricetrend-reading { gap: var(--bn-2); }
 .pricetrend-skel { display: block; width: 56px; height: 26px; border-radius: var(--bn-r-xs); background: var(--bn-surface-2); }
-
-/* A strip read well before the newest overnight read is muted, never faded, so its figures stay readable: every
-   figure drops to text weight, and a rise or a fall moves halfway to the quiet ink. A flat or unsaid one already
-   wears the quiet ink, so its line steps down to the mark ink. Its title carries its date. */
-.pricetrend[data-stale='true'] .pricetrend-figure { font-weight: var(--bn-w-text); color: color-mix(in srgb, var(--trend-word) 50%, var(--bn-ink-3)); }
-.pricetrend[data-stale='true'] .pricetrend-spark polyline { stroke: color-mix(in srgb, var(--trend-ink) 50%, var(--bn-ink-3)); }
-.pricetrend[data-stale='true'] .pricetrend-mini:is([data-direction='flat'], [data-direction='none']) .pricetrend-spark polyline { stroke: var(--bn-ink-4); }
 /* The refusal mark sits over the kept strip's corner and never changes the cell's size. */
 .pricetrend[data-kept-refused='true'] { position: relative; }
 .pricetrend-flag {

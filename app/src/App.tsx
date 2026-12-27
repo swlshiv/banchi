@@ -939,7 +939,7 @@ function CommandPalette({ open, onClose, commands }: { open: boolean; onClose: (
                   id={`${listId}-${at}`}
                   role="option"
                   aria-selected={at === cursor}
-                  className="bn-cmdk-item"
+                  className={at === cursor ? 'bn-cmdk-item bn-here' : 'bn-cmdk-item'}
                   onMouseEnter={() => setCursor(at)}
                   onClick={() => choose(command)}
                 >

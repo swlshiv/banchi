@@ -424,7 +424,6 @@ label.orders-index-tick:hover { background: var(--bn-hover); }
   transition: background-color var(--bn-t-fast) var(--bn-ease), color var(--bn-t-fast) var(--bn-ease);
 }
 .orders-walk-press:hover { background: var(--bn-hover); }
-.orders-walk-press[aria-current='true'] { background: var(--bn-row-here); box-shadow: inset var(--bn-0-75) 0 0 var(--bn-accent); }
 .orders-walk-slot { grid-area: slot; display: grid; justify-items: start; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bn-ink-2); }
 /* The slot keeps the room of the numbers it was first drawn with (`data-room`), so a sale does not change the row. */
 .orders-walk-slot > span,

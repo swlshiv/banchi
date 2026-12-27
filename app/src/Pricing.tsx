@@ -5969,13 +5969,13 @@ function PricingRow({
         <span className="pricing-ref pricing-col-market" data-empty={sku.snap.market === null ? 'true' : undefined}>
           <span className="pricing-ref-label">Market </span>
           {/* The exact string `m` writes into the field; `Money` draws it to the same two places. */}
-          {sku.snap.market === null ? '—' : <Money value={Number(sku.snap.market)} />}
+          {sku.snap.market === null ? '—' : <Money className="pricing-ref-money" value={Number(sku.snap.market)} />}
           {/* THE AGE HAS ITS LINE ON EVERY ROW, drawn or not, so a refresh moves no row (D313). */}
           <span className="pricing-ref-age">{age}</span>
         </span>
         <span className="pricing-ref pricing-col-low" data-empty={sku.snap.low === null ? 'true' : undefined}>
           <span className="pricing-ref-label">Lowest </span>
-          {sku.snap.low === null ? '—' : <Money value={Number(sku.snap.low)} />}
+          {sku.snap.low === null ? '—' : <Money className="pricing-ref-money" value={Number(sku.snap.low)} />}
         </span>
       </span>
       {range === false ? null : (

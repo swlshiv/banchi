@@ -49,7 +49,7 @@ function Mini({ range }: { range: TrendRange }) {
     H,
   )
   return (
-    <span className="pricetrend-mini" data-direction={direction} title={`${label} — ${moved ?? 'not enough sales to say'}`}>
+    <span className={direction === 'flat' || direction === 'none' ? 'pricetrend-mini bn-trend-quiet' : 'pricetrend-mini'} data-direction={direction}title={`${label} — ${moved ?? 'not enough sales to say'}`}>
       {segments === null ? (
         <span className="pricetrend-blank" aria-hidden="true" />
       ) : (
@@ -65,7 +65,7 @@ function Mini({ range }: { range: TrendRange }) {
           ))}
         </svg>
       )}
-      <span className="pricetrend-figure">
+      <span className="pricetrend-figure bn-trend-figure">
         <span className="pricetrend-said">{label} </span>
         {moved ?? '—'}
       </span>
@@ -97,7 +97,7 @@ export function TrendCell({ read, kept }: { read: TrendRead | undefined; kept?: 
     /* A REFUSED READ NEVER REPLACES A GOOD STRIP: the kept one stays, with its date, and the
        refusal is drawn beside it as a mark that says why. */
     return (
-      <span className="pricetrend" data-kept-refused="true" data-stale={kept.stale ? 'true' : undefined} title={`${read.why} Showing the strip read ${relativeDate(kept.at * 1000)}.`}>
+      <span className={kept.stale ? 'pricetrend bn-trend-old' : 'pricetrend'} data-kept-refused="true"data-stale={kept.stale ? 'true' : undefined} title={`${read.why} Showing the strip read ${relativeDate(kept.at * 1000)}.`}>
         {kept.ranges.map((range) => (
           <Mini key={range.range} range={range} />
         ))}
@@ -125,7 +125,7 @@ export function TrendCell({ read, kept }: { read: TrendRead | undefined; kept?: 
   }
   return (
     <span
-      className="pricetrend"
+      className={read.stale ? 'pricetrend bn-trend-old' : 'pricetrend'}
       data-stale={read.stale ? 'true' : undefined}
       title={read.at === undefined ? undefined : `Read ${relativeDate(read.at * 1000)}`}
     >

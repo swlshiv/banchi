@@ -2645,7 +2645,7 @@ export function WalkList({
                 return (
                   <li className={done ? 'orders-walk-line is-done' : 'orders-walk-line'} key={line.takeKey} data-take-key={line.takeKey}>
                     <button
-                      className="orders-walk-press"
+                      className={current ? 'orders-walk-press bn-here' : 'orders-walk-press'}
                       type="button"
                       aria-current={current ? 'true' : undefined}
                       onClick={() => {

@@ -7,6 +7,7 @@ import { PositionLabel } from './PositionLabel'
 import { SearchField } from './SearchField'
 import { CardLocations } from './CardLocations'
 import { HistoryFloatSpecimen } from './HistoryFloat'
+import { TrendCell } from './PriceTrend'
 import {
   Button, Chip, ConfirmSheet, EmptyState, Icon, IconButton, Kbd, Loading, Lockup, Logo, Modal, Money, Notice, Page, PageUndo, Pill, Popover, Refusal, ReloadButton, Retry, Slot,
   KeyHint, Meter, Section, SectionPicker, Segmented, Select, Sheet, Stat, StatusSlot, Tile, Toolbar, Verdict, VARIANTS as LOGO_VARIANTS,
@@ -1493,6 +1494,27 @@ export function Gallery() {
                     </tbody>
                   </table>
                 </div>
+              </Spec>
+              <Spec label="chosen row, in a screen's own list">
+                <div className="bn-panel">
+                  <div>Box 3, RB Epics</div>
+                  <div className="bn-here">Box 4, WB1 R2</div>
+                </div>
+              </Spec>
+              <Spec label="price trend, read now and read long ago">
+                {[false, true].map((stale) => (
+                  <TrendCell
+                    key={String(stale)}
+                    read={{
+                      kind: 'read',
+                      stale,
+                      ranges: [
+                        { range: 'month', from: null, to: null, fraction: '0.12', points: ['1.00', '1.05', '1.12'] },
+                        { range: 'annual', from: null, to: null, fraction: '0', points: ['1.00', '1.02', '1.00'] },
+                      ],
+                    }}
+                  />
+                ))}
               </Spec>
               <Spec label="list rows">
                 <div className="bn-panel bn-list">

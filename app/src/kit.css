@@ -1179,7 +1179,10 @@ span.bn-slot { display: inline-block; }
 }
 .bn-list-row:last-child { border-bottom: 0; }
 .bn-list-row:hover { background: var(--bn-hover); }
-.bn-list-row[aria-current], .bn-list-row[aria-selected='true'] { background: var(--bn-row-here); box-shadow: inset var(--bn-0-75) 0 0 var(--bn-accent); }
+.bn-list-row[aria-current], .bn-list-row[aria-selected='true'],
+/* `.bn-here`: the chosen row of a list a screen lays out itself. The doubled class keeps its ground under the
+   pointer, over that row's own hover rule. */
+.bn-here.bn-here, .bn-here.bn-here:hover { background: var(--bn-row-here); box-shadow: inset var(--bn-0-75) 0 0 var(--bn-accent); }
 
 /* ---- empty state ------------------------------------------------------------------ */
 .bn-empty {
@@ -2016,6 +2019,14 @@ img.bn-crop[data-cropped='true'] {
 .bn-meter-cells > span.is-on { background: var(--bn-ink-3); box-shadow: none; }
 .bn-meter-end { flex: none; font-size: var(--bn-fs-xs); color: var(--bn-ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bn-meter-end[data-tone='warn'] { color: var(--bn-word-warn); font-weight: 600; }
+
+/* `.bn-trend-old`: a price trend strip read long ago, muted and never faded. Its figures (`.bn-trend-figure`) drop to
+   text weight, and its figures and lines move halfway to the quiet ink from the strip's `--trend-word` and
+   `--trend-ink`; a flat or unsaid line (`.bn-trend-quiet`) steps down to the mark ink. The repeated classes outrank
+   the strip's own colors. */
+.bn-trend-old .bn-trend-figure.bn-trend-figure.bn-trend-figure { font-weight: var(--bn-w-text); color: color-mix(in srgb, var(--trend-word) 50%, var(--bn-ink-3)); }
+.bn-trend-old.bn-trend-old polyline { stroke: color-mix(in srgb, var(--trend-ink) 50%, var(--bn-ink-3)); }
+.bn-trend-old.bn-trend-old .bn-trend-quiet polyline { stroke: var(--bn-ink-4); }
 
 /* ---- settings sheet: the rows, census, group heads, editor frame and card picker a settings sheet is built from (kit/settings.tsx) ---- */
 .bn-set-group { display: flex; flex-direction: column; gap: var(--bn-2); }
