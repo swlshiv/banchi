@@ -34,10 +34,10 @@ sheets are the app's own.
    at both widths, and both share one Reload, a `ToastPress`.
    On Capture under 1280 px, Reload stands beside the line, so the toast's capped height holds both.
    The second line shows while something counts as unsaved (`app/src/useLeaveWarning.ts` `useUnsavedWork`): a held
-   photo, a typed value that is not saved, a read shipping export, and what `useLeaveWarning` guards, which takes in
-   a photo, a new section and a price save that are still on their way. A write that only holds the page (`holdUnload`) does not change the
-   line. So an offer that is still up on Capture changes its line while each dealt photo saves. The line returns to
-   the first one when nothing counts as unsaved.
+   photo, a typed value that is not saved, a draft of box moves, a read shipping export, and what `useLeaveWarning`
+   guards, which takes in a photo, a new section and a price save that are still on their way. So an offer that is
+   still up on Capture changes its line while each dealt photo saves. The line returns to the first one when nothing
+   counts as unsaved. A write that only holds the page (`holdUnload`) does not change the line.
    Gain: the box and the press keep their place in both states. He reads the risk before he presses.
    Loss: the line names no one thing.
    Departure inside the kit: Reload is not the toast's `action` slot, because a press there dismisses the toast
@@ -53,7 +53,7 @@ sheets are the app's own.
    - a read shipping export that the server still holds and that has an order (`app/src/OrdersHubStore.ts` `setHub`);
    - a write that is out (`app/src/server.ts` `request`);
    - a write that waits in a line (`app/src/writeLine.ts` `queueWrite`);
-   - a move between boxes (`app/src/Inventory.tsx`, `holdUnload`).
+   - the Undo of a move between boxes, while it is out (`app/src/Inventory.tsx`, `holdUnload`).
    Only `useLeaveWarning` also asks on a move to another screen. A yes to the press's question covers that reload
    alone. If he stops the reload by hand, the next reload or tab close asks again.
    Gain: the offer's Reload and the browser's own reload behave alike.
