@@ -6989,14 +6989,6 @@ def check_send_review_r3(checks: Checks) -> None:
             )
             checks.equal(((body.get("error") or {}).get("data") or {}).get("silent"), "banchi",
                          f"{label}: and it says Banchi, not TCGplayer, is who could not say")
-            kept = (
-                pipeline_routes._read_push(directory) if which == "mark-down"
-                else send_routes._receipts()[0][1]
-            )
-            checks.equal(
-                ((kept or {}).get("unknown") or {}).get("silent"), "banchi",
-                f"{label}: and the receipt keeps that Banchi could not say, for a later read of it",
-            )
             checks.equal(len(Store().read().send_claims.live()), 1, f"{label}: and the claim is left")
             if which == "mark-down":
                 checks.equal(
@@ -7014,6 +7006,45 @@ def check_send_review_r3(checks: Checks) -> None:
             if which == "mark-down":
                 checks.equal(_markdown_said(directory.name), "live", f"{label}: and the status read then says it is live")
                 checks.equal(apply_says(directory.name, closed="published"), None, f"{label}: after a confirmed send, the file's write says none is unconfirmed")
+
+    # ------------------- TCGplayer published, then the receipt itself cannot be written
+    real_write, real_push = send_routes._write, pipeline_routes._write_push
+
+    def cannot_record(directory, record, real_write=real_write):
+        if record.get("published_at"):
+            raise files.StoreError("the receipt could not be written")
+        real_write(directory, record)
+
+    def cannot_record_push(directory, record, real_push=real_push):
+        if record.get("published_at"):
+            raise files.StoreError("the receipt could not be written")
+        real_push(directory, record)
+
+    for which in ("mark-down", "listing"):
+        label = f"a {which} publish whose receipt cannot be written"
+        with _case(checks, label), send_portal() as portal, synced_home() as home:
+            if which == "mark-down":
+                directory = _markdown_dir(home, "20260924-141600")
+                portal["live"] = _live_export_bytes({ARTICUNO_SKU: 1})
+                path, payload = f"/pipeline/markdowns/{directory.name}/send", {"confirm": True}
+            else:
+                run_dir, _ = seam_run(checks, cards)
+                portal["live"] = _live_export_bytes(empty)
+                path, payload = "/pipeline/send", {"runs": [run_dir.name], "confirm": True}
+            with _patched(send_routes, "_write", cannot_record), \
+                    _patched(pipeline_routes, "_write_push", cannot_record_push):
+                status, body = _send_over_wire(payload, path)
+            checks.equal(len(portal["moved"]), 1, f"{label}: TCGplayer did publish")
+            checks.equal((status, (body.get("error") or {}).get("code")), (409, "send_unknown"),
+                         f"{label}: the press answers send_unknown")
+            kept = (
+                pipeline_routes._read_push(directory) if which == "mark-down"
+                else send_routes._receipts()[0][1]
+            )
+            checks.equal(
+                ((kept or {}).get("unknown") or {}).get("silent"), "banchi",
+                f"{label}: and the receipt keeps that Banchi could not say, for a later read of it",
+            )
 
     # ------------------- a held mark-down, then another price written: the check judges what was SENT
     for what, shown, word in (

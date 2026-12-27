@@ -4003,6 +4003,8 @@ test('a held send that ends not live while the one list is open says nothing the
   let pressed = false
   let word = 'unknown'
   const wire = await open(page, {
+    /* A price that rides with nothing typed, so the read still has one to send after it was left. */
+    answers: RIDES,
     send: () => {
       pressed = true
       return { status: 0, drop: true }
@@ -4010,7 +4012,7 @@ test('a held send that ends not live while the one list is open says nothing the
     sends: () => (pressed ? sendsSaying(word) : SENDS_CLEAN),
     liveCheck: () => ({ status: 200 }),
   })
-  await pressOnePrice(page)
+  await sendCard(page).locator('.send-press').click()
   await expect(checkButton(page), 'control: the send is held').toBeVisible()
 
   await page.evaluate(() => (window.location.hash = '#/pricing'))
