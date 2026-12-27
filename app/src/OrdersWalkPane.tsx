@@ -2598,7 +2598,7 @@ export function WalkList({
                       </span>
                       <span className="orders-walk-pick">
                         {line.take.wanted === 0 ? (
-                          figure.short > 0 ? <Pill tone="warn">{figure.short} short</Pill> : goneFromStop(line.take, walk) ? 'Gone' : 'Not needed'
+                          figure.short > 0 ? <>Pick 0 <Pill tone="warn">{figure.short} short</Pill></> : goneFromStop(line.take, walk) ? 'Gone' : 'Not needed'
                         ) : (
                           <>
                             {done ? <Icon name="check" size={14} /> : null}
