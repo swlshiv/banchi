@@ -30,6 +30,7 @@ States: `#s=first`, `one`, `history`, `typed`, `many`, `ready`, `sent`, `review`
 4. Cards with no copy to list fold into one line at the end, out of dearest-first order. Owner grant: yes
 5. Dark is a near-black palette with cyan for presses. A posted price line wears the same cyan. Owner grant: yes
 6. Reasons jump on Shift 1 to 6, not 1 to 6, because a bare digit types a price. Owner grant: yes
+7. After he types a price, K is his, so going back to Live or to Earlier is a press with no key of its own. U undoes the last act. Owner grant: yes
 
 **Not taken from the judges.**
 - Six rows at the old picture width: a whole portrait card does not fit. Five rows show.
