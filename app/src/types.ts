@@ -5031,6 +5031,10 @@ export type SendSummary = {
    *  prices come from. `was` is the older day it replaced. Absent on a receipt made before it. */
   refresh?: { ran: boolean; ok?: boolean; was?: string | null; export_day: string | null } | null
   stamp: string
+  /** The id that the press which wrote this receipt carried. Null or absent on a receipt whose press named none. */
+  press_id?: string | null
+  /** What that press did to the kept suggestions, as its own answer says it. */
+  kept_suggestions?: Pick<SendAnswer, 'held' | 'moved' | 'left_out'>
   kind: 'send' | 'download'
   state: SendState
   at: string
@@ -5174,6 +5178,8 @@ export type RefusedPrice = {
 /** `GET /pipeline/sends`. `due` is the one bit the timer and the visit check both read. */
 export type SendsStatus = {
   sends: SendSummary[]
+  /** The `press_id` of the press running now, which may have no receipt yet. Null when none runs. */
+  pressing?: string | null
   unconfirmed: { copies: number; stamps: string[] }
   due: boolean
   check_at: string | null

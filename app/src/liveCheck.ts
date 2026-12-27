@@ -15,7 +15,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import { describeFailure, failureGotNoAnswer, liveCheck, sendsStatus, type Failure } from './server'
-import type { LiveCheckAnswer, SendsStatus } from './types'
+import type { LiveCheckAnswer, SendSummary, SendsStatus } from './types'
 
 export type LiveCheckState = {
   /** The newest status read, or null before the first one (and always in the demo, which has none).
@@ -54,7 +54,9 @@ function publish(next: Partial<LiveCheckState>): void {
 }
 
 const sendingIn = (status: SendsStatus): boolean =>
-  status.sends.some((send) => send.state === 'sending') || Object.values(status.markdowns ?? {}).includes('sending')
+  (status.pressing ?? null) !== null ||
+  status.sends.some((send) => send.state === 'sending') ||
+  Object.values(status.markdowns ?? {}).includes('sending')
 
 function poll(): void {
   timer = setTimeout(() => {
@@ -122,11 +124,26 @@ export function sendGotNoAnswer(failure: Failure): boolean {
   return failureGotNoAnswer(failure)
 }
 
-/** A send that got no answer reads the status before anything is offered. True when it read. */
-export async function readIfUnanswered(failure: Failure): Promise<boolean> {
-  if (!sendGotNoAnswer(failure)) return false
+/** A send that got no answer reads the status before anything is offered. Returns the mark `pressOutcome` reads from,
+ *  since only a read asked after it knows of the loss. Null where the send was answered. */
+export async function readIfUnanswered(failure: Failure): Promise<number | null> {
+  if (!sendGotNoAnswer(failure)) return null
+  const after = asked
   await refresh()
-  return true
+  return after
+}
+
+/** What the status says became of the send press `press`, whose answer was lost (D273): its receipt, or `nothing`
+ *  where no receipt names it and it is not running, or `running`, or `unread`. Null until a read asked after `after`
+ *  has answered. */
+export function pressOutcome(now: LiveCheckState, press: string, after: number): SendSummary | 'nothing' | 'running' | 'unread' | null {
+  if (now.read <= after) return null
+  if (now.unread !== null || now.status === null) return 'unread'
+  /* WHILE THE SERVER SAYS IT RUNS, NO RECEIPT OF IT IS FINAL. */
+  if (now.status.pressing === press) return 'running'
+  const receipt = now.status.sends.find((send) => send.press_id === press)
+  if (receipt === undefined) return 'nothing'
+  return receipt.state === 'sending' ? 'running' : receipt
 }
 
 /** What the status says of one mark-down's press, or null while it may still be running or

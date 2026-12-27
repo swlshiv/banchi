@@ -168,6 +168,10 @@ deleted to lower a price, and the quantity is not a variable.
   the stored price, and the button names the live copies it moves (below).
 - **A press that died mid-push** leaves a receipt in phase sending or publishing with no record
   of why. It reads as possibly staged, with the Staged warning.
+- **A lost answer is settled from the receipt.** Each press of the send card carries an id of its
+  own, which its receipt gives back. Send and the file stay off, and the typed numbers stay, until
+  the status says that the press went or that nothing went. A send that ended unconfirmed counts
+  as gone, so its numbers never ride a second press.
 - **The send card** says what the press does in the owner's words: "Send 3 copies and 2 price
   changes".
 
