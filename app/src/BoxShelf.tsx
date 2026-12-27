@@ -811,9 +811,11 @@ export function BoxShelf({ onView }: { readonly onView: (next: InventoryView) =>
               Confirm
             </Button>
             <p className="shelf-mode-line" role="status">
-              {/* Beside the notice of a failed re-read the row holds the count alone, so the notice keeps its words. */}
+              {/* Beside the notice of a failed re-read the row holds the count alone, so the notice keeps its words. The
+                  number stays with its noun: on a narrow page the count takes two lines, never three, and the bar keeps
+                  its height. */}
               {failure === null && mapUnread !== null && !unreadInReceipt
-                ? queuedLine
+                ? queuedLine.replace(' ', '\u00a0')
                 : `Editing the layout. ${queuedLine || (gripHint ? 'Drag to move it, or press the arrow.' : 'Drag a section to move it.')}`}
             </p>
           </>
