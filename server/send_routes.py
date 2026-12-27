@@ -2360,7 +2360,7 @@ def _keep_typed_prices(typed: Dict[str, str], before: Optional[dict], record: di
         return
     try:
         inventory = Store().read().inventory
-        went = {sku for sku in went if inventory.copies_on_hand(sku)}
+        went = set(went)
     except Exception as exc:  # noqa: BLE001 — the send is already made, so no failure here may fail it
         files.log_cause("saving the typed prices", exc)
         return
@@ -2384,7 +2384,7 @@ def _save_sent(prices: Dict[str, str], before: dict, source: Optional[str]) -> N
             for sku, price in sorted(prices.items()):
                 held = book.answers.get(sku)
                 his = held is not None and held.source is None and held.value == price
-                if held == before.get(sku) and not his and not (held is not None and held.is_hold):
+                if not his:
                     book.answers[sku] = corpus.Answer(value=price, source=source)
             corpus.stamp_answers(previous, book, master.now())
             book.write()

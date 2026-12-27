@@ -2157,7 +2157,8 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
       40.00, reading from today    refused suggestion_past_cap (82% from 22.03); no row, no posting
 
     A fourth press names a batch that does not hold Articuno, as the screen narrowed to one batch does: the typed price
-    goes beside that batch's new copy, as it does with no batch narrowed.
+    goes beside that batch's new copy, as it does with no batch narrowed. The screen saves no price for a card outside its
+    batches, so the published send saves it, where a copy of the card is still in a box.
     """
     checks.note("")
     checks.note("SEND, TYPED PRICE ONLY — a live listing's typed price needs no new copy, and meets the same checks")
@@ -2200,7 +2201,7 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
             {ARTICUNO_SKU: 1, DUNSPARCE_SKU: 1, DUNSPARCE_REVERSE_SKU: 0},
             {ARTICUNO_SKU: "22.03", DUNSPARCE_SKU: "2.50"},
         )
-        _typed(ARTICUNO_SKU, "24.00")
+        checks.equal(_answer_for(ARTICUNO_SKU), None, "precondition: the screen saved no price for this card")
         outcome = _outcome(lambda: send_routes.do_send({
             "runs": [other.directory.name],
             "confirm": True,
@@ -2213,6 +2214,20 @@ def check_send_typed_price_with_no_new_copy(checks: Checks) -> None:
                          "the typed price goes as a price-only row")
             checks.ok(DUNSPARCE_REVERSE_SKU in _rows(portal), "and the open batch's new copy goes with it",
                       f"rows sent: {_rows(portal)!r}")
+        held = corpus.Corpus.read().answers.get(ARTICUNO_SKU)
+        checks.equal(None if held is None else (held.value, held.source), ("24.00", None),
+                     "the sent typed price is saved as the card's price, as one he typed")
+    with _case(checks, "send: typed price on a card with no copy in a box"), run_folder() as run, isolated_home(run), send_portal() as portal:
+        _seed_sync()
+        _one_copy_live(checks, portal)
+        with Store().write() as writable:
+            for card in writable.inventory.copies_on_hand(ARTICUNO_SKU):
+                writable.inventory.set_state(master.position_key(card.box, card.index), master.SOLD)
+        checks.equal(Store().read().inventory.copies_on_hand(ARTICUNO_SKU), [], "precondition: no copy is in a box")
+        _market_reading(ARTICUNO_SKU, "22.03", "22.98")
+        send_routes.do_send({"runs": [], "confirm": True, "prices": [{"sku": ARTICUNO_SKU, "price": "24.00", "was": "22.03"}]})
+        checks.equal(_rows(portal).get(ARTICUNO_SKU), ("0", "24.00"), "precondition: the typed price went")
+        checks.equal(_answer_for(ARTICUNO_SKU), None, "a listing with no copy in a box saves nothing")
 
 
 def check_live_listing_rewritten_under_one_name(checks: Checks) -> None:
@@ -2439,7 +2454,7 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
 
     posted: list = []  # each press's Dunsparce postings, before the line leaves any out
 
-    def press(*, mode: str = "", price: str = "2.06", check_finds: Optional[int] = None) -> tuple:
+    def press(*, mode: str = "", price: str = "2.06", check_finds: Optional[int] = None, typed: bool = False) -> tuple:
         with run_folder() as run, isolated_home(run), send_portal() as portal:
             _seed_sync()
             _one_copy_live(checks, portal)
@@ -2448,7 +2463,8 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
             if mode == "failed":
                 portal["refuse"].add("movetolive")
             body = {"runs": [], "confirm": True,
-                    "prices": [{"sku": DUNSPARCE_SKU, "price": price, "was": "2.50", "source": "suggested"}]}
+                    "prices": [{"sku": DUNSPARCE_SKU, "price": price, "was": "2.50",
+                                **({} if typed else {"source": "suggested"})}]}
             if mode == "download":
                 body = {"runs": [], "download": True, "prices": body["prices"]}
             outcome = _outcome(lambda: send_routes.do_send(body), any_error=True)
@@ -2486,6 +2502,10 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
         outcome, saved, line = press(mode="download")
         checks.ok(outcome[0] == "answered", "precondition: the download is written", f"refused: {outcome[1]}")
         checks.equal(saved, "2.75", "a download leaves the older price")
+    for label, mode in (("turned away", "failed"), ("a download", "download")):
+        with _case(checks, f"send: a typed price, {label}, saves nothing"):
+            outcome, saved, line = press(mode=mode, typed=True)
+            checks.equal(saved, "2.75", f"a typed price that did not publish ({label}) leaves the older price")
     with _case(checks, "send: a published price the live check does not find leaves the asking line"):
         outcome, saved, line = press(check_finds=1)
         checks.ok("2.06" in posted[-1], "precondition: the press wrote its posting", f"{posted[-1]!r}")
@@ -2494,27 +2514,32 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
         outcome, saved, line = press(check_finds=0)
         checks.equal(line[-1:], ["2.06"], "a published price the live check lists as gone stays on the line")
 
-    with run_folder() as run, isolated_home(run), send_portal() as portal:
-        _seed_sync()
-        with _case(checks, "send: an answer saved while the press ran is not written over"):
-            _one_copy_live(checks, portal)
-            _seed_send_suggestions()
-            _typed(DUNSPARCE_SKU, "2.75")
-            real = send_routes._write_and_send
+    for what, source, meanwhile in (
+        ("an answer saved while the press ran is not written over", {"source": "suggested"}, "9.99"),
+        ("a price saved while a typed price was sent is not written over", {}, "9.99"),
+        ("a hold saved while a typed price was sent is not written over", {}, {"withheld": "keeping"}),
+    ):
+        with run_folder() as run, isolated_home(run), send_portal() as portal:
+            _seed_sync()
+            with _case(checks, f"send: {what}"):
+                _one_copy_live(checks, portal)
+                _seed_send_suggestions()
+                _typed(DUNSPARCE_SKU, "2.75")
+                real = send_routes._write_and_send
 
-            def saved_meanwhile(*args, **kwargs):
-                answer = real(*args, **kwargs)
-                _typed(DUNSPARCE_SKU, "9.99")
-                return answer
+                def saved_meanwhile(*args, real=real, meanwhile=meanwhile, **kwargs):
+                    answer = real(*args, **kwargs)
+                    _typed(DUNSPARCE_SKU, meanwhile)
+                    return answer
 
-            send_routes._write_and_send = saved_meanwhile
-            try:
-                send_routes.do_send({"runs": [], "confirm": True, "prices": [
-                    {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", "source": "suggested"}]})
-            finally:
-                send_routes._write_and_send = real
-            checks.equal(_rows(portal), {DUNSPARCE_SKU: ("0", "2.06")}, "precondition: the suggestion went")
-            checks.equal(_answer_for(DUNSPARCE_SKU), "9.99", "the price saved during the press stands")
+                send_routes._write_and_send = saved_meanwhile
+                try:
+                    send_routes.do_send({"runs": [], "confirm": True, "prices": [
+                        {"sku": DUNSPARCE_SKU, "price": "2.06", "was": "2.50", **source}]})
+                finally:
+                    send_routes._write_and_send = real
+                checks.equal(_rows(portal), {DUNSPARCE_SKU: ("0", "2.06")}, "precondition: the price went")
+                checks.equal(_answer_for(DUNSPARCE_SKU), meanwhile, "what was saved during the press stands")
 
     kept = {DUNSPARCE_SKU: "2.06", ARTICUNO_SKU: "19.99"}
     both = {"prices": {DUNSPARCE_SKU: "2.06"}, "copies": {ARTICUNO_SKU: 1}}
