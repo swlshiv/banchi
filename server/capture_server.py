@@ -12566,7 +12566,7 @@ def _match_rank(card: master.Card, query: str) -> Optional[int]:
     # over `number`/`key`/`shown` is exactly the bug rule 4 forbids (`54` finding `154/200`);
     # `match._number_match` compares canonical forms instead, so a bare token only ever
     # matches a number's own first part, and it folds a hyphen standing for the slash.
-    number_parts = [match._number_parts(match.canonical_number(n)) for n in numbers]
+    number_parts = [match._number_parts(n) for n in numbers]
     if match._number_match(query, number_parts):
         return _RANK_EXACT_NUMBER
     folded_query = match.fold_text(query)
@@ -12916,7 +12916,7 @@ def _deduped_capped_terms(text: str, *, lower: bool = False) -> List[str]:
 
 
 def _number_candidate_forms(term: str) -> set:
-    """The canonical numbers the candidate step looks for: the matcher's own, so it offers
+    """The number forms the candidate step looks for: the matcher's own, so it offers
     every card `match._number_match` would take (D271).
 
     Per term only: `_deduped_capped_terms` has already split the query as
@@ -13043,6 +13043,7 @@ def _fts_supplemental_candidates(conn: sqlite3.Connection, text: str) -> List[Tu
         key = str(key)
         number_cols = (number_key, number, number_display)
         folded_fields = None  # computed lazily, only if a substring or digit-word term needs it
+        number_parts = None  # computed lazily, only if a number term needs it
 
         for term in terms:
             matched = False
@@ -13055,18 +13056,9 @@ def _fts_supplemental_candidates(conn: sqlite3.Connection, text: str) -> List[Tu
                         break
 
             if not matched and term in number_forms:
-                forms = number_forms[term]
-                for column in number_cols:
-                    if not column:
-                        continue
-                    col_canonical = match.canonical_number(column)
-                    for form in forms:
-                        whole = "/" in form
-                        if col_canonical == form or (not whole and col_canonical.startswith(form + "/")):
-                            matched = True
-                            break
-                    if matched:
-                        break
+                if number_parts is None:
+                    number_parts = [match._number_parts(column) for column in number_cols if column]
+                matched = match._forms_match(number_forms[term], number_parts)
 
             if not matched and (term in substring_terms or term in digit_word_terms):
                 if folded_fields is None:
