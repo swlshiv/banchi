@@ -7669,8 +7669,8 @@ const pressable = (control: Locator): Promise<boolean> =>
     return box.top >= 0 && box.bottom <= window.innerHeight && at !== null && (el === at || el.contains(at))
   })
 
-for (const where of ['on Cards to Pull', 'on the card'] as const) {
-  test(`a Pull just above the receipt sheet leaves Mark it sold clear of it, ${where}`, async ({ page }) => {
+for (const rep of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) for (const where of ['on Cards to Pull', 'on the card'] as const) {
+  test(`rep ${rep} a Pull just above the receipt sheet leaves Mark it sold clear of it, ${where}`, async ({ page }) => {
     await setViewport(page, { width: 820, height: 600 })
     await openList(page, [], { ...OWING })
     await openCard(page, 'Iono')
@@ -7682,6 +7682,8 @@ for (const where of ['on Cards to Pull', 'on the card'] as const) {
     await expect(pull).toBeVisible()
     await settleLayout(page)
     await settleMotion(page)
+    const top = await page.evaluate(() => document.querySelector('.ff-sheet')!.getBoundingClientRect().top)
+    await page.mouse.move(410, top - 36)
     await pull.evaluate((el) => {
       const sheet = document.querySelector('.ff-sheet')!.getBoundingClientRect()
       window.scrollBy({ top: el.getBoundingClientRect().bottom - (sheet.top - 4), behavior: 'instant' })
