@@ -47,7 +47,7 @@ def main() -> int:
     tlc.LIST_FILE.write_text(
         json.dumps(tlc.list_document(held.offenses), indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8")
-    print(f"token-literal-check-pin: listed {len(held.offenses)} offense(s) from"
+    print(f"token-literal-check-pin: listed {len(held.offenses)} offense(s) from "
           f"{held.sheets} stylesheet(s). `git diff {tlc.LIST}` shows what moved.")
     return 0
 

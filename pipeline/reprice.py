@@ -612,6 +612,7 @@ RAISED = "raised"                        # above the live price. RETIRED as a re
                                          # before that date carry it, and `reason_label` is
                                          # what renders them.
 UNCHANGED = "unchanged"                  # equal to what the export reported
+PRICED_AFTER = "priced_after"            # priced after this read, to another figure: that answer stays
 
 # THE TWO THE LENS ADDS, AND THEY ARE THE SURVEY'S OWN CODES RATHER THAN NEW VOCABULARY. A row
 # the screen draws but must not push is refused here under the name the survey already gave it,
@@ -639,6 +640,8 @@ EDIT_SENTENCE: Dict[str, str] = {
     EARLIER_LOWER: "a lower price typed before this read, not on this visit",
     RAISED: "above the live price (a refusal until D107; kept for older receipts)",
     UNCHANGED: "the same price it is already listed at",
+    PRICED_AFTER: "priced after this read",
+    HELD: SKIP_SENTENCE[HELD],
     # VERBATIM FROM `SKIP_SENTENCE`, not re-worded, so the survey and the apply cannot drift
     # into two descriptions of one fact.
     NOT_THIS_STORE: SKIP_SENTENCE[NOT_THIS_STORE],
@@ -656,6 +659,8 @@ class Edit:
     live: int = 0
     name: str = ""
     refusal: Optional[str] = None
+    #: The later answer a `priced_after` row keeps.
+    kept: Optional[Decimal] = None
 
     @property
     def cut(self) -> Optional[Decimal]:
@@ -738,6 +743,7 @@ def read_back(
     unpriceable: Optional[Mapping[str, str]] = None,
     earlier: Optional[Mapping[str, Decimal]] = None,
     proposed: Optional[Mapping[str, Decimal]] = None,
+    later: Optional[Mapping[str, Decimal]] = None,
 ) -> Application:
     """The operator's edited worklist, judged against what the export reported.
 
@@ -785,11 +791,15 @@ def read_back(
     and is not in `earlier`. `proposed` is the read's own rule price per SKU: an edit equal to it
     is the rule's mark-down, and the rule's price may always go.
 
+    `later` MAPS A SKU TO A PRICE ANSWERED AFTER THE READ. An edit that differs from it is refused
+    `priced_after`, so the later answer stays.
+
     THE DOLLAR CAP IS NOT CHECKED HERE (the owner's ruling, 2026-09-26: "Rule only"). It limits
     the rule's proposal in `plan`. A price the owner types goes out as typed, above the floor.
     """
     earlier = dict(earlier or {})
     proposed = dict(proposed or {})
+    later = dict(later or {})
     out = Application()
     seen: Dict[str, Edit] = {}
     quantities = dict(live or {})
@@ -850,6 +860,11 @@ def read_back(
         # "safe to upload by accident" argument survives too, and points this way — a file
         # uploaded by mistake that RAISES costs sales until it is noticed, where one that
         # lowers sells stock at the wrong price and cannot be recalled.
+        if sku in later and later[sku] != after:
+            edit.refusal = PRICED_AFTER
+            edit.kept = later[sku]
+            out.refused.append(edit)
+            continue
         if after == before:
             edit.refusal = UNCHANGED
             out.refused.append(edit)

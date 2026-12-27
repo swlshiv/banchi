@@ -232,7 +232,7 @@
   --bn-z-toast: 80;          /* toasts, over an open dialog */
   --bn-z-top: 90;            /* a tip and the skip link, over everything */
 
-  /* ---- motion------------------------------------------------------------ */
+  /* ---- motion ------------------------------------------------------------ */
   --bn-t-fast: 120ms;
   --bn-t: 200ms;
   --bn-t-slow: 280ms;

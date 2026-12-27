@@ -711,6 +711,8 @@
     "app/src/Pricing.css": {
       "layer": [
         ".pricing-bar { z-index: 20 }",
+        ".pricing-line-trouble .bn-notice-said-body { z-index: 30 }",
+        ".pricing-sheet-trouble .bn-notice-said-body { z-index: 30 }",
         "@media (max-width: 639px) .pricing-bar { z-index: 30 }"
       ],
       "lh": [
@@ -741,7 +743,8 @@
         ".pricing-run-day { font-weight: 400 }",
         ".pricing-run-name { font-weight: 600 }",
         ".pricing-sheet-head { font-weight: 700 }",
-        ".pricing-sheet-run-name { font-weight: 600 }"
+        ".pricing-sheet-run-name { font-weight: 600 }",
+        ".pricing-sheet-trouble > b { font-weight: 600 }"
       ]
     },
     "app/src/ProductHistory.css": {
@@ -816,12 +819,15 @@
         ".review-candidate-name { line-height: 1.25 }",
         ".review-catalog-mode { line-height: 1.45 }",
         ".review-code { line-height: 1.4 }",
+        ".review-price-word { line-height: 1.5 }",
         ".review-question-title { line-height: 1.15 }",
         ".review-recheck-head { line-height: 1.1 }",
         ".review-recheck-safe { line-height: 1.5 }",
         ".review-recheck-says { line-height: 1.55 }",
         ".review-row-pill { line-height: 1.5 }",
-        ".review-sentence { line-height: 1.55 }"
+        ".review-sentence { line-height: 1.55 }",
+        ".review-shared-meta { line-height: 1.5 }",
+        ".review-shared-name { line-height: 1.25 }"
       ],
       "radius": [
         ".review-done-empty .bn-empty-art { border-radius: 26px }",
@@ -863,6 +869,7 @@
         ".review-next-label { font-weight: 700 }",
         ".review-next-name { font-weight: 600 }",
         ".review-next-price { font-weight: 600 }",
+        ".review-price-word { font-weight: 600 }",
         ".review-progress-text strong { font-weight: 700 }",
         ".review-question-title { font-weight: 800 }",
         ".review-receipt-said { font-weight: 600 }",
