@@ -37,11 +37,13 @@ Read from `app/src/ReviewQueue.tsx` `sharedHead` and `CandidateButton`, and from
    differs, it follows the finish. A row never says a fact that is shared.
    - Gain: the first words are what he compares with the card. Loss: rows are shorter in words and have more empty room.
    - Pick: yes. The card name stays in each button for a screen reader, after the visible words.
-4. **The line above the answers is drawn on every card, two text lines high.** It is empty on the left when the names
-   differ. `Market` sits on its right, over the prices.
-   - Gain: the first answer no longer moves when the shared name appears or goes, and `Market` is said once.
-   - Loss: a card with two names has about 48px of new room above its answers.
-   - Pick: yes. Its height comes from the two line heights, not from a typed pixel.
+4. **The room above the answers is drawn above every card's listed answers, for the name and two lines of facts.** It is
+   empty on the left when the names differ. `Market` sits on its right, over the prices. The mockup draws one line of
+   facts; the screen keeps two, because a long set name or the note wraps them.
+   - Gain: the first answer no longer moves when the shared name appears, goes or wraps its facts, and `Market` is said
+     once.
+   - Loss: a card with two names has about 66px of new room above its answers.
+   - Pick: yes. Its height comes from the line heights, not from a typed pixel.
 5. **Every price takes the last grid column** (`grid-column: -2 / -1`). Today a row without a tag puts its price one gap
    further left than a row with a tag.
    - Gain: the prices and `Market` stand in one line. Loss: an untagged price moves 16px to the right.
@@ -61,10 +63,11 @@ Read from `app/src/ReviewQueue.tsx` `sharedHead` and `CandidateButton`, and from
 9. **The number is the stored `Number` cell, as it is.**
     - Gain: nothing is rewritten. Loss: it can differ from the print by a leading zero.
     - Pick: yes.
-10. **The shared layout needs every answer to share the name.** With three answers where two share a name, today's order
-    stays.
-    - Gain: one rule. Loss: that pair still leads with its name.
-    - Pick: yes, until such a card is seen.
+10. **Where only some answers share a name, each of those leads with what differs among them.** Its name follows, on the
+    second line, with the facts they share. No name stands above the list, which cannot name two cards. The order and the
+    keys stay. The mockup does not draw this state.
+    - Gain: the pair no longer leads with the same bold name. Loss: the pair's name is written on each of the two.
+    - Pick: yes.
 11. **Search results keep today's rows.** The catalog panel passes no shared name and has no `Market` line.
 12. **The list points at the line above it** (`aria-describedby`), so a screen reader hears the shared facts.
     - Gain: a button that holds only a set still has its card. Loss: none seen. `Market` stays a visual word.

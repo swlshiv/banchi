@@ -576,10 +576,11 @@
 }
 .review-value { font-family: var(--bn-font-mono); font-size: 0.9em; font-weight: 600; color: var(--bn-ink); }
 
-/* One line above the answers, on every card: the name they share (empty where they share none) and the word for their
-   prices. It is two text lines high by construction, so the first answer starts at the same height on each card. */
+/* Above every card's listed answers: the name they share (empty where they share none) and the word for their prices.
+   It keeps room for the name and two lines of facts, because a long set name or the note wraps the facts, and the first
+   answer must not move for that. A longer name or set name still wraps and is never cut. */
 .review-shared { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: var(--bn-3); margin-bottom: calc(-1 * var(--bn-2)); }
-.review-shared-card { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: calc(var(--bn-fs-xl) * 1.25 + var(--bn-fs-sm) * 1.5); }
+.review-shared-card { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: calc(var(--bn-fs-xl) * 1.25 + var(--bn-fs-sm) * 1.5 * 2); }
 .review-shared-name { font-family: var(--bn-font-display); font-size: var(--bn-fs-xl); font-weight: 700; line-height: 1.25; letter-spacing: var(--bn-tracking-tight); color: var(--bn-ink); overflow-wrap: anywhere; }
 .review-shared-meta { font-family: var(--bn-font-mono); font-size: var(--bn-fs-sm); line-height: 1.5; color: var(--bn-ink-3); overflow-wrap: anywhere; }
 /* Each word sits inside the line's own height, so two faces on one line do not make it taller. */

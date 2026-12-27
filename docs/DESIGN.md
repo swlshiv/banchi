@@ -789,9 +789,16 @@ rule survives it**: the fill means "exactly one thing to do". D29's eligibility 
 Photo as large as the viewport allows, then one sentence naming what the system found, then
 the candidate rows with their prices. Answering advances immediately.
 
-**Answers that share a card name lead with what differs.** The name and each shared fact are said once, on one line above
-the rows. A row then leads with the set and number, and the finish follows. The word Market stands over the prices. The
-line is on every card, so the first row does not move between cards.
+**Answers that share a card name lead with what differs.** Where every row has one card name, the name stands above the
+rows, with the facts they share under it. Each row then leads with what differs: the set, the number or both, and the
+finish follows. Where set and number are shared, the finish leads. Where only some rows share a name, each of those leads
+with what differs among them, and its name follows. Every other row leads with its name. Where nothing on file differs but
+the price, the screen says so.
+
+A card's listed rows have the word Market over their prices, beside the room for that heading. Search results and a card
+with no listed rows have neither. The room is there with or without a heading, and holds the name and two lines of facts.
+So a heading of that size does not move the first row. The question and the sentence above can still differ in height
+from card to card.
 
 **"NO LEFT/RIGHT SPLIT" WAS THIS SECTION'S RULE AND IS REVERSED ABOVE 900px, ON THE OWNER'S
 APPROVAL OF 2026-08-24 AND ON A MEASUREMENT THIS FILE NEVER HAD.** The sentence that stood
