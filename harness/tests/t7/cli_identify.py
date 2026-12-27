@@ -8586,6 +8586,30 @@ def check_empty_state_refusal_blames_no_missing_folder(checks: Checks) -> None:
             "10. and the section beside it still claims no missing photograph",
         )
 
+    # A lost photograph is under a named path only where one of its card's two addresses is.
+    with isolated_home():
+        home = files.home()
+        capture_server.do_capture(capture_payload(5))
+        with Store().write() as snapshot:
+            lost = snapshot.inventory.cards.get(master.position_key(5, 1)).cid
+        photos.path(lost).unlink()
+        elsewhere, other_box, own_box = home / "elsewhere", home.joinpath(*selection_mod.CAPTURES, "box3"), home.joinpath(*selection_mod.CAPTURES, "box5")
+        for folder in (elsewhere, other_box, own_box):
+            folder.mkdir(parents=True)
+
+        for folder, label in ((elsewhere, "an empty folder"), (other_box, "another box's capture folder")):
+            checks.equal(
+                refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured", "paths": [str(folder)]}),
+                f"Nothing to identify: no card under {folder} is still to be read.",
+                f"10. a card whose lost photograph was never filed under {label} is not reported as under it",
+            )
+        for folder, label in ((home / "photos", "the photo store"), (own_box, "its own box's capture folder")):
+            checks.equal(
+                refusal(pipeline_routes.do_pipeline_preflight, {"state": "captured", "paths": [str(folder)]}),
+                f"Nothing to identify: no photo was found for a card under {folder} that is still to be read.",
+                f"10. a lost photograph is still reported under {label}",
+            )
+
 
 # ----------------------------------------- a paid run ends joined (identify-engine-pick.md, section 7)
 
