@@ -2179,22 +2179,27 @@ def check_send_saves_the_suggestion_only_once_live(checks: Checks) -> None:
             if mode == "download":
                 body = {"runs": [], "download": True, "prices": body["prices"]}
             outcome = _outcome(lambda: send_routes.do_send(body), any_error=True)
-            return outcome, _answer_for(DUNSPARCE_SKU)
+            _bucket(DUNSPARCE_SKU, "month", _day(1).isoformat(), "2.06")
+            line = [p["price"] for p in pipeline_routes.do_product_history(DUNSPARCE_SKU)["asking_postings"]]
+            return outcome, _answer_for(DUNSPARCE_SKU), line
 
     with _case(checks, "send: a published suggestion replaces an older price"):
-        outcome, saved = press()
+        outcome, saved, line = press()
         checks.ok(outcome[0] == "answered", "the press is answered", f"refused: {outcome[1]}")
         checks.equal(saved, "2.06", "a published suggestion on a card with nothing to add replaces the old 2.75")
+        checks.equal(line[-1:], ["2.06"], "and the card's asking line ends on the published price")
     with _case(checks, "send: a refused press saves nothing"):
-        outcome, saved = press(price="2.20")
+        outcome, saved, line = press(price="2.20")
         checks.ok(outcome[0] == "refused" and outcome[1].startswith("suggestion_changed"), "precondition: refused",
                   f"got: {outcome}")
         checks.equal(saved, "2.75", "a refused press leaves the older price")
     with _case(checks, "send: a press TCGplayer turns away saves nothing"):
-        outcome, saved = press(mode="failed")
+        outcome, saved, line = press(mode="failed")
         checks.equal(saved, "2.75", "a press that did not publish leaves the older price")
+        checks.ok(bool(line), "precondition: the send that did publish is on the card's asking line", f"{line!r}")
+        checks.ok("2.06" not in line, "a price TCGplayer turned away is not on the card's asking line", f"{line!r}")
     with _case(checks, "send: a download saves nothing"):
-        outcome, saved = press(mode="download")
+        outcome, saved, line = press(mode="download")
         checks.ok(outcome[0] == "answered", "precondition: the download is written", f"refused: {outcome[1]}")
         checks.equal(saved, "2.75", "a download leaves the older price")
 
