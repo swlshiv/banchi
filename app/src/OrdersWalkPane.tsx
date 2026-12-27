@@ -1651,10 +1651,10 @@ export function useOrderWalk({
         returned = false
         const covers = rereadCalls.current
         const read = readWalk(keysSig, onReturn).catch(() => {
-          /* A failed return read leaves the plan held: the walk is stale, not dark. */
+          return new Promise<void>(() => {})
         })
         /* An answer, a refusal or no answer ends it. A call made since this read went out has its own read to come. */
-        void withinRoundLimit(read).then(() => setDueReread((due) => (due > covers ? due : 0)))
+        void read.then(() => setDueReread((due) => (due > covers ? due : 0)))
       }, 300)
     }
     const comeBack = () => {

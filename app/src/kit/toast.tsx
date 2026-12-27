@@ -182,7 +182,7 @@ export function toastOnce(input: ToastInput & { readonly about: string }): numbe
   const said = toasts.filter((t) => !t.leaving && t.about === input.about)
   const newest = said.at(-1)
   const buried = input.action?.label === 'Undo' && newest !== undefined && toasts.slice(toasts.indexOf(newest) + 1).some((t) => !t.leaving)
-  const old = buried ? undefined : newest
+  const old = buried && newest === undefined ? undefined : newest
   for (const t of said) if (t !== old) dismissToast(t.id)
   if (old === undefined) return toast(input)
   const id = nextId++
