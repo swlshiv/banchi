@@ -89,7 +89,6 @@ DEBT104 a death between an Unhold's receipt write and its store commit leaves th
 DEBT109 the assertion after Escape goes red on the CI runner, and the cause is unread
 DEBT110 the merge-speed guard's 10 s wall-clock backstop can fail on a loaded machine
 DEBT114 the waiting-page scan misses some address and credential shapes
-DEBT118 a new code file with no map line passes the commit and fails only in make check and CI
 DEBT121 a hold take-off writes a price with no posting
 DEBT122 the owner's 2 to 4 second saves and slow reads are not fully reproduced
 DEBT123 a card retired as lost has no screen that takes it off TCGplayer

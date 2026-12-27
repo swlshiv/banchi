@@ -140,14 +140,18 @@ def git(cwd, *a, check=True):
                           capture_output=True, text=True, check=check)
 
 
-def ignored(path):
+def ignored(path, link=False):
+    """Whether this repo's `.gitignore` covers `path`; with `link`, a symlink at that path."""
     d = tempfile.mkdtemp(dir=RF)
     try:
         git(d, "init", "-q", "-b", "main")
         shutil.copy(ROOT / ".gitignore", Path(d, ".gitignore"))
         p = Path(d, path)
-        p.parent.mkdir(parents=True)
-        p.write_bytes(b"x")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if link:
+            p.symlink_to(RF)
+        else:
+            p.write_bytes(b"x")
         return git(d, "check-ignore", "-q", path, check=False).returncode == 0
     finally:
         shutil.rmtree(d, ignore_errors=True)
@@ -156,7 +160,7 @@ def ignored(path):
 def case(name, ok, why):
     if not ok:
         failures.append(name)
-        print("RED %s: %s" % (name, why))
+        print("FAIL  %s: %s" % (name, why))
     else:
         print("ok  " + name)
 
@@ -271,6 +275,10 @@ case("new mirror photo is not ignored", not ignored(MIRROR + "photos/3/1000.jpg"
      ".gitignore matches demo-assets/mirror/photos/3/1000.jpg, so `git add` skips it")
 case("photo store dirs stay ignored", ignored("photos/ab/x.jpg") and ignored("inventory/photos/ab/x.jpg"),
      "D172's photos/ directories are no longer ignored")
+case("a link named inventory at the root stays ignored", ignored("inventory", link=True),
+     "`inventory/` matches a folder only, so `git add -A` would commit a link to the live store")
+case("a store in a subfolder's inventory stays ignored", ignored("sub/inventory/store-weekly.sqlite"),
+     "a store snapshot below the root could be committed")
 outcome, seen = daily_run()
 shipped_without = seen.get("merged") and seen.get("missing")
 case("daily run never ships a bundle whose photographs are not committed", not shipped_without,

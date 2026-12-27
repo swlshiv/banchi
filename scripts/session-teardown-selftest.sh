@@ -32,7 +32,7 @@ pass=0
 fail=0
 say() { printf '  %-6s %s\n' "$1" "$2"; }
 ok()  { pass=$((pass + 1)); say "ok" "$1"; }
-bad() { fail=$((fail + 1)); say "FAIL" "$1"; }
+bad() { fail=$((fail + 1)); printf 'FAIL   %s\n' "$1"; }
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/banchi-session-teardown.XXXXXX")" || { echo "cannot make a temp dir"; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
