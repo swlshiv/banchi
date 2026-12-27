@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { count } from './kit/dataRules'
 import { holdToast, ToastLine, ToastPress } from './kit/toast'
-import { pressRefusedSays, SignInPress, useSignIn } from './SignIn'
+import { pressRefusedSays, SignInPress, useSavedSince, useSignIn } from './SignIn'
 import { pressTakeOff, viewOf, type TakeOffView } from './takeOff'
 import type { CardAim, MasterTakeOff } from './types'
 
@@ -25,15 +25,20 @@ export function TakeOffLine({
   readonly toastId: { current: number }
 }) {
   const [view, setView] = useState<TakeOffView>(viewOf(start.state))
+  /* What answered last: the pull, then each press. A sign-in refusal is asked about on this. */
+  const [answer, setAnswer] = useState<object>(start)
   const [busy, setBusy] = useState(false)
   const [taken, setTaken] = useState(start.taken_off)
   /* The copies TCGplayer lists above what is on hand: what the store reckoned at the pull. */
   const listed = Math.max(1, start.excess)
   const off = taken > 0 ? taken : listed
 
-  /* A sign-in that is missing or expired draws its press here. Once one is saved, the take-off press is back. */
+  /* A sign-in that is missing or expired draws its press here. The take-off press is back once a save comes after that
+     refusal, made here or anywhere else on the screen, and Undo of the save says the refusal again. A save that a
+     sign-in set outside the app shadows counts only where it was pressed here. */
   const signIn = useSignIn(null, view === 'nosession')
-  if (view === 'nosession' && signIn.phase.kind === 'done') setView('offer')
+  const savedSince = useSavedSince()
+  const shown: TakeOffView = view === 'nosession' && (savedSince(answer) || signIn.phase.kind === 'done') ? 'offer' : view
   const unsaved = pressRefusedSays(signIn.phase)
   /* THE RECEIPT WAITS WHILE THE MAC IS ASKED FOR CHROME'S KEY, as it does while the take-off runs. */
   useEffect(() => {
@@ -44,10 +49,13 @@ export function TakeOffLine({
   }, [signIn.working, toastId])
 
   const press = async () => {
+    /* What is drawn stays drawn while the press runs, though the reset forgets a save made here. */
+    setView(shown)
     signIn.reset()
     setBusy(true)
     holdToast(toastId.current, true)
     const outcome = await pressTakeOff(at)
+    setAnswer(outcome)
     setView(outcome.view)
     setTaken(outcome.taken)
     setBusy(false)
@@ -61,7 +69,7 @@ export function TakeOffLine({
 
   return (
     <ToastLine
-      current={view}
+      current={shown}
       states={{
         offer: {
           text: `TCGplayer still lists ${count(listed, 'copy', 'copies')} you no longer hold. Leave it, and Pricing keeps it on a list.`,
