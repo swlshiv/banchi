@@ -120,12 +120,15 @@ const STEP_FAILED: Readonly<Record<string, string>> = {
   history: 'The sales history could not be read.',
 }
 
+/** Why the last press was turned away, or ''. */
+const turnedAway = (state: PricesRefreshState): string => state.skipped?.message || state.note?.skipped?.message || ''
+
 /** What the failed line says, and the server's text that waits behind "What the server said". */
 function failureOf(state: PricesRefreshState): { readonly line: string; readonly said?: string } {
   const note = state.note
   /* A PRESS TURNED AWAY IS SAID FIRST: the note may still hold how an earlier run ended. */
-  const skip = state.skipped?.message || note?.skipped?.message
-  if (skip) return { line: skip }
+  const skip = turnedAway(state)
+  if (skip !== '') return { line: skip }
   for (const [name, step] of Object.entries(note?.steps ?? {})) {
     if (step === undefined || step.ok || !step.message) continue
     /* A step with no words of its own here (the whole refresh stopping) is already a sentence for the screen. */
@@ -158,7 +161,8 @@ export function PricesAsOf({
 }) {
   const running = state?.state === 'running'
   const failed = refused !== null || state?.state === 'failed'
-  const step = refused === null ? signInStep(state) : null
+  /* A press turned away did not run, so an older step's sign-in is not why it did nothing. */
+  const step = refused === null && state !== null && turnedAway(state) === '' ? signInStep(state) : null
   /* A step from before a save made elsewhere no longer says how the sign-in stands, and neither does its message. */
   const savedSince = step !== null && signIn.answeredElsewhere(step)
   const stopped = savedSince ? null : step

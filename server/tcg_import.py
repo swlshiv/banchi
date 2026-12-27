@@ -241,8 +241,8 @@ def _post(path: str, fields: Dict[str, object]) -> dict:
             raise FetchRefusal(
                 "tcg_session_expired",
                 "TCGplayer redirected the write to its login page, so the stored session has "
-                "expired. Nothing was written. Sign in again and replace "
-                "TCGPLAYER_STORE_COOKIE in .env.",
+                "expired. Nothing was written. Sign in again in Chrome on the Mac, then press "
+                "Use Chrome's Sign-in.",
             )
         raise FetchRefusal(
             "tcg_unexpected_redirect",

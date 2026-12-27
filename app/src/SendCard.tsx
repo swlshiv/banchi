@@ -2243,7 +2243,7 @@ export function SendCard({
   const signIn = useSignIn(stopped ?? owedStopped, stopped !== null || takeOffStopped || owedStopped !== null)
   const expired = sendStopped !== null && !signIn.answeredElsewhere(sendStopped) ? sendStopped : null
   const fetchExpired = fetchStops.filter((one) => !signIn.answeredElsewhere(one.failure))[0]
-  const liveAnswered = liveExpired !== null && (expired !== null || fetchExpired !== undefined || (live.answeredBySignIn && signIn.phase.kind !== 'done'))
+  const liveAnswered = liveExpired !== null && (expired !== null || fetchExpired !== undefined || signIn.answeredElsewhere(liveExpired))
   const [sent, setSent] = useState<SendSummary | null>(null)
   /* WHAT THE PRESS DID TO THE KEPT SUGGESTIONS (a price that moved, one left out), answered with this visit's own press. */
   const [answered, setAnswered] = useState<SendAnswer | null>(null)

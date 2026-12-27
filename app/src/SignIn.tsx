@@ -4,10 +4,14 @@
  * refusal opens with is written here. A line that says why in its own words (a take-off, the capture
  * screen's set list) draws the press beside them (`SignInPress`).
  *
- * A screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place is
- * answered in every place on that screen. A refusal from before a save that another hook made is not said
- * again (`answeredElsewhere`), until Undo takes that save back. A save reads every screen again and asks a
- * stopped match once more. No sign-in value ever reaches this file. */
+ * A part of a screen holds one `useSignIn` and hands it to what draws it, so a save pressed in one place
+ * is answered in every place that holds that hook. Pricing holds two, the screen's and the send card's, so a
+ * screen can draw the press in more than one notice. Each press saves the same sign-in.
+ *
+ * ONE QUESTION SAYS WHETHER A SAVE HAS SETTLED A REFUSAL (`useSavedSince`, or `answeredElsewhere` beside a
+ * press). Each place that holds a refusal asks it and keeps no mark of its own. Undo takes the save back,
+ * and the refusals it answered are said again. A save reads every screen again and asks a stopped match
+ * once more. No sign-in value ever reaches this file. */
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 
@@ -19,7 +23,6 @@ import { calendarDays, toDate } from './dates'
 import { clearToastAction, toast, ToastPress } from './kit/toast'
 import { rereadNow } from './afterWrite'
 import { askStoppedMatchesAgain } from './autoMatch'
-import { checkAnsweredBySignIn, checkSignInPutBack } from './liveCheck'
 import {
   describeFailure,
   failureGotNoAnswer,
@@ -32,7 +35,7 @@ import {
   unconfirmedWrite,
   type Failure,
 } from './server'
-import type { RefreshStep, SessionProfile, SessionSaved, SessionStatus } from './types'
+import type { SessionProfile, SessionSaved, SessionStatus } from './types'
 
 const ACT = 'Use Chrome’s Sign-in'
 const COPIED = 'Use a Copied Header'
@@ -69,7 +72,7 @@ export type SignIn = {
   reset: () => void
   /** Was a sign-in saved after `refusal`, by a press this hook did not make? Such a refusal is not said again:
    *  the place that pressed keeps its receipt. Ask on every render that holds the refusal. */
-  answeredElsewhere: (refusal: Failure | RefreshStep) => boolean
+  answeredElsewhere: (refusal: object) => boolean
 }
 
 /* THE SIGN-INS SAVED THIS SITTING AND STILL IN USE, oldest first, kept outside React so a screen opened
@@ -102,7 +105,6 @@ function noteSaved(answer: SessionSaved): number {
 function noteUndone(order: number, inUseSince: string | null): void {
   const since = serverSeconds(inUseSince)
   holdSaved(saved.filter((one) => one.order !== order && one.at <= since))
-  checkSignInPutBack(newestSaved()?.order ?? 0)
 }
 
 function onSaved(listener: () => void): () => void {
@@ -112,13 +114,28 @@ function onSaved(listener: () => void): () => void {
 
 const savedNow = () => saved
 
-/* A step carries the server's time of its failure. A refusal this page got carries none, so it is counted. */
-function savedSince(refusal: Failure | RefreshStep): boolean {
+/* The server names a later save on what it dates (`signed_in_at`), also one made before a reload or outside this
+ * page. A failed refresh step carries the server's time of its failure (`at`). A refusal this page got carries
+ * neither, so the saves are counted from the first time it is asked about. */
+function savedSince(refusal: object): boolean {
+  const { at, signed_in_at: named } = refusal as { readonly at?: number; readonly signed_in_at?: number }
+  if (named !== undefined) return true
   const newest = newestSaved()
-  if ('at' in refusal) return newest !== undefined && newest.at > refusal.at
+  if (at !== undefined) return newest !== undefined && newest.at > at
   const before = savesBefore.get(refusal) ?? savesMade
   savesBefore.set(refusal, before)
   return newest !== undefined && newest.order > before
+}
+
+/** Count the saves from now for a refusal that no screen may ask about until later. */
+export function refusedNow(refusal: object): void {
+  savesBefore.set(refusal, savesMade)
+}
+
+/** The question, for a place that holds a refusal: was a sign-in saved after it? A save draws the screen again. */
+export function useSavedSince(): (refusal: object) => boolean {
+  useSyncExternalStore(onSaved, savedNow, savedNow)
+  return savedSince
 }
 
 /* The standing receipt's toast. The server keeps one undo, so an older receipt loses its press. */
@@ -171,6 +188,9 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
       toast({ kind: 'ok', icon: 'undo', title: 'Put the earlier sign-in back' })
     } catch (err) {
       toast(noAnswerToast(err, () => unconfirmedWrite('undo', `If the next read is refused, press ${ACT} again.`)))
+    } finally {
+      /* What the screens hold may still name the save that is taken back. */
+      rereadNow()
     }
   }, [])
 
@@ -187,7 +207,6 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
              the old check still stands. */
           askStoppedMatchesAgain()
           const order = noteSaved(answer)
-          if (!answer.shadowed) checkAnsweredBySignIn(order)
           setStatus({ on_mac: true, saved_at: answer.saved_at, saved_days_ago: answer.saved_days_ago })
           setPhase({ kind: 'done', answer })
           savedToast(answer, () => void undo(order))
@@ -207,9 +226,8 @@ export function useSignIn(failure: unknown, wanted: boolean): SignIn {
     setPhase((was) => (was.kind === 'working' ? was : { kind: 'idle' }))
   }, [])
 
-  /* A save anywhere draws this hook's screen again, so `answeredElsewhere` is asked again. */
-  useSyncExternalStore(onSaved, savedNow, savedNow)
-  const answeredElsewhere = (refusal: Failure | RefreshStep) => savedSince(refusal) && phase.kind !== 'done'
+  const since = useSavedSince()
+  const answeredElsewhere = (refusal: object) => since(refusal) && phase.kind !== 'done'
 
   const off = status?.on_mac === false || (phase.kind === 'failed' && phase.failure.code === 'not_the_mac')
   return { phase, status, off, working: phase.kind === 'working', press, reset, answeredElsewhere }

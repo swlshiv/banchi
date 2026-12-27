@@ -9482,14 +9482,18 @@ def do_prices_refresh_state() -> dict:
     """`GET /pipeline/prices/refresh` — `{state, step, done, total, note, skipped?}`. A local read.
     `skipped` is there where this server's last press was turned away. The note carries a skip too, but
     the lock holder drops that copy as its run ends, which may be before the press has read it. So the
-    press's skip is answered once whatever the holder did, and after that only while a refresh still runs."""
+    press's skip is answered once whatever the holder did, and after that only while a refresh still runs.
+    A step that the sign-in stopped names a later save (`_later_save`)."""
     with _REFRESH_LOCK:
         if _REFRESH.get("skip") and _REFRESH.get("skip_read") and not pricerefresh.refresh_running():
             _REFRESH.update(state="idle", skip=None)
         state = {key: _REFRESH[key] for key in ("state", "step", "done", "total")}
         skip = _REFRESH.get("skip")
         _REFRESH["skip_read"] = bool(skip)
-    return {**state, "note": pricerefresh.read_status(), **({"skipped": skip} if skip else {})}
+    note = pricerefresh.read_status()
+    if note and note.get("steps"):
+        note = {**note, "steps": {name: _later_save(step, step.get("at")) for name, step in note["steps"].items()}}
+    return {**state, "note": note, **({"skipped": skip} if skip else {})}
 
 
 def _export_words(moment) -> str:
@@ -11213,17 +11217,25 @@ def _read_match(directory: Path) -> Optional[dict]:
         return None
 
 
-def _match_problem(directory: Path) -> Optional[dict]:
-    """What stopped the run's last match. A sign-in refusal older than the saved sign-in also carries `signed_in_at`, the
-    time of that save, so a screen asks the match again after a reload or a save it did not press."""
-    record = _read_match(directory) or {}
-    problem = record.get("problem")
-    if not problem or problem.get("code") not in tcg_session.SIGN_IN_CODES:
+def _later_save(problem: dict, stopped_at: Optional[float]) -> dict:
+    """`problem`, with `signed_in_at` where it is a sign-in refusal and the sign-in was saved after `stopped_at`, so a
+    screen knows of that save after a reload, on another device or where `./banchi session` made it."""
+    if problem.get("code") not in tcg_session.SIGN_IN_CODES or stopped_at is None:
         return problem
-    stopped_at, saved_at = clock.parse(record.get("at")), tcg_session.saved_at()
-    if stopped_at is None or saved_at is None or saved_at <= stopped_at.timestamp():
+    saved_at = tcg_session.saved_at()
+    if saved_at is None or saved_at <= stopped_at:
         return problem
     return {**problem, "signed_in_at": saved_at}
+
+
+def _match_problem(directory: Path) -> Optional[dict]:
+    """What stopped the run's last match, with a later save named (`_later_save`): a screen then asks the match again."""
+    record = _read_match(directory) or {}
+    problem = record.get("problem")
+    if not problem:
+        return problem
+    stopped_at = clock.parse(record.get("at"))
+    return _later_save(problem, None if stopped_at is None else stopped_at.timestamp())
 
 
 def _write_match(directory: Path, record: dict) -> None:

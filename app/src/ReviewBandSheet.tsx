@@ -253,6 +253,7 @@ function PriceLists({ cards, lists }: { readonly cards: readonly MatchSweepCard[
   const failure = failed?.failure ?? null
   const expired = failure !== null && needsSignIn(failure.code) ? failure : null
   const signIn = useSignIn(expired, expired !== null)
+  const answered = expired !== null && signIn.answeredElsewhere(expired)
   return (
     <div className="rbs-lists">
       {[...games].map(([game, name]) =>
@@ -266,7 +267,7 @@ function PriceLists({ cards, lists }: { readonly cards: readonly MatchSweepCard[
           </Button>
         ),
       )}
-      {failed === null ? null : expired !== null ? (
+      {failed === null || answered ? null : expired !== null ? (
         <SignInNotice
           signIn={signIn}
           compact={false}

@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 import geometry
-from cli import runs
+from cli import cmd_session, runs
 from identify import batch, cost, images, match, prompt, sidecar
 from identify.matchconst import UNREAD_EMPTY_SLOT
 from pipeline import games
@@ -1442,7 +1442,7 @@ def _join_now(run_dir, say, open_read: bool = False) -> Optional[str]:
                 run_dir.directory.name, again, **({"open_read": True} if open_read else {})
             )
         except pipeline_routes.PipelineRefusal as refusal:
-            return f"the join was refused ({refusal.code}): {refusal}"
+            return cmd_session.with_session_hint(f"the join was refused ({refusal.code}): {refusal}", refusal.code)
     except Exception as exc:  # noqa: BLE001 - the answers are banked already; say why the join did not run
         store_files.log_cause("identify auto-join", exc)
         return f"the join could not start because {store_files.plain_cause(exc)}"
@@ -1450,7 +1450,7 @@ def _join_now(run_dir, say, open_read: bool = False) -> Optional[str]:
         return None
     problem = outcome.get("problem")
     if isinstance(problem, dict) and problem.get("message"):
-        return str(problem["message"])
+        return cmd_session.with_session_hint(str(problem["message"]), problem.get("code"))
     reason = outcome.get("reason")
     if reason == "cut_off":
         return "the join was stopped before it finished"
@@ -1460,7 +1460,7 @@ def _join_now(run_dir, say, open_read: bool = False) -> Optional[str]:
         return NOT_WAITING
     if reason == "problem_stands":
         standing = (outcome.get("summary") or {}).get("match_problem") or {}
-        return f"an earlier join problem stands: {standing.get('message') or 'see the run'}"
+        return cmd_session.with_session_hint(f"an earlier join problem stands: {standing.get('message') or 'see the run'}", standing.get("code"))
     return f"the join did not run ({reason or 'no reason given'})"
 
 

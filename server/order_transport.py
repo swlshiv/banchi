@@ -642,12 +642,12 @@ def _session() -> str:
     if problem == "missing":
         raise FetchRefusal(
             "order_cookie_missing",
-            "TCGplayer is not signed in on this Mac. Sign in to TCGplayer in Chrome on the Mac, then press Use Chrome's Sign-in." + portal_http.SESSION_HINT,
+            "TCGplayer is not signed in on this Mac. Sign in to TCGplayer in Chrome on the Mac, then press Use Chrome's Sign-in.",
         )
     if problem == "malformed":
         raise FetchRefusal(
             "order_cookie_malformed",
-            "The saved TCGplayer sign-in on this Mac is not a whole one. Sign in to TCGplayer in Chrome on the Mac, then press Use Chrome's Sign-in." + portal_http.SESSION_HINT,
+            "The saved TCGplayer sign-in on this Mac is not a whole one. Sign in to TCGplayer in Chrome on the Mac, then press Use Chrome's Sign-in.",
         )
     return value
 
@@ -727,8 +727,8 @@ def _check_status(status: int, headers: dict, body: bytes) -> None:
         print(f"orders: {COOKIE_ENV} was refused", file=sys.stderr, flush=True)
         raise FetchRefusal(
             "order_session_expired",
-            "TCGplayer refused the saved session as not authorised. Sign in again and replace the saved session in "
-            "the Mac's settings file (the .env file in the app's folder). The price export will have stopped working too. Nothing was read." + portal_http.SESSION_HINT + note,
+            "TCGplayer refused the saved session as not authorised. Sign in again in Chrome on the Mac, then press "
+            "Use Chrome's Sign-in. The price export will have stopped working too. Nothing was read." + note,
         )
     if kind == "forbidden":
         print(f"orders: check {SELLER_KEY_ENV} in the settings file", file=sys.stderr, flush=True)
@@ -792,7 +792,7 @@ def _parse(body: bytes, headers: dict) -> Any:
         print(f"orders: {COOKIE_ENV} looks expired", file=sys.stderr, flush=True)
         raise FetchRefusal(
             "order_session_expired",
-            "The order service sent a web page instead of orders, which usually means the saved session has expired. Sign in again and replace it in the Mac's settings file (the .env file in the app's folder). Nothing was read.",
+            "The order service sent a web page instead of orders, which usually means the saved session has expired. Sign in again in Chrome on the Mac, then press Use Chrome's Sign-in. Nothing was read.",
             web_page=True,
         )
     try:

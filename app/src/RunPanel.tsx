@@ -42,7 +42,7 @@ import {
   stageOf,
   type Command,
 } from './RunsStage'
-import { SignInNotice, useSignIn } from './SignIn'
+import { SignInNotice, useSavedSince, useSignIn } from './SignIn'
 import { boxOf, isFreeReaderRun, runPlaceLabel } from './runScope'
 import { storeKeyText } from './storeKey'
 import { roundsToNothing } from './money'
@@ -1060,10 +1060,12 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   /* A list that was not read is never a game with no sets. The route answers 200 with a reason when TCGplayer cannot be
      read; `no_category` is the one reason that is a true empty answer. */
   const setsReason = setsRead.data?.reason ?? null
-  const setsUnread =
-    setList.length > 0
-      ? null
-      : (setsRead.failure ?? (setsReason === null || setsReason === 'no_category' ? null : { code: setsReason, message: setsRead.data?.message ?? '' }))
+  /* One object for one answer, so the saves made since it can be counted. */
+  const setsRefused = useMemo(
+    () => (setsReason === null || setsReason === 'no_category' ? null : { code: setsReason, message: setsRead.data?.message ?? '' }),
+    [setsReason, setsRead.data],
+  )
+  const setsUnread = setList.length > 0 ? null : (setsRead.failure ?? setsRefused)
 
   const [fetched, setFetched] = useState<ExportFetched | null>(null)
   const [fetchRefusal, setFetchRefusal] = useState<Failure | null>(null)
@@ -1081,7 +1083,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   collectedHereRef.current = collectedHere
 
   /* A missing TCGplayer sign-in stops the export fetch, the automatic match and the set list. One press answers each (`SignIn.tsx`). */
-  const fetchExpired = fetchRefusal !== null && needsSignIn(fetchRefusal.code) ? fetchRefusal : null
+  const fetchStop = fetchRefusal !== null && needsSignIn(fetchRefusal.code) ? fetchRefusal : null
   /* The server sends it for a run at the match step, and for one whose read is still open. */
   const stopped = detail?.match_problem ?? null
   const matchSignedOut = stopped !== null && needsSignIn(stopped.code)
@@ -1091,16 +1093,30 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
   const setsStopped = scopeChoice === 'sets' && setsUnread !== null && needsSignIn(setsUnread.code) ? setsUnread : null
   const setsKey = setsStopped === null ? null : `${setsGame}/${setsStopped.code}`
   /* ONE SIGN-IN PRESS FOR THE SHEET: a save pressed at the fetch answers the match too, so only one expiry notice stands. */
-  const signIn = useSignIn(fetchExpired ?? matchKey ?? setsKey ?? scopeKey, fetchExpired !== null || matchSignedOut || setsKey !== null || scopeKey !== null)
-  const [answeredMatch, setAnsweredMatch] = useState<string | null>(null)
-  if (signIn.phase.kind === 'done' && matchKey !== null && answeredMatch !== matchKey) setAnsweredMatch(matchKey)
-  const matchNotice = fetchExpired === null && (signIn.phase.kind === 'done' || answeredMatch !== matchKey)
+  const signIn = useSignIn(fetchStop ?? matchKey ?? setsKey ?? scopeKey, fetchStop !== null || matchSignedOut || setsKey !== null || scopeKey !== null)
+  /* A refusal from before a save made elsewhere is not said again (`answeredElsewhere`). */
+  const fetchAnswered = fetchStop !== null && signIn.answeredElsewhere(fetchStop)
+  const fetchExpired = fetchAnswered ? null : fetchStop
+  const matchAnswered = stopped !== null && matchSignedOut && signIn.answeredElsewhere(stopped)
+  const matchNotice = fetchExpired === null && !matchAnswered
   /* A problem that a later save answers is said only by the press that saved. */
   const problemSaid = detail === null ? null : ((signIn.phase.kind === 'done' ? detail.match_problem : standingProblem(detail)) ?? null)
-  /* The fetch's or the match's notice holds the match step's sign-in press. What else that sign-in stopped there
-     says so, with a press to read it again, and offers no second one. */
+  /* The fetch's or the match's notice holds the match step's sign-in press, until a save. What else that sign-in
+     stopped there says so, with a press to read it again, and offers no second one. */
   const pressStands =
-    fetchExpired !== null || (detail?.phase === 'join' && matchNotice && problemSaid !== null && needsSignIn(problemSaid.code))
+    signIn.phase.kind !== 'done' &&
+    (fetchExpired !== null || (detail?.phase === 'join' && matchNotice && problemSaid !== null && needsSignIn(problemSaid.code)))
+  /* A save settles what stopped the set list and the set check, so each is asked again by itself. */
+  const savedSince = useSavedSince()
+  const setsSaved = setsStopped !== null && savedSince(setsStopped)
+  const scopeSaved = scopeInfo !== null && scopeKey !== null && savedSince(scopeInfo)
+  const { retry: askSetsAgain } = setsRead
+  useEffect(() => {
+    if (setsSaved) askSetsAgain()
+  }, [setsSaved, askSetsAgain])
+  useEffect(() => {
+    if (scopeSaved) setScopeTry((n) => n + 1)
+  }, [scopeSaved])
 
   const [openStep, setOpenStep] = useState<Command | null>(null)
   /* While the row stands in, the step open is the row's own, never the one the old run had open. */
@@ -1326,6 +1342,8 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
         </Notice>
       )
     }
+    /* Answered by a save: it is being asked again. */
+    if (scopeSaved) return null
     if (pressStands) {
       return (
         <Retry
@@ -2185,7 +2203,9 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                         />
                         {scopeChoice !== 'sets' ? null : (
                           <div className="run-scope-sets">
-                            {setsStopped !== null && pressStands ? (
+                            {setsSaved ? (
+                              <p className="run-step-fine">Reading the set list.</p>
+                            ) : setsStopped !== null && pressStands ? (
                               <Retry
                                 compact
                                 title="The set list was not read."
@@ -2319,7 +2339,7 @@ export function RunPanel({ drawers, openRun, onOpenRun, reloadTick, onIdentify, 
                   </div>
                 )}
 
-                {fetchRefusal === null ? null : (
+                {fetchRefusal === null || fetchAnswered ? null : (
                   <div className="run-note run-result-refused">
                     {fetchExpired !== null ? (
                       <SignInNotice

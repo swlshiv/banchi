@@ -102,7 +102,8 @@ The press follows D100's phantom take-off exactly:
 
 The press reaches TCGplayer, so it needs the seller session the sends already use. With none, or
 with one that has expired, the receipt says so and offers Use Chrome's Sign-in. The take-off press
-is offered once a sign-in is saved.
+is offered once a sign-in is saved. On a device that is not the Mac the receipt draws no press and
+says that the sign-in is made on the Mac.
 
 ## 6. Later: cards the store has never held
 

@@ -44,6 +44,12 @@ _WAYS = {
 }
 
 
+def with_session_hint(message: str, code: object) -> str:
+    """`message` with the command that takes a new sign-in, where `code` is a refusal a sign-in fixes. A command adds
+    this where it prints such a refusal: the refusal itself names no terminal, since screens show it."""
+    return message + portal_http.SESSION_HINT if code in tcg_session.SIGN_IN_CODES else message
+
+
 class _Quiet:
     """`say`, with every cookie value that reaches it replaced. A second line of defence: no code
     path here prints a value."""

@@ -121,6 +121,8 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
   /* A fetch that a missing TCGplayer sign-in stopped is answered by the one press (`SignIn.tsx`). */
   const signedOut = failure !== null && needsSignIn(failure.code) ? failure : null
   const signIn = useSignIn(failure, signedOut !== null)
+  /* The sheet stays mounted while shut: a refusal from before a save made elsewhere is not said again. */
+  const answered = signedOut !== null && signIn.answeredElsewhere(signedOut)
 
   /* A match leaves some listings as they were, so the store does not match TCGplayer for those. */
   const heldBack = counts?.held ?? 0
@@ -204,7 +206,7 @@ export function LiveReconcile({ open, onClose }: { readonly open: boolean; reado
             </p>
           ) : null}
 
-          {failure === null ? null : signedOut !== null ? (
+          {failure === null || answered ? null : signedOut !== null ? (
             <SignInNotice
               signIn={signIn}
               compact={false}

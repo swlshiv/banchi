@@ -51,7 +51,7 @@ import {
   PHOTO_ALREADY_STORED,
 } from './server'
 import { Dialog as Overlay } from './kit/overlay'
-import { SignInNotice, SignInPress, useSignIn } from './SignIn'
+import { SignInNotice, SignInPress, useSavedSince, useSignIn } from './SignIn'
 import { resolveSetHint } from './setHint'
 import type { HintVerdict, SetOption } from './setHint'
 import { manualTrigger } from './trigger'
@@ -2991,10 +2991,12 @@ export function CaptureScreen() {
   /* A SET LIST THAT A SIGN-IN STOPPED DRAWS THE PRESS, and is asked for again once one is saved. */
   const hintStopped = openField === 'set' && needsSignIn(hintVocabulary?.reason ?? '') ? (hintVocabulary ?? null) : null
   const hintSignIn = useSignIn(hintStopped, hintStopped !== null)
+  const savedSince = useSavedSince()
+  const hintSaved = hintStopped !== null && savedSince(hintStopped)
   useEffect(() => {
-    if (hintSignIn.phase.kind !== 'done') return
+    if (hintSignIn.phase.kind !== 'done' && !hintSaved) return
     setTcgSets((held) => Object.fromEntries(Object.entries(held).filter(([, list]) => !needsSignIn(list.reason ?? ''))))
-  }, [hintSignIn.phase])
+  }, [hintSignIn.phase, hintSaved])
   const hintVerdict = useMemo<HintVerdict>(
     () => resolveSetHint(setHint, hintVocabulary?.sets ?? [], hintVocabulary?.aliases ?? {}),
     [setHint, hintVocabulary],

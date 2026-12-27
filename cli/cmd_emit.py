@@ -73,7 +73,7 @@ from datetime import datetime
 from functools import partial
 from typing import Dict, List, Sequence, Tuple
 
-from cli import cmd_prices, resolve, runs
+from cli import cmd_prices, cmd_session, resolve, runs
 from pipeline import corpus, decisions, games, join, merge, pricing, routing, sendguard, tcgcsv
 from pipeline import skus as skus_walk
 from pathlib import Path
@@ -1757,7 +1757,7 @@ def _prices_from_today(named, overrides, say) -> bool:
             [runs.open_run(path).name for path in named], overrides, lambda step, *_: say(f"refresh          {step}")
         )
     except pipeline_routes.PipelineRefusal as refusal:
-        say(str(refusal))
+        say(cmd_session.with_session_hint(str(refusal), refusal.code))
         return False
     if done.get("ran"):
         say(f"prices           refreshed before this send: export of {done.get('was') or 'an unknown day'}, now {done.get('export_day')}")

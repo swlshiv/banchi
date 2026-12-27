@@ -41,6 +41,7 @@ import { placeWordsOf } from './position'
 import { runPlaceLabel } from './runScope'
 import { hubState } from './OrdersHubStore'
 import { useLiveCheck } from './liveCheck'
+import { useSavedSince } from './SignIn'
 import { matchesOut, matchWaiting, onMatches, waitingForMatch } from './autoMatch'
 import { storedBoxRecency } from './deviceMemory'
 import './Home.css'
@@ -623,6 +624,7 @@ export function Home() {
   /* A VISIT TO HOME RUNS A DUE LIVE CHECK (the owner's Q3 ruling): a send whose wait ended
      while the app was closed is checked here, by itself. */
   const liveCheck = useLiveCheck()
+  const savedSince = useSavedSince()
   /* AND A VISIT TO HOME MATCHES A FINISHED READING (the owner's Q4 ruling, on Q3's two halves):
      a run whose reading ended while the app was closed is matched here, by itself. */
   const readRunsAgain = runs.retry
@@ -773,7 +775,7 @@ export function Home() {
     runsFailed: runsNow.state === 'failed',
     unconfirmed: liveCheck.status?.unconfirmed.copies ?? null,
     signIn:
-      liveCheck.failure === null || liveCheck.answeredBySignIn || !needsSignIn(liveCheck.failure.code)
+      liveCheck.failure === null || savedSince(liveCheck.failure) || !needsSignIn(liveCheck.failure.code)
         ? null
         : isSignInExpired(liveCheck.failure.code)
           ? 'expired'

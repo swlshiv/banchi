@@ -83,9 +83,10 @@ export function TakeOffLine({
         nosession: {
           tone: 'warn',
           icon: 'alert',
+          /* Another device draws no press here, so the sentence says where the sign-in works. */
           text:
-            unsaved === null
-              ? `TCGplayer is not signed in, so ${count(listed, 'copy', 'copies')} ${listed === 1 ? 'stays' : 'stay'} listed. It waits on Pricing until you sign in.`
+            unsaved === null || signIn.off
+              ? `TCGplayer is not signed in, so ${count(listed, 'copy', 'copies')} ${listed === 1 ? 'stays' : 'stay'} listed. It waits on Pricing until you sign in${signIn.off ? ' on the Mac' : ''}.`
               : `${unsaved} The card waits on Pricing.`,
           press: <SignInPress signIn={signIn} inToast />,
         },

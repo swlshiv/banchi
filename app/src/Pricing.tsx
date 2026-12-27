@@ -3862,9 +3862,11 @@ export function Pricing() {
   const liveExpired = liveFailure !== null && needsSignIn(liveFailure.code) ? liveFailure : null
   const refreshStopped = signInStep(refresh.state)
   const shipStopped = stamp === null ? undefined : pressTroubles.get(stamp)
+  /* The live check after a send stops at the sign-in too. */
+  const checkExpired = sends.failure !== null && needsSignIn(sends.failure.code) ? sends.failure : null
   const signIn = useSignIn(
-    liveFailure ?? (refreshStopped === null ? null : `${refreshStopped.code}/${refreshStopped.at}`),
-    liveExpired !== null || refreshStopped !== null || (shipStopped !== undefined && !('unwritten' in shipStopped) && needsSignIn(shipStopped.code)),
+    liveFailure ?? (refreshStopped === null ? checkExpired : `${refreshStopped.code}/${refreshStopped.at}`),
+    liveExpired !== null || refreshStopped !== null || checkExpired !== null || (shipStopped !== undefined && !('unwritten' in shipStopped) && needsSignIn(shipStopped.code)),
   )
   const { reset: resetSignIn } = signIn
   /* A live read refused from before a save made elsewhere is not said again. */
@@ -4326,8 +4328,18 @@ export function Pricing() {
       <FailureNotice compact className="pricing-send-trouble" failure={shipTrouble} title="Banchi could not read this batch." retryLabel="Try Again" onRetry={reload} />
     ) : null
 
+  const sendBar = !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || barKept)
+  /* A STOPPED LIVE CHECK IS THIS SCREEN'S TO SAY. The send card says it, so where that card is not drawn, the
+     line above the list says it, never both. */
+  const checkSaid = sendBar || checkExpired === null || signIn.answeredElsewhere(checkExpired) ? null : checkExpired
+  const retryCheckPress = (
+    <Button size="sm" icon="refresh" busy={sends.checking} disabled={sends.checking} onClick={() => void runLiveCheck(true)}>
+      Try again
+    </Button>
+  )
+
   const bar =
-    !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || barKept) ? (
+    sendBar ? (
       <aside className="pricing-bar" data-float-ceiling="" ref={measureBar} role="region" aria-label="Send to TCGplayer" aria-busy={barLoading ? 'true' : undefined}>
         {figures === null ? tally : null}
         {barLoading || figures === null ? null : (
@@ -4559,6 +4571,16 @@ export function Pricing() {
           {LIVE_READ_CODES.has(liveSaid.code) ? liveSaid.message : undefined}
         </Retry>
       )}
+      {checkSaid === null ? null : (
+        <SignInNotice
+          signIn={signIn}
+          stopped={LIVE_STOPPED}
+          code={checkSaid.code}
+          detail={checkSaid.message}
+          beside={retryCheckPress}
+          again={retryCheckPress}
+        />
+      )}
       {queuedUnread === null ? null : (
         <Retry
           compact
@@ -4578,7 +4600,7 @@ export function Pricing() {
      preset's note is said in the sheet that was pressed. So an empty slot would only be a band of
      nothing above the list. */
   const hasStatus =
-    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveSaid !== null || queuedUnread !== null
+    (standingFailure !== null && table !== null) || (work?.skipped ?? []).length > 0 || queued > 0 || liveSaid !== null || checkSaid !== null || queuedUnread !== null
 
   /* ------------------------------------------------------------------------ the empty states */
 

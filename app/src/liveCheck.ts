@@ -15,6 +15,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import { describeFailure, failureGotNoAnswer, liveCheck, sendsStatus, type Failure } from './server'
+import { refusedNow } from './SignIn'
 import type { LiveCheckAnswer, SendsStatus } from './types'
 
 export type LiveCheckState = {
@@ -34,11 +35,9 @@ export type LiveCheckState = {
   /** What the last check found, for the send card's one sentence. */
   readonly last: LiveCheckAnswer | null
   readonly failure: { code: string; message: string } | null
-  /** A sign-in was saved after `failure`, so it no longer says how things stand. */
-  readonly answeredBySignIn: boolean
 }
 
-let state: LiveCheckState = { status: null, unread: null, read: 0, checks: 0, checkedAfter: 0, checking: false, checkDue: false, last: null, failure: null, answeredBySignIn: false }
+let state: LiveCheckState = { status: null, unread: null, read: 0, checks: 0, checkedAfter: 0, checking: false, checkDue: false, last: null, failure: null }
 /** Reads asked for so far, so a slow old answer never lands over a newer one. */
 let asked = 0
 const listeners = new Set<() => void>()
@@ -145,35 +144,23 @@ export function markdownOutcome(status: SendsStatus | null, stamp: string): 'liv
 /** Run the check. `force` is the manual press, which runs with nothing due. */
 export async function run(force: boolean): Promise<LiveCheckAnswer | null> {
   if (state.checking) return null
-  publish({ checking: true, failure: null, answeredBySignIn: false })
+  publish({ checking: true, failure: null })
   let answer: LiveCheckAnswer | null = null
   try {
     answer = await liveCheck(force)
     publish({ last: answer, checks: state.checks + 1, checkedAfter: asked })
   } catch (err) {
     if (!force) autoFailed = true
-    publish({ failure: describeFailure(err) })
+    const failed = describeFailure(err)
+    /* A check by the timer can fail while no screen asks about it. The saves are counted from now, so one made
+       before a screen asks still answers it. */
+    refusedNow(failed)
+    publish({ failure: failed })
   } finally {
     publish({ checking: false })
   }
   await refresh()
   return answer
-}
-
-/** The number `SignIn.tsx` gave the first save that answered `failure`. */
-let answeredBy = 0
-
-/** A sign-in was saved (`SignIn.tsx`): the failure in hand is from before it. The next visit's due check asks again. */
-export function checkAnsweredBySignIn(save: number): void {
-  if (state.failure === null || state.answeredBySignIn) return
-  answeredBy = save
-  publish({ answeredBySignIn: true })
-}
-
-/** Undo took saves back, and `newest` numbers the latest one still in use. A failure that only a taken-back save
- *  answered stands again. */
-export function checkSignInPutBack(newest: number): void {
-  if (state.answeredBySignIn && answeredBy > newest) publish({ answeredBySignIn: false })
 }
 
 /** The newest state, read outside React: the send card's failure path reads it right after
