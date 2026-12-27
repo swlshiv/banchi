@@ -2964,16 +2964,20 @@ def check_run_names_the_boxes_its_cards_stand_in(checks: Checks) -> None:
         for box, name in ((3, "RB Epics"), (7, "Rares")):
             capture_server.do_create_box({"box": box, "name": name})
 
-        def run_over(*boxes: int) -> dict:
+        def run_over(*boxes: int, stored: tuple = ()) -> dict:
             made = runs.create("store")
-            sent = {}
+            sent, answered = {}, {}
             with Store().write() as snapshot:
                 for number, box in enumerate(boxes):
                     tag = f"{made.directory.name}-{number}"
                     card, _ = snapshot.inventory.allocate_capture(box, capture_id=tag, cid=fake_cid(tag))
                     # The send named a place the card does not stand at, so only the cid finds it.
                     sent[f"1/{number + 1}"] = {"cid": card.cid, "capture_id": card.capture_id, "photo": ""}
-            made.set(submitted=sorted(sent), sent_cards=sent)
+                for number, box in enumerate(stored):
+                    tag = f"{made.directory.name}-stored-{number}"
+                    card, _ = snapshot.inventory.allocate_capture(box, capture_id=tag, cid=fake_cid(tag))
+                    answered[f"2/{number + 1}"] = card.cid
+            made.set(submitted=sorted(sent), sent_cards=sent, already_answered=answered)
             return pipeline_routes._summary(made.directory)
 
         one = run_over(3, 3)
@@ -2983,6 +2987,19 @@ def check_run_names_the_boxes_its_cards_stand_in(checks: Checks) -> None:
         checks.equal(sorted(several.get("box_names") or []), ["RB Epics", "Rares"], "cards in two boxes: both are named")
         none = run_over()
         checks.equal((none["box"], none.get("boxes") or 0), (None, 0), "control: no card found, no box and no count")
+        # No answers file: the state during a send, and after a refused one.
+        partly = run_over(3, stored=(7,))
+        checks.equal(
+            sorted(partly.get("box_names") or []), ["RB Epics", "Rares"],
+            "ALREADY ANSWERED: the box of a card answered from the store is named before any answers file",
+        )
+        # A free read that is not matched yet was sent nothing, so its record's cards are its only count.
+        free = runs.create("store")
+        free.set(cards={f"3/{n}": {} for n in (1, 2, 3)})
+        checks.equal(
+            pipeline_routes._summary(free.directory).get("recorded_cards"), 3,
+            "RECORDED CARDS: a run that was sent nothing says how many cards its record names",
+        )
 
 
 def check_reused_pid_is_not_a_run(checks: Checks) -> None:
