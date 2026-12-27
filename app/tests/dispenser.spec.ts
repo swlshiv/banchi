@@ -593,7 +593,9 @@ test('R4: the not-saved notice says what was sent and what to press, with no mec
   await expect(notice).not.toContainText(/held here/i)
 })
 
-const SPANS_AFTER_S = [{ ...SPAN, end: 1 }, { ...SPAN, section: 2, start: 2, div: '2' }]
+/* The box after S behind one saved card, as the store sends it: one card in section 1, none in the new one. */
+const SPANS_AFTER_S = [{ ...SPAN, count: 1, end: 1 }, { ...SPAN, section: 2, start: 2, div: '2' }]
+const BOX_AFTER_S = { ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S, fill: 1, cards: 1, on_hand: 1, next_index: 2 }
 
 /** Counts the requests a divider or an undo would send: `POST` and `DELETE /boxes/5/sections`, and
  *  any write to `/inventory/5/<n>`. Answers a POST with the box row after S (two sections). */
@@ -605,7 +607,7 @@ async function countWrites(page: Page): Promise<{ opened: () => number; closed: 
     const method = route.request().method()
     if (method === 'POST') {
       opened += 1
-      return route.fulfill(json({ ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S }))
+      return route.fulfill(json(BOX_AFTER_S))
     }
     if (method === 'DELETE') {
       closed += 1
@@ -1014,7 +1016,7 @@ test('an S with no answer while the dispenser deals: a card fed by hand is sent,
   // A later S lands: the waiting card passed behind the first one, so no line puts it before S.
   await page.unroute(/\/boxes\/5\/sections/)
   await page.route(/\/boxes\/5\/sections/, (route) =>
-    route.fulfill(json({ ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S })),
+    route.fulfill(json(BOX_AFTER_S)),
   )
   await page.keyboard.press('s')
   await expect(note).toContainText('from card')
@@ -1028,7 +1030,7 @@ for (const answer of ['lost', 'given'] as const) {
     await page.route(/\/boxes\/5\/sections/, (route) =>
       answer === 'lost'
         ? route.abort('connectionreset')
-        : route.fulfill(json({ ...BOX, sections: [1, 2], sections_detail: SPANS_AFTER_S })),
+        : route.fulfill(json(BOX_AFTER_S)),
     )
     const wire = await slowCapture(page, 100)
     await firstDealt(page, wire)
