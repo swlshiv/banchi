@@ -4242,9 +4242,10 @@ def _catalog_rows(
 
 
 def _places_moved(inventory: master.Inventory, places: Iterable[str]) -> Dict[str, Optional[str]]:
-    """Table place -> where its card stands now, or None where it stands nowhere, for the `places` whose card
-    has moved. A move leaves a marker at the place it left, and the card is one copy. A delete of the moved
-    card leaves a marker that names no place."""
+    """Table place -> where its card stands now, or None where it stands nowhere, for the `places` that no
+    longer hold their card. A move leaves a marker at the place it left, and the card is one copy. A delete of
+    the moved card leaves a marker that names no place. A deleted box, and the slide after a removed card,
+    leave a place with no record."""
     moved: Dict[str, Optional[str]] = {}
     for place in places:
         at, card, seen = place, inventory.cards.get(place), {place}
@@ -4252,10 +4253,10 @@ def _places_moved(inventory: master.Inventory, places: Iterable[str]) -> Dict[st
             at = str(card.moved_to)
             seen.add(at)
             card = inventory.cards.get(at)
-        if card is not None and card.state == master.MOVED:  # the walk ended on a marker: the card is gone
+        if card is None or card.state == master.MOVED:  # no card there, or the walk ended on a marker
             moved[place] = None
         elif at != place:
-            moved[place] = None if card is None else at
+            moved[place] = at
     return moved
 
 
@@ -4308,9 +4309,10 @@ def _unsent_ledger(
     realign, corrects it. NO CAP IS SPENT HERE. This previews the worklist; `--cap` and a
     row's own quantity are asked for at the press and spent there (D7).
 
-    A TABLE PLACE IS NOT ALWAYS A COPY OF ITS SKU. A moved card is followed to where it stands
-    (`_places_moved`), and a card that carries another SKU counts under that one alone. A card
-    the send leaves in Review (`leaves`, `cli/resolve.py` `send_leaves`) is in no pool.
+    A TABLE PLACE IS NOT ALWAYS A COPY OF ITS SKU. A moved card is followed to where it stands, a
+    place with no record holds no copy (`_places_moved`), and a card that carries another SKU counts
+    under that one alone. A card the send leaves in Review (`leaves`, `cli/resolve.py` `send_leaves`)
+    is in no pool.
 
     ONE `_cards_by_sku` READ FOR THE WHOLE FUNCTION. Every per-SKU
     walk below — the orphan scan that used to be `distinct("sku")` plus a `copies_on_hand`
@@ -4341,7 +4343,7 @@ def _unsent_ledger(
                     continue
                 named.append((run.name, sku, master.position_key(int(at["box"]), int(at["index"]))))
     # What the store says about each card that carries a SKU. A table place outside it holds a marker, a card
-    # with no SKU, or nothing.
+    # with no SKU, or no record.
     carried = {row.key: _Known(owner, row.state) for owner, rows in by_sku.items() for row in rows}
     moved = _places_moved(inventory, {key for _, _, key in named if key not in carried})
     left: Dict[str, Set[str]] = {}
