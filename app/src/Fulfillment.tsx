@@ -1973,7 +1973,7 @@ export function Fulfillment() {
     screenOpen = true
     setUp(true)
     const onPageHide = () => keepWords.current()
-    window.addEventListener('pagehide', onPageHide)
+    void onPageHide
     return () => {
       window.removeEventListener('pagehide', onPageHide)
       keepWords.current()
