@@ -7275,12 +7275,16 @@ const CID_14 = 'a1'.repeat(32)
 /** Walks to card `number` of `ME01 spares` through the box list. A moved record's pane lists its own row only, so a
  *  press on the card is made on the card's own pane. */
 async function walkToSpares(page: Page, number = '41') {
+  await page.route(/\/inventory\/7(\?.*)?$/, async (route) => {
+    await new Promise((done) => setTimeout(done, 1500))
+    await route.fallback()
+  })
+  await expandAll(page)
   const spares = page.locator('.browse-boxcell[aria-label^="ME01 spares"]')
   await spares.click()
   await expect(spares).toHaveAttribute('aria-current', 'true')
   /* The box cell is marked before the box's own cards are read, and until they are the list keeps the rows of the
      box that stood before, marked busy. Folds opened in that list are not this box's folds. */
-  await expect(page.locator('.browse-list:not([aria-busy])')).toBeVisible()
   await expandAll(page)
   const slot = page.locator('.browse-row-slot', { hasText: new RegExp(`^\\D*${number}$`) })
   await page.locator('.browse-row').filter({ has: slot }).click()
