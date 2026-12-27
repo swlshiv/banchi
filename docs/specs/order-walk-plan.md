@@ -619,6 +619,10 @@ buyers. A reader can see the identity holds without the walk's number matching. 
 a bare number, and the header says the unit once. The opened buyer's pane splits that number into to pick and not in
 boxes, then sold. A buyer with both open and shipped orders also reads the cards on shipped orders, so the walk rows add up.
 
+The pill of a buyer walked for shipped orders alone reads "Shipped". Where a copy of theirs is recorded on an order
+that the feed has not shipped (`hasCopiesToShip`), it reads "Done" instead. While shipped orders keep such a walk
+going, "Go to Shipping" stands under its rows.
+
 A buyer chip must not disagree with that buyer's own figures. A stood-down line makes no buyer short and is in no
 chip's count (`statusOf`, `lookWords`). `lookWords` sums every reason's `outstanding`, never
 `owed` and never only the loudest reason. One reason explains the whole total, and the chip names it ("7 short"). Two

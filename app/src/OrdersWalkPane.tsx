@@ -30,6 +30,7 @@ import { withinRoundLimit } from './afterWrite'
 import { placePartsOf, placeSaid, placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel, withOwed } from './orderView'
 import { ownsAWalkableBody, shippedShareOf, type CopyCounts } from './orderBuyers'
+import { saleAbout } from './OrdersHubStore'
 import { SectionTitle } from './SectionTitle'
 import { cancel, lineDrained, queueWrite, sayQueued, writesAnswered, writesInLine, type LineJob } from './writeLine'
 import { MarkSoldButton, UndoSaleButton, markFreshSale, clearFreshSale, noteUndoPressedBy, undoShownFor } from './CardLocations'
@@ -584,7 +585,7 @@ async function runSell(job: Extract<LineWrite, { kind: 'sell' }>): Promise<void>
     /* THE SERVER'S REFUSAL IS SAID HERE, once per write, even after the screen was left (the toast stack is
        the app's, and a refusal that reaches nobody did not happen, D171). `onWalkPull` also sets the screen's
        one failure line, but the next write in the line clears that before it can be read. */
-    toast(saleNotMarkedToast(sale.name, job.placeLabel, outcome.failure))
+    toastOnce(saleNotMarkedToast(sale, job.placeLabel, outcome.failure))
     /* ANOTHER TAB SOLD OR PULLED THIS COPY (undo.md §3): the row reads Sold with no button, not Mark sold over a card
        that is gone. Any other refusal puts the row back to what it was. */
     if (outcome.failure.code === ALREADY_SOLD || outcome.failure.code === COPY_ALREADY_PULLED) {
@@ -610,13 +611,14 @@ async function runSell(job: Extract<LineWrite, { kind: 'sell' }>): Promise<void>
 /** THE TOAST FOR A SALE THAT DID NOT COME BACK MARKED. A refusal is the server's "no" and keeps its sentence. A 5xx or a lost connection
  *  may have committed the sale, so "Not marked sold" would be false: it says the store did not confirm it (`unconfirmedSale`, the one
  *  pair `Orders.tsx` also puts on its pick row's line). `place` is the pre-write label. */
-function saleNotMarkedToast(name: string, place: string | null, failure: Failure) {
+function saleNotMarkedToast({ name, target }: LineSale, place: string | null, failure: Failure) {
   const tone = failureTone(failure)
+  const about = saleAbout(target.cid)
   if (failureGotNoAnswer(failure)) {
     const said = unconfirmedSaid(failure, () => unconfirmedSale(name, place === null ? null : sayPlace(place)))
-    return { kind: 'refusal' as const, tone, title: said.title, body: said.body }
+    return { kind: 'refusal' as const, tone, title: said.title, body: said.body, about }
   }
-  return { kind: 'refusal' as const, tone, title: `Not marked sold: ${name}`, body: failure.message }
+  return { kind: 'refusal' as const, tone, title: `Not marked sold: ${name}`, body: failure.message, about }
 }
 
 async function runUndo(job: Extract<LineWrite, { kind: 'undo' }>): Promise<void> {
@@ -656,7 +658,7 @@ function settleAfterThrow(job: { readonly kind: 'sell'; readonly sale: LineSale;
   const trouble = describeFailure(err)
   if (job.kind === 'sell') {
     clearFreshSale(sale.copyKey)
-    toast(saleNotMarkedToast(sale.name, job.placeLabel, trouble))
+    toastOnce(saleNotMarkedToast(sale, job.placeLabel, trouble))
     dropLineSale(sale)
   } else {
     if (lineSales.get(sale.copyKey) === sale) lineSales.delete(sale.copyKey)
@@ -759,7 +761,7 @@ export function undoWalkSale(held: { readonly copyKey: string }): void {
     sale.undoAfter = true
     /* THE PRESS ANSWERS AT ONCE. With the row drawn, its Undo shows the queued state and the words beside it. With no row
        (the walk stepped to another card), nothing is there to carry the words, so a toast does. */
-    if (!undoShownFor(sale.copyKey)) toast({ kind: 'status', icon: 'queued', title: 'Undo waits for the sale to save', body: sale.place })
+    if (!undoShownFor(sale.copyKey)) toastOnce({ kind: 'status', icon: 'queued', title: 'Undo waits for the sale to save', body: sale.place, about: saleAbout(sale.target.cid) })
   } else sale.phase = 'undoQueued'
   emitLine({ type: 'phase', copyKey: sale.copyKey, phase: phaseOf(sale) })
   pushUndo({ kind: 'undo', sale })

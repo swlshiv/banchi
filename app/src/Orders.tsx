@@ -51,12 +51,12 @@ import { fetchOrderBatch } from './orderBatch'
 import { ORDER_FILL_RECEIPT, orderReasonLabel, orderReasonRemedy } from './orderReasons'
 import { rememberHideSold, rememberOrderFilter, storedHideSold, storedOrderFilter, type OrderFetchFilter } from './deviceMemory'
 import { afterWrite, rereadNow, useRereadOnWrite } from './afterWrite'
-import { hubState, setHub, useHub, type PullNote, type Stage } from './OrdersHubStore'
+import { hubState, saleAbout, setHub, useHub, type PullNote, type Stage } from './OrdersHubStore'
 import { PositionLabel } from './PositionLabel'
 import { RailFrame } from './RailFrame'
 import { sayPlace, placeSaid, placeWithoutCardOf, saysNoSpot, PLACE_UNKNOWN } from './position'
 import { isCanceled } from './revenueMath'
-import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, isShortReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
+import { buyerKeyOf, groupBuyers, groupFacetCopies, groupForOrderKey, heldBackCopiesOf, isSharedOrderNumber, copiesOwedOf, openCopiesOwed, soldCopiesOf, hasCopiesToShip, unshippingLines, statusOrdersOf, isShippedOnly, lineReason, isShortReason, shipToOf, FLAGGED_FACET, NONE_LEFT_FACET, UNFILLABLE_FACETS, statusOf, worstStatus, ownsAWalkableBody, walkableOf, copiesBySku, totalCopies, withShorts, liveLinesOf, openOrdersWanting, STATUS_RANK, type BuyerGroup, type CopyCounts, type Status } from './orderBuyers'
 import {
   applyTake,
   buyerLabel,
@@ -1453,10 +1453,6 @@ const retryToasts = new Map<string, readonly number[]>()
 /** The cards whose Undo was finally refused: their pulls are dropped, and their sales still stand. */
 const refusedUndos = new Set<string>()
 
-/** What the messages about one copy's sale and its reversal are filed under, so the newer words take the older ones'
- *  place (`toastOnce`). */
-const saleAbout = (cid: string): string => `sale/${cid}`
-
 /** A pull is no longer standing, undone by any route or finally refused: the pull before it takes the rank back, and
  *  neither its receipt nor a failed Undo's toast keeps an Undo. */
 function forgetPull(cid: string): void {
@@ -1483,7 +1479,7 @@ function soldTarget(target: PullTarget): PullTarget {
 
 /** A reversal failed: its toast says so. A final refusal drops the pull, because a second press gets the same answer. */
 function sayUndoFailed(err: unknown, trouble: Failure, target: PullTarget, place: string, name: string): void {
-  const said = toast({ ...undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }), about: saleAbout(target.cid) })
+  const said = toastOnce({ ...undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }), about: saleAbout(target.cid) })
   /* A final refusal's toast offers no press, so it is not one of `retryToasts`. */
   if (isFinalUndoRefusal(trouble)) {
     refusedUndos.add(target.cid)
@@ -1516,7 +1512,7 @@ function undoFromReceipt(target: PullTarget, place: string, name: string): void 
     : newest !== undefined && hubState().pulls.some((one) => one.target.cid === target.cid)
       ? `Only the newest sale can be undone. Undo the sale of ${newest.name} first.`
       : 'That sale can no longer be undone from here.'
-  toast({ kind: 'refusal', title: 'Nothing was sent', body: `${name}, ${place}. ${why}` })
+  toastOnce({ kind: 'refusal', title: 'Nothing was sent', body: `${name}, ${place}. ${why}`, about: saleAbout(target.cid) })
 }
 
 /** The undo, pressed on a toast after the hub may have unmounted. It sends the target and
@@ -2784,8 +2780,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      and the second press is "This card is still here" (UN-7), the order `BoxBrowse.tsx`'s `CardOps` keeps too. */
   const onPutBack: PutBackHandler = async (card, stillHere) => {
     const name = card.name ?? card.sku ?? 'this card'
-    /* A press that failed is filed with the copy's other words too, so the next press's words take its place. */
-    const about = card.cid == null ? undefined : saleAbout(card.cid)
+    /* Every answer to this press is filed with the copy's other words, so the next press's words take its place. */
+    const about = saleAbout(card.cid ?? `${card.box}/${card.index}`)
     setBusy(`putback/${card.cid}`)
     setFailure(null)
     try {
@@ -2796,21 +2792,21 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       /* A sale of this copy made on this screen no longer stands, so its message goes and `U` offers no undo. */
       const back = `${name} is back in stock.${stillHereOrderNote(effect)}`
       if (card.cid != null) sayUndone(card.cid, 'Card put back', back)
-      else toast({ kind: 'ok', icon: 'undo', title: 'Card put back', body: back })
+      else toastOnce({ kind: 'ok', icon: 'undo', title: 'Card put back', body: back, about })
     } catch (err) {
       const { code } = describeFailure(err)
       if (!stillHere && code === SALE_BUILT_ON) return true
       if (code === PULL_NOT_RECORDED) {
         const elsewhere = `${name} was put back from somewhere else.`
         if (card.cid != null) sayUndone(card.cid, 'Already undone', elsewhere)
-        else toast({ kind: 'ok', icon: 'undo', title: 'Already undone', body: elsewhere })
+        else toastOnce({ kind: 'ok', icon: 'undo', title: 'Already undone', body: elsewhere, about })
       } else if (code === SALE_CHANGED) {
         const place = sayPlace(card.place?.label ?? `box ${card.box}, index ${card.index}`)
         /* The list draws the new read by itself, so there is nothing left for a press to show. */
-        toast({ kind: 'refusal', ...saleChangedSaid(name, place), about })
+        toastOnce({ kind: 'refusal', ...saleChangedSaid(name, place), about })
       } else {
         const label = stillHere ? STILL_HERE_LABEL : PUT_BACK_LABEL
-        toast({ ...noAnswerToast(err, () => unconfirmedStillThere(label, name)), icon: 'alert', about })
+        toastOnce({ ...noAnswerToast(err, () => unconfirmedStillThere(label, name)), icon: 'alert', about })
       }
     } finally {
       /* A card back in its box renumbers the places ahead of it, and no walk hears this press. A lost press may have
@@ -4935,6 +4931,16 @@ function PullStage({
      nothing shipped, the end of the walk is no success: a plain ground and no tick. */
   const doneToShip = soldCopiesOf(doneOrders) > 0
   const donePlain = !doneToShip && !anyShipped(doneOrders)
+  /* Shipped orders can keep the walk going after every open order is filled. The parcel is then still to send, so the
+     press to Shipping stands under the rows, where drawing it moves none. */
+  const shipUnderWalk =
+    !walkDone && walkedGroups.every((group) => group.open.length === 0) && hasCopiesToShip(walkedGroups.flatMap((group) => group.orders))
+  const toShipping = (
+    <a className="bn-btn bn-btn-primary" href="#/shipping">
+      <Icon name="truck" size={16} />
+      Go to Shipping
+    </a>
+  )
   /* A walk over shipped orders alone says no to-pick count: "0 to pick" over rows to pick is untrue.
      Read off the walked orders, never the walked buyers: the buyer on show may walk none. */
   const saysToPick = shownKeys.size === 0 || openShownKeys.size > 0
@@ -4988,12 +4994,7 @@ function PullStage({
           <p>
             {donePlain ? null : <Icon name="check" size={16} />} {doneSay}
           </p>
-          {!doneToShip ? null : (
-            <a className="bn-btn bn-btn-primary" href="#/shipping">
-              <Icon name="truck" size={16} />
-              Go to Shipping
-            </a>
-          )}
+          {doneToShip ? toShipping : null}
         </div>
       ) : (
         <>
@@ -5028,6 +5029,7 @@ function PullStage({
             emptySays={saysToPick ? undefined : `No unmarked card on ${shownKeys.size === 1 ? 'this shipped order' : 'these shipped orders'} is in a box.`}
           />
           {missingPlaced ? <MissingCards cards={missing} late={latePictures} place="walk" className={missingInPane ? 'is-fallback' : undefined} /> : null}
+          {shipUnderWalk ? toShipping : null}
         </>
       )}
     </section>
@@ -5603,8 +5605,9 @@ function statusPill(
   /* The pill holds the width of "Partly picked" whatever it says, so no return, sale or Undo changes its box and
      wraps the figures beside it (D313). Only the walk's head draws `roomFor`. */
   const room = { roomFor: STATUS_PILL.short.label }
-  /* A buyer walked for shipped orders alone is short of nothing (D63): the one word is the feed's. */
-  if (isShippedOnly(group)) return { ...SHIPPED_PILL, ...room }
+  /* A buyer walked for shipped orders alone is short of nothing (D63): the one word is the feed's. Where a parcel of
+     theirs is still to send, "Shipped" would say it is not, so the buyer reads "Done" as a finished walk does. */
+  if (isShippedOnly(group)) return { ...(hasCopiesToShip(group.orders) ? STATUS_PILL.done : SHIPPED_PILL), ...room }
   /* A finished buyer whose orders were all canceled is not "Done" with a tick. */
   if (status === 'done' && allCanceled(group.orders)) return { ...CANCELED_PILL, ...room }
   if (status === 'short' && soldCopiesOf(group.orders) === 0) {

@@ -452,6 +452,12 @@ export function soldCopiesOf(orders: readonly OrderRow[]): number {
   }, 0)
 }
 
+/** A copy is recorded as going out on one of these orders and the feed has not shipped it, so there is a parcel to
+ *  send. A shipped or canceled order is `terminal`. */
+export function hasCopiesToShip(orders: readonly OrderRow[]): boolean {
+  return soldCopiesOf(orders.filter((order) => !order.terminal)) > 0
+}
+
 /** A buyer's orders that still own a walkable body: what the walk is over. */
 export function walkableOf(group: BuyerGroup): OrderRow[] {
   return group.orders.filter(ownsAWalkableBody)
