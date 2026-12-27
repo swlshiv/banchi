@@ -48,7 +48,7 @@ function readLine(read: PriceMoversPayload | null | 'failed'): { text: string; f
   if (note === null) return { text: `No daily price read has run yet.${unchecked}`, failed: false }
   const when = relativeDate(note.at * 1000)
   if (!note.ok) {
-    return { text: `The daily read failed ${when}, so these are older.${unpriced}`, failed: true, said: note.message }
+    return { text: `Price read failed ${when}, prices are older.${unpriced} ${(read as any).unpriced} none today.`, failed: true, said: note.code === "tcg_cookie_missing" ? undefined : note.message }
   }
   return { text: `Prices were read ${when}.${unchecked}`, failed: false }
 }
