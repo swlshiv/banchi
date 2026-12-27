@@ -435,11 +435,15 @@ CHECKS = (
                    "app/src/kit/, no dialog role or native `<dialog>`, no search input "
                    "outside SearchField.tsx, no raw `<select>`, no kit-reserved class name, "
                    "no hand-rolled date format outside dates.ts, no hand-rolled dollar "
-                   "amount outside money.ts. Read from the TypeScript AST, with each "
+                   "amount outside money.ts. R3: outside app/src/kit/ and the named "
+                   "exceptions, no raw control or heading, no import of a part the kit "
+                   "replaces, no card fact written by hand, and no paint in a screen sheet "
+                   "or style prop. Read from the TypeScript AST and postcss, with each "
                    "heuristic's edge stated in the script's header. "
                    "scripts/kit-adoption-allow.json is a SHRINKING offender list, file -> "
-                   "rule -> lane: an unlisted violation fails, a stale entry fails, and a "
-                   "key the list at the merge-base with origin/main does not hold fails, "
+                   "rule -> lane, and for R3 one entry for each offence: an unlisted "
+                   "violation fails, a stale entry fails, and a key or offence the list "
+                   "at the merge-base with origin/main does not hold fails, "
                    "unless its rule is not defined at the merge-base (a rule born on the "
                    "branch; printed with its reason) and no rule the merge-base defines is "
                    "missing at HEAD. Read-only git; fails open, printed, "
@@ -1519,7 +1523,8 @@ CHECKS = (
     {
         "target": "kit-adoption-selftest",
         "shard": "guards-2",
-        "runs": "node scripts/kit-adoption.mjs --self-test",
+        "runs": "node scripts/kit-adoption.mjs --self-test && "
+                "node scripts/kit-adoption-offenders-selftest.mjs",
         "asserts": "the guard sees its own subject before it is trusted: a route view "
                    "without `<Page>` fails, a component called Page that is not the kit's "
                    "fails, `<Page>` reached through a local or an imported screen component "
@@ -1531,7 +1536,10 @@ CHECKS = (
                    "and a default-import view resolves. A new allow key fails against the "
                    "base list for an existing rule, passes for a rule born on the branch, a "
                    "removed one passes, an unread rule definition excuses nothing, and the "
-                   "git read sees the committed list and rules at HEAD. The fixtures are in-memory maps, never files.",
+                   "git read sees the committed list and rules at HEAD. "
+                   "kit-adoption-offenders-selftest.mjs then turns each R3 rule red and green, "
+                   "and holds the offenders list to one entry for each copy. "
+                   "The fixtures are in-memory maps, never files.",
         "needs": ("node", "app deps"),
         "writes": "",
         "commit_path": False,
