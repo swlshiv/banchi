@@ -281,7 +281,10 @@ def hermetic():
     moment = clock.now()
     day = nullcontext() if clock._current is not clock.now else mock.patch.object(clock, "_current", lambda: moment)
     try:
-        with no_env_file(), day:
+        real_env = pipeline_routes._env
+        held = lambda: {**real_env(), "T7_HELD_INSTANT": clock._current().isoformat(),
+                        "PYTHONPATH": os.pathsep.join([str(Path(__file__).parent / "held_clock"), str(REPO_ROOT)])}
+        with no_env_file(), day, mock.patch.object(pipeline_routes, "_env", held):
             yield
     finally:
         os.environ.clear()
