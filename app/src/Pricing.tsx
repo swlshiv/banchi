@@ -4330,8 +4330,9 @@ export function Pricing() {
 
   const sendBar = !readView && !staleRead && (barLoading || loaded.length > 0 || listed.size > 0 || barKept)
   /* A STOPPED LIVE CHECK IS THIS SCREEN'S TO SAY. The send card says it, so where that card is not drawn, the
-     line above the list says it, never both. */
-  const checkSaid = sendBar || checkExpired === null || signIn.answeredElsewhere(checkExpired) ? null : checkExpired
+     line above the list says it, never both. A live read that the same sign-in stopped says it already. */
+  const readSaysIt = liveSaid !== null && liveExpired !== null
+  const checkSaid = sendBar || readSaysIt || checkExpired === null || signIn.answeredElsewhere(checkExpired) ? null : checkExpired
   const retryCheckPress = (
     <Button size="sm" icon="refresh" busy={sends.checking} disabled={sends.checking} onClick={() => void runLiveCheck(true)}>
       Try again
