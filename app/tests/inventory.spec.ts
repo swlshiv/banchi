@@ -5857,10 +5857,16 @@ test('a moved card names the box it went to, by name', async ({ page }) => {
 
 test('a moved record’s row says where the card went and leads there', async ({ page }) => {
   await openOnMovedRecord(page)
+  const searched = page.waitForResponse(/\/search\?/)
   await page.locator('.browse-row', { hasText: 'Eiscue' }).click()
   const row = page.locator('.card-locations-row.is-current')
   await expect(currentIdentity(page)).toHaveAttribute('data-departed', 'true')
   await expect(row, 'the row does not say where the card went').toContainText('ME01 spares')
+  /* While the search is out the record's own row stands alone, so the count is read after the answer is drawn. */
+  await (await searched).finished()
+  await expect(page.locator('.inventory-copies [aria-busy="true"]')).toHaveCount(0)
+  await afterPaint(page)
+  await expect(page.locator('.inventory-copies .card-locations-row'), 'the pane of a card that left offers another copy of it').toHaveCount(1)
   await wayThere(row).first().click()
   await expect(currentIdentity(page), 'the press on the row did not lead to the card').toHaveAttribute('aria-label', 'Box 7, Section 1, Card 41')
 })
@@ -7191,6 +7197,18 @@ const toastSaying = (page: Page, words: string) => page.locator('.bn-toast', { h
 
 const CID_14 = 'a1'.repeat(32)
 
+/** Walks to card `number` of `ME01 spares` through the box list. A moved record's pane lists its own row only, so a
+ *  press on the card is made on the card's own pane. */
+async function walkToSpares(page: Page, number = '41') {
+  const spares = page.locator('.browse-boxcell[aria-label^="ME01 spares"]')
+  await spares.click()
+  await expect(spares).toHaveAttribute('aria-current', 'true')
+  await expandAll(page)
+  const slot = page.locator('.browse-row-slot', { hasText: new RegExp(`^\\D*${number}$`) })
+  await page.locator('.browse-row').filter({ has: slot }).click()
+  await expect(currentIdentity(page)).toHaveAttribute('aria-label', `Box 7, Section 1, Card ${number}`)
+}
+
 test('UN-14 back — a lost reply to a move back says so, and Try Again finds the card already back', async ({ page }) => {
   const { cards } = await openAimed(page)
   const back = inteleon({ index: 9, at: 6, section: 2, sectionStart: 4, sectionEnd: 6, cid: CID_14 })
@@ -7291,6 +7309,7 @@ test('UN-14 back — Try Again while the card is sold where it went stays, and w
   await moved.getByRole('button', { name: 'Undo' }).click()
   await expect(tryAgain(page)).toBeVisible()
 
+  await walkToSpares(page)
   await copyRow(page, 'Box 7, Section 1, Card 41').getByRole('button', { name: /^Mark Sold/ }).click()
   await expect(toastSaying(page, 'Marked sold')).toBeVisible()
   await tryAgain(page).click()
@@ -7332,6 +7351,7 @@ test('UN-14 back — a move’s Undo refused for a card this screen retired lead
   await moved.getByRole('button', { name: 'Undo' }).click()
   await expect(tryAgain(page)).toBeVisible()
 
+  await walkToSpares(page)
   await copyRow(page, 'Box 7, Section 1, Card 41').getByRole('button', { name: 'Retire' }).click()
   await page.locator('.inventory-retire-reason').first().click()
   await expect.poll(() => retired).toBe(true)
@@ -7557,8 +7577,9 @@ test('UN-14 back — the row of a record that moved offers no Mark Sold, Retire 
   await expect(currentIdentity(page)).toHaveAttribute('data-departed', 'true')
 
   const writes = /^(Mark Sold|Retire|Move)\b/
-  await expect(copyRow(page, 'Box 7, Section 1, Card 41').getByRole('button', { name: writes }), 'the live copy lost its writes').toHaveCount(3)
   await expect(page.locator('.card-locations-row.is-current').getByRole('button', { name: writes }), 'the moved record offers a write').toHaveCount(0)
+  await walkToSpares(page)
+  await expect(copyRow(page, 'Box 7, Section 1, Card 41').getByRole('button', { name: writes }), 'the live copy lost its writes').toHaveCount(3)
 })
 
 /** `do_move_card`'s refusal of a sold card, in its own words. */
@@ -7756,8 +7777,7 @@ for (const from of [
     )
     const show = await strandedAmongMany(page)
     if (from.walkThere) {
-      await page.getByRole('button', { name: `Walk to ${THE_CARD}` }).click()
-      await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
+      await walkToSpares(page)
     } else await walkAway(page)
     const sets = page.getByRole('button', { name: 'Sets', exact: true })
     await sets.click()
@@ -7816,8 +7836,7 @@ test('at 820 wide a By Set tile press brings the card’s row into view', async 
 
 test('UN-14 back — at 820 wide Show Card brings a row that the window’s foot cuts whole into view', async ({ page }) => {
   const show = await strandedAmongMany(page, { width: 820, height: 1180 })
-  await page.getByRole('button', { name: `Walk to ${THE_CARD}` }).click()
-  await expect(landed(page)).toHaveAttribute('aria-label', THE_CARD)
+  await walkToSpares(page)
   await settled(page)
   /* An eighth of the row stands under the window's foot, where its Move button is. */
   const row = landedRow(page)
@@ -8296,8 +8315,7 @@ for (const said of [
     await expect(toastSaying(page, 'Moved to ME01 spares')).not.toHaveCount(0)
     await expect(told, 'the move of another card took the toast').toHaveCount(1)
 
-    /* Back on the card's own row, where its copies are listed. */
-    await page.locator('.browse-row', { hasText: 'Inteleon' }).first().click()
+    await walkToSpares(page, said.at)
     await copyRow(page, `Box 7, Section 1, Card ${said.at}`).getByRole('button', { name: /^Move\b/ }).click()
     const dialog = page.getByRole('dialog', { name: /^Move/ })
     await dialog.locator('.bn-pick').click()
