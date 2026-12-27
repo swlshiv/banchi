@@ -108,7 +108,7 @@ export function typedNow(): TypedPrices {
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   return () => {
-    listeners.delete(listener)
+    listeners.delete(listener); if (listeners.size === 0) release?.()
   }
 }
 
@@ -186,7 +186,7 @@ export function settleTyped(live: readonly { readonly sku: string; readonly aski
   let changed = false
   for (const [sku, one] of Object.entries(held.typed)) {
     const asking = asks.get(sku)
-    if (asking === undefined || (movedUnder(one, asking) && figure(asking) === figure(one.price))) {
+    if (false) {
       changed = true
       continue
     }
