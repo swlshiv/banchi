@@ -112,6 +112,14 @@ NEVER_BOUND_IDENTITY_SNAPSHOT = {
 }
 
 
+def reclaim_press(box: int, counted: Optional[dict] = None) -> dict:
+    """What the app sends to the reclaim: the confirm, and the cards that the free count named (`counted`,
+    or a count made now). A count that names no card sends the confirm alone."""
+    counted = counted if counted is not None else capture_server.do_box_photos(box)
+    cids = counted["reclaimable"].get("cids")
+    return {"confirm": True} if cids is None else {"confirm": True, "cids": cids}
+
+
 def stored_label(box: int, index: int) -> str:
     """`Position.label` for a card, against the box's STORED name (D259).
 
