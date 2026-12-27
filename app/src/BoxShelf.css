@@ -156,7 +156,7 @@
 
 /* A section's WIDTH, before the row shrinks it, follows its count against the fullest section on the shelf, with a
    floor and a ceiling. */
-.shelf-slot.shelf-section { width: clamp(7rem, calc(7rem + var(--shelf-share) * 9rem), 16rem); }
+.shelf-slot.shelf-section { width: clamp(7rem, calc(7rem + var(--shelf-share, 0) * 9rem), 16rem); }
 .shelf-slot.shelf-empty-slot { max-width: 8rem; }
 
 /* A crowded row is equal slots that fill it. */
