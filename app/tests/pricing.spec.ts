@@ -4724,6 +4724,35 @@ test('a kept-off row says so, in both registers, and has no price field', async 
 
 // -------------------------------------------------------------------- the photo
 
+/* Every copy of a row can wait for Join Again or have left: the row then has no photograph to open. */
+test('a row with no copy opens no photo sheet, by its thumbnail or by P', async ({ page }) => {
+  const why = 'Held back: waiting for Join Again'
+  const asked: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/photo/0/0')) asked.push(request.url())
+  })
+  await open(page, {
+    skus: [sku(), sku({ sku: '9000001', name: 'Dunsparce', positions: [], copies: 0, add_to_quantity: 0, nothing_to_add: why, held_for_read: why })],
+  })
+  const row = (name: string) => page.locator('.pricing-row', { has: page.getByRole('link', { name, exact: true }) })
+  const priceOf = (name: string) => row(name).getByRole('textbox', { name: /^Price for / })
+
+  await expect(page.getByRole('button', { name: 'Photograph of Articuno - 161/159' }), 'control: a row with a copy opens its photograph').toHaveCount(1)
+  await expect(row('Dunsparce'), '(scope) the row with no copy is drawn').toHaveCount(1)
+  await expect.soft(row('Dunsparce').getByRole('button', { name: 'Photograph of Dunsparce' }), 'its thumbnail has no press').toHaveCount(0)
+
+  await priceOf('Dunsparce').focus()
+  await page.keyboard.press('p')
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect.soft(page.locator('.pricing-photo'), 'P opens no sheet on it').toHaveCount(0)
+  expect.soft(asked, 'and no photograph of no card is asked for').toEqual([])
+
+  if ((await page.locator('.pricing-photo').count()) > 0) await page.keyboard.press('Escape')
+  await priceOf('Articuno').focus()
+  await page.keyboard.press('p')
+  await expect(page.locator('.pricing-photo'), 'control: P opens the sheet on a row with a copy').toBeVisible()
+})
+
 test('the photo is on demand, names which copy it is, and the same key closes it', async ({
   page,
 }) => {

@@ -2709,7 +2709,6 @@ def _resolve_one(run_dir, book, say, args):
             live_cap=_cap_for(args),
             quantities=_quantities_for(args),
             review_below=run_dir.manifest.get("review_below_confidence", routing.CONFIDENCE_LOW),
-            leave_out=_join_again_places,
         )
     except join.EmptyCatalog as refusal:
         say(f"{run_dir.name}: {refusal}")

@@ -4925,7 +4925,6 @@ def do_pipeline_worklist(wanted: Sequence[str], images: Optional["stockimages.St
             if any(
                 getattr(listings.get(str(one.get("sku"))), "held_copies", 0) > 0
                 or str(one.get("sku")) in held_for_read
-                or str(one.get("sku")) in ledger.waiting
                 for one in parsed.get("skus") or []
             ):
                 for row in roster:
