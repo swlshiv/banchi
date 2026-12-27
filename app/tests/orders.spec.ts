@@ -2941,6 +2941,8 @@ test('a pooled copy is drawn as pooled rather than as a position (D24)', async (
    *  its own for it any more. */
   await expect(page.locator(`${CURRENT_PICK} .card-locations-row`)).toContainText('Pokémon code cards')
   await expect(page.locator(`${CURRENT_PICK} .card-locations-row`)).toContainText('pooled')
+  /* No read is made for a card with no place, so the panel says neither that it is being read nor that it has no photo stored. */
+  await expect(page.locator(`${CURRENT_PICK} .bn-photo`), 'the panel says why no photo is shown').toHaveText('This card has no place in a box, so no photo is shown.')
 
   /* AND NO PHOTOGRAPH ANYWHERE ON THIS SCREEN. A pooled capture's photo is a live code and a
      bearer instrument (D24, CLAUDE.md's opsec rule), and this screen draws no `<img>` at all —
@@ -3008,6 +3010,10 @@ test('a paste is projected before it is sent, and what was dropped is named', as
   /* The name, the status, the date and the price are sent and stored too, so no line says three things are all. */
   await expect.soft(dropped, 'it does not say only three facts left the browser').not.toContainText(/only the sku/i)
   await expect.soft(page.locator('.orders-paste .bn-field-label'), 'nor does the box\u2019s own hint').not.toHaveAttribute('title', /only the sku/i)
+  /* The ship-to name is a person's name and is sent, so the hint lists it with what is sent. */
+  const hint = page.locator('.orders-paste .bn-field-label')
+  await expect.soft(hint, 'the hint names the name on the parcel as sent').toHaveAttribute('title', /the name on the parcel[^.]* sent\./)
+  await expect.soft(hint, 'the hint\u2019s two sentences stand apart').toHaveAttribute('title', /are sent\. Anything else/)
 
   /* TCGPLAYER'S OWN FIELD NAMES ARE OTHER NAMES FOR OURS, with the same list of what may cross. */
   await page.locator('textarea.orders-paste-box').fill(
@@ -6915,6 +6921,24 @@ test('the pick header draws the catalogue rarity once, before the copy has been 
     walkPlan: walkPlanOf([walkPlanStop({ takes: [walkPlanTake({ rarity: 'Uncommon' })] })]),
   })
   await expect(page.locator(`${CURRENT_PICK} .browse-hero-sub .bn-pill`).filter({ hasText: RARITY_PILL })).toHaveText(['Uncommon'])
+
+  /* Until the copy is read nothing is known of its photograph. First the read is held open. */
+  let storeRead: 'held' | 'refused' = 'held'
+  await page.route(/\/inventory\/copies$/, async (route) => {
+    if (storeRead === 'refused') await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'server_error', message: SERVER_500 } }) })
+  })
+  await page.reload()
+  const panel = page.locator(`${CURRENT_PICK} .bn-photo`)
+  await expect.soft(panel, 'a card not yet read is said to be being read').toHaveText('This card is being read.')
+  await expect.soft(panel.getByRole('link', { name: /re-shoot/i }), 'no re-shoot is offered for a card not yet read').toHaveCount(0)
+
+  /* Then the read fails, so the card is no longer being read, in the pane and in the narrow screen's card sheet. */
+  storeRead = 'refused'
+  await page.reload()
+  await expect.soft(panel, 'after a failed read the pane says the card could not be read').toHaveText('This card could not be read.')
+  await setViewport(page, { width: 390, height: 844 })
+  await page.locator('.orders-walk-press').first().click()
+  await expect(page.locator('.orders-card-sheet .bn-photo'), 'the card sheet says the same').toHaveText('This card could not be read.')
 })
 
 test('the pick header draws the catalogue rarity once, once the copy has been read', async ({ page }) => {
