@@ -1,6 +1,6 @@
 import { byteSize } from './kit/dataRules'
 import { titleCase } from './CardHero'
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { afterWrite } from './afterWrite'
 
 import type {
@@ -353,35 +353,120 @@ type BoxOpsProps = {
  *  from them. */
 type KeptMove = { readonly ticks: ReadonlyMap<number, string> | null; readonly moveTo: string; readonly sectionDiv: string | null }
 
-/** One opening of the sheet. `offers` are the toasts whose Show It Again belongs to it: the press goes with it,
- *  because a closed sheet holds nothing to show again. */
-type Opening = { readonly offers: number[] }
+/** One opening of the sheet: the box it stands on, and `offers`, the toasts whose Show It Again belongs to it. The press
+ *  goes with the opening, because a closed sheet holds nothing to show again. */
+type Opening = { readonly box: number; readonly offers: number[] }
 
-/** What the writes sent from a box's sheet leave for that box: whether one is still out, and the receipt of one that
+/* The opening that stands now, null while no sheet is up. It is held outside the screen, because an answer can land after
+ * the screen that sent its write is gone. */
+const openSheet: { current: Opening | null } = { current: null }
+
+/** Whether the opening a press was made on still stands. */
+const stillOpen = (pressedOn: Opening | null): boolean => pressedOn !== null && openSheet.current === pressedOn
+
+/** A write of a box that is out: the editor it was sent from, or the Danger row. */
+type Out = Exclude<Editing, null> | 'release' | 'reclaim' | 'delete'
+
+/** What a write that is out says: the word on its own row, and why every other row is off. */
+const OUT_SAID: Readonly<Record<Out, { readonly running: string; readonly wait: string }>> = {
+  name: { running: 'Saving…', wait: 'Wait for the Rename to finish.' },
+  sections: { running: 'Saving…', wait: 'Wait for the sections to be saved.' },
+  'section-names': { running: 'Saving…', wait: 'Wait for the section names to be saved.' },
+  claims: { running: 'Applying…', wait: 'Wait for the claims to be applied.' },
+  move: { running: 'Moving…', wait: 'Wait for the Move to finish.' },
+  release: { running: 'Releasing…', wait: 'Wait for the Release to finish.' },
+  reclaim: { running: 'Reclaiming…', wait: 'Wait for the Reclaim to finish.' },
+  delete: { running: 'Deleting…', wait: 'Wait for the Delete to finish.' },
+}
+
+/** How one row of the sheet stands while a write of its box is out. */
+function rowWhile(out: Out | null, row: Out) {
+  if (out === null) return { busy: false }
+  if (out === row) return { busy: true, running: true, runningLabel: OUT_SAID[out].running }
+  return { busy: false, disabled: true, why: OUT_SAID[out].wait }
+}
+
+/** Why a confirm that was already open cannot fire: another write of this box is out. */
+function WaitFor({ out, own }: { out: Out | null; own: Out }) {
+  return out === null || out === own ? null : <p className="bn-field-hint">{OUT_SAID[out].wait}</p>
+}
+
+/** An answer can land after Cancel closed its confirm, and it still has to be said. */
+function ClosedTrouble({ open, trouble }: { open: boolean; trouble: Failure | null }) {
+  return open || trouble === null ? null : (
+    <div className="boxops-confirm">
+      <SettingsTrouble failure={trouble} />
+    </div>
+  )
+}
+
+/** What the writes sent from a box's sheet leave for that box: the one that is still out, and the receipt of one that
  *  landed. A sheet closed before the answer finds both on its next opening. A Move's receipt names the section picked at
  *  the press, because a later opening holds no pick. */
 type Written = {
-  readonly out: boolean
+  readonly out: Out | null
   readonly claimed: BoxClaimResult | null
   readonly moved: { readonly result: MoveCardsResult; readonly section: SectionDetail | undefined } | null
+  readonly released: ListingReleaseResult | null
+  readonly reclaimed: PhotoReclaimResult | null
 }
 
-const NOTHING_WRITTEN: Written = { out: false, claimed: null, moved: null }
+const NOTHING_WRITTEN: Written = { out: null, claimed: null, moved: null, released: null, reclaimed: null }
+
+/* By box, outside the screen: the walk can leave the box, and the screen can be left, while a write is out. A box with a
+ * write out sends no second one, whatever opens its sheet next. */
+const writtenByBox = new Map<string, Written>()
+const writtenWatchers = new Set<() => void>()
+
+/** The key a box's writes are held under. A deleted box's number is given to the next box, and its `bid` never is. */
+const heldAs = (record: BoxRecord): string => (typeof record.bid === 'number' ? `bid ${record.bid}` : `number ${record.box}`)
+
+function writtenFor(held: string): Written {
+  return writtenByBox.get(held) ?? NOTHING_WRITTEN
+}
+
+function noteWritten(held: string, patch: Partial<Written>): void {
+  writtenByBox.set(held, { ...writtenFor(held), ...patch })
+  writtenWatchers.forEach((watch) => watch())
+}
+
+function watchWritten(watch: () => void): () => void {
+  writtenWatchers.add(watch)
+  return () => void writtenWatchers.delete(watch)
+}
+
+/** A write of this box that failed with no sheet left to say it on: a toast that names the box. */
+function sayFailedAway(
+  record: BoxRecord,
+  err: unknown,
+  thing = 'change to',
+  next = 'Open Manage on that box to see what it holds.',
+): void {
+  const name = boxTitle(record.name, record.box)
+  toast(
+    gotNoAnswer(err)
+      ? noAnswerToast(err, () => unconfirmedWrite(`${thing} ${name}`, next))
+      : refusalToast(err, `${name} was not changed`),
+  )
+}
 
 /* ONE `BoxOps` SERVES EVERY BOX. The sheet itself is mounted anew for each opening and for each box, so nothing typed or
- * picked on one is drawn on another. What outlives an opening is held here, by box. */
+ * picked on one is drawn on another. What outlives an opening is held by box. */
 export function BoxOps({ open, ...props }: BoxOpsProps) {
   /* By box, so a look at another box's Move leaves these choices where they are. */
   const kept = useRef(new Map<number, KeptMove>())
-  const opening = useRef<Opening | null>(null)
-  const [written, setWritten] = useState<ReadonlyMap<number, Written>>(new Map())
   const box = props.record.box
+  const held = heldAs(props.record)
+  const written = useSyncExternalStore(watchWritten, () => writtenFor(held))
+  /* A Release or Reclaim receipt takes the place of its row, so it lasts as long as the opening that draws it. One that
+   * lands with no such opening waits for the next. */
+  useEffect(() => {
+    if (!open) return
+    return () => noteWritten(held, { released: null, reclaimed: null })
+  }, [open, held])
   /* Bound to this box, so an answer that lands after the walk moved on is still filed under the box it was sent for. */
-  const note = (patch: Partial<Written>) =>
-    setWritten((all) => new Map(all).set(box, { ...(all.get(box) ?? NOTHING_WRITTEN), ...patch }))
-  return open ? (
-    <BoxSheet key={box} {...props} kept={kept} opening={opening} written={written.get(box) ?? NOTHING_WRITTEN} note={note} />
-  ) : null
+  const note = (patch: Partial<Written>) => noteWritten(held, patch)
+  return open ? <BoxSheet key={box} {...props} kept={kept} written={written} note={note} /> : null
 }
 
 function BoxSheet({
@@ -395,17 +480,16 @@ function BoxSheet({
   onShowAgain,
   onCardLeft,
   kept,
-  opening,
   written,
   note,
 }: Omit<BoxOpsProps, 'open'> & {
   kept: RefObject<Map<number, KeptMove>>
-  /** The opening that stands now, null while the sheet is closed. */
-  opening: RefObject<Opening | null>
   written: Written
   note: (patch: Partial<Written>) => void
 }) {
-  const { busy, trouble, write } = useSheetWrite(undefined, [written.out, (out) => note({ out })])
+  const [editing, setEditing] = useState<Editing>(null)
+  /* Every write `useSheetWrite` sends is sent from an open editor, so the editor names the row that is out. */
+  const { busy, trouble, write } = useSheetWrite(undefined, [written.out !== null, (on) => note({ out: on ? editing : null })])
   const { claimed, moved } = written
   /* A PRESS FROM A SHEET ANOTHER DEVICE HAS PASSED (`box_changed`). Each whole-box write names the box by the
    * `content_digest` this sheet drew. Refused, the sheet stays as it was read, and the answer stands at the pressed
@@ -416,13 +500,13 @@ function BoxSheet({
   const pressed = useRef<HTMLElement | null>(null)
   /* An answer that lands later asks whether the opening its press was made on still stands. */
   useEffect(() => {
-    const standing = { offers: [] as number[] }
-    opening.current = standing
+    const opening: Opening = { box: record.box, offers: [] }
+    openSheet.current = opening
     return () => {
-      opening.current = null
-      standing.offers.forEach(clearToastAction)
+      openSheet.current = null
+      opening.offers.forEach(clearToastAction)
     }
-  }, [opening])
+  }, [record.box])
   useEffect(() => dismissRefusal(record.box), [record.box])
   const takeNewRead = (gone: boolean) => {
     setStale(null)
@@ -433,8 +517,8 @@ function BoxSheet({
     /* The button that sent this write, read before the request goes out: it takes no pointer while busy, so a second
        press of it, or one on plain text, lands on no button and would leave the answer with nowhere to stand. */
     const button = clicked.current
-    const pressedOn = opening.current
-    const sheetStands = () => pressedOn !== null && opening.current === pressedOn
+    const pressedOn = openSheet.current
+    const sheetStands = () => stillOpen(pressedOn)
     setStale(null)
     try {
       const done = await run()
@@ -443,14 +527,7 @@ function BoxSheet({
     } catch (err) {
       if (describeFailure(err).code !== BOX_CHANGED) {
         /* With its sheet gone the failure has nowhere to stand, and a sheet opened since is not its place. */
-        if (!sheetStands()) {
-          const name = boxTitle(record.name, record.box)
-          toast(
-            gotNoAnswer(err)
-              ? noAnswerToast(err, () => unconfirmedWrite(`change to ${name}`, 'Open Manage on that box to see what it holds.'))
-              : refusalToast(err, `${name} was not changed`),
-          )
-        }
+        if (!sheetStands()) sayFailedAway(record, err)
         throw err
       }
       if (sheetStands()) onStale(record)
@@ -471,7 +548,7 @@ function BoxSheet({
       } else {
         /* With no sheet up, nothing drawn is the old read, so the box screen takes the new one now. A sheet opened
            since the press keeps its own read. */
-        if (opening.current === null) onShowAgain()
+        if (openSheet.current === null) onShowAgain()
         refusalToasts.set(record.box, toast(refusal))
       }
       return null
@@ -487,7 +564,6 @@ function BoxSheet({
   ) => write(() => guarded(press, () => afterWrite(() => updateBox(record.box, { ...patch, content_digest: record.content_digest }))))
   /* D132 — one draft per section, keyed by ordinal, seeded from what the wire says now. */
   const [sectionNames, setSectionNames] = useState<Record<number, string>>({})
-  const [editing, setEditing] = useState<Editing>(null)
   /* The narrowing: `null` is the whole box, a map is those card positions only, each with the `cid`
    * the card had when it was ticked. The write names that card, not whatever sits there by the press. */
   const [ticks, setTicks] = useState<ReadonlyMap<number, string> | null>(null)
@@ -661,6 +737,7 @@ function BoxSheet({
     }
     setRefused(null)
     setSectionTrouble(null)
+    const pressedOn = openSheet.current
     const result = await write(() =>
       guarded('move', () =>
         afterWrite(async () => {
@@ -686,9 +763,12 @@ function BoxSheet({
       const stays = ([index, cid]: readonly [number, string]) =>
         !((left.cid !== '' && cid === left.cid) || (left.box === record.box && index === left.index))
       kept.current.set(record.box, { ticks: ticks === null ? null : new Map([...ticks].filter(stays)), moveTo, sectionDiv })
-      /* The sheet goes, so the toast's press can walk to the card. */
-      closeEdit()
-      onClose()
+      /* The sheet of the press goes, so the toast's press can walk to the card. A sheet closed or opened since is left
+       * as it is. */
+      if (stillOpen(pressedOn)) {
+        closeEdit()
+        onClose()
+      }
       onCardLeft?.(result.left, selection.length)
     } else if (result !== null) {
       onMoved?.(result.cards.map((card) => ({ key: card.moved, cid: ticks?.get(card.index) ?? onScreen.get(card.index) ?? '' })))
@@ -761,7 +841,7 @@ function BoxSheet({
   const startEdit = (which: Exclude<Editing, null>) => {
     setRefused(null)
     setProposed(null)
-    note({ claimed: null, moved: null })
+    note({ claimed: null, moved: null, released: null, reclaimed: null })
     const held = which === 'move' ? kept.current.get(record.box) : undefined
     if (which === 'move') kept.current.delete(record.box)
     setTicks(held?.ticks ?? null)
@@ -877,7 +957,13 @@ function BoxSheet({
             ) : null}
 
             <SettingsGroup title="Box">
-              <SettingsOp icon="pencil" label="Rename" detail={record.name ?? 'unnamed'} busy={busy} onClick={() => startEdit('name')} />
+              <SettingsOp
+                icon="pencil"
+                label="Rename"
+                detail={record.name ?? 'unnamed'}
+                {...rowWhile(written.out, 'name')}
+                onClick={() => startEdit('name')}
+              />
               <SettingsOp
                 icon="divider"
                 label="Sections"
@@ -886,7 +972,7 @@ function BoxSheet({
                     ? 'not declared'
                     : count(record.sections_detail.length, 'section', 'sections')
                 }
-                busy={busy}
+                {...rowWhile(written.out, 'sections')}
                 onClick={() => startEdit('sections')}
               />
               <SettingsOp
@@ -900,8 +986,8 @@ function BoxSheet({
                         return named === 0 ? 'Unnamed' : `${named} of ${record.sections_detail.length} named`
                       })()
                 }
-                busy={busy}
                 disabled={record.sections_detail.length === 0}
+                {...rowWhile(written.out, 'section-names')}
                 onClick={() => startEdit('section-names')}
               />
             </SettingsGroup>
@@ -913,7 +999,7 @@ function BoxSheet({
                     icon="pencil"
                     label="Claims"
                     detail={count(record.cards, 'card', 'cards')}
-                    busy={busy}
+                    {...rowWhile(written.out, 'claims')}
                     onClick={() => startEdit('claims')}
                   />
                 ) : null}
@@ -922,7 +1008,7 @@ function BoxSheet({
                     icon="moveTo"
                     label="Move"
                     detail={count(record.on_hand ?? 0, 'card', 'cards')}
-                    busy={busy}
+                    {...rowWhile(written.out, 'move')}
                     onClick={() => startEdit('move')}
                   />
                 ) : null}
@@ -949,9 +1035,18 @@ function BoxSheet({
             <SettingsTrouble failure={trouble} />
 
             <SettingsGroup title="Danger" danger>
-              <ReleaseListings record={record} boxes={boxes} listings={listings} />
-              <ReclaimPhotos record={record} />
-              <DeleteBox record={record} onDeleted={onClose} guarded={guarded} />
+              <ReleaseListings record={record} boxes={boxes} listings={listings} written={written} note={note} />
+              <ReclaimPhotos record={record} written={written} note={note} />
+              <DeleteBox
+                record={record}
+                written={written}
+                note={note}
+                guarded={guarded}
+                /* The box is gone, so its own sheet goes, on whichever opening. The sheet of another box stays. */
+                onDeleted={() => {
+                  if (openSheet.current === null || openSheet.current.box === record.box) onClose()
+                }}
+              />
             </SettingsGroup>
           </>
         ) : editing === 'claims' ? (
@@ -1766,18 +1861,21 @@ function ReleaseListings({
   record,
   boxes = [],
   listings = NO_LISTINGS,
+  written,
+  note,
 }: {
   record: BoxRecord
   /** The registry, to name the other boxes that hold copies. */
   boxes?: readonly BoxRecord[]
   listings?: Readonly<Record<string, Listing>>
+  written: Written
+  note: (patch: Partial<Written>) => void
 }) {
   const [open, setOpen] = useState(false)
   const [plan, setPlan] = useState<BoxListingPlan | null>(null)
   const [loading, setLoading] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [trouble, setTrouble] = useState<Failure | null>(null)
-  const [receipt, setReceipt] = useState<ListingReleaseResult | null>(null)
+  const { out, released: receipt } = written
 
   const box = record.box
 
@@ -1803,18 +1901,19 @@ function ReleaseListings({
   }, [open, box])
 
   const run = async () => {
-    if (busy) return
-    setBusy(true)
+    if (out !== null) return
+    const pressedOn = openSheet.current
+    note({ out: 'release' })
     setTrouble(null)
     try {
-      const result = await afterWrite(() => releaseBoxListings(box))
-      setReceipt(result)
+      note({ released: await afterWrite(() => releaseBoxListings(box)) })
       setOpen(false)
       setPlan(null)
     } catch (err) {
-      setTrouble(describeFailure(err))
+      if (stillOpen(pressedOn)) setTrouble(describeFailure(err))
+      else sayFailedAway(record, err)
     } finally {
-      setBusy(false)
+      note({ out: null })
     }
   }
 
@@ -1859,10 +1958,14 @@ function ReleaseListings({
         label="Release"
         detail={count(record.listed, 'card', 'cards')}
         said={`Release the listing hold on ${count(record.listed, 'card', 'cards')}…`}
-        busy={false}
+        {...rowWhile(out, 'release')}
         expanded={open}
-        onClick={() => setOpen((held) => !held)}
+        onClick={() => {
+          setOpen((held) => !held)
+          setTrouble(null)
+        }}
       />
+      <ClosedTrouble open={open} trouble={trouble} />
       {!open ? null : (
         <div className="boxops-confirm">
           <p className="boxops-confirm-text">
@@ -1918,11 +2021,18 @@ function ReleaseListings({
             </Button>
             {/* Absent, not disabled, until the free step has answered. */}
             {plan === null || plan.skus === 0 ? null : (
-              <Button variant="danger-solid" icon="flag" busy={busy} onClick={() => void run()}>
+              <Button
+                variant="danger-solid"
+                icon="flag"
+                busy={out === 'release'}
+                disabled={out !== null && out !== 'release'}
+                onClick={() => void run()}
+              >
                 TCGplayer holds none of these — release
               </Button>
             )}
           </div>
+          <WaitFor out={out} own="release" />
         </div>
       )}
     </>
@@ -1932,13 +2042,12 @@ function ReleaseListings({
 /* PHOTO RECLAMATION — D89. Deletes the photographs of a box's SOLD cards and keeps every record.
  * The free count is read on opening, and the control that fires does not exist until it has
  * answered. Both presses name the box. */
-function ReclaimPhotos({ record }: { record: BoxRecord }) {
+function ReclaimPhotos({ record, written, note }: { record: BoxRecord; written: Written; note: (patch: Partial<Written>) => void }) {
   const [open, setOpen] = useState(false)
   const [plan, setPlan] = useState<BoxPhotoPlan | null>(null)
   const [loading, setLoading] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [trouble, setTrouble] = useState<Failure | null>(null)
-  const [receipt, setReceipt] = useState<PhotoReclaimResult | null>(null)
+  const { out, reclaimed: receipt } = written
 
   const box = record.box
 
@@ -1964,20 +2073,22 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
   }, [open, box])
 
   const run = async () => {
-    if (busy) return
-    setBusy(true)
+    if (out !== null) return
+    const pressedOn = openSheet.current
+    note({ out: 'reclaim' })
     setTrouble(null)
     try {
-      const result = await afterWrite(() => reclaimBoxPhotos(box))
-      setReceipt(result)
+      note({ reclaimed: await afterWrite(() => reclaimBoxPhotos(box)) })
       setOpen(false)
       setPlan(null)
     } catch (err) {
       const failed = describeFailure(err)
-      if (!gotNoAnswer(err)) setTrouble(failed)
+      /* The records are marked before the files go, so some may be deleted: count again, and never offer the old count. */
+      const left = gotNoAnswer(err) && stillOpen(pressedOn) ? await getBoxPhotos(box).catch(() => null) : null
+      if (!stillOpen(pressedOn)) {
+        sayFailedAway(record, err, 'reclaim from', 'Some photographs may already be gone. Open Manage on that box and press Reclaim to count what is left.')
+      } else if (!gotNoAnswer(err)) setTrouble(failed)
       else {
-        /* The records are marked before the files go, so some may be deleted: count again, and never offer the old count. */
-        const left = await getBoxPhotos(box).catch(() => null)
         setPlan(left)
         const next = left === null ? 'Close this and open Reclaim to count what is left.' : 'What is left has been counted again.'
         setTrouble({
@@ -1988,7 +2099,7 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
         })
       }
     } finally {
-      setBusy(false)
+      note({ out: null })
     }
   }
 
@@ -2023,10 +2134,14 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
         label="Reclaim"
         detail={count(record.sold, 'sold card', 'sold cards')}
         said={`Reclaim the photographs of ${count(record.sold, 'sold card', 'sold cards')} in ${record.name ?? UNNAMED_BOX}…`}
-        busy={false}
+        {...rowWhile(out, 'reclaim')}
         expanded={open}
-        onClick={() => setOpen((held) => !held)}
+        onClick={() => {
+          setOpen((held) => !held)
+          setTrouble(null)
+        }}
       />
+      <ClosedTrouble open={open} trouble={trouble} />
       {!open ? null : (
         <div className="boxops-confirm">
           <p className="boxops-confirm-text">
@@ -2076,12 +2191,19 @@ function ReclaimPhotos({ record }: { record: BoxRecord }) {
               Cancel
             </Button>
             {plan === null || plan.reclaimable.cards === 0 ? null : (
-              <Button variant="danger-solid" icon="trash" busy={busy} onClick={() => void run()}>
+              <Button
+                variant="danger-solid"
+                icon="trash"
+                busy={out === 'reclaim'}
+                disabled={out !== null && out !== 'reclaim'}
+                onClick={() => void run()}
+              >
                 Delete {count(plan.reclaimable.cards, 'photograph', 'photographs')} from {record.name ?? UNNAMED_BOX}{' '}
                 permanently
               </Button>
             )}
           </div>
+          <WaitFor out={out} own="reclaim" />
         </div>
       )}
     </>
@@ -2100,18 +2222,22 @@ function DeleteBox({
   record,
   onDeleted,
   guarded,
+  written,
+  note,
 }: {
   record: BoxRecord
   onDeleted: () => void
   guarded: Guarded
+  written: Written
+  note: (patch: Partial<Written>) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [trouble, setTrouble] = useState<Failure | null>(null)
+  const { out } = written
 
   const run = async () => {
-    if (busy) return
-    setBusy(true)
+    if (out !== null) return
+    note({ out: 'delete' })
     setTrouble(null)
     try {
       const result: BoxDeleteResult | null = await guarded('delete', () => afterWrite(() => deleteBox(record.box, record.content_digest)))
@@ -2137,9 +2263,10 @@ function DeleteBox({
       })
       onDeleted()
     } catch (err) {
+      /* `guarded` has said it already where the sheet of the press is gone. */
       setTrouble(describeFailure(err))
     } finally {
-      setBusy(false)
+      note({ out: null })
     }
   }
 
@@ -2149,10 +2276,14 @@ function DeleteBox({
         icon="trash"
         danger
         label="Delete"
-        busy={false}
+        {...rowWhile(out, 'delete')}
         expanded={open}
-        onClick={() => setOpen((held) => !held)}
+        onClick={() => {
+          setOpen((held) => !held)
+          setTrouble(null)
+        }}
       />
+      <ClosedTrouble open={open} trouble={trouble} />
       {!open ? null : (
         <div className="boxops-confirm">
           <p className="boxops-confirm-text">
@@ -2184,10 +2315,17 @@ function DeleteBox({
             >
               Cancel
             </Button>
-            <Button variant="danger-solid" icon="trash" busy={busy} onClick={() => void run()}>
+            <Button
+              variant="danger-solid"
+              icon="trash"
+              busy={out === 'delete'}
+              disabled={out !== null && out !== 'delete'}
+              onClick={() => void run()}
+            >
               Delete this box permanently
             </Button>
           </div>
+          <WaitFor out={out} own="delete" />
         </div>
       )}
     </>
