@@ -1506,7 +1506,7 @@ def check_photo_reclaim(checks: Checks) -> None:
         )
         refusal(
             checks,
-            lambda: capture_server.do_reclaim_box_photos(99, {"confirm": True}),
+            lambda: capture_server.do_reclaim_box_photos(99, {"confirm": True, "cids": []}),
             "box_not_found",
             "a box nothing names refuses",
         )
@@ -1695,7 +1695,7 @@ def check_photo_reclaim(checks: Checks) -> None:
             real_unlink(path, *args, **kwargs)
 
         with suppress(_Stopped), mock.patch.object(os, "unlink", stop):
-            capture_server.do_reclaim_box_photos(3, {"confirm": True})
+            capture_server.do_reclaim_box_photos(3, reclaim_press(3))
         left = [at for at in (1, 2, 3) if photo_of(3, at).is_file()]
         checks.equal(len(left), 2, "the fixture: the reclaim stopped after one photograph")
         checks.equal(_unrecorded(keys), [], "every photograph gone after a stopped reclaim is recorded as reclaimed")
@@ -1706,7 +1706,7 @@ def check_photo_reclaim(checks: Checks) -> None:
         )
         answers(
             checks,
-            lambda: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+            lambda: capture_server.do_reclaim_box_photos(3, reclaim_press(3)),
             "a second press answers after a stopped reclaim",
         )
         checks.equal([at for at in (1, 2, 3) if photo_of(3, at).is_file()], [], "and it finishes the box")
@@ -1721,7 +1721,7 @@ def check_photo_reclaim(checks: Checks) -> None:
             checks.ok(not os.access(stuck, os.R_OK), "the fixture: the third photograph cannot be read")
             receipt = answers(
                 checks,
-                lambda: capture_server.do_reclaim_box_photos(3, {"confirm": True}),
+                lambda: capture_server.do_reclaim_box_photos(3, reclaim_press(3)),
                 "a reclaim with one unreadable photograph answers",
             )
             if receipt is not None:
