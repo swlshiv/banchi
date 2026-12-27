@@ -1457,8 +1457,12 @@
 .capture-unsaved { display: flex; flex-direction: column; gap: var(--bn-2); }
 .capture-unsaved > .bn-btn { align-self: flex-start; }
 .capture-unsaved:not(:last-child) { margin-block-end: var(--bn-2); }
-/* The section stop's "Keep" place once the read found nothing to keep: it holds the other button still (D313). */
-.capture-resume[data-none] { visibility: hidden; }
+/* The section stop's "Keep" place once the read found nothing to keep, and Undo Move's once it is answered: each
+ * holds the other button still (D313). */
+.capture-resume[data-none],
+.capture-undo-move[data-none] { visibility: hidden; }
+/* In a refusal the card's place takes a line of its own, so it is not read as the end of the last sentence. */
+.capture-undo-note > .capture-refused > .capture-inline-label { display: block; }
 /* `flex: none` — the count marks are a fixed-width sibling of `.capture-val-name` and never
    the thing an overflowing row shrinks or clips; the name box gives way first. */
 .capture-bits { display: inline-flex; flex: none; gap: var(--bn-0-5); margin-left: var(--bn-0-5); }

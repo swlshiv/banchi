@@ -205,8 +205,11 @@ A card that passes is recorded, or the screen says why not:
   say why. A fire the dispenser refuses is neither:
   before a card's COMPLETE, or after its photo, the fire sees a card that is not yet down or is
   already photographed. A card that gets no photo ends in the dispenser's no-photo stop.
+  While the section pick is gone, the viewfinder's warning says that too.
 - While a photo or a new section is saving, or a photo is held, leaving the screen or the page
-  asks first.
+  asks first. While a card is still owed, counted or in a kept step, a reload asks first.
+- A frame that came and could not be made into a photo says to set the card aside. It does not
+  send the person to the camera.
 - A held photo that `Retry saving` cannot send says so, and that a reload drops every held
   photo. Those cards are captured again, in order. It offers `Reload Page` and no `Retry saving`.
   A page on the wrong address offers neither, because a reload does not move it. A stop banner
@@ -240,8 +243,9 @@ A card that passes is recorded, or the screen says why not:
   sections they name the card's section too, because a box opens on its newest pick. Back on that
   box, a card from before an `S` that landed keeps its step, with each section by its number. Where
   leaving the box took the empty new section out, no step names it, and its cards count in the
-  section before. A card that a section stop refused passed in the box of that stop, and no section
-  of it is named.
+  section before. A card counted under a section stop, the refused one too, has no section until the
+  stop is answered. It is then in the section that the answer chose. Where a box has saved a card
+  since a counted card passed, a line read from another box asks for it only if it is not fed.
 - Where such a line also counts a card of the box on screen, that card's steps come first and the
   other box comes last: a person acts in reading order, and a box change drops an `S` owed on the
   box left.
@@ -269,14 +273,19 @@ A card that passes is recorded, or the screen says why not:
   followed by its divider key, so its number is the one it has now.
 - A line names the `S` press by the word on its button, `Section`.
 - `Set aside` ends the counts and not the step: the note under Section still asks for a card
-  from before the `S`, and one that passed after it, if it is not fed yet. The viewfinder does
+  from before the `S`, and one that passed after it, if it is not fed yet. A card of another box
+  stays owed there: that box's note asks for it, in the section it passed in. A card fed into the
+  section of a kept card and refused is not stored, so the step then asks for that card if it is not
+  saved. The viewfinder does
   not say that a later miss passed `before you pressed Section`. After a later `S`, the note names each section by
   its number and ends on the newest one. The question about a new section covers the note, so
   it waits while that step stands.
 - The step has its own `Done` press, because the screen cannot tell which saved card was the one
-  it asks for. `Done`, a box change, a reload or `U` on the divider of the first such `S` drops
-  that step. `U` on a later divider keeps it, and the cards from before the earlier `S` are still
-  asked for.
+  it asks for. `Done`, a reload or `U` on the divider of the first such `S` drops that step. `U` on a
+  later divider keeps it, and the cards from before the earlier `S` are still asked for. Each box
+  keeps its own step. A box change or `Clear` keeps it, and it then names each section by its number.
+- A box left after an `S` with no answer drops that note. Back there, the line for a card from
+  before that `S` names its section.
 - While the kept step stands, a card counted behind an `S` may be the one that step asks for.
   So the viewfinder and a stop banner send the person to the note, and the note asks for any
   card that passed after `S`, not for the cards that it counts.
