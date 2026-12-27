@@ -2920,7 +2920,8 @@ def check_run_names_the_boxes_its_cards_stand_in(checks: Checks) -> None:
     """A run with no scope box says where its cards stand now, found by cid.
 
     INTERFACE ASSUMED: one box fills `box` and `box_name`, and several boxes leave `box` null and count
-    themselves in `boxes` (`app/tests/run-panel.spec.ts` mocks the same name).
+    themselves in `boxes`, with their names in `box_names`, in the order a screen says them
+    (`app/tests/run-panel.spec.ts` mocks the same names).
     """
     checks.note("")
     checks.note("RUN BOXES — a run with no scope box names them off its own cards")
@@ -2942,8 +2943,9 @@ def check_run_names_the_boxes_its_cards_stand_in(checks: Checks) -> None:
 
         one = run_over(3, 3)
         checks.equal((one["box"], one["box_name"]), (3, "RB Epics"), "cards all in one box: the run is named by it")
-        several = run_over(3, 7)
+        several = run_over(7, 3)
         checks.equal((several["box"], several.get("boxes")), (None, 2), "cards in two boxes: a count, and no one box")
+        checks.equal(sorted(several.get("box_names") or []), ["RB Epics", "Rares"], "cards in two boxes: both are named")
         none = run_over()
         checks.equal((none["box"], none.get("boxes") or 0), (None, 0), "control: no card found, no box and no count")
 
