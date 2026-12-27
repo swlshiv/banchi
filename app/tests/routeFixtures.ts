@@ -1407,3 +1407,61 @@ export function cropPreviewPayload(crop: boolean, maxEdge: number, offset: numbe
     },
   }
 }
+
+/* One run of each kind Past Runs names, made at 9:05 AM Central on Aug 24, with the name and the count a screen
+ * says for it. A run over several boxes has no one box: the server sends how many in `boxes` and, INTERFACE
+ * ASSUMED, their names in box order in `box_names` (`harness/tests/t7/emit_pricing.py` pins the same name). */
+const namedRun = (over: Record<string, unknown>) =>
+  runRow({ created_at: '2026-08-24T14:05:00Z', box_former: false, boxes: null, ...over })
+
+export const NAMED_RUNS = [
+  {
+    kind: 'over one box',
+    row: namedRun({ box_name: 'WB1 R2', photographed: 40, answered: 40, joined: true, counts: { cards_in: 40 } }),
+    name: 'WB1 R2',
+    count: /(?<!\d)40 [Cc]ards\b/,
+    boxes: ['WB1 R2'],
+    free: false,
+  },
+  {
+    kind: 'over one ticked card',
+    row: namedRun({ run: '2026-08-24-box10-01', box: 10, box_name: 'WB1 R3', scope: { box: 10, whole_box: false, cards: 1 }, photographed: 1, answered: 1 }),
+    name: 'WB1 R3',
+    count: /(?<!\d)1 Card\b/,
+    boxes: ['WB1 R3'],
+    free: false,
+  },
+  {
+    kind: 'over three boxes',
+    row: namedRun({ run: '2026-08-24-store-01', box: null, box_name: null, scope: null, boxes: 3, box_names: ['WB1 R2', 'WB2 R1', 'WB3 R4'], photographed: 12, answered: 12 }),
+    name: 'WB1 R2 and 2 More Boxes',
+    count: /(?<!\d)12 [Cc]ards\b/,
+    boxes: ['WB1 R2', 'WB2 R1', 'WB3 R4'],
+    free: false,
+  },
+  {
+    kind: 'over a deleted box',
+    row: namedRun({ run: '2026-08-24-box1-01', box: 1, box_name: 'WB0 R1', box_former: true, scope: { box: 1, whole_box: true, cards: null }, photographed: 7, answered: 7 }),
+    name: 'WB0 R1 (Deleted)',
+    count: /(?<!\d)7 [Cc]ards\b/,
+    boxes: ['WB0 R1'],
+    free: false,
+  },
+  {
+    kind: 'with no box',
+    row: namedRun({ run: '2026-08-24-store-02', box: null, box_name: null, scope: null, photographed: 3, answered: 3 }),
+    name: 'No Box',
+    count: /(?<!\d)3 [Cc]ards\b/,
+    boxes: [],
+    free: false,
+  },
+  {
+    /* The free reader's own run: no scope, no batch, never collected, no usage and no `submitted`. */
+    kind: 'of the free reader',
+    row: namedRun({ run: '2026-08-24-match-sweep-01', box: 11, box_name: 'WB4 R1', scope: null, batch_ids: [], collected: false, joined: true, phase: 'emit', counts: { cards_in: 5 }, answered: 5, photographed: null, usage: {} }),
+    name: 'WB4 R1',
+    count: /(?<!\d)5 [Cc]ards\b/,
+    boxes: ['WB4 R1'],
+    free: true,
+  },
+]

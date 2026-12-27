@@ -3946,10 +3946,10 @@ test.describe('the Review summary band', () => {
       await expect(links, 'the older links are gone').toHaveCount(1)
     })
 
-    test('a Re-Check link names a run over several boxes by how many, never No box', async ({ page }) => {
+    test('a Re-Check link names a run over several boxes as Past Runs does, never No box', async ({ page }) => {
       await seed(page)
-      /* A run over several boxes has no one box: the server sends how many instead. */
-      const held = [{ ...runRow({ run: '2026-09-25-multi-01', scope: null }), box: null, box_name: null, boxes: 4, left: 2 }]
+      /* A run over several boxes has no one box: the server sends how many and (INTERFACE ASSUMED) their names. */
+      const held = [{ ...runRow({ run: '2026-09-25-multi-01', scope: null }), box: null, box_name: null, boxes: 4, box_names: ['WB1 R2', 'WB2 R1', 'WB3 R4', 'WB4 R1'], left: 2 }]
       await page.route(/\/queues\/refresh$/, (route) => {
         const write = (route.request().postDataJSON() as { write: boolean }).write
         return route.fulfill(json({ ok: true, exit_code: 0, wrote: write, console: 'what would change', ...(write ? { left: 2, runs: held } : {}) }))
@@ -3960,8 +3960,8 @@ test.describe('the Review summary band', () => {
       await recheck.getByRole('button', { name: 'Apply the refresh' }).click()
       const link = recheck.getByRole('link')
       await expect(link).toHaveCount(1)
-      await expect(link).toContainText('4 boxes')
-      await expect(link).not.toContainText('No box')
+      await expect(link).toContainText('WB1 R2 and 3 More Boxes')
+      await expect(link).not.toContainText(/No box/i)
     })
 
     test('over a lost price file, Re-Check says how many cards stay in Review and offers Try Again', async ({ page }) => {

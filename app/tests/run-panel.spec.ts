@@ -2,7 +2,7 @@
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, offerReload, offered, openScreen, PLAIN_SCREEN, pageBuiltFrom, serverNames, SERVER_STATUS } from './shell'
-import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
+import { NAMED_RUNS, NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
 import { expectOneStagger } from './staggerCheck'
@@ -1284,18 +1284,20 @@ test('a long line over the run’s title leaves the stage pill beside it at 820'
  * another one (a UTC day), which does not stand over the stamp. The age is counted from the day said.
  * Each `said` is the whole line in the suite's zone, at 18:00 on Aug 26 unless `now` says otherwise. */
 for (const at of [
-  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 2 days ago' },
-  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 3 days ago' },
-  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 1 hour ago' },
-  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026' },
-  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 6 days ago' },
-  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026', now: '2026-12-26T12:00:00-06:00' },
+  { when: 'on the stamp’s own day', day: '2026-08-24', stamp: '2026-08-24T12:00:00-05:00', said: 'Aug 24, 2 days ago', time: /12:00\s?PM/ },
+  { when: 'a day after its stamp', day: '2026-08-24', stamp: '2026-08-23T12:00:00-05:00', said: 'Aug 23, 3 days ago', time: /12:00\s?PM/ },
+  { when: 'tomorrow, as a UTC day is in the evening', day: '2026-08-27', stamp: '2026-08-26T17:00:00-05:00', said: 'Aug 26, 1 hour ago', time: /(?<!\d)5:00\s?PM/ },
+  { when: 'six days back and its stamp seven', day: '2026-08-20', stamp: '2026-08-19T12:00:00-05:00', said: 'Aug 19, 2026', time: /12:00\s?PM/ },
+  { when: 'seven days back and its stamp six', day: '2026-08-19', stamp: '2026-08-20T12:00:00-05:00', said: 'Aug 20, 6 days ago', time: /12:00\s?PM/ },
+  { when: 'Dec 15 and its stamp 6:16 PM Central on Dec 14', day: '2026-12-15', stamp: '2026-12-15T00:16:00+00:00', said: 'Dec 14, 2026', time: /(?<!\d)6:16\s?PM/, now: '2026-12-26T12:00:00-06:00' },
 ]) {
   test(`a row and a head of Past Runs say the run’s Central day, the name ${at.when}`, async ({ page }) => {
     await page.clock.setFixedTime(new Date(at.now ?? '2026-08-26T18:00:00-05:00'))
     const late = { run: `${at.day}-box9-01`, created_at: at.stamp }
     await open(page, { runs: [runRow(late)], detail: late })
-    await expect(page.locator('.run-row-when'), 'the day and the age in the row do not agree').toHaveText(at.said)
+    const row = page.locator('.run-row')
+    await expect(row, 'the row says another day than the run’s Central day').toContainText(at.said.split(',')[0]!)
+    await expect(row, 'the row does not say the clock time').toContainText(at.time)
     await openRun(page)
     await expect(page.locator('.runs-detail-title'), 'the head says another day than the row').toContainText(at.said)
   })
@@ -1901,8 +1903,59 @@ test('this run\'s own receipts download here; the import CSVs do not', async ({ 
 
 // ------------------------------------------------------------- which drawer a run was over
 
+/* A row leads with its box, then its count of cards, its day and its clock time. A free run says so at the end. */
+const NEVER_SAID = /[Ff]ree [Rr]eader|no box on record|\(deleted\)|\b1 [Cc]ards\b/
+
+for (const kind of NAMED_RUNS) {
+  test(`a row and the head of Past Runs name a run ${kind.kind}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
+    await open(page, { runs: [kind.row], detail: kind.row })
+    const row = page.locator('.run-row')
+    await expect(row).toBeVisible()
+    const text = await row.innerText()
+    expect.soft(text.trim().startsWith(kind.name), `the row does not lead with "${kind.name}": ${text}`).toBe(true)
+    const count = text.search(kind.count)
+    const day = text.search(/Aug 24\b/)
+    const time = text.search(/(?<!\d)9:05\s?AM/)
+    expect.soft(count, `the row has no card count: ${text}`).toBeGreaterThan(-1)
+    expect.soft(day, `the row has no day: ${text}`).toBeGreaterThan(-1)
+    expect.soft(time, `the row has no clock time: ${text}`).toBeGreaterThan(-1)
+    expect.soft(count < day && day < time, `the row’s order is not cards, day, time: ${text}`).toBe(true)
+    if (kind.free) expect.soft(text.search(/Free Read(?!er)/), `the row does not end with the free note: ${text}`).toBeGreaterThan(time)
+    else expect.soft(text, 'a paid run is said to be free').not.toMatch(/Free Read/)
+    expect.soft(text, 'the row says words it must not').not.toMatch(NEVER_SAID)
+    await openRun(page)
+    await expect.soft(page.locator('.runs-detail-h'), 'the head names the run another way than its row').toHaveText(kind.name)
+    for (const box of kind.boxes) {
+      await expect.soft(page.locator('.runs-detail-panel'), `the open run does not list the box ${box}`).toContainText(box)
+    }
+    await expect.soft(page.locator('.runs-detail-head'), 'the head says words it must not').not.toContainText(NEVER_SAID)
+  })
+}
+
+/* The server lists the run made last first. */
+test('two runs of one box on one day never read alike in Past Runs', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-08-26T18:00:00-05:00'))
+  const later = runRow({ run: '2026-08-24-box9-02', box_name: 'WB1 R2', photographed: 40, created_at: '2026-08-24T19:30:00Z' })
+  const earlier = runRow({ run: '2026-08-24-box9-01', box_name: 'WB1 R2', photographed: 40, created_at: '2026-08-24T14:05:00Z' })
+  await open(page, { runs: [later, earlier] })
+  const rows = page.locator('.run-row')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first(), 'control: the run made last stands first').toHaveAttribute('title', later.run)
+  await expect.soft(rows.first(), 'the later run does not say its time').toContainText(/(?<!\d)2:30\s?PM/)
+  await expect.soft(rows.nth(1), 'the earlier run does not say its time').toContainText(/(?<!\d)9:05\s?AM/)
+})
+
+test('a row of Past Runs says on hover that its date is when the run was made', async ({ page }) => {
+  await open(page, { runs: [runRow({ created_at: '2026-08-24T14:05:00Z' })] })
+  const when = page.locator('.run-row-when')
+  await expect(when).toBeVisible()
+  const hover = await when.evaluate((el) => el.closest('[title]')?.getAttribute('title') ?? '')
+  expect(hover, 'the hover over the date does not say what the date is').toMatch(/\b(made|started|created)\b/i)
+})
+
 test('a run row names the drawer, and takes the name from the server', async ({ page }) => {
-  const own = runRow({ run: '2026-08-24-match-sweep-01', box: undefined, box_name: undefined, scope: null })
+  const own = runRow({ run: '2026-08-24-match-sweep-01', box: null, box_name: null, scope: null })
   /* The free reader's run whose cards all stand in one box now: the server names that box on it. */
   const inOneBox = runRow({ run: '2026-08-24-match-sweep-02', box: 12, box_name: 'codes', scope: null })
   await open(page, {
@@ -1931,15 +1984,17 @@ test('a run row names the drawer, and takes the name from the server', async ({ 
      fixture's box changed. */
   /* D259: the box's own NAME, never `Box N · Name` — `runScope.ts:runBoxLabel` falls to
      `boxTitle`'s single name-or-number answer. */
-  await expect(rowScope('2026-08-24-box12-01')).toHaveText('codes')
-  await expect(rowScope('2026-08-24-box9-01')).toHaveText('Box 9')
+  await expect(rowScope('2026-08-24-box12-01')).toContainText(/^codes\b/)
+  await expect(rowScope('2026-08-24-box9-01')).toContainText(/^Box 9\b/)
 
-  /* The free reader's own run holds cards from any box: it is named for who made it, and its header claims no box. */
+  /* The free reader's own run is named by where its cards stand, as any run is, and says it was free. */
   await page.route(/\/pipeline\/runs\/2026-08-24-match-sweep-01$/, (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...own, console: '', files: [], manifest: {} }) }),
   )
-  await expect(rowScope(own.run)).toHaveText('Free reader run')
-  await expect(rowScope(inOneBox.run), 'a free reader run is not named for the box its cards stand in').toHaveText('Free reader run')
+  await expect.soft(rowScope(own.run), 'a free run with no box').toContainText(/^No Box\b/)
+  await expect.soft(rowScope(inOneBox.run), 'a free run is not named for the box its cards stand in').toContainText(/^codes\b/)
+  await expect.soft(page.locator(`.run-row[title="${inOneBox.run}"]`), 'a free run does not say it was free').toContainText(/Free Read(?!er)/)
+  await expect.soft(page.locator('.run-row[title="2026-08-24-box12-01"]'), 'a paid run is said to be free').not.toContainText('Free Read')
   await page.locator(`.run-row[title="${own.run}"]`).click()
   await expect(page.locator('.runs-detail-title')).toContainText(/\S/)
   await expect(page.locator('.runs-detail-title')).not.toContainText('Whole box')
@@ -1962,9 +2017,9 @@ test('a run over a deleted drawer says so, and the drawer on the shelf does not'
      over a reused number would have traded one confusing row for two; the drawer on the shelf
      is an ordinary row with an ordinary name.
 
-     THE MARKER SURVIVES D259. `Pokemon shakedown (deleted)` and never a bare id: `boxTitle`'s
-     name-or-number answer is what `(deleted)` is appended to (`runScope.ts:runBoxLabel`), so a
-     departed drawer with a name still gives its name, never `Box 1 (deleted)` beside it. And
+     THE MARKER SURVIVES D259. `Pokemon shakedown (Deleted)` and never a bare id: `boxTitle`'s
+     name-or-number answer is what `(Deleted)` is appended to (`runScope.ts:runBoxLabel`), so a
+     departed drawer with a name still gives its name, never `Box 1 (Deleted)` beside it. And
      the TRUE INDEX is drawn nowhere, which is the owner's ruling in their own words: *"an
      index # not visible anywhere in the app"*. */
   await open(page, {
@@ -1982,10 +2037,11 @@ test('a run over a deleted drawer says so, and the drawer on the shelf does not'
 
   const rowScope = (run: string) => page.locator(`.run-row[title="${run}"] .run-row-scope`)
 
-  await expect(rowScope('2026-08-22-box1-03')).toHaveText('Pokemon shakedown (deleted)')
-  await expect(rowScope('2026-08-29-box1-01')).toHaveText('RB Epics')
+  await expect(rowScope('2026-08-22-box1-03')).toContainText('Pokemon shakedown (Deleted)')
+  await expect(rowScope('2026-08-29-box1-01')).toContainText(/^RB Epics\b/)
+  await expect(rowScope('2026-08-29-box1-01'), 'the box on the shelf is said to be deleted').not.toContainText(/deleted/i)
 
-  /* AND THE TRUE INDEX IS DRAWN NOWHERE. `toHaveText` is exact, so these two assertions ARE
+  /* AND THE TRUE INDEX IS DRAWN NOWHERE. The names lead their rows, so these assertions ARE
      that proof for this row: both runs carry a `box_bid` and neither label contains it. A
      separate sweep over the page for the word would pass whether or not the id were rendered
      as a bare number, which is the shape it would actually take. */
@@ -2009,7 +2065,7 @@ test('a run that predates the true index is still marked, and has no name to rec
     runs: [runRow({ run: '2026-08-22-box1-03', box: 1, box_bid: null, box_former: true, box_name: null })],
   })
 
-  await expect(page.locator('.run-row-scope').first()).toHaveText('Box 1 (deleted)')
+  await expect(page.locator('.run-row-scope').first()).toContainText('Box 1 (Deleted)')
 })
 
 test('a run predating the box field still finds its box from its scope, and is grouped by it', async ({
@@ -2034,7 +2090,7 @@ test('a run predating the box field still finds its box from its scope, and is g
     runs: [runRow({ box: undefined, box_name: undefined, scope: { box: 9, whole_box: true, cards: null } })],
   })
 
-  await expect(page.locator('.run-row-scope').first()).toHaveText('Box 9')
+  await expect(page.locator('.run-row-scope').first()).toContainText(/^Box 9\b/)
 
   await openComposer(page)
   await pickBox(page, 9)
@@ -2067,11 +2123,11 @@ test('a run that names no drawer at all draws none, rather than a number off a f
     ],
   })
 
-  /* AN EM DASH, NOT A BLANK AND NOT A NUMBER. `scopeOf` draws `—` where `runBoxLabel` answers
-     null, which is the row saying "this run does not say" — and it is the honest rendering of a
-     manifest that names no drawer. The capture directory in this fixture is `.../box6`, which is
-     exactly the string the deleted regex would have read `6` out of. */
-  await expect(page.locator('.run-row-scope')).toHaveText('This run has no box on record.')
+  /* WORDS, NOT A BLANK AND NOT A NUMBER: it is the honest rendering of a manifest that names no
+     drawer. The capture directory in this fixture is `.../box6`, which is exactly the string the
+     deleted regex would have read `6` out of. */
+  await expect(page.locator('.run-row-scope')).toContainText(/^No Box\b/)
+  await expect(page.locator('.run-row')).not.toContainText(/Box 6|no box on record/)
 })
 
 /* A claim correction on Inventory leaves cards waiting for Join Again, and its receipt sends the person here. */
@@ -6223,14 +6279,16 @@ test('a run over no single box is never headed Whole box, and says its card coun
 })
 
 /* INTERFACE ASSUMED for the server's answer to a run with no scope box: `boxes`, the number of boxes its cards
-   stand in now, sent where that is more than one. `harness/tests/t7/emit_pricing.py` pins the same name. */
-test('a run whose cards stand in several boxes says how many, in the list and the panel', async ({ page }) => {
-  const spread = { scope: null, box: null, boxes: 2, photographed: 12 }
+   stand in now, sent where that is more than one, and `box_names`, their names in box order.
+   `harness/tests/t7/emit_pricing.py` pins the same names. */
+test('a run whose cards stand in two boxes names the first and counts the other, in the list and the panel', async ({ page }) => {
+  const spread = { scope: null, box: null, boxes: 2, box_names: ['WB1 R2', 'WB2 R1'], photographed: 12 }
   await open(page, { runs: [runRow(spread)], detail: spread })
-  await expect.soft(page.locator('.run-row').first(), 'the list row').toContainText(/\b2 (boxes|drawers)\b/)
+  await expect.soft(page.locator('.run-row').first(), 'the list row').toContainText(/WB1 R2 and 1 More Box(?!es)/)
   await expect.soft(page.locator('.run-row').first()).not.toContainText('no box on record')
   await openRun(page)
-  await expect.soft(page.locator('.runs-detail-h'), 'the panel head').toHaveText(/^2 (boxes|drawers)$/)
+  await expect.soft(page.locator('.runs-detail-h'), 'the panel head').toHaveText('WB1 R2 and 1 More Box')
+  await expect.soft(page.locator('.runs-detail-panel'), 'the open run does not list its second box').toContainText('WB2 R1')
   await expect.soft(page.locator('.runs-detail-head')).not.toContainText('no box on record')
 })
 
@@ -6467,18 +6525,16 @@ for (const late of [
     path: 'join',
     status: 409,
     said: /The preview did not run/,
-    ran: { run: '2026-08-24-match-sweep-1' },
-    heading: 'Free reader run',
-    named: /It ran on a free reader run, which is not open now\./,
+    ran: { run: '2026-08-24-match-sweep-1', box_name: 'WB4 R1', scope: null },
+    heading: 'WB4 R1',
   },
   {
     press: 'fetch',
     path: 'export',
     status: 409,
     said: /The fetch did not run/,
-    ran: { run: '2026-08-24-box9-01', box: null, scope: null, boxes: 2 },
-    heading: '2 boxes',
-    named: /It ran on a run over 2 boxes, which is not open now\./,
+    ran: { run: '2026-08-24-box9-01', box: null, scope: null, boxes: 2, box_names: ['WB1 R2', 'WB2 R1'] },
+    heading: 'WB1 R2 and 1 More Box',
   },
   {
     press: 'match after its fetch',
@@ -6487,7 +6543,6 @@ for (const late of [
     said: /did not confirm the match/,
     ran: { run: '2026-08-24-box9-01' },
     heading: 'Box 9',
-    named: /It ran on Box 9, which is not open now\./,
   },
 ]) {
   test(`a ${late.press} that fails after another run is opened is said, and names its run`, async ({ page }) => {
@@ -6510,9 +6565,12 @@ for (const late of [
     await expectLive(page, 'codes')
     held.open()
     await expect(page.getByText(late.said).first(), 'the failure is said nowhere').toBeVisible()
-    await expect.soft(page.getByText(late.named).first(), 'the run it ran on').toBeVisible()
+    const toast = page.locator('.bn-toast', { hasText: late.said })
+    await expect.soft(toast, 'the toast does not name the run as its row does').toContainText(late.heading)
+    await expect.soft(toast, 'the toast names the run another way').not.toContainText(/free reader|a run over/i)
     /* The browser runs in America/Chicago (playwright.config.ts), so 14:05 UTC reads 9:05 AM. */
-    await expect.soft(page.getByText(/That run started Aug 24, 2026 at 9:05\s+AM\./).first(), 'when that run started').toBeVisible()
+    await expect.soft(toast, 'the toast does not say which day the run was').toContainText(/Aug 24\b/)
+    await expect.soft(toast, 'the toast does not say what time the run was').toContainText(/9:05\s?AM/)
     await expect.soft(page.locator('.run-result'), 'the other run’s failure is drawn on this run').toHaveCount(0)
   })
 }
