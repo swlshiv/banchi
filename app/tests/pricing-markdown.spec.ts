@@ -4019,6 +4019,14 @@ test('a held send that ends not live while the one list is open says nothing the
   const refresh = page.locator('.send-door', { hasText: 'Refresh' })
   await expect(refresh, 'control: the one list is drawn').toBeVisible()
   word = 'not_live'
+  /* A TOAST LEAVES BY ITSELF, so a count taken later proves nothing: every one drawn from here on is written down. */
+  await page.evaluate(() => {
+    const drawn: string[] = []
+    ;(window as unknown as { __toasts: string[] }).__toasts = drawn
+    new MutationObserver(() => {
+      for (const one of document.querySelectorAll('.bn-toast')) drawn.push(one.textContent ?? '')
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
   const before = wire.length
   await refresh.click()
   const after = () => wire.slice(before).map((row) => row.path)
@@ -4028,12 +4036,11 @@ test('a held send that ends not live while the one list is open says nothing the
     })
     .toBe(true)
   await twoFrames(page)
-  await twoFrames(page)
-  await expect(toastSaying(page, /did not go live|Send is on again/), 'the one list says nothing of that hold').toHaveCount(0)
 
   await goToLoadedRead(page, STAMP)
   await expect(sendCard(page).locator('.send-press'), 'control: the hold ended, so Send is on again on its read').toBeEnabled()
-  await expect(toastSaying(page, /did not go live|Send is on again/), 'and nothing is said late').toHaveCount(0)
+  const drawn = await page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts)
+  expect(drawn.filter((text) => /did not go live|Send is on again/.test(text)), 'the hold that ended over the one list said nothing').toEqual([])
 })
 
 for (const code of ['send_in_progress', 'price_change_held']) {
