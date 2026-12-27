@@ -18,7 +18,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D20`, `D115`, `D58`, `D181`, `D41`, `D299`, `D259`, `D132`, `D300`, `D313`, `D196`, `D83`, `D3`, `D70`, `D34`, `D89`, `D134`, `D5`, `D10`, `D13`, `D21`, `D22`, `D26`, `D27`, `D31`, `D33`, `D36`, `D38`, `D218`, `D314`
 - `app/src/BoxShelf.css` — The Shelf's blocks, gaps, lift bar and receipt.
   - Decisions: `D264`, `D313`, `D117`
-- `app/src/BoxShelf.tsx` — The Shelf, the second view of #/inventory (`?view=shelf`): every box drawn from above with its sections as blocks, card `1` at the top, counts only.
+- `app/src/BoxShelf.tsx` — The Shelf, the second view of #/inventory (`?view=shelf`): every box as one row, most recent first, its sections as blocks from Back to Front, counts only.
   - Decisions: `D264`, `D88`, `D313`, `D294`, `D275`, `D260`, `D31`, `D50`, `D117`, `D285`, `D293`
 - `app/src/CaptureScreen.css` — Its layout, at the dense end of docs/DESIGN.md's one system, two densities.
   - Decisions: `D272`, `D275`, `D218`, `D313`, `D195`, `D142`, `D117`, `D164`, `D205`, `D3`, `D5`, `D27`, `D41`, `D50`, `D65`, `D144`, `D197`
