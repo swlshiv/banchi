@@ -2677,6 +2677,59 @@ def check_worklist_leaves_out_a_card_waiting_for_join_again(checks: Checks) -> N
             "control: and the send adds it there",
         )
 
+    # A RUN WHOSE ONLY CARD IS LEFT OUT HAS NO JOIN, and its send still writes what it owes.
+    from cli import __main__ as entry
+
+    for label, flags, waiting_runs, kept_off in (
+        ("a take-off", (), 1, True),
+        ("a take-off with --split-games", ("--split-games",), 1, True),
+        ("a take-off with --split-threshold", ("--split-threshold",), 1, True),
+        ("a take-off over two runs with no join", (), 2, True),
+        ("a kept price suggestion", (), 1, False),
+    ):
+        with isolated_home():
+            sent_run, _ = seam_run(checks, [(3, i, "Articuno", "161", None) for i in (1, 2, 3)])
+            _as_read(sent_run)
+            command(checks, "emit", str(sent_run.directory))
+            waiting = []
+            for box in range(4, 4 + waiting_runs):
+                run_dir, _ = seam_run(checks, [(box, 1, "Dunsparce", "120", "normal")])
+                _as_read(run_dir)
+                with Store().write() as snapshot:
+                    snapshot.review.upsert(queue_entry(box, 1, reason="free_reader_disagrees"))
+                capture_server.do_put_card(box, 1, {"variant": "reverse_holo", "cid": cid_at(box, 1)})
+                waiting.append(run_dir)
+            live = waiting[-1].path("live-read.csv")
+            live.write_bytes(_live_export_bytes({ARTICUNO_SKU: 3}))
+            argv = ["emit", *[str(r.directory) for r in waiting], *flags, "--live-guard", str(live)]
+            if kept_off:
+                book = corpus.Corpus.read()
+                book.answers[ARTICUNO_SKU] = corpus.Answer(value={"withheld": "keeping"})
+                book.write()
+                wanted = ("-3", tcgcsv.read_export(live).rows[0][tcgcsv.PRICE_COLUMN])
+            else:
+                told = waiting[-1].path("named.json")
+                was = tcgcsv.read_export(live).rows[0][tcgcsv.PRICE_COLUMN]
+                told.write_text(json.dumps([{"sku": ARTICUNO_SKU, "price": "99.00", "was": was, "source": "suggested"}]))
+                argv += ["--reprice-live", str(told)]
+                wanted = ("0", "99.00")
+            with quiet() as said:
+                try:
+                    ended = entry.main(argv)
+                except Exception as error:  # a crash is this case's failure, not the suite's
+                    ended = repr(error)
+            written = {
+                row[tcgcsv.SKU_COLUMN]: (row[tcgcsv.QUANTITY_COLUMN], row[tcgcsv.PRICE_COLUMN])
+                for run_dir in waiting
+                for path in run_dir.directory.glob("import*.csv")
+                for row in tcgcsv.read_export(path).rows
+            }
+            checks.equal(
+                (ended, written), (0, {ARTICUNO_SKU: wanted}),
+                f"a send with no join still writes its row: {label}",
+            )
+            checks.ok("waits for an answer: " in said.getvalue(), f"and names the card left out: {label}", said.getvalue())
+
 
 def check_two_runs_over_one_saved_export_keep_their_dates(checks: Checks) -> None:
     """Two runs recorded price files that moved, and one saved copy holds the bytes of both. Each run's
