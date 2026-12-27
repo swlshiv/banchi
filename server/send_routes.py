@@ -4039,32 +4039,47 @@ def sent_prices(asked: Dict[str, Optional[str]], read_at: Optional[int]) -> Tupl
     return sent, past
 
 
-_SENT_FILE_PRICES = files.FileMemo()
+_FILE_PRICES = files.FileMemo()
 
 
 def _file_prices(path: Path) -> Dict[str, str]:
-    """SKU -> price, for every row of a sent file: new copies and price-only rows alike."""
+    """SKU -> price, for every row of a sent file or a live export."""
     return {tcgcsv.sku_cell(row): str(row.get(tcgcsv.PRICE_COLUMN) or "") for row in tcgcsv.read_export(path).rows}
 
 
 def _file_carries(path: Path, sku: str, price: str) -> bool:
     try:
-        carried = _SENT_FILE_PRICES.get(path, _file_prices).get(sku)
+        carried = _FILE_PRICES.get(path, _file_prices).get(sku)
     except (OSError, ValueError, tcgcsv.MalformedCsv) as exc:
-        files.log_cause("reading a sent file's prices", exc)
+        files.log_cause("reading a file's prices", exc)
         return False
     return carried is not None and _price(carried) == _price(price)
 
 
+def _live_asked(sku: str, price: str, after: int, until: Optional[int]) -> bool:
+    """Did a live export read after `after`, and by `until` where that is given, ask `price` for `sku`?"""
+    for path in (files.inventory_dir() / pipeline_routes.LIVE_DIR).glob(f"{pipeline_routes.LIVE_PREFIX}*.csv"):
+        try:
+            read_at = int(path.stat().st_mtime)
+        except OSError:
+            continue
+        if after < read_at and (until is None or read_at <= until) and _file_carries(path, sku, price):
+            return True
+    return False
+
+
 def _price_stood(record: dict, sku: str) -> bool:
     """Did this send's price for `sku` stand at TCGplayer? The press published it, or a live check found it: a
-    downloaded file, and a press TCGplayer did not answer, say nothing until one does."""
+    downloaded file, and a press TCGplayer did not answer, say nothing until one does. A check that did not find
+    the new price says it did not stand, over the publish too."""
+    priced = record.get("price_check")
+    checked = priced if isinstance(priced, dict) else {}
+    if sku in {str(row.get("sku")) for row in checked.get("missing") or []}:
+        return False
     if record.get("published_at"):
         return True
-    priced = record.get("price_check")
     if sku in (record.get("prices") or {}) and isinstance(priced, dict):
-        unfound = (priced.get("missing") or []) + (priced.get("gone") or [])
-        return sku not in {str(row.get("sku")) for row in unfound}
+        return sku not in {str(row.get("sku")) for row in priced.get("gone") or []}
     sent = int((record.get("copies") or {}).get(sku, 0))
     return bool(record.get("check")) and sent > 0 and _credited(record, sku, sent) > 0
 
@@ -4072,22 +4087,25 @@ def _price_stood(record: dict, sku: str) -> bool:
 def stood_postings(sku: str, rows: Sequence[dict]) -> List[dict]:
     """`rows`, the postings of one SKU, less each that a send or a mark-down wrote and never took to TCGplayer.
 
-    A MARK-DOWN'S stands where it was published and its sent file carries that price. A SEND'S is the newest
-    press before it, inside the time `emit` may run, whose file carries that price, and stands as `_price_stood`
-    says. A posting that no receipt answers for stays (`emit` by hand), and so does a take-off's, which keeps
-    the live price."""
+    A MARK-DOWN'S stands where its sent file carries that price and it was published, or a live export read
+    before the next price was posted asks it: a downloaded file is uploaded by hand, with no receipt. A SEND'S is
+    the newest press before it, inside the time `emit` may run, whose file carries that price, and stands as
+    `_price_stood` says. A posting that no receipt answers for stays (`emit` by hand), and so does a take-off's,
+    which keeps the live price."""
     if not rows:
         return []
     receipts = _receipts()
 
-    def stood(row: dict) -> bool:
+    def stood(row: dict, until: Optional[int]) -> bool:
         if row["source"] == postings.TAKE_OFF:
             return True
         price, at = str(row["price"]), int(row["at"])
         markdown = pipeline_routes._markdowns_dir() / str(row.get("run") or "")
         if row["source"] == "reprice" and row.get("run") and markdown.is_dir():
             record = pipeline_routes._read_push(markdown) or {}
-            return bool(record.get("published_at")) and _file_carries(cmd_reprice.sent_rows(markdown), sku, price)
+            if not _file_carries(cmd_reprice.sent_rows(markdown), sku, price):
+                return False
+            return bool(record.get("published_at")) or _live_asked(sku, price, at, until)
         for stamp, record in receipts:
             pressed = _pressed_at(stamp, record).timestamp()
             if not int(pressed) <= at <= pressed + pipeline_routes.STEP_TIMEOUT_S:
@@ -4098,7 +4116,14 @@ def stood_postings(sku: str, rows: Sequence[dict]) -> List[dict]:
                 return _price_stood(record, sku)
         return True
 
-    return [row for row in rows if stood(row)]
+    kept: List[dict] = []
+    until: Optional[int] = None  # when the next price was posted
+    for row in reversed(rows):
+        if stood(row, until):
+            kept.append(row)
+        if row["source"] != postings.TAKE_OFF:
+            until = int(row["at"])
+    return kept[::-1]
 
 
 def do_markdown_send(stamp: str, payload: dict) -> dict:

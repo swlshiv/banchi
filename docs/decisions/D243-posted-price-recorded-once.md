@@ -69,7 +69,8 @@ history has no screen). It is named here so a future session builds the view, ra
 re-discovering that the table exists. Two readers exist, both through
 `store/db.postings_for_sku`. The product-history route (`server/pipeline_routes._asking_postings`)
 returns as `asking_postings` the postings that stood at TCGplayer (`server/send_routes.stood_postings`): one that a
-send or a mark-down wrote and never took there is left out. The history card on `#/pricing`
+send or a mark-down wrote and never took there is left out. A downloaded mark-down is uploaded by hand, so it counts
+as taken there when a live export read before the next posting asks its price. The history card on `#/pricing`
 (`app/src/HistoryFloat.tsx`) passes them to `ProductChart`, which draws an asking step line.
 The `#/product` page gets the same answer but does not draw them. The kept-clears notice on
 `#/pricing` (`server/pipeline_routes._clear_built_on`) reads postings to hide a clear that a

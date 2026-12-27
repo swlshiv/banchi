@@ -6807,12 +6807,14 @@ def _price_read_shows(sku: str, price: Optional[str], read_at: float) -> Optiona
 
 
 def _listed_now(copies: int, entry: Optional[master.Listing], read_at: Optional[float]) -> int:
-    """The copies for sale now, as the Pricing row counts them: `copies`, read at `read_at`, less each copy sold
-    here that the read does not hold. `read_at` None is the store's own count, so every counted sale comes off."""
+    """The copies for sale now, by the rules the store's own count follows: the newer of `copies`, read at
+    `read_at`, and the store's reading (`master.Listing.live_reading`), less each copy sold here that the read
+    does not hold (`sales_pending`). `read_at` None is a count with no date: it stands, and every counted sale
+    comes off."""
     if entry is None:
         return copies
     as_of = None if read_at is None else clock.iso(datetime.fromtimestamp(read_at, timezone.utc))
-    return max(0, copies - entry.sales_pending(as_of))
+    return max(0, entry.live_reading(copies, as_of) - entry.sales_pending(as_of))
 
 
 def do_live_export() -> dict:
@@ -9697,8 +9699,9 @@ def do_price_facts(sku: str) -> dict:
     `live_price` is the price in the newest export of live listings that was fetched, or null where
     `_live_price` gives none.
 
-    `shelf.listed_now` is `_listed_now`'s count off that export, else off the larger of the join's count and
-    the store's. `shelf.asking` is `live_price`, else the join's price where no export can say."""
+    `shelf.listed_now` is `_listed_now`'s count off that export or the store's newer reading, else off the larger
+    of the join's count and the store's. `shelf.asking` is `live_price`, else the join's price where no export can
+    say."""
     sku = str(sku or "").strip()
     if not sku:
         raise PipelineRefusal(HTTPStatus.BAD_REQUEST, "sku_required", "Name a card to read its prices.")
@@ -9785,20 +9788,22 @@ def do_price_facts(sku: str) -> dict:
     current = _market_now(reading, archived) or {}
     held = _live_now(*_newest_live_listing(), sku)
     live_price = _live_price(sku, held)
-    # LISTED NOW AND YOUR PRICE COME FROM ONE SOURCE, as the Pricing row takes them
-    # (`app/src/Pricing.tsx` `liveOf`): the newest live export's copies and price, else the join's and the
-    # store's where no export can say. A price a publish has since replaced is never "Your Price".
+    # THE COUNT IS THE STORE'S ARBITRATION (`_listed_now`), so a reading newer than the export wins. THE PRICE is
+    # the newest live export's, else the join's where no export can say (`app/src/Pricing.tsx` `liveOf`). A price a
+    # publish has since replaced is never "Your Price".
     listed: Optional[str] = None
     asking: Optional[str] = None
-    entry = snapshot.inventory.listings.get(sku)
-    if held is not None:
-        listed, asking = str(_listed_now(held["copies"], entry, _export_read_at(held))), live_price
-    elif row is not None:
-        read = max(int(row.get("live_before") or 0), 0 if entry is None else int(entry.live))
-        listed = str(_listed_now(read, entry, None))
-        asking = (row.get("snap") or {}).get("now")
-        if row.get("snap_at"):
-            asking = _price_read_shows(sku, asking, row["snap_at"])
+    # Only a card on a run has a shelf. The ledger above loaded every listing for it, so this asks the store no more.
+    if row is not None:
+        entry = snapshot.inventory.listings.get(sku)
+        if held is not None:
+            listed, asking = str(_listed_now(held["copies"], entry, _export_read_at(held))), live_price
+        else:
+            read = max(int(row.get("live_before") or 0), 0 if entry is None else int(entry.live))
+            listed = str(_listed_now(read, entry, None))
+            asking = (row.get("snap") or {}).get("now")
+            if row.get("snap_at"):
+                asking = _price_read_shows(sku, asking, row["snap_at"])
     return {
         "sku": sku,
         "name": (reading.name if reading is not None else None) or (row or {}).get("name"),

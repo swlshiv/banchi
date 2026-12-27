@@ -278,7 +278,8 @@ panel, and asked that it open by itself when a price field takes focus. Mockup:
 - **Market carries its day.** The saved reading's own figure shows the reading's read day, and an archive figure the
   last day its bucket covers, never past today or the newest day the history reaches.
 - **The asking line is every price he set that stood at TCGplayer** (D243), so the legend says "Price you set". A price
-  that a send or a mark-down wrote and never took there is not on it. Where the live price differs
+  that a send or a mark-down wrote and never took there is not on it. A downloaded mark-down is uploaded by hand: its
+  price is on the line when a live export read before the next price asks it. Where the live price differs
   from the last one, the legend names it beside the line. The live price is the newest live export's. The legend names
   none where the card is not listed in it, or where it was read before a publish could show in it (D273).
 - **No range ends past the history.** A coarse bucket's last day is cut at the newest day the whole history reaches, in

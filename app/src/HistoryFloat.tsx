@@ -5,9 +5,9 @@
  * owner's asking step line and the suggestion dot, and never a second chart.
  *
  * THE ASKING LINE IS EVERY PRICE HE SET THAT STOOD AT TCGPLAYER (D243), so the legend calls it "Price you set".
- * The server leaves out a price written to a file and never taken there. Where `price-facts` `live_price`
- * differs from the last one on the line, the legend names it beside the line. Where no read can say what is
- * live, it names none.
+ * The server leaves out a price written to a file and never taken there; a downloaded mark-down is on the line when
+ * a live export read before the next price asks it. Where `price-facts` `live_price` differs from the last one on
+ * the line, the legend names it beside the line. Where no read can say what is live, it names none.
  *
  * FOCUS BY MODE. `focus`: opened by a price field, the card takes no focus (its close button is
  * out of the tab order), so Tab goes on to the next price and the caller moves `anchor`/`sku`.
