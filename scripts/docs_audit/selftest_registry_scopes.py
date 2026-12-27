@@ -258,6 +258,55 @@ def _run_once_cases(ok) -> None:
                  _in_job(live, "checks", r"^    if: .*\n", f"    if: {form}\n"), "css-var-check")
 
 
+def _selftest_run_cases(ok) -> None:
+    """A `*-selftest` rule of the Makefile that no registry entry and no workflow runs is a finding,
+    unless `registry_scopes.UNRUN_SELFTESTS` gives its reason."""
+    loaded = registry_scopes._checks_registry()
+    if loaded is None:
+        ok(False, "the live checks registry reads", "")
+        return
+    entries, needs = loaded
+    live = registry_scopes.CHECK_WORKFLOW.read_text(encoding="utf-8")
+    name = "cid-selftest"
+    without = [e for e in entries if e["target"] != name]
+    ok(len(without) == len(entries) - 1, f"fixture: the live registry holds one `{name}` entry", "")
+    listed = getattr(registry_scopes, "UNRUN_SELFTESTS", None)
+    ok(isinstance(listed, dict), "`UNRUN_SELFTESTS` names each self-test that nothing runs, with its reason", "")
+
+    def job(step: str) -> str:
+        return live + "\n  extra-selftest:\n    runs-on: x\n    steps:\n" + step
+
+    with tempfile.TemporaryDirectory() as tmp:
+        intact = _check_registry_findings(Path(tmp), entries, needs, live)
+
+        def named(workflow: str = live, reasons: Optional[Dict[str, str]] = None) -> List[Finding]:
+            """The findings the dropped entry adds that name the target."""
+            saved = getattr(registry_scopes, "UNRUN_SELFTESTS", None)
+            registry_scopes.UNRUN_SELFTESTS = dict(saved or {}, **(reasons or {}))
+            try:
+                added = _check_registry_findings(Path(tmp), without, needs, workflow) - intact
+            finally:
+                if saved is None:
+                    del registry_scopes.UNRUN_SELFTESTS
+                else:
+                    registry_scopes.UNRUN_SELFTESTS = saved
+            return [f for f in added if re.search(rf"(?<![\w-]){name}(?![\w-])", f"{f.where} {f.message}")]
+
+        ok(bool(named()), "a self-test with no entry and no workflow step is a finding", "")
+        for label, step in (
+            ("a commented `run:` line, after a lone quote, does not run it",
+             f"      # don't run: make {name}\n      - run: echo skipped\n"),
+            ("an echo that names the make line, behind a `#` in a string, does not run it",
+             f'      - run: echo "# make {name}"\n'),
+        ):
+            ok(bool(named(job(step))), label, "no finding")
+        found = named(job(f"      - run: make {name}\n"))
+        ok(not found, "a workflow step that runs it is enough", str(found))
+        found = named(reasons={name: "a stated reason"})
+        ok(not found, "a reason in `UNRUN_SELFTESTS` accounts for it", str(found))
+        ok(bool(named(reasons={name: ""})), "an empty reason in `UNRUN_SELFTESTS` does not", "")
+
+
 def _trigger_inputs(workflow: str, trigger: str) -> Optional[Dict[str, str]]:
     """`{name: type}` of the inputs one trigger under `on:` declares; None when `on:` has no such trigger."""
     found: Optional[Dict[str, str]] = None
@@ -571,6 +620,7 @@ def run(ok) -> None:
         registry_scopes.CHECKS_REGISTRY = saved_registry
 
     _run_once_cases(ok)
+    _selftest_run_cases(ok)
 
     # A check that is defined and never dispatched prints nothing at all, so this row is the
     # only one whose failure mode is an ABSENT row. Every case below is a way for the
