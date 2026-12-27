@@ -15179,6 +15179,10 @@ test("with the cursor in a typed price box, the first press on Reload reaches th
   await expect.poll(() => asked, { message: 'the first press on Reload was lost' }).toBe(1)
   await twoFrames(page)
   expect(loads.count, 'the page reloaded although the question was answered no').toBe(0)
+  await expect(
+    page.locator('.build-offer .bn-toast-line-state:not([data-off])'),
+    'while the price write is held, the offer does not say that something is not saved',
+  ).toContainText('Not saved yet. Reload asks first.')
   release()
 })
 
