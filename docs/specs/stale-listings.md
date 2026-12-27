@@ -572,7 +572,8 @@ button asks for that, and for everything else.
   `/pipeline/live-export`'s posture. One run goes at a time: a second press while one runs
   answers `running` and starts nothing. Only a press calls it. No render, route load or timer
   calls it. A second press inside `REFRESH_DEBOUNCE_S` of a finished run is refused unless the body
-  says `force`. The screen sends `force` only from an explicit "Try again" after a failed run.
+  says `force`, or the saved trends note marks the live listings unread: the screen then asks for that
+  press. The screen sends `force` only from an explicit "Try again" after a failed run.
 - **What it runs.** Steps 1 to 3 always. Step 4 runs only for a SKU whose saved history ends
   before the newest finished day. So a press after the morning job asks the market host for
   nothing. The step works in chunks. Closing the page does not stop it.
@@ -672,7 +673,8 @@ Each is one claim. A build makes each one red first.
 10. **One home.** `Reading` carries all four cells from one source and one second. A test feeds a
     run table and a newer live row. It gets one whole row back, never a mix.
 11. **The route.** `POST /pipeline/prices/refresh` answers 202, and a second press answers
-    `running`. A press inside `REFRESH_DEBOUNCE_S` of a finished run is refused without `force`.
+    `running`. A press inside `REFRESH_DEBOUNCE_S` of a finished run is refused without `force`,
+    unless the saved trends note marks the live listings unread.
 12. **Facts are one function.** `Series.window` gives the units, sales, average and range for a
     fixture history. A window with no sales gives an average of none, never zero.
 13. **The saved file.** The preload writes `facts`, `days` and `through`. `trends-saved` omits

@@ -207,6 +207,16 @@ function shownReason(entry: QueueEntryWire): string {
   return same ? 'second_look_unsure' : 'readers_disagree'
 }
 
+/* The listing a claim took off, after its colon. Rarity too: a search can offer the same one again. */
+function listingNamed(off: NonNullable<QueueEntryWire['listing_off']>): Segment[] {
+  return [
+    say(': '),
+    cardName(off.name),
+    ...(off.number === '' ? [] : [say(' '), value(off.number)]),
+    say(`, ${[off.set, off.rarity, off.condition].filter((part) => part !== '').join(', ')}. `),
+  ]
+}
+
 /* One sentence per reason. A claim is drawn as a word; its pipeline spelling is kept on the
  * segment so the title still greps against the run report. */
 function sentence(entry: QueueEntryWire): Segment[] {
@@ -329,6 +339,22 @@ function sentence(entry: QueueEntryWire): Segment[] {
     case 'no_position':
       return [say('This card has no box or index recorded — this screen can\'t say where it is.')]
 
+    case 'claim_changed': {
+      const off = entry.listing_off
+      const head = say('A claim on this card changed, so its listing came off')
+      if (off === undefined) return [head, say('. Pick the listing here.')]
+      return [head, ...listingNamed(off), say('Pick the listing here.')]
+    }
+
+    case 'game_changed': {
+      const off = entry.listing_off
+      const head = say('The game on this card changed after it was read, so that answer is not used')
+      if (off === undefined) return [head, say('. Search for its listing here.')]
+      /* The game is this card's own question, so only another claim is said to have changed too. */
+      const also = entry.claim_beside_game === true ? 'A claim on this card also changed. ' : ''
+      return [head, say(' and its listing came off'), ...listingNamed(off), say(`${also}Search for its listing here.`)]
+    }
+
     case 'identification_failed':
       return [say('Identification returned nothing at all for this photograph.')]
 
@@ -439,6 +465,10 @@ const QUESTIONS: Readonly<Record<string, string>> = {
   second_look_unsure: 'Is this the card?',
   /* `pipeline/routing.py:CLEARED_ANSWER_UNREADABLE`: a saved answer for this card cannot be used. */
   cleared_answer_unreadable: 'Which card is this?',
+  /* `pipeline/routing.py:CLAIM_CHANGED`: a corrected claim took the card's listing off. */
+  claim_changed: 'Which listing is this card?',
+  /* `pipeline/routing.py:GAME_CHANGED`: its read was for another game, so it offers no row. */
+  game_changed: 'What is this card?',
 }
 
 const RETIRED_HEADLINE = 'This question was retired.'
@@ -702,6 +732,12 @@ function rowsOf(snapshot: QueueSnapshot): Row[] {
   return [...open(snapshot.review, 'review'), ...open(snapshot.parked, 'parked')]
 }
 
+/** The card a link asks for, `#/review?position=7/2`: a notice that names a card lands on it. Null where the
+ *  link names none. */
+function placeInHash(): string | null {
+  return new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('position')
+}
+
 /** One row per POSITION, review before parked — the row the answer route validates against. */
 function oneCardPerPosition(rows: Row[]): Row[] {
   const at = new Map<string, number>()
@@ -855,6 +891,7 @@ export function ReviewQueue() {
   const [reloads, setReloads] = useState(0)
   const [deferred, setDeferred] = useState<readonly string[]>([])
   const [reasonFilter, setReasonFilter] = useState<string | null>(null)
+  const [linked] = useState(placeInHash)
   const [grouping, setGrouping] = useState(false)
   const [closing, setClosing] = useState(false)
   const [lookup, setLookup] = useState<CatalogLookup | null>(null)
@@ -1067,7 +1104,12 @@ export function ReviewQueue() {
         : Math.max(captured, carried === null ? 0 : (status.states.captured ?? 0))
   const priced = captured > 0 || statusUnread || pendingFailure !== null
   const runsRead = useRead(getRuns, '', priced)
-  const rate = useMemo(() => (runsRead.data === null ? null : perCardRate(runsRead.data)), [runsRead.data])
+  /* The per-card rate. `undefined` until the run list answers, so the band prices nothing before then. A list that
+     cannot be read gives no rate: the band then takes the free check's figure. */
+  const rate = useMemo(
+    () => (runsRead.data !== null ? perCardRate(runsRead.data) : runsRead.failure === null ? undefined : null),
+    [runsRead.data, runsRead.failure],
+  )
   const retryStatus = statusRead.retry
   const retryRuns = runsRead.retry
   useEffect(() => {
@@ -1122,7 +1164,10 @@ export function ReviewQueue() {
     if (rows === null) return { everyone: [] as Row[], worklist: [] as Row[], allSkipped: false }
     const cards = oneCardPerPosition(rows)
     const skipped = new Set(deferred)
-    const held = cards.filter((row) => !skipped.has(row.key))
+    /* The card a link asked for stands first until it is answered or skipped. */
+    const held = cards
+      .filter((row) => !skipped.has(row.key))
+      .sort((a, b) => Number(b.entry.position === linked) - Number(a.entry.position === linked))
     const byKey = new Map(cards.map((row) => [row.key, row]))
     const pushed = deferred.flatMap((key) => {
       const row = byKey.get(key)
@@ -1133,7 +1178,7 @@ export function ReviewQueue() {
     const heldIn = held.filter(match)
     const pushedIn = pushed.filter(match)
     return { everyone, worklist: [...heldIn, ...pushedIn], allSkipped: heldIn.length === 0 && pushedIn.length > 0 }
-  }, [rows, deferred, reasonFilter])
+  }, [rows, deferred, reasonFilter, linked])
 
   const current = worklist[0] ?? null
 
@@ -2529,7 +2574,12 @@ function Card({
   tray,
 }: CardProps) {
   const { entry } = row
-  const parts = sentence(entry)
+  /* A claim can take the listing off a card that already waits for another reason, and that question stays.
+     The two questions a claim raises say it in their own sentence. */
+  const parts =
+    entry.listing_off !== undefined && entry.reason !== 'claim_changed' && entry.reason !== 'game_changed'
+      ? [...sentence(entry), say(' A claim on this card also changed, so its listing came off.')]
+      : sentence(entry)
   const busy = activity !== null
   const claims = claimsOf(entry)
   /* THE LOOKUP'S ROWS ARE A READ, AND THE CANDIDATES STAND UNTIL THEY LAND (D313, class B). `Search`
@@ -2609,7 +2659,7 @@ function Card({
         </p>
 
         {catalogDrawn ? (
-          <CatalogPanel lookup={lookup} failed={lookupFailed} typed={typed} onTyped={onTyped} onSearch={onSearch} onChoose={onChooseCatalog} overruling={looking} busy={busy} />
+          <CatalogPanel lookup={lookup} failed={lookupFailed} typed={typed} onTyped={onTyped} onSearch={onSearch} onChoose={onChooseCatalog} overruling={looking} busy={busy} unoffered={entry.reason === 'claim_changed' || entry.reason === 'game_changed'} />
         ) : (
           <>
             {head === null ? null : (
@@ -2884,6 +2934,8 @@ export type CatalogPanelProps = {
   onChoose: (row: CandidateRow) => void
   overruling: boolean
   busy: boolean
+  /** The card came with no rows by design, so the panel does not say that none matched. */
+  unoffered?: boolean
 }
 
 /* D77 — rows out of the export, drawn through the same row and answered on the same digits.
@@ -2894,7 +2946,7 @@ export type CatalogPanelProps = {
  * that caller — there is no candidate list to have looked away from — so it always passes
  * `true`, which draws the plain "Rows from the export, matched by name" copy. That caller
  * binds `Escape` on its own panel, so "Esc goes back" is true there too. */
-export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoose, overruling, busy }: CatalogPanelProps): ReactNode {
+export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoose, overruling, busy, unoffered }: CatalogPanelProps): ReactNode {
   const rows = lookup?.rows ?? []
   // NO CUTOFF, THEN A KEYBOARD LIMIT (owner's ruling, 2026-09-24: "the search shouldn't
   // cut off i should see all rows that matched unless it's an egregious amount ... or a
@@ -2907,17 +2959,23 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
   useEffect(() => setRevealed(MAX_KEYED_CANDIDATES), [lookup?.query])
   const shown = rows.slice(0, revealed)
   const more = rows.length - shown.length
+  const listed = failed === null && rows.length > 0
   return (
     <div className="review-catalog">
       <div className="review-catalog-head">
-        <span className="review-catalog-mode">
+        {/* The line speaks of rows, so a card with none by design draws it only over rows, and keeps its room. */}
+        <span className="review-catalog-mode" data-bare={unoffered && !overruling && !listed ? '' : undefined}>
           <Icon name="search" size={14} />
           {overruling ? (
             <>
               Rows from the export, matched by name. <Kbd>Esc</Kbd> goes back.
             </>
+          ) : unoffered ? (
+            'Export rows matched on what was read.'
+          ) : lookup === null || listed ? (
+            'No matching row. These are export rows matched on what was read.'
           ) : (
-            <>No matching row. These are export rows matched on what was read.</>
+            'No matching row.'
           )}
         </span>
         {/* R2-search: the kit's own SearchField, not a hand-built input/icon/label. `onSubmit`
@@ -2955,7 +3013,8 @@ export function CatalogPanel({ lookup, failed, typed, onTyped, onSearch, onChoos
         </div>
       ) : rows.length === 0 ? (
         <p className="review-catalog-empty">
-          Nothing in that export matches {lookup.query ? `“${lookup.query}”` : 'this card'}. Search by name, collector number or SKU, or close the card.
+          {/* "That export" only under the head line that speaks of its rows, which a press of Search draws. */}
+          Nothing in {overruling ? 'that' : 'the'} export matches {lookup.query ? `“${lookup.query}”` : 'this card'}. Search by name, collector number or SKU, or close the card.
         </p>
       ) : (
         <ul className="review-candidates">
