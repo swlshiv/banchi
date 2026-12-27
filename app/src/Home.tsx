@@ -29,6 +29,7 @@ import type {
   ServerStatus,
 } from './types'
 import { useCardCrop, usePhotoWidth } from './cardCrop'
+import { finishWords } from './CardHero'
 import { Button, cropStyle, cropZoom, FailureNotice, Icon, Kbd, Loading, Page, Skeleton, SkeletonText, type IconName } from './kit'
 import { boxTitle } from './kit/data'
 import { absoluteDate, clockTime, dayMonth, weekdayDate } from './dates'
@@ -151,14 +152,6 @@ type DeckCard = {
   readonly photo: string
   /** Present once the card map has landed; never null once a card is drawn. */
   readonly card: InventoryCard | null
-}
-
-/** The finish claim, as a word rather than an enum member. */
-function finishOf(card: InventoryCard): string | null {
-  const raw = card.metadata_finish
-  const one = Array.isArray(raw) ? raw[0] : raw
-  if (typeof one !== 'string' || one.trim() === '') return null
-  return one.charAt(0).toUpperCase() + one.slice(1).replace(/_/g, ' ')
 }
 
 /* THE HERO IS CROPPED TO THE CARD, by the same reading the pipeline uses.
@@ -396,7 +389,7 @@ function StandingLine({ standing: say, busy, onRetry }: { readonly standing: Sta
  *  so it wraps where the loaded one wraps. The ribbon holds `.home-ribbon`'s height. No pixel is
  *  written here. With `sum` it is the whole foot. Without, it is the history a foot that has its
  *  sum is still waiting on. */
-const HOLD_SUM = '0,000 photographed over 00 sittings since 00 Mmm - 0,000 on hand in 00 boxes - 000 sold'
+const HOLD_SUM = '0,000 photographed over 00 sittings since 00 Mmm - 00 boxes: 0,000 on hand, 0,000 sold'
 const HOLD_LAST = '00 Mmm — 000 cards into Box 00 in 00 minutes. 000 an hour.'
 function HistoryFootFrame({ sum = false, ribbon = false, last = false }: { readonly sum?: boolean; readonly ribbon?: boolean; readonly last?: boolean }) {
   const line = (className: string, text: string) => (
@@ -469,15 +462,16 @@ function HistoryFoot({
         <i aria-hidden="true" />
         {/* `on_hand` is nullable BECAUSE a box could not be counted. A sum with a null in it is
             not a sum, so the clause degrades and the sentence does not. */}
+        {boxes === null ? null : <><b>{boxes}</b> {boxes === 1 ? 'box' : 'boxes'}: </>}
         <b>{onHand.toLocaleString()}</b> on hand
-        {boxes === null ? null : <> in <b>{boxes}</b> {boxes === 1 ? 'box' : 'boxes'}</>}
         {sold === null ? null : sold === 0 ? null : (
           <>
-            <i aria-hidden="true" />
+            {', '}
             {/* THIS STORE'S OWN COUNT, NOT SALES' (UX-019): Sales totals the order ledger,
-                this totals every card this store has ever marked sold, and the two are
+                this totals the sold cards of the boxes that stand, and the two are
                 different universes on purpose — the link is the way to the one that reasons
-                about money. Also Home's one link into the loop's last stage (UX-032). */}
+                about money. Also Home's one link into the loop's last stage (UX-032). It stands
+                behind the boxes' count, because a deleted box's sales leave this figure. */}
             <a className="home-foot-sold" href="#/revenue">
               <b>{sold.toLocaleString()}</b> sold
             </a>
@@ -966,7 +960,8 @@ export function Home() {
                         <>
                           <div className="home-deck-name">{one.card.name ?? 'Not Identified Yet'}</div>
                           <div className="home-deck-meta">
-                            {[one.card.number_display ?? one.card.number, finishOf(one.card)]
+                            {/* The card page's own finish rule, so the deck and the page never disagree. */}
+                            {[one.card.number_display ?? one.card.number, ...finishWords(one.card)]
                               .filter((part): part is string => typeof part === 'string' && part !== '')
                               .map((part, at) => (
                                 <span key={at}>{part}</span>

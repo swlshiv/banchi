@@ -262,3 +262,7 @@
 .boxops-editor-lead b { font-weight: 600; color: var(--bn-ink); }
 .boxops-section-names { display: flex; flex-direction: column; gap: var(--bn-3); }
 
+
+/* The answer to a press on an old sheet: it covers the sheet's column, with its one press on its own row. */
+.boxops-stale { width: min(428px, calc(100vw - 16px)); }
+.boxops-stale .bn-notice-action { flex: 1 0 100%; justify-content: flex-end; }

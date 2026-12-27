@@ -184,7 +184,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D61`, `D69`
 - `app/src/Slabs.css` — The Slabs screen's look: a fixed-width column set inside its own sideways-scrolling frame, so the header keeps its shape while the rows load and the page never scrolls sideways.
   - Decisions: `D320`, `D313`
-- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every refusal that a sign-in fixes, expired or none saved, draws it, and makes its title there. A take-off and the capture screen's set list say why in their own words and draw the press alone. A save reads the screens again and has a stopped match asked once more. `fetchStoppedSays` says why an orders fetch stopped where another press cannot fix it.
+- `app/src/SignIn.tsx` — USE CHROME'S SIGN-IN: the one press that saves the TCGplayer sign-in from Chrome on the Mac, its states, its receipt with Undo, and the Add Orders sheet's row. Every refusal that a sign-in fixes, expired or none saved, draws it, and makes its title there. A take-off and the capture screen's set list say why in their own words and draw the press alone. A save reads the screens again and has a stopped match asked once more. `fetchStoppedSays` says why an orders fetch stopped where another press cannot fix it, and `listingsStoppedSays` why a listings read stopped at the sign-in.
 - `app/src/Slabs.tsx` — The Slabs screen: one ledger of the owner's graded slabs, sorted by Card Ladder's estimate with a slab that never sold last.
   - Decisions: `D320`, `D313`, `D196`, `D218`, `D221`, `D275`
 - `app/src/SubmissionClaims.css` — That panel's own styles: the row's two columns and nothing else — the kit supplies the panel, the list, the pills and the buttons.
@@ -193,12 +193,14 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D174`, `D89`, `D50`, `D196`, `D313`, `D57`, `D207`, `D33`, `D39`, `D94`, `D73`, `D269`
 - `app/src/TakeOffLine.tsx` — The take-off line on a master-set retire receipt: Take It Off TCGplayer at the pull and the answer in the same place, drawn in the toast kit's changing line. A missing or expired sign-in draws its press there.
   - Decisions: `D100`, `D196`, `D313`
-- `app/src/afterWrite.ts` — The one home of re-reading after a write for a screen that registers its reads: `afterWrite` runs a write and starts the re-reads when it answers or is refused, merged to one in flight and one pending, never awaited. Each write names its kind (a sale, a kept tick, a price save or clear, a Refresh Now, a send), and a registered read answers only the kinds it touches. `corpusKind` names the kind a price write owes: one that answered lets its re-read take the digest, one refused or unanswered does not. `sendKind` names the kind a send owes: one that answered leaves the rest to the screen's own reload, one that did not reads all.
+- `app/src/afterWrite.ts` — The one home of re-reading after a write for a screen that registers its reads: `afterWrite` runs a write and starts the re-reads when it answers or is refused, merged to one in flight and one pending, never awaited. Each write names its kind (a sale, a kept tick, a price save or clear, a Refresh Now, a send), and a registered read answers only the kinds it touches. `corpusKind` names the kind a price write owes: one that answered reads the saved prices alone, one refused or unanswered reads all. `sendKind` names the kind a send owes: one that answered leaves the rest to the screen's own reload, one that did not reads all.
   - Decisions: `D73`, `D86`, `D313`
 - `app/src/autoMatch.ts` — MATCHING RUNS BY ITSELF WHEN A READING FINISHES (the owner's Q4 ruling).
   - Decisions: `D65`, `D273`
 - `app/src/changedElsewhere.tsx` — The return read and its one toast: on focus or a visible tab each screen reads what it shows again, and a difference raises "This changed in another window.", whose press reads once more and only then draws.
   - Decisions: `D313`
+- `app/src/newerBuild.tsx` — The offer of a newer build: a toast with Reload, once for one build, on the next screen opened after the server serves another build than the page was made from. It lives as long as a receipt, Capture and `#/runs` take none, and its second line shows while something is not saved.
+  - Decisions: `D138`, `D313`
 - `app/src/base.css` — Reset and the page ground, and the six app-wide floors: the `:focus-visible` ring, the cursor floor after `39` of `142` interactive elements were measured with no cursor rule any selector could reach, tabular figures on every table, `output` and `time`, and the reduced-motion floor.
   - Decisions: `D50`, `D28`, `D5`, `D41`, `D45`, `D94`
 - `app/src/cardCrop.ts` — THE FETCHING POLICY BEHIND THE CARD CROP, FOR EVERY SCREEN THAT DRAWS A STORED PHOTOGRAPH (D125). kit/index.tsx holds the GEOMETRY and says in its own comment that the fetching is not there because `the hero asks once for one card, the worklist asks for the rows a scroll brings into view, and those are policies, not geometry`.
@@ -293,7 +295,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D275`, `D314`, `D313`
 - `app/src/kit/sheets.ts` — One way to open a thing from wherever it is named: `registerSheet`, `openSheet`, `closeSheet`, and `useOpenSheet` for the shell's host.
   - Decisions: `D212`, `D227`
-- `app/src/kit/toast.tsx` — One toast stack for the product: any screen calls `toast()`, the shell renders `<Toaster/>` once. The stack keeps off the title and buttons of the dialog or sheet on top (`keepToastsOff`).
+- `app/src/kit/toast.tsx` — One toast stack for the product: any screen calls `toast()`, the shell renders `<Toaster/>` once. The stack keeps off the title and buttons of the dialog, sheet or popover on top (`keepToastsOff`).
   - Decisions: `D313`, `D5`, `D28`, `D138`, `D57`, `D94`
 - `app/src/kit/undo.ts` — THE ONE `U` PRIMITIVE (UN-`10`, `docs/specs/undo.md` §`11.3`): `useUndoHotkey` arms `U` for the newest reversible write on a screen, in place of five screens' own near-identical listeners.
 - `app/src/kit/viewState.ts` — THE ONE URL VIEW STATE (D285, the owner's ruling: filter memory lives in the URL on every screen).
@@ -360,7 +362,7 @@ The browser app: the shell, the screens, the kit and the one file that talks to 
   - Decisions: `D3`, `D21`, `D22`, `D23`, `D24`, `D76`, `D65`, `D10`, `D6`, `D172`, `D58`, `D138`, `D73`, `D301`, `D67`, `D36`, `D213`, `D83`, `D89`, `D55`, `D252`, `D313`, `D26`, `D7`, `D115`, `D8`, `D11`, `D87`, `D9`, `D5`, `D134`, `D196`, `D34`, `D33`, `D4`, `D77`, `D37`, `D16`, `D294`, `D132`, `D299`, `D260`, `D92`, `D45`, `D93`, `D271`, `D56`, `D264`, `D145`, `D142`, `D86`, `D227`, `D236`, `D225`, `D278`, `D212`, `D277`, `D28`, `D59`, `D180`, `D156`, `D168`, `D103`, `D20`, `D32`, `D174`, `D166`, `D39`, `D63`, `D69`, `D113`, `D193`, `D91`, `D61`, `D183`, `D97`, `D100`, `D104`, `D147`, `D273`, `D320`, `D29`, `D54`
 - `app/src/useCamera.ts` — The camera: opened on request and never on mount, deviceId selection, never facingMode (v1 bug `3`), the native resolution requested explicitly, and a remembered device that refuses to fall back to another.
   - Decisions: `D13`, `D94`, `D27`
-- `app/src/useLeaveWarning.ts` — ONE HOME OF THE PAGE-UNLOAD GUARD.
+- `app/src/useLeaveWarning.ts` — ONE HOME OF THE PAGE-UNLOAD GUARD. Every write out or waiting in a line holds the page through it, and so do a typed value that no press has stored, a draft of box moves and a held photo, which `useUnsavedWork` also reports. The Reload of the newer-build offer and Capture's Reload Page ask through `reloadAfterAsking`. The reload of the app's crash page is a plain one.
   - Decisions: `D168`, `D313`
 - `app/src/usePoll.ts` — ONE POLLING PRIMITIVE, WHERE FIVE HAND-ROLLED TIMERS USED TO STAND (D207).
   - Decisions: `D207`, `D16`

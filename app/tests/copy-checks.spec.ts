@@ -9,7 +9,7 @@ import ts from 'typescript'
 
 import { settleFonts } from './fontsReady'
 import { card, sealEveryTest } from './shell'
-import { POPULATED_ROUTE_SEEDS, line, order, payloadOf, seedPopulatedCodes } from './routeFixtures'
+import { POPULATED_ROUTE_SEEDS, line, order, payloadOf, seedPopulatedCodes, severalOrdersWalkPlan } from './routeFixtures'
 import { sweepEveryRoute } from './routeSweep'
 import { setViewport } from './phoneSwitch'
 import { casingProblems, fieldLabelProblems, isSentence, isSpokenSentences, labelsOf, sentenceProblems, spokenNameProblems, statProblems, stripTyped, voiceHits } from './copyRules'
@@ -595,6 +595,10 @@ async function stubStandDownOrder(page: Page, over: Parameters<typeof line>[0]):
   const payload = payloadOf([order()], [{ key: resolved.order_key, number: resolved.order, complete: false, outstanding: 1, lines: [resolved] }])
   await page.route(/\/orders$/, (route) => route.fulfill(answer(payload)))
   await page.route(/\/orders\/picks$/, (route) => route.fulfill(answer({ orders: payload.resolution.orders })))
+  /* A walk plan that lists a copy of a gone line's card finds it again, and the line then draws no press. */
+  if (resolved.on_hand === 0) {
+    await page.route(/\/orders\/walk-plan$/, (route) => route.fulfill(answer({ ...severalOrdersWalkPlan(), stops: [] })))
+  }
   await page.route(/\/boxes(\?.*)?$/, (route) => route.fulfill(answer({ boxes: [], facet_cells: [] })))
 }
 
@@ -734,7 +738,7 @@ test('one sweep: every screen is read once by the copy-voice and copy-casing che
 
   // THE SHELF'S LIFT BAR: a section lifted in Layout mode draws its scope picker (`This section`, `This and the next`,
   // `The whole box`, `Some Cards`). The grip is pressed from the keyboard, so the bar opens the same way for every reader.
-  // THE SHELF READS `/boxes?...` (WITH A QUERY), which the shell's `/boxes$` stub does not answer. One box with two sections
+  // THE SHELF'S OWN ANSWER, registered over the shell's for its read with a query. One box with two sections
   // gives the bar both range scopes (`This and the next`, `The whole box`).
   await page.route(/\/boxes\?.*$/, (route) =>
     route.fulfill(
@@ -773,6 +777,8 @@ test('one sweep: every screen is read once by the copy-voice and copy-casing che
   await expect(page.locator('.shelf-lift'), 'the lift bar is drawn once a section is lifted').toBeVisible()
   read(hashOf('inventory'), await page.evaluate(scanCopy))
   await page.keyboard.press('Escape')
+  // The walk reads `/boxes` with a query too, so this answer goes: the later states read the shell's boxes.
+  await page.unroute(/\/boxes\?.*$/)
 
   // THE REVIEW BAND'S UNHINTED LINE: two cards with no set hint. Its health button is read, then its sheet opens and is read.
   await page.route(MATCH_SWEEP, (route) => route.fulfill(answer({ ...NO_SWEEP, unhinted: 2 })))

@@ -1,7 +1,7 @@
 // Protects: The pipeline (identify, join, emit, reconcile) is reachable from a screen, and the button that spends money does not exist until the free preview answers.
 // Governs: D32, D33, D36, D56, D65, D174, D180, D291
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
-import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS } from './shell'
+import { revealServerSaid, sealEveryTest, stubStore, expectSizedPhoto, stubSignIn, signInThenTriedAgain, SIGN_IN_PRESS, offerReload, offered, openScreen, PLAIN_SCREEN, pageBuiltFrom, serverNames, SERVER_STATUS } from './shell'
 import { NO_FREE_FIELDS, cropPreviewPayload, matchState, runRow, stubMatchState } from './routeFixtures'
 import { HAIKU_NAME_TOOLTIP, MATCHER_NAME_TOOLTIP } from '../src/engines'
 import type { MatchState } from '../src/types'
@@ -471,7 +471,7 @@ async function open(
     })
   })
 
-  await page.route(/\/boxes$/, async (route) => {
+  await page.route(/\/boxes(\?.*)?$/, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -6993,4 +6993,20 @@ test('a set list an expired sign-in stopped offers the sign-in press, and is rea
   await expect(scope.getByRole('button', { name: SIGN_IN_PRESS }), 'the set list offers the sign-in press').toBeVisible()
   await signInThenTriedAgain(scope, saves, () => asked, /try again|read/i)
   await expect(box, 'and the sets are listed').toContainText('Origins')
+})
+
+/* `#/runs` opens Review with the Runs sheet over it, and nothing is offered under an open layer. */
+test('a newer build is not offered on the Runs sheet, and the next plain screen offers it', async ({ page }) => {
+  await pageBuiltFrom(page, () => 'build-1')
+  await open(page)
+  await openScreen(page, PLAIN_SCREEN)
+  const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, SERVER_STATUS)
+  await poll()
+
+  await openScreen(page, VIEW_ROUTE.slice(1))
+  await expect(page.locator(VIEW)).toBeVisible()
+  await afterPaint(page)
+  await expect(offerReload(page), 'the offer was posted under the open Runs sheet').toHaveCount(0)
+
+  await offered(page, poll, 'the plain screen after the Runs sheet has no offer', PLAIN_SCREEN)
 })

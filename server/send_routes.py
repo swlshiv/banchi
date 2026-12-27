@@ -98,6 +98,13 @@ from store.submissions import proc_start, process_alive  # noqa: E402
 #: there reads it too and a second spelling would be a second directory.
 SENDS = cmd_reprice.SENDS
 RECEIPT = "send.json"
+#: Why a kept suggestion is named under `left_out` though its price did not change: its tick was taken off, or the
+#: store holds no tick for it at this price (`_why_no_tick`).
+UNTICKED = "unticked"
+NO_TICK = "no_tick"
+#: Why a card left out for any cause is named this instead: its row has no box to tick, and the next send moves its
+#: live copies to its saved price (`_saved_prices_with_no_box`).
+SAVED_PRICE = "saved_price"
 #: The screen's own list of price changes, beside the receipt: what `emit --reprice-live` reads.
 NAMED_PRICES = "named-prices.json"
 #: A mark-down's rollback receipt, beside its `push.json` (round 6, B3 and S4).
@@ -912,6 +919,7 @@ def _summary(
     wait = _wait_until(record)
     waiting_to_take = state in ("unknown", "written") and not _take_back_ready(record)
     take_after = _take_back_after(record)
+    back = record.get("taken_back")
     return {
         "stamp": stamp,
         "kind": record.get("kind"),
@@ -965,6 +973,9 @@ def _summary(
         else None,
         "files": record.get("files") or [],
         "taken_back_at": record.get("taken_back_at"),
+        # THE COPIES TAKE BACK RETURNED, which can be fewer than the send carried. None where the receipt holds no
+        # count per card.
+        "taken_back_copies": sum(back.values()) if isinstance(back, dict) else None,
         "warning": _warning(record),
         "refresh": record.get("refresh"),
     }
@@ -1129,18 +1140,6 @@ def _takes_and_prices(path: Path) -> dict:
     except Exception as exc:  # noqa: BLE001 — a file that will not read must not stop the settle
         files.log_cause("reading a send's file", exc)
         return {}
-
-
-def _sold_by_sku(skus) -> Dict[str, int]:
-    """Copies marked sold, per named SKU, now: a receipt's record of the shelf at its press
-    (`sold_before`). No check measures from it; each sale is counted by its own time (`_sold_since`).
-
-    ONE INDEXED READ PER SKU (`Inventory.sale_stamps`), never a walk of every card: the
-    send names its SKUs, and a full-table read is not
-    free here (it materialises every card).
-    """
-    inventory = Store().read().inventory
-    return {sku: len(inventory.sale_stamps(sku)) for sku in skus}
 
 
 def _take_back(copies: Dict[str, int], stamp: str, by: str) -> int:
@@ -1994,6 +1993,84 @@ def _held_ticks(drawn: Any) -> Set[str]:
     return {row["sku"] for row in wired if row["source"] == suggest.SOURCE and row["ticked"] is True}
 
 
+def _why_no_tick(sku: str, ticks: Dict[str, dict]) -> str:
+    """Why a row with no tick to go on stays out. `unticked` only where the tick was taken off: the store holds an
+    untick, or a press dropped the tick. Else `no_tick`, because nobody need have touched it: a tick the price or the
+    asking price has moved away from, one kept with no asking price, a ticks file that will not parse, or none."""
+    kept = ticks.get(sku)
+    if kept is None:
+        return UNTICKED if pipeline_routes.tick_was_dropped(sku) else NO_TICK
+    return NO_TICK if kept["on"] else UNTICKED
+
+
+def _saved_prices_with_no_box(
+    payload: dict, skus: Sequence[str], book: Any, prices: Dict[str, Optional[str]], live: Dict[str, int]
+) -> Dict[str, dict]:
+    """SKU -> `{saved, live, adds}`, for each card of `skus` whose row has no box to tick: its run has copies to add,
+    its saved price is not the `live` one TCGplayer shows now, and copies of it are live. `app/src/Pricing.tsx`
+    `offerable` draws that box only while the two prices are equal, whatever quantity is typed. `adds` is False on a
+    typed quantity of 0: a second press then adds no copy and moves no price. A card with no copy to add keeps its box
+    and never sends a saved price, so it is not named. The rows are the worklist's own, which the screen draws."""
+    saved: Dict[str, dict] = {}
+    for sku in skus:
+        answer = book.answers.get(sku)
+        if answer is None or answer.is_hold or not prices.get(sku) or live.get(sku, 0) <= 0:
+            continue
+        try:
+            price = tcgcsv.parse_price(str(answer.value))
+        except (ArithmeticError, ValueError):
+            continue
+        shown = Decimal(prices[sku])
+        if price is not None and price != shown:
+            saved[sku] = {"saved": tcgcsv.format_price(price), "live": tcgcsv.format_price(shown)}
+    if not saved or not payload["runs"]:
+        return {}
+    open_rows = {row["sku"] for row in pipeline_routes.do_pipeline_worklist(payload["runs"])["skus"] if not row.get("at_cap")}
+    asked = payload.get("quantities")
+    none_typed = {sku for sku, n in asked.items() if n == 0} if isinstance(asked, dict) else set()
+    return {sku: dict(said, adds=sku not in none_typed) for sku, said in saved.items() if sku in open_rows}
+
+
+def _left_row(sku: str, name: str, price: str, now: Optional[str], why: Optional[str], no_box: Dict[str, dict]) -> dict:
+    """One `left_out` row, and why the card stayed out. A card with no box on its row is `saved_price` whatever else
+    was so, because a tick or another press is no answer to it. No `why`: its suggestion changed or is gone."""
+    row = {"sku": sku, "name": name, "price": price, "now": now}
+    if sku in no_box:
+        return dict(row, why=SAVED_PRICE, **no_box[sku])
+    return row if why is None else dict(row, why=why)
+
+
+def _saved_price_words(row: dict) -> str:
+    said = f"{row['name']} was left out. TCGplayer shows ${row['live']} now."
+    if not row["adds"]:
+        return f"{said} Your saved price is ${row['saved']}, so its row has no tick box. To send a new price, type it."
+    return (
+        f"{said} Sending again adds its new copies and moves its live copies to your saved price, ${row['saved']}. "
+        f"To keep ${row['live']}, type it first."
+    )
+
+
+def _no_tick_words(names: Sequence[str]) -> str:
+    """The sentence for cards with no tick held, without its end. It holds for every cause `_why_no_tick` calls `NO_TICK`."""
+    rows = "its row shows" if len(names) == 1 else "their rows show"
+    return f"Banchi holds no tick for {', '.join(names)} at the prices {rows} now"
+
+
+def _leave_out(payload: dict, skus: Set[str]) -> dict:
+    """The press without the cards `skus`: no price row, no named move of live copies, and no new copy of a card the
+    press named a move of. At any other price those copies would move the live ones to a price the button never
+    named."""
+    held_back = {row["sku"]: 0 for row in payload.get("moves") or [] if row["sku"] in skus}
+    asked = payload.get("quantities")
+    if held_back and (asked is None or isinstance(asked, dict)):  # any other shape is `_quantity_flags`'s to refuse
+        payload = dict(payload, quantities={**(asked or {}), **held_back})
+    return dict(
+        payload,
+        prices=[row for row in payload["prices"] if row["sku"] not in skus],
+        moves=[row for row in payload.get("moves") or [] if row["sku"] not in skus],
+    )
+
+
 def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> Tuple[dict, List[dict], List[dict]]:
     """`(payload, moved, left_out)`: the press the server stands behind, or a refusal.
 
@@ -2009,6 +2086,14 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
          naming each card. It is measured on the price in the FRESH live read, never on the `was` the
          screen drew. A row the send marks `ticked` AND whose tick the server kept and still holds
          (`worklist.with_ticks`: same group, within the drift) is not refused (spec: a bigger move needs a tick).
+      3. A suggestion with no tick to go on stays out, named under `left_out`, because the screen that sent it may
+         not have seen what became of the tick: a kept untick that still holds, or a Needs you row marked `ticked`
+         with no kept tick that holds. `why` says whether the tick was taken off (`_why_no_tick`). A press left
+         with nothing refuses `suggestion_unticked`, and names the rows with no tick held under `no_tick`.
+         Such a row is not judged by 2: no tick can let its price go, so it stays out and the rest go.
+    A card left out by 1 or 3 whose row has no box to tick is `saved_price` (`_saved_prices_with_no_box`).
+    A card left out by 1 or 3 keeps its new copies back (`_leave_out`). A refusal made after a card was left out
+    carries it under `left_out`.
     """
     checked = {row["sku"]: (row["price"], row["was"]) for row in _checked_prices(payload)}
     if not checked:
@@ -2031,10 +2116,15 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
         ) from None
     # The rebuilt rows carry the kept ticks as the screen reads them (`worklist.with_ticks`): `ticked` is True
     # only where a tick the owner pressed still holds in this group and within the drift.
-    wired = worklist.with_ticks(pipeline_routes._live_wire(drawn, book), corpus.read_ticks())
+    ticks = corpus.read_ticks()
+    wired = worklist.with_ticks(pipeline_routes._live_wire(drawn, book), ticks)
     rebuilt = {row["sku"]: row["price"] for row in wired if row["source"] == suggest.SOURCE}
     kept_ticks = {row["sku"] for row in wired if row["source"] == suggest.SOURCE and row["ticked"] is True}
+    unticks = {row["sku"] for row in wired if row["source"] == suggest.SOURCE and row["ticked"] is False}
+    # A Needs you row goes on a tick alone, so there a `ticked` flag with no kept tick behind it cannot send.
+    needs_tick = {row["sku"] for row in wired if row["source"] == suggest.SOURCE and row.get("group") == "needs_you"}
     names = {tcgcsv.sku_cell(row): row.get(tcgcsv.NAME_COLUMN) for row in fresh.rows}
+    no_box = _saved_prices_with_no_box(payload, sorted(kept), book, prices, sendguard.live_by_sku(fresh.rows, fresh.header))
     moved: List[dict] = []
     left_out: List[dict] = []
     sending: Dict[str, str] = {}
@@ -2042,29 +2132,22 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
         named = tcgcsv.format_price(price)
         now = rebuilt.get(sku)
         if now is None or not sendguard.drift_allowed(Decimal(named), Decimal(tcgcsv.format_price(now))):
-            left_out.append({"sku": sku, "name": names.get(sku) or sku, "price": named, "now": now})
+            left_out.append(_left_row(sku, names.get(sku) or sku, named, now, None, no_box))
         elif tcgcsv.format_price(now) != named:
             sending[sku] = tcgcsv.format_price(now)
             moved.append({"sku": sku, "name": names.get(sku) or sku, "was": named, "price": sending[sku]})
     out = {row["sku"] for row in left_out}
     if out:
-        rest = [row for row in payload["prices"] if row["sku"] not in out]
-        moves = [row for row in payload.get("moves") or [] if row["sku"] not in out]
-        if not payload.get("runs") and not rest and not moves:
+        rest = _leave_out(payload, out)
+        if not rest.get("runs") and not rest["prices"] and not rest["moves"]:
             raise PipelineRefusal(
                 HTTPStatus.CONFLICT,
                 "suggestion_changed",
                 f"Banchi's suggestion changed for {', '.join(row['name'] for row in left_out)} since you loaded this list. "
-                f"Nothing was {step}. Reload the list and keep the suggestions again.",
+                f"Nothing was {step}. Read the prices again.",
                 data={"changed": sorted(out)},
             )
-        # A LEFT-OUT CARD'S NEW COPIES WAIT WITH IT: at any other price they would move its live copies to a price
-        # the button never named. Such a card is one the press named a move of.
-        held_back = {row["sku"]: 0 for row in payload.get("moves") or [] if row["sku"] in out}
-        asked = payload.get("quantities")
-        if held_back and (asked is None or isinstance(asked, dict)):  # any other shape is `_quantity_flags`'s to refuse
-            payload = dict(payload, quantities={**(asked or {}), **held_back})
-        payload = dict(payload, prices=rest, moves=moves)
+        payload = rest
     if sending:
         # THE MOVE OF LIVE COPIES GOES AT THE FRESH PRICE TOO, or `emit` reads it as a move the button did not name.
         for key in ("prices", "moves"):
@@ -2076,19 +2159,56 @@ def _refuse_past_cap(payload: dict, live_path: Path, step: str, drawn: Any) -> T
     # A past-cap suggestion goes on the owner's tick, and the tick is the SERVER'S: the client's `ticked` flag
     # only names the row, and a flag with no kept tick that still holds behind it exempts nothing.
     ticked = {row["sku"] for row in payload["prices"] if row.get("ticked") is True} & kept_ticks
+    unticked = {
+        row["sku"] for row in payload["prices"]
+        if row.get("source") == postings.SUGGESTED
+        and (row["sku"] in unticks or (row.get("ticked") is True and row["sku"] in needs_tick - kept_ticks))
+    }
     payload = _keep_server_ticks(payload, kept_ticks)
-    over = sendguard.suggestions_past_cap({s: v for s, v in checked.items() if s not in ticked}, prices, limit, names)
+    gone = [
+        _left_row(row["sku"], names.get(row["sku"]) or row["sku"], row["price"], None, _why_no_tick(row["sku"], ticks), no_box)
+        for row in payload["prices"] if row["sku"] in unticked
+    ]
+    over = sendguard.suggestions_past_cap(
+        {s: v for s, v in checked.items() if s not in ticked and s not in unticked}, prices, limit, names
+    )
     if over:
         parts = [
             f"{note.name or note.sku}: ${note.price} is more than {int(limit * 100)}% from the ${note.live} TCGplayer shows"
             for note in over
         ]
+        left = left_out + gone
         raise PipelineRefusal(
             HTTPStatus.CONFLICT,
             "suggestion_past_cap",
             f"{'; '.join(parts)}. Nothing was {step}.",
-            data={"refused": [note.as_dict() for note in over]},
+            data={"refused": [note.as_dict() for note in over], **({"left_out": left} if left else {})},
         )
+    if unticked:
+        rest = _leave_out(payload, unticked)
+        if not rest.get("runs") and not rest["prices"] and not rest["moves"]:
+            taken = [row["name"] for row in gone if row["why"] == UNTICKED]
+            none = [row for row in gone if row["why"] == NO_TICK]
+            said = []
+            if taken:
+                ticks_were = "The tick on" if len(taken) == 1 else "The ticks on"
+                said.append(f"{ticks_were} {', '.join(taken)} {'was' if len(taken) == 1 else 'were'} taken off since you loaded this list.")
+            if none:
+                said.append(f"{_no_tick_words([row['name'] for row in none])}.")
+            again = f" and tick {'it' if len(gone) == 1 else 'them'}" if none else ""
+            raise PipelineRefusal(
+                HTTPStatus.CONFLICT,
+                "suggestion_unticked",
+                f"{' '.join(said)} Nothing was {step}. Read the prices again{again}.",
+                data={
+                    "changed": sorted(unticked),
+                    "no_tick": sorted(row["sku"] for row in none),
+                    **({"left_out": left_out} if left_out else {}),
+                },
+            )
+        payload = rest
+        moved = [row for row in moved if row["sku"] not in unticked]
+        left_out += gone
     return payload, moved, left_out
 
 
@@ -2161,8 +2281,12 @@ def _send(
             _forget_sent_ticks(record, _keep_suggested_prices(kept, answers, record))
         return dict(answer, **notes)
     except Exception as caught:  # noqa: BLE001 — every failure after the receipt ends known
-        if (held or left_out) and isinstance(caught, PipelineRefusal) and caught.code in EMPTY_SEND_CODES:
-            _name_held(caught, held, _names(live_path), left_out)
+        if isinstance(caught, PipelineRefusal):
+            if (held or left_out) and caught.code in EMPTY_SEND_CODES:
+                _name_held(caught, held, _names(live_path), left_out)
+            elif left_out:
+                # ANY OTHER REFUSAL NAMES THEM TOO: the next read unticks their boxes, and nothing else would say so.
+                caught.data = dict(caught.data or {}, left_out=left_out)
         _end_press(lambda failed: _settle(directory, failed), lambda: _reached_tcgplayer(directory), caught)
 
 
@@ -2228,14 +2352,26 @@ def _name_held(refusal: PipelineRefusal, held: List[str], names: Dict[str, str],
         one = len(held) == 1
         refusal.args = (
             f"{refusal.args[0]} {', '.join(names.get(sku) or sku for sku in held)} "
-            f"{'is' if one else 'are'} held, so {'its' if one else 'their'} suggested price stayed out of this send.",
+            f"{'is' if one else 'are'} held, so {'its suggested price' if one else 'their suggested prices'} stayed out of this send.",
         )
         refusal.data = dict(refusal.data or {}, held=held)
     if left_out:
-        refusal.args = (
-            f"{refusal.args[0]} {', '.join(row['name'] for row in left_out)} "
-            "changed since you loaded this list, so the suggested price stayed out of this send.",
-        )
+        for why in (None, UNTICKED, NO_TICK):
+            named = [row["name"] for row in left_out if row.get("why") == why]
+            if not named:
+                continue
+            one = len(named) == 1
+            if why == NO_TICK:
+                words = _no_tick_words(named)
+            elif why == UNTICKED:
+                words = f"{', '.join(named)} {'had its tick' if one else 'had their ticks'} taken off"
+            else:
+                words = f"{', '.join(named)} changed since you loaded this list"
+            stayed = "the suggested price" if one else "the suggested prices"
+            refusal.args = (f"{refusal.args[0]} {words}, so {stayed} stayed out of this send.",)
+        for row in left_out:
+            if row.get("why") == SAVED_PRICE:
+                refusal.args = (f"{refusal.args[0]} {_saved_price_words(row)}",)
         refusal.data = dict(refusal.data or {}, left_out=list(left_out))
 
 
@@ -2368,7 +2504,6 @@ def _write_and_send(
             "moves": list(said_prices.get("moves") or []),
             "names": names,
             "live_before": {sku: live_before.get(sku, 0) for sku in copies},
-            "sold_before": _sold_by_sku(copies),
             "guard": guard,
             # THE CARDS A STORE-BACKED RUN HELD THAT THE STORE NO LONGER HAS, by last-known
             # name: skipped, and named on the receipt.
@@ -2763,7 +2898,7 @@ def do_sends() -> dict:
     held = _held_stamps(store)
     reading = _reading(store, receipts)
     # A RECEIPT THAT STILL NEEDS THE OWNER IS LISTED WHATEVER ITS AGE: one carrying a warning, one
-    # not confirmed, one that offers copies back or waits on the orders to offer them, and one
+    # not confirmed, one that offers copies back or cannot be judged yet (`Judged.held`), and one
     # naming copies sold and shipped with no pull. Newer sends never push it off the list. Only a
     # receipt carrying a SKU that is owed by a shipped order, or short of a credit, is judged.
     # THE LEDGER IS WALKED ONLY WHERE SUCH A RECEIPT CAN EXIST: past the newest `SENDS_SHOWN`.
@@ -2776,7 +2911,7 @@ def do_sends() -> dict:
         if not judgeable.intersection(record.get("copies") or {}):
             return False
         judged = _judge(stamp, record, reading)
-        return bool(judged.offer or judged.shipped or judged.awaiting_orders)
+        return bool(judged.offer or judged.shipped or judged.held)
 
     listed = receipts[:SENDS_SHOWN] + [(stamp, record) for stamp, record in older if needed(stamp, record)]
     shown = [_summary(stamp, record, now, held, reading) for stamp, record in listed]
@@ -2923,13 +3058,15 @@ def do_take_back(stamp: str, payload: dict) -> dict:
     # COMPARE AND SET, INSIDE THE STORE'S OWN WRITE (the round-3 review, H4). Two presses at once
     # both read "not taken back" above; the store write lets one in at a time, whatever process
     # it came from, and the receipt is read again inside it. The second press finds it taken.
-    with Store().write() as writable:
+    undo: list = []
+    with _receipt_undone_on_failure(undo), Store().write() as writable:
         record = _read(directory)
         # THE FIGURE IS READ AGAIN INSIDE THE WRITE: a reading that landed since the screen's
         # own moves only what is missing now, never the copies the screen showed.
         judged = _judge(stamp, record, _reading(writable))
         offer = judged.offer
         if offer:
+            undo.append((directory, dict(record), ("taken_back", "taken_back_at", "dismissed_at", "from_staged")))
             moved = _take_out(writable, offer, record)
             writable.send_claims.release(stamp, "taken_back")
             back = dict(record.get("taken_back") or {})
@@ -2944,9 +3081,9 @@ def do_take_back(stamp: str, payload: dict) -> dict:
             left = _judge(stamp, record, _reading(writable, receipts))
             if not (left.offer or left.held or left.record["check"]["missing"]):
                 record["taken_back_at"] = store_clock.iso(store_clock.now())
-            # WRITTEN BEFORE THE STORE COMMITS. A crash between the two leaves a receipt that
-            # says "taken back" over copies still counted out: the safe side, since nothing is
-            # sent twice, and the owner reads the receipt and presses nothing more.
+            # WRITTEN BEFORE THE STORE COMMITS, and put back if the commit fails
+            # (`_receipt_undone_on_failure`). A death between the two leaves a receipt that says
+            # "taken back" over copies still counted out: the safe side, nothing is sent twice (DEBT104).
             _write(directory, record)
     if not offer:
         raise _nothing_to_take(record, judged.held)
@@ -3045,8 +3182,8 @@ def do_unhold(sku: str, payload: dict) -> dict:
     """`POST /pipeline/held/<sku>/unhold` — the copies the owner removed by hand go back on the list.
 
     A copy a send check saw live that later left TCGplayer with no sale and no open order is
-    held (R-S4). This press is the way back: it lowers `pushed` by the held copies, the same
-    undo as Take Back (`_bump_back`), so the next worklist offers them, and clears the listing's
+    held (R-S4). This press is the way back: it takes the held copies out of the sent count, the
+    same undo as Take Back (`_take_out`), so the next worklist offers them, and clears the listing's
     held count. It also writes the copies on the newest receipt that still counts the SKU out and
     whose press is not running (`unheld`), so the next live check does not hold them again. With no
     such receipt it refuses and changes nothing. It takes nothing off TCGplayer.
@@ -3098,7 +3235,8 @@ def _unhold(sku: str, payload: dict) -> dict:
                 "send_in_progress",
                 "A send of this card is still going out. Unhold it once that send is done. Nothing changed.",
             )
-        moved = _bump_back(writable, {sku: count})
+        # NO RECEIPT IS MARKED `from_staged`: a check saw these copies live, so no upload of them waits.
+        moved = _take_out(writable, {sku: count}, {})
         entry.held_copies = 0
     return {"sku": sku, "moved": moved, "unheld": count, "pushed": int(entry.pushed)}
 
@@ -3308,7 +3446,6 @@ def _credits(
     due: frozenset,
     sent_by: Dict[str, Dict[str, int]],
     live_now: Dict[str, int],
-    sold_now: Dict[str, int],
     now: datetime,
 ) -> Dict[str, Dict[str, int]]:
     """Stamp -> SKU -> copies found, for every due receipt. THE ONE CREDIT LEDGER PER SKU.
@@ -3335,8 +3472,6 @@ def _credits(
     is in the group, with its credit taken off. What the ledger cannot see is a copy that went
     live with no receipt at all (a hand upload); that over-credits, which holds copies out of
     the next send rather than sending them twice.
-
-    `sold_now` is not read: each sale since the anchor is counted by its own time (`_sold_since`).
     """
     out: Dict[str, Dict[str, int]] = {stamp: {} for stamp in due}
     by_stamp = dict(receipts)
@@ -3481,6 +3616,7 @@ _CHECK_KEYS = (
     "first_checked_at",
     "take_settled",
     "take_lapsed",
+    "take_marked",
 )
 
 
@@ -3502,7 +3638,9 @@ def _lower_takes(
     stamp, as written.
 
     THEY LAND TOGETHER. A receipt write or a commit that fails rolls the store back and puts back
-    every receipt written, so the next check settles the take again, and once."""
+    every receipt written, so the next check settles the take again, and once. A server that stops
+    before the commit puts nothing back, so each claim is marked in that same commit, and
+    `_mend_takes` lowers what a receipt names (`take_marked`) and no claim holds."""
     written: Dict[str, dict] = {}
     if not gone:
         return written
@@ -3516,9 +3654,44 @@ def _lower_takes(
             listing.set(master.LIVE, live_now.get(sku, 0))
         for stamp, record in settling:
             directory = sends_dir() / stamp
-            undo.append((directory, _read(directory), _CHECK_KEYS))
+            was = _read(directory)
+            settled = set(record.get("take_settled") or []) - set(was.get("take_settled") or [])
+            record["take_marked"] = sorted(set(was.get("take_marked") or []) | settled)
+            writable.send_claims.mark_taken_off(stamp, settled)
+            undo.append((directory, was, _CHECK_KEYS))
             written[stamp] = _write_check(directory, record)
     return written
+
+
+def _unlowered_takes(receipts: Sequence[Tuple[str, dict]], claims) -> Dict[str, Dict[str, int]]:
+    """Stamp -> SKU -> copies, for each take-off a receipt says settled that the store never lowered."""
+    out: Dict[str, Dict[str, int]] = {}
+    for stamp, record in receipts:
+        takes = record.get("taken_off") or {}
+        marked = [sku for sku in record.get("take_marked") or [] if sku in takes]
+        left = claims.not_taken_off(stamp, marked) if marked else []
+        if left:
+            out[stamp] = {sku: int(takes[sku]) for sku in left}
+    return out
+
+
+def _mend_takes() -> None:
+    """Lower the sent count for each take-off whose settle stopped between its receipt and the
+    store's commit (`_lower_takes`). No check reads such a receipt again, so its copies would stay
+    counted out for ever. One count per SKU, as the settle counted it. The caller holds `_CHECK`."""
+    receipts = [(stamp, record) for stamp, record in _receipts() if record.get("take_marked")]
+    if not receipts or not _unlowered_takes(receipts, Store().read().send_claims):
+        return
+    with Store().write() as writable:
+        gone: Dict[str, int] = {}
+        for stamp, takes in _unlowered_takes(receipts, writable.send_claims).items():
+            for sku, n in takes.items():
+                gone.setdefault(sku, n)
+            writable.send_claims.mark_taken_off(stamp, takes)
+        for sku, n in gone.items():
+            listing = writable.inventory.listings.get(sku)
+            if listing is not None:
+                listing.bump(master.PUSHED, -n)
 
 
 def _stopped_uncounted(record: dict, now: datetime) -> bool:
@@ -3590,6 +3763,7 @@ def _settle_old_takes(live_now: Dict[str, int]) -> None:
     releases, so a new take-off of its card would refuse the whole press."""
     now = store_clock.now()
     with _CHECK:  # the live check's own lock: both rewrite whole receipts
+        _mend_takes()
         lowered: Dict[str, int] = {}
         settling: List[Tuple[str, dict]] = []
         lapsed: List[Tuple[str, dict]] = []
@@ -3646,6 +3820,7 @@ def _hold_removed(skus) -> None:
 def _live_check(force: bool) -> dict:
     now = store_clock.now()
     _close_uncounted(now)
+    _mend_takes()
     receipts = _receipts()
     due = [(stamp, record) for stamp, record in receipts if _due(record, now)]
     due.reverse()  # OLDEST FIRST — `_receipts` is newest first.
@@ -3678,7 +3853,7 @@ def _live_check(force: bool) -> dict:
     # THE PRICES A SEND CHANGED ARE READ OFF THE SAME EXPORT, once, only when one carried any.
     live_prices = _live_prices(path) if any(record.get("prices") for _, record in due) else {}
     due_stamps = frozenset(stamp for stamp, _ in due)
-    credits = _credits(receipts, due_stamps, sent_by, live_now, {}, now)
+    credits = _credits(receipts, due_stamps, sent_by, live_now, now)
 
     lowered: Dict[str, int] = {}
     settling: List[Tuple[str, dict]] = []
@@ -3803,6 +3978,65 @@ def markdown_sent(directory: Path) -> List[str]:
     if not record.get("published_at") or not (directory / cmd_reprice.SENT).is_file():
         return []
     return _markdown_skus(directory)
+
+
+# EACH MARK-DOWN'S SENT PRICES, PARSED ONCE PER VERSION OF ITS `sent.csv`.
+_MARKDOWN_PRICES = files.FileMemo()
+
+
+def _parse_markdown_prices(sent: Path) -> Dict[str, tuple]:
+    """SKU -> (the price the mark-down sent, the price its read saw asked), off `sent.csv` and the survey beside it."""
+    survey = json.loads(sent.with_name(cmd_reprice.SURVEY).read_text("utf-8"))
+    was = {str(row.get("sku")): row.get("asking") for row in survey.get("skus") or []}
+    return {sku: (price, was.get(sku)) for sku, price in _price_rows(sent).items()}
+
+
+def sent_prices(asked: Dict[str, Optional[str]], read_at: Optional[int]) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """What the newest published send or mark-down of each card says about a saved price the export does not ask.
+
+    `asked` is SKU -> the price the export asks, and `read_at` is when that export was read (UNIX seconds, None where
+    unknown). The first answer is SKU -> the price the press took to TCGplayer, for a card whose export still asks what
+    the press replaced. A SKU the press's check did not find at its new price is left out of it. The second is SKU ->
+    the press's stamp, where the export was read after TCGplayer's publish wait (`_lag`): that read answers for the
+    card, so the press no longer does. A read inside the wait may still ask the old price."""
+    sent: Dict[str, str] = {}
+    past: Dict[str, str] = {}
+    if not asked:
+        return sent, past
+    # Each published press: when, its stamp, SKU -> (the price sent, the price it replaced), and the SKUs its check did not find.
+    presses: List[Tuple[str, str, Dict[str, tuple], set]] = []
+    for stamp, record in _receipts():
+        if not record.get("published_at"):
+            continue
+        went = {sku: (row.get("price"), row.get("was")) for sku, row in (record.get("prices") or {}).items()}
+        went.update({str(row.get("sku")): (row.get("price"), row.get("was")) for row in record.get("moves") or []})
+        missing = {str(row.get("sku")) for row in (record.get("price_check") or {}).get("missing") or []}
+        presses.append((str(record["published_at"]), stamp, went, missing))
+    for stamp in pipeline_routes._stamps():
+        directory = pipeline_routes._markdowns_dir() / stamp
+        record = pipeline_routes._read_push(directory) or {}
+        if not record.get("published_at") or not (directory / cmd_reprice.SENT).is_file():
+            continue
+        try:
+            went = _MARKDOWN_PRICES.get(directory / cmd_reprice.SENT, _parse_markdown_prices)
+        except (OSError, ValueError, tcgcsv.MalformedCsv) as exc:
+            files.log_cause("reading a mark-down's sent prices", exc)
+            continue
+        presses.append((str(record["published_at"]), stamp, went, set()))
+
+    settled: set = set()
+    for at, stamp, went, missing in sorted(presses, key=lambda press: press[0], reverse=True):
+        published = store_clock.parse(at)
+        read_since = read_at is not None and published is not None and read_at >= (published + _lag()).timestamp()
+        # THE NEWEST PRESS THAT NAMED A CARD ANSWERS FOR IT.
+        for sku in (went.keys() & asked.keys()) - settled:
+            settled.add(sku)
+            price, was_price = went[sku]
+            if read_since:
+                past[sku] = stamp
+            elif sku not in missing and _price(str(was_price or "")) == _price(str(asked[sku] or "")):
+                sent[sku] = str(price)
+    return sent, past
 
 
 def do_markdown_send(stamp: str, payload: dict) -> dict:
@@ -4457,7 +4691,6 @@ def _master_take_off(box: int, index: int, card) -> dict:
             "moves": [],
             "names": {sku: card_name},
             "live_before": {},
-            "sold_before": {},
             "guard": {},
             "gone": [],
             "pushed": None,

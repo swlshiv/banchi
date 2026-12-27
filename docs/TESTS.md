@@ -57,7 +57,7 @@ None.
 | `app/tests/boxmap.spec.ts` | The box map edit mode queues every drag as a draft, writes nothing until Confirm, and then sends the whole draft as one request with fresh digests. | D264 |
 | `app/tests/deleted-boxes.spec.ts` | Inventory's Deleted boxes shelf lists the records of deleted boxes, the old Graveyard tab is gone, and a moved card names where it came from. | D134, D196, D313 |
 | `app/tests/empty-section.spec.ts` | A section with no cards is hidden from the Inventory ruler, its caption and the box header, and stays reachable in the move picker. | none |
-| `app/tests/inventory-changed-elsewhere.spec.ts` | A window that changed under the Inventory screen says so in a toast when the person comes back to it, and nothing on screen moves until they press "Show it again". A return that reads the same answer, or fails to read, shows nothing, and a later toast does not push the changed toast out. | D313 |
+| `app/tests/inventory-changed-elsewhere.spec.ts` | A window that changed under the Inventory screen says so in a toast when the person comes back to it, and nothing on screen moves until they press "Show it again". A return that reads the same answer, or fails to read, shows nothing, and a later toast does not push the changed toast out. A whole-box press from a screen that another device has passed names the box as the screen read it, is refused, and offers the box as it is now. | D313 |
 | `app/tests/inventory-neighbor-side.spec.ts` | a card at a box's end says which side its one neighbor is on, and never reads as the other side's. | D58, D260 |
 | `app/tests/inventory-position.spec.ts` | The chip a card's position bar marks is the section its heading names, even when the box's section list was read one slot out of step with the card's own place (a sale closed the slots up behind it). | D155 |
 | `app/tests/inventory-sets.spec.ts` | The Inventory "By set" view shows one set at a time, switches by picker, takes quantity from the server, and opens the box walk on a tap. | D172, D264, D285, D293, D301 |
@@ -122,7 +122,7 @@ None.
 | `app/tests/icon-button.spec.ts` | The icon button keeps its 40px hit area, unclipped tooltip, no ghost click after a long press, readable toast close and correct glyph size. | D313, D288 |
 | `app/tests/kit-data.spec.ts` | The kit data primitives and the shared search matcher give the right output and draw right at four widths in both themes. | D313, D195, D288 |
 | `app/tests/match.spec.ts` | The one search matcher passes every row of the shared case table and stays fast on a large list. | none |
-| `app/tests/nav.spec.ts` | The shell keyboard (comma-then-letter jump, Cmd-arrow ring step, help sheet) does what it says and leaves typing alone. | D20, D43, D51, D70, D86, D105, D134, D192 |
+| `app/tests/nav.spec.ts` | The shell keyboard does what it says and leaves typing alone, and the shell says only what it knows about the build it runs. | D20, D43, D51, D70, D86, D105, D134, D192 |
 | `app/tests/page-edge.spec.ts` | Every screen starts its content at one shared left edge, whatever its width cap. | D5, D197 |
 | `app/tests/phone.spec.ts` | The owner-side shell at phone width fits without sideways scroll and keeps every touch target at 40px or more, including menus, sheets and the palette. | D117, D134, D266, D288, D291 |
 | `app/tests/request-budget.spec.ts` | the client asks the capture server for no more than a screen needs, and never keeps asking for a screen that is gone. | D207 |

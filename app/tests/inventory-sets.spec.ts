@@ -243,6 +243,12 @@ test.describe('the set view', () => {
       const again = page.getByRole('button', { name: /^try again$/i })
       await expect(again, 'the failed read offers no Try Again').toHaveCount(1)
       await expect(page.locator('.bn-notice').filter({ has: again })).toContainText(said)
+      if (what === 'price') {
+        await setViewport(page, { width: 1440, height: 900 })
+        await settleMotion(page)
+        const lines = await page.locator('.sets-said .bn-notice-text').evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))
+        expect(Math.round(lines), 'the failed price read wraps beside the set picker').toBe(1)
+      }
       down = false
       const before = reads
       await again.click()

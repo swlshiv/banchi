@@ -12,11 +12,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Icon } from './kit'
+import { Button, Icon, ServerSaid } from './kit'
 import { absoluteDate, clockTime } from './dates'
 import { afterWrite, useRereadOnWrite } from './afterWrite'
 import { describeFailure, getPricesRefresh, gotNoAnswer, needsSignIn, startPricesRefresh } from './server'
-import { SignInNotice, type SignIn } from './SignIn'
+import { listingsStoppedSays, SignInNotice, type SignIn } from './SignIn'
 import type { PricesRefreshState, RefreshStep } from './types'
 import './PricesAsOf.css'
 
@@ -112,13 +112,28 @@ function percent(state: PricesRefreshState): number {
   return Math.round(((stepIndex(state) + within) / STEPS.length) * 100)
 }
 
-/** The sentence of the failed step, or the note's own. */
-function failureOf(state: PricesRefreshState): string {
+/** A failed step in the screen's own words. The server's sentence for it can name what only the machine reads. */
+const STEP_FAILED: Readonly<Record<string, string>> = {
+  listings: 'Your listings could not be read from TCGplayer.',
+  catalog: 'The catalog prices could not be read.',
+  join: 'Some cards could not be brought up to the new prices.',
+  history: 'The sales history could not be read.',
+}
+
+/** What the failed line says, and the server's text that waits behind "What the server said". */
+function failureOf(state: PricesRefreshState): { readonly line: string; readonly said?: string } {
   const note = state.note
-  if (note?.skipped?.message) return note.skipped.message
-  if (note?.ok === false && note.message) return note.message
-  for (const step of Object.values(note?.steps ?? {})) if (step !== undefined && !step.ok && step.message) return step.message
-  return 'The refresh did not finish.'
+  /* A PRESS TURNED AWAY IS SAID FIRST: the note may still hold how an earlier run ended. */
+  const skip = state.skipped?.message || note?.skipped?.message
+  if (skip) return { line: skip }
+  for (const [name, step] of Object.entries(note?.steps ?? {})) {
+    if (step === undefined || step.ok || !step.message) continue
+    /* A step with no words of its own here (the whole refresh stopping) is already a sentence for the screen. */
+    const line = (name === 'listings' ? listingsStoppedSays(step.code) : null) ?? STEP_FAILED[name]
+    return line === undefined ? { line: step.message } : { line, said: step.message }
+  }
+  /* THE NOTE'S OWN MESSAGE REPEATS THE LISTINGS STEP'S, so it is drawn only where no step names the failure. */
+  return { line: note?.ok === false && note.message ? note.message : 'The refresh did not finish.' }
 }
 
 /** The step of a failed refresh that a fresh TCGplayer sign-in fixes, or null. */
@@ -156,9 +171,10 @@ export function PricesAsOf({
   const atRest = skipped !== '' ? skipped : historyStopped ? 'The price history read stopped early. What it read so far is kept.' : ''
   const warned = failed || (!running && atRest !== '')
   /* THE OLD PANEL'S FACTS (price moves, the daily read, the trends read) ARE THE CHILDREN, so this is the one block that says how fresh things are. */
+  const failure = failed && refused === null && !savedSince && state !== null ? failureOf(state) : null
   const failedSays = savedSince
     ? 'The prices were not refreshed. A new TCGplayer sign-in is saved, so press Try again.'
-    : (refused ?? (state === null ? '' : failureOf(state)))
+    : (refused ?? failure?.line ?? '')
   const line = failed ? failedSays : running && state !== null ? stepsLine(state) : atRest
   return (
     <section className="pricesasof" aria-label="Prices as of" data-state={failed ? 'failed' : running ? 'running' : 'rest'}>
@@ -180,10 +196,11 @@ export function PricesAsOf({
       {stopped !== null ? (
         <SignInNotice signIn={signIn} stopped="the prices were not refreshed" code={stopped.code} detail={stopped.message} />
       ) : warned || running ? (
-        <p className="pricesasof-read" data-failed={warned ? 'true' : undefined} aria-live="polite">
+        <div className="pricesasof-read" data-failed={warned ? 'true' : undefined} aria-live="polite">
           {warned ? <Icon name="alert" size={14} /> : null}
           <span className="pricesasof-read-text">{line}</span>
-        </p>
+          <ServerSaid className="bn-said-alone" detail={failure?.said} />
+        </div>
       ) : null}
       {running && state !== null ? (
         <div className="pricesasof-bar">

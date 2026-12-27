@@ -131,6 +131,20 @@ def _refused(checks: Checks, home: Path, port: int, verb: str, path: str, payloa
     checks.ok(tree_digest(home) == before, f"{label} writes nothing")
 
 
+def _digest(box: int):
+    """The box's `content_digest`, as a screen reads it with `GET /boxes?with_digest=1`."""
+    rows = capture_server.do_boxes(with_digest=True)["boxes"]
+    return next((row["content_digest"] for row in rows if row["box"] == box), None)
+
+
+def _unnamed(checks: Checks, home: Path, port: int, verb: str, path: str, payload, label: str) -> None:
+    """A write that does not say what the screen read: refused, under any code, and nothing moved."""
+    before = tree_digest(home)
+    status, _, _ = request(port, verb, path, payload=payload)
+    checks.ok(400 <= status < 500, f"{label} is refused", f"it answered {status}")
+    checks.ok(tree_digest(home) == before, f"{label} writes nothing")
+
+
 def _accepted(checks: Checks, port: int, verb: str, path: str, payload, label: str):
     """One write the aim lets through. Returns the parsed answer, or None when it was not 200."""
     status, body, _ = request(port, verb, path, payload=payload)
@@ -342,7 +356,7 @@ def check_aim_box_number_reuse(checks: Checks) -> None:
         _capture(checks, 7, 1)
         old_cid = cid_at(7, 1)
         _accepted(checks, port, "DELETE", f"/inventory/7/1?cid={old_cid}", None, "the undo of 7/1, aimed by its cid,")
-        _accepted(checks, port, "DELETE", "/boxes/7", None, "the delete of the empty box 7,")
+        _accepted(checks, port, "DELETE", f"/boxes/7?content_digest={_digest(7)}", None, "the delete of the empty box 7,")
         capture_server.do_create_box({"box": 7})
         _capture(checks, 7, 1)
         new_cid = cid_at(7, 1)

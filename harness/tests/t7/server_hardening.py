@@ -1149,6 +1149,38 @@ def check_app_serve(checks: Checks) -> None:
                     "not `no_such_route`: the resource is there, the verb is wrong",
                 )
 
+                # --------------------------------------------------- which build is served
+                # An open tab compares this name with its own. The supervisor rebuilds under a
+                # running server, so the name is the one on disk now, not the one at start.
+                for stamp in ("111", "222"):
+                    (dist / ".built").write_text(stamp + "\n", "utf-8")
+                    for method, path in (("GET", "/status"), ("GET", "/"),
+                                         ("GET", "/assets/main-a1b2c3.js"), ("GET", "/boxes/abc"),
+                                         ("HEAD", "/status"), ("POST", "/")):
+                        _, _, headers = request(port, method, path, payload={} if method == "POST" else None)
+                        checks.equal(
+                            headers.get("X-Banchi-Build"),
+                            stamp,
+                            f"`{method} {path}` names the build that is served now ({stamp}), "
+                            "beside the boot header",
+                        )
+                _, _, headers = request(port, "GET", "/status")
+                checks.ok(
+                    "X-Banchi-Build" in str(headers.get("Access-Control-Expose-Headers")),
+                    "and the build name is exposed, so a page on another port can read it",
+                )
+                checks.ok(
+                    "X-Banchi-Boot" in str(headers.get("Access-Control-Expose-Headers")),
+                    "with the boot header still exposed beside it",
+                )
+                (dist / ".built").unlink()
+                status, _, headers = request(port, "GET", "/status")
+                checks.equal(
+                    (status, headers.get("X-Banchi-Build")),
+                    (200, None),
+                    "a build with no stamp has no name, and none is made up",
+                )
+
                 # ------------------------------------------------------ with nothing built
                 capture_server.APP_DIST = Path(tmp) / "never-built"
                 status, body, _ = request(port, "GET", "/")

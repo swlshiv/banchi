@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import { CAPTURE_PORT, DEV_PORT } from '../devPort'
+import { afterPaint } from './motionSettled'
 import { NO_FREE_FIELDS, stubMatchState, stubSlabs } from './routeFixtures'
 
 /* NOTHING IN THIS DIRECTORY MAY REACH THE CAPTURE SERVER, AND UNTIL THIS FILE EXISTED TEN
@@ -537,7 +538,7 @@ export async function stubStore(page: Page): Promise<void> {
      with names on everything cannot exercise the branch a real store spends most of its time
      in. Box 2 carries dividers; box 5 declares none, which since D10's amendment renders as
      the one undivided section it physically is. */
-  await page.route(/\/boxes$/, (route) =>
+  await page.route(/\/boxes(\?.*)?$/, (route) =>
     json(route, {
       boxes: [
         {
@@ -891,6 +892,114 @@ export async function stubStore(page: Page): Promise<void> {
   )
 }
 
+/* ---------------------------------------------------------------- a build with a name */
+
+/* The page's own build name is what its document carries, in `<meta name="banchi-build">`; a dev page
+ * carries none. The server's is `X-Banchi-Build`, beside `X-Banchi-Boot`, on every answer. Both are
+ * cross-origin headers, so both must be exposed. */
+
+/** The document as a build named `name()` wrote it; `name()` answering null leaves the dev page. */
+export async function pageBuiltFrom(page: Page, name: () => string | null): Promise<void> {
+  await page.route(
+    (url) => url.port === String(DEV_PORT) && url.pathname === '/',
+    async (route) => {
+      const response = await route.fetch()
+      const body = await response.text()
+      expect(body, 'the served document has no `<head>` for the build name to go in').toContain('<head>')
+      const built = name()
+      await route.fulfill({ response, body: built === null ? body : body.replace('<head>', `<head><meta name="banchi-build" content="${built}">`) })
+    },
+  )
+}
+
+/** A screen that takes the offer and reads nothing of its own. */
+export const PLAIN_SCREEN = '#/gallery'
+
+/** `GET /status` from a server whose boot id and build name are what `says` holds now. Returns a poll: the
+ *  window's focus asks for the status at once, and the poll ends when that answer is in. */
+export async function serverNames(page: Page, says: { boot: string; build?: string }, body: unknown): Promise<() => Promise<void>> {
+  await page.route(/\/status$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: {
+        'X-Banchi-Boot': says.boot,
+        ...(says.build === undefined ? {} : { 'X-Banchi-Build': says.build }),
+        'Access-Control-Expose-Headers': 'X-Banchi-Boot, X-Banchi-Build',
+      },
+      body: JSON.stringify(body),
+    }),
+  )
+  return async () => {
+    const answered = page.waitForResponse(/\/status$/)
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await answered
+  }
+}
+
+/** `GET /status` as a server with an empty store answers it. */
+export const SERVER_STATUS = {
+  captures_root: 'captures',
+  store: 'inventory/store.sqlite',
+  store_exists: true,
+  cards: 0,
+  states: {},
+  queues: { review: 0, parked: 0 },
+  next_index: {},
+}
+
+/** The toast stack's own Reload, the press of the newer-build offer. */
+export const offerReload = (page: Page) => page.locator('.bn-toasts').getByRole('button', { name: 'Reload', exact: true })
+
+/** Opens the screen at `hash` by its address, as a link does, and waits two frames. */
+export async function openScreen(page: Page, hash: string): Promise<void> {
+  await page.evaluate((next) => {
+    window.location.hash = next
+  }, hash)
+  await afterPaint(page)
+}
+
+/** Polls until the offer is drawn on `screen`. It comes on a change of screen alone, so another screen is opened
+ *  first where `screen` is the open one. A poll can join a read that was already out, so one is not enough. */
+export async function offered(page: Page, poll: () => Promise<void>, why: string, screen = '#/'): Promise<void> {
+  await expect(async () => {
+    await poll()
+    if (page.url().endsWith(screen)) await openScreen(page, screen === PLAIN_SCREEN ? '#/' : PLAIN_SCREEN)
+    await openScreen(page, screen)
+    await expect(offerReload(page), why).toBeVisible({ timeout: 500 })
+  }).toPass({ timeout: 10_000 })
+}
+
+/** The server now names `build-2` to an open page built from `build-1` (`pageBuiltFrom`). The offer comes on the
+ *  Gallery and is held there past its 20 seconds, so it stands on whatever screen the case opens next. */
+export async function offerKeptUp(page: Page, body: unknown = SERVER_STATUS): Promise<void> {
+  const poll = await serverNames(page, { boot: 'boot-1', build: 'build-2' }, body)
+  await offered(page, poll, 'no offer of the newer build', PLAIN_SCREEN)
+  await page.evaluate(async () => {
+    const kit = (await import('/src/kit/toast.tsx' as string)) as { holdToast: (id: number, held: boolean) => void }
+    for (let id = 1; id <= 20; id += 1) kit.holdToast(id, true)
+  })
+}
+
+/** How many times the page has asked for a document: one for the first load, one more for each reload. */
+export function pageLoads(page: Page): { count: number } {
+  const loads = { count: 0 }
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) loads.count += 1
+  })
+  return loads
+}
+
+/** Whether the page would ask before it unloads now. The test dispatches the event itself and reads
+ *  `defaultPrevented`, so no browser dialog opens. */
+export function unloadPrevented(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+}
+
 /* ------------------------------------------------------------------------ the entry point */
 
 /** The seal and the shell stubs on one page. `sealEveryTest` runs it for the `page` fixture; a case that
@@ -1003,6 +1112,44 @@ export async function settleAnimations(page: Page): Promise<void> {
         /* infinite: leave it */
       }
     }
+  })
+}
+
+/** The WCAG contrast of an element's text against the ground under it, both read from the
+ *  computed style of the element and its first painted ancestor, alpha composited in order. */
+export async function contrastOf(page: Page, selector: string): Promise<number> {
+  /* Every running transition finishes first. A ground read mid-fade is lighter than the one
+     that stays, and it reads a pass that is not there. */
+  await settleAnimations(page)
+  return page.locator(selector).first().evaluate((el) => {
+    const parse = (value: string): number[] => {
+      const m = value.match(/rgba?\(([^)]+)\)/)
+      if (m === null) return [0, 0, 0, 0]
+      const parts = (m[1] ?? '').match(/[\d.]+/g)?.map(Number) ?? []
+      return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1]
+    }
+    const over = (top: number[], under: number[]): number[] => {
+      const a = top[3] ?? 1
+      return [0, 1, 2].map((i) => (top[i] ?? 0) * a + (under[i] ?? 0) * (1 - a)).concat(1)
+    }
+    const layers: number[][] = []
+    for (let node: Element | null = el; node !== null; node = node.parentElement) {
+      const bg = parse(getComputedStyle(node).backgroundColor)
+      if ((bg[3] ?? 0) > 0) layers.push(bg)
+      if ((bg[3] ?? 0) >= 1) break
+    }
+    let ground = [255, 255, 255, 1]
+    for (const layer of layers.reverse()) ground = over(layer, ground)
+    const ink = over(parse(getComputedStyle(el).color), ground)
+    const lum = (c: number[]) => {
+      const [r, g, b] = [0, 1, 2].map((i) => {
+        const v = (c[i] ?? 0) / 255
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0)
+    }
+    const [hi, lo] = [lum(ink), lum(ground)].sort((x, y) => y - x)
+    return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05)
   })
 }
 
