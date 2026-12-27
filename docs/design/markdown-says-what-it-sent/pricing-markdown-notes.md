@@ -51,7 +51,7 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    (`app/src/Pricing.tsx` `staysOut`). A sent read says the same, after a reload too, of each saved
    price under the read's that the send did not carry (`passedBy`), so no such row reads as lowered.
    A moved price stops the whole press, a cleared price leaves no price on the row, and no row judges
-   a price saved for want of a market price, so none of those has row words.
+   a price saved for want of a market price or a sent suggestion, so none of those has row words.
 
    | Code | Words in the list | Words on the row, where they differ |
    |---|---|---|
@@ -62,6 +62,7 @@ rows are cut down: no side nav, filter bar, price moves or batch tiles.
    | priced after the read | priced after this read, $6.80 kept | priced after this read |
    | price cleared after the read | its saved price was cleared after this read | not on a row |
    | `no_market` | saved as a card with no market price, which a price change does not carry | not on a row |
+   | `suggested` | its saved price is a suggestion, not one you typed | not on a row |
    | `earlier_lower` | a lower price from an earlier visit | an old, lower price |
    | `live_moved` | TCGplayer shows $12.00 now, not $11.60 | not on a row |
    | `unreadable` | the saved price is not a price | not a price |

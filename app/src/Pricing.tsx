@@ -2583,7 +2583,8 @@ export function Pricing() {
   /* The server's standing word on a card of this read: this visit's, else the one the read's table keeps. */
   const saidOf = useCallback((sku: string) => (stamp === null ? undefined : saidBack.get(stamp)?.get(sku)) ?? leftBy.get(sku), [stamp, saidBack, leftBy])
   /* WHY THE SCREEN DOES NOT OFFER A SAVED PRICE OF THIS READ TO THE APPLY, or null where it does. A price written ON THIS
-     VISIT is offered unless it is the price the read showed; an earlier one only where it is higher than that. */
+     VISIT is offered unless it is the price the read showed; an earlier one only where it is higher than that. A SENT
+     SUGGESTION IS NOT A PRICE HE TYPED, so it never raises a listing he has lowered since. */
   const notOffered = useCallback(
     (sku: string): string | null => {
       const answer = answers[sku]
@@ -2592,10 +2593,11 @@ export function Pricing() {
       const was = centsOf(askingOf.get(sku))
       if (now !== null && was !== null && now === was) return 'already'
       if (typedHere.has(sku)) return null
+      if (sentSuggestions.has(sku)) return 'suggested'
       if (now === null) return 'unreadable'
       return publishedAt !== null || was === null || now < was ? 'earlier_lower' : null
     },
-    [answers, askingOf, typedHere, publishedAt],
+    [answers, askingOf, typedHere, publishedAt, sentSuggestions],
   )
   /* WHY THE NEXT PRESS LEAVES A CARD OF THIS READ OUT, or null where it carries it: the one answer the Send button, the
      result line, its list and the row read. Judged in the apply's order (`pipeline/reprice.py` `read_back`). The server's
@@ -2640,16 +2642,12 @@ export function Pricing() {
       if (source.locked(row.sku) !== null || notOffered(row.sku) !== null) continue
       const answer = answers[row.sku] as string
       const price = moneyField(answer) ?? answer.trim()
-      if (!typedHere.has(row.sku)) {
-        /* A SENT SUGGESTION IS NOT A PRICE HE TYPED, so it never raises a listing he has lowered since. */
-        if (sentSuggestions.has(row.sku)) continue
-        earlier.push({ sku: row.sku, name: row.name, price, was: moneyField(askingOf.get(row.sku)) ?? '' })
-      }
+      if (!typedHere.has(row.sku)) earlier.push({ sku: row.sku, name: row.name, price, was: moneyField(askingOf.get(row.sku)) ?? '' })
       /* SENT AS SHOWN: the field draws the answer to the cent, so the pair carries that string. */
       out.push({ sku: row.sku, price })
     }
     return { pushable: out, earlierRides: earlier }
-  }, [stamp, readStale, rows, answers, source, askingOf, typedHere, notOffered, sentSuggestions])
+  }, [stamp, readStale, rows, answers, source, askingOf, typedHere, notOffered])
 
   /* A READ IS SENT ONCE: the server refuses every second send of it (`already_published`). This visit's send says so, and
      the table read says so (`sent`) after a reload. */
