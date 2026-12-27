@@ -26,6 +26,7 @@ import envfile
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Dict, List, Tuple
@@ -6010,6 +6011,16 @@ def check_prices_from_today_names_another_refresh(checks: Checks) -> None:
             "and the sentence names it: the prices were already from today",
             "\n".join(said),
         )
+        for code, hinted in (("tcg_session_expired", True), ("tcg_unreachable", False)):
+            said.clear()
+            refusal = pipeline_routes.PipelineRefusal(HTTPStatus.BAD_GATEWAY, code, "The prices were not read.")
+            with mock.patch.object(cmd_emit.runs, "stale_runs", return_value={run_dir.name: object()}), \
+                    mock.patch.object(pipeline_routes, "refresh_before_send", side_effect=refusal):
+                cmd_emit._prices_from_today([run_dir.directory], None, said.append)
+            checks.equal(
+                any("./banchi session" in line for line in said), hinted,
+                f"a send refused as {code} {'prints' if hinted else 'does not print'} the command that takes a new sign-in",
+            )
 
 
 def check_live_reconcile_over_listed_is_never_agreed(checks: Checks) -> None:

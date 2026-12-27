@@ -63,7 +63,7 @@ from harness.tests.t7.common import (
 from harness.tests.t7.one_list_wire import _write_live
 from harness.tests.t7.send_markdown import _live_export_priced, _markdown_dir, send_portal, synced_home
 from pipeline import corpus, pricehistory, pricerefresh, readings as readings_walk, reprice, tcgcsv
-from server import capture_server, pipeline_routes, send_routes
+from server import capture_server, pipeline_routes, send_routes, tcg_session
 from store import clock, files, master
 from store.readings import KIND_RUN, Reading, Source, _source_key
 from store.session import Store
@@ -530,6 +530,24 @@ def check_refresh_order_and_failure(checks: Checks) -> None:
             pipeline_routes._prices_refresh_steps = real_steps
         state = pipeline_routes.do_prices_refresh_state()
         checks.ok("skipped" not in state, "7. a press that ran answers no skip", json.dumps(state.get("skipped")))
+
+    with world(checks):
+        # a step the sign-in stopped names a later save, so Pricing knows of it after a reload
+        stopped_at = int(time.time())
+        pricerefresh.note_step("listings", False, at=stopped_at, code="tcg_session_expired", message="The sign-in ran out.")
+        pricerefresh.note_step("catalog", False, at=stopped_at, code="tcg_unreachable", message="No answer.")
+
+        def named(seconds):
+            tcg_session.record_saved(at=stopped_at + seconds)
+            steps = pipeline_routes.do_prices_refresh_state()["note"]["steps"]
+            return steps["listings"].get("signed_in_at"), steps["catalog"].get("signed_in_at")
+
+        checks.equal(named(-3600), (None, None), "8. a sign-in saved before the step failed answers nothing")
+        later = named(60)
+        checks.equal(
+            later, (stopped_at + 60, None),
+            "8. a later save is named on the step the sign-in stopped, and on no other step",
+        )
 
 
 # ------------------------------------------------------------- the reading, and the daily job
