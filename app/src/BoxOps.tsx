@@ -441,7 +441,9 @@ function watchWritten(watch: () => void): () => void {
 /** The refusals whose server sentence lists cards and their SKUs. A toast says this line in its place and holds the
  *  server's behind "What the server said". */
 const AWAY_LINES: Readonly<Record<string, string>> = {
-  box_not_empty_of_commitments: 'Some of its cards are still listed. Press Release under Manage on that box, or wait until the listings clear.',
+  /* Release records a claim that nothing here can check, so the line keeps its condition. */
+  box_not_empty_of_commitments:
+    'Some of its cards are still listed. Delete it once the listings clear. If you have checked that TCGplayer holds none of them, open Release under Manage on that box.',
 }
 
 /** A write of this box that failed with no sheet left to say it on: a toast that names the box. */
@@ -482,11 +484,11 @@ export function BoxOps({ open, ...props }: BoxOpsProps) {
   const box = props.record.box
   const held = heldAs(props.record)
   const written = useSyncExternalStore(watchWritten, () => writtenFor(held))
-  /* A Release or Reclaim receipt takes the place of its row, so it lasts as long as the opening that draws it. One that
+  /* A receipt lasts as long as the opening that draws it: an Undo or a later move can make it false after that. One that
    * lands with no such opening waits for the next. */
   useEffect(() => {
     if (!open) return
-    return () => noteWritten(held, { released: null, reclaimed: null })
+    return () => noteWritten(held, { claimed: null, moved: null, released: null, reclaimed: null })
   }, [open, held])
   /* Bound to this box, so an answer that lands after the walk moved on is still filed under the box it was sent for. */
   const note = (patch: Partial<Written>) => noteWritten(held, patch)
@@ -1960,7 +1962,7 @@ function ReleaseListings({
       setPlan(null)
     } catch (err) {
       if (stillOpen(pressedOn)) setTrouble(describeFailure(err))
-      else sayFailedAway(record, err, 'Release of', 'Check the Listing-held count on that box.')
+      else sayFailedAway(record, err, 'Release of', 'Open Release on that box to see what its listings hold now.')
     } finally {
       note({ out: null })
     }

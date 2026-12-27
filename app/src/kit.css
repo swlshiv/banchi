@@ -2082,7 +2082,7 @@ img.bn-crop[data-cropped='true'] {
 .bn-set-op-chev { color: var(--bn-ink-4); }
 /* A write in flight says so on the row that fired it, not by greying every row out. */
 .bn-set-op[data-running='true'] { opacity: 1; }
-.bn-set-op[data-running='true'] .bn-set-op-detail { color: var(--bn-accent); }
+.bn-set-op[data-running='true'] .bn-set-op-detail { color: var(--bn-accent); opacity: 1; }
 .bn-set-op-spin {
   width: 14px;
   height: 14px;
