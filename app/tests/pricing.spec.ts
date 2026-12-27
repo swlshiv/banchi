@@ -8761,7 +8761,9 @@ test('F3: a filter narrows the view only, and the Send press carries every row',
   await expect(sendPress(other)).toHaveText(label)
   await sendPress(other).click()
   await expect.poll(() => sendPosts(wire).length).toBe(1)
-  expect(sendPosts(wire)[0]?.body).toEqual(expected)
+  /* `press_id` is each press's own name, so it is the one field that differs between the two. */
+  const carried = (body: unknown) => ({ ...(body as object), press_id: undefined })
+  expect(carried(sendPosts(wire)[0]?.body)).toEqual(carried(expected))
 })
 
 /* D313: A FILTER ON AND OFF MOVES NOTHING ABOVE THE LIST. The press names every SKU, so no note

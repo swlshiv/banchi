@@ -4372,7 +4372,7 @@ export function Pricing() {
           </div>
         ) : (
           <SendCard
-            runs={loaded}
+            runs={filtering ? [...loaded, ...loaded] : loaded}
             copies={progress.outCopies}
             skus={progress.outRows}
             priceChanges={priceChanges}
