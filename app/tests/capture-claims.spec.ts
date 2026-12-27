@@ -787,6 +787,13 @@ test('a set vocabulary that could not be fetched leaves the hint field working',
   await expect(page.locator('#capture-set-names option')).toHaveCount(0)
   await hint.fill('sv09')
   await expect(hint).toHaveValue('sv09')
+
+  // The note says it as every screen does: the sign-in, and the press that mends it.
+  const note = hintNote(page)
+  await expect(note, 'scope: the note is the one for a missing sign-in').toContainText('stored exactly as typed')
+  await expect.soft(note, 'no other screen says `session` here').not.toContainText(/session/i)
+  await expect.soft(note).toContainText(/sign-in/i)
+  await expect.soft(note, 'the note names no press').toContainText(/Press .+ on Orders/)
 })
 
 test('an expired session says so where the suggestions would have been', async ({ page }) => {
