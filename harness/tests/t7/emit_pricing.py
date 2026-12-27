@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import io
 import json
 import http.server
 import itertools
@@ -1850,6 +1851,15 @@ def check_phantom_worklist(checks: Checks) -> None:
             [f"{ARTICUNO_SKU} live 3 real 1 excess 2"],
             "the worklist counts no stood-down copy as real: two too many are live",
         )
+
+        from cli import __main__ as entry
+
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.suppress(SystemExit):
+            entry.build_parser().parse_args(["reconcile", "--help"])
+        helped = " ".join(said.getvalue().split()).partition("--phantoms PHANTOMS ")[2].partition("--out ")[0]
+        checks.ok("card closed on Review is not counted" in helped,
+                  "the help of `reconcile --phantoms` says a card closed on Review is not counted", helped)
 
 
 def check_live_reconcile(checks: Checks) -> None:
