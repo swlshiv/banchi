@@ -1453,7 +1453,8 @@ const retryToasts = new Map<string, readonly number[]>()
 /** The cards whose Undo was finally refused: their pulls are dropped, and their sales still stand. */
 const refusedUndos = new Set<string>()
 
-/** What a sale's messages are filed under, so the answer to its Undo takes its "Marked sold" message's place. */
+/** What the messages about one copy's sale and its reversal are filed under, so the newer words take the older ones'
+ *  place (`toastOnce`). */
 const saleAbout = (cid: string): string => `sale/${cid}`
 
 /** A pull is no longer standing, undone by any route or finally refused: the pull before it takes the rank back, and
@@ -1466,8 +1467,8 @@ function forgetPull(cid: string): void {
   setHub((current) => ({ pulls: current.pulls.filter((one) => one.target.cid !== cid) }))
 }
 
-/** A sale was undone, by any route: the words that say so take its "Marked sold" message's place, and the pull is no
- *  longer standing. A refused Undo never comes here, since that sale stands. */
+/** A sale was undone, by any route: the words that say so take the place of the older ones about that copy, and the
+ *  pull is no longer standing. A refused Undo never comes here, since that sale stands. */
 function sayUndone(cid: string, title: string, body: string): void {
   toastOnce({ kind: 'ok', icon: 'undo', title, body, about: saleAbout(cid) })
   refusedUndos.delete(cid)
@@ -1482,7 +1483,7 @@ function soldTarget(target: PullTarget): PullTarget {
 
 /** A reversal failed: its toast says so. A final refusal drops the pull, because a second press gets the same answer. */
 function sayUndoFailed(err: unknown, trouble: Failure, target: PullTarget, place: string, name: string): void {
-  const said = toast(undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }))
+  const said = toast({ ...undoFailureToast(err, trouble, { label: 'Undo', onPress: () => undoFromReceipt(target, place, name) }), about: saleAbout(target.cid) })
   /* A final refusal's toast offers no press, so it is not one of `retryToasts`. */
   if (isFinalUndoRefusal(trouble)) {
     refusedUndos.add(target.cid)
@@ -2536,7 +2537,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
         const place = placeSaid(done.places[0]?.label != null ? done.places[0] : pick.place, `${target.box}/${target.index}`)
         const name = pick.card_name ?? line.line.name ?? line.sku
         const sale = { ...target, state_at: done.sales?.[0]?.card?.state_at }
-        const receipt = toast({
+        const receipt = toastOnce({
           kind: 'receipt',
           icon: 'hand',
           about: saleAbout(target.cid),
@@ -2586,7 +2587,7 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
          it does not. */
       const buyer = order.buyer?.trim()
       const sale = { ...target, state_at: done.sales?.[0]?.card?.state_at }
-      const receipt = toast({
+      const receipt = toastOnce({
         kind: 'receipt',
         icon: 'hand',
         about: saleAbout(target.cid),
@@ -2783,6 +2784,8 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
      and the second press is "This card is still here" (UN-7), the order `BoxBrowse.tsx`'s `CardOps` keeps too. */
   const onPutBack: PutBackHandler = async (card, stillHere) => {
     const name = card.name ?? card.sku ?? 'this card'
+    /* A press that failed is filed with the copy's other words too, so the next press's words take its place. */
+    const about = card.cid == null ? undefined : saleAbout(card.cid)
     setBusy(`putback/${card.cid}`)
     setFailure(null)
     try {
@@ -2804,10 +2807,10 @@ export function OrdersHub({ stage }: { readonly stage: Stage }) {
       } else if (code === SALE_CHANGED) {
         const place = sayPlace(card.place?.label ?? `box ${card.box}, index ${card.index}`)
         /* The list draws the new read by itself, so there is nothing left for a press to show. */
-        toast({ kind: 'refusal', ...saleChangedSaid(name, place) })
+        toast({ kind: 'refusal', ...saleChangedSaid(name, place), about })
       } else {
         const label = stillHere ? STILL_HERE_LABEL : PUT_BACK_LABEL
-        toast({ ...noAnswerToast(err, () => unconfirmedStillThere(label, name)), icon: 'alert' })
+        toast({ ...noAnswerToast(err, () => unconfirmedStillThere(label, name)), icon: 'alert', about })
       }
     } finally {
       /* A card back in its box renumbers the places ahead of it, and no walk hears this press. A lost press may have
@@ -4969,7 +4972,7 @@ function PullStage({
         sales={walk.receipts.size}
         pressedCards={[...walk.receipts.values()].map((receipt) => receipt.target.cid)}
         standing={new Set([...hub.pulls.map((one) => one.target.cid), ...refusedUndos])}
-        settled={!walk.pending && walk.closedOrders === 0}
+        settled={!walk.pending && !walk.rereadDue && walk.closedOrders === 0}
         done={walkDone}
         scope={[String(shownKey), ...shownTicked, '', ...foldedSections, String(hideSold)].join(' ')}
       />

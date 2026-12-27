@@ -26,6 +26,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, CardThumb, Icon, IconButton, Kbd, Loading, Notice, Pill, QueuedNote, useScreenKeys } from './kit'
 import { dismissToast, toast, toastOnce } from './kit/toast'
+import { withinRoundLimit } from './afterWrite'
 import { placePartsOf, placeSaid, placeWithoutCardOf, sayPlace, sectionCountOf, sectionCountWords, sectionTitleText, type SectionTitleParts } from './position'
 import { orderBuyerLabel, withOwed } from './orderView'
 import { ownsAWalkableBody, shippedShareOf, type CopyCounts } from './orderBuyers'
@@ -1439,6 +1440,9 @@ export function useOrderWalk({
   const [read, setRead] = useState<ReadPlan | null>(null)
   /* THE RETURN READS TAKEN, also one that changed nothing on screen (`useWalkShorts`). */
   const [returns, setReturns] = useState(0)
+  /* THE NEWEST `rereadWalk` CALL WHOSE READ HAS NOT ENDED, by its number, or 0 (`rereadDue`). */
+  const rereadCalls = useRef(0)
+  const [dueReread, setDueReread] = useState(0)
   /* A WALK MOUNTED AFTER A PRESS (the router remounts the screen on every route change) STARTS FROM WHAT THE
      PAGE'S LINE STILL HOLDS: its rows draw those sales as sold and their Undo works. */
   const [receipts, setReceipts] = useState<ReadonlyMap<string, Receipt>>(lineReceipts)
@@ -1645,23 +1649,32 @@ export function useOrderWalk({
       timer = setTimeout(() => {
         const onReturn = returned
         returned = false
-        readWalk(keysSig, onReturn).catch(() => {
+        const covers = rereadCalls.current
+        const read = readWalk(keysSig, onReturn).catch(() => {
           /* A failed return read leaves the plan held: the walk is stale, not dark. */
         })
+        /* An answer, a refusal or no answer ends it. A call made since this read went out has its own read to come. */
+        void withinRoundLimit(read).then(() => setDueReread((due) => (due > covers ? due : 0)))
       }, 300)
     }
     const comeBack = () => {
       if (document.visibilityState !== 'hidden') returned = true
       reread()
     }
+    const called = () => {
+      setDueReread(++rereadCalls.current)
+      reread()
+    }
     window.addEventListener('focus', comeBack)
     document.addEventListener('visibilitychange', comeBack)
-    walkRereaders.add(reread)
+    walkRereaders.add(called)
     return () => {
       clearTimeout(timer)
+      /* The read still to come is dropped with its timer: a new key set is `pending` until its own read lands. */
+      setDueReread(0)
       window.removeEventListener('focus', comeBack)
       document.removeEventListener('visibilitychange', comeBack)
-      walkRereaders.delete(reread)
+      walkRereaders.delete(called)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `walkedKeys` is `keysSig`'s set.
   }, [keysSig])
@@ -2105,6 +2118,8 @@ export function useOrderWalk({
     /** How many of the walk's orders stand closed, by the plan held. */
     closedOrders: read?.closed.size ?? 0,
     pending: keysSig !== settledSig,
+    /** A read that `rereadWalk` asked for has not ended, so the rows on screen may be from before it. */
+    rereadDue: dueReread !== 0,
     /** The old frame stands, dimmed, while the new plan is out: no key may act on it (D313). A failed read's frame too. */
     held: keysSig !== settledSig && (plan !== null || failure !== null),
     /** The read of the key set walked now failed, and there is no plan for it. */

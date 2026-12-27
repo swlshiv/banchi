@@ -213,7 +213,8 @@ type HoldProps = {
   readonly pressedCards: readonly string[]
   /** The cards sold on this screen whose sales still stand, by card id. */
   readonly standing: ReadonlySet<string>
-  /** The plan on screen is the one for the walked orders, and no order of the walk stands closed. */
+  /** The plan on screen is the one for the walked orders, no read of it that a write asked for is still to end, and no
+   *  order of the walk stands closed. */
   readonly settled: boolean
   /** Every walked order is finished, so the walk column says so in place of the cards. */
   readonly done: boolean
@@ -336,7 +337,8 @@ export class HoldWalkHeight extends Component<HoldProps> {
     /* Every sale undone lets the hold go, once the orders the sales closed are back: the press's, and that of a card a
        sale made missing, which another screen's sale may keep listed. A finished walk forgets its sales too and is no
        Undo, so it keeps the height (`done`). Until the re-reads after the Undo end (`rereading`), the walk on screen
-       may lack an order the Undo reopens: a finished walk keeps no list of the orders its sales closed. */
+       may lack an order the Undo reopens: a finished walk keeps no list of the orders its sales closed. The walk's own
+       plan read may bring a row after that round, so the walk is not `settled` until it ends. */
     if (stands || this.props.done) this.undone = false
     else if (this.stood) this.undone = true
     this.stood = stands

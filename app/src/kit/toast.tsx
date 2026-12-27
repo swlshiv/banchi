@@ -173,12 +173,17 @@ export function toast(input: ToastInput): number {
   return id
 }
 
-/** One toast for one trouble: the newest standing toast about the same thing is taken over where it stands, coming in
- *  anew with its time started over, so a repeated press is answered and no second copy piles up. The newest, because
- *  `toast` may have posted it after an older one about the same thing: a copy sold again after its undo. A toast of
- *  another kind takes that kind's time, and holds the height of the box it took, so no toast above it falls. */
+/** One toast for one thing: the newest standing toast about it is taken over where it stands, coming in anew with its
+ *  time started over, so a repeated press is answered and no second copy piles up. Every older one about it goes, since
+ *  these are the newer words. A toast of another kind takes that kind's time, and holds the height of the box it took,
+ *  so no toast above it falls. A new "Undo" must stand last (`pressUndoToast`): where another toast stands after the one
+ *  it would take, that one goes too and the new toast is posted at the end. */
 export function toastOnce(input: ToastInput & { readonly about: string }): number {
-  const old = [...toasts].reverse().find((t) => !t.leaving && t.about === input.about)
+  const said = toasts.filter((t) => !t.leaving && t.about === input.about)
+  const newest = said.at(-1)
+  const buried = input.action?.label === 'Undo' && newest !== undefined && toasts.slice(toasts.indexOf(newest) + 1).some((t) => !t.leaving)
+  const old = buried ? undefined : newest
+  for (const t of said) if (t !== old) dismissToast(t.id)
   if (old === undefined) return toast(input)
   const id = nextId++
   const anew = input.kind !== old.kind

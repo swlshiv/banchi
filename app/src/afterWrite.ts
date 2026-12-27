@@ -37,6 +37,19 @@ export const sendKind = (failed: boolean): WriteKind => (failed ? 'other' : 'sen
 /** How long one round of re-reads may run before the next write's round may start. */
 const ROUND_LIMIT_MS = 30_000
 
+/** `read` settles, or one round's limit passes, so a request the server holds open cannot keep its waiter for ever. */
+export async function withinRoundLimit(read: Promise<unknown>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ROUND_LIMIT_MS)
+  })
+  try {
+    await Promise.race([read, limit])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 const registered = new Set<Reread>()
 let inFlight = false
 /** The round waiting behind the one in flight, or null. Writes folded into it of one kind keep it; two kinds make it `other`. */
@@ -66,16 +79,8 @@ export function rereadNow(kind: WriteKind = 'other'): void {
     try {
       for (let round: WriteKind | null = kind; round !== null; ) {
         const now: WriteKind = round
-        /* A ROUND THAT NEVER SETTLES (a request the server holds open) ends at the limit, so it cannot shut every later round out. */
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const limit = new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, ROUND_LIMIT_MS)
-        })
-        try {
-          await Promise.race([Promise.allSettled([...registered].map((reread) => reread(now))), limit])
-        } finally {
-          clearTimeout(timer)
-        }
+        /* A ROUND THAT NEVER SETTLES ends at the limit, so it cannot shut every later round out. */
+        await withinRoundLimit(Promise.allSettled([...registered].map((reread) => reread(now))))
         round = pending
         pending = null
       }
