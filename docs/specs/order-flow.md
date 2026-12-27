@@ -231,7 +231,8 @@ inside `Store.write()`). `_match_rank` ranks each candidate as an exact number, 
 or a substring. Each surviving SKU is then rendered whole by `positions_for_sku`, in box-walk
 order. **Building the copy list from the matched cards would be a wrong answer.** A query that
 matches on `set_hint` matches only the copies from that stack. A group with three of five
-copies is worse than no search.
+copies is worse than no search. The one row in a SKU group that comes from the matched cards
+is a move's record (6.3).
 
 A group's rank is the best rank of any copy. Copies of one SKU can differ in `set_hint` and in
 `name`, because a re-identify writes what the model read that time.
@@ -251,6 +252,11 @@ They have no SKU and no listing, so the group is a bag of cards and not a produc
 fields answer null unless every card agrees (`_agreed`). It sorts last, because an
 unidentified card is not the one being looked for when a real match is on the screen. It is
 **never dropped**. A card the pipeline could not name is the card an operator searches for.
+
+A move's record of the old place has no SKU and is not an unidentified card. When the card it
+leads to is in a matched group, the record goes last in that group's `copies`. It has no
+photograph. It adds nothing to the group's fields, counts or rank. The old place's pane finds its
+group by the record's key. When no matched group holds that card, the record stays under `null`.
 
 A copy whose position will not render still appears, with a null `place`. `has_photo` comes
 from `photo_for`, the lookup that the photo route serves from. It is not `bool(card.photo)`.

@@ -13,7 +13,8 @@ printing in front of you.
 
 `do_search` returns one group per SKU, each whole. A group carries `sku`, `names`,
 `number_display`, `set_hint`, `condition`, `on_hand`, `listable`, `listed` and every copy with
-its photograph. `BoxBrowse` reads `results.groups` at group level. The copies panel must not ask
+its photograph. A move's record of an old place can be in `copies` too. It is no copy and has no
+photograph (`docs/specs/order-flow.md` 6.3). `BoxBrowse` reads `results.groups` at group level. The copies panel must not ask
 by SKU first, or the sibling printings are never fetched.
 
 A search that returns more than one group draws a chooser (`VariantChooser` in
