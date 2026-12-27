@@ -329,8 +329,8 @@ _SUBAGENT_OVERRIDE_KEYS = (_SUBAGENT_MODEL_KEY, _SUBAGENT_FORCE_KEY)
 # proof of currency, the way D178 requires a `+` marker to be a claim WITH AN EXPIRY rather
 # than a bare assertion. So the override is legitimate exactly when it names the moment it
 # stops being current, and this is the sibling key that states it — a top-level key of the same file
-# (the parent's `roles-override-carries-expiry` key), beside the `env` block that holds the two keys it governs.
-_SUBAGENT_UNTIL_KEY = "_subagentCapUntil"
+# (the one key claude-settings' `hooks/cap_deadline.py` reads), beside the `env` block that holds the two keys it governs.
+_SUBAGENT_UNTIL_KEY = "_agentCapUntil"
 
 # Opus-shaped work is the parent rule's own phrase for what earns this override:
 # "long-horizon, whole-codebase, or many-hour autonomous work" — hours, named as hours, never
@@ -349,7 +349,7 @@ _SUBAGENT_SETTINGS_NAMES = ("settings.json", "settings.local.json")
 
 
 def _parse_subagent_until(value: object) -> Optional[datetime]:
-    """`_subagentCapUntil`'s value as an aware UTC datetime, or None.
+    """`_agentCapUntil`'s value as an aware UTC datetime, or None.
 
     `None` covers both "absent" and "present but unreadable" on purpose — the caller reports
     them differently, but this function's only job is "can this be trusted as a clock
@@ -526,7 +526,7 @@ def check_subagent_override(report: Report) -> None:
 
     TAKEN: a required, self-stated expiry, on D178's own idiom — "a marker that could be left
     on would turn every proposal into a permanent exemption," read here for a settings key
-    instead of a `+` in a document. `_subagentCapUntil`, a top-level key beside the `env` block (the parent's key), alongside the override
+    instead of a `+` in a document. `_agentCapUntil`, a top-level key beside the `env` block (the parent's key), alongside the override
     states when it stops being current; this row reads it, compares it to now, and stays quiet
     exactly while the stated window holds. A file with the override and no expiry, an expiry
     already past, an expiry that fails to parse, or an expiry so far out it reads as standing

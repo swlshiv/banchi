@@ -86,8 +86,8 @@ whole repo:
   primitives outside it. **NOT MECHANIZED:** a machine cannot tell that two differently named functions do the same job.
 - **A route is not a feature. Nothing is built until a screen reaches it.** Done is the route, a client function in
   `app/src/server.ts` and a control a human would look for. Where it writes, done also needs a receipt and a way back.
-  **NOT MECHANIZED:** a machine cannot know which screen a human would look for a capability on.
-  The off-nav routes and sheet-only capabilities break a route reconciliation.
+  `app/tests/unit/route-reach.unit.ts` holds the first link: every route has a client call, or a reason in its list.
+  **NOT MECHANIZED (the screen half):** a machine cannot know which screen a human would look for a capability on.
 - **Never guess an identification, a variant or a price.** Ambiguity goes to the review queue with its photo.
   Never silently drop a card. **NOT MECHANIZED (the guess half):** a machine cannot tell a confident correct
   reading from a guess. The drop half is `harness/tests/t3_join_coverage.py`.

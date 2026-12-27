@@ -6,7 +6,7 @@
 
 D121 built the line to say what the spine could not. Three of its five branches (`unfindable`, `pull`, `review`) pushed the SAME figures into a second line. That line was captioned "Behind that:", 24px under the spine. It repeated "27 copies to pull", "9 to review" and "2 runs to price". By D121's own definition it was furniture: duplicated, already known, and answering nothing.
 
-`standing.ts`'s `behind` field is now `readonly string[]`, plain sentences with no figure in them. The three branches that repeated a count return `behind: []`. The three that did not (`fresh`, `working`, `clear`) are unchanged. Their one line each carries no number the spine draws: "Boxes are made as you fill them.", "Nothing is waiting on you.", and "Every card photographed has been identified, priced and sent." So those stay. `Home.tsx`'s `StandingLine` no longer computes a "Behind that:" label. With no figure left to introduce, the label had nothing to point at.
+`standing.ts`'s `behind` field is now `readonly string[]`, plain sentences with no figure in them. The three branches that repeated a count return `behind: []`. The three that did not (`fresh`, `working`, `clear`) are unchanged. Their one line each carries no number the spine draws: "Boxes are made as you fill them.", "Nothing is waiting on you.", and "Every card photographed has been identified, priced and sent." So those stay. The one exception is `clear` with parked cards. That sentence is false then, so the line says how many cards are parked in Review instead. `Home.tsx`'s `StandingLine` no longer computes a "Behind that:" label. With no figure left to introduce, the label had nothing to point at.
 
 ### The verdict says "missing" once, not "cannot" twice (UX-051, TXT-26)
 

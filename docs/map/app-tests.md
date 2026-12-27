@@ -232,6 +232,8 @@ The Playwright specs and unit tests of the app, and the helpers they share.
   - Decisions: `D155`
 - `app/tests/unit/pricing-send-refusals.unit.ts` — Every refusal the Send press raises before TCGplayer is asked has its own sentence in SendCard, so none falls to the line that blames TCGplayer.
   - Decisions: `D196`
+- `app/tests/unit/route-reach.unit.ts` — Every route the capture server answers has a client call in `server.ts`, or a row with a reason in its list.
+  - Decisions: `D273`
 - `app/tests/unit/slab-graders.unit.ts` — The grader list the Slabs screen offers (`src/slabGraders.ts`) equals `store/slabs.py` `GRADERS`, in order, read by running Python.
   - Decisions: `D320`
 - `app/tests/unit/tab-title.unit.ts` — The tab title function over every ROUTES entry, read through `scripts/kit-adoption.mjs --routes`: the unit tier's pilot, no browser.
