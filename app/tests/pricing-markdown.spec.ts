@@ -1704,6 +1704,7 @@ test('a Send answered after another read is opened keeps the table and typed mar
   const reread = page.waitForResponse(/\/table$/)
   held.end()
   await expect(toastSaying(page, '1 price is live'), 'the send is answered').toBeVisible()
+  await expect.soft(toastSaying(page, '1 price is live'), 'over another read, the send is named by its time').toContainText(/\d{1,2}:\d{2}/)
   await (await reread).finished()
   /* TWO FRAMES: the table read again is drawn by now. */
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
@@ -3892,3 +3893,91 @@ for (const width of [1440, 820]) {
     await expect.poll(() => wire.filter((one) => one.path.endsWith('/apply')).length, { message: 'Send takes its press' }).toBe(2)
   })
 }
+
+/* A REFUSAL OF THE PRESS SAYS WHAT IS TRUE, AND ONLY WHILE IT IS TRUE. */
+test('a mark-down that Banchi failed before TCGplayer was asked says nothing was sent, and Send stays on', async ({ page }) => {
+  await open(page, { send: () => ({ status: 503, code: 'store_busy', data: { not_sent: true } }), sends: () => SENDS_CLEAN })
+  await pressOnePrice(page)
+  await expect(pressLine(page)).toHaveText('')
+  await expect(sendCard(page), 'the card says nothing was sent').toContainText(/nothing was sent/i)
+  await expect(sendCard(page), 'and does not say TCGplayer may have them').not.toContainText(/TCGplayer may|did not confirm/i)
+  await expect(sendCard(page).locator('.send-press'), 'Send stays on').toBeEnabled()
+})
+
+test('a mark-down that only Banchi failed to record does not blame TCGplayer', async ({ page }) => {
+  let pressed = false
+  await open(page, {
+    send: () => {
+      pressed = true
+      return { status: 409, code: 'send_unknown', data: { silent: 'banchi' } }
+    },
+    sends: () => (pressed ? sendsSaying('unknown') : SENDS_CLEAN),
+  })
+  await pressOnePrice(page)
+  await expect(sendCard(page), 'control: it warns against a second send').toContainText(/do not send/i)
+  await expect(sendCard(page), 'TCGplayer was not the one silent').not.toContainText('TCGplayer did not confirm')
+})
+
+for (const code of ['send_in_progress', 'price_change_held']) {
+  test(`a ${code} line on a read goes once that read is opened again`, async ({ page }) => {
+    const wire = await open(page, { send: () => ({ status: 409, code }), sends: () => SENDS_CLEAN })
+    await pressOnePrice(page)
+    await expect.poll(() => count(wire, '/send')).toBe(1)
+    const line = sendCard(page).locator('.pricing-send-trouble')
+    await expect(line, 'control: the refusal is drawn').toBeVisible()
+    await goToLoadedRead(page, OTHER)
+    await goToLoadedRead(page, STAMP)
+    await expect(line, 'the line is not kept after the read is opened again').toHaveCount(0)
+  })
+}
+
+test('a send refused because the read was already sent turns Send off without a reload', async ({ page }) => {
+  let pressed = false
+  const wire = await open(page, {
+    send: () => {
+      pressed = true
+      return { status: 409, code: 'already_published' }
+    },
+    pushed: () => (pressed ? { upload_id: 'u-1', rows: 1, accepted: 1, published_at: '2026-09-24T12:00:05+00:00' } : null),
+    publishedAt: () => (pressed ? '2026-09-24T12:00:05+00:00' : undefined),
+    sends: () => SENDS_CLEAN,
+  })
+  await pressOnePrice(page)
+  await expect.poll(() => count(wire, '/send')).toBe(1)
+  await expect(sendCard(page), 'control: it says the read was already sent').toContainText(/already sent/i)
+  await expect(sendCard(page).locator('.send-press'), 'Send is off').toBeDisabled()
+})
+
+test('a hold that ends while he is on the one list says nothing about Send', async ({ page }) => {
+  let answer: () => void = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  let word = 'unknown'
+  let pressed = false
+  const wire = await open(page, {
+    send: () => {
+      pressed = true
+      return { status: 409, code: 'send_unknown' }
+    },
+    sends: () => (pressed ? sendsSaying(word) : SENDS_CLEAN),
+    liveCheck: async () => {
+      await held
+      return { status: 200 }
+    },
+  })
+  await pressOnePrice(page)
+  await checkButton(page).click()
+  await expect.poll(() => count(wire, '/live-check')).toBe(1)
+  const landed = page.waitForResponse(/\/pipeline\/sends$/)
+  await page.evaluate(() => (window.location.hash = '#/pricing'))
+  await (await landed).finished()
+  word = 'not_live'
+  const after = page.waitForResponse(/\/pipeline\/sends$/)
+  answer()
+  await (await after).finished()
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  /* BACK ON THE READ, where Send is on again: a toast raised on the one list would still be standing. */
+  await goToLoadedRead(page, STAMP)
+  await typePrice(page, '19.99')
+  await expect(sendCard(page).locator('.send-press'), 'control: the hold has ended').toBeEnabled()
+  await expect(toastSaying(page, /Send is on again|did not go live/), 'the one list never had Send off').toHaveCount(0)
+})
