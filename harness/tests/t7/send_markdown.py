@@ -3147,10 +3147,7 @@ def check_send_take_outstanding(checks: Checks) -> None:
             "press writes no second take-off file for that SKU",
         )
         checks.ok(says_outstanding(text), f"and says so, naming the card. Got: {text[-300:]!r}")
-        checks.ok(
-            answer.get("refused") in (None, "nothing_to_send"),
-            f"and no other refusal stands in for the take-off rule. Got: {text[-300:]!r}",
-        )
+        checks.equal(answer.get("refused"), "copies_in_file", "and the refusal is the take-off's own")
 
     # ------------------------------------------------ C: a sale between two presses
     with send_portal() as portal, synced_home():
@@ -3167,10 +3164,7 @@ def check_send_take_outstanding(checks: Checks) -> None:
             "while the first is outstanding",
         )
         checks.ok(says_outstanding(text), f"and the press says why. Got: {text[-300:]!r}")
-        checks.ok(
-            answer.get("refused") in (None, "nothing_to_send"),
-            f"and no other refusal stands in for the sale between. Got: {text[-300:]!r}",
-        )
+        checks.equal(answer.get("refused"), "already_sent", "and the refusal is the sent take-off's own")
 
     # ------------------------------------------------ a failed store write leaves the take outstanding
     with send_portal() as portal, synced_home():
