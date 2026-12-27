@@ -213,6 +213,7 @@ main{position:relative;margin-left:64px;height:100vh;min-height:780px;padding:8p
 .gh h2{font:800 22px/1.2 var(--display);letter-spacing:-.022em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gh .sub{display:flex;gap:10px;font-size:13px;color:var(--ink-3);white-space:nowrap;margin-top:1px;align-items:baseline}
 .gh .sub b{font:600 14px var(--mono);letter-spacing:-.04em}
+.gh.tight .pager{align-self:flex-start}
 .pager{display:flex;align-items:center;gap:2px;flex:none;font:600 13px var(--mono);color:var(--ink-2);letter-spacing:-.04em;white-space:nowrap}
 .pager button{width:28px;height:32px;border-radius:7px;color:var(--accent);font:700 17px var(--ui);text-align:center}
 .pager button:hover{background:var(--hover)}
@@ -484,7 +485,7 @@ const REFUSED = {
 /* photos that the camera cut at an edge; no whole photo of these prints exists in the data */
 const CUT = new Set(['1/707','3/637','3/10']);
 const SHORT = {far:'Far Off', up:'Market Up', down:'Market Down', slow:'Unsold', thin:'One Sale', none:'No Market'};
-let pressed, posted, showSold, lookFrom, deal;
+let pressed, posted, showSold, lookFrom, lookPool, deal;
 let ROWS, byIdMap, G, cur, page, seen, view, filter, hist, find, sortBy, undoStack, receipt, editing, asking, shown, nag, rowAsk, lookIds;
 
 function fresh(){
@@ -576,7 +577,7 @@ function change(r){
   if(isSet(r) && e!=null && p!==e) return `Earlier ${$m(e)}, ${pctWord(e,p)}`;
   if(r.why==='thin' && p===r.price) return `Stays. Rule says ${$m(rule(r))}`;
   if(r.why==='none' && p===r.price) return 'Stays. No market';
-  if(e==null) return 'Not listed yet';
+  if(e==null) return wentNow(r) ? 'New' : 'Not listed yet';
   if(p===e) return `Stays at ${$m(e)}`;
   return `${$m(e)} to ${$m(p)}, ${pctWord(e,p)}`;
 }
@@ -587,7 +588,7 @@ function priceEl(r){
   return `<span class="price${isSet(r)?' set':''}" title="${isSet(r)?'Will post':'Not settled yet'}">${$m(p)}</span>`;
 }
 function tag(r){
-  if(isOff(r)) return '';
+  if(isOff(r) || wentNow(r)) return '';
   if(isTyped(r)) return '<span class="tag strong">Yours</span>';
   if(r.why==='up') return moving(r) ? '<span class="tag strong">Climbing</span>' : '<span class="tag">Finished</span>';
   return '';
@@ -600,6 +601,7 @@ function copyMarks(r){
   const held=backOf(r);
   const add = isOff(r) ? '' : `<span class="cp${r.addSel?'':' zero'}" title="${r.addSel?copies(r.addSel)+' go up':'No copy goes up'}">Adds ${r.addSel}</span>`;
   const hb = held && !isOff(r) ? `<span class="hb" title="${copies(held)} held back">${held} Back</span>` : '';
+  if(wentNow(r)) return hb;
   return add + hb + (CUT.has(r.photo)?'<span class="tag" title="Photo cut by the camera">Cut Photo</span>':'');
 }
 /* a far figure that still stands shows the price that 15% over would put in its place */
@@ -610,8 +612,14 @@ const tile = r => `<div class="tile" data-act="hold" data-id="${r.id}" role="but
   <div class="chg">${change(r)}</div>
   <div class="nm" title="${esc(r.name)}">${esc(r.name)}</div></div>`;
 /* ---------- pages: the card in hand and seven dealt beside it, then eight ---------- */
-function slices(N){ const out=[[0,Math.min(N,8)]]; for(let i=8;i<N;i+=9) out.push([i,Math.min(N,i+9)]); return out; }
-const pageOf = i => i<8 ? 0 : 1+Math.floor((i-8)/9);
+/* eight cards, then nine a page; a last page under five would leave the group's side bare, so it shares with the page before */
+function slices(N){
+  const out=[[0,Math.min(N,8)]]; for(let i=8;i<N;i+=9) out.push([i,Math.min(N,i+9)]);
+  const z=out.length-1;
+  if(z>1 && out[z][1]-out[z][0]<5){ const mid=Math.ceil((out[z-1][0]+N)/2); out[z-1][1]=mid; out[z][0]=mid; }
+  return out;
+}
+const pageOf = (i,N) => slices(N).findIndex(s=>i<s[1]);
 /* the places on the desk: the card in hand is not drawn twice, and the card put down
    takes the place of the card picked up, so one press moves two cards and no other */
 function dealt(key, ids){
@@ -626,7 +634,7 @@ function dealt(key, ids){
 }
 function unseenPage(k){
   const rs=order(k), i=rs.findIndex(r=>!r.s && !seen.has(r.id));
-  return i<0 ? -1 : pageOf(i);
+  return i<0 ? -1 : pageOf(i,rs.length);
 }
 /* a far card that the header's second press would move: not off, not typed in this sitting, not at the rule */
 const takesRule = r => !r.s && !isOff(r) && !(r.d && r.d.ch==='typed') && priceOf(r)!==rule(r);
@@ -671,7 +679,7 @@ function groupHead(k){
   const b0=BY[k], next=unseenPageAfter(k), [lead,alt]=pressWords(k);
   const pager = pages.length>1 ? `<span class="pager"><button data-act="page" data-v="-1" ${page?'':'disabled'} aria-label="Earlier cards">${PREV}</button>${a+1}–${b} of ${N}<button data-act="page" data-v="1" ${page<pages.length-1?'':'disabled'} aria-label="Later cards">${NEXT}</button></span>` : '';
   const press = next>=0
-    ? `<button class="act go" data-act="group" title="${esc(lead)} comes after the last card">Next ${pages[next][1]-pages[next][0]} Cards <kbd>⇧⏎</kbd></button>`
+    ? `<button class="act go" data-act="group" title="${esc(lead)} comes after the last card">Next ${Cards(pages[next][1]-pages[next][0])} <kbd>⇧⏎</kbd></button>`
     : `${alt?`<button class="act bare" data-act="alt">${alt}</button>`:''}<button class="act go" data-act="group">${lead} <kbd>⇧⏎</kbd></button>`;
   return `<div class="gh"><div class="t"><h2>${b0.title}</h2><div class="sub">${groupSub(k)}</div></div>${pager}${press}</div>`;
 }
@@ -679,16 +687,17 @@ function groupHead(k){
 function unseenPageAfter(k){
   const rs=order(k), [a,b]=slices(rs.length)[page];
   const i=rs.findIndex((r,j)=>!r.s && !seen.has(r.id) && (j<a || j>=b));
-  return i<0 ? -1 : pageOf(i);
+  return i<0 ? -1 : pageOf(i,rs.length);
 }
 
 const row = (list, cols, cls) => list.length ? `<div class="row ${cls}" style="--n:${cols}">${list.map(tile).join('')}</div>` : '';
+const short = d => d.length===4 || d.length===5;
+const shortRows = d => row(d.slice(0,2),2,'large short')+row(d.slice(2),d.length-2,'small short');
 function groupBody(k){
   const rs=order(k), [a,b]=slices(rs.length)[page], list=rs.slice(a,b);
   list.forEach(r=>seen.add(r.id));
   const d=dealt(k+':'+page, list.map(r=>r.id)).map(byId);
-  const short = d.length===4 || d.length===5;
-  const rows = short ? row(d.slice(0,2),2,'large short')+row(d.slice(2),d.length-2,'small short')
+  const rows = short(d) ? shortRows(d)
     : page===0 ? row(d.slice(0,3),d.length<3?Math.max(1,d.length):3,d.length<3?'large':'large flush')+row(d.slice(3),4,'small flush') : row(d.slice(0,4),4,'small flush')+row(d.slice(4),4,'small flush');
   const nextK = openBlocks().map(x=>x.k).filter(x=>x!==k)[0];
   let peek='';
@@ -754,6 +763,7 @@ function choices(r){
 function lookChoices(r){
   const p=priceOf(r), e=earlier(r);
   const home = lookFrom==='ready' ? 'Back to the Post' : 'Back';
+  if(bare(r)) return [pick('type','Type a Price',null,'0–9',true,'No market figure exists'), pick('desk',home,null,'⏎',false,'It stays off')];
   const list=[pick('desk', isOff(r)?home:'Keep, '+home, null, '⏎', true)];
   if(isOff(r)){ list.push(pick('back1','Put Back',null,'O',false,r.off?`${r.off} ${r.off===1?'stays':'stay'} back`:'')); return list; }
   if(e!=null && e!==p) list.push(pick('earlier', r.mine===e?'Back to Yours':'Back to Listed', e, 'K', false, met(r,e)));
@@ -763,19 +773,21 @@ function lookChoices(r){
   return list;
 }
 function settledVerdict(r){
+  if(bare(r)) return verdict(r);
   const ch = r.d ? r.d.ch : null;
-  const head = isOff(r) ? 'Kept Off' : ch==='rule' ? 'At 15% Over' : ch==='low' ? 'At the Lowest' : isTyped(r) ? 'At Your Price' : ch==='keep' ? 'Stays as Listed' : ch==='take' ? 'The New Price' : 'In the Post';
+  const head = isOff(r) ? 'Kept Off' : ch==='rule' ? 'At 15% Over' : ch==='low' ? 'At the Lowest' : isTyped(r) ? 'At Your Price' : ch==='keep' ? 'Stays as Listed' : ch==='take' ? 'The New Price' : wentNow(r) ? 'Went Up' : 'In the Post';
   return [head, r.market==null?'No market price':`Market ${$m(r.market)}, lowest ${$m(r.low)}`];
 }
 const e2 = r => !isOff(r) && earlier(r)!=null && priceOf(r)!=null && earlier(r)!==priceOf(r);
 function says(r){
   if(nag===r.id && priceOf(r)==null) return '<b>Type a price, or press O.</b>';
+  if(view==='look' && bare(r)) return 'Type a price, or it stays off';
   if(asking===r.id) return `<b>${(parseRaw(editing.raw)/r.market).toFixed(1)}× the ${$m(r.market)} market.</b><br>Keep it, or put it back?`;
   if(r.d && r.d.ch==='typed'){
     const e=earlier(r), p=r.d.price;
     return e!=null&&e!==p ? `Earlier ${$m(e)}, ${pctWord(e,p)}` : 'Your price';
   }
-  if(r.why==='far' && priceOf(r)===r.next0 && !isOff(r)) return 'Your typed price, not listed';
+  if(r.why==='far' && priceOf(r)===r.next0 && !isOff(r) && !wentNow(r)) return 'Your typed price, not listed';
   if(view==='look' && e2(r)) return `Earlier ${$m(earlier(r))}, ${pctWord(earlier(r),priceOf(r))}`;
   return change(r);
 }
@@ -794,7 +806,7 @@ function hand(){
         <div class="print">${esc(r.set)} <b>${r.number}</b>${r.foil?' Foil':''}${at>=0&&view!=='look'?`, ${at+1} of ${rs.length}`:''}</div>
         ${CUT.has(r.photo)?'<div class="cut">Photo cut by the camera</div>':''}
         <div class="verdict"><strong${v.length>16?' style="font-size:20px"':''}>${v}</strong><span>${fig}</span></div></div>
-        <label class="field${solid&&p!=null&&asking!==r.id?' set':''}${asking===r.id?' asking':''}"><i>$</i><input data-hand inputmode="decimal" autocomplete="off" value="${value}" placeholder="${off?'Kept Off':'Type a price'}" aria-label="Price of ${esc(r.name)}"></label>
+        <label class="field${solid&&p!=null&&asking!==r.id?' set':''}${asking===r.id?' asking':''}"><i>$</i><input data-hand inputmode="decimal" autocomplete="off" value="${value}" placeholder="${off && !(view==='look' && bare(r))?'Kept Off':'Type a price'}" aria-label="Price of ${esc(r.name)}"></label>
         <div class="says">${says(r)}</div>
         <div class="copies"><span class="lbl">To Add</span><span class="note">${held?`<b>${held} ${held===1?'Stays':'Stay'} Back</b>`:'- or ='}</span><button data-act="step" data-v="-1" ${r.addSel?'':'disabled'} aria-label="One less copy" title="Key -">−</button><b>${r.addSel}</b><button data-act="step" data-v="1" ${r.addSel+r.live<r.onHand?'':'disabled'} aria-label="One more copy" title="Key =">+</button></div>
         <div class="choices">${c.join('')}</div>
@@ -1105,18 +1117,30 @@ function postedView(){
   </div>`;
 }
 
-/* a settled card, seen from the Post: the biggest changes dealt beside it, and one way back */
+/* a settled card, with cards dealt beside it and one way back. The heading names the cards dealt, not the card pressed:
+   before a post the biggest changes, after it what went up, and for a card with no price the others with no market price */
+const POOLS = {
+  changes:{title:'Largest Changes', sub:()=>'Listed prices in the Post, biggest change first', ids:()=>listedChanges().map(x=>x.r.id)},
+  went:{title:'Went Up', sub:()=>'Just now, dearest first', ids:()=>receipt.went.map(x=>byId(x.id)).sort((a,b)=>(priceOf(b)||0)-(priceOf(a)||0)).map(r=>r.id)},
+  blind:{title:'No Market Price', sub:k=>`The other ${k}, and what you ask for them`, ids:()=>order('none').map(r=>r.id)},
+};
+/* a card with no market price and no figure yet: it waits for one from him */
+const bare = r => r.why==='none' && r.price==null && priceOf(r)==null;
+/* the copies of a card that the post just made live, seen from after that post */
+const wentNow = r => view==='look' && lookFrom!=='ready' && receipt ? receipt.went.find(x=>x.id===r.id) : null;
 function look(id){
-  const top=listedChanges().slice(0,8).map(x=>x.r.id);
   if(view!=='look') lookFrom=view;
-  lookIds = top.includes(id) ? top : [id, ...top.slice(0,7)];
+  lookPool = bare(byId(id)) ? 'blind' : lookFrom==='ready' ? 'changes' : 'went';
+  const all=POOLS[lookPool].ids(), top=all.slice(0,8);
+  lookIds = lookPool==='blind' ? all : top.includes(id) ? top : [id, ...all.filter(x=>x!==id).slice(0,7)];
   cur=id; view='look'; editing=null; asking=null; hist=false; deal={key:'',ids:[]}; render();
+  if(bare(byId(id))) $('[data-hand]').focus();
 }
 function lookBody(){
-  const rs=dealt('look', lookIds).map(byId), changed=listedChanges().some(x=>x.r.id===lookIds[0]);
-  return `<div class="gh"><div class="t"><h2>${changed?'Largest Changes':'Stayed Behind'}</h2><div class="sub"><span>${changed?'Listed prices in the Post, biggest change first':'Give it a price, or leave it off'}</span></div></div>
+  const rs=dealt('look', lookIds).map(byId), pool=POOLS[lookPool];
+  return `<div class="gh"><div class="t"><h2>${pool.title}</h2><div class="sub"><span>${pool.sub(rs.length)}</span></div></div>
       <button class="act" data-act="desk">${lookFrom==='ready'?'Back to the Post':'Back'} <kbd>Esc</kbd></button></div>
-    <div class="gbody">${row(rs.slice(0,3),3,'large flush')}${row(rs.slice(3),4,'small flush')}</div>`;
+    <div class="gbody">${short(rs) ? shortRows(rs) : row(rs.slice(0,3),3,'large flush')+row(rs.slice(3),4,'small flush')}</div>`;
 }
 /* ---------- after the post ---------- */
 function doPost(all){
@@ -1151,12 +1175,12 @@ function waitingBlock(wait){
 function sent(){
   const rc=receipt, liveNow=sum(ROWS,r=>r.live);
   const wait=ROWS.filter(waiting).length, held=sum(ROWS,r=>r.off), stayed=noPrice();
-  const R=rc.refused;
+  const R=rc.refused, mine=rc.today-rc.down;
   const s=stayed[0];
   return `<section class="sent">
     <div class="sent-h"><span class="huge">${n(liveNow)}</span><div class="words"><strong>Copies Live</strong>
       <span><b>${n(rc.added)} of ${n(rc.wanted)}</b> went up just now${rc.down?`, <b>${n(rc.down)}</b> came down`:''}${R.length?`, <b class="down">${R.length}</b> ${plural(R.length,'card')} did not arrive`:''}${wait?`, <b>${Cards(wait)} Still ${plural(wait,'Waits','Wait')}</b>`:''}</span></div>
-      <div class="day">${rc.settled?`<div><b>${n(rc.settled)}</b>cards settled</div>`:''}${rc.typed?`<div><b>${n(rc.typed)}</b>${plural(rc.typed,'price')} typed</div>`:''}${rc.today?`<div><b>${n(rc.today)}</b>${plural(rc.today,'copy','copies')} held back by you</div>`:''}</div></div>
+      <div class="day">${rc.settled?`<div><b>${n(rc.settled)}</b>cards settled</div>`:''}${rc.typed?`<div><b>${n(rc.typed)}</b>${plural(rc.typed,'price')} typed</div>`:''}${mine>0?`<div><b>${n(mine)}</b>${plural(mine,'copy','copies')} held by you, not sent</div>`:''}</div></div>
     ${R.length?`<h2><b class="down">${R.length}</b> ${plural(R.length,'Card')} Did Not Arrive</h2><div class="refused">${R.map(o=>{ const r=byId(o.id);
       const what=o.x.what || `It still shows ${$m(o.was)}, not ${$m(o.p)}.`;
       const lost=[o.add?copies(o.add):'', o.was!=null&&o.was!==o.p?'the '+$m(o.p)+' price':o.add?'at '+$m(o.p):''].filter(Boolean);
@@ -1237,6 +1261,8 @@ function size(){
       }
     }
   }
+  const gt=$('.group .gh .t'), gs=gt && gt.querySelector('.sub');
+  if(gs && gs.scrollWidth>gt.clientWidth) gt.parentNode.classList.add('tight');
   const db=$('.weeks');
   if(db && db.scrollHeight>db.clientHeight+1) db.parentNode.classList.add('tight');
   $$('[data-plot]').forEach(p=>{ const r=byId(cur); p.innerHTML=chartSvg(r,p.clientWidth,p.clientHeight,p.dataset.plot==='big'); });
@@ -1269,9 +1295,9 @@ function toast(t,at){
 }
 const firstWaiting = k => { const rs=order(k); const i=rs.findIndex(r=>!r.s); return i<0?0:i; };
 function goGroup(k){
-  G=k; const i=firstWaiting(k); page=pageOf(i); cur=order(k)[i].id; editing=null; asking=null;
+  G=k; const i=firstWaiting(k); page=pageOf(i,order(k).length); cur=order(k)[i].id; editing=null; asking=null;
 }
-function hold(id){ editing=null; asking=null; cur=id; if(view==='look') return; const r=byId(id); if(r.why){ G=r.why; page=pageOf(order(G).findIndex(x=>x.id===id)); } }
+function hold(id){ editing=null; asking=null; cur=id; if(view==='look') return; const r=byId(id); if(r.why){ G=r.why; const rs=order(G); page=pageOf(rs.findIndex(x=>x.id===id),rs.length); } }
 /* the settled cards drop into their strip */
 function fly(){
   if(still.matches) return ()=>{};
@@ -1299,7 +1325,7 @@ function advance(){
   const rs=order(G), i=rs.findIndex(r=>r.id===cur);
   if(groupDone(G)){ const drop=fly(); folded(G,drop); return; }
   let j=rs.findIndex((r,x)=>x>i && !r.s); if(j<0) j=rs.findIndex(r=>!r.s);
-  cur=rs[j].id; page=pageOf(j); render();
+  cur=rs[j].id; page=pageOf(j,rs.length); render();
 }
 function settleOne(ch){
   const r=byId(cur);
@@ -1323,7 +1349,7 @@ function keepOff(r){ r.d={ch:'off',price:null}; r.off=Math.max(r.off, r.onHand-r
 function putBack(r){ r.d=null; r.off=r.keptOff||0; r.addSel=r.add; }
 function toggleOff(){
   const r=byId(cur);
-  if(view==='look'){ save(); if(isOff(r)){ putBack(r); r.s=true; const ch=BY[r.why]?BY[r.why].lead:null; if(ch && ch!=='off') r.d={ch,price:choicePrice(r,ch)}; } else { keepOff(r); r.s=true; } render(); return; }
+  if(view==='look'){ if(bare(r)) return; save(); if(isOff(r)){ putBack(r); r.s=true; const ch=BY[r.why]?BY[r.why].lead:null; if(ch && ch!=='off') r.d={ch,price:choicePrice(r,ch)}; } else { keepOff(r); r.s=true; } render(); return; }
   if(isOff(r)){ save(); putBack(r); r.s=false; editing=null; render(); return; }
   if(!r.why){ save(); keepOff(r); render(); return; }
   settleOne('off');
@@ -1397,7 +1423,7 @@ function move(dir){
   const rs=order(G), N=rs.length; let i=rs.findIndex(r=>r.id===cur);
   i += dir==='left' ? -1 : dir==='right' ? 1 : dir==='down' ? 4 : -4;
   i=Math.max(0,Math.min(N-1,i));
-  cur=rs[i].id; page=pageOf(i); render();
+  cur=rs[i].id; page=pageOf(i,N); render();
 }
 function toPrice(e){ return /^[0-9.]$/.test(e.key) && !e.shiftKey; }
 document.addEventListener('keydown',e=>{
@@ -1423,7 +1449,7 @@ document.addEventListener('keydown',e=>{
     if(key==='-'||key==='='){ e.preventDefault(); if(step(byId(cur), key==='-'?-1:1)){ if(editing){ undoStack.pop(); editing.before.addSel=byId(cur).addSel; editing.before.off=byId(cur).off; } render(); } return; }
     if(inHand){
       if(toPrice(e) || ['backspace','delete','tab','shift','home','end'].includes(key)) return;
-      if(key==='escape'){ e.preventDefault(); cancelTyping(); a.blur(); return; }
+      if(key==='escape' && (editing || view!=='look')){ e.preventDefault(); cancelTyping(); a.blur(); return; }
       e.preventDefault();
       if(!commitTyping(false)) return;
       a.blur();

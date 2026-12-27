@@ -15,6 +15,8 @@ States on `pricing-directed-4.html`: `#s=first`, `one`, `typed`, `many`, `ready`
 7. After: the live count, what this send did and how many cards still wait, the three refused cards ringed, then the waiting cards or the card that stayed behind, and the copies held. No Undo on what is posted.
 8. Every Other Card folds sold-out cards behind one press.
 9. Keys: arrows, digits, `-` `=`, ⏎, ⇧⏎ (group), `K` `R` `L` `O` `H` `U`, `⇧1` to `⇧6`, `P`, `/`. ⏎ never posts. Fourteen ⇧⏎ settle the day as drawn.
+10. A last page under five cards shares with the page before it, so no page leaves the group's side bare.
+11. A card opened from the Post deals the largest changes beside it, and after a post what went up. A card with no price deals the other no-market cards, and its field waits for his figure.
 
 **Folds at 820.** The hand lies above its group, strips take two lines in one column, the six lines and Post stand above the wall, the page scrolls, and list rows drop Lowest, 60 Days, On Hand and Live.
 
